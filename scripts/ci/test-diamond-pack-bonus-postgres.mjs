@@ -45,6 +45,9 @@ try {
 
  const PACKS={micro:[100,1],small:[500,5],medium:[1000,10],standard:[2500,25],large:[5000,50],value:[10000,100],premium:[25000,250],whale:[50000,500]};
  const LADDER={micro:0,small:0,medium:0,standard:125,large:500,value:1000,premium:2500,whale:5000};
+ // A first purchase: doubled up to 2,500 extra, or its percentage when that is more ($250 and up here).
+ const FIRST={micro:100,small:500,medium:1000,standard:2500,large:2500,value:2500,premium:2500,whale:5000};
+ const DOUBLED=key=>!['premium','whale'].includes(key);
  const person=async({vip=false,bought=false}={})=>{
   const id=randomUUID();
   await root.query(`INSERT INTO public.profiles(id,is_vip,vip_tier,vip_expires_at) VALUES($1,$2,CASE WHEN $2 THEN 'monthly' END,CASE WHEN $2 THEN now()+interval '20 days' END)`,[id,vip]);
@@ -91,15 +94,16 @@ try {
  for(const [who,expected,kind] of [
   [{bought:true},LADDER,null],
   [{bought:true,vip:true},Object.fromEntries(Object.entries(PACKS).map(([k,[d]])=>[k,d/10])),'vip'],
-  [{},Object.fromEntries(Object.entries(PACKS).map(([k,[d]])=>[k,d])),'first_purchase'],
-  [{vip:true},Object.fromEntries(Object.entries(PACKS).map(([k,[d]])=>[k,d])),'first_purchase']])
+  [{},FIRST,'first_purchase'],
+  [{vip:true},FIRST,'first_purchase']])
   for(const key of Object.keys(PACKS)) {
    const id=await person(who),p=await open(id,{[key]:1}),label=JSON.stringify(who)+' '+key;
    assert.equal((await offers(id)).packages[key].bonus,expected[key],label);
    assert.equal((await freeze(p,id)).bonus,expected[key],label);
    assert.equal((await settle(p)).success,true,label);
    const r=await row(p);
-   assert.deepEqual([r.status,r.bonus_diamonds,r.metadata.pack_bonus.kind],['completed',expected[key],kind ?? (expected[key]?'ladder':'none')],label);
+   assert.deepEqual([r.status,r.bonus_diamonds,r.metadata.pack_bonus.kind],['completed',expected[key],
+    kind==='first_purchase' && !DOUBLED(key) ? (who.vip?'vip':'ladder') : kind ?? (expected[key]?'ladder':'none')],label);
    assert.equal(await credited(p),PACKS[key][0]+expected[key],label);assert.equal((await lot(p)).issued,PACKS[key][0]+expected[key],label);
    // The 100-diamond first purchase reward is its own line and is paid as well.
    assert.equal(await balance(id),PACKS[key][0]+expected[key]+100,label);
@@ -111,7 +115,10 @@ try {
   const id=await person({bought:true}),p=await open(id,{medium:3,standard:2});await freeze(p,id);await settle(p);
   assert.deepEqual([(await row(p)).bonus_diamonds,await credited(p)],[250,8250]);
   const fresh=await person(),f=await open(fresh,{medium:3,standard:2});await freeze(f,fresh);await settle(f);
-  assert.equal(await credited(f),16000,'a first purchase doubles its base');
+  assert.equal(await credited(f),10500,'a first cart gets one double, 2,500 at most');
+  const big=await person(),b=await open(big,{whale:10,value:1});await freeze(b,big);await settle(b);
+  assert.equal((await row(b)).bonus_diamonds,51000,'the percentage when it is more');
+  const after=await open(big,{medium:1});assert.equal((await freeze(after,big)).bonus,0,'and the first purchase is used all the same');
  }
 
  // ── Replay, and the second purchase ──
@@ -141,7 +148,7 @@ try {
   const clients=[];for(let i=0;i<8;i++) clients.push(await connect());
   const id=await person(),p=await open(id,{large:1});await freeze(p,id);
   const same=await Promise.all(clients.map(c=>settle(p,c)));
-  assert.equal(same.filter(r=>r.duplicate===false).length,1);assert.equal(await balance(id),10100);
+  assert.equal(same.filter(r=>r.duplicate===false).length,1);assert.equal(await balance(id),7600);
   const many=await person({vip:true}),all=[];
   for(let i=0;i<8;i++) {const x=await open(many,{medium:1});assert.equal((await freeze(x,many)).kind,'first_purchase');all.push(x);}
   const results=await Promise.all(all.map((x,i)=>settle(x,clients[i])));
@@ -181,7 +188,7 @@ try {
   const id=await person(),p=await open(id,{large:1});await freeze(p,id);await settle(p);
   await dispute(p,'charge.dispute.created',5000);assert.equal((await lot(p)).frozen,true);
   const taken=await dispute(p,'charge.dispute.funds_withdrawn',5000);
-  assert.equal(taken.reversal.refunded_diamonds,10000);assert.equal(await balance(id),100);
+  assert.equal(taken.reversal.refunded_diamonds,7500);assert.equal(await balance(id),100);
   assert.equal((await dispute(p,'charge.dispute.funds_withdrawn',5000)).duplicate,true);assert.equal(await balance(id),100);
   assert.equal((await dispute(p,'charge.dispute.closed:lost',5000)).reversal_stands,true);
  }
@@ -219,11 +226,11 @@ try {
   await assert.rejects(()=>root.query('DELETE FROM smarter_private.diamond_pack_bonus_terms'),/Never Rewritten/);
   await root.query("UPDATE public.diamond_packages SET bonus_diamonds=4000 WHERE package_key='micro'");
   assert.equal((await one("SELECT bonus_diamonds n FROM public.diamond_packages WHERE package_key='micro'")).n,0,'a bonus cannot be typed in');
-  await root.query("INSERT INTO smarter_private.diamond_pack_bonus_terms VALUES (2,25,2,50,4,4,0,'test')");
+  await root.query("INSERT INTO smarter_private.diamond_pack_bonus_terms VALUES (2,25,2,50,4,4,0,2500,'test')");
   assert.equal((await one("SELECT bonus_diamonds n FROM public.diamond_packages WHERE package_key='large'")).n,200);
   await settle(p);assert.equal((await row(p)).bonus_diamonds,500);
   const later=await person(),q=await open(later,{large:1},{bonus:200});assert.equal((await freeze(q,later)).bonus,200,'a double set to zero is no double');
-  assert.equal((await offers(later)).first_purchase,false,'and is not offered');
+  assert.equal((await offers(later)).packages.large.first_purchase,false,'and is not offered');
  }
  console.log('PASS PostgreSQL: every pack for four kinds of buyer, carts, replay, VIP frozen both ways, eight settlements at once, one double per person, refund whole, partial, spent and before settlement, dispute, app store, tampered rows, versioned rules');
 } finally {

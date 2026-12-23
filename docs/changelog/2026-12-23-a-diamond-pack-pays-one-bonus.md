@@ -15,11 +15,11 @@ have been credited nothing. No cart has been paid yet, so nobody lost anything.
 
 `smarter_private.diamond_pack_bonus_terms`, one row per version:
 
-| Buyer               | Bonus on a pack                                                                        |
-| ------------------- | -------------------------------------------------------------------------------------- |
-| Everyone            | 5 percent from $25, 10 percent from $50, by the price of the pack                      |
-| VIP                 | 10 percent on every pack; the better of the two, never both                            |
-| First card purchase | The base diamonds of the purchase doubled, once per person, in place of the percentage |
+| Buyer               | Bonus on a pack                                                                                             |
+| ------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Everyone            | 5 percent from $25, 10 percent from $50, by the price of the pack                                           |
+| VIP                 | 10 percent on every pack; the better of the two, never both                                                 |
+| First card purchase | The base diamonds doubled, up to 2,500 extra, once per person; the percentage when that is more (from $250) |
 
 - **Decided at checkout, credited at settlement.** `fn_diamond_pack_freeze` writes the bonus, the VIP
   status and the terms version on the pending purchase, because the member sees it before paying.
@@ -42,17 +42,17 @@ have been credited nothing. No cart has been paid yet, so nobody lost anything.
 
 |                         | Sales  | Bonus before | Bonus under these rules | More    |
 | ----------------------- | ------ | ------------ | ----------------------- | ------- |
-| 30 days to 2026-12-23   | $460   | $22.50       | $145.00                 | $122.50 |
-| All time (22 purchases) | $1,619 | $75.00       | $302.10                 | $227.10 |
+| 30 days to 2026-12-23   | $460   | $22.50       | $70.00                  | $47.50  |
+| All time (22 purchases) | $1,619 | $75.00       | $202.10                 | $127.10 |
 
-Of the $122.50, the double is $105.00 (two first purchases, one of $100), the ladder is $17.50 and the
-VIP rate is $0. The most one person can be given is the double on their first purchase: $500 on the
-largest pack, $9,410 on the largest cart the store accepts (ten of every pack).
+Of the $47.50, the double is $30.00 (two first purchases, one of $100), the ladder is $17.50 and the
+VIP rate is $0. The double is capped at 2,500 diamonds ($25) a person, in the same terms row; without
+the cap one first cart could have doubled $9,410.
 
 ## Screens
 
 The Diamond Vault and the top-up window show the server's number and a short label (`+10% VIP`,
-`Double On Your First Pack`). The bonus line in the top-up window was gold and is now the pale blue of
+`First Pack`). The bonus lines of both were gold and are now the pale blue of
 the Diamond Vault badge.
 
 ## Guards

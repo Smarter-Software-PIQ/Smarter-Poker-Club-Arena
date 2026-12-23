@@ -5,7 +5,7 @@
  * store code. It could not depend on the buyer, and settlement refused any paid purchase that was not
  * one single pack. The owner approved on 2026-12-22: 5 percent from $25, 10 percent from $50, 10
  * percent on every pack for a VIP, the better of the two and never both, and the first card purchase
- * doubled once per person in place of the percentage. This law keeps it in one place:
+ * doubled once per person, 2,500 extra at most or the percentage when that is more. This law keeps it in one place:
  *   1. the approved rules are the row the migration writes, and no version is ever edited;
  *   2. settlement asks diamond_pack_decide, under the member's profile lock, and stores what it
  *      credited in bonus_diamonds, which is what refunds and disputes take back;
@@ -30,15 +30,21 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8'
 
 describe('LAW: a diamond pack pays one bonus, decided by the server', () => {
   it('writes the rules the owner approved, and never rewrites a version', () => {
-    expect(sql).toContain('VALUES (1, 25, 5, 50, 10, 10, 100,');
+    expect(sql).toContain('VALUES (1, 25, 5, 50, 10, 10, 100, 2500,');
     expect(sql).toContain('Pack Bonus Terms Are Never Rewritten');
   });
 
-  it('pays the better percentage or the double, never a sum', () => {
-    const body = MIG.slice(MIG.indexOf('CREATE FUNCTION smarter_private.diamond_pack_bonus('));
-    const formula = flat(body.slice(0, body.indexOf('$bonus$;')));
-    expect(formula).toContain('THEN t.first_purchase_percent ELSE greatest(');
-    expect(formula).not.toMatch(/\+/);
+  it('pays the better percentage or the capped double, whichever is more, never a sum', () => {
+    const body = MIG.slice(
+      MIG.indexOf('CREATE FUNCTION smarter_private.diamond_pack_bonus('),
+      MIG.indexOf('$first_bonus$;')
+    );
+    expect(flat(body)).toContain('* greatest( CASE WHEN price_usd >= t.step_two_from_usd');
+    expect(flat(body)).toContain('SELECT least(');
+    expect(flat(body)).toContain('t.first_purchase_max_bonus)::integer');
+    expect(flat(body)).not.toMatch(/\+/);
+    expect(sql).toContain('terms_version) > bonus, false);');
+    expect(sql).toContain('greatest(b.percent_bonus, b.first_bonus)');
   });
 
   it('settles from the one decision, after the profile lock, and stores what it credited', () => {

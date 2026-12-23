@@ -11,8 +11,9 @@
 -- WHAT THIS DOES (owner-approved 2026-12-22, the VIP and diamond rewards plan).
 --   everyone    5 percent from $25, 10 percent from $50, by the price of the pack
 --   VIP         10 percent on every pack; the better of the two, never both added
---   first card  the base diamonds doubled, once per person, in place of the percentage. An app store
---   purchase    purchase settles through the same function and counts the same way
+--   first card  the base diamonds doubled up to 2,500 extra, once per person, or the percentage when
+--   purchase    that is more; never both. An app store purchase settles through the same function and
+--               counts the same way
 -- The rules are one row of smarter_private.diamond_pack_bonus_terms. diamond_packages.bonus_diamonds is
 -- worked out from it by trigger, and is what a visitor sees.
 --
@@ -39,14 +40,15 @@
 -- @probe-exempt: public.fn_diamond_pack_freeze writes to a pending purchase. The PostgreSQL contract freezes and settles through it.
 -- @probe-exempt: public.fn_diamond_pack_offers is a read. The PostgreSQL contract compares every offer with what settlement credits.
 -- @probe-exempt: smarter_private.diamond_pack_bonus is arithmetic over the terms row. The live proofs below run it.
+-- @probe-exempt: smarter_private.diamond_pack_first_bonus is arithmetic over the terms row. The live proofs below run it.
 -- @probe-exempt: smarter_private.diamond_pack_first_open is a read of one member. The PostgreSQL contract runs it through settlement.
 -- @probe-exempt: smarter_private.diamond_pack_decide is a read of one purchase. The PostgreSQL contract runs it through settlement.
 -- @probe-exempt: smarter_private.diamond_pack_terms_guard is the terms table trigger. The PostgreSQL contract writes through it.
 -- @probe-exempt: smarter_private.diamond_pack_terms_reach_packages is the terms table trigger. The PostgreSQL contract writes through it.
 -- @probe-exempt: smarter_private.diamond_package_carries_the_ladder is the package table trigger. The PostgreSQL contract writes through it.
--- @live-proof: (SELECT count(*) = 1 FROM smarter_private.diamond_pack_bonus_terms WHERE version = 1 AND step_one_from_usd = 25 AND step_one_percent = 5 AND step_two_from_usd = 50 AND step_two_percent = 10 AND vip_percent = 10 AND first_purchase_percent = 100)
+-- @live-proof: (SELECT count(*) = 1 FROM smarter_private.diamond_pack_bonus_terms WHERE version = 1 AND step_one_from_usd = 25 AND step_one_percent = 5 AND step_two_from_usd = 50 AND step_two_percent = 10 AND vip_percent = 10 AND first_purchase_percent = 100 AND first_purchase_max_bonus = 2500)
 -- @live-proof: (SELECT bool_and(bonus_diamonds = floor(diamonds::numeric * CASE WHEN price_usd >= 50 THEN 10 WHEN price_usd >= 25 THEN 5 ELSE 0 END / 100)) FROM public.diamond_packages)
--- @live-proof: smarter_private.diamond_pack_bonus(100,1,true,false,1) = 10 AND smarter_private.diamond_pack_bonus(5000,50,true,false,1) = 500 AND smarter_private.diamond_pack_bonus(5000,50,true,true,1) = 5000
+-- @live-proof: smarter_private.diamond_pack_bonus(100,1,true,1) = 10 AND smarter_private.diamond_pack_bonus(5000,50,true,1) = 500 AND smarter_private.diamond_pack_first_bonus(100,1) = 100 AND smarter_private.diamond_pack_first_bonus(5000,1) = 2500
 -- @live-proof: position('smarter_private.diamond_pack_decide(v_purchase.id, false)' in pg_get_functiondef('public.settle_diamond_card_purchase_atomic(uuid,text,text)'::regprocedure)) > 0
 -- @live-proof: NOT has_function_privilege('authenticated','public.fn_diamond_pack_offers(uuid)','EXECUTE') AND NOT has_function_privilege('anon','public.fn_diamond_pack_freeze(uuid,uuid)','EXECUTE') AND has_function_privilege('service_role','public.fn_diamond_pack_freeze(uuid,uuid)','EXECUTE') AND NOT has_table_privilege('service_role','smarter_private.diamond_pack_bonus_terms','INSERT')
 BEGIN;
@@ -64,6 +66,7 @@ CREATE TABLE smarter_private.diamond_pack_bonus_terms (
  step_two_percent integer NOT NULL CHECK (step_two_percent BETWEEN step_one_percent AND 100),
  vip_percent integer NOT NULL CHECK (vip_percent BETWEEN 0 AND 100),
  first_purchase_percent integer NOT NULL CHECK (first_purchase_percent BETWEEN 0 AND 100),
+ first_purchase_max_bonus integer NOT NULL CHECK (first_purchase_max_bonus >= 0),
  ruling text NOT NULL CHECK (length(btrim(ruling)) > 0),
  created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -72,9 +75,9 @@ REVOKE ALL ON TABLE smarter_private.diamond_pack_bonus_terms FROM PUBLIC, anon, 
 COMMENT ON TABLE smarter_private.diamond_pack_bonus_terms IS
  'The only place the diamond pack bonus is written down. The highest version is in force. A checkout keeps the version it was quoted under, so a version is never edited or deleted: a change is a new row.';
 INSERT INTO smarter_private.diamond_pack_bonus_terms
- (version, step_one_from_usd, step_one_percent, step_two_from_usd, step_two_percent, vip_percent, first_purchase_percent, ruling)
-VALUES (1, 25, 5, 50, 10, 10, 100,
- 'Owner-approved 2026-12-22: 5 percent from $25 and 10 percent from $50 for everyone, 10 percent on every pack for a VIP, the better of the two and never both; the first card purchase doubles the base diamonds once per person, in place of the percentage.');
+ (version, step_one_from_usd, step_one_percent, step_two_from_usd, step_two_percent, vip_percent, first_purchase_percent, first_purchase_max_bonus, ruling)
+VALUES (1, 25, 5, 50, 10, 10, 100, 2500,
+ 'Owner-approved 2026-12-22: 5 percent from $25 and 10 percent from $50 for everyone, 10 percent on every pack for a VIP, the better of the two and never both; the first card purchase doubles the base diamonds once per person. Decided 2026-12-23: at most 2,500 extra, or the percentage when that is more.');
 
 CREATE FUNCTION smarter_private.diamond_pack_terms_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path='' AS $terms_guard$
@@ -90,16 +93,23 @@ END $terms_guard$;
 CREATE TRIGGER pack_terms_are_versioned BEFORE INSERT OR UPDATE OR DELETE ON smarter_private.diamond_pack_bonus_terms
  FOR EACH ROW EXECUTE FUNCTION smarter_private.diamond_pack_terms_guard();
 
--- The bonus on one pack. The double replaces the percentage; the percentage is the better of the
--- ladder and the VIP rate.
-CREATE FUNCTION smarter_private.diamond_pack_bonus(base integer, price_usd numeric, vip boolean, first_purchase boolean, v integer)
+-- The percentage bonus on one pack: the better of the ladder and the VIP rate.
+CREATE FUNCTION smarter_private.diamond_pack_bonus(base integer, price_usd numeric, vip boolean, v integer)
 RETURNS integer LANGUAGE sql STABLE SET search_path='' AS $bonus$
- SELECT floor(base::numeric * CASE WHEN first_purchase AND t.first_purchase_percent > 0 THEN t.first_purchase_percent
-   ELSE greatest(CASE WHEN price_usd >= t.step_two_from_usd THEN t.step_two_percent
-                      WHEN price_usd >= t.step_one_from_usd THEN t.step_one_percent ELSE 0 END,
-                 CASE WHEN vip THEN t.vip_percent ELSE 0 END) END / 100)::integer
+ SELECT floor(base::numeric * greatest(
+   CASE WHEN price_usd >= t.step_two_from_usd THEN t.step_two_percent
+        WHEN price_usd >= t.step_one_from_usd THEN t.step_one_percent ELSE 0 END,
+   CASE WHEN vip THEN t.vip_percent ELSE 0 END) / 100)::integer
  FROM smarter_private.diamond_pack_bonus_terms t WHERE t.version = v;
 $bonus$;
+
+-- The bonus on a whole first card purchase: its base doubled, up to the maximum. The callers pay this
+-- or the percentage, whichever is more, never both.
+CREATE FUNCTION smarter_private.diamond_pack_first_bonus(base bigint, v integer)
+RETURNS integer LANGUAGE sql STABLE SET search_path='' AS $first_bonus$
+ SELECT least(floor(base::numeric * t.first_purchase_percent / 100), t.first_purchase_max_bonus)::integer
+ FROM smarter_private.diamond_pack_bonus_terms t WHERE t.version = v;
+$first_bonus$;
 
 -- diamond_packages.bonus_diamonds is what a reader without an account sees. It is worked out from the
 -- terms on every write, so it cannot be typed in and cannot disagree. Named to fire after
@@ -107,7 +117,7 @@ $bonus$;
 CREATE FUNCTION smarter_private.diamond_package_carries_the_ladder() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $ladder$
 BEGIN
- NEW.bonus_diamonds := smarter_private.diamond_pack_bonus(NEW.diamonds, NEW.price_usd, false, false,
+ NEW.bonus_diamonds := smarter_private.diamond_pack_bonus(NEW.diamonds, NEW.price_usd, false,
    (SELECT max(t.version) FROM smarter_private.diamond_pack_bonus_terms t));
  RETURN NEW;
 END $ladder$;
@@ -174,8 +184,7 @@ BEGIN
  terms_version := coalesce((SELECT t.version FROM smarter_private.diamond_pack_bonus_terms t WHERE t.version = (quote ->> 'version')::integer),
   (SELECT max(t.version) FROM smarter_private.diamond_pack_bonus_terms t));
  vip := coalesce((quote ->> 'vip')::boolean, smarter_private.daily_v1_is_vip(r.user_id));
- first_purchase := smarter_private.diamond_pack_first_open(r.user_id, r.id)
-  AND EXISTS (SELECT FROM smarter_private.diamond_pack_bonus_terms t WHERE t.version = terms_version AND t.first_purchase_percent > 0);
+ first_purchase := smarter_private.diamond_pack_first_open(r.user_id, r.id);
 
  -- The cart the server wrote, or for a purchase without one, the single pack it is named after.
  IF jsonb_typeof(r.metadata -> 'cart_snapshot') = 'array' AND jsonb_array_length(r.metadata -> 'cart_snapshot') > 0 THEN
@@ -188,14 +197,16 @@ BEGIN
  END IF;
  SELECT count(*) AS lines, count(k.package_key) AS known,
    sum(k.diamonds::bigint * l.quantity) AS diamonds, sum(k.price_usd * l.quantity) AS price_usd,
-   sum(smarter_private.diamond_pack_bonus(k.diamonds, k.price_usd, vip, false, terms_version)::bigint * l.quantity) AS percent_bonus,
-   sum(smarter_private.diamond_pack_bonus(k.diamonds, k.price_usd, vip, first_purchase, terms_version)::bigint * l.quantity) AS bonus
+   sum(smarter_private.diamond_pack_bonus(k.diamonds, k.price_usd, vip, terms_version)::bigint * l.quantity) AS percent_bonus
   INTO line
   FROM jsonb_to_recordset(coalesce(cart,'[]'::jsonb)) AS l(id text, quantity integer)
   LEFT JOIN public.diamond_packages k ON k.package_key = l.id AND l.quantity > 0;
 
  shown := coalesce(r.bonus_diamonds, 0);
- bonus := line.bonus;
+ bonus := line.percent_bonus;
+ -- From here on first_purchase means "this purchase is paid the double": only when that is the more.
+ first_purchase := first_purchase AND coalesce(smarter_private.diamond_pack_first_bonus(line.diamonds::bigint, terms_version) > bonus, false);
+ IF first_purchase THEN bonus := smarter_private.diamond_pack_first_bonus(line.diamonds::bigint, terms_version); END IF;
  mismatch := CASE
   WHEN line.lines = 0 OR line.known <> line.lines THEN 'unknown_package'
   WHEN coalesce(r.diamonds_amount, -1) <> line.diamonds OR coalesce(r.price_usd, -1) <> line.price_usd THEN 'value_mismatch'
@@ -215,18 +226,23 @@ END $decide$;
 -- ---------------------------------------------------------------------------------------------
 -- 3. WHAT A MEMBER IS SHOWN, AND THE FREEZE
 -- ---------------------------------------------------------------------------------------------
--- The bonus on every active pack for this person, or for a visitor when p_user_id is null.
+-- The bonus on every active pack bought alone, for this person, or for a visitor when p_user_id is
+-- null. percent_bonus is what each pack is sure to pay inside a cart: the double is for the whole cart.
 CREATE FUNCTION public.fn_diamond_pack_offers(p_user_id uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $offers$
  WITH who AS (
   SELECT coalesce(smarter_private.daily_v1_is_vip(p_user_id), false) AS vip,
-         smarter_private.diamond_pack_first_open(p_user_id, NULL) AND t.first_purchase_percent > 0 AS first_purchase,
+         smarter_private.diamond_pack_first_open(p_user_id, NULL) AS first_purchase,
          t.version, t.vip_percent
   FROM smarter_private.diamond_pack_bonus_terms t ORDER BY t.version DESC LIMIT 1)
  SELECT jsonb_build_object('version', who.version, 'vip', who.vip, 'first_purchase', who.first_purchase, 'vip_percent', who.vip_percent,
   'packages', (SELECT coalesce(jsonb_object_agg(k.package_key, jsonb_build_object('diamonds', k.diamonds,
-     'bonus', smarter_private.diamond_pack_bonus(k.diamonds, k.price_usd, who.vip, who.first_purchase, who.version))),'{}'::jsonb)
-   FROM public.diamond_packages k WHERE k.active))
+     'percent_bonus', b.percent_bonus, 'bonus', greatest(b.percent_bonus, b.first_bonus),
+     'first_purchase', b.first_bonus > b.percent_bonus)),'{}'::jsonb)
+   FROM public.diamond_packages k CROSS JOIN LATERAL (SELECT
+     smarter_private.diamond_pack_bonus(k.diamonds, k.price_usd, who.vip, who.version) AS percent_bonus,
+     CASE WHEN who.first_purchase THEN smarter_private.diamond_pack_first_bonus(k.diamonds, who.version) ELSE 0 END AS first_bonus) b
+   WHERE k.active))
  FROM who;
 $offers$;
 
@@ -251,7 +267,8 @@ BEGIN
 END $freeze$;
 
 REVOKE ALL ON FUNCTION smarter_private.diamond_pack_terms_guard() FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION smarter_private.diamond_pack_bonus(integer,numeric,boolean,boolean,integer) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.diamond_pack_bonus(integer,numeric,boolean,integer) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.diamond_pack_first_bonus(bigint,integer) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.diamond_package_carries_the_ladder() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.diamond_pack_terms_reach_packages() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.diamond_pack_first_open(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;

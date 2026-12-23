@@ -275,7 +275,9 @@ export default function DiamondsTab({
               {pkg.popular && <span className={styles.popularBadge}>Popular</span>}
               {pkg.bonus > 0 && (
                 <span className={styles.bonusBadge}>
-                  {pkg.bonusLabel ?? `+${pkg.bonus.toLocaleString()} Bonus!`}
+                  {pkg.bonusLabel
+                    ? `${pkg.bonusLabel}: +${pkg.bonus.toLocaleString()}`
+                    : `+${pkg.bonus.toLocaleString()} Bonus!`}
                 </span>
               )}
 

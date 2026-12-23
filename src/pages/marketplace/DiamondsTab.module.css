@@ -133,7 +133,7 @@
 }
 
 .promoBonus {
-  color: #f1d696;
+  color: #c4ecff;
   font:
     800 10px/1.25 'Roboto Condensed',
     Inter,
@@ -398,7 +398,7 @@
 }
 
 :global([data-theme='light']) .promoBonus {
-  color: #e4c575;
+  color: #87d9ff;
 }
 
 :global([data-theme='light']) .balance strong,
