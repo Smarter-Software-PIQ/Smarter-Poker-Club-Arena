@@ -1201,11 +1201,11 @@
     },
     {
       "id": "mission-diamonds",
-      "label": "4 Diamonds",
+      "label": "Mission Diamonds",
       "art": "diamonds",
       "group": "missions",
       "kind": "Funded Completion",
-      "desc": "Two Unpaid Qualifying Tasks On An Eligible Date. Member Limits Are 4 / 12 / 48.",
+      "desc": "Two Unpaid Qualifying Tasks On An Eligible Date. The Amount And Your Limits Are Shown On Daily Missions.",
       "firstDay": 1
     },
     {
