@@ -9,7 +9,10 @@ import {
   fixtureAuthRequest,
   FIXTURE_AUTH_BUDGET_MS,
   FIXTURE_AUTH_RETRY_MS,
+  FIRST_SEAT_BUDGET_MS,
 } from './player-reconnect.mjs';
+
+const inMs = (ms) => Date.now() + ms;
 
 test('the same bearer loses its old transport and observes its seat in a later successor hand', async () => {
   // Node 20 CI and the Node 22 Backup image both exercise a real TCP socket.
@@ -21,7 +24,7 @@ test('the same bearer loses its old transport and observes its seat in a later s
     user: 'player',
     seat: 3,
     token: 'fixture-session',
-    deadline: Date.now() + 5000,
+    deadline: inMs(5000),
     url: 'ws://127.0.0.1:' + server.address().port,
   };
   let connections = 0;
@@ -129,7 +132,7 @@ async function deadlineOf({ predecessor = false, frames }) {
       token: 'fixture-session',
       predecessor,
       connected: () => {},
-      deadline: Date.now() + 400,
+      deadline: inMs(400),
       url: 'ws://127.0.0.1:' + server.address().port,
     });
     return null;
@@ -218,3 +221,87 @@ test('only a named failure leaves the witness; anything else is reduced to its c
   assert.equal(namedFailure(Error('token eyJhbGciOi.secret')), 'unexpected Error');
   assert.equal(namedFailure(undefined), 'unexpected Error');
 });
+
+// 2026-12-23: healthy builds were refused as "player_session_unavailable". The
+// engine sends one SNAPSHOT on connect and DELTAs after it; the witness never
+// asked for another until it had already seen its seat.
+async function seatShownOnlyWhenAsked({ predecessor, deltas }) {
+  globalThis.WebSocket ??= WebSocket;
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  const delta = JSON.stringify({ type: 'DELTA', tableId: 'table-secret-id' });
+  let asked = 0;
+  let play;
+  server.on('connection', (socket) => {
+    socket.send(JSON.stringify(frame(12, [other])));
+    if (deltas) socket.send(delta);
+    socket.on('message', (data) => {
+      if (JSON.parse(data).type !== 'RESYNC') return;
+      asked++;
+      socket.send(JSON.stringify(frame(12 + asked, [me])));
+      if (predecessor) socket.close();
+      else play ??= setInterval(() => socket.send(delta), 25);
+    });
+  });
+  let connected = 0;
+  try {
+    await observe({
+      table: 'table-secret-id',
+      user: 'user-secret-id',
+      seat: 3,
+      token: 'fixture-session',
+      predecessor,
+      connected: () => connected++,
+      deadline: inMs(3000),
+      resyncEveryMs: 20,
+      url: 'ws://127.0.0.1:' + server.address().port,
+    });
+  } finally {
+    clearInterval(play);
+    for (const client of server.clients) client.terminate();
+    await new Promise((resolve) => server.close(resolve));
+  }
+  return { asked, connected };
+}
+
+test('a first snapshot without the seat is asked for again, on both engines', async () => {
+  for (const deltas of [true, false]) {
+    const before = await seatShownOnlyWhenAsked({ predecessor: true, deltas });
+    assert.deepEqual(before, { asked: 1, connected: 1 });
+    const after = await seatShownOnlyWhenAsked({ predecessor: false, deltas });
+    assert.ok(after.asked >= 2);
+  }
+});
+
+test(
+  'the first sight of the seat is given up on, and named, before the shell stops waiting',
+  {
+    timeout: 10000,
+  },
+  async () => {
+    assert.ok(FIRST_SEAT_BUDGET_MS < 45000);
+    globalThis.WebSocket ??= WebSocket;
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await once(server, 'listening');
+    server.on('connection', (socket) => socket.send(JSON.stringify(frame(12, [other]))));
+    try {
+      await assert.rejects(
+        observe({
+          table: 'table-secret-id',
+          user: 'user-secret-id',
+          seat: 3,
+          token: 'fixture-session',
+          predecessor: true,
+          connected: () => assert.fail('the seat was never shown'),
+          deadline: inMs(60000),
+          firstSeatDeadline: inMs(300),
+          url: 'ws://127.0.0.1:' + server.address().port,
+        }),
+        /the player was not at the seat on the predecessor \(0 of 1 snapshots\)/
+      );
+    } finally {
+      for (const client of server.clients) client.terminate();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+);

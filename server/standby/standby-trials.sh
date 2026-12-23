@@ -788,8 +788,21 @@ print(json.dumps(verdict, separators=(",", ":")))
 PY_WITNESS_VERDICT
 }
 
+# Why the witness did not start, in its own named words, for the refusal
+# (2026-12-23): four refusals in a day said only "player_session_unavailable",
+# which was the same word for no seat to pick, no sign-in, and no sight of the
+# seat. Letters, digits and plain punctuation only, so it is safe inside JSON.
+witness_start_words() {  # witness verdict file, words when it left none
+  local said
+  said=$(python3 -c 'import json,sys
+print(json.loads(open(sys.argv[1]).read().strip().splitlines()[-1])["witnessFailed"])' "$1" 2>/dev/null) || said=''
+  printf '%s' "${said:-$2}" | tr -cd 'A-Za-z0-9 ,:()' | cut -c1-200
+}
+
 start_player_witness() {
   local from=$1 to=$2 row table user seat script=/usr/local/share/club-arena-standby/player-reconnect.mjs
+  # certified_player_swap owns this name; trial_swap puts it in the refusal.
+  witness_start_failure='no seat could be picked for the witness'
   row=$(player_witness_pick) || return 1
   IFS='|' read -r table user seat <<< "$row"
   [[ "$table" =~ ^[a-f0-9-]{36}$ && "$user" =~ ^[a-f0-9-]{36}$ && "$seat" =~ ^[0-9]+$ ]] || return 1
@@ -809,9 +822,17 @@ start_player_witness() {
   witness_pid=$!
   local end=$((SECONDS + 45))
   until [ -f "$witness_dir/connected" ]; do
-    kill -0 "$witness_pid" 2>/dev/null && (( SECONDS < end )) || return 1
+    kill -0 "$witness_pid" 2>/dev/null || {
+      witness_start_failure=$(witness_start_words "$witness_dir/verdict" 'the witness ended without a word')
+      return 1
+    }
+    (( SECONDS < end )) || {
+      witness_start_failure=$(witness_start_words "$witness_dir/verdict" 'the witness did not answer in 45 seconds')
+      return 1
+    }
     sleep 0.2
   done
+  witness_start_failure=''
 }
 
 _cleanup_certified_player_swap() {
@@ -849,7 +870,7 @@ _run_saved_swap_trap() {
 
 certified_player_swap() {
   local witness_dir witness_name witness_pid='' conn_sampler_pid='' result=1
-  local witness_table='' witness_user='' witness_seat='' witness_rc=0 witness_outcome=''
+  local witness_table='' witness_user='' witness_seat='' witness_rc=0 witness_outcome='' witness_start_failure=''
   local baseline_conn='' post_conn='' conn_rc=0
   local prev_trap_exit prev_trap_int prev_trap_term
   SWAP_PEAK_DB_CONNECTIONS=null
@@ -971,7 +992,7 @@ trial_swap() {
     [ "$rig_rc" != 1 ] || rig_auth=silent
     start_player_witness "$from" "$to" || {
       if [ "$rig_auth" = silent ]; then trial_verdict swap fail ',"reason":"rig_auth_unavailable"'
-      else trial_verdict swap fail ',"reason":"player_session_unavailable"'; fi
+      else trial_verdict swap fail ",\"reason\":\"player_session_unavailable\",\"witness\":\"${witness_start_failure:-unnamed}\""; fi
       return 1
     }
   fi

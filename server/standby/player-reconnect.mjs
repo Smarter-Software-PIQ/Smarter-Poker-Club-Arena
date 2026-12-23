@@ -15,6 +15,18 @@ const kong = 'http://supabase_kong_standby:8000';
 export const WITNESS_BUDGET_MS = (1800 + 1200) * 1000;
 const deadline = Date.now() + WITNESS_BUDGET_MS;
 
+// THE WITNESS ASKS AGAIN UNTIL IT SEES ITS SEAT (2026-12-23).
+// The engine sends a whole SNAPSHOT once, on connect, and only DELTAs after it.
+// The witness read that one snapshot, and asked for another only once it had
+// already seen its seat. When the first snapshot did not show the seat yet, it
+// waited in silence until start_player_witness gave up at 45 seconds, and the
+// build was refused as "player_session_unavailable". A player's own client asks
+// again (RESYNC); so does the witness now, every two seconds until the seat is
+// seen. It gives up before the shell does, so that it can say what it saw.
+export const RESYNC_EVERY_MS = 2000;
+export const FIRST_SEAT_BUDGET_MS = 40000;
+const firstSeatDeadline = Date.now() + FIRST_SEAT_BUDGET_MS;
+
 // THE FIXTURE SIGN-IN OUTLASTS AN AUTH SERVICE THAT IS STILL WARMING (2026-11-29).
 // Run 46307999770 certified on a copy restored two minutes earlier. The engine
 // was live in 11 seconds and dealing; the copy's own auth service answered the
@@ -107,6 +119,8 @@ export function deadlineCase({
 // quote the frame it choked on) is reduced to the error's class name.
 const NAMED_FAILURES = [
   'player snapshot deadline',
+  'no player session was issued',
+  'the player session came too late',
   'Backup table socket error',
   'socket closed before player snapshot',
   'predecessor unavailable',
@@ -124,7 +138,18 @@ export function namedFailure(error) {
   );
 }
 
-export async function observe({ url, token, predecessor, table, user, seat, connected, deadline }) {
+export async function observe({
+  url,
+  token,
+  predecessor,
+  table,
+  user,
+  seat,
+  connected,
+  deadline,
+  firstSeatDeadline = deadline,
+  resyncEveryMs = RESYNC_EVERY_MS,
+}) {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url, ['bearer', token]);
     let proved = false;
@@ -138,8 +163,29 @@ export async function observe({ url, token, predecessor, table, user, seat, conn
       () => finish(Error(deadlineCase({ predecessor, proved, ...seen }))),
       Math.max(0, deadline - Date.now())
     );
-    function finish(error) {
+    // Only the wait for the first sight of the seat is shorter, and only on the
+    // predecessor, where start_player_witness is waiting for it.
+    const firstSeatTimer = predecessor
+      ? setTimeout(
+          () => proved || finish(Error(deadlineCase({ predecessor, proved, ...seen }))),
+          Math.max(0, firstSeatDeadline - Date.now())
+        )
+      : undefined;
+    const askAgain = setInterval(() => {
+      if (!proved) resync();
+    }, resyncEveryMs);
+    function resync() {
+      if (socket.readyState !== 1 || Date.now() - lastResync < resyncEveryMs) return;
+      lastResync = Date.now();
+      socket.send(JSON.stringify({ type: 'RESYNC' }));
+    }
+    function stopTimers() {
       clearTimeout(timer);
+      clearTimeout(firstSeatTimer);
+      clearInterval(askAgain);
+    }
+    function finish(error) {
+      stopTimers();
       socket.onclose = null;
       socket.close();
       if (error) reject(error);
@@ -150,16 +196,7 @@ export async function observe({ url, token, predecessor, table, user, seat, conn
         const frame = JSON.parse(data);
         if (frame.type === 'PING') socket.send(JSON.stringify({ type: 'PONG', ts: frame.ts }));
         if (frame.type === 'DELTA' && frame.tableId === table) seen.deltas++;
-        if (
-          !predecessor &&
-          proved &&
-          frame.type === 'DELTA' &&
-          frame.tableId === table &&
-          Date.now() - lastResync >= 2000
-        ) {
-          lastResync = Date.now();
-          socket.send(JSON.stringify({ type: 'RESYNC' }));
-        }
+        if (!predecessor && proved && frame.type === 'DELTA' && frame.tableId === table) resync();
         if ((predecessor && proved) || frame.type !== 'SNAPSHOT' || frame.tableId !== table) return;
         seen.tableSnapshots++;
         seen.lastSeated = false;
@@ -184,7 +221,7 @@ export async function observe({ url, token, predecessor, table, user, seat, conn
     };
     socket.onerror = () => finish(Error('Backup table socket error'));
     socket.onclose = () => {
-      clearTimeout(timer);
+      stopTimers();
       if (predecessor && proved) resolve();
       else reject(Error('socket closed before player snapshot'));
     };
@@ -193,7 +230,9 @@ export async function observe({ url, token, predecessor, table, user, seat, conn
 
 async function witness() {
   const token = readFileSync(0, 'utf8').trim();
-  if (!token || (await identity()) !== from) throw Error('predecessor unavailable');
+  if (!token) throw Error('no player session was issued');
+  if (Date.now() >= firstSeatDeadline) throw Error('the player session came too late');
+  if ((await identity()) !== from) throw Error('predecessor unavailable');
   const connection = {
     url: 'ws://' + engine + '/ws/table/' + table + '?v=1',
     token,
@@ -201,6 +240,7 @@ async function witness() {
     user,
     seat,
     deadline,
+    firstSeatDeadline,
     connected: () => writeFileSync('/proof/connected', 'connected\n', { flag: 'wx' }),
   };
   await observe({ ...connection, predecessor: true });

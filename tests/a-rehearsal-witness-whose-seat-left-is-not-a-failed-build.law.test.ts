@@ -395,6 +395,25 @@ describe('the witness is picked where play is steadiest, and never at a closed t
       expect(r.stdout.trim(), r.stderr).toBe('rc=1 pid=none');
     }
   });
+
+  // 2026-12-23: every way of not starting was the same word in the certificate.
+  it('a witness that does not start says why, safely inside the refusal', () => {
+    const start = (dockerRun: string, pick = `echo '${TABLE}|${USER}|4'`) =>
+      shell(`
+        psql_db() { cat >/dev/null; ${pick}; }
+        docker() { if [ "$1" = run ]; then cat >/dev/null; ${dockerRun}; fi; }
+        CONTAINER=c; NETWORK=n; IMAGE_REPO=r; witness_name=w
+        witness_dir="$STATE_DIR/proof"; mkdir -p "$witness_dir"
+        rc=0; start_player_witness ${SHA_B} ${SHA_A} </dev/null || rc=$?
+        echo "$rc|$witness_start_failure"`).stdout.trim();
+    expect(start(':', 'return 1')).toBe('1|no seat could be picked for the witness');
+    expect(start('return 1')).toBe('1|the witness ended without a word');
+    expect(start(`echo '{"witnessFailed":"no player session was issued"}'; return 1`)).toBe(
+      '1|no player session was issued'
+    );
+    // Whatever it says, no quote or brace reaches the verdict line.
+    expect(start(`echo '{"witnessFailed":"a \\"b\\" {c}"}'; return 1`)).toBe('1|a b c');
+  });
 });
 
 describe('the witness names what it saw and shows nothing it was sent', () => {
