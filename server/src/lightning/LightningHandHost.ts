@@ -749,6 +749,8 @@ export class LightningHandHost {
   /** The new table's arrival window this hand waited before its deal (2026-11-10). */
   private arrivalMs = 0;
   private startedAtMs = 0;
+  private lastKeepaliveExtendedAtMs = 0;
+  private inFlightFastFolds = 0;
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
   private horseTimer: ReturnType<typeof setTimeout> | null = null;
   /** The horse turn in flight: aborted when the turn moves on (one lane job per turn). */
@@ -1088,6 +1090,7 @@ export class LightningHandHost {
       this.state = 'dealing';
       this.deps.onDealing?.(this);
       this.startedAtMs = this.now();
+      this.lastKeepaliveExtendedAtMs = this.startedAtMs;
       this.metrics.observeLatency(
         'match_to_hand',
         this.startedAtMs - this.formed.formedAtMs,
@@ -3670,6 +3673,7 @@ export class LightningHandHost {
       this.hc?.getState().players.find((p) => p.user_id === userId)?.totalInvested ?? 0
     );
     const foldRequestId = lightningRequestId(this.handId, `fold/${userId}`);
+    this.inFlightFastFolds++;
     void traceLightningFold(foldRequestId, () =>
       this.withRetry(async () => {
         const out = await this.deps.backend.fastFold(
@@ -3701,7 +3705,10 @@ export class LightningHandHost {
           `[LightningHost:${this.instanceId}] fast fold not recorded for ${userId}`,
           err
         )
-      );
+      )
+      .finally(() => {
+        this.inFlightFastFolds = Math.max(0, this.inFlightFastFolds - 1);
+      });
   }
   private releasedOrRecorded = new Set<string>();
   /** When each player asked to fold this hand (engine clock): the fold-to-next-hand legs start here. */
@@ -4635,11 +4642,25 @@ export class LightningHandHost {
   private async keepalive(): Promise<void> {
     if (this.state !== 'dealing') return;
     if (!this.deps.leaseFor(this.hostTableId)) return void (await this.abandon('host_lease_lost'));
+    const nowMs = this.now();
+    const leaseDurationMs = this.deps.keepaliveIntervalMs * 3;
+    const anchorMs = this.lastKeepaliveExtendedAtMs || this.startedAtMs;
+    const remainingLeaseMs = anchorMs > 0 ? anchorMs + leaseDurationMs - nowMs : 0;
+    if (
+      (this.pendingFolds.size > 0 || this.inFlightFastFolds > 0) &&
+      remainingLeaseMs > this.deps.keepaliveIntervalMs * 1.5
+    ) {
+      return;
+    }
     const out = await this.deps.backend.keepalive(
       this.instanceId,
-      this.deps.keepaliveIntervalMs * 3,
-      new Date(this.now())
+      leaseDurationMs,
+      new Date(nowMs)
     );
+    if (out.ok) {
+      this.lastKeepaliveExtendedAtMs = nowMs;
+      return;
+    }
     if (!out.ok && !out.transport && this.state === 'dealing')
       await this.abandon(`keepalive_refused:${out.reason}`);
   }
