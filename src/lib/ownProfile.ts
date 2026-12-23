@@ -148,6 +148,7 @@ interface SelectSpec {
 interface CachedOwnProfileEntry {
   row: Record<string, unknown>;
   fetchedAt: number;
+  generation: number;
 }
 
 interface InFlightOwnProfileEntry {
@@ -363,6 +364,29 @@ function rawOwnProfileDoor(userId: string): ReturnType<typeof nativeOwnProfileDo
   return rpcResult as ReturnType<typeof nativeOwnProfileDoor>;
 }
 
+function writeScopeCache(
+  scope: RpcScopeState,
+  userId: string,
+  row: Record<string, unknown>,
+  generationAtStart: number
+): void {
+  if (scope.generation !== generationAtStart) return;
+  const fetchedAt = Date.now();
+  const existing = scope.cache.get(userId);
+  if (
+    existing &&
+    (existing.generation > generationAtStart ||
+      (existing.generation === generationAtStart && existing.fetchedAt > fetchedAt))
+  ) {
+    return;
+  }
+  scope.cache.set(userId, { row, fetchedAt, generation: generationAtStart });
+  if (scope.cache.size > OWN_PROFILE_CACHE_MAX_USERS) {
+    const oldestKey = scope.cache.keys().next().value;
+    if (oldestKey !== undefined) scope.cache.delete(oldestKey);
+  }
+}
+
 function executeCoalescedOwnProfileRead(
   scope: RpcScopeState,
   userId: string,
@@ -400,6 +424,9 @@ function executeCoalescedOwnProfileRead(
     }
   }
   if (!entry) {
+    if (isFresh) {
+      scope.generation += 1;
+    }
     const controller = new AbortController();
     const generationAtStart = scope.generation;
     const waiters = new Set<symbol>();
@@ -415,12 +442,8 @@ function executeCoalescedOwnProfileRead(
         !error && res?.data && typeof res.data === 'object' && !Array.isArray(res.data)
           ? (res.data as Record<string, unknown>)
           : null;
-      if (!error && data && scope.generation === generationAtStart) {
-        scope.cache.set(userId, { row: data, fetchedAt: Date.now() });
-        if (scope.cache.size > OWN_PROFILE_CACHE_MAX_USERS) {
-          const oldestKey = scope.cache.keys().next().value;
-          if (oldestKey !== undefined) scope.cache.delete(oldestKey);
-        }
+      if (!error && data) {
+        writeScopeCache(scope, userId, data, generationAtStart);
       }
       return { data, error };
     });
@@ -595,6 +618,7 @@ export function ownProfile(
         now >= existing.startedAt &&
         now - existing.startedAt <= OWN_PROFILE_FRESH_COALESCE_MS;
       if (!reusableFresh) {
+        scope.generation += 1;
         scope.inFlight.delete(userId);
       }
     }

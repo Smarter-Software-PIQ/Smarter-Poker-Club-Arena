@@ -13,7 +13,9 @@
  */
 
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import { AUTH_STORAGE_KEY, parseJwtPayload, readLocalSession } from '../lib/authUtils';
+import { invalidateCashGameLobbyInFlight } from './cashGameLobby';
 import { captureClientError, isClientErrorSinkEnabled, reportError } from '../utils/errorReporter';
 import { HEARTBEAT_NOT_DELIVERED, HEARTBEAT_TABLE_NOT_RUNNING } from './heartbeatCodes';
 import { noteRoundTrip, typicalRoundTripMs } from '../utils/serverClock';
@@ -1401,6 +1403,9 @@ export async function addChips(
     }
 
     const data = await res.json();
+    if (data?.success) {
+      invalidateCashGameLobbyInFlight(tableId);
+    }
     /* `applied` and `queued` propagate — the engine caps the top-up to the
        seat's headroom and says what actually moved; discarding that made the
        client account for the REQUESTED amount (Cashier audit 2026-08-27). */
@@ -1500,7 +1505,12 @@ export async function setSitOut(
     const body = (await response.json().catch(() => null)) as
       | (ActionResult & { willFoldNextHand?: boolean; blindOff?: boolean })
       | null;
-    if (body && typeof body.success === 'boolean') return body;
+    if (body && typeof body.success === 'boolean') {
+      if (body.success) {
+        invalidateCashGameLobbyInFlight(tableId);
+      }
+      return body;
+    }
     if (!response.ok) return { success: false, error: `Server error (${response.status})` };
     return { success: false, error: 'Server sent an unreadable response' };
   } catch (err: unknown) {
@@ -1779,6 +1789,9 @@ export async function notifyServerKickOccupancy(
           : { error: `Server error (${response.status})` }),
       };
     }
+    if ((body as { success?: unknown } | null)?.success !== false) {
+      invalidateCashGameLobbyInFlight(tableId);
+    }
     return body;
   } catch (error) {
     return {
@@ -1815,6 +1828,9 @@ export async function notifyServerLeaveOccupancy(
     if (!response.ok && body && typeof body === 'object') {
       return { ...body, success: false };
     }
+    if (response.ok && (body as { success?: unknown } | null)?.success !== false) {
+      invalidateCashGameLobbyInFlight(tableId);
+    }
     return body;
   } catch {
     return { success: false, error: 'Could Not Confirm The Leave. Please Try Again.' };
@@ -1845,7 +1861,11 @@ export async function notifyServerLeave(tableId: string): Promise<ActionResult> 
         return { success: false, error: `Server error (${resp.status})` };
       }
     }
-    return (await resp.json()) as ActionResult;
+    const result = (await resp.json()) as ActionResult;
+    if (result?.success !== false) {
+      invalidateCashGameLobbyInFlight(tableId);
+    }
+    return result;
   } catch (err: unknown) {
     // Non-fatal — client-side leave still works via Supabase
     console.warn('[GameServerAPI] notifyServerLeave failed:', err);
@@ -1998,7 +2018,12 @@ export async function requestRabbitHunt(
       const data = (await resp.json().catch(() => null)) as RabbitHuntResult | null;
       if (storedLoginIdentity() !== owner)
         return { success: false, error: 'Rabbit Hunt Login Changed' };
-      if (data) return data;
+      if (data) {
+        if (data.success && typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+          ownProfileMod.invalidateOwnProfileCache(readLocalSession()?.userId ?? undefined);
+        }
+        return data;
+      }
       return { success: false, error: 'Rabbit Hunt Response Interrupted', retryable: true };
     } catch (err: unknown) {
       console.warn('[GameServerAPI] requestRabbitHunt failed:', err);

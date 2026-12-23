@@ -21,6 +21,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import * as ownProfileMod from '../../lib/ownProfile';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { reportError } from '../../utils/errorReporter';
 import { isPlatformStaffRole } from '../../utils/platformRoles';
@@ -47,11 +48,16 @@ export default function PlatformStaffGuard({ children }: { children: ReactNode }
     setDecision(null);
     (async () => {
       try {
-        const { data, error } = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('id', verifiedUserId)
-          .maybeSingle();
+        const cached =
+          typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+            ? await ownProfileMod.readCachedOrInFlightOwnProfile<{ role?: string | null }>(
+                verifiedUserId,
+                'role'
+              )
+            : null;
+        const { data, error } =
+          cached ??
+          (await supabase.from('profiles').select('role').eq('id', verifiedUserId).maybeSingle());
         if (error) throw error;
         if (!cancelled) {
           setDecision({
