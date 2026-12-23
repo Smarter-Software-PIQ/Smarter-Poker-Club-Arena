@@ -3028,6 +3028,9 @@ export interface HorseGameStateV2 extends HorseGameState {
       pool: number;
       ticketValue: number;
     } | null;
+    /** satelliteContextReadsThePlanThePoolFundsNow (default OFF): this context was completed from that plan while entry
+     *  is still open, so the field and the seats can both still grow. */
+    satelliteEntryStillOpen?: boolean;
     /** V37: live bounty per user id (cents) — the head, not the mean. */
     bountyByUser?: Record<string, number>;
   };
@@ -3353,6 +3356,9 @@ export function satelliteRead(
   const seats = t.satelliteSeats ?? t.spotsPaid ?? 0;
   const left = t.playersLeft ?? 0;
   if (seats <= 0 || left <= seats) return NO_SATELLITE;
+  // satelliteContextReadsThePlanThePoolFundsNow (default OFF): while entry is open nobody can wait for a seat: every new
+  // entry adds a player to outlast. No lock, no urgency, no seat bubble; the field and the stacks are still read.
+  if (t.satelliteEntryStillOpen === true) return NO_SATELLITE;
   /* ═══════════════════════════════════════════════════════════════════════
      A DUEL HAS NOBODY TO OUTLAST (2026-09-03)
      ═══════════════════════════════════════════════════════════════════════
@@ -3504,6 +3510,35 @@ export function satelliteDecisionContext(
       payoutPct: p.payoutPct.slice(),
       inMoney: p.inMoney,
       nearBubble: p.nearBubble,
+    },
+  };
+}
+
+/**
+ * satelliteContextReadsThePlanThePoolFundsNow (default OFF, read `=== true`; PLO lead-24 worker satshort24, 2026-12-22).
+ * Until entry closes a satellite has no award plan, its context carries `satellite_award_depth_unavailable` and every
+ * tournament reader stands aside, so the Horses play chips in a seat event. Every other tournament is read on today's
+ * field while its entry is open; on, a satellite is too: the seats are those the pool funds now (the fewest the final plan
+ * can give). While entry is open there is no bubble, no seat lock and nobody in the money. Only where the plan (and a
+ * pending rebuy answer) is the one gap; any other missing input keeps the context closed.
+ */
+export function satelliteContextOnTheCurrentPool(gs: HorseGameStateV2): HorseGameStateV2 {
+  const read = satelliteDecisionContext(gs, { satelliteSeatEquityDecidesBeforeChips: true });
+  const t = read.tournament;
+  if (read === gs || !t) return gs;
+  const open = [t.registrationOpen, t.lateRegistrationOpen, t.reentryOpen, t.rebuyOpen].some(
+    (v) => v !== false
+  );
+  if (!open) return read;
+  return {
+    ...read,
+    tournament: {
+      ...t,
+      inMoney: false,
+      nearBubble: false,
+      handForHand: false,
+      handForHandExpected: false,
+      satelliteEntryStillOpen: true,
     },
   };
 }
@@ -28859,6 +28894,29 @@ export class HorseLogic {
         noteDecisionRuleReceipt('horse_seat_roles_from_posts_decided', null, onPostedRoles);
       }
       return onPostedRoles;
+    }
+    // satelliteContextReadsThePlanThePoolFundsNow (default OFF): the whole decision reads the completed context.
+    // An outer frame, not a leg of the decision's own "decided" receipts: its answer has its own name
+    if (opts.satelliteContextReadsThePlanThePoolFundsNow === true) {
+      const read = satelliteContextOnTheCurrentPool(gameState);
+      if (read !== gameState) {
+        if (telemetryOn(opts)) noteFire('satellite_current_pool_context_seen');
+        const onCurrentPool = HorseLogic.decide(
+          player,
+          read,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        );
+        if (telemetryOn(opts)) {
+          noteFire('satellite_current_pool_context_decided');
+          noteDecisionRuleReceipt('satellite_current_pool_context_decided', null, onCurrentPool);
+        }
+        return onCurrentPool;
+      }
     }
     // satelliteSeatEquityDecidesBeforeChips (default OFF, the graded record) and its successor
     // satelliteSeatEquityDecidesOnce (default OFF, the same decisions at a bounded cost): the outermost frame of the
