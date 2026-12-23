@@ -42,4 +42,14 @@ describe('a club lobby surfaces pending KINGS CLUB ad offers cleanly', () => {
     expect(css).not.toMatch(/linear-gradient|radial-gradient/i);
     expect(css).not.toMatch(/#f59e0b|#fcd34d|#f5c542/i);
   });
+
+  it('shows a duplicate-account denial popup when free chips are auto-denied for a shared device', () => {
+    const src = readRepo('src/components/club/KingsClubLobbyOfferStrip.tsx');
+    expect(src).toContain('ca-kc-dup-denied-popup');
+    expect(src).toContain('duplicate_device');
+    expect(src).toContain(
+      'You Already Have Another Account On This Device And Are Not Eligible For Free Chips.'
+    );
+    expect(src).toContain('Club Messenger');
+  });
 });
