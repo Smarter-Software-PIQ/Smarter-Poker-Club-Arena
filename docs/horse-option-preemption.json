@@ -335,6 +335,26 @@
       ]
     },
     {
+      "id": "server/src/engine/HorseLogic.ts#omaha_paired_board_fold_priced_changed",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "omaha_paired_board_fold_priced_changed",
+            "plo6_river_shown_priced_changed",
+            "plo6_river_facing_composition_changed",
+            "plo6_facing_bet_line_priced_changed"
+          ],
+          "options": [
+            "omahaPairedBoardFoldIsPriced",
+            "plo6RiverFacingBetIsPricedOnShownHands",
+            "plo6RiverFacingBetIsCompositionPriced",
+            "plo6FacingBetIsLinePriced"
+          ]
+        }
+      ]
+    },
+    {
       "id": "server/src/engine/HorseLogic.ts#omaha_turn_pot_prior_call",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
@@ -402,24 +422,6 @@
             "omahaRiverBluffRollIsPriced",
             "omahaFlopTurnBluffRollIsPriced",
             "omahaBarrelPlanRollIsPriced"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "server/src/engine/HorseLogic.ts#plo6_river_shown_priced_changed",
-      "file": "server/src/engine/HorseLogic.ts",
-      "steps": [
-        {
-          "receipts": [
-            "plo6_river_shown_priced_changed",
-            "plo6_river_facing_composition_changed",
-            "plo6_facing_bet_line_priced_changed"
-          ],
-          "options": [
-            "plo6RiverFacingBetIsPricedOnShownHands",
-            "plo6RiverFacingBetIsCompositionPriced",
-            "plo6FacingBetIsLinePriced"
           ]
         }
       ]
@@ -587,13 +589,14 @@
       ],
       "why": "decideInternal: decided receipts with no option-off decision (null -> decision), each written by its own option's site once the decision is final; they report, they are not a chain. Order = receipt order in source. Whether one hides another's change is NOT measured (dead24, 2026-12-21)."
     },
-    "server/src/engine/HorseLogic.ts#plo6_river_shown_priced_changed@plo6_river_shown_priced_changed": {
+    "server/src/engine/HorseLogic.ts#omaha_paired_board_fold_priced_changed@omaha_paired_board_fold_priced_changed": {
       "order": [
+        "omahaPairedBoardFoldIsPriced",
         "plo6RiverFacingBetIsPricedOnShownHands",
         "plo6RiverFacingBetIsCompositionPriced",
         "plo6FacingBetIsLinePriced"
       ],
-      "why": "legs of one computation in the PLO6 river facing-bet price (shown-hand, composition and line pricing re-price one call/fold): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
+      "why": "receipt order in source: omahaPairedBoardFoldIsPriced is the first block of pairedBoardFold and returns when it stands the fold aside, so the PLO6 legs after it in that function are then not asked. It never acts on the PLO6 river, so it shares no node with the two river options; it shares the PLO6 cash turn with plo6FacingBetIsLinePriced, whose own priced answer still runs outermost after this stage and can overrule the call that was left standing (pairedfold25, 2026-12-22, read from source; not measured). The other three: legs of one computation in the PLO6 river facing-bet price (shown-hand, composition and line pricing re-price one call/fold): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
     }
   },
   "preemptions": [

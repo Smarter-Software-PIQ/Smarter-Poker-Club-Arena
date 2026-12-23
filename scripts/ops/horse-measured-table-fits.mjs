@@ -1074,6 +1074,42 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (t) => jamReferenceCells(t),
     recent: (ctx, refit, cells) => jamReferenceRecent(cells, refit),
   },
+  'omaha-paired-board-fold-price': {
+    table: 'src/engine/HorseOmahaPairedBoardFoldPriceTables.json',
+    kind: 'plo-paired-board-horse-cards',
+    unit: 'hand (a table of the Horses own play: every live opponent a Horse, every card known; the error of a cell is clustered by bettor)',
+    generator: 'scripts/ops/omaha-paired-board-fold-price-fit.mjs',
+    originalWindow: {
+      from: '2026-11-22T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'declared by the fit itself (pairedfold25, 2026-12-22): Nov 22 00:00 .. Dec 22 00:00 America/Chicago, every hand before the grade window of omahaPairedBoardFoldIsPriced, which starts no earlier than Dec 23 00:00 Chicago',
+    },
+    steps: (ctx) => [
+      node([
+        'scripts/ops/omaha-paired-board-fold-price-fit.mjs',
+        'fit',
+        '--in',
+        ctx.pages,
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) =>
+      Object.fromEntries(
+        Object.entries(t.cells ?? {}).map(([k, c]) => [k, { value: c[1], n: c[0] }])
+      ),
+    // the refit's own cells: mean equity, its error clustered by bettor, the bettors as the units
+    recent: (ctx, refit) =>
+      Object.fromEntries(
+        Object.entries(refit.cells ?? {}).map(([k, c]) => [
+          k,
+          { n: c[0], players: c[3], value: c[1], se: c[2], unit: 'bettor' },
+        ])
+      ),
+  },
   'holdem-tournament-short-stack-reshove-over-calls': {
     table: 'src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts',
     kind: 'nlh-tournament-reshove',
