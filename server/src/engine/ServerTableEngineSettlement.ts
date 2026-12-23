@@ -4729,7 +4729,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           !this.chipContinuityBackgroundFailed &&
           this.chipContinuity instanceof ChipContinuityTracker &&
           !Object.prototype.hasOwnProperty.call(this.chipContinuity, 'evaluate');
-        const deferChipContinuity = (): Promise<void> => {
+        const deferChipContinuity = (): void => {
           const priorContinuity = this.chipContinuityInFlight ?? Promise.resolve();
           const nextContinuity = priorContinuity
             .catch(() => undefined)
@@ -4755,7 +4755,6 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
               }
             })
             .catch(() => undefined);
-          return Promise.resolve();
         };
         if (canDeferChipContinuityToBackground) {
           deferChipContinuity();
