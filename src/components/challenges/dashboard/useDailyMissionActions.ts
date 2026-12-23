@@ -18,7 +18,11 @@ import {
   recordDailyMissionOperation,
 } from '../../../services/DailyMissionTelemetryService';
 import type { ToastContextValue } from '../../../components/common/Toast';
-import { focusAfterMissionUpdate, type TieredChallenge } from './missionPresentation';
+import {
+  activityLimitMessage,
+  focusAfterMissionUpdate,
+  type TieredChallenge,
+} from './missionPresentation';
 
 /**
  * Every balance-changing action on the Daily Challenges page: claim, streak
@@ -168,6 +172,12 @@ export function useDailyMissionActions({
           : paid.settlementDiamondBalance;
         if (!paid.dashboard) void loadChallenges(userId, 'silent');
 
+        if (paid.limitedIds.includes(challenge.id)) {
+          // The activity cap is a normal answer: the reward is still in the vault.
+          toast.info(activityLimitMessage(paid.diamondsCredited));
+          focusAfterMissionUpdate(`mission-card-${challenge.id}`);
+          return;
+        }
         if (alreadyClaimed && !newlyClaimed) {
           toast.info('You Already Claimed This One');
           focusAfterMissionUpdate(`mission-card-${challenge.id}`);
@@ -565,8 +575,11 @@ export function useDailyMissionActions({
           });
         }
       } else {
-        toast.info('Those Rewards Were Already Claimed.');
+        if (paid.limitedIds.length === 0) toast.info('Those Rewards Were Already Claimed.');
         focusAfterMissionUpdate('mission-board-title');
+      }
+      if (paid.limitedIds.length > 0) {
+        toast.info(activityLimitMessage(paid.claimedIds.length > 0 ? 0 : paid.diamondsCredited));
       }
     } catch (err) {
       reportError(err, 'DailyChallengesPage.claimAll_failed');

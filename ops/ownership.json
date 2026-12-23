@@ -476,7 +476,26 @@
         "supabase/migrations/*_diamond_spins_dead_versions_are_dropped.sql",
         "supabase/migrations/*_the_lucky_wheel_spin_counter_table_is_dropped.sql"
       ],
-      "functions": ["fn_poker_diamond_*", "fn_ca_diamond_*", "fn_diamond_*"]
+      "functions": [
+        "fn_poker_diamond_*",
+        "fn_ca_diamond_*",
+        "fn_diamond_*",
+        "fn_choice_round_moved"
+      ]
+    },
+    {
+      "lane": "diamond",
+      "paths": [
+        "supabase/migrations/*_diamond_spins_contract_seven_*.sql",
+        "tests/sql/diamond-spins-contract-seven.sql",
+        "tests/sql/diamond-spins-historical-rounds.sql",
+        "scripts/dev/test-diamond-spins-pool-race.sh",
+        "tests/fixtures/diamond-spins-contract-7.json",
+        "tests/diamond-spins-contract-seven-sends-no-odds.law.test.ts",
+        "docs/laws.d/diamond-spins-contract-seven-sends-no-odds.md",
+        "src/utils/sealedGame.ts"
+      ],
+      "functions": ["fn_wheel_spin_v7", "fn_wheel_spin_v7_core"]
     },
     {
       "lane": "money-and-accounting",

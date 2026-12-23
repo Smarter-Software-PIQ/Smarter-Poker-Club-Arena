@@ -7,6 +7,12 @@ function python(body){
   const result=spawnSync('python3',['-B','-c',`import importlib.util,json,os\nspec=importlib.util.spec_from_file_location('controller',${JSON.stringify(source.pathname)})\nm=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)\n${body}`],{encoding:'utf8',timeout:5000,env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}});
   assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);
 }
+test('the engine command check admits exactly the start line of the engine image',()=>{
+  const cmd=JSON.parse(readFileSync('server/Dockerfile','utf8').match(/^CMD (\[.*\])$/m)[1]);
+  const old=['node','dist/index.js'];
+  const r=python(`import base64\nrows=[]\nfor line,cfg in json.loads(${JSON.stringify(JSON.stringify([[cmd,cmd],[['/usr/local/bin/node',...cmd.slice(1)],cmd],[old,cmd],[cmd,old],[[...cmd,'--inspect'],cmd]]))}):\n rows.append(m.is_engine_command(('\\0'.join(line)+'\\0').encode(),cfg))\nprint(json.dumps(rows))`);
+  assert.deepEqual(r,[true,true,false,false,false],'ENGINE_COMMAND must be the Dockerfile CMD, or every production observation is refused');
+});
 test('closed operation identity prevents path, shell and arbitrary target selection',()=>{
   const r=python(`values=['1','12345678901234567890','0','../1','1;true','a','1\\n','1'*21]\nrows=[]\nfor v in values:\n try: rows.append(m.operation(v))\n except RuntimeError:rows.append('refused')\nprint(json.dumps(rows))`);
   assert.deepEqual(r,['1','12345678901234567890',...Array(6).fill('refused')]);

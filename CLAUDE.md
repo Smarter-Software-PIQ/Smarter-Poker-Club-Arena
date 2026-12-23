@@ -731,6 +731,14 @@ player counted), the gate waits on that, and `GameServer.drainHands()` parks
 every table at a hand boundary on SIGTERM — so hands are protected on EVERY
 restart path, not just the deploy workflow that remembered to ask.
 
+**3. The monthly lifetime diamond grant: STOPPED FOR HORSES (owner ruling
+December 22, 2026).** Lifetime VIP members receive 2,000 diamonds a month. Dan
+ordered that grant stopped for horses only and kept for every other lifetime
+member. `grant_lifetime_vip_monthly_diamonds` reads `is_horse` for that one
+purpose. Nothing already granted is taken back, a horse keeps its lifetime VIP
+and every other benefit, and the combined activity cap of the same day applies
+to horses and people identically. This exception is not a precedent.
+
 ### Previously open, now closed
 
 Both items above were open questions when this section was first written.

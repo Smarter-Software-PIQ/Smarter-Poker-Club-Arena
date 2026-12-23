@@ -435,4 +435,63 @@ describe('Daily Missions streak-freeze receipts', () => {
     );
     expect(mocks.reportError).toHaveBeenCalled();
   });
+
+  describe('the combined activity cap', () => {
+    const held = (overrides: Record<string, unknown> = {}) =>
+      claimReceipt({
+        claimedIds: [],
+        limitedIds: [CHALLENGE_ROW_ID],
+        limitReached: true,
+        diamonds: 0,
+        challengeDiamonds: 0,
+        milestoneDiamonds: 0,
+        diamondsCredited: 0,
+        ...overrides,
+      });
+    const answer = (receipt: unknown) =>
+      mocks.rpc.mockImplementation(async (name: string) =>
+        name === 'claim_daily_challenges'
+          ? { data: receipt, error: null }
+          : { data: null, error: { message: 'dashboard not read in this test' } }
+      );
+
+    it('reads a reward the cap held back as an answer, not as a broken receipt', async () => {
+      answer(held());
+      const result = await dailyChallengeService.claimChallenges(USER_ID, [CHALLENGE_ROW_ID]);
+      expect(result.limitedIds).toEqual([CHALLENGE_ROW_ID]);
+      expect(result.claimedIds).toEqual([]);
+      expect(result.diamondsCredited).toBe(0);
+      expect(mocks.emit).not.toHaveBeenCalled();
+    });
+
+    it('announces the balance when part of a held reward was paid', async () => {
+      answer(
+        held({
+          diamonds: 300,
+          challengeDiamonds: 300,
+          diamondsCredited: 300,
+          diamondBalance: 435,
+          settlementDiamondBalance: 435,
+          stats: { totalClaimed: 3, totalDiamondsEarned: 340 },
+        })
+      );
+      const result = await dailyChallengeService.claimChallenges(USER_ID, [CHALLENGE_ROW_ID]);
+      expect(result.diamondsCredited).toBe(300);
+      expect(mocks.emit).toHaveBeenCalledWith(
+        'DIAMOND_BALANCE_CHANGED',
+        expect.objectContaining({ delta: 300, newBalance: 435 })
+      );
+    });
+
+    it('still refuses a receipt that names one reward twice or leaves one out', async () => {
+      answer(held({ claimedIds: [CHALLENGE_ROW_ID] }));
+      await expect(
+        dailyChallengeService.claimChallenges(USER_ID, [CHALLENGE_ROW_ID])
+      ).rejects.toThrow();
+      answer(held({ limitedIds: [] }));
+      await expect(
+        dailyChallengeService.claimChallenges(USER_ID, [CHALLENGE_ROW_ID])
+      ).rejects.toThrow();
+    });
+  });
 });
