@@ -13,6 +13,9 @@ on:
       - supabase/migrations/20261217164610_multi_flight_stage_vocabulary_and_flight_memberships.sql
       - supabase/migrations/20261217165525_multi_flight_seal_continuation_and_single_flight_fence.sql
       - supabase/migrations/20261217172635_multi_flight_start_bag_and_merge_custody.sql
+      - supabase/migrations/20261217173915_multi_flight_registration_door_and_guarantee_waits_for_the_l.sql
+      - supabase/migrations/20261217174003_multi_flight_membership_follows_its_funding_receipt.sql
+      - scripts/ci/fixtures/multi-flight-door/production-preimages.json
       - scripts/ci/test-multi-flight-stages.py
       - scripts/ci/test-multi-day-stage-view.py
       - scripts/ci/test-multi-day-stage-foundation.py

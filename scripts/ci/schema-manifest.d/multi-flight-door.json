@@ -1,0 +1,11 @@
+{
+  "_owner": "lane-flights-door (tournaments lane). Migrations 20261217173915 (the later-flight registration door and the guarantee waiting for the last flight) and 20261217174003 (the membership trigger on funding receipts, daily window).",
+  "tables": [],
+  "functions": [
+    "fn_flight_registration_open",
+    "fn_flight_entry_stage",
+    "fn_multi_flight_entry_period_pending",
+    "fn_flight_membership_from_funding_receipt"
+  ],
+  "columns": {}
+}
