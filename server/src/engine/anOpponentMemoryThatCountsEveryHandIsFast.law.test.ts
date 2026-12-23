@@ -121,7 +121,9 @@ describe('LAW: opponentMemoryCountsEveryHand is cheap on a decision', () => {
       const cost = measureRelativeCost(
         () => run(true, telemetry),
         () => run(false, telemetry),
-        { warmupRounds: 2, rounds: 9 }
+        // 9 rounds read a true 1.00 as 0.93 to 1.06 on a busy machine (and failed once among 182 files): 41 rounds'
+        // fastest is the code's own cost. The limits are unchanged.
+        { warmupRounds: 3, rounds: 41 }
       );
       console.info(
         `[every-hand memory, telemetry ${telemetry ? 'on' : 'off'}] on ${cost.subjectMs.toFixed(2)} ms, off ${cost.referenceMs.toFixed(2)} ms, ratio ${cost.ratio.toFixed(3)}`
