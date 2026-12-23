@@ -223,6 +223,7 @@ export default function AgentManagementPage() {
   const [transferAgentId, setTransferAgentId] = useState<string | null>(null);
   const [showCommissionModal, setShowCommissionModal] = useState(false);
   const [commissionAgentId, setCommissionAgentId] = useState<string | null>(null);
+  const [showReferralAgentQueue, setShowReferralAgentQueue] = useState(false);
   const [commissionAgentName, setCommissionAgentName] = useState<string>('');
   const [showPlayerInviteModal, setShowPlayerInviteModal] = useState(false);
   // The agent's USER id, not the agents-table primary key. It used to hold
@@ -1213,6 +1214,15 @@ export default function AgentManagementPage() {
         {activeTab === 'agents' && (
           <section className="arena-case arena-ops-case" aria-label="Agents">
             {clubId && (
+              <div className="arena-switch arena-ops-keys">
+                <button type="button" onClick={() => setShowReferralAgentQueue((prev) => !prev)}>
+                  {showReferralAgentQueue
+                    ? 'Hide 40% Referral Agent Queue'
+                    : '40% Referral Agent Queue & Monday Dry-Run'}
+                </button>
+              </div>
+            )}
+            {clubId && showReferralAgentQueue && (
               <ReferralOwnerPanel
                 clubId={clubId}
                 onApproved={() => {

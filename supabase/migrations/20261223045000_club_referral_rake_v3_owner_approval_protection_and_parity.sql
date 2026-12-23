@@ -2150,6 +2150,9 @@ BEGIN
   IF v_b IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'probe failed for users_share_verified_phone';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: smarter_private.notify_upline_verification_status
@@ -2160,6 +2163,9 @@ BEGIN
   IF v_b IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'probe failed for notify_upline_verification_status';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: smarter_private.notify_unverified_referrals_batch
@@ -2170,6 +2176,9 @@ BEGIN
   IF v_n IS NULL OR v_n < 0 THEN
     RAISE EXCEPTION 'probe failed for notify_unverified_referrals_batch';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: smarter_private.settle_one_club_referrer_rake
@@ -2180,6 +2189,9 @@ BEGIN
   IF COALESCE((v_res ->> 'success')::boolean, true) <> false THEN
     RAISE EXCEPTION 'probe failed for settle_one_club_referrer_rake';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: smarter_private.settle_club_referral_rake_monday
@@ -2190,6 +2202,9 @@ BEGIN
   IF v_res IS NULL OR NOT (v_res ? 'settled') THEN
     RAISE EXCEPTION 'probe failed for settle_club_referral_rake_monday';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: public.fn_club_referral_rake_summary
@@ -2200,6 +2215,9 @@ BEGIN
   IF COALESCE((v_res ->> 'success')::boolean, true) <> false THEN
     RAISE EXCEPTION 'probe failed for fn_club_referral_rake_summary';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: public.fn_set_club_referral_downline_rakeback
@@ -2210,6 +2228,9 @@ BEGIN
   IF COALESCE((v_res ->> 'success')::boolean, true) <> false THEN
     RAISE EXCEPTION 'probe failed for fn_set_club_referral_downline_rakeback';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: public.fn_set_club_referral_default_downline_rakeback
@@ -2220,6 +2241,9 @@ BEGIN
   IF COALESCE((v_res ->> 'success')::boolean, true) <> false THEN
     RAISE EXCEPTION 'probe failed for fn_set_club_referral_default_downline_rakeback';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: public.fn_request_club_agent_from_referrals
@@ -2230,6 +2254,9 @@ BEGIN
   IF COALESCE((v_res ->> 'success')::boolean, true) <> false THEN
     RAISE EXCEPTION 'probe failed for fn_request_club_agent_from_referrals';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: public.fn_review_club_referral_agent_request
@@ -2240,6 +2267,9 @@ BEGIN
   IF COALESCE((v_res ->> 'success')::boolean, true) <> false THEN
     RAISE EXCEPTION 'probe failed for fn_review_club_referral_agent_request';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: public.fn_club_referral_owner_overview
@@ -2250,6 +2280,9 @@ BEGIN
   IF COALESCE((v_res ->> 'success')::boolean, true) <> false THEN
     RAISE EXCEPTION 'probe failed for fn_club_referral_owner_overview';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: public.fn_club_referral_my_downline_rakeback
@@ -2260,6 +2293,9 @@ BEGIN
   IF COALESCE((v_res ->> 'success')::boolean, true) <> false THEN
     RAISE EXCEPTION 'probe failed for fn_club_referral_my_downline_rakeback';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: public.fn_nudge_club_referral_verification
@@ -2270,6 +2306,9 @@ BEGIN
   IF COALESCE((v_res ->> 'success')::boolean, true) <> false THEN
     RAISE EXCEPTION 'probe failed for fn_nudge_club_referral_verification';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: public.fn_attach_missed_club_referral_code
@@ -2280,6 +2319,9 @@ BEGIN
   IF COALESCE((v_res ->> 'success')::boolean, true) <> false THEN
     RAISE EXCEPTION 'probe failed for fn_attach_missed_club_referral_code';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 -- @probe-for: public.fn_club_referral_check_unverified
@@ -2290,6 +2332,9 @@ BEGIN
   IF COALESCE((v_res ->> 'success')::boolean, true) <> false THEN
     RAISE EXCEPTION 'probe failed for fn_club_referral_check_unverified';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $$;
 
 COMMIT;
