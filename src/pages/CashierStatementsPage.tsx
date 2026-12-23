@@ -896,9 +896,8 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                           </button>
                           <div className={styles.entryRef}>
                             <span className={styles.refShort}>
-                              {/* Records made in the same minute share their first eight characters. */}
-                              Ref {entry.reference.id.slice(0, 8).toUpperCase()}-
-                              {entry.reference.id.slice(-4).toUpperCase()}
+                              {/* Two records of one minute can share their first eight characters. */}
+                              {`Ref ${entry.reference.id.slice(0, 8).toUpperCase()}-${entry.reference.id.slice(-4).toUpperCase()}`}
                             </span>
                             <button
                               type="button"
