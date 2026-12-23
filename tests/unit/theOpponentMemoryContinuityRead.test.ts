@@ -116,6 +116,9 @@ describe('the live read of a Horse`s opponent memory', () => {
     expect(sql.trimStart().startsWith('WITH ')).toBe(true);
     expect(sql).not.toMatch(/\b(insert|update|delete|alter|create|drop|grant|truncate)\b/i);
     expect(sql.split(';').filter((s) => s.trim() !== '')).toHaveLength(1);
+    // hand_history is read by key only: with nested loops off, a plain join walks the whole table and times out
+    expect(sql).toMatch(/FROM public\.hand_history WHERE id = ANY \(ARRAY\(/);
+    expect(sql).not.toMatch(/JOIN public\.hand_history/);
     // the one row it returns is built from counts only
     const returned = sql.slice(sql.lastIndexOf('SELECT jsonb_build_object'));
     expect(returned).not.toMatch(/hand_id|uid|hid|oid|\bseat\b|players/);
