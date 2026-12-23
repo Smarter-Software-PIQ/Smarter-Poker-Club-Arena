@@ -78,24 +78,20 @@ COMMENT ON COLUMN public.feature_pricing.diamond_cost_without_vip IS
 COMMENT ON COLUMN public.feature_pricing.monthly_free_without_vip IS
   'Free uses a UTC calendar month for a player without VIP. Read for throwable only; a VIP reads fn_vip_monthly_allowance.';
 
-DO $prices$
-DECLARE n integer;
-BEGIN
-  UPDATE public.feature_pricing f
-     SET diamond_cost = w.member, diamond_cost_without_vip = w.without,
-         monthly_free_without_vip = w.free, usage_type = w.usage, description = w.description
-    FROM (VALUES
-      ('rabbit_hunt', 5, 10, NULL::integer, 'per_use', 'See the cards that would have come'),
-      ('time_bank_seconds', 5, 15, NULL, 'per_use', 'Extra time bank (20 seconds)'),
-      ('auto_time_bank', 0, 30, NULL, 'per_session', 'Auto time bank for the session'),
-      ('throwable', 1, 2, 10, 'per_use', 'Throw item at table'),
-      ('offline_protection', 0, 20, NULL, 'per_session', 'Protect from timeout when offline'),
-      ('show_stack_bb', 0, 0, NULL, 'per_session', 'Display stack in big blinds')
-    ) AS w(feature, member, without, free, usage, description)
-   WHERE f.feature = w.feature;
-  GET DIAGNOSTICS n = ROW_COUNT;
-  IF n <> 6 THEN RAISE EXCEPTION 'Expected 6 table feature prices, found %', n; END IF;
-END $prices$;
+-- An upsert, so a copy of the schema without its rows ends with the same six prices.
+INSERT INTO public.feature_pricing AS f
+  (feature, diamond_cost, diamond_cost_without_vip, monthly_free_without_vip, usage_type, description)
+VALUES
+  ('rabbit_hunt', 5, 10, NULL, 'per_use', 'See the cards that would have come'),
+  ('time_bank_seconds', 5, 15, NULL, 'per_use', 'Extra time bank (20 seconds)'),
+  ('auto_time_bank', 0, 30, NULL, 'per_session', 'Auto time bank for the session'),
+  ('throwable', 1, 2, 10, 'per_use', 'Throw item at table'),
+  ('offline_protection', 0, 20, NULL, 'per_session', 'Protect from timeout when offline'),
+  ('show_stack_bb', 0, 0, NULL, 'per_session', 'Display stack in big blinds')
+ON CONFLICT (feature) DO UPDATE
+  SET diamond_cost = EXCLUDED.diamond_cost, diamond_cost_without_vip = EXCLUDED.diamond_cost_without_vip,
+      monthly_free_without_vip = EXCLUDED.monthly_free_without_vip, usage_type = EXCLUDED.usage_type,
+      description = EXCLUDED.description;
 
 CREATE FUNCTION public.fn_feature_price(p_user_id uuid, p_feature text)
  RETURNS integer
