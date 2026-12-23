@@ -828,7 +828,7 @@ BEGIN
     OR (smarter_private.diamond_activity_terms_on(today-1)).version IS NOT NULL THEN
   RAISE EXCEPTION 'The social limit, the egg limit or the opening date is wrong'; END IF;
  -- These three are read from catalog rows, which a copy of the schema without its data does not have.
- IF EXISTS (SELECT FROM public.diamond_reward_catalog) AND (
+ IF (SELECT count(*)=3 FROM public.diamond_reward_catalog WHERE action_key IN ('reaction','video_watch','easter_egg')) AND (
     smarter_private.diamond_activity_kind('reaction','x',NULL) IS DISTINCT FROM 'social'
     OR smarter_private.diamond_activity_kind('video_watch','x',NULL) IS DISTINCT FROM 'social'
     OR smarter_private.diamond_activity_kind('easter_egg','x',NULL) IS NULL
