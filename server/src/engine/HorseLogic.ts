@@ -1795,6 +1795,7 @@ import {
 import { takeOwnHistoryAsOfReadHydrated } from './horseDecision/ownHistoryAsOfReadReceipt.js';
 import { takeStyleEvidenceFloorRead } from './horseDecision/styleEvidenceFloor.js';
 import { takeEntryFloorRead } from './horseDecision/entryReadFloorReceipt.js';
+import { takeOneMemoryRead } from './horseDecision/oneOpponentMemoryReceipt.js';
 import { takeFloorPfrRead } from './horseDecision/floorPfrReadReceipt.js';
 import { liveHorsePhase8Safety } from './HorsePhase8Safety.js';
 import { performance } from 'node:perf_hooks';
@@ -18976,6 +18977,15 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
       if (entryFloorRead.seeding) noteDecisionRuleReceipt('entry_floor_read_seeding', null, final);
       if (entryFloorRead.read) noteDecisionRuleReceipt('entry_floor_read', null, final);
       if (entryFloorRead.differs) noteDecisionRuleReceipt('entry_floor_read_differs', null, final);
+    }
+  }
+  // horseHoldsOneMemoryOfAnOpponent PER-HAND RECEIPTS (membug25, telemetry only): this decision read the seated
+  // players from the Horse's one memory (or, seeding, did not).
+  if (omahaDecideDepth === 1) {
+    const oneMemory = takeOneMemoryRead();
+    if (oneMemory && opts.horseHoldsOneMemoryOfAnOpponent === true && telemetryOn(opts)) {
+      if (oneMemory.seeding) noteDecisionRuleReceipt('one_opponent_memory_seeding', null, final);
+      else noteDecisionRuleReceipt('one_opponent_memory_read', null, final);
     }
   }
   // preflopRaiseReadsTheFloorRecordWindowed PER-HAND RECEIPTS (readsB2-24, telemetry only): this decision's pfr rate
