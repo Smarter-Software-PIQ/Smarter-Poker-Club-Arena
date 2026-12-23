@@ -162,6 +162,18 @@ describe('A. no Club Arena surface turns Diamonds into VIP', () => {
       'A later migration redefines a retired Diamond-for-VIP or dead VIP function. VIP is bought with money only.'
     ).toEqual([]);
   });
+
+  // The database refuses an active Diamond price by constraint. Undoing the fix
+  // therefore starts with dropping that constraint, or switching a price on.
+  it('no later migration lifts the pricing constraints or switches a Diamond VIP price on', () => {
+    const lifts =
+      /DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?(?:vip_pricing_no_diamond_price_is_active|iap_products_vip_is_the_ruled_monthly_price)|(?:UPDATE|INSERT\s+INTO)\s+(?:ONLY\s+)?(?:public\.)?vip_pricing\b[^;]*\btrue\b/i;
+    expect(lifts.test('UPDATE public.vip_pricing SET is_active = true;')).toBe(true);
+    const later = readdirSync(join(ROOT, 'supabase/migrations'))
+      .filter((name) => name.endsWith('.sql') && name.slice(0, 14) > '20261223045248')
+      .filter((name) => lifts.test(read(`supabase/migrations/${name}`).replace(/--[^\n]*/g, ' ')));
+    expect(later, 'VIP is bought with money only.').toEqual([]);
+  });
 });
 
 describe('B. no store path sells VIP at a price the ruling does not name', () => {

@@ -8,13 +8,10 @@ import { gameChips } from '../utils/bonusGameBudget';
  * and it auto pays 1.5x there spin in chips if not played"). The server pays
  * it; this service only reads what it paid, so the player is told.
  *
- * THE SERVER DOOR IS NOT INSTALLED YET. The rule's own migration
- * (20261223021500) writes public.diamond_spins_unplayed_settlements, which is
- * service-role only, and a separate migration adds the two functions below.
- * Until they are installed UNPLAYED_NOTICE_DOOR is null: `unseen` answers with
- * no notices and sends nothing, so nothing on screen is invented and no
- * request fails. The day they are installed their names go here and the
- * notice lights up with no other change.
+ * The rule (migration 20261223021500) writes what it paid to
+ * public.diamond_spins_unplayed_settlements, which is service-role only. The
+ * two functions below (migration 20261223045900) are the player's door to
+ * their own rows of it.
  *
  * THE CONTRACT (both SECURITY DEFINER, auth.uid() scoped, granted to
  * `authenticated` only):
@@ -36,12 +33,6 @@ import { gameChips } from '../utils/bonusGameBudget';
  *   fn_diamond_spins_unplayed_ack(p_club_id uuid, p_ids uuid[]) returns jsonb
  *     { "ok": true, "acknowledged": integer }  -- idempotent
  */
-export interface UnplayedNoticeDoor {
-  read: string;
-  acknowledge: string;
-}
-export const UNPLAYED_NOTICE_DOOR = null as UnplayedNoticeDoor | null;
-
 export type UnplayedGame = DiamondBonusGame | 'cards';
 export interface UnplayedSettlement {
   id: string;
@@ -120,18 +111,18 @@ export function parseUnplayedSettlements(value: unknown): UnplayedSettlement[] {
 export const UnplayedGameService = {
   /** The caller's settled games they have not been told about. */
   async unseen(clubId: string): Promise<UnplayedSettlement[]> {
-    const door = UNPLAYED_NOTICE_DOOR;
-    if (!door) return [];
-    const { data, error } = await supabase.rpc(door.read as never, { p_club_id: clubId } as never);
+    const { data, error } = await supabase.rpc(
+      'fn_diamond_spins_unplayed_notices' as never,
+      { p_club_id: clubId } as never
+    );
     if (error) throw error;
     return parseUnplayedSettlements(data);
   },
   /** The player has read these. Idempotent at the server. */
   async acknowledge(clubId: string, ids: string[]): Promise<void> {
-    const door = UNPLAYED_NOTICE_DOOR;
-    if (!door || ids.length === 0) return;
+    if (ids.length === 0) return;
     const { error } = await supabase.rpc(
-      door.acknowledge as never,
+      'fn_diamond_spins_unplayed_ack' as never,
       { p_club_id: clubId, p_ids: ids } as never
     );
     if (error) throw error;
