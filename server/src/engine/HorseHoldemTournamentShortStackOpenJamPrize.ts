@@ -65,6 +65,23 @@ export function shortOpenJamPrizeWork(): number {
   return prizeValueWork;
 }
 
+const NO_ROWS = new Float64Array(0);
+const FIRST_STEP = Math.expm1(SHORT_OPEN_JAM_CLOCK_STEP);
+const SECOND_STEP = Math.expm1(2 * SHORT_OPEN_JAM_CLOCK_STEP);
+
+/** The players of the hand folded in so far, one node per stack in the order given: what each count of them (one
+ *  column per count) is worth at every grid point. Two outcomes that begin with the same players share the nodes. */
+interface TableNode {
+  readonly before: TableNode | null;
+  readonly stack: number;
+  readonly width: number;
+  /** column j is rows[j * size + grid point] */
+  rows: Float64Array;
+  size: number;
+  upTo: number;
+  readonly next: Map<number, TableNode>;
+}
+
 /**
  * The exact Malmuth-Harville prize value of one player, by quadrature. In that model every live player finishes at an
  * independent exponential clock with a rate proportional to his stack, and a player's place is one plus the players whose clock rang
@@ -78,12 +95,16 @@ export class PrizeValue {
   private readonly scale: number;
   /** by grid point: the clock, and the fixed players' part at it once asked for */
   private readonly clocks: number[] = [];
-  private readonly kept: Float64Array[] = [];
+  private readonly kept: number[][] = [];
   /** the first grid point: about one chance in a hundred that anybody has rung */
   private readonly from: number;
   private readonly rateSum: number;
   /** a stack's chance to have rung by each grid point (from `from` on), filled as far as it was asked */
   private readonly rung = new Map<number, { upTo: number; chance: Float64Array }>();
+
+  /** for `at`: the nodes of the hand's players, and the weight of every grid point for a stack asked about */
+  private table: TableNode | null = null;
+  private readonly weights = new Map<number, Float64Array>();
 
   constructor(
     otherTables: readonly number[],
@@ -108,13 +129,18 @@ export class PrizeValue {
       kept = { upTo: 0, chance: new Float64Array(count + 16) };
       this.rung.set(stack, kept);
     }
-    for (; kept.upTo < count; kept.upTo++)
-      kept.chance[kept.upTo] = rungBy(stack * this.scale * this.clocks[kept.upTo]!);
-    return kept.chance;
+    const { chance } = kept;
+    if (kept.upTo < count) {
+      const { clocks } = this;
+      const rate = stack * this.scale;
+      for (let g = kept.upTo; g < count; g++) chance[g] = rungBy(rate * clocks[g]!);
+      kept.upTo = count;
+    }
+    return chance;
   }
 
   /** Expected prize when j players of this table (0..tableSeats) and any number of the others rang before clock t. */
-  private atClock(grid: number): Float64Array {
+  private atClock(grid: number): number[] {
     const known = this.kept[grid];
     if (known) return known;
     const t = this.clocks[grid]!;
@@ -123,7 +149,8 @@ export class PrizeValue {
     let open = rates.length;
     while (open > 0 && this.rates[open - 1]! * t > 25) open--;
     const certain = this.rates.length - open;
-    const out = new Float64Array(this.tableSeats + 1);
+    const out: number[] = [];
+    for (let j = 0; j <= this.tableSeats; j++) out.push(0);
     const paid = this.payouts.length - certain;
     if (paid <= 0) {
       this.kept[grid] = out;
@@ -147,13 +174,15 @@ export class PrizeValue {
       const none = (1 - p) * (1 - r);
       const both = p * r;
       const one = 1 - none - both;
-      const reach = 6 * Math.sqrt(variance + 1) + 4;
-      const top = Math.min(paid, hi + 2, Math.ceil(mean + reach));
+      // with ten or fewer players no count is ever further than this from the mean
+      const reach = open <= 10 ? 10 : 6 * Math.sqrt(variance + 1) + 4;
+      const top =
+        open <= 10 ? Math.min(paid, hi + 2) : Math.min(paid, hi + 2, Math.ceil(mean + reach));
       for (let k = top + 2; k >= lo + 2; k--)
         dist[k] = dist[k]! * none + dist[k - 1]! * one + dist[k - 2]! * both;
       hi = top;
       prizeValueWork += hi - lo + 1;
-      while (lo < mean - reach && lo < hi) dist[lo++ + 2] = 0;
+      while (open > 10 && lo < mean - reach && lo < hi) dist[lo++ + 2] = 0;
     }
     for (let j = 0; j <= this.tableSeats; j++) {
       let sum = 0;
@@ -208,6 +237,120 @@ export class PrizeValue {
       value += weight * sum;
     }
     return value;
+  }
+
+  /**
+   * The same value as `of`, for a decision that asks about many outcomes of one hand: list the players an outcome leaves alone
+   * first, in one order. What the outcomes have in common (those players, the Horse's own stack) is computed once. Equal to
+   * `of` up to the order of the additions (1e-13 of the prizes; the all-in call's law).
+   */
+  at(hero: number, table: readonly number[]): number {
+    let sum = 0;
+    let players = 0;
+    let last = 0;
+    for (const stack of table)
+      if (stack > 0) {
+        sum += stack;
+        players++;
+        last = stack;
+      }
+    if (!(hero > 0)) return this.payouts[this.rates.length + players] ?? 0;
+    if (players > this.tableSeats)
+      throw new Error('PrizeValue.at: more players than the table was given');
+    const rate = hero * this.scale;
+    const count = Math.max(
+      1,
+      Math.ceil(Math.log(30 / rate) / SHORT_OPEN_JAM_CLOCK_STEP) - this.from + 1
+    );
+    while (this.clocks.length < count)
+      this.clocks.push(Math.exp((this.from + this.clocks.length) * SHORT_OPEN_JAM_CLOCK_STEP));
+    // every player but the last is folded in once for all the outcomes that begin with him; the last is read with the weights
+    let node = (this.table ??= this.nodeAfter(null, 0));
+    let left = players;
+    for (const stack of table) {
+      if (!(stack > 0)) continue;
+      if (--left === 0) break;
+      let next = node.next.get(stack);
+      if (next === undefined) {
+        next = this.nodeAfter(node, stack);
+        node.next.set(stack, next);
+      }
+      node = next;
+    }
+    this.fill(node, count);
+    // below the first grid point: as in `of`
+    const start = this.clocks[0]!;
+    const first = this.payouts[0] ?? 0;
+    const rest = this.rateSum + sum * this.scale;
+    let value =
+      SHORT_OPEN_JAM_CLOCK_STEP *
+      rate *
+      start *
+      (first / FIRST_STEP -
+        ((first * (rest + rate) - (this.payouts[1] ?? 0) * rest) * start) / SECOND_STEP);
+    let weight = this.weights.get(hero);
+    if (weight === undefined) {
+      weight = new Float64Array(count);
+      for (let g = 0; g < count; g++) {
+        const x = rate * this.clocks[g]!;
+        const w = x * silentAt(x) * SHORT_OPEN_JAM_CLOCK_STEP;
+        weight[g] = w < 1e-12 ? 0 : w;
+      }
+      this.weights.set(hero, weight);
+    }
+    const { rows, size } = node;
+    if (players === 0) {
+      for (let g = 0; g < count; g++) value += weight[g]! * rows[g]!;
+    } else {
+      const rung = this.chances(last, count);
+      for (let g = 0; g < count; g++) {
+        const p = rung[g]!;
+        value += weight[g]! * (rows[g]! * (1 - p) + rows[size + g]! * p);
+      }
+    }
+    prizeValueWork += 2 * count;
+    return value;
+  }
+
+  private nodeAfter(before: TableNode | null, stack: number): TableNode {
+    const width = before === null ? this.tableSeats + 1 : before.width - 1;
+    return { before, stack, width, rows: NO_ROWS, size: 0, upTo: 0, next: new Map() };
+  }
+
+  /** The columns of a node up to `count` grid points. */
+  private fill(node: TableNode, count: number): void {
+    if (node.upTo >= count) return;
+    const { before, width, upTo } = node;
+    if (before !== null) this.fill(before, count);
+    if (node.size < count) {
+      const size = count + 16;
+      const grown = new Float64Array(size * width);
+      for (let j = 0; j < width; j++)
+        for (let g = 0; g < upTo; g++) grown[j * size + g] = node.rows[j * node.size + g]!;
+      node.rows = grown;
+      node.size = size;
+    }
+    const { rows, size } = node;
+    if (before === null) {
+      for (let g = upTo; g < count; g++) {
+        const prize = this.atClock(g);
+        for (let j = 0, k = g; j < width; j++, k += size) rows[k] = prize[j]!;
+      }
+    } else {
+      const rung = this.chances(node.stack, count);
+      const from = before.rows;
+      for (let j = 0; j < width; j++) {
+        const into = j * size;
+        const none = j * before.size;
+        const one = none + before.size;
+        for (let g = upTo; g < count; g++) {
+          const p = rung[g]!;
+          rows[into + g] = from[none + g]! * (1 - p) + from[one + g]! * p;
+        }
+      }
+      prizeValueWork += (count - upTo) * width;
+    }
+    node.upTo = count;
   }
 }
 
