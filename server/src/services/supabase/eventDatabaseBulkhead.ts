@@ -441,7 +441,9 @@ export type EventDbConcurrencyLane = 'general' | 'serialized_rebuy';
  */
 export const EVENT_DB_SERIALIZED_REBUY_RPCS: ReadonlySet<string> = new Set([
   'process_tournament_rebuy',
+  'fn_process_tournament_horse_addons_batch',
   'fn_move_tournament_player',
+  'fn_move_tournament_players_batch',
   'fn_eliminate_tournament_player_atomic',
   'fn_claim_tournament_bounty_elimination',
   'fn_collect_bounty',
@@ -468,6 +470,7 @@ export const EVENT_DB_SERIALIZED_REBUY_RPCS: ReadonlySet<string> = new Set([
  */
 export const EVENT_DB_LANE_PURCHASE_RPCS: ReadonlySet<string> = new Set([
   'process_tournament_rebuy',
+  'fn_process_tournament_horse_addons_batch',
   'fn_register_horse_for_tournament',
   'fn_register_horse_for_tournament_to_target',
   'fn_seat_horse_in_seat_first_game',
@@ -549,9 +552,11 @@ export const EVENT_DB_HIGH_OVER_MIDHAND_BURST_LIMIT = 16;
 export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   // F06 hand-dealing permit & continuation lifecycle
   'fn_f06_allocate_hand_number',
+  'fn_f06_allocate_hand_numbers_batch',
   'fn_f06_hand_number_state',
   'fn_f06_allocate_original_intent',
   'fn_f06_begin_hand',
+  'fn_f06_begin_and_retain_hand',
   'fn_f06_begin_hand_with_intent',
   'fn_f06_retain_hand_continuation',
   'fn_f06_claim_hand_continuation',
@@ -580,6 +585,7 @@ export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   'fn_ca_hand_post_commit_with_f06_receipt',
   // Atomic tournament seat move (unparks fenced gap-balance source tables)
   'fn_move_tournament_player',
+  'fn_move_tournament_players_batch',
   // Immediate rebuy decline (unblocks player elimination without queueing behind rebuy storms)
   'fn_decline_tournament_rebuy',
 ]);

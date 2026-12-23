@@ -1091,8 +1091,117 @@ export abstract class TournamentManagerBase {
    * never released while it is still mutating.
    */
   static readonly SWEEP_MUTATION_BATCH_SIZE = 20;
+  /** Chunk size for fn_process_tournament_horse_addons_batch (<= 32 SQL cap). */
+  static readonly BATCH_HORSE_ADD_ON_CHUNK_SIZE = 25;
+  /** Pool size for fn_f06_allocate_hand_numbers_batch (<= 64 SQL cap). */
+  static readonly F06_HAND_NUMBER_BATCH_SIZE = 32;
   /** Yield before one tournament can monopolize a physical scheduler slot. */
   static readonly SWEEP_WORK_BUDGET_MS = 5_000;
+  /** Test opt-in to exercise batch/fused tournament RPCs under mocked supabase.rpc. */
+  protected forceBatchTournamentRpcsForTest = false;
+  private batchHorseAddOnRpcUnavailable = false;
+  private f06BatchAllocatorRpcUnavailable = false;
+  private f06FusedBeginRetainRpcUnavailable = false;
+  private f06HandNumberPool: bigint[] = [];
+  private f06HandNumberPoolInFlight: Promise<void> | null = null;
+
+  protected static isMissingRpcError(error: unknown, rpcName: string): boolean {
+    if (!error || typeof error !== 'object') return false;
+    const code = String((error as { code?: unknown }).code ?? '').trim();
+    const message = String((error as { message?: unknown }).message ?? '');
+    return (
+      code === 'PGRST202' ||
+      code === 'PGRST203' ||
+      code === '42883' ||
+      (message.includes(rpcName) &&
+        (/Could not find the function/i.test(message) || /does not exist/i.test(message)))
+    );
+  }
+
+  protected canUseBatchTournamentRpcs(): boolean {
+    if (this.forceBatchTournamentRpcsForTest) return true;
+    const rpcFn = supabase.rpc as unknown as { mock?: unknown };
+    return rpcFn?.mock === undefined;
+  }
+
+  protected useBatchHorseAddOns(): boolean {
+    return false;
+  }
+
+  protected isManagedTableExcludedByBreak(_tableId: string, _engine: ServerTableEngine): boolean {
+    return false;
+  }
+
+  private async allocatePooledF06HandNumberAbove(floor: bigint): Promise<bigint | null> {
+    const minFloor = floor < 1_000_000n ? 1_000_000n : floor;
+    const discardBelowOrEqual = () => {
+      while (this.f06HandNumberPool.length > 0 && this.f06HandNumberPool[0]! <= minFloor) {
+        this.f06HandNumberPool.shift();
+      }
+    };
+    discardBelowOrEqual();
+    if (this.f06HandNumberPool.length > 0) {
+      return this.f06HandNumberPool.shift()!;
+    }
+    if (this.f06HandNumberPoolInFlight) {
+      await this.f06HandNumberPoolInFlight;
+      discardBelowOrEqual();
+      if (this.f06HandNumberPool.length > 0) {
+        return this.f06HandNumberPool.shift()!;
+      }
+      if (this.f06BatchAllocatorRpcUnavailable) return null;
+    }
+    let refillError: unknown = null;
+    const refill = (async () => {
+      const { data, error } = await supabase.rpc('fn_f06_allocate_hand_numbers_batch', {
+        p_floor: minFloor.toString(),
+        p_count: TournamentManagerBase.F06_HAND_NUMBER_BATCH_SIZE,
+      });
+      if (error) {
+        if (TournamentManagerBase.isMissingRpcError(error, 'fn_f06_allocate_hand_numbers_batch')) {
+          this.f06BatchAllocatorRpcUnavailable = true;
+          return;
+        }
+        refillError = error;
+        return;
+      }
+      if (!Array.isArray(data) || data.length === 0) {
+        refillError = new Error('f06_batch_allocation_empty');
+        return;
+      }
+      const parsed: bigint[] = [];
+      let prev = minFloor;
+      for (const item of data) {
+        const str = typeof item === 'bigint' ? item.toString() : String(item ?? '');
+        if (!/^[1-9][0-9]{0,18}$/.test(str)) {
+          refillError = new Error('f06_batch_allocation_invalid');
+          return;
+        }
+        const val = BigInt(str);
+        if (val <= prev || val > BigInt(Number.MAX_SAFE_INTEGER)) {
+          refillError = new Error('f06_batch_allocation_non_monotonic');
+          return;
+        }
+        prev = val;
+        parsed.push(val);
+      }
+      const merged = [...this.f06HandNumberPool, ...parsed].sort((a, b) =>
+        a < b ? -1 : a > b ? 1 : 0
+      );
+      this.f06HandNumberPool = merged.filter((v, idx) => idx === 0 || v !== merged[idx - 1]);
+    })();
+    this.f06HandNumberPoolInFlight = refill;
+    try {
+      await refill;
+    } finally {
+      if (this.f06HandNumberPoolInFlight === refill) this.f06HandNumberPoolInFlight = null;
+    }
+    if (this.f06BatchAllocatorRpcUnavailable) return null;
+    if (refillError) throw new Error('f06_allocation_unproven');
+    discardBelowOrEqual();
+    if (this.f06HandNumberPool.length === 0) throw new Error('f06_allocation_unproven');
+    return this.f06HandNumberPool.shift()!;
+  }
   /**
    * A SWEEP THAT CANNOT AFFORD ITS FIRST MUTATION NEVER MAKES ONE (2026-09-10).
    *
@@ -3492,6 +3601,7 @@ export abstract class TournamentManagerBase {
         throw new Error('f06_startup_permit_projection_unproven');
       const tableLifecycle = state.lifecycle;
       const handHighWater = BigInt(state.used_hand_number_max);
+      let tableHandFloor = handHighWater;
       const custodyId = nodeCrypto.randomUUID();
       const handAuthority = { tournamentId: this.tournamentId, leaseGeneration };
       // fn_f06_allocate_hand_number already calls fn_f06_hand_number_state
@@ -3506,6 +3616,31 @@ export abstract class TournamentManagerBase {
         bindTournamentDataAuthority(handAuthority, async () => {
           const attempt: AllocationProjection = { startedAtMs: Date.now(), prepared: false };
           projection = attempt;
+          if (
+            typeof this.canUseBatchTournamentRpcs === 'function' &&
+            this.canUseBatchTournamentRpcs() &&
+            !this.f06BatchAllocatorRpcUnavailable
+          ) {
+            if (current() && this.isManagedTableExcludedByBreak(tableId, engine)) {
+              this.holdSourceForItsBreak(tableId, engine);
+              throw new Error('f06_source_excluded_by_break');
+            }
+            // Yield one microtask so deal preparation's synchronous prefetchF06HandState()
+            // binds attempt.prepared = true before attempt.handNumber is populated.
+            await Promise.resolve();
+            if (!current()) throw new Error('f06_allocation_unproven');
+            const pooled = await this.allocatePooledF06HandNumberAbove(tableHandFloor);
+            if (pooled !== null) {
+              if (!current()) throw new Error('f06_allocation_unproven');
+              if (this.isManagedTableExcludedByBreak(tableId, engine)) {
+                this.holdSourceForItsBreak(tableId, engine);
+                throw new Error('f06_source_excluded_by_break');
+              }
+              tableHandFloor = pooled;
+              attempt.handNumber = pooled.toString();
+              return Number(pooled);
+            }
+          }
           const { data: allocation, error: allocationError } = await supabase.rpc(
             'fn_f06_allocate_hand_number',
             {
@@ -3551,6 +3686,7 @@ export abstract class TournamentManagerBase {
             throw new Error('f06_allocation_unproven');
           // Fill only the object issued above. A late reply cannot republish
           // an invalidated projection or overwrite another allocation.
+          if (BigInt(a.hand_number) > tableHandFloor) tableHandFloor = BigInt(a.hand_number);
           attempt.handNumber = a.hand_number;
           return Number(a.hand_number);
         }),
@@ -3691,12 +3827,16 @@ export abstract class TournamentManagerBase {
               BigInt(latest.used_hand_number_max) >= BigInt(Number.MAX_SAFE_INTEGER)
             )
               throw new Error('f06_fresh_hand_projection_unproven');
+            if (BigInt(latest.used_hand_number_max) > tableHandFloor) {
+              tableHandFloor = BigInt(latest.used_hand_number_max);
+            }
             if (BigInt(handNumber) <= BigInt(latest.used_hand_number_max))
               throw new Error('f06_allocator_below_durable_floor');
           }
           if (BigInt(handNumber) <= handHighWater)
             throw new Error('f06_allocator_below_durable_floor');
-          return new F06HandPermit(
+          if (BigInt(handNumber) > tableHandFloor) tableHandFloor = BigInt(handNumber);
+          const permit = new F06HandPermit(
             {
               tournament_id: this.tournamentId,
               lease_generation: leaseGeneration,
@@ -3712,11 +3852,17 @@ export abstract class TournamentManagerBase {
               // on the same explicit no-permit refusal as F06HandPermit. Never
               // infer absence from a transport failure or an existing permit.
               if (
-                name === 'fn_f06_begin_hand' &&
-                !result.error &&
-                result.data?.ok === false &&
-                result.data.reason === 'source_excluded' &&
-                result.data.permit_id === undefined &&
+                ((name === 'fn_f06_begin_hand' &&
+                  !result.error &&
+                  result.data?.ok === false &&
+                  result.data.reason === 'source_excluded' &&
+                  result.data.permit_id === undefined) ||
+                  (name === 'fn_f06_begin_and_retain_hand' &&
+                    !result.error &&
+                    result.data?.ok === false &&
+                    result.data.stage === 'begin_hand' &&
+                    result.data.reason === 'source_excluded' &&
+                    result.data.begin?.permit_id === undefined)) &&
                 current()
               ) {
                 this.holdSourceForItsBreak(tableId, engine);
@@ -3725,6 +3871,16 @@ export abstract class TournamentManagerBase {
             },
             current
           );
+          if (
+            typeof this.canUseBatchTournamentRpcs === 'function' &&
+            this.canUseBatchTournamentRpcs() &&
+            !this.f06FusedBeginRetainRpcUnavailable
+          ) {
+            permit.enableFusedBeginAndRetain(() => {
+              this.f06FusedBeginRetainRpcUnavailable = true;
+            });
+          }
+          return permit;
         })
       );
       if (!current() || !this.gameServer.tournamentRetirementCustody.admissionAllowed(tableId))
@@ -4657,12 +4813,102 @@ export abstract class TournamentManagerBase {
       }
     };
     try {
-      await Promise.all(
-        Array.from(
-          { length: Math.min(TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY, horseRows.length) },
-          () => worker()
-        )
-      );
+      if (
+        this.useBatchHorseAddOns() &&
+        !this.batchHorseAddOnRpcUnavailable &&
+        horseRows.length > 0
+      ) {
+        while (nextIndex < horseRows.length && mayContinue()) {
+          const chunk = horseRows.slice(
+            nextIndex,
+            nextIndex + TournamentManagerBase.BATCH_HORSE_ADD_ON_CHUNK_SIZE
+          );
+          if (chunk.length === 0) break;
+          let batchError: unknown = null;
+          let batchData: unknown = null;
+          try {
+            const reply = await supabase.rpc('fn_process_tournament_horse_addons_batch', {
+              p_tournament_id: this.tournamentId,
+              p_horse_ids: chunk.map((h) => h.id),
+              p_current_level: this.currentLevel,
+            });
+            if (reply.error) batchError = reply.error;
+            else batchData = reply.data;
+          } catch (error) {
+            batchError = error;
+          }
+          if (!this.running || this.eliminationSweepSignal?.aborted) break;
+          if (
+            batchError &&
+            TournamentManagerBase.isMissingRpcError(
+              batchError,
+              'fn_process_tournament_horse_addons_batch'
+            )
+          ) {
+            this.batchHorseAddOnRpcUnavailable = true;
+            break;
+          }
+          const payload = batchData as {
+            ok?: boolean;
+            results?: Array<{
+              horse_id?: string;
+              ok?: boolean;
+              taken?: boolean;
+              result?: { success?: boolean } | null;
+              error?: string | null;
+            }>;
+          } | null;
+          if (batchError || !payload || payload.ok !== true || !Array.isArray(payload.results)) {
+            const msg =
+              batchError && typeof (batchError as { message?: unknown }).message === 'string'
+                ? String((batchError as { message: string }).message)
+                : String(batchError ?? 'batch_horse_addons_invalid_response');
+            for (const h of chunk) {
+              this.addOnBatchCursor = h.id;
+              declined.set(msg, (declined.get(msg) || 0) + 1);
+            }
+            nextIndex += chunk.length;
+            continue;
+          }
+          const byId = new Map(
+            payload.results
+              .filter(
+                (r): r is NonNullable<typeof r> & { horse_id: string } =>
+                  typeof r?.horse_id === 'string'
+              )
+              .map((r) => [r.horse_id, r])
+          );
+          for (const h of chunk) {
+            this.addOnBatchCursor = h.id;
+            const entry = byId.get(h.id);
+            if (!entry || entry.ok !== true) {
+              const errMsg =
+                typeof entry?.error === 'string' && entry.error.length > 0
+                  ? entry.error
+                  : 'batch_addon_subtransaction_failed';
+              declined.set(errMsg, (declined.get(errMsg) || 0) + 1);
+              continue;
+            }
+            this.addOnAttemptedHorseIds.add(h.id);
+            completed++;
+            if (entry.taken === true || entry.result?.success === true) taken++;
+          }
+          nextIndex += chunk.length;
+        }
+      }
+      if (nextIndex < horseRows.length && mayContinue()) {
+        await Promise.all(
+          Array.from(
+            {
+              length: Math.min(
+                TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY,
+                horseRows.length - nextIndex
+              ),
+            },
+            () => worker()
+          )
+        );
+      }
     } finally {
       releaseFieldHold();
       if (!batchWasOpen) this.closeEliminationMutationBatch();
