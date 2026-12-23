@@ -36,8 +36,6 @@
 -- @replaces-md5: public.fn_use_throwable_v2(text,uuid)=2dbcbba5b79cee66a629bbc4659f446e
 -- @replaces-md5: public.fn_purchase_time_banks_v2(integer,uuid)=2d89feaa3849c247837f80749ddd7b41
 -- @replaces-md5: public.fn_purchase_feature_v2(uuid,text,uuid)=856eb7194d29bae660d0f05becf14ffd
--- @probe-for: public.fn_feature_price
--- @probe-for: public.fn_rabbit_hunt_charge_preview
 -- @probe-exempt: public.fn_consume_rabbit_hunt_v2 charges diamonds. tests/unit/nonVipPrices.pg.test.ts runs it on PostgreSQL at both prices.
 -- @probe-exempt: public.fn_reveal_rabbit_hunt charges diamonds. tests/unit/nonVipPrices.pg.test.ts runs it on PostgreSQL at both prices.
 -- @probe-exempt: public.fn_use_throwable_v2 charges diamonds. tests/unit/nonVipPrices.pg.test.ts runs it on PostgreSQL at both prices.
@@ -293,6 +291,8 @@ $after$)
   END IF;
 END $in_place$;
 
+-- @probe-for: public.fn_feature_price
+-- @probe-for: public.fn_rabbit_hunt_charge_preview
 DO $probe$
 BEGIN
   IF public.fn_feature_price(gen_random_uuid(), 'rabbit_hunt') IS DISTINCT FROM 10

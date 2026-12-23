@@ -37,13 +37,9 @@ vi.mock('../src/utils/errorReporter', () => ({
 }));
 
 const VIPMod = await import('../src/services/VIPService');
-const {
-  FEATURE_PRICING,
-  vipService,
-  isPurchasable,
-  loadFeaturePricing,
-  __resetFeaturePricingCache,
-} = VIPMod;
+const { FEATURE_PRICING, vipService } = VIPMod;
+const { isPurchasable, loadFeaturePricing, __resetFeaturePricingCache } =
+  await import('../src/services/featurePricingLoader');
 const { loadEntitlements } = await import('../src/pages/marketplace/marketplaceShared');
 
 const USER = '47965354-0e56-43ef-931c-ddaab82af765';

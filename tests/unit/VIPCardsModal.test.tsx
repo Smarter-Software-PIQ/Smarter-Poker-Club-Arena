@@ -1,6 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../../src/services/featurePricingLoader', () => ({
+  isPurchasable: () => true,
+  loadFeaturePricing: () => Promise.resolve({}),
+}));
 vi.mock('../../src/services/VIPService', () => ({
   VIP_MONTHLY_ALLOWANCES: {
     rabbitHunts: 500,
@@ -31,8 +35,6 @@ vi.mock('../../src/services/VIPService', () => ({
     };
     return (isVIP ? member : without)[feature] ?? (feature === 'show_stack_bb' || isVIP ? 0 : 1);
   },
-  isPurchasable: () => true,
-  loadFeaturePricing: vi.fn().mockResolvedValue({}),
 }));
 
 import { VIPCardsModal } from '../../src/components/vip/VIPCardsModal';

@@ -28,7 +28,8 @@
  */
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { vipService, featureCost, loadFeaturePricing } from '../../services/VIPService';
+import { vipService, featureCost } from '../../services/VIPService';
+import { loadFeaturePricing } from '../../services/featurePricingLoader';
 import './RabbitHunt.css';
 import { reportError } from '../../utils/errorReporter';
 /* Dan: "use the actual rabbit hunt dynamic image". Updated to the custom
@@ -80,10 +81,8 @@ export interface RabbitHuntProps {
    * The MEMBER price from the server's `feature_pricing` row, delivered with
    * the offer: the engine sends one number to the whole table, so it is right
    * for a VIP only. A player without VIP is shown `costWithoutVip` from the
-   * same row, read by loadFeaturePricing. Without it, The button used to render a hardcoded 5 from the client's
-   * FEATURE_PRICING while the charge came from that table, so repricing in the
-   * dashboard — which the migration explicitly supports — made the label lie.
-   * Falls back to the constant only if the offer arrived without one.
+   * same row, read by loadFeaturePricing. A repricing reaches both without a
+   * deploy. The constant is only the fallback for an offer without a price.
    */
   rabbitDiamondCost?: number | null;
   /** Authenticated player supplied by TablePage, the owner of the session. */

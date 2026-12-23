@@ -12,11 +12,11 @@ import {
   vipService,
   VIP_MONTHLY_ALLOWANCES,
   FEATURE_PRICING,
-  loadFeaturePricing,
   normalizeVIPPurchaseError,
   type VIPFeature,
   type VIPMonthlyLimits,
 } from '../services/VIPService';
+import { loadFeaturePricing } from '../services/featurePricingLoader';
 import type { VipStatus } from '../utils/vipStatus';
 import { reportError } from '../utils/errorReporter';
 import { VIPCardsModal } from '../components/vip/VIPCardsModal';

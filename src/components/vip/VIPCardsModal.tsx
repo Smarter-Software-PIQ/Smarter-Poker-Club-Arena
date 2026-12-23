@@ -15,10 +15,9 @@ import {
   VIP_MONTHLY_ALLOWANCES,
   FEATURE_PRICING,
   featureCost,
-  isPurchasable,
-  loadFeaturePricing,
+  type VIPFeature,
 } from '../../services/VIPService';
-import type { VIPFeature } from '../../services/VIPService';
+import { isPurchasable, loadFeaturePricing } from '../../services/featurePricingLoader';
 import type { VipStatus } from '../../utils/vipStatus';
 import { SpadeConsole, type ConsoleInk } from '../console/SpadeConsole';
 import { appNavigate } from '../../lib/routerBridge';

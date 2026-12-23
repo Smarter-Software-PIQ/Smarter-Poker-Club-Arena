@@ -48,6 +48,10 @@ vi.mock('../../src/hooks/useAuthUser', () => ({
   useAuthUser: () => ({ user: { id: 'account-a' } }),
 }));
 
+vi.mock('../../src/services/featurePricingLoader', () => ({
+  isPurchasable: () => true,
+  loadFeaturePricing: () => Promise.resolve({}),
+}));
 vi.mock('../../src/services/VIPService', () => ({
   VIP_MONTHLY_ALLOWANCES: {
     rabbitHunts: 500,
@@ -57,7 +61,6 @@ vi.mock('../../src/services/VIPService', () => ({
     tags: 1000,
     throwables: 500,
   },
-  loadFeaturePricing: () => Promise.resolve({}),
   FEATURE_PRICING: {
     rabbit_hunt: {
       cost: 5,

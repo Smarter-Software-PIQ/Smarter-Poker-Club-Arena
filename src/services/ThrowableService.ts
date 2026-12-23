@@ -24,7 +24,8 @@ import { isThrowableEventId } from '../throwables/identity';
 import { supabase } from '../lib/supabase';
 import { invalidateOwnProfileCache, readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { resolveVipStatus } from '../utils/vipStatus';
-import { featureCost, loadFeaturePricing } from './VIPService';
+import { featureCost } from './VIPService';
+import { loadFeaturePricing } from './featurePricingLoader';
 import stillManifest from '../throwables/stills.generated.json';
 
 const premiumStills: Record<string, Record<string, string>> = stillManifest;

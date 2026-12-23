@@ -20,9 +20,12 @@ vi.mock('../../src/hooks/useButtonImage', () => ({
   useButtonImage: () => '/rabbit.webp',
   useTimebankIcon: () => '/time-bank.webp',
 }));
+vi.mock('../../src/services/featurePricingLoader', () => ({
+  isPurchasable: () => true,
+  loadFeaturePricing: () => Promise.resolve({}),
+}));
 vi.mock('../../src/services/VIPService', () => ({
   featureCost: (_feature: string, isVIP: boolean) => (isVIP ? 5 : 10),
-  loadFeaturePricing: () => Promise.resolve({}),
   vipService: {
     checkVIPStatus: vi.fn().mockResolvedValue({
       isVIP: false,
