@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rehearses the two Diamond Spins dead-version migrations on a private
+# Rehearses the Diamond Spins dead-version migrations on a private
 # PostgreSQL cluster: the happy path, and every refusal the preimage guards
 # promise (docs/audits/2026-12-22-diamond-spins-dead-versions.md).
 #
@@ -13,7 +13,9 @@ set -euo pipefail
 export LC_ALL="${LC_ALL:-en_US.UTF-8}"
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 FUNCTIONS="$ROOT/supabase/migrations/20261223021748_diamond_spins_dead_versions_are_dropped.sql"
-TABLE="$ROOT/supabase/migrations/20261223022036_the_lucky_wheel_spin_counter_table_is_dropped.sql"
+# The table file arrives in a later pull request (a table is dropped only once
+# no serving client reads it); it is rehearsed here when it is present.
+TABLE=$(ls "$ROOT"/supabase/migrations/*_the_lucky_wheel_spin_counter_table_is_dropped.sql 2>/dev/null | tail -1 || true)
 BOOT="$ROOT/tests/fixtures/diamond-spins-dead-versions/bootstrap.sql"
 WORK="${TMPDIR:-/tmp}/ds-dead-versions-pg.$$"
 mkdir -p "$WORK"
@@ -71,11 +73,13 @@ functions_present() { count "SELECT count(*) FROM pg_proc WHERE pronamespace='pu
 fresh
 "${PSQL[@]}" -d rehearsal -f "$FUNCTIONS"
 [ "$(functions_present)" = 0 ] || { echo "FAIL: a dropped function survived"; exit 1; }
-"${PSQL[@]}" -d rehearsal -f "$TABLE"
-[ "$(count "SELECT to_regclass('public.user_lucky_wheel_spins') IS NULL")" = t ] || { echo "FAIL: the table survived"; exit 1; }
-[ "$(count "SELECT count(*) FROM pg_trigger WHERE tgrelid='public.profiles'::regclass")" = 0 ] || { echo "FAIL: a foreign-key trigger stayed on profiles"; exit 1; }
+if [ -n "$TABLE" ]; then
+  "${PSQL[@]}" -d rehearsal -f "$TABLE"
+  [ "$(count "SELECT to_regclass('public.user_lucky_wheel_spins') IS NULL")" = t ] || { echo "FAIL: the table survived"; exit 1; }
+  [ "$(count "SELECT count(*) FROM pg_trigger WHERE tgrelid='public.profiles'::regclass")" = 0 ] || { echo "FAIL: a foreign-key trigger stayed on profiles"; exit 1; }
+fi
 [ "$(count "SELECT bool_and((public.fn_wheel_spin_result(s)->>'ok')::boolean) FROM public.wheel_spins s")" = t ] || { echo "FAIL: a wheel spin no longer replays"; exit 1; }
-echo "ok   applied: three functions and the table are dropped, every stored version replays"
+echo "ok   applied: the three functions are dropped${TABLE:+ and the table with them}, every stored version replays"
 
 # 2. A caller appeared.
 fresh
@@ -109,12 +113,17 @@ fresh
 "${PSQL[@]}" -d rehearsal -c "INSERT INTO public.profiles VALUES ('00000000-0000-4000-8000-000000000001')" -c "INSERT INTO public.user_lucky_wheel_spins (user_id) VALUES ('00000000-0000-4000-8000-000000000001')"
 expect_refusal "a recorded lucky spin" "its door is dropped only while it is empty" "$FUNCTIONS"
 
-# 8. The table file refuses before its writer is gone, and when a row exists.
-fresh
-expect_refusal "the table before its writer" "20261223021748 drops it first" "$TABLE"
-"${PSQL[@]}" -d rehearsal -f "$FUNCTIONS"
-"${PSQL[@]}" -d rehearsal -c "INSERT INTO public.profiles VALUES ('00000000-0000-4000-8000-000000000002')" -c "INSERT INTO public.user_lucky_wheel_spins (user_id) VALUES ('00000000-0000-4000-8000-000000000002')"
-expect_refusal "a row in the table" "it is dropped only when empty" "$TABLE"
-[ "$(count "SELECT to_regclass('public.user_lucky_wheel_spins') IS NOT NULL")" = t ] || { echo "FAIL: a refusal dropped the table"; exit 1; }
+# 8. The table file, when present, refuses while a function still names the
+#    table and when a row exists.
+REFUSALS=6
+if [ -n "$TABLE" ]; then
+  fresh
+  expect_refusal "the table before its writer" "a function names user_lucky_wheel_spins" "$TABLE"
+  "${PSQL[@]}" -d rehearsal -f "$FUNCTIONS"
+  "${PSQL[@]}" -d rehearsal -c "INSERT INTO public.profiles VALUES ('00000000-0000-4000-8000-000000000002')" -c "INSERT INTO public.user_lucky_wheel_spins (user_id) VALUES ('00000000-0000-4000-8000-000000000002')"
+  expect_refusal "a row in the table" "it is dropped only when empty" "$TABLE"
+  [ "$(count "SELECT to_regclass('public.user_lucky_wheel_spins') IS NOT NULL")" = t ] || { echo "FAIL: a refusal dropped the table"; exit 1; }
+  REFUSALS=8
+fi
 
-echo "DIAMOND SPINS DEAD VERSIONS REHEARSAL PASSED: 1 application and 8 refusals"
+echo "DIAMOND SPINS DEAD VERSIONS REHEARSAL PASSED: 1 application and $REFUSALS refusals"

@@ -67,8 +67,9 @@
       }
     }
   },
-  "dropped_tables": {
-    "user_lucky_wheel_spins": "20261223022036_the_lucky_wheel_spin_counter_table_is_dropped.sql"
+  "dropped_tables": {},
+  "tables_awaiting_drop": {
+    "user_lucky_wheel_spins": "0 rows; its writer claim_lucky_wheel_spin is dropped by 20261223021748 and its last reader left src/ in the same pull request. The DROP TABLE waits for that client to be the one serving (scripts/ci/check-migration-n-minus-1-compat.mjs) and for the daily break (its foreign key locks profiles)."
   },
   "dropped_unversioned_functions": {
     "claim_lucky_wheel_spin": "20261223021748_diamond_spins_dead_versions_are_dropped.sql"

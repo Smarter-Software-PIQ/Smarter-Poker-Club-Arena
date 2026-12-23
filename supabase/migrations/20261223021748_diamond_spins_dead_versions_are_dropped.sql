@@ -36,8 +36,9 @@
 --     component was never reachable from the app, EXECUTE was taken from
 --     browser roles by 20260907232514, public.user_lucky_wheel_spins (its only
 --     record of a spin) holds 0 rows, and nothing names it. It is the only
---     writer of that table, which a second file drops in the daily break
---     (20261223022036, it needs a lock on profiles).
+--     writer of that table. The table itself is dropped by a later migration,
+--     once no serving client reads it (N-1 rule; the pull request that carries
+--     this file removes the last reader).
 --
 -- WHAT STAYS. Every other versioned object: each of wheel 1, 3, 4, 5 and 6,
 -- crash unversioned and 4 to 7, and choice unversioned and 4 to 9 holds

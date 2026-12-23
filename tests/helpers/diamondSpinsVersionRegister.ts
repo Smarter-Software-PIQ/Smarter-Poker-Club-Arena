@@ -34,6 +34,8 @@ export interface Register {
   evidence_read_at: string;
   games: Record<string, RegisterGame>;
   dropped_tables: Record<string, string>;
+  /** Dead tables whose DROP waits for the client that stopped reading them to be serving. */
+  tables_awaiting_drop: Record<string, string>;
   dropped_unversioned_functions: Record<string, string>;
   /** A body built from another with replace(): it inherits that body's calls. */
   derived_from: Record<string, string>;
