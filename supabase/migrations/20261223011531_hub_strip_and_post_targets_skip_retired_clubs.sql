@@ -167,6 +167,14 @@ AS $function$
   AND c.lifecycle_status = 'active' AND c.retired_at IS NULL
 $function$;
 
+-- The access these three already have, restated beside their new bodies.
+REVOKE ALL ON FUNCTION public.hub_my_games(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_my_games(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_list_my_post_targets() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_list_my_post_targets() TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_my_club_welcome_messages() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_my_club_welcome_messages() TO authenticated, service_role;
+
 -- The pilot's owner asks for his own lists. A copy of the schema with no rows
 -- still executes both bodies, for an account that belongs to nothing.
 -- @probe-for: public.fn_list_my_post_targets
