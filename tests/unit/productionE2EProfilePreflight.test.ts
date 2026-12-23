@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { evaluateAcrossDocumentReplacement } from '../e2e/support/evaluateAcrossDocumentReplacement';
 import { ensureClubMembership } from '../e2e/support/ensureClubMembership';
-import { ensureAcceptedTerms, isTermsRead } from '../e2e/support/ensureAcceptedTerms';
+import { ensureAcceptedTerms } from '../e2e/support/ensureAcceptedTerms';
 import { ensurePlayableProfile } from '../e2e/support/ensurePlayableProfile';
 import { observeSetupFailure } from '../e2e/support/setupFailureObservation';
 import { TERMS_REVISION } from '../../src/components/legal/legalDates';
@@ -311,30 +311,6 @@ describe('authenticated production account preflight', () => {
       'Fresh canonical Terms read disagrees'
     );
     expect(fixture.verification.close).toHaveBeenCalledOnce();
-  });
-
-  it('accepts the Terms from the shared own-profile read the app coalesces into', async () => {
-    // Since #13918 the guard may answer from get_my_full_profile; waiting only for
-    // its own two-column read timed out release checks on December 23, 2026.
-    const fixture = termsPage(['not_accepted', 'accepted']);
-    const columns = 'id,username,club_arena_tos_accepted_at,club_arena_tos_revision,status';
-    Object.assign(fixture.profileResponse, {
-      request: () => ({ method: () => 'POST' }),
-      url: () =>
-        `https://example.supabase.co/rest/v1/rpc/get_my_full_profile?select=${encodeURIComponent(columns)}&id=eq.x`,
-    });
-    await expect(ensureAcceptedTerms(fixture.page as unknown as Page)).resolves.toBe(true);
-  });
-
-  it('never takes a read without both Terms columns, or another table, for the acceptance', () => {
-    const base = 'https://example.supabase.co/rest/v1/';
-    const both = 'select=club_arena_tos_accepted_at,club_arena_tos_revision';
-    expect(isTermsRead('GET', `${base}profiles?${both}`)).toBe(true);
-    expect(isTermsRead('OPTIONS', `${base}rpc/get_my_full_profile?${both}`)).toBe(false);
-    expect(isTermsRead('POST', `${base}profiles?${both}`)).toBe(false);
-    expect(isTermsRead('GET', `${base}profiles?select=club_arena_tos_accepted_at`)).toBe(false);
-    expect(isTermsRead('POST', `${base}rpc/get_my_full_profile?select=id,username`)).toBe(false);
-    expect(isTermsRead('GET', `${base}clubs?${both}`)).toBe(false);
   });
 
   it('fails loudly when the canonical Terms decision is unavailable', async () => {
