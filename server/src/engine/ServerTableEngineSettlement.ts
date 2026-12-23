@@ -1911,7 +1911,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       return;
     const variant = this.tableInfo?.game_variant;
     const maximumCash = isMaximumHorseCashStake(this.tableInfo);
-    if (!players.some((player) => player.is_horse)) return;
+    const horsePlayers = players.filter((player) => player.is_horse);
+    if (horsePlayers.length === 0) return;
     if (!isPlo5Variant(variant) && !maximumCash) return;
     // Never a Lightning table: its Cluster refills through the pooled
     // auto-rebuy on the session's anchor seat. A Cluster table whose
@@ -1936,7 +1937,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         maxBuyIn,
         smallBlind: this.tableInfo?.small_blind,
         bigBlind: this.tableInfo?.big_blind,
-        players,
+        horsePlayers,
         horsesReloadedThisHand,
       })
     ) {

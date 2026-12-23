@@ -341,7 +341,6 @@ export function invalidateHorseTopUpClusterCache(clusterId?: string | null): voi
 
 export interface CachedHorseTopUpSkipPlayer {
   readonly user_id: string;
-  readonly is_horse?: boolean;
   readonly stack: number;
   readonly is_sitting_out?: boolean;
   readonly leave_pending?: boolean;
@@ -351,11 +350,11 @@ export interface CachedHorseTopUpSkipPlayer {
 /**
  * Zero-query warm-cache skip check for `topUpPlo5Horses` (`CA-P5-3`):
  * returns `true` when `clusterTopUpPlanCache` is warm (within 60s TTL),
- * `!cachedPlan.tablesWithPendingWrites.has(tableId)`, every seated horse in
- * `players` is already in `cachedPlan.knownUserIds` (with no `auto_rebuy`
- * flag mismatch), and zero `cachedPlan.chosen` horses in `players` (with
- * `stack > 0`, not leaving/sitting out, not reloaded this hand) want a
- * non-sliver reload (`>= bigBlind` on PLO5, or `> 0` on 1/2 maximum cash).
+ * `!cachedPlan.tablesWithPendingWrites.has(tableId)`, every pre-filtered seated
+ * horse in `horsePlayers` is already in `cachedPlan.knownUserIds` (with no
+ * `auto_rebuy` flag mismatch), and zero `cachedPlan.chosen` entries in
+ * `horsePlayers` (with `stack > 0`, not leaving/sitting out, not reloaded this
+ * hand) want a non-sliver reload (`>= bigBlind` on PLO5, or `> 0` on 1/2 maximum cash).
  */
 export function canSkipCachedHorseTopUpBatch(params: {
   tableId: string;
@@ -365,7 +364,7 @@ export function canSkipCachedHorseTopUpBatch(params: {
   maxBuyIn: number;
   smallBlind?: unknown;
   bigBlind?: unknown;
-  players: readonly CachedHorseTopUpSkipPlayer[];
+  horsePlayers: readonly CachedHorseTopUpSkipPlayer[];
   horsesReloadedThisHand?: ReadonlySet<string>;
   nowMs?: number;
 }): boolean {
@@ -377,7 +376,7 @@ export function canSkipCachedHorseTopUpBatch(params: {
     maxBuyIn,
     smallBlind,
     bigBlind,
-    players,
+    horsePlayers,
     horsesReloadedThisHand,
     nowMs = Date.now(),
   } = params;
@@ -399,8 +398,7 @@ export function canSkipCachedHorseTopUpBatch(params: {
     : Number.isFinite(bb) && bb > 0
       ? bb
       : Number.EPSILON;
-  for (const player of players) {
-    if (!player.is_horse) continue;
+  for (const player of horsePlayers) {
     if (!cachedPlan.knownUserIds.has(player.user_id)) {
       return false;
     }
