@@ -80,11 +80,12 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '1s';
--- 30 s, as 20261126021630 gives the same re-derive and doctrine read: the
--- doctrine alone took 1.2 s on production (2026-12-23) and over 5 s on the
--- rehearsal copy. Only functions are replaced, so no table lock is held long
+-- 60 s, as 20261126000707 gives the re-derive itself: the doctrine read (a
+-- regex walk over every function body) took 1.2 s on production (2026-12-23),
+-- and on the cold rehearsal copy the door finished inside 30 s on one runner
+-- and not on another. Only functions are replaced, so no table lock is held
 -- (tests/a-rematch-rederiving-migration-has-the-time-it-needs.law.test.ts).
-SET LOCAL statement_timeout = '30s';
+SET LOCAL statement_timeout = '60s';
 
 DO $pre$
 BEGIN
