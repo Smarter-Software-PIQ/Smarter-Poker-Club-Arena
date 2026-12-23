@@ -724,6 +724,7 @@ describe('Phase 6 Prime-Time (8:00-10:00 PM CST) 200-Table Hardening Laws', () =
       holdGateResolve = r;
     });
     let connectCount = 0;
+    let inFlightFoldQueries = 0;
     const expressSession = createLightningFoldSession({
       poolMax: 7,
       expressQueueMax: 14,
@@ -739,6 +740,7 @@ describe('Phase 6 Prime-Time (8:00-10:00 PM CST) 200-Table Hardening Laws', () =
             query: async (sql: string) => {
               if (sql.startsWith('SELECT current_user')) return { rows: [{ ok: true }] };
               if (sql === LIGHTNING_FOLD_SQL) {
+                inFlightFoldQueries++;
                 await holdGate;
                 return { rows: [{ result: { ok: true } }] };
               }
@@ -770,7 +772,10 @@ describe('Phase 6 Prime-Time (8:00-10:00 PM CST) 200-Table Hardening Laws', () =
         p_request_id: `b13cc1cf-8efc-4147-a262-${String(idx).padStart(12, '0')}`,
       })
     );
-    await new Promise<void>((r) => setTimeout(r, 10));
+    for (let tick = 0; tick < 16 && inFlightFoldQueries < 7; tick++) {
+      await Promise.resolve();
+    }
+    expect(inFlightFoldQueries).toBe(7);
     holdGateResolve();
     const foldResults = await Promise.all(concurrentFolds);
     expect(foldResults.every((r) => r !== null && r.error === null)).toBe(true);
