@@ -301,28 +301,30 @@ $$;
 CREATE FUNCTION public.fn_diamond_spin_returns_track() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
 DECLARE s public.wheel_spins; b text; pay numeric; game text; aw public.wheel_bonus_awards; sealed public.diamond_sealed_awards; x numeric:=0;
+ -- One function serves seven tables, so the row is read as data: every column named below exists on the table its branch is for.
+ r jsonb:=to_jsonb(NEW);
 BEGIN
  IF TG_TABLE_NAME='wheel_spins' THEN
-  IF COALESCE((NEW.receipt_v2->>'contract_version')::integer,0)<6 AND NOT(NEW.is_welcome OR NEW.bonus_ticket_id IS NOT NULL) THEN RETURN NULL; END IF;
-  b:=public.fn_diamond_spin_book_of(NEW.user_id,NEW.is_welcome,NEW.bonus_ticket_id,NEW.is_fixture);
+  IF COALESCE(((r->'receipt_v2')->>'contract_version')::integer,0)<6 AND NOT(COALESCE((r->>'is_welcome')::boolean,false) OR (r->>'bonus_ticket_id')::uuid IS NOT NULL) THEN RETURN NULL; END IF;
+  b:=public.fn_diamond_spin_book_of((r->>'user_id')::uuid,(r->>'is_welcome')::boolean,(r->>'bonus_ticket_id')::uuid,(r->>'is_fixture')::boolean);
   IF b IS NULL THEN RETURN NULL; END IF;
-  PERFORM public.fn_diamond_spin_returns_collect(NEW.host_id,b,NEW.spin_price_diamonds);
-  IF NEW.outcome_kind='chips' THEN pay:=NEW.prize_value_chips*100;
-  ELSIF NEW.outcome_kind='upgrade' AND NEW.receipt_v2#>>'{secondary,outcome,kind}'='chips' THEN pay:=(NEW.receipt_v2#>>'{secondary,outcome,amount}')::numeric*100; END IF;
-  IF pay>0 THEN PERFORM public.fn_diamond_spin_returns_post(NEW.host_id,b,'wheel',0,pay,0,0); END IF;
+  PERFORM public.fn_diamond_spin_returns_collect((r->>'host_id')::uuid,b,(r->>'spin_price_diamonds')::numeric);
+  IF r->>'outcome_kind'='chips' THEN pay:=(r->>'prize_value_chips')::numeric*100;
+  ELSIF r->>'outcome_kind'='upgrade' AND (r->'receipt_v2')#>>'{secondary,outcome,kind}'='chips' THEN pay:=((r->'receipt_v2')#>>'{secondary,outcome,amount}')::numeric*100; END IF;
+  IF pay>0 THEN PERFORM public.fn_diamond_spin_returns_post((r->>'host_id')::uuid,b,'wheel',0,pay,0,0); END IF;
   RETURN NULL;
  ELSIF TG_TABLE_NAME='wheel_card_awards' THEN
-  SELECT * INTO s FROM public.wheel_spins WHERE id=NEW.spin_id; game:='wheel'; pay:=NEW.paid_diamonds;
+  SELECT * INTO s FROM public.wheel_spins WHERE id=(r->>'spin_id')::uuid; game:='wheel'; pay:=(r->>'paid_diamonds')::numeric;
  ELSIF TG_TABLE_NAME='wheel_plinko_sessions' THEN
-  SELECT * INTO aw FROM public.wheel_bonus_awards WHERE id=NEW.award_id; pay:=(NEW.sealed_result->>'payout_chips')::numeric*100;
+  SELECT * INTO aw FROM public.wheel_bonus_awards WHERE id=(r->>'award_id')::uuid; pay:=((r->'sealed_result')->>'payout_chips')::numeric*100;
  ELSIF TG_TABLE_NAME='diamond_spins_unplayed_settlements' THEN
-  SELECT * INTO aw FROM public.wheel_bonus_awards WHERE id=NEW.ref_id; pay:=NEW.paid_chips*100;
+  SELECT * INTO aw FROM public.wheel_bonus_awards WHERE id=(r->>'ref_id')::uuid; pay:=(r->>'paid_chips')::numeric*100;
  ELSIF TG_TABLE_NAME='diamond_bonus_entries' THEN
   -- A staged Plinko batch is counted where it is sealed, never here as well.
-  IF EXISTS(SELECT 1 FROM public.wheel_plinko_sessions p WHERE p.commit_id=NEW.commit_id) THEN RETURN NULL; END IF;
-  SELECT * INTO aw FROM public.wheel_bonus_awards WHERE id=NEW.wheel_award_id; pay:=(NEW.result->>'payout_chips')::numeric*100;
+  IF EXISTS(SELECT 1 FROM public.wheel_plinko_sessions p WHERE p.commit_id=(r->>'commit_id')::uuid) THEN RETURN NULL; END IF;
+  SELECT * INTO aw FROM public.wheel_bonus_awards WHERE id=(r->>'wheel_award_id')::uuid; pay:=((r->'result')->>'payout_chips')::numeric*100;
  ELSE
-  SELECT * INTO aw FROM public.wheel_bonus_awards WHERE commit_id=NEW.commit_id; pay:=NEW.payout_chips*100;
+  SELECT * INTO aw FROM public.wheel_bonus_awards WHERE commit_id=(r->>'commit_id')::uuid; pay:=(r->>'payout_chips')::numeric*100;
  END IF;
  IF aw.id IS NOT NULL THEN SELECT * INTO s FROM public.wheel_spins WHERE id=aw.spin_id; game:=aw.game; END IF;
  IF s.id IS NULL OR (COALESCE((s.receipt_v2->>'contract_version')::integer,0)<6 AND NOT(s.is_welcome OR s.bonus_ticket_id IS NOT NULL)) THEN RETURN NULL; END IF;
@@ -333,7 +335,7 @@ BEGIN
  -- The two contract 7 settlements that happen in functions this contract shares.
  IF s.receipt_v2->>'contract_version'='7' AND b='paid' THEN
   IF TG_TABLE_NAME='wheel_card_awards' THEN
-   PERFORM public.fn_diamond_spin_pool_post(s.host_id,'wheel',0,pay,-3*NEW.risk_diamonds,0,0,0);
+   PERFORM public.fn_diamond_spin_pool_post(s.host_id,'wheel',0,pay,-3*(r->>'risk_diamonds')::numeric,0,0,0);
   ELSIF TG_TABLE_NAME='diamond_spins_unplayed_settlements' THEN
    PERFORM public.fn_diamond_spin_pool_post(s.host_id,game,0,pay,-sealed.guarantee_cents,-sealed.extra_reserved,0,1);
   END IF;
