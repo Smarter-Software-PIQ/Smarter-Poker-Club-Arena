@@ -401,6 +401,130 @@ cat "$sum"`,
   });
 });
 
+// 2026-12-23: run 51264981249 (commit 09f6d667) claimed baseline 310d0fb5, merged
+// two minutes after it, and kept github.sha as its release controls. The certify
+// step refuses a build its controls do not contain, so the night's shippable build
+// got no certificate from the run that had claimed it.
+describe('a baseline newer than the run that claims it brings its own controls', () => {
+  const run = 'c'.repeat(40);
+  const base = 'd'.repeat(40);
+
+  /** The real reader's answer for a due baseline, given GitHub's comparison. */
+  function bound(compare: unknown, state = 'due', runSha = run): Record<string, string> {
+    const script = `
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location('m', 'scripts/ci/backup-freeze-baseline.py')
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+doc = json.loads(sys.argv[1])
+def compare(b, h):
+    assert (b, h) == ('${run}', '${base}')
+    if doc is None: raise RuntimeError('unreadable')
+    return doc
+print(json.dumps(m.bind_to_run({'state': sys.argv[2], 'baseline': '${base}'}, sys.argv[3], compare)))`;
+    const args = ['-B', '-c', script, JSON.stringify(compare), state, runSha];
+    return JSON.parse(execFileSync('python3', args, { encoding: 'utf8', cwd: ROOT }));
+  }
+  const files = (...names: string[]) => names.map((filename) => ({ filename }));
+
+  it('ahead of the run: still due, and the controls are the baseline itself', () => {
+    expect(bound({ status: 'ahead', files: files('server/src/index.ts') })).toEqual({
+      state: 'due',
+      baseline: base,
+      control_sha: base,
+    });
+  });
+
+  it('at or behind the run, unreadable, not due or not asked: exactly as before', () => {
+    const before = { state: 'due', baseline: base };
+    expect(bound({ status: 'behind', files: [] })).toEqual(before);
+    expect(bound({ status: 'identical', files: [] })).toEqual(before);
+    expect(bound(null)).toEqual(before);
+    expect(bound({ status: 'ahead' })).toEqual(before);
+    expect(bound(null, 'due', '')).toEqual(before);
+    expect(bound(null, 'due', base)).toEqual(before);
+    expect(bound({ status: 'ahead', files: [] }, 'claimed').control_sha).toBeUndefined();
+  });
+
+  it('one that may change backup-engine.yml is not due: its own run certifies it', () => {
+    const many = Array.from({ length: 300 }, (_, i) => `f${i}`);
+    for (const f of [files('.github/workflows/backup-engine.yml'), files(...many)])
+      expect(bound({ status: 'ahead', files: f })).toMatchObject({ state: 'newer' });
+  });
+
+  it.each([
+    ['due', true],
+    ['due', false],
+    ['newer', false],
+  ])('the plan step answers %s (controls moved: %s)', (state, moved) => {
+    const planStep = workflow
+      .slice(workflow.indexOf('      - id: plan'))
+      .split('\n        run: |\n')[1]
+      .split('\n      # The identity needs')[0]
+      .replace(/^ {10}/gm, '');
+    const reader = [
+      'import sys',
+      `assert sys.argv[sys.argv.index('--run-sha') + 1] == '${run}'`,
+      `print('state=${state}')`,
+      `print('baseline=${base}')`,
+      moved ? `print('control_sha=${base}')` : '',
+    ].join('\n');
+    const doubles = `set -euo pipefail
+sleep() { :; }
+gh() {
+  case "$*" in
+    *contents/scripts/ci/backup-freeze-baseline.py*) printf '%s\\n' "$READER" ;;
+    *contents/scripts/ci/backup-candidate-priority.py*) echo "print('priority=none')" ;;
+    *backup-engine.yml/runs*) echo 0 ;;
+    *'/commits?sha=main&path=server&per_page=1'*) echo "$GITHUB_SHA" ;;
+    *"/statuses/${base} "*) echo claimed >> "$GITHUB_OUTPUT" ;;
+    *'/statuses'*) echo missing ;;
+    *) return 1 ;;
+  esac
+}
+`;
+    const out = execFileSync(
+      'bash',
+      [
+        '-c',
+        `f=$(mktemp); trap 'rm -f "$f"' EXIT; GITHUB_OUTPUT="$f" bash -c "$STEP" >&2; cat "$f"`,
+      ],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          STEP: doubles + planStep,
+          READER: reader,
+          EVENT: 'push',
+          INPUT_SHA: '',
+          INPUT_REFRESH: 'false',
+          SEALED_SHA: '',
+          GITHUB_SHA: run,
+          GITHUB_STEP_SUMMARY: '/dev/null',
+          RUN_ID: '900',
+          GITHUB_REPOSITORY: 'o/r',
+          GITHUB_SERVER_URL: 'https://github.com',
+          STATUS_CONTEXT: 'backup-engine/certified',
+        },
+      }
+    )
+      .trim()
+      .split('\n');
+    if (state === 'due')
+      expect(out).toEqual([
+        'claimed',
+        ...(moved ? [`control_sha=${base}`] : []),
+        `sha=${base}`,
+        'refresh=force',
+        'freeze_baseline=1',
+      ]);
+    else {
+      expect(out).not.toContain('claimed');
+      expect(out).toContain(`sha=${run}`);
+    }
+  });
+});
+
 // O17 (2026-11-23): under the three-hourly cadence the 01:00 Chicago cycle
 // seals inside the freeze, so the serving engine can already contain the
 // night's baseline. The 04:00 selector only walks commits after the serving
