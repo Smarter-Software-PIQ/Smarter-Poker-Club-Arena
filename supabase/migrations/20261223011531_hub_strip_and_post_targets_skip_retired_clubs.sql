@@ -202,6 +202,15 @@ DECLARE
   v_pilot constant uuid := 'e14bc9f7-736d-425f-8f2c-e78305ebac1d';
   v_owner uuid;
 BEGIN
+  IF md5(pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure)) IS DISTINCT FROM '6bb90fcb820078d8e2a74bf48825ea2a' THEN
+    RAISE EXCEPTION 'post-apply failed: unexpected body for public.hub_my_games(uuid)';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_list_my_post_targets()'::regprocedure)) IS DISTINCT FROM '0a784d1758a16e59b8181eb890a235a7' THEN
+    RAISE EXCEPTION 'post-apply failed: unexpected body for public.fn_list_my_post_targets()';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_my_club_welcome_messages()'::regprocedure)) IS DISTINCT FROM '2724a0652608f64b1c048af164cf82a7' THEN
+    RAISE EXCEPTION 'post-apply failed: unexpected body for public.fn_my_club_welcome_messages()';
+  END IF;
   SELECT owner_id INTO v_owner FROM public.clubs WHERE id = v_pilot AND retired_at IS NOT NULL;
   IF v_owner IS NOT NULL
      AND public.hub_my_games(v_owner) -> 'club' ->> 'id' IS NOT DISTINCT FROM v_pilot::text THEN
