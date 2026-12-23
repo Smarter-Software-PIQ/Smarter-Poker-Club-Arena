@@ -86,7 +86,7 @@ describe('the roster read never waits for the entitlement', () => {
     let answer!: (a: Answer) => void;
     answers(() => new Promise((resolve) => (answer = resolve)));
     expect(await protection()).toBe(30);
-    expect(rpc).toHaveBeenCalledExactlyOnceWith('fn_vip_entitlement', { p_user_id: 'u' });
+    expect(rpc.mock.calls).toEqual([['fn_vip_entitlement', { p_user_id: 'u' }]]);
     answer(week(Date.now() + 60_000));
     await settle();
     expect(await protection()).toBe(45);
