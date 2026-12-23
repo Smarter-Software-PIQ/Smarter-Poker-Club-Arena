@@ -114,7 +114,9 @@ it('each pill counts exactly the cards its view shows', async () => {
     summary.mockClear();
     const drawn = page(view);
     await waitFor(() => expect(summary).toHaveBeenCalled());
-    return drawn.container.querySelectorAll('.promo-card').length;
+    // The first deposit card leads every view (the Hybrid page) and is counted once, as Active.
+    const lead = view === 'upcoming' || view === 'micro' ? ':not(.promo-card--hero)' : '';
+    return drawn.container.querySelectorAll('.promo-card' + lead).length;
   };
   const active = await shown('active');
   const said = summary.mock.calls.at(-1)![0];

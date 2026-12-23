@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
@@ -52,6 +52,8 @@ interface Props {
   /** Which pill the page has lit: what can be taken now, the free events still
    *  to start, the micro tasks, or everything. */
   view?: PromoView;
+  /** The page's pill menu. It sits under the first deposit card, which leads on every view. */
+  menu?: ReactNode;
 }
 export type PromoView = 'active' | 'upcoming' | 'micro' | 'all';
 /** The next few are the offer; the tournament lobby is the full schedule. */
@@ -97,6 +99,7 @@ export default function ClubPromotions({
   onTournament,
   onSummary,
   view = 'all',
+  menu,
 }: Props) {
   const navigate = useNavigate();
   const { offer, localVip } = useVipMenuOffer(userId, true);
@@ -383,8 +386,10 @@ export default function ClubPromotions({
 
   return (
     <>
-      {/* The first deposit bonus is the first banner on the page (Dan, 2026-12-22). */}
-      {showNow && lead.length > 0 && (
+      {/* THE HYBRID PAGE (Dan's chosen mockup, 2026-12-22): the first deposit
+          bonus is one full-width card that leads every view, the pill menu sits
+          under it, and every other offer is a two-up card. */}
+      {lead.length > 0 && (
         <section
           className="arena-case arena-ops-case club-offers-list"
           aria-label="First Deposit Bonus"
@@ -392,6 +397,7 @@ export default function ClubPromotions({
           {lead.map(card)}
         </section>
       )}
+      {menu}
       {(notice || (showNow && (!data || waiting.length + claimable.length > 0))) && (
         <section
           className="arena-case arena-ops-case club-offers-list"
@@ -403,59 +409,61 @@ export default function ClubPromotions({
           </h2>
           {notice && <div role="status">{notice}</div>}
           {!data && <div role="status">Checking Available Rewards</div>}
-          {showNow && claimable.map(card)}
-          {showNow && referral?.claim && (
-            <button
-              type="button"
-              className="promo-card"
-              data-action="Claim"
-              disabled={claiming}
-              onClick={() => referral.claim && void claim(referral.claim)}
-            >
-              <PromoArt banner="refer-a-friend" icon="claim-reward" />
-              <span className="promo-card__name">Claim {amount} Chips</span>
-              <small>Verified Friend Referral</small>
-            </button>
-          )}
-          {showNow && waiting.includes('welcome_spin') && (
-            <button
-              type="button"
-              className="promo-card"
-              data-action="Spin"
-              onClick={go('welcome_spin', path + '/wheel')}
-            >
-              <PromoArt banner="welcome-back" icon="welcome-back" />
-              <span className="promo-card__name">Free Diamond Spin</span>
-              <small>Use Your One-Time Welcome Spin</small>
-            </button>
-          )}
-          {showNow && waiting.includes('bonus_spin') && (
-            <button
-              type="button"
-              className="promo-card promo-card--strip"
-              data-action="Spin"
-              onClick={go('bonus_spin', path + '/wheel?spin=daily-bonus')}
-            >
-              <PromoArt banner="fallback" icon="welcome-back" />
-              <span className="promo-card__name">Free Bonus Spin</span>
-              <small>Use Your Daily Bonus Ticket</small>
-            </button>
-          )}
-          {showNow && waiting.includes('verify_phone') && (
-            <a
-              className="promo-card promo-card--strip"
-              data-action="Verify"
-              href={
-                '/hub/verify-phone?next=' +
-                encodeURIComponent(window.location.pathname + window.location.search)
-              }
-              onClick={() => recordOfferTap(clubId, 'verify_phone')}
-            >
-              <PromoArt banner="fallback" icon="claim-reward" />
-              <span className="promo-card__name">Verify Your Phone</span>
-              <small>Get 500 Diamonds</small>
-            </a>
-          )}
+          <div className="promo-grid">
+            {showNow && claimable.map(card)}
+            {showNow && referral?.claim && (
+              <button
+                type="button"
+                className="promo-card"
+                data-action="Claim"
+                disabled={claiming}
+                onClick={() => referral.claim && void claim(referral.claim)}
+              >
+                <PromoArt banner="refer-a-friend" icon="claim-reward" />
+                <span className="promo-card__name">Claim {amount} Chips</span>
+                <small>Verified Friend Referral</small>
+              </button>
+            )}
+            {showNow && waiting.includes('welcome_spin') && (
+              <button
+                type="button"
+                className="promo-card"
+                data-action="Spin"
+                onClick={go('welcome_spin', path + '/wheel')}
+              >
+                <PromoArt banner="welcome-back" icon="welcome-back" />
+                <span className="promo-card__name">Free Diamond Spin</span>
+                <small>Use Your One-Time Welcome Spin</small>
+              </button>
+            )}
+            {showNow && waiting.includes('bonus_spin') && (
+              <button
+                type="button"
+                className="promo-card promo-card--strip"
+                data-action="Spin"
+                onClick={go('bonus_spin', path + '/wheel?spin=daily-bonus')}
+              >
+                <PromoArt banner="fallback" icon="welcome-back" />
+                <span className="promo-card__name">Free Bonus Spin</span>
+                <small>Use Your Daily Bonus Ticket</small>
+              </button>
+            )}
+            {showNow && waiting.includes('verify_phone') && (
+              <a
+                className="promo-card promo-card--strip"
+                data-action="Verify"
+                href={
+                  '/hub/verify-phone?next=' +
+                  encodeURIComponent(window.location.pathname + window.location.search)
+                }
+                onClick={() => recordOfferTap(clubId, 'verify_phone')}
+              >
+                <PromoArt banner="fallback" icon="claim-reward" />
+                <span className="promo-card__name">Verify Your Phone</span>
+                <small>Get 500 Diamonds</small>
+              </a>
+            )}
+          </div>
           {showNow && waiting.includes('verify_email') && (
             <VerifyEmailOffer onTap={() => recordOfferTap(clubId, 'verify_email')} />
           )}

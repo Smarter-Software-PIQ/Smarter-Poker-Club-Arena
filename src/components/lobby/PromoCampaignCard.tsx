@@ -27,9 +27,17 @@ export default function PromoCampaignCard({
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [proof, setProof] = useState('');
+  /* The lead card states its figure on the painting, as the chosen mockup does. */
+  const hero = c.kind === 'deposit_match' && c.matchPercent > 0;
   const face = (
     <>
       <PromoArt banner={c.banner} icon={c.icon} />
+      {hero && (
+        <span className="promo-card__figure" aria-hidden="true">
+          <b>{c.matchPercent}%</b>
+          More Chips
+        </span>
+      )}
       <span className="promo-card__name">{campaignName(c)}</span>
       <small>{campaignLine(c)}</small>
     </>
@@ -56,7 +64,11 @@ export default function PromoCampaignCard({
   const card = (
     <button
       type="button"
-      className={campaignIsAhead(c) ? 'promo-card promo-card--ahead' : 'promo-card'}
+      className={
+        'promo-card' +
+        (campaignIsAhead(c) ? ' promo-card--ahead' : '') +
+        (hero ? ' promo-card--hero' : '')
+      }
       data-action={campaignAction(c)}
       aria-expanded={task ? open : undefined}
       disabled={busy || (!to && c.state !== 'open')}
