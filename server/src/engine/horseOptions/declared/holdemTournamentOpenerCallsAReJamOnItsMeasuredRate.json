@@ -41,8 +41,7 @@
   "costLaw": "engine/anOpenerCallsAReJamOnItsMeasuredRate.law.test.ts",
   "shadowStage": {
     "games": ["nlh_tournament"],
-    "streets": ["preflop"],
-    "companions": ["holdemTournamentAllInCallIsPriced"]
+    "streets": ["preflop"]
   },
   "league": [
     {
