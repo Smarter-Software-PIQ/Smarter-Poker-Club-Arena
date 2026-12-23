@@ -15868,7 +15868,11 @@ export class GameServer {
   private *lightningAnchorPresenceReports(): Iterable<PresenceTableReport> {
     for (const engine of this.tableEngines.values()) {
       try {
-        if (!engine.isRunning()) continue;
+        // A tournament table anchors no Cluster (its report always said
+        // clusterId null), and nobody is dealt into a pool on a report from
+        // outside it. Building one per tournament seat, several times a pass,
+        // cost the main thread most in the largest fields (2026-12-22).
+        if (engine.isTournament() || !engine.isRunning()) continue;
         yield engine.lightningPresenceReport();
       } catch (err) {
         reportError(err, 'GameServer.lightning_presence_report_failed');
