@@ -115,11 +115,14 @@ try {
   assert.equal(visit.terms.streakDay,1);assert.equal(visit.receipt.diamonds,10);
   assert.deepEqual(await vip.forgiven(),[]);assert.equal((await free.spent()).c,0);
  }
- // Switched on by a terms version with a price. Its effective date travels back in this database only.
- await root.query(`INSERT INTO smarter_private.daily_v1_reward_terms(version,effective_on,checkin,checkin_vip,mission,mission_vip,daily_limit,daily_limit_vip,
-   window7_limit,window7_limit_vip,window30_limit,window30_limit_vip,ruling,streak_shield_price)
-  SELECT 3,current_date+2,checkin,checkin_vip,mission,mission_vip,daily_limit,daily_limit_vip,window7_limit,window7_limit_vip,window30_limit,window30_limit_vip,'test',${PRICE}
-  FROM smarter_private.daily_v1_reward_terms WHERE version=2`);
+ // The migration that ships with the screen switches it on, from the next whole Chicago date. That
+ // date travels back in this database only.
+ const opening=await slurp('supabase/migrations/20261223121648_streak_protection_opens_with_its_price.sql');
+ await root.query(opening);
+ for(const [,expression] of opening.matchAll(/^-- @live-proof: (.+)$/gm)) assert.equal((await one('SELECT ('+expression+') passed')).passed,true);
+ const opened=await one('SELECT (effective_on-$1::date)::int days,checkin,streak_shield_price price FROM smarter_private.daily_v1_reward_terms WHERE version=3',[day]);
+ assert.deepEqual(opened,{days:1,checkin:[5,5,10,10,15,15,40],price:PRICE});
+ {const early=await person({ago:[2,3],vip:true});assert.equal((await early.status()).protection,null,'not before that date');}
  await terms("UPDATE smarter_private.daily_v1_reward_terms SET effective_on='2026-01-02' WHERE version=3");
 
  // ── VIP and the free week: forgiven once, by itself, and the forgiven date pays nothing ──

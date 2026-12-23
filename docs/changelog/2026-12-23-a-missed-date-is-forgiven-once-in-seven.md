@@ -19,3 +19,9 @@ payments and screens are what they were.
 
 Trivia already sells a streak freeze: 25 diamonds, up to 5 held. It is unchanged. Under the same
 switch VIP has one missed date a week there without spending one.
+
+## Switched on with the screen
+
+Migration `20261223121648` adds the next version of the terms with a price of 25 diamonds. The
+check-in card shows a protected date, a held shield, or a "Protect My Streak" button with the
+price the server sent.
