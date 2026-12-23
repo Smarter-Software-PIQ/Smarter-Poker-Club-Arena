@@ -95,13 +95,13 @@ BEGIN
      IS DISTINCT FROM '2a04057ea939ad8a452c49aee4145d46' THEN
     RAISE EXCEPTION 'vip-money-only-20261222: pre-image drift on send_vip_gift_atomic';
   END IF;
-  IF md5(pg_get_functiondef('public.is_vip(uuid)'::regprocedure))
-     IS DISTINCT FROM '5865458019c8900f790a81fc3c0c0437' THEN
-    RAISE EXCEPTION 'vip-money-only-20261222: pre-image drift on is_vip';
-  END IF;
-  IF md5(pg_get_functiondef('public.fn_purchase_vip_card(uuid,text,integer)'::regprocedure))
-     IS DISTINCT FROM '33080cb6626060a1ba04f72be1f2edf2' THEN
-    RAISE EXCEPTION 'vip-money-only-20261222: pre-image drift on fn_purchase_vip_card';
+  -- The two functions that are dropped are not pinned by md5: they leave no
+  -- post-image to declare. What matters for a drop is that nothing uses them,
+  -- which is checked below against the live catalog. Both must exist, so a
+  -- changed signature stops here instead of at the DROP.
+  IF to_regprocedure('public.is_vip(uuid)') IS NULL
+     OR to_regprocedure('public.fn_purchase_vip_card(uuid,text,integer)') IS NULL THEN
+    RAISE EXCEPTION 'vip-money-only-20261222: is_vip(uuid) or fn_purchase_vip_card(uuid,text,integer) is not there to drop';
   END IF;
   IF public.marketplace_phase7_vip_acquisition_mutex_version()
      IS DISTINCT FROM 'marketplace_phase7_vip_acquisition_mutex:v1' THEN
@@ -304,6 +304,15 @@ DO $postimage$
 DECLARE
   v_src text;
 BEGIN
+  -- Post-images of the two functions this file pins and changes.
+  IF md5(pg_get_functiondef('public.purchase_vip_with_diamonds_atomic(uuid,integer,integer,text,text,text)'::regprocedure))
+     IS DISTINCT FROM 'e9e077df32aad16361295d613a2ed5b8' THEN
+    RAISE EXCEPTION 'vip-money-only-20261222: post-image mismatch on purchase_vip_with_diamonds_atomic';
+  END IF;
+  IF md5(pg_get_functiondef('public.send_vip_gift_atomic(uuid,uuid,text,text,text,integer)'::regprocedure))
+     IS DISTINCT FROM 'e7b4e5ea4ede9dfd0e8c65ea27785ce8' THEN
+    RAISE EXCEPTION 'vip-money-only-20261222: post-image mismatch on send_vip_gift_atomic';
+  END IF;
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public.purchase_vip_with_diamonds_atomic(uuid,integer,integer,text,text,text)'::regprocedure;
   IF v_src !~ 'vip_is_only_bought_with_money'
