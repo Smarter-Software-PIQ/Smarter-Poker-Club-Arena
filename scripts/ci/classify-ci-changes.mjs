@@ -388,6 +388,9 @@ const backedPayoutScan =
 // still run it. Add a later cashier harness by its name to both groups.
 const cashierDbHarnesses =
   /^(scripts\/ci\/(?:test-(?:chip-request-approval|union-send|cashier-arena-names|finance-gate|cashier-statement|horse-reads|tournament-chat-default|union-owner-membership|only-staff-remove-member)-db-postgres\.py$|test-stranded-satellite-part2-postgres\.py$)|tests\/fixtures\/(?:(?:chip-request-approval-db|union-send-db|cashier-arena-names-db|finance-gate-db|horse-reads-db|tournament-chat-default-db|union-owner-membership-db|only-staff-remove-member-db)\/|stranded-satellite-money-registry\.json$))/;
+// The money tripwire's proof (tests/sql) runs in accounting_postgres, shard 2.
+const moneyTripwire =
+  /^(tests\/sql\/money-tripwire-2026-12-11\/|supabase\/migrations\/\d+_[a-z0-9_]*(?:money_tripwire|trips_the_wire|horse_funding_raises)[a-z0-9_]*\.sql$)/;
 const bbjContributionCover =
   /^(scripts\/ci\/(?:test-bbj-contribution-cover-postgres\.py$|fixtures\/bbj-contribution-cover\/)|scripts\/ops\/build-bbj-contribution-cover-concurrently\.sql$|tests\/bbjContributionCoverRegression\.test\.ts$)/;
 const scopedAuditReads =
@@ -821,6 +824,7 @@ export function classifyChangedPaths(paths) {
       matches(scopedAuditReads) ||
       matches(backedPayoutScan) ||
       matches(cashierDbHarnesses) ||
+      matches(moneyTripwire) ||
       matches(settlementAttribution) ||
       matches(strandedPlayerRead) ||
       matches(contractIndexRecovery) ||
@@ -897,6 +901,7 @@ export function classifyChangedPaths(paths) {
       matches(scopedAuditReads) ||
       matches(backedPayoutScan) ||
       matches(cashierDbHarnesses) ||
+      matches(moneyTripwire) ||
       matches(settlementAttribution) ||
       matches(strandedPlayerRead) ||
       matches(contractIndexRecovery) ||
