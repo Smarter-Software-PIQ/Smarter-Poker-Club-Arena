@@ -36,6 +36,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { windowDeclaration } from './maintenance-window-migrations.mjs';
+import { isNonEngineMigration } from './non-engine-migration.mjs';
 import { splitConcurrentPreamble } from './migration-concurrent-preamble.mjs';
 
 /** The applier's own filename shape (apply-recorded-migration.mjs). */
@@ -234,13 +235,16 @@ export function minutesNeeded(count, preamble) {
 }
 
 /** True when the applier will admit every file dispatched at `ms`. */
-export function admissibleAt(ms, count, preamble, schedule = null) {
+export function admissibleAt(ms, count, preamble, schedule = null, options = {}) {
   const d = new Date(ms);
   const minute = d.getUTCMinutes() + d.getUTCSeconds() / 60;
   if (minute < FIRST_ADMITTED_MINUTE) return false;
   if (WINDOW_OPENS_MINUTE - minute < minutesNeeded(count, preamble)) return false;
-  if (inDailyGuard(ms) || inReleaseSchemaFreeze(ms)) return false;
-  if (isThreeHourlySchedule(schedule) && threeHourlyDeferralWindow(ms) !== null) return false;
+  if (inDailyGuard(ms)) return false;
+  if (!options?.nonEngineOnly) {
+    if (inReleaseSchemaFreeze(ms)) return false;
+    if (isThreeHourlySchedule(schedule) && threeHourlyDeferralWindow(ms) !== null) return false;
+  }
   return true;
 }
 
@@ -248,10 +252,10 @@ export function admissibleAt(ms, count, preamble, schedule = null) {
  * The earliest instant at or after `now` (15 s resolution, six hours ahead)
  * at which a dispatch of `count` files is admitted, or null if none is.
  */
-export function earliestDispatch(now, count, preamble, schedule = null) {
+export function earliestDispatch(now, count, preamble, schedule = null, options = {}) {
   if (count === 0) return now;
   for (let t = now; t <= now + SEARCH_HORIZON_MINUTES * 60_000; t += 15_000) {
-    if (admissibleAt(t, count, preamble, schedule)) return t;
+    if (admissibleAt(t, count, preamble, schedule, options)) return t;
   }
   return null;
 }
@@ -319,6 +323,7 @@ export function planDispatch(added, readSql, now, modified = [], schedule = null
   const notOnMain = [];
   const malformed = [];
   let preamble = false;
+  let allNonEngine = true;
   for (const name of names) {
     const sql = readSql(name);
     if (sql === null) {
@@ -338,16 +343,19 @@ export function planDispatch(added, readSql, now, modified = [], schedule = null
     }
     const shape = splitConcurrentPreamble(sql);
     if (shape.ok && shape.indexes.length > 0) preamble = true;
+    if (!isNonEngineMigration(sql)) allNonEngine = false;
     dispatch.push(name);
   }
-  const at = earliestDispatch(now, dispatch.length, preamble, schedule);
+  const nonEngineOnly = dispatch.length > 0 && allNonEngine;
+  const at = earliestDispatch(now, dispatch.length, preamble, schedule, { nonEngineOnly });
   const waitSeconds = at === null ? null : Math.ceil((at - now) / 1000);
   const heldForDailyRelease =
+    !nonEngineOnly &&
     dispatch.length > 0 &&
     at !== null &&
     (inReleaseSchemaFreeze(now) || (at > now && inReleaseSchemaFreeze(at - 60_000)));
   const threeHourlyWindow =
-    dispatch.length > 0 && at !== null && isThreeHourlySchedule(schedule)
+    !nonEngineOnly && dispatch.length > 0 && at !== null && isThreeHourlySchedule(schedule)
       ? threeHourlyDeferralWindow(now) || (at > now ? threeHourlyDeferralWindow(at - 60_000) : null)
       : null;
   const heldForThreeHourlyCutover = !heldForDailyRelease && threeHourlyWindow !== null;
@@ -366,6 +374,7 @@ export function planDispatch(added, readSql, now, modified = [], schedule = null
     notOnMain,
     malformed,
     preamble,
+    nonEngineOnly,
     dispatchAt: at === null ? null : new Date(at).toISOString(),
     waitSeconds,
     // The wait (if any) is the nightly release schema freeze, not the
@@ -381,16 +390,19 @@ export function planDispatch(added, readSql, now, modified = [], schedule = null
 
 // CLI: node scripts/ci/merged-migration-dispatch.mjs plan <pr-files-file> [now-ms] [--schedule <freq>]
 //        <pr-files-file>: one "<status>\t<filename>" per line (a bare path = added)
-//      node scripts/ci/merged-migration-dispatch.mjs admitted <count> <preamble 0|1> [now-ms] [--schedule <freq>]
+//      node scripts/ci/merged-migration-dispatch.mjs admitted <count> <preamble 0|1> [now-ms] [--schedule <freq>] [--non-engine-only]
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const rawArgs = process.argv.slice(2);
   let schedule = null;
+  let nonEngineOnly = false;
   const pos = [];
   for (let i = 0; i < rawArgs.length; i++) {
     if (rawArgs[i] === '--schedule') {
       schedule = rawArgs[++i] ?? null;
     } else if (rawArgs[i].startsWith('--schedule=')) {
       schedule = rawArgs[i].slice('--schedule='.length);
+    } else if (rawArgs[i] === '--non-engine-only') {
+      nonEngineOnly = true;
     } else {
       pos.push(rawArgs[i]);
     }
@@ -409,10 +421,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     );
   } else if (cmd === 'admitted') {
     const now = c ? Number(c) : Date.now();
-    process.exit(admissibleAt(now, Number(a), b === '1', schedule) ? 0 : 1);
+    process.exit(admissibleAt(now, Number(a), b === '1', schedule, { nonEngineOnly }) ? 0 : 1);
   } else {
     console.error(
-      'usage: merged-migration-dispatch.mjs plan <file> [now] [--schedule <freq>] | admitted <count> <0|1> [now] [--schedule <freq>]'
+      'usage: merged-migration-dispatch.mjs plan <file> [now] [--schedule <freq>] | admitted <count> <0|1> [now] [--schedule <freq>] [--non-engine-only]'
     );
     process.exit(2);
   }

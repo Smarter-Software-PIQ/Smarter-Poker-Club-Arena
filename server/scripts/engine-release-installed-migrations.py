@@ -173,9 +173,15 @@ INERT_CALLS = (
 )
 INERT_FRAME = (re.compile(r'BEGIN;'), re.compile(r"SET LOCAL lock_timeout = '[0-9]{1,3}s';"), re.compile(r'COMMIT;'))
 # Narrows the files engine_inert() reads; a file without one of these names cannot be inert.
+# POSIX ERE (git grep -E): use plain (...) groups, never (?:...).
 INERT_HINT = (
     r'fn_ca_horse_option_(register|allow_shadow|unlock)\('
     r'|public\.(training_|social_|ui_|cosmetic_|analytics_|club_announcements\b)'
+    r'|(public|smarter_private)\.(commander_home_|home_game_|fn_home_game_|fn_enforce_home_game_|trg_home_game_|hg_'
+    r'|referrals?\b|referral_|fn_referral_|fn_ca_referral_|fn_claim_referral_|fn_settle_signup_referral|fn_club_invite_|club_invite_|signup_record_referrer'
+    r'|fn_ca_promo_emit_|fn_ca_promo_integrity_release_notice|fn_ca_promo_notice_|fn_ca_promo_refund_notice|fn_ca_promo_send_expiry_reminders|promo_notice_|promo_copy_'
+    r'|fn_sp_daily_|sp_daily_|daily_digest_|daily_metrics_|vip_signup_promo_|vip_renewal'
+    r'|hub_|poker_news|daily_mission|user_mission|achievement_|store_|support_|help_|feedback_|faq_|banner_|newsletter_|onboarding_|marketing_|campaign_)'
 )
 
 # ---- STRICTLY NON-ENGINE TABLE MIGRATIONS (Wave B-2, fail-closed) ----
@@ -500,15 +506,217 @@ def _is_non_engine_table_inert(text):
     return non_frame > 0
 
 
+# ---- VERIFIED NON-ENGINE APPLICATION DOMAINS (2026-12-22, owner direction) ----
+# Mirrors scripts/ci/non-engine-migration.mjs (pinned by
+# tests/non-engine-migrations-skip-engine-cutover-wait.law.test.ts).
+_NON_ENGINE_DOMAIN_PATTERNS = (
+    re.compile(r'^commander_home_[a-z0-9_]+$'),
+    re.compile(r'^home_game_[a-z0-9_]+$'),
+    re.compile(r'^fn_home_game_[a-z0-9_]+$'),
+    re.compile(r'^fn_enforce_home_game_[a-z0-9_]+$'),
+    re.compile(r'^trg_home_game_[a-z0-9_]+$'),
+    re.compile(r'^hg_[a-z0-9_]+$'),
+    re.compile(r'^referrals?$'),
+    re.compile(r'^referral_[a-z0-9_]+$'),
+    re.compile(r'^fn_referral_[a-z0-9_]+$'),
+    re.compile(r'^fn_ca_referral_[a-z0-9_]+$'),
+    re.compile(r'^fn_claim_referral_[a-z0-9_]+$'),
+    re.compile(r'^fn_settle_signup_referral$'),
+    re.compile(r'^fn_club_invite_[a-z0-9_]+$'),
+    re.compile(r'^club_invite_[a-z0-9_]+$'),
+    re.compile(r'^signup_record_referrer$'),
+    re.compile(r'^fn_ca_promo_emit_[a-z0-9_]*notice[a-z0-9_]*$'),
+    re.compile(r'^fn_ca_promo_integrity_release_notice$'),
+    re.compile(r'^fn_ca_promo_notice_[a-z0-9_]+$'),
+    re.compile(r'^fn_ca_promo_refund_notice[a-z0-9_]*$'),
+    re.compile(r'^fn_ca_promo_send_expiry_reminders$'),
+    re.compile(r'^promo_notice_[a-z0-9_]+$'),
+    re.compile(r'^promo_copy_[a-z0-9_]+$'),
+    re.compile(r'^fn_sp_daily_[a-z0-9_]+$'),
+    re.compile(r'^sp_daily_[a-z0-9_]+$'),
+    re.compile(r'^daily_digest_[a-z0-9_]+$'),
+    re.compile(r'^daily_metrics_[a-z0-9_]+$'),
+    re.compile(r'^vip_signup_promo_[a-z0-9_]+$'),
+    re.compile(r'^vip_renewal[a-z0-9_]*$'),
+    re.compile(r'^hub_[a-z0-9_]+$'),
+    re.compile(r'^poker_news[a-z0-9_]*$'),
+    re.compile(r'^daily_mission[a-z0-9_]*$'),
+    re.compile(r'^user_mission[a-z0-9_]*$'),
+    re.compile(r'^achievement_[a-z0-9_]+$'),
+    re.compile(r'^store_[a-z0-9_]+$'),
+    re.compile(r'^support_[a-z0-9_]+$'),
+    re.compile(r'^help_[a-z0-9_]+$'),
+    re.compile(r'^feedback_[a-z0-9_]+$'),
+    re.compile(r'^faq_[a-z0-9_]+$'),
+    re.compile(r'^banner_[a-z0-9_]+$'),
+    re.compile(r'^newsletter_[a-z0-9_]+$'),
+    re.compile(r'^onboarding_[a-z0-9_]+$'),
+    re.compile(r'^marketing_[a-z0-9_]+$'),
+    re.compile(r'^campaign_[a-z0-9_]+$'),
+)
+_DOMAIN_ENGINE_DENY_RE = re.compile(
+    r'(?:^|_)(?:hands?|tables?|tournaments?|chips?|wallets?|escrows?|ledgers?|seats?|'
+    r'horses?|rakes?|rakebacks?|diamonds?|unions?|lightning|bbj|blinds?|pots?|cashouts?|'
+    r'payouts?|buyins?|rebuys?|addons?|maintenance|engine_releases?|release_control|clubs|'
+    r'club_members|profiles?|notifications?|engine|anti_cheat|daemon_state|'
+    r'settlement_idempotency|cash_games?|cash_seats?|cash_players?|spin_|gto_)(?:_|$)',
+    re.IGNORECASE,
+)
+_DOMAIN_GLOBAL_FORBIDDEN_RE = re.compile(
+    r'\b(?:EVENT\s+TRIGGER|ALTER\s+(?:SYSTEM|DATABASE|ROLE|USER)|'
+    r'CREATE\s+(?:ROLE|USER|EXTENSION|PUBLICATION|SUBSCRIPTION)|'
+    r'DROP\s+(?:EXTENSION|PUBLICATION|SUBSCRIPTION)|'
+    r'ALTER\s+(?:EXTENSION|PUBLICATION|SUBSCRIPTION)|'
+    r'supabase_migrations|engine_maintenance_|maintenance_breaks|'
+    r'fn_ca_break_window_|fn_ca_release_freeze_|fn_ca_installed_migration_|'
+    r'fn_engine_recovery_|fn_ca_guarantee_funding|fn_ca_guarantee_house_supplements|'
+    r'fn_ca_fund_union_guarantee_promo_locked|fn_tournament_late_registration_open|'
+    r'fn_register_horse_for_tournament|weekly_payout_next_round|'
+    r'pg_terminate_backend|pg_cancel_backend|pg_sleep|credit_chips|settle_hand|settle_tournament)\b',
+    re.IGNORECASE,
+)
+_DOMAIN_TARGET_PATTERNS = (
+    re.compile(r'^CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+|TEMPORARY\s+)?(?:UNLOGGED\s+)?(?:MATERIALIZED\s+)?(?:TABLE|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z0-9_."]+)', re.IGNORECASE),
+    re.compile(r'^ALTER\s+(?:MATERIALIZED\s+)?(?:TABLE|VIEW)\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?([a-zA-Z0-9_."]+)', re.IGNORECASE),
+    re.compile(r'^DROP\s+(?:MATERIALIZED\s+)?(?:TABLE|VIEW)\s+(?:IF\s+EXISTS\s+)?([a-zA-Z0-9_."]+)', re.IGNORECASE),
+    re.compile(r'^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:[a-zA-Z0-9_."]+\s+)?ON\s+(?:ONLY\s+)?([a-zA-Z0-9_."]+)', re.IGNORECASE),
+    re.compile(r'^CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+[a-zA-Z0-9_."]+\s+[\s\S]*?\bON\s+([a-zA-Z0-9_."]+)', re.IGNORECASE),
+    re.compile(r'^DROP\s+TRIGGER\s+(?:IF\s+EXISTS\s+)?[a-zA-Z0-9_."]+\s+ON\s+([a-zA-Z0-9_."]+)', re.IGNORECASE),
+    re.compile(r'^(?:CREATE|ALTER|DROP)\s+POLICY\s+(?:IF\s+EXISTS\s+)?[a-zA-Z0-9_."]+\s+ON\s+([a-zA-Z0-9_."]+)', re.IGNORECASE),
+    re.compile(r'^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+([a-zA-Z0-9_."]+)\s*\(', re.IGNORECASE),
+    re.compile(r'^(?:ALTER|DROP)\s+(?:FUNCTION|PROCEDURE)\s+(?:IF\s+EXISTS\s+)?([a-zA-Z0-9_."]+)\s*\(', re.IGNORECASE),
+    re.compile(r'^INSERT\s+INTO\s+([a-zA-Z0-9_."]+)', re.IGNORECASE),
+    re.compile(r'^UPDATE\s+(?:ONLY\s+)?([a-zA-Z0-9_."]+)', re.IGNORECASE),
+    re.compile(r'^DELETE\s+FROM\s+(?:ONLY\s+)?([a-zA-Z0-9_."]+)', re.IGNORECASE),
+    re.compile(r'^COMMENT\s+ON\s+(?:TABLE|VIEW|INDEX|FUNCTION|TRIGGER)\s+([a-zA-Z0-9_."]+)', re.IGNORECASE),
+    re.compile(r'^COMMENT\s+ON\s+COLUMN\s+([a-zA-Z0-9_."]+)\.[a-zA-Z0-9_"]+', re.IGNORECASE),
+    re.compile(r'^(?:GRANT|REVOKE)\s+[\s\S]*?\bON\s+(?:FUNCTION|PROCEDURE|TABLE)?\s*([a-zA-Z0-9_."]+)', re.IGNORECASE),
+)
+_DOMAIN_FRAME_RE = re.compile(
+    r'^(?:BEGIN|COMMIT|START\s+TRANSACTION|SET\s+LOCAL\s+lock_timeout\s*=|'
+    r'SET\s+LOCAL\s+statement_timeout\s*=|DO\s+(?:LANGUAGE\s+\S+\s+)?__DOLLAR__|DO\s+__STR__)',
+    re.IGNORECASE,
+)
+_DOMAIN_STRUCTURAL_DENY_RE = re.compile(
+    r'\b(?:SET\s+SCHEMA|INHERITS?|ATTACH\s+PARTITION|DETACH\s+PARTITION)\b', re.IGNORECASE
+)
+_DOLLAR_TAG_RE = re.compile(r'\$([A-Za-z_][A-Za-z0-9_]*)?\$')
+
+
+def _strip_bodies_and_split_top_level(text):
+    stmts = []
+    buf = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '-' and i + 1 < n and text[i + 1] == '-':
+            while i < n and text[i] != '\n':
+                i += 1
+            buf.append(' ')
+            continue
+        if ch == '/' and i + 1 < n and text[i + 1] == '*':
+            end = text.find('*/', i + 2)
+            if end < 0:
+                return None
+            i = end + 2
+            buf.append(' ')
+            continue
+        if ch == "'":
+            i += 1
+            while i < n:
+                if text[i] == "'":
+                    if i + 1 < n and text[i + 1] == "'":
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            buf.append(' __STR__ ')
+            continue
+        if ch == '$':
+            m = _DOLLAR_TAG_RE.match(text, i)
+            if m:
+                tag = m.group(0)
+                end = text.find(tag, i + len(tag))
+                if end < 0:
+                    return None
+                i = end + len(tag)
+                buf.append(' __DOLLAR__ ')
+                continue
+        if ch == ';':
+            s = ' '.join(''.join(buf).split())
+            buf.clear()
+            if s:
+                stmts.append(s)
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    tail = ' '.join(''.join(buf).split())
+    if tail:
+        stmts.append(tail)
+    return stmts
+
+
+def _is_non_engine_domain_inert(text):
+    """True only when every top-level DDL/DML target in `text` belongs to a
+    verified non-engine application domain (Home Games, Referrals, Promo
+    Notices, Daily Digest, Hub UI, etc.) with zero engine references."""
+    if re.search(r'^--\s*(?:@install-window:|SUPERSEDED BY\b)', text, re.MULTILINE | re.IGNORECASE):
+        return False
+    if _DOMAIN_GLOBAL_FORBIDDEN_RE.search(text):
+        return False
+    stmts = _strip_bodies_and_split_top_level(text)
+    if not stmts:
+        return False
+    targets = 0
+    for stmt in stmts:
+        if _DOMAIN_FRAME_RE.match(stmt):
+            continue
+        if _DOMAIN_STRUCTURAL_DENY_RE.search(stmt):
+            return False
+        matched = None
+        for pat in _DOMAIN_TARGET_PATTERNS:
+            m = pat.match(stmt)
+            if m:
+                matched = m.group(1)
+                break
+        if not matched:
+            return False
+        clean = matched.replace('"', '').strip().lower()
+        parts = clean.split('.')
+        if len(parts) == 1:
+            schema, name = 'public', parts[0]
+        elif len(parts) == 2:
+            schema, name = parts[0], parts[1]
+        else:
+            return False
+        if schema == 'pg_temp':
+            continue
+        if schema not in ('public', 'smarter_private'):
+            return False
+        if _DOMAIN_ENGINE_DENY_RE.search(name):
+            return False
+        if not any(p.match(name) for p in _NON_ENGINE_DOMAIN_PATTERNS):
+            return False
+        targets += 1
+    return targets > 0
+
+
 def engine_inert(text):
-    """True only when the migration is machine-verified engine-inert: either an
-    O33 horse-option whitelist register migration OR a strictly non-engine
-    allowlisted table/view/index/policy migration with zero engine references.
-    Fail closed on any ambiguity, unknown table/DDL, function, trigger, DO block,
-    block comment, dollar-quoting, or non-text byte."""
+    """True only when the migration is machine-verified engine-inert: an O33
+    horse-option whitelist register migration, a Wave B-2 non-engine table
+    migration, or a verified non-engine application domain migration (Home
+    Games, Referrals, Promo Notices, Daily Digest, Hub UI, etc.) with zero
+    engine references."""
     if not isinstance(text, str) or '\x00' in text:
         return False
-    return _is_horse_option_register_inert(text) or _is_non_engine_table_inert(text)
+    return (
+        _is_horse_option_register_inert(text)
+        or _is_non_engine_table_inert(text)
+        or _is_non_engine_domain_inert(text)
+    )
 
 
 def _migration_blobs(repo, sha):
