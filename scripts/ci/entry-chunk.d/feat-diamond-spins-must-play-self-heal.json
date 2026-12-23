@@ -1,0 +1,4 @@
+{
+  "_owner": "feat/diamond-spins-must-play-self-heal - this hook was already in the entry, inside ClubArenaWelcomeModal.tsx. It decides at boot whether the welcome is owed; it was split out so the modal itself could leave first paint.",
+  "modules": ["src/components/modals/useClubArenaWelcome.ts"]
+}

@@ -1,7 +1,22 @@
-import GameLifetimeAverages from '../components/games/GameLifetimeAverages';
+import GameStanding from '../components/games/GameStanding';
 import PageHelp from '../components/help/PageHelp';
 import { useLiveBonusGuard } from '../hooks/useLiveBonusGuard';
-import { pendingBonus, PriorBonusPending } from '../services/diamondBonusRecovery';
+import {
+  pendingBonus,
+  clearPendingBonus,
+  PriorBonusPending,
+} from '../services/diamondBonusRecovery';
+import { useSelfHeal, HEAL_RELOAD_AFTER } from '../hooks/useSelfHeal';
+import {
+  mustPlayHold,
+  markAwardUnplayable,
+  clearAwardUnplayable,
+  PLAY_TO_CONTINUE,
+  RESUMING_TITLE,
+  RESUMING_DETAIL,
+  UNREACHABLE_DETAIL,
+  SAVED_DETAIL,
+} from '../utils/diamondSpinsHold';
 import { useAutoSettle, useStandingRefresh } from '../hooks/useAutoSettle';
 import { useRefusedAward } from '../hooks/useRefusedAward';
 import { useBonusBudget } from '../hooks/useBonusBudget';
@@ -21,7 +36,6 @@ import {
   DiamondBonusService,
   BonusRefusal,
   BonusUnreadable,
-  BONUS_SAVED,
   parsePlinkoBonus,
   parsePlinkoProgress,
   type PlinkoProgress,
@@ -98,9 +112,16 @@ function DiamondPlinkoGame() {
   const [settleAttempts, setSettleAttempts] = useState(0);
   // The server answered the saved wager BONUS_SENDS_PER_REQUEST times and this
   // browser could verify none of the answers. It stays saved (money may have
-  // moved) and is sent again on the next visit; on this one nothing more is
-  // sent for it and nothing holds the player.
+  // moved) and nothing more is sent for it from this document. The page mends
+  // it by itself (owner ruling 2026-12-22): it refreshes once, which brings a
+  // newer build and replays the saved wager against its own ticket, and after
+  // that it reads the award until the server's own receipt answers.
   const [saved, setSaved] = useState(false);
+  // The server's receipt for a finished award could not be read here.
+  const [unreadable, setUnreadable] = useState(false);
+  // A release of a drop in hand that got no answer. The same request goes
+  // again by itself; the player is never asked to tap again to check it.
+  const [releaseFailures, setReleaseFailures] = useState(0);
   // The server refused a ticket that could no longer open a batch and charged
   // nothing, so the same wager goes again on a fresh ticket - once per press.
   const [restartOwed, setRestartOwed] = useState(false);
@@ -348,18 +369,41 @@ function DiamondPlinkoGame() {
   }, [earned.gameState, setWaitSeconds]);
 
   useEffect(() => {
-    if (!progressChecked || !earned.recoveredResult || result || animating || uncertain) return;
+    if (
+      !progressChecked ||
+      !earned.recoveredResult ||
+      result ||
+      animating ||
+      // A wager still being replayed answers for itself. One the page has
+      // stopped sending is answered here, by the server's own receipt.
+      (uncertain && !saved)
+    )
+      return;
     try {
-      const saved = parsePlinkoBonus(earned.recoveredResult);
-      setResult(saved);
-      setReleased(saved.drops.length);
-      setLanded(saved.drops.length);
-      setCompletionId(saved.id);
+      const receipt = parsePlinkoBonus(earned.recoveredResult);
+      const kept = held.current;
+      if (saved && kept) {
+        // Only the receipt of the award that wager was for settles it.
+        if (!receipt.award_id || receipt.award_id !== kept.budget.award?.id) return;
+        clearPendingBonus(user?.id ?? '', kept);
+        held.current = null;
+        setUncertain(false);
+        setSaved(false);
+        setSettleAttempts(0);
+        setError(null);
+      }
+      setResult(receipt);
+      setReleased(receipt.drops.length);
+      setLanded(receipt.drops.length);
+      setCompletionId(receipt.id);
+      setUnreadable(false);
     } catch (error) {
       reportError(error, 'DiamondPlinkoPage.awardRecovery');
-      setError('Your Saved Wheel Bonus Could Not Be Verified.');
+      // Not a dead end: the page refreshes itself once (a newer build reads a
+      // newer receipt) and then says plainly that the prize is booked.
+      setUnreadable(true);
     }
-  }, [progressChecked, earned.recoveredResult, result, animating, uncertain]);
+  }, [progressChecked, earned.recoveredResult, result, animating, uncertain, saved, user?.id]);
 
   /** The tap on Drop Diamonds is the first drop; each further ball is the player's own release. */
   const accept = (next: PlinkoBonus | PlinkoProgress, animate: boolean, all = false) => {
@@ -380,11 +424,11 @@ function DiamondPlinkoGame() {
     if (uuid && !earned.required)
       void load(uuid, total).catch((e) => reportError(e, 'DiamondPlinkoPage.after'));
   };
-  /** Stop sending a saved wager whose answers will not verify, let the player
-   * go, and read the game again. */
+  /** Stop sending a saved wager whose answers will not verify and read the
+   * game again. The page then mends it by itself: see `saved` above. */
   const keepForNextVisit = (id: string) => {
     setSaved(true);
-    setError(BONUS_SAVED);
+    setError(null);
     void earned.refresh();
     if (!earned.required)
       void load(id, validBonusBudget(budget) ? total : 100).catch((readError) =>
@@ -534,11 +578,52 @@ function DiamondPlinkoGame() {
     restarts.current += 1;
     void playRef.current(wager);
   }, [restartOwed, ticket, uncertain, busy, animating]);
-  // Games paused by the platform come back by themselves after the break.
-  useStandingRefresh(Boolean(state?.frozen) && !busy && !uncertain && !animating, () => {
-    void earned.refresh();
-    if (!earned.required) setQuoteTry((count) => count + 1);
-  });
+  // THE GAME THIS PAGE OWES CANNOT START RIGHT NOW, by the server's own state.
+  // The page says so plainly, lets go of the player, and reads again by itself
+  // until it can (owner ruling 2026-12-22). A game the player can start, or
+  // one with no award behind it, has no reason here.
+  const cannotReason =
+    !earned.award || result || !state
+      ? null
+      : state.frozen
+        ? 'Paused For The Maintenance Break'
+        : !state.available
+          ? 'Plinko Is Not Open Right Now'
+          : !state.player?.is_member
+            ? 'Join The Club To Play'
+            : state.player.spendable < bonusWalletDebit(budget)
+              ? 'Waiting On Diamonds'
+              : !table
+                ? 'The Plinko Board Is Not Open Right Now'
+                : null;
+  // The longest run of failed tries. Past HEAL_RELOAD_AFTER the page refreshes
+  // itself once, and after that says plainly that it cannot reach the game.
+  const releaseHold = useRef<(() => void) | undefined>(undefined);
+  const heal = useSelfHeal(
+    `plinko:${clubId ?? ''}`,
+    Math.max(
+      loadFailures,
+      quoteFailures,
+      ticketFailures,
+      settleAttempts,
+      releaseFailures,
+      earned.failures,
+      saved || unreadable ? HEAL_RELOAD_AFTER : 0
+    ),
+    () => releaseHold.current?.()
+  );
+  // A paused game comes back by itself: after the break, when the game opens
+  // again, when the connection returns, and when a saved wager is answered.
+  useStandingRefresh(
+    (Boolean(state?.frozen) || Boolean(cannotReason) || saved || heal.unreachable) &&
+      !busy &&
+      !animating &&
+      (!uncertain || saved),
+    () => {
+      void earned.refresh();
+      if (!earned.required) setQuoteTry((count) => count + 1);
+    }
+  );
   // A refused ticket is replaced without a press.
   useEffect(() => {
     if (ticket || uncertain || animating || !uuid) return;
@@ -611,21 +696,40 @@ function DiamondPlinkoGame() {
         setCompletionId(next.id);
       }
       releaseRequest.current = null;
+      setReleaseFailures(0);
       setError(null);
     } catch (cause) {
       if (!live.current) return;
-      if (cause instanceof BonusRefusal) releaseRequest.current = null;
-      setError(
-        cause instanceof BonusRefusal
-          ? cause.message
-          : 'Drop Confirmation Pending. Tap Again To Check The Same Drop.'
-      );
+      if (cause instanceof BonusRefusal) {
+        releaseRequest.current = null;
+        setReleaseFailures(0);
+        setError(cause.message);
+      } else {
+        // The request keeps its id, so the retry below confirms this same
+        // drop and can never release a second one.
+        setReleaseFailures((count) => count + 1);
+        setError('Confirming Your Drop');
+      }
       reportError(cause, 'DiamondPlinkoPage.release');
     } finally {
       busyRef.current = false;
       if (live.current) setBusy(false);
     }
   };
+  // A release that got no answer is confirmed by the page, on the same
+  // schedule as every other retry here, with the same request id.
+  const releaseRef = useRef(release);
+  releaseRef.current = release;
+  useAutoSettle(releaseFailures > 0, releaseFailures, async () => {
+    const owedRelease = releaseRequest.current;
+    if (!owedRelease) {
+      setReleaseFailures(0);
+      return true;
+    }
+    if (busyRef.current) return false;
+    await releaseRef.current(owedRelease.all);
+    return true;
+  });
   const verify = async () => {
     if (!result || !result.server_seed || busyRef.current) return;
     busyRef.current = true;
@@ -669,18 +773,51 @@ function DiamondPlinkoGame() {
       if (live.current) setBusy(false);
     }
   };
-  // Money in flight holds the page. A won game holds it only while it can
-  // actually start: an award this page cannot start (daily limit, a closed or
-  // paused game, a cooldown) never traps the player on it.
-  // A wager kept for the next visit has nothing in flight: it holds nothing.
-  const releaseGuard = useLiveBonusGuard(
-    !saved &&
-      ((Boolean(earned.award) && !blocked && Boolean(ticket) && !result && !refusal.refused) ||
-        busy ||
-        uncertain ||
-        animating),
-    () => setError('Finish Your Bonus Game Before Leaving.')
-  );
+  // A WON GAME IS PLAYED BEFORE THE PLAYER LEAVES (owner ruling 2026-12-22).
+  // The hold is on from the moment the page opens until it knows there is no
+  // game owed: while the award is being read, while a ticket is being dealt,
+  // while the page reconnects, and for as long as the game is unplayed or in
+  // flight. It lets go only when the game cannot start (cannotReason, or an
+  // award the server refused), or when the page has refreshed itself and still
+  // cannot reach the game: a player is never trapped on a game that cannot be
+  // played.
+  // Until the award is read, a page opened from the wheel's Play Game holds:
+  // the address names the game it owes. A plain visit holds once it knows.
+  const awardOwed =
+    (Boolean(earned.award) && !result) ||
+    (earned.requested && !result && (earned.loading || Boolean(earned.error)));
+  // A wager the page has stopped sending keeps the plate shut, so it cannot
+  // hold the player either: that game cannot be played from this document.
+  const cannotPlay = Boolean(cannotReason) || refusal.refused || saved;
+  const holding = mustPlayHold({
+    inFlight: busy || animating || (uncertain && !saved),
+    owed: awardOwed,
+    cannotPlay,
+    unreachable: heal.unreachable,
+  });
+  const releaseGuard = useLiveBonusGuard(holding, () => setError(PLAY_TO_CONTINUE));
+  releaseHold.current = releaseGuard;
+  // The wheel holds its own exits for this award; it reads here whether the
+  // game can be played at all.
+  const awardId = earned.award?.id;
+  useEffect(() => {
+    if (!awardId) return;
+    if (cannotPlay || heal.unreachable) markAwardUnplayable(awardId);
+    else clearAwardUnplayable(awardId);
+  }, [awardId, cannotPlay, heal.unreachable]);
+  const standing = animating
+    ? null
+    : heal.unreachable
+      ? {
+          tone: 'paused' as const,
+          title: 'Cannot Be Reached Right Now',
+          detail: UNREACHABLE_DETAIL,
+        }
+      : cannotReason
+        ? { tone: 'paused' as const, title: cannotReason, detail: SAVED_DETAIL }
+        : uncertain || saved || unreadable || restartOwed || heal.resuming
+          ? { tone: 'resuming' as const, title: RESUMING_TITLE, detail: RESUMING_DETAIL }
+          : null;
   const droppedChips = result
     ? result.drops
         .slice(0, landed)
@@ -718,15 +855,19 @@ function DiamondPlinkoGame() {
         releaseGuard();
         navigate(to);
       }}
+      held={holding}
       dropsDocked
     />
   );
   return (
     <div className={`${styles.page} ${styles.fullscreenPage} ${plinkoStyles.cabinet}`}>
-      <button className={styles.back} onClick={() => navigate(`/clubs/${clubId}/diamond-games`)}>
-        ‹ Diamond Spins
-      </button>
-      <DiamondSpinsTabs clubId={clubId ?? ''} />
+      {/* No exit is printed while a game is owed or in flight. */}
+      {!holding && (
+        <button className={styles.back} onClick={() => navigate(`/clubs/${clubId}/diamond-games`)}>
+          ‹ Diamond Spins
+        </button>
+      )}
+      {!holding && <DiamondSpinsTabs clubId={clubId ?? ''} />}
       <GameConsole
         game="plinko"
         railLayout
@@ -776,7 +917,6 @@ function DiamondPlinkoGame() {
                 <dd>{gameChips(incremental.drops[incremental.released_count - 1].payout_chips)}</dd>
               </dl>
             )}
-            <GameLifetimeAverages clubId={uuid} revision={result?.id} />
             <GamePanel
               title="Bonus Proof"
               pill={verified === true ? 'Verified' : 'Sealed'}
@@ -843,14 +983,16 @@ function DiamondPlinkoGame() {
         }
         pill={
           saved
-            ? 'Saved'
+            ? 'Resuming'
             : uncertain
               ? 'Settling'
               : animating
                 ? 'Dropping'
                 : completionId
                   ? 'Completed'
-                  : undefined
+                  : heal.resuming
+                    ? 'Resuming'
+                    : undefined
         }
         bays={[
           { label: 'Entry', value: total.toLocaleString() },
@@ -898,6 +1040,7 @@ function DiamondPlinkoGame() {
           disabled: busy || uncertain || (animating ? allReleased : blocked || !ticket),
         }}
       >
+        {standing && <GameStanding {...standing} />}
         <div ref={stageRef} className={styles.sceneFit} data-scene="plinko">
           <PlinkoBoard
             compactLegend
@@ -952,7 +1095,7 @@ function DiamondPlinkoGame() {
                       : !validPlinkoBudget(budget)
                         ? ''
                         : !table
-                          ? 'The Plinko Table Is Not Open For This Entry. Return To The Wheel.'
+                          ? 'The Plinko Table Is Not Open For This Entry.'
                           : waitSeconds > 0
                             ? `Your Next Drop Is Ready In ${waitSeconds} Seconds.`
                             : 'Checking Your Entry'}

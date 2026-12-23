@@ -1341,7 +1341,7 @@ function CrossingScene(props: Props) {
         eyeAt.makeScale(0.07, 0.03, 0.1);
         eyeAt.setPosition(line.x, 0.02, EYES_FAR + 3 + r * 4);
         eyes.setMatrixAt(eye, eyeAt);
-        eyes.setColorAt(eye++, eyeTint.setHex(line.gold ? 0xffd700 : 0x9fdcff));
+        eyes.setColorAt(eye++, eyeTint.setHex(line.gold ? 0xa0e6ff : 0x9fdcff));
       }
     eyes.instanceMatrix.needsUpdate = true;
     eyes.frustumCulled = false;

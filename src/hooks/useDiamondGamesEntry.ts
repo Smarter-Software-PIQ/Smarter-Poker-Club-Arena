@@ -4,6 +4,18 @@ import { reportError } from '../utils/errorReporter';
 import { useAuthUser } from './useAuthUser';
 import { masterBus } from '../core/MasterBus';
 import { resolveClubUUID } from '../utils/clubIdResolver';
+import { useAutoSettle } from './useAutoSettle';
+
+/**
+ * A failed read is read again by the hook itself (owner ruling 2026-12-22: a
+ * Diamond Spins surface that fails silently must mend itself). It used to turn
+ * a failure into "no entry" and wait for the next wallet event or tab return,
+ * so the Diamonds door and the bust prompt stayed dark until the player did
+ * something. The retries widen (1s, 2s, 4s, 8s, 8s) and then stop: this hook
+ * is mounted on every lobby, and a server that stays down is not hammered.
+ * The next wallet event or tab return starts a fresh run.
+ */
+export const ENTRY_RETRIES = 5;
 
 /**
  * Coming back to the tab fires focus and visibilitychange together, and a
@@ -27,6 +39,7 @@ export function useDiamondGamesEntry(clubId: string | null | undefined, enabled 
     entry: null,
   });
   const [loading, setLoading] = useState(false);
+  const [failures, setFailures] = useState(0);
   const alive = useRef(true),
     generation = useRef(0);
   // The club this hook last read, as the server knows it (its UUID).
@@ -46,12 +59,16 @@ export function useDiamondGamesEntry(clubId: string | null | undefined, enabled 
       const club = await resolveClubUUID(clubId);
       resolved.current = club;
       const next = await DiamondGamesService.entry(club);
-      if (alive.current && currentScope.current === scope && generation.current === g)
+      if (alive.current && currentScope.current === scope && generation.current === g) {
         setSnapshot({ scope, entry: next.ok ? next : null });
+        setFailures(0);
+      }
     } catch (err) {
       reportError(err, 'useDiamondGamesEntry');
-      if (alive.current && currentScope.current === scope && generation.current === g)
+      if (alive.current && currentScope.current === scope && generation.current === g) {
         setSnapshot({ scope, entry: null });
+        setFailures((count) => count + 1);
+      }
     } finally {
       if (alive.current && currentScope.current === scope && generation.current === g)
         setLoading(false);
@@ -102,6 +119,12 @@ export function useDiamondGamesEntry(clubId: string | null | undefined, enabled 
       document.removeEventListener('visibilitychange', visible);
     };
   }, [refresh, user?.id, clubId]);
+  // A new club or account starts its own count.
+  useEffect(() => setFailures(0), [scope]);
+  useAutoSettle(failures > 0 && failures <= ENTRY_RETRIES, failures, async () => {
+    await refresh();
+    return true;
+  });
   return { entry: snapshot.scope === scope ? snapshot.entry : null, loading, refresh };
 }
 export default useDiamondGamesEntry;
