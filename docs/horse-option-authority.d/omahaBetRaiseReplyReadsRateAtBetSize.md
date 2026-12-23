@@ -1,0 +1,79 @@
+# omahaBetRaiseReplyReadsRateAtBetSize: Authority For The Live Switch
+
+**State: OFF** (ships dark; default OFF in source, read `=== true`). **Evidence NOT MET: not graded yet.** Bars written and
+hashed before any option code (lane `plo-lead16-01BNteGa/smallbet27/BARS.md`, with two amendments hashed before the pin; sha256 of BARS.md
+`bead5c56c7c3626b0640dec2423315e46fd23a59993549f29d409a4a3d9bd194`). Grade window: hands dealt from the first 00:00 Chicago
+after the pin (lane `smallbet27/job/WINDOW`). This file does not switch anything on.
+
+Built 2026-12-23 by the PLO / NLH strategy lane, lead-25 worker smallbet27, on the owner's orders: 2026-11-17 (verbatim)
+"there should not be any blanket rules ... they must all be done by math, gto, players hand or preceived range of hands as
+well as the opponents range of hand, equity, EV etc."; 2026-12-23 (verbatim) "new players on plo are winning too often and
+too fast... chrismorgan21. you need to fix this and not allow this to happen". It is the successor of
+`omahaSmallBetRaiseReplyReadsRaiseRate` (OFF, never graded; no hand of its window was read) and takes its place when on.
+
+## The Defect It Answers
+
+The first option read the raiser's rate behind a step at 40% of the pot (hand 102e3069 was a bet of exactly 40%) and weighed
+the population rate as 254 to 400 faced bets, a weight fitted on Horses. Root cause:
+`docs/horse-root-causes.d/a-raise-rate-was-read-behind-a-size-step-and-a-heavy-weight.md`.
+
+## What It Does
+
+PLO4/PLO5 cash (tables and Lightning), one board, high only, no bomb pot, pot limit; heads-up; the flop or the turn; the
+Horse made the street's first wager under 75% of the pot; the other player raised once; the call does not commit the whole
+stack; every rule's answer is a fold. `HorseOmahaBetRaiseReplyAtSize.ts`, `HorseOmahaSmallBetRaiseReply.ts`:
+
+- rate(x) = (1 - w) x small-cell rate + w x middle-cell rate (decision HUD `f|t.rBet.s`, `f|t.rBet.m`); w goes in a straight
+  line from 0 at the small cell's mean bet to 1 at the middle cell's (flop .285 / .503, turn .283 / .537).
+- Each cell is shrunk to its population rate with weight 30 (flop) or 80 (turn). The population rate is blended with the
+  same w. The errors add in squares and the rate is read one standard error low.
+- Stand down: no packet, no row, no faced bet in the cells the size reads, or a rate not above the population's.
+- Otherwise the first option's own formula and price: q = 1 - (1 - q_base) x population / narrow, the street's exact
+  facing-bet verdict, out of position below in position.
+- What the record adds carries the call: the price at his rate, less what the same price finds at the population rate, must
+  beat the margin. Fold to call only.
+
+Untouched: the river, first wagers of 75% of the pot or more (no evidence there), multiway pots, PLO6, hold'em, tournaments,
+bomb pots, and every raiser whose record is not above the population rate. No person/Horse input, no account, no name.
+
+## Prior anchor
+
+- Baseline: the population rate of each cell (`opponent_hud_profiles` row `*`, by stake band) and the street verdict's own
+  non-value share for a raise. At the population rate the price is the price the rules already used.
+- Population weight: k / (n + k) with k 30 on the flop and 80 on the turn. Beta-binomial fit on people, small cell, records of
+  Dec 23 2026: flop 30 (95% 16-70, 114 people, 4,622 faced bets; halves 26 / 45), turn 30 (14-80, 108 people, 2,381; halves
+  35 / 150; the cautious end is used). Middle cell, same fit: flop 35 (18-80), turn 45 (20-120).
+- Own record: the raiser's blended lifetime and recent counts of the two cells, read one standard error low.
+- No unshown cards: the option reads the public state, the decision HUD packet and the deciding Horse's own cards.
+
+## Evidence
+
+Development data only (in sample, not the grade): PLO4/PLO5 cash, heads-up, first wagers under 75% of the pot. Real calls of
+such raises realise less than their equity in the pot (flop 0.098 of the final pot, n 570; turn 0.203, n 87); every figure
+in bb below has that taken off. A person's shown hand is moved to another board by its strength, never by its cards.
+
+- Folds to raisers whose cards are known: 4 of 972 change (0.4%).
+- A raiser at exactly the population rate, his record dealt by luck over 20, 80 and 300 faced bets: 0.03%, 0.15% and 0.15% of
+  flop folds change (n 849), 0%, 0% and 0.14% of turn folds (n 176).
+- The benefit rests on ONE player. FLOP: +15.4 +/- 4.1 bb a changed fold for bets under 40% (n 30, 51 shown hands), +19.5 +/-
+  11.0 for 40-46% (n 8). TURN: NOT SUPPORTED, -8.2 +/- 2.7 (n 44, 14 shown hands, halves +12.9 / -29.4) and -39.0 +/- 15.3 for
+  40-46% (n 6). The same reading of the first option gives +14.4 on the flop and -7.7 on the turn.
+- Faced bets of each size before 10% / 25% / 50% of the folds a raiser can ever change have changed, first option then this one:
+  30% raiser, flop 40 / 50 / 300 then 15 / 30 / 40, turn 150 / 250 / 400 then 40 / 50 / 80; the one frequent raiser's own rates, flop
+  125 / 125 / 150 then 125 / 200 / 300, turn 200 / 400 / 700 then 100 / 150 / 400. On the flop this option is not faster at a rate only a few
+  points over the population's: it also asks that the record, not the price alone, carries the call.
+
+## Replay
+
+- Replay: NOT RUN (not graded: the grade window opens at the first 00:00 Chicago after the pin; the lane's smallbet27/RUN-GRADE.sh runs it once)
+
+## Tests
+
+`server/src/engine/aRaisedBetFoldReadsTheRateAtTheBetsOwnSize.law.test.ts`,
+`server/src/engine/aBetRaiseReplyAtSizeIsFast.law.test.ts`.
+
+## Watch And Rollback
+
+- Any receipt of the option outside PLO4/PLO5 cash heads-up flop/turn, any raise, whole-stack call or call to fold change,
+  any change against a raiser whose record is not above the population rate: roll back.
+- `node scripts/ops/horse-option-switch.mjs set omahaBetRaiseReplyReadsRateAtBetSize off --rollback --reason <text> --authority <ref> --changed-by <actor>`. Off is the base brain.
