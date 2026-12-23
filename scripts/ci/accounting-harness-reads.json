@@ -2101,6 +2101,7 @@
     "supabase/migrations/20261222204245_the_ten_chip_referral_reward_is_for_players_only.sql",
     "supabase/migrations/20261223021500_an_unplayed_diamond_spins_game_pays_its_guarantee_after_24h.sql",
     "supabase/migrations/20261223102051_diamond_spins_contract_seven_seals_games_and_keeps_a_pool.sql",
+    "supabase/migrations/20261223111445_a_terms_change_never_locks_players_out.sql",
     "supabase/tests/fixed_limit_buyin_policy.sql",
     "tests/fixtures/account-settings-contract/bootstrap.sql",
     "tests/fixtures/account-settings-contract/preimage.sql",
