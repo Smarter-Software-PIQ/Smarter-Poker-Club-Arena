@@ -254,7 +254,7 @@ export function campaignAction(c: PromoCampaign): string {
     case 'open':
       return c.kind === 'micro_task' ? 'Start' : `Claim ${promoChips(c.amount)}`;
     case 'deposit':
-      return c.contactPhone ? 'Text To Deposit' : 'Deposit Now';
+      return c.contactPhone ? 'Text Now' : 'Deposit Now';
     case 'verify_phone':
       return 'Verify';
     case 'info':

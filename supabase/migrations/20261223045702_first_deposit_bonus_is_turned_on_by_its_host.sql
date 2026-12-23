@@ -393,6 +393,17 @@ EXCEPTION WHEN OTHERS THEN
 END
 $tell$;
 
+DO $postcheck$
+BEGIN
+  IF md5(pg_get_functiondef('smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns,uuid,uuid)'::regprocedure)) IS DISTINCT FROM '9d27c4e86a188837d3bde72af562b64e' THEN
+    RAISE EXCEPTION 'post-image mismatch: promo_campaign_verdict';
+  END IF;
+  IF md5(pg_get_functiondef('smarter_private.promo_campaigns_for(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '66df8014959d1d79a40428e54b594797' THEN
+    RAISE EXCEPTION 'post-image mismatch: promo_campaigns_for';
+  END IF;
+END
+$postcheck$;
+
 -- @probe-for: smarter_private.promo_deposit_host
 DO $probe$
 BEGIN

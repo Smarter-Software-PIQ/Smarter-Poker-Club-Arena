@@ -146,7 +146,7 @@ it('a first deposit is a text to the host, already written', async () => {
   campaigns = [{ ...deposit, state: 'deposit', amount: 0, contact_phone: '+17085550100' }];
   page();
   const card = (await screen.findByText('25% First Deposit Bonus')).closest('a')!;
-  expect(card.dataset.action).toBe('Text To Deposit');
+  expect(card.dataset.action).toBe('Text Now');
   expect(card.textContent).toContain('Text 708-555-0100 To Make Your First Deposit');
   const href = decodeURIComponent(card.getAttribute('href')!);
   expect(href.startsWith('sms:+17085550100?&body=Hi, I Would Like To Make My First Deposit')).toBe(
