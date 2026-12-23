@@ -28,8 +28,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { functionBody, migrationFiles, readMigration } from './helpers/migrations';
 
-const MIGRATION =
-  '20261223021500_an_unplayed_diamond_spins_game_pays_its_guarantee_after_a_day.sql';
+const MIGRATION = '20261223021500_an_unplayed_diamond_spins_game_pays_its_guarantee_after_24h.sql';
 const NAME = 'fn_diamond_spins_expire_unplayed';
 const FN = `public.${NAME}`;
 const JOB = 'diamond-spins-unplayed-games-24h';

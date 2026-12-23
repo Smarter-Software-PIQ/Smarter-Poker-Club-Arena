@@ -1,4 +1,4 @@
--- 20261223021500_an_unplayed_diamond_spins_game_pays_its_guarantee_after_a_day.sql
+-- 20261223021500_an_unplayed_diamond_spins_game_pays_its_guarantee_after_24h.sql
 --
 -- OWNER RULE (Dan, 2026-12-22 19:47 Chicago, verbatim): "games are lost or
 -- voided 24 hours after they aren't played. make that a rule as well. and it
@@ -49,7 +49,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '4s';
-SET LOCAL statement_timeout = '60s';
+SET LOCAL statement_timeout = '8s';
 
 DO $pre$
 BEGIN

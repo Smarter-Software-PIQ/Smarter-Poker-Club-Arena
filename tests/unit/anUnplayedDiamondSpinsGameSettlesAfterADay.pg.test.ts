@@ -35,7 +35,7 @@ const FIXTURES = resolve(ROOT, 'tests/fixtures/diamond-spins-unplayed');
 const MIGRATION = readFileSync(
   resolve(
     ROOT,
-    'supabase/migrations/20261223021500_an_unplayed_diamond_spins_game_pays_its_guarantee_after_a_day.sql'
+    'supabase/migrations/20261223021500_an_unplayed_diamond_spins_game_pays_its_guarantee_after_24h.sql'
   ),
   'utf8'
 );
