@@ -10,8 +10,9 @@
  * Callers: ProfilePage (hero streak plate). This is now the ONLY client-side
  * copy of the ladder. BonusService.getWheelStats used to carry a second,
  * wheel-only one (1.5x at 3 days, 2x at 7) that matched neither this table nor
- * `claim_lucky_wheel_spin`, which pays no multiplier at all; it was removed on
- * 2026-09-05 rather than reconciled, because the RPC is the thing that pays.
+ * the retired Lucky Wheel door, which paid no multiplier at all; it was removed
+ * on 2026-09-05 rather than reconciled, because the RPC is the thing that pays.
+ * (The door itself was dropped by migration 20261223021748.)
  */
 /* Module-local: `streakMultiplier` below is the only reader. It was exported
    for a countdown that was never wired to a surface (see the note below). */

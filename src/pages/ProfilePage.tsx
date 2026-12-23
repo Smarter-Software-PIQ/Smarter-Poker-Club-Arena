@@ -862,7 +862,7 @@ export default function ProfilePage() {
         // WRAPPER has a real `.type` field holding the event NAME
         // ('WHEEL_SPIN_RESULT'), so `payload?.type === 'diamonds'` was
         // silently, permanently false with no undefined to trip a guard.
-        // The payload's own `type` (LuckyDrawWheel emits segment type) is
+        // The payload's own `type` (the emitter's segment type) is
         // what this comparison was written for.
         const payload = event?.payload ?? event;
         if (payload?.type === 'diamonds') setShowDiamondRain(true);

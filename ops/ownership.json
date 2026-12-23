@@ -456,7 +456,21 @@
     },
     {
       "lane": "diamond",
-      "paths": ["docs/DIAMOND-*"],
+      "paths": [
+        "docs/DIAMOND-*",
+        "docs/audits/2026-12-22-diamond-spins-dead-versions.md",
+        "scripts/ci/diamond-spins-version-register.json",
+        "scripts/ops/diamond-spins-version-evidence.sql",
+        "scripts/dev/test-diamond-spins-dead-versions-postgres.sh",
+        "tests/fixtures/diamond-spins-dead-versions/**",
+        "tests/helpers/diamondSpinsVersionRegister.ts",
+        "tests/the-diamond-spins-dead-versions-are-dropped.law.test.ts",
+        "tests/a-new-diamond-spins-contract-version-clears-the-dead-ones.law.test.ts",
+        "docs/laws.d/the-diamond-spins-dead-versions-are-dropped.md",
+        "docs/laws.d/a-new-diamond-spins-contract-version-clears-the-dead-ones.md",
+        "supabase/migrations/*_diamond_spins_dead_versions_are_dropped.sql",
+        "supabase/migrations/*_the_lucky_wheel_spin_counter_table_is_dropped.sql"
+      ],
       "functions": ["fn_poker_diamond_*", "fn_ca_diamond_*", "fn_diamond_*"]
     },
     {

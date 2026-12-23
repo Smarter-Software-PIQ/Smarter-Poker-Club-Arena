@@ -55,7 +55,6 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
     try {
       const achItems: ActivityItem[] = [];
       const chalItems: ActivityItem[] = [];
-      const spinItems: ActivityItem[] = [];
       const rewardItems: ActivityItem[] = [];
 
       // Fetch recent achievements
@@ -108,25 +107,6 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
         }
       }
 
-      // Fetch recent wheel spins
-      const { data: spins, error: spinsError } = await supabase
-        .from('user_lucky_wheel_spins')
-        .select('user_id, total_spins, last_spin_date')
-        .eq('user_id', userId)
-        .limit(1);
-
-      if (spinsError) {
-        reportError(spinsError, 'PlayerActivityFeed.spins_load_error');
-      } else if (spins && spins.length > 0 && spins[0].last_spin_date) {
-        spinItems.push({
-          id: `spin-${spins[0].user_id}`,
-          icon: '▦',
-          label: 'Lucky Wheel Spin',
-          detail: `${spins[0].total_spins} total spins`,
-          time: spins[0].last_spin_date,
-        });
-      }
-
       // Fetch recent daily reward claims
       const { data: rewards, error: rewardsError } = await supabase
         .from('user_daily_rewards')
@@ -148,14 +128,12 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
 
       if (!isCurrent()) return;
 
-      if (achError && chalError && spinsError && rewardsError) {
+      if (achError && chalError && rewardsError) {
         setLoadError('Could Not Refresh Recent Activity');
         return;
       }
       setLoadError(
-        achError || chalError || spinsError || rewardsError
-          ? 'Some Activity Could Not Be Refreshed'
-          : null
+        achError || chalError || rewardsError ? 'Some Activity Could Not Be Refreshed' : null
       );
 
       if (isCurrent()) {
@@ -163,7 +141,6 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
           const merged = [
             ...(achError ? prev.filter((i) => i.id.startsWith('ach-')) : achItems),
             ...(chalError ? prev.filter((i) => i.id.startsWith('chal-')) : chalItems),
-            ...(spinsError ? prev.filter((i) => i.id.startsWith('spin-')) : spinItems),
             ...(rewardsError ? prev.filter((i) => i.id.startsWith('reward-')) : rewardItems),
           ];
           merged.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
