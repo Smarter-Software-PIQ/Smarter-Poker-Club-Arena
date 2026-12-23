@@ -451,10 +451,10 @@ export class HorseOwnPublicHistoryCache {
   constructor(
     private readonly load: HorseOwnPublicHistoryLoader,
     private readonly now: () => number = Date.now,
-    private readonly maxEntries = 2048,
+    private readonly maxEntries = 16_384,
     private readonly retentionBudget: HorseHistoryRetentionBudget = mainHorseHistoryRetentionBudget
   ) {
-    if (!Number.isSafeInteger(maxEntries) || maxEntries < 1 || maxEntries > 2048)
+    if (!Number.isSafeInteger(maxEntries) || maxEntries < 1 || maxEntries > 16_384)
       throw Error('Invalid individual history cache bound');
   }
   forSnapshot(

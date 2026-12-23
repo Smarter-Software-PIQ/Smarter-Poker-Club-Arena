@@ -31,6 +31,147 @@ export const NOTIFICATION_PALETTE = {
   STEEL: '#4c5f6d',
 } as const;
 
+export const CLUB_ARENA_BASE_PATH = '/hub/club-arena';
+
+/**
+ * Strips `/hub/club-arena` only on an exact segment boundary (`/hub/club-arena`
+ * or `/hub/club-arena[/?#]`) so `/hub/club-arena/tournaments/1` becomes
+ * `/tournaments/1` while sibling hub routes such as `/hub/club-arena-guide`
+ * return `null` and leave for World Hub.
+ */
+export function stripClubArenaBasePrefix(rawPath: string): string | null {
+  const path = rawPath.trim();
+  if (
+    path === CLUB_ARENA_BASE_PATH ||
+    path.startsWith(`${CLUB_ARENA_BASE_PATH}/`) ||
+    path.startsWith(`${CLUB_ARENA_BASE_PATH}?`) ||
+    path.startsWith(`${CLUB_ARENA_BASE_PATH}#`)
+  ) {
+    return path.slice(CLUB_ARENA_BASE_PATH.length) || '/';
+  }
+  return null;
+}
+
+const IN_APP_CLUB_ARENA_TOP_ROUTES = new Set([
+  'achievements',
+  'admin',
+  'advertise',
+  'agent-dashboard',
+  'agent-management',
+  'agent-portal',
+  'analytics',
+  'anti-cheat',
+  'bankroll-challenge',
+  'bonus-replay',
+  'bonuses',
+  'cashier',
+  'challenges',
+  'clubs',
+  'clubs-list',
+  'commerce-desk',
+  'community',
+  'credit-admin',
+  'data',
+  'diamond-staff-desk',
+  'disputes',
+  'engine',
+  'financial-admin',
+  'financial-alerts',
+  'financial-health',
+  'financial-incidents',
+  'flash-pool',
+  'friends',
+  'h',
+  'hand-history',
+  'hands',
+  'health',
+  'help',
+  'history',
+  'house-ads',
+  'hud-staff-desk',
+  'i',
+  'invite',
+  'jackpot',
+  'leaderboard',
+  'legal',
+  'lightning',
+  'marketplace',
+  'messages',
+  'notification-center',
+  'notifications',
+  'play',
+  'player-sessions',
+  'players',
+  'profile',
+  'promotions',
+  'rabbit-hunt-desk',
+  'rakeback',
+  'rakeback-dashboard',
+  'rate-audit',
+  'replay',
+  'report',
+  'rewards',
+  'search',
+  'session-history',
+  'settings',
+  'settlement-dashboard',
+  'settlement-history',
+  'share',
+  'smarter-hud',
+  'stats',
+  'table',
+  'tournament',
+  'tournament-lobby',
+  'tournament-results',
+  'tournaments',
+  'transactions',
+  'union-dashboard',
+  'union-games',
+  'unions',
+  'vip',
+  'waitlist',
+  'wallet',
+  'welcome-messages',
+  'xmtt',
+]);
+
+/**
+ * True when `rawPath` is a relative in-app Club Arena route declared in
+ * `src/App.tsx` (written without the `/hub/club-arena` basename).
+ */
+export function isInAppClubArenaRoute(rawPath: string): boolean {
+  const path = rawPath.trim();
+  if (!path.startsWith('/') || path.startsWith('//')) return false;
+  const firstSegment = path.slice(1).split(/[/?#]/, 1)[0] ?? '';
+  return firstSegment.length > 0 && IN_APP_CLUB_ARENA_TOP_ROUTES.has(firstSegment);
+}
+
+export type OperationalResolutionStatus = 'resolved' | 'open';
+
+export function resolveOperationalResolutionStatus(
+  input?: {
+    operational_resolution?: { status?: unknown } | null;
+    data?: Record<string, unknown> | null;
+  } | null
+): OperationalResolutionStatus | null {
+  const directStatus = input?.operational_resolution?.status;
+  const nested =
+    input?.data &&
+    typeof input.data === 'object' &&
+    !Array.isArray(input.data) &&
+    input.data.operational_resolution &&
+    typeof input.data.operational_resolution === 'object' &&
+    !Array.isArray(input.data.operational_resolution)
+      ? (input.data.operational_resolution as { status?: unknown })
+      : null;
+  const raw = directStatus ?? nested?.status;
+  if (typeof raw !== 'string') return null;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'resolved') return 'resolved';
+  if (normalized === 'open') return 'open';
+  return null;
+}
+
 const SYSTEM_TYPES = new Set([
   'system',
   'club_security',
@@ -284,11 +425,75 @@ function humaniseSnakeToken(token: string): string {
   return parts.map(humaniseSegment).join(' ');
 }
 
+const PRESERVED_DOTTED_SUFFIX_RE =
+  /\.(?:sql|ts|tsx|js|jsx|mjs|cjs|json|md|yml|yaml|css|html|sh|py|toml|csv|log|txt|com|net|org|io|dev|app|poker|gov|edu)$/i;
+const REPO_PATH_PREFIX_RE = /^(?:src|server|supabase|tests|docs|scripts|public)\//;
+const SNAKE_TOKEN_RE = /^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+$/;
+
 /**
- * Formats raw telemetry snake_case tokens (`All_In_Showdown` -> `All-In Showdown`,
- * `ledger_imbalance` -> `Ledger Imbalance`, `fn_ca_hand_gap_watch` -> `Hand Gap Watch`)
- * on system and operational alerts while preserving URLs, paths, internal-dot hostnames,
- * trailing ellipses (`...`), and all player or social notification copy verbatim.
+ * Removes bracketed internal table/tournament UUID engineering tags
+ * (`[table 7a8db697-...]`, `[tournament 18f7c294-...]`) from player/staff
+ * notification copy while collapsing any leading space left behind.
+ */
+export function stripInternalEngineeringTokens(text: string): string {
+  if (!text) return text;
+  return text.replace(/\s*\[(?:table|tournament)\s+[0-9a-f-]{6,36}\]/gi, '').replace(/^\s+/, '');
+}
+
+function humaniseAtomicOrCompoundToken(core: string): string {
+  if (SNAKE_TOKEN_RE.test(core)) {
+    return humaniseSnakeToken(core);
+  }
+  // Handle `key=snake_value` or `snake_key=snake_value` telemetry pairs.
+  if (core.includes('=')) {
+    const eqParts = core.split('=');
+    if (eqParts.some((part) => SNAKE_TOKEN_RE.test(part))) {
+      return eqParts
+        .map((part) => (SNAKE_TOKEN_RE.test(part) ? humaniseSnakeToken(part) : part))
+        .join('=');
+    }
+    return core;
+  }
+  // Handle slash-separated telemetry compounds (`cash_bust/all_in_showdown`)
+  // while preserving filesystem/repo paths (`server/src/hand_history.ts`).
+  if (core.includes('/')) {
+    if (REPO_PATH_PREFIX_RE.test(core) || PRESERVED_DOTTED_SUFFIX_RE.test(core)) {
+      return core;
+    }
+    const slashParts = core.split('/');
+    if (
+      slashParts.every((part) => part.length > 0 && !part.includes('.')) &&
+      slashParts.some((part) => SNAKE_TOKEN_RE.test(part))
+    ) {
+      return slashParts
+        .map((part) => (SNAKE_TOKEN_RE.test(part) ? humaniseSnakeToken(part) : part))
+        .join('/');
+    }
+    return core;
+  }
+  // Handle dotted module/telemetry identifiers (`Tournament.final_table_count_unavailable`)
+  // while preserving `.sql` / code filenames and domain hostnames.
+  if (core.includes('.')) {
+    if (PRESERVED_DOTTED_SUFFIX_RE.test(core)) {
+      return core;
+    }
+    const dotParts = core.split('.');
+    if (dotParts.some((part) => SNAKE_TOKEN_RE.test(part))) {
+      return dotParts
+        .map((part) => (SNAKE_TOKEN_RE.test(part) ? humaniseSnakeToken(part) : part))
+        .join('.');
+    }
+  }
+  return core;
+}
+
+/**
+ * Strips bracketed `[table ...]` / `[tournament ...]` engineering tokens and
+ * formats raw telemetry snake_case tokens (`All_In_Showdown` -> `All-In Showdown`,
+ * `ledger_imbalance` -> `Ledger Imbalance`, `fn_ca_hand_gap_watch` -> `Hand Gap Watch`,
+ * plus `.` / `=` / `/`-adjacent telemetry tokens) on system and operational alerts
+ * while preserving URLs, route/file paths, emails, `@handles`, `.sql` filenames,
+ * internal-dot hostnames, trailing ellipses (`...`), and player/social copy verbatim.
  */
 export function formatNotificationDisplayText(
   text: string | null | undefined,
@@ -296,18 +501,31 @@ export function formatNotificationDisplayText(
   data?: Record<string, unknown> | null
 ): string {
   if (typeof text !== 'string' || !text) return text ?? '';
-  if (!text.includes('_') || !isOperationalTelemetryNotification(type, data)) return text;
+  const cleaned = stripInternalEngineeringTokens(text);
+  if (!cleaned.includes('_') || !isOperationalTelemetryNotification(type, data)) return cleaned;
 
-  return text.replace(/[^\s()[\]{}<>"',;:!?]+/g, (word) => {
-    if (word.includes('/') || word.includes('://') || word.startsWith('@')) {
+  return cleaned.replace(/[^\s()[\]{}<>"',;]+/g, (word) => {
+    if (
+      word.includes('://') ||
+      word.startsWith('/') ||
+      word.startsWith('./') ||
+      word.startsWith('../') ||
+      word.includes('@')
+    ) {
       return word;
     }
-    const trailingDotsMatch = /\.+$/.exec(word);
-    const trailingDots = trailingDotsMatch ? trailingDotsMatch[0] : '';
-    const core = trailingDots ? word.slice(0, -trailingDots.length) : word;
-    if (!/^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+$/.test(core)) {
-      return word;
-    }
-    return humaniseSnakeToken(core) + trailingDots;
+    const trailingPunctMatch = /[.!?:]+$/.exec(word);
+    const trailingPunct = trailingPunctMatch ? trailingPunctMatch[0] : '';
+    const core = trailingPunct ? word.slice(0, -trailingPunct.length) : word;
+    if (!core.includes('_')) return word;
+    const formatted = core
+      .split(/([:?])/)
+      .map((segment) =>
+        segment === ':' || segment === '?' || !segment.includes('_')
+          ? segment
+          : humaniseAtomicOrCompoundToken(segment)
+      )
+      .join('');
+    return formatted === core ? word : formatted + trailingPunct;
   });
 }

@@ -4802,6 +4802,7 @@ export abstract class TournamentManagerBase {
       // still goes to the sweep, which owns its park record.
       if (engine.awaitsTournamentMoveClaim() && !this.claimGapBalanceAtBoundary(parkedTableId))
         this.requestEliminationSweep('tournament_move_parked');
+      this.onManagedTableParked();
       // A table parking is the edge the stage-end barrier waits for.
       if (this.stageEndPause) this.advanceStageEndBarrier();
     });
@@ -4819,6 +4820,9 @@ export abstract class TournamentManagerBase {
       );
     });
   }
+
+  /** A managed table reached its park. Implemented by TournamentManagerEliminations. */
+  protected onManagedTableParked(): void {}
 
   isRunning(): boolean {
     if (!this.tournamentLeaseAuthorityIsCurrent()) {
@@ -6338,6 +6342,12 @@ export abstract class TournamentManagerBase {
    * `tableEngines` for a button seat, which defaults to 0 — an engineless
    * table has always been representable, it was simply never in the list.
    */
+  /** Board reads that choose a chair or post-expansion layout directly from live rows, never a cached prefetch. */
+  protected static readonly DOOR_READ_LABELS: ReadonlySet<string> = new Set([
+    'moveChairAtTheDoor',
+    'breakReplacement',
+    'postExpansion',
+  ]);
   protected prefetchRosterOnNextBoardRead = false;
   protected useBalancerBoardRpc: boolean = !process.env.VITEST;
   private static balancerBoardRpcUnavailableUntilMs = 0;
@@ -6427,9 +6437,8 @@ export abstract class TournamentManagerBase {
   protected async liveTournamentTableIdsWithPlayers(
     includeRoster = false
   ): Promise<string[] | null> {
-    const wantRosterPrefetch = this.prefetchRosterOnNextBoardRead;
-    const withRoster =
-      includeRoster || (this.prefetchRosterOnNextBoardRead && this.tableEngines.size >= 2);
+    const wantRosterPrefetch = this.prefetchRosterOnNextBoardRead && !this.isFinalTable;
+    const withRoster = includeRoster || wantRosterPrefetch;
     this.prefetchRosterOnNextBoardRead = false;
     const lifecycle = this.captureLifecycleToken();
     const capturedEpoch = this.balanceBoardEpoch;
