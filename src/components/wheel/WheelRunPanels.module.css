@@ -57,7 +57,7 @@
   border-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-primary.png') 26 fill / 8px /
     0 stretch;
   background: transparent;
-  color: #ffd700;
+  color: #a0e6ff;
   font:
     800 15px 'Roboto Condensed',
     sans-serif;
@@ -117,7 +117,7 @@
     sans-serif;
 }
 .item[data-next] {
-  color: #ffd700;
+  color: #a0e6ff;
 }
 .itemArt {
   width: 34px;
@@ -131,6 +131,6 @@
   text-align: left;
 }
 .itemValue {
-  color: #ffd700;
+  color: #a0e6ff;
   font-variant-numeric: tabular-nums;
 }

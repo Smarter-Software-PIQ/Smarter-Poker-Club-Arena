@@ -1836,8 +1836,10 @@ function DiamondCrashGame() {
                     : runSize
                       ? { label: startLabel, ink: 'gold', onClick: startRun, disabled: !canStart }
                       : {
-                          label: starting || waitSeconds > 0 ? startLabel : 'Spin The Wheel',
-                          'aria-label': startLabel,
+                          // The plate says what it does. It used to read "Spin The
+                          // Wheel" while it started the flight, which on a page
+                          // that holds the player read as a way out.
+                          label: startLabel,
                           ink: 'white',
                           onClick: () => void handleStart(),
                           disabled: !canStart,

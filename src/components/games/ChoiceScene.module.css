@@ -117,7 +117,7 @@
     800 22px/1.1 'Roboto Condensed',
     Inter,
     sans-serif;
-  color: var(--realism-gold, #ffc93c);
+  color: #a0e6ff;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 0 14px rgb(255 201 60 / 28%);
 }

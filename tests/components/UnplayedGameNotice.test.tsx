@@ -27,22 +27,22 @@ import {
 const CLUB = 'c1000000-0000-4000-8000-000000000001';
 const row = {
   id: 'a1000000-0000-4000-8000-000000000001',
-  award_id: 'b1000000-0000-4000-8000-000000000001',
+  kind: 'award',
   game: 'plinko',
-  boost_multiplier: 1,
-  entry_diamonds: 100,
-  multiplier_cents: 150,
+  outcome: 'paid',
   paid_chips: 1.5,
+  paid_diamonds: 0,
+  won_at: '2026-12-21T18:00:00Z',
   settled_at: '2026-12-22T18:00:00Z',
 };
 const notice: UnplayedSettlement = {
   id: row.id,
-  awardId: row.award_id,
+  kind: 'award',
   game: 'plinko',
-  boostMultiplier: 1,
-  entryDiamonds: 100,
-  multiplierCents: 150,
+  outcome: 'paid',
   paidChips: 1.5,
+  paidDiamonds: 0,
+  wonAt: row.won_at,
   settledAt: row.settled_at,
 };
 const tick = (ms: number) =>
@@ -70,7 +70,8 @@ describe('the server answer is verified, never guessed', () => {
     ['an unknown game', { ok: true, notices: [{ ...row, game: 'slots' }] }],
     ['a negative credit', { ok: true, notices: [{ ...row, paid_chips: -1 }] }],
     ['a credit that is not a number', { ok: true, notices: [{ ...row, paid_chips: 'lots' }] }],
-    ['no multiple', { ok: true, notices: [{ ...row, multiplier_cents: 0 }] }],
+    ['a voided row', { ok: true, notices: [{ ...row, outcome: 'voided' }] }],
+    ['an unknown kind', { ok: true, notices: [{ ...row, kind: 'gift' }] }],
     ['an id that is not one', { ok: true, notices: [{ ...row, id: 'x' }] }],
   ])('throws on %s', (_what, answer) => {
     expect(() => parseUnplayedSettlements(answer)).toThrow(
@@ -80,11 +81,27 @@ describe('the server answer is verified, never guessed', () => {
 });
 
 describe('the sentence the player reads', () => {
-  it('names the game, the multiple the server paid and the chips', () => {
+  it('names the game, what happened to it and what was credited', () => {
     expect(unplayedNoticeCopy(notice)).toBe('Your Unplayed Diamond Plinko Paid 1.5x: 1.50 Chips');
     expect(
-      unplayedNoticeCopy({ ...notice, game: 'crossing', multiplierCents: 200, paidChips: 12 })
-    ).toBe('Your Unplayed Donkey Cross Paid 2x: 12.00 Chips');
+      unplayedNoticeCopy({
+        ...notice,
+        kind: 'round',
+        game: 'crossing',
+        outcome: 'finished',
+        paidChips: 12,
+      })
+    ).toBe('Your Unfinished Donkey Cross Was Finished For You: 12.00 Chips');
+    expect(
+      unplayedNoticeCopy({
+        ...notice,
+        kind: 'card',
+        game: 'cards',
+        outcome: 'finished',
+        paidChips: 0,
+        paidDiamonds: 150,
+      })
+    ).toBe('Your Unfinished Diamond Cards Was Finished For You: 150 Diamonds');
   });
 });
 

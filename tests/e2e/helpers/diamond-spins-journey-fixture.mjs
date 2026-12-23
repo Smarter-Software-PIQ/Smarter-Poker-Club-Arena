@@ -98,11 +98,12 @@ export function diamondSpinsJourneyFixture() {
       diamondBonusRecovery: `export class PriorBonusPending extends Error{};export const pendingBonus=()=>null;export const rememberBonus=()=>{};export const clearPendingBonus=()=>{};`,
       // The 24-hour rule's notices: whatever the spec seeded, and nothing else.
       UnplayedGameService: `import {server} from 'spinsServer';
+        import {DIAMOND_GAME_TITLES} from './src/utils/diamondGameTitles';import {gameChips} from './src/utils/bonusGameBudget';
         export const UNPLAYED_NOTICE_DOOR=null;
-        import {diamondGameTitle} from './src/utils/diamondGameTitles';import {gameChips} from './src/utils/bonusGameBudget';
         export const parseUnplayedSettlements=(value)=>value;
-        export const paidMultiple=(cents)=>Number((cents/100).toFixed(2))+'x';
-        export const unplayedNoticeCopy=(n)=>'Your Unplayed '+diamondGameTitle(n.game,n.boostMultiplier)+' Paid '+paidMultiple(n.multiplierCents)+': '+gameChips(n.paidChips)+' Chips';
+        export const unplayedGameTitle=(game)=>game==='cards'?'Diamond Cards':DIAMOND_GAME_TITLES[game];
+        export const unplayedPaid=(n)=>n.paidDiamonds>0&&n.paidChips===0?{amount:n.paidDiamonds.toLocaleString(),unit:'Diamonds'}:{amount:gameChips(n.paidChips),unit:'Chips'};
+        export const unplayedNoticeCopy=(n)=>'Your '+(n.outcome==='paid'?'Unplayed ':'Unfinished ')+unplayedGameTitle(n.game);
         export const UnplayedGameService={unseen:async()=>server.settlements,acknowledge:async()=>{server.settlements=[]}};`,
       // ── The wheel ──────────────────────────────────────────────────────
       DiamondWheelService: `import {server} from 'spinsServer';
@@ -327,7 +328,14 @@ export function diamondSpinsJourneyFixture() {
       outdir: '/tmp/diamond-spins-journey-fixture',
       format: 'iife',
       define: { 'import.meta.env': '{"DEV":false,"BASE_URL":"/","VITE_NATIVE":"0"}' },
-      external: ['/assets/*', '/fonts/*', '/images/*', 'https://*', '@capacitor/haptics'],
+      external: [
+        '/assets/*',
+        '/fonts/*',
+        '/images/*',
+        '/game-card-icons/*',
+        'https://*',
+        '@capacitor/haptics',
+      ],
       loader: { '.webp': 'dataurl', '.png': 'dataurl', '.svg': 'dataurl', '.jpg': 'dataurl' },
       plugins: [
         {

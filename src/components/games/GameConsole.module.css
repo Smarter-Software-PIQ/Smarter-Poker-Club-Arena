@@ -40,7 +40,7 @@
      so the ring, the inner light and the seam cannot drift apart. */
   --plate-energy: #2fa8ff;
   /* The bays' own gold, already in this sheet: Book reads as the prize it books. */
-  --plate-gold: #ffd992;
+  --plate-gold: #a0e6ff;
 }
 .header {
   grid-area: header;

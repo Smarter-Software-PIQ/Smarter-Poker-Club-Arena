@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   UnplayedGameService,
-  paidMultiple,
+  unplayedGameTitle,
   unplayedNoticeCopy,
+  unplayedPaid,
   type UnplayedSettlement,
 } from '../../services/UnplayedGameService';
 import { useAutoSettle } from '../../hooks/useAutoSettle';
-import { diamondGameTitle } from '../../utils/diamondGameTitles';
-import { gameChips } from '../../utils/bonusGameBudget';
 import { reportError } from '../../utils/errorReporter';
 import { WheelPrizeArt } from '../wheel/WheelPrizeArt';
 import styles from './UnplayedGameNotice.module.css';
@@ -15,7 +14,7 @@ import styles from './UnplayedGameNotice.module.css';
 /**
  * THE PLAYER IS TOLD WHAT THE 24-HOUR RULE PAID (owner ruling 2026-12-22). A
  * won game left unplayed for a day is settled by the server at 1.5x its spin,
- * in chips. This prints one row for each settlement the player has not seen,
+ * in chips, and a game left part-way is finished for the player. This prints one row for each settlement the player has not seen,
  * in the game's own approved art, with what was credited.
  *
  * It reads by itself and mends by itself: a failed read goes again on the
@@ -75,20 +74,34 @@ export default function UnplayedGameNotice({
         Unplayed Games Paid<small>After 24 Hours</small>
       </h2>
       <ul className={styles.rows}>
-        {notices.map((notice) => (
-          <li key={notice.id} className={styles.row}>
-            <WheelPrizeArt segment={{ kind: 'bonus', game: notice.game }} className={styles.art} />
-            <span className={styles.copy}>
-              <strong>{diamondGameTitle(notice.game, notice.boostMultiplier)}</strong>
-              <span>Unplayed, Paid {paidMultiple(notice.multiplierCents)} Of Your Spin</span>
-            </span>
-            <span className={styles.paid}>
-              <strong>{gameChips(notice.paidChips)}</strong>
-              <span>Chips</span>
-            </span>
-            <span className="sr-only">{unplayedNoticeCopy(notice)}</span>
-          </li>
-        ))}
+        {notices.map((notice) => {
+          const paid = unplayedPaid(notice);
+          return (
+            <li key={notice.id} className={styles.row}>
+              <WheelPrizeArt
+                segment={
+                  notice.game === 'cards'
+                    ? { kind: 'diamonds' }
+                    : { kind: 'bonus', game: notice.game }
+                }
+                className={styles.art}
+              />
+              <span className={styles.copy}>
+                <strong>{unplayedGameTitle(notice.game)}</strong>
+                <span>
+                  {notice.outcome === 'paid'
+                    ? 'Unplayed, Paid 1.5x Of Your Spin'
+                    : 'Unfinished, Finished For You'}
+                </span>
+              </span>
+              <span className={styles.paid}>
+                <strong>{paid.amount}</strong>
+                <span>{paid.unit}</span>
+              </span>
+              <span className="sr-only">{unplayedNoticeCopy(notice)}</span>
+            </li>
+          );
+        })}
       </ul>
       <button type="button" className={styles.key} onClick={seen}>
         Got It

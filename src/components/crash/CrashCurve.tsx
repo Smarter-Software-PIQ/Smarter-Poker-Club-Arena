@@ -335,14 +335,14 @@ function jet(disc: THREE.Texture) {
   const group = new THREE.Group();
   group.name = 'crash-fighter';
   const chrome = metal(0xf4f7fb, 0.28),
-    blue = metal(0xffd700, 0.24),
-    livery = metal(0xffd700, 0.24),
+    blue = metal(0x45adff, 0.24),
+    livery = metal(0x45adff, 0.24),
     dark = metal(0x141d2b, 0.22);
   chrome.metalness = 0.35;
   chrome.emissive.setHex(0xe4e7ec);
   chrome.emissiveIntensity = 0.12;
   blue.metalness = livery.metalness = 0.45;
-  blue.emissive.setHex(0xffd700);
+  blue.emissive.setHex(0x45adff);
   blue.emissiveIntensity = 0.16;
   livery.emissive.copy(blue.emissive);
   livery.emissiveIntensity = 0.16;

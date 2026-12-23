@@ -30,10 +30,20 @@ Each of these now mends itself: bounded backoff (1s, 2s, 4s, 8s), then one autom
 
 ## 4. The 24-hour rule's notice
 
-`UnplayedGameNotice` prints "Your Unplayed <Game> Paid 1.5x: X Chips" for each settlement the player has not seen, on the lobby and over the wheel. It is built against `UnplayedGameService`, whose server door does not exist yet: `UNPLAYED_NOTICE_DOOR` is null, so it sends nothing and shows nothing until the two functions named in that file are installed.
+`UnplayedGameNotice` prints "Your Unplayed <Game> Paid 1.5x: X Chips" (or, for a game left part-way, that it was finished for the player) for each settlement the player has not seen, on the lobby and over the wheel. Its contract follows the rule's own table, `diamond_spins_unplayed_settlements` (migration 20261223021500). It is built against `UnplayedGameService`, whose server door does not exist yet: `UNPLAYED_NOTICE_DOOR` is null, so it sends nothing and shows nothing until the two functions named in that file are installed.
+
+## 5. The doors the router never sees
+
+- **Broke:** on a held wheel the header's Hub and Back still left. Hub replaces the whole document and Back is the browser's own step back, so neither is a router navigation and the hold never saw them.
+- **Change:** `useLiveBonusGuard` now also holds the app's leave door (`holdInAppNavigation`), answering no without a prompt; `GlobalHeader` asks `mayLeaveCurrentPage()` before Back and before every leave for the hub, as the menu already did.
+- **Tests:** `tests/components/LiveBonusGuard.test.tsx`; the journey spec presses Menu, Back, Hub, Profile, Wallet, Messages and Notifications on a held wheel.
+
+## 6. Crash's start plate, and the last of the gold
+
+- Crash's start plate read "Spin The Wheel" while it started the flight. It now reads its own label ("Start 100").
+- No yellow or gold is used on smarter.poker (owner ruling 2026-12-17). On the Diamond Spins pages the gold ink of the prize bays and plates, the lobby's "Up To" and Top Prize figures, the setup's guarantee line, the wheel's queue, run and card panels, the Upgrade rim, the Big Win rays and the Crash jet's livery are now the site's light blue and brand blue. The lobby's mast is the sapphire spade instead of the golden eagle. Existing approved art only; nothing was drawn.
 
 ## Not changed, and why
 
 - `DiamondBustPrompt`'s Not Now: it is an invitation to spend diamonds, not a won game. Removing it would force a spend.
 - Closing or refreshing the browser tab cannot be prevented by any page; the server's 24-hour rule settles a game left that way.
-- Crash's start plate still reads "Spin The Wheel" (pinned by `diamond-games-playfield.spec.ts`).

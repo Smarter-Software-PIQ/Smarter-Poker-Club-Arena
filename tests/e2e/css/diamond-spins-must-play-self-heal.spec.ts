@@ -186,6 +186,71 @@ test.describe('a won game is played before the player leaves', () => {
   });
 });
 
+/* THE GLOBAL HEADER. Back and Hub do not go through the router: Back is the
+   browser's own step back and Hub replaces the whole document, so the router
+   guard cannot see either. Both used to leave a held wheel. Every header door
+   now asks the page first (mayLeaveCurrentPage), and each is pressed here. The
+   menu's own entries ask the same question (HamburgerMenu); the menu component
+   is not mounted in this fixture, so its button is pressed and its entries are
+   pinned by tests/components/LiveBonusGuard.test.tsx. */
+const HEADER_DOORS = [
+  'Open Menu',
+  'Go Back',
+  'Go To The Hub',
+  'My Profile',
+  'My Wallet',
+  'Messages',
+  'Notifications',
+] as const;
+
+test('the global header refuses every door while a game is owed, and opens again when none is', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const outside = await openJourney(page, '/clubs/fixture/wheel', { pending: 'plinko' });
+  await expect(page.getByRole('button', { name: 'Play Game' })).toBeVisible({ timeout: 30_000 });
+  const address = page.url();
+  for (const door of HEADER_DOORS) {
+    await page
+      .getByRole('button', { name: door, exact: true })
+      .or(page.getByRole('link', { name: door, exact: true }))
+      .first()
+      .click();
+    // Long enough for a router step, a document leave or a history step to land.
+    await page.waitForTimeout(700);
+    expect(page.url(), `${door} left the document`).toBe(address);
+    expect(await routeOf(page), `${door} left the wheel`).toBe('/clubs/fixture/wheel');
+    await expect(page.getByRole('button', { name: 'Play Game' })).toBeVisible();
+  }
+  expect(outside, 'no door reached another site').toEqual([]);
+  expect((await server(page)).toasts).toContain('error: Play Your Bonus Game To Continue.');
+
+  // A held game page is a full-screen game: the header is not on it at all,
+  // and the same doors pressed from outside it are refused.
+  await page.getByRole('button', { name: 'Play Game' }).click();
+  await expect.poll(() => routeOf(page), { timeout: 20_000 }).toBe('/clubs/fixture/plinko');
+  await expect(page.locator('[data-game-console]')).toBeVisible({ timeout: 30_000 });
+  for (const door of HEADER_DOORS)
+    await expect(
+      page
+        .getByRole('button', { name: door, exact: true })
+        .or(page.getByRole('link', { name: door, exact: true }))
+    ).toHaveCount(0);
+  for (const to of ['/profile', '/wallet', '/notifications', '/messages', '/clubs/fixture/wheel'])
+    await page.evaluate((path) => window.__leave(path), to);
+  expect(await routeOf(page)).toBe('/clubs/fixture/plinko');
+
+  // The control: with nothing owed the same door does leave, so the clicks
+  // above were real presses on live doors.
+  await openJourney(page, '/clubs/fixture/wheel', {});
+  await expect(page.getByRole('button', { name: 'Prizes & More' })).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.getByRole('button', { name: 'My Profile', exact: true }).click();
+  await expect.poll(() => routeOf(page)).toBe('/profile');
+});
+
 for (const game of ['plinko', 'crash', 'crossing', 'mines'] as const) {
   test(`${game}: wheel, Play Game, a start whose answer is lost twice, the page heals, the round pays, and the wheel is free again`, async ({
     page,
