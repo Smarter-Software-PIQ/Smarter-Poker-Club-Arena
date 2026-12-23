@@ -6,7 +6,7 @@
  * for users. remove it completly."
  *
  * lightning-prime-time-live-alert-5m sent "Lightning Prime Time Is Live" with
- * each pool's player and table count. 20261223141500 unschedules it.
+ * each pool's player and table count. 20261223173500 unschedules it.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 const root = resolve(__dirname, '../..');
 const JOB = 'lightning-prime-time-live-alert-5m';
-const RETIRED = '20261223141500_lightning_pool_alerts_never_go_to_players.sql';
+const RETIRED = '20261223173500_lightning_pool_alerts_never_go_to_players.sql';
 const dir = join(root, 'supabase/migrations');
 
 describe('the Lightning pool alert job stays retired', () => {

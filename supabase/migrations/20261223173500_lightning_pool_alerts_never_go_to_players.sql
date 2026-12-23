@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════
--- 20261223141500_lightning_pool_alerts_never_go_to_players.sql
+-- 20261223173500_lightning_pool_alerts_never_go_to_players.sql
 -- ═══════════════════════════════════════════════════════════════════════
 -- TIER:         3
 -- AUTHOR:       Claude (owner ruling, 2026-12-23)

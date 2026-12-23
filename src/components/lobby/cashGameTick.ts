@@ -72,7 +72,7 @@ export function tickAgeCopy(lastTickAt: string | null | undefined, now: number):
  * answers lightning_cluster_stands_down without stamping last_tick_at). Its
  * last must-move tick is history, not the controller's current state.
  */
-export const LIGHTNING_TICK_LINE = 'Lightning Pool Running, Must Move Tick Rests';
+export const LIGHTNING_TICK_LINE = 'Lightning Running, Must Move Tick Rests';
 
 /**
  * The whole line. A stalled controller's last actions are not printed as if

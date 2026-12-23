@@ -2430,7 +2430,8 @@ export class LightningHandHost {
         false,
         decision.fast?.optionReceipts,
         decision.hudReadInstants,
-        decision.ownVpip
+        decision.ownVpip,
+        decision.knowledgeHeld
       );
     };
     // A FOLD PRESSED OFF THE TURN IS NOT IN THE ACTION LIST YET (2026-12-22, bugtrace25). requestFold only queues
@@ -2507,7 +2508,9 @@ export class LightningHandHost {
     receipts: unknown,
     hudReadInstants?: unknown,
     /** RECORD ONLY (2026-12-21): the pool floor read the decision received (`ov`) */
-    ownVpip?: unknown
+    ownVpip?: unknown,
+    /** RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`) */
+    knowledgeHeld?: unknown
   ): void {
     try {
       for (let i = this.actions.length - 1; i >= 0 && i >= this.actions.length - 8; i--) {
@@ -2528,6 +2531,7 @@ export class LightningHandHost {
           hudReadInstants,
           workerShard: this.decisionRecordWorkerShard(),
           ownVpip,
+          knowledgeHeld,
         });
         return;
       }
@@ -3361,7 +3365,8 @@ export class LightningHandHost {
           !intended,
           fast?.optionReceipts,
           decision.hudReadInstants,
-          decision.ownVpip
+          decision.ownVpip,
+          decision.knowledgeHeld
         );
     } finally {
       settleHorseExecutionWitness(decision.fast?.decision.executionWitness, {

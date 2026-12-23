@@ -1,0 +1,162 @@
+/**
+ * THE SHARED OPPONENT READ AT DECISION TIME (2026-12-22, adapt25). INFRASTRUCTURE: no engine code calls it yet, so it
+ * changes no Horse decision. A consumer option (./consumers.d) calls ONLY this:
+ *
+ *     const read = decisionOpponentKnowledge(opponentUserId, 'omaha.cash.threeBet', { atMs, prior, own });
+ *
+ * It takes the tiers of the decision in flight from the lifetime profile packet the decision carries (OpponentHud.ts:
+ * his lifetime counts, and for folds to a first wager his current session; the packet carries no separate 7-day layer,
+ * so the `recent` tier is not supplied yet), adds the deciding Horse's own view when
+ * the caller hands it, and answers opponentKnowledge(). With no packet (a game or decision class the packet does not
+ * reach yet) the tiers are the own view alone and the answer says so (`tier` own or prior, `held.lifetime` 0): the
+ * consumer still gets the shrunk read instead of a raw thin rate, and the record shows the platform tier was missing.
+ * Each use is written to the decision's route trail as `src:kn:<stat>:<tier>` (BrainTelemetry noteDecisionSource:
+ * armed telemetry and an open decision scope only; measurement only).
+ *
+ * Identity: the opponent is a user id used as a map key; nothing here reads what kind of player it is.
+ */
+import { noteDecisionSource } from '../BrainTelemetry.js';
+import {
+  decisionHudFamily,
+  decisionHudOpponent,
+  hudPreflopExactCounts,
+  hudSessionRecord,
+} from '../opponentHud/OpponentHud.js';
+import { HUD_TABLE_SIZES, type HudFamily } from '../opponentHud/OpponentHudProfile.js';
+import {
+  opponentKnowledge,
+  opponentKnowledgeKind,
+  opponentKnowledgeUseLabel,
+  type KnowledgeCount,
+  type KnowledgeTiers,
+  type OpponentKnowledgeRead,
+} from './OpponentKnowledge.js';
+
+const STREETS = ['f', 't', 'r'] as const;
+const PLAYERS = ['hu', 'mw'] as const;
+/**
+ * The lifetime profile statistics each statistic kind is the sum of, by what OpponentHudProfile.ts COUNTS under the
+ * key, not by how the key reads: `rBet.s` is his raise of a first bet under 0.4 pot, while `vs.<s>.raise.sm` is how
+ * often his own small raise was strong when shown (the law plays both and proves the difference). stab + lead are his
+ * two kinds of first chance on an unbet street, so together they are every such chance.
+ */
+export const OPPONENT_KNOWLEDGE_PROFILE_KEYS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    vpip: Object.freeze(['pf.vpip']),
+    preflopRaise: Object.freeze(['pf.pfr']),
+    threeBet: Object.freeze(['pf.3bet']),
+    foldToBet: Object.freeze(
+      STREETS.flatMap((s) => ['sm', 'bg'].flatMap((z) => PLAYERS.map((pl) => `${s}.fb.${z}.${pl}`)))
+    ),
+    raiseVsSmallBet: Object.freeze(STREETS.map((s) => `${s}.rBet.s`)),
+    betWhenCheckedTo: Object.freeze(
+      STREETS.flatMap((s) =>
+        ['stab', 'lead'].flatMap((l) => PLAYERS.map((pl) => `${s}.${l}.${pl}`))
+      )
+    ),
+  });
+
+/**
+ * What the lifetime tier is made of. `raw`: every chance since his first hand. `blended`: the packet carries only the
+ * profile's blend for this statistic (a quarter of the lifetime counts plus three quarters of the 7-day layer), so the
+ * sample shown is smaller than the platform holds. `none`: no packet, or nothing on him.
+ */
+export type KnowledgeLifetimeLayer = 'raw' | 'blended' | 'none';
+
+const sumOf = (
+  counts: Readonly<Record<string, readonly [number, number]>> | undefined,
+  keys: readonly string[]
+): [number, number] => {
+  let n = 0;
+  let h = 0;
+  if (counts)
+    for (const k of keys) {
+      const c = counts[k];
+      if (!Array.isArray(c) || !(c[0] > 0) || !Number.isFinite(c[0]) || !Number.isFinite(c[1]))
+        continue;
+      n += c[0];
+      h += Math.min(c[0], Math.max(0, c[1]));
+    }
+  return [n, h];
+};
+
+/** Raw lifetime preflop counts: the exact table-size split summed (present in a preflop packet only). */
+const preflopExact = (opponentId: string, family: HudFamily, key: string): [number, number] => {
+  let n = 0;
+  let h = 0;
+  for (const size of HUD_TABLE_SIZES) {
+    const c = hudPreflopExactCounts(opponentId, family, key, size);
+    if (c && c.opps > 0) {
+      n += c.opps;
+      h += Math.min(c.opps, c.hits);
+    }
+  }
+  return [n, h];
+};
+
+/** The tiers the decision in flight holds for one opponent and statistic kind (pure read of the installed packet). */
+export function decisionKnowledgeTiers(
+  opponentId: string,
+  kind: string,
+  atMs: number,
+  own?: KnowledgeCount | null
+): { tiers: KnowledgeTiers; layer: KnowledgeLifetimeLayer } {
+  const ownTier = own ? { own } : {};
+  const keys = Object.hasOwn(OPPONENT_KNOWLEDGE_PROFILE_KEYS, kind)
+    ? OPPONENT_KNOWLEDGE_PROFILE_KEYS[kind]
+    : undefined;
+  const family = decisionHudFamily();
+  const o = keys && family ? decisionHudOpponent(opponentId, family) : undefined;
+  if (!keys || !family || !o) return { tiers: ownTier, layer: 'none' };
+  if (kind === 'foldToBet') {
+    // the one statistic whose current session the packet carries today; the session is taken OUT of the lifetime
+    const ses = hudSessionRecord(opponentId, family, atMs);
+    if (ses && ses.session.n + ses.prior.n > 0)
+      return {
+        tiers: {
+          ...(ses.live && ses.session.n > 0
+            ? { now: [ses.session.n, ses.session.f] as const }
+            : {}),
+          lifetime: [ses.prior.n, ses.prior.f] as const,
+          ...ownTier,
+        },
+        layer: 'raw',
+      };
+  }
+  const raw = keys[0].startsWith('pf.')
+    ? preflopExact(opponentId, family, keys[0])
+    : sumOf(o.lc, keys);
+  if (raw[0] > 0) return { tiers: { lifetime: raw, ...ownTier }, layer: 'raw' };
+  const blended = sumOf(o.eff, keys);
+  return blended[0] > 0
+    ? { tiers: { lifetime: blended, ...ownTier }, layer: 'blended' }
+    : { tiers: ownTier, layer: 'none' };
+}
+
+export interface DecisionOpponentKnowledge extends OpponentKnowledgeRead {
+  readonly lifetimeLayer: KnowledgeLifetimeLayer;
+}
+
+/**
+ * THE call a consumer makes. Null when the statistic is not declared or no usable prior was given (the consumer then
+ * keeps what it did before). `prior` is the population rate of the statistic for this game, format and stake.
+ */
+export function decisionOpponentKnowledge(
+  opponentId: string,
+  statId: string,
+  opts: { readonly prior: number; readonly atMs: number; readonly own?: KnowledgeCount | null }
+): DecisionOpponentKnowledge | null {
+  try {
+    const kind = opponentKnowledgeKind(statId);
+    if (!kind || typeof opponentId !== 'string' || opponentId.length === 0) return null;
+    const { tiers, layer } = decisionKnowledgeTiers(opponentId, kind, opts.atMs, opts.own);
+    const read = opponentKnowledge(statId, tiers, opts.prior);
+    if (!read) return null;
+    noteDecisionSource(
+      `${opponentKnowledgeUseLabel(read)}${layer === 'blended' && read.tier === 'lifetime' ? '.blended' : ''}`
+    );
+    return Object.freeze({ ...read, lifetimeLayer: layer });
+  } catch {
+    return null;
+  }
+}

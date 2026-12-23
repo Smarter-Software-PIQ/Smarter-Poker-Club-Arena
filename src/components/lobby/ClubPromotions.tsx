@@ -42,11 +42,10 @@ import {
 import { freeBuyBanner } from '../../lib/promoArt';
 import {
   readEarnDiamondsFeed,
-  startMicroTask,
   type EarnFeedState,
   type EarnOffer,
 } from '../../lib/earnDiamondsFeed';
-import MicroTaskCard from './MicroTaskCard';
+import MicroTasksMenu from './MicroTasksMenu';
 import ClubBBJModal from '../bbj/ClubBBJModal';
 import './ClubPromotions.css';
 
@@ -152,6 +151,8 @@ export default function ClubPromotions({
           : (held?.feed ?? {
               status: 'error',
               offers: [],
+              inProgressOffers: [],
+              completedOffers: [],
               error: 'Micro Tasks Could Not Be Loaded',
             }),
       partial:
@@ -250,7 +251,13 @@ export default function ClubPromotions({
     .filter((c) => c.kind !== 'micro_task' || !IS_NATIVE_BUILD);
   const lead = campaigns.filter((c) => c.kind === 'deposit_match' && c.state !== 'soon');
   const tasks = campaigns.filter((c) => c.kind === 'micro_task');
-  const feed = data?.feed ?? { status: 'loading' as const, offers: [] as EarnOffer[], error: '' };
+  const feed = data?.feed ?? {
+    status: 'loading' as const,
+    offers: [] as EarnOffer[],
+    inProgressOffers: [],
+    completedOffers: [],
+    error: '',
+  };
   const feedOffers = feed.offers;
   const microCount = tasks.length + feedOffers.length;
   const others = campaigns.filter((c) => !lead.includes(c) && !tasks.includes(c));
@@ -581,17 +588,24 @@ export default function ClubPromotions({
           {feed.status !== 'loading' &&
             feed.status !== 'signed_out' &&
             feed.status !== 'error' &&
-            microCount === 0 && <div role="status">No Micro Tasks Available Yet</div>}
-          {feedOffers.map((offer) => (
-            <MicroTaskCard
-              key={offer.id}
-              offer={offer}
-              onStart={(item) => {
-                recordOfferTap(clubId, 'micro_task');
-                void startMicroTask(item);
-              }}
-            />
-          ))}
+            microCount === 0 &&
+            feed.inProgressOffers.length === 0 &&
+            feed.completedOffers.length === 0 && (
+              <div role="status">No Micro Tasks Available Yet</div>
+            )}
+          {feed.status !== 'signed_out' &&
+            feed.status !== 'error' &&
+            (feedOffers.length > 0 ||
+              feed.inProgressOffers.length > 0 ||
+              feed.completedOffers.length > 0) && (
+              <MicroTasksMenu
+                userId={userId}
+                feed={feed}
+                extraCount={tasks.length}
+                onOfferTap={() => recordOfferTap(clubId, 'micro_task')}
+                onRefresh={reload}
+              />
+            )}
           {tasks.map(card)}
         </section>
       )}

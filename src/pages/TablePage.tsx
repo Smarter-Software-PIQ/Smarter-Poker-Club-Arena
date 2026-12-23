@@ -1,5 +1,4 @@
 import { setOwnTurnActive } from '../lib/actionLane';
-import { openNamedWindow } from '../lib/openExternal';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
 import { seatPaint, type SeatPaint, type SeatPaintEvent } from '../lib/sharedSeatPresentation';
@@ -606,9 +605,7 @@ import LightningStartTicker from '../components/table/LightningStartTicker';
 import LightningJoining from '../components/table/LightningJoining';
 import LightningEndedNotice from '../components/table/LightningEndedNotice';
 import { LightningInPoolHud } from '../components/lightning/LightningInPoolHud';
-import { useLightningMySessions } from '../components/lightning/LightningMySessions';
-import { lightningMultiTableLimit } from '../lightning/lightningCapabilities';
-import { lightningDeviceNow, markLightningRoom } from '../lightning/lightningDeviceReport';
+import { markLightningRoom } from '../lightning/lightningDeviceReport';
 import { engineSocketMux } from '../services/EngineSocketMux';
 import { lightningReturnPath, useLightningReversion } from '../lightning/lightningReversion';
 import { lightningSessionEndText, useLightningSessionEnd } from '../lightning/lightningReconnect';
@@ -12009,10 +12006,11 @@ function LiveTablePage({
    * felt. Everyone for whom this is false sees the ordinary reveal on the
    * ordinary rhythm, which is exactly what they saw yesterday.
    *
-   * The VIP check is src/utils/vipStatus.ts through useVIPStatus (VIP or
-   * Lifetime VIP; there is no other rung - docs/laws.d/vip-is-not-a-ladder.md).
+   * The VIP check is the server's own answer through useVIPStatus
+   * (services/vipEntitlement): VIP, Lifetime, the free first week or a pass.
+   * There is no other rung - docs/laws.d/vip-is-not-a-ladder.md.
    */
-  const { isVIP: viewerIsVip } = useVIPStatus();
+  const { isVIP: viewerIsVip, known: viewerVipKnown } = useVIPStatus();
   /**
    * "ALL IN" MEANS IN THE RUN-OUT, NOT ONLY OUT OF CHIPS (audit 2026-09-05).
    * The engine's ALL_IN_RUNOUT carries `getActivePlayers()` - every live
@@ -32635,42 +32633,14 @@ function LiveTablePage({
     ]
   );
 
-  const lightningMySessions = useLightningMySessions(
-    lightningRoom?.clusterId ?? null,
-    Boolean(lightningRoom && !lightningRoomClosed)
-  );
-  const lightningCanAddAnotherTable = useMemo(() => {
-    const rows = lightningMySessions.rows;
-    if (!rows) return true;
-    const limit = lightningMultiTableLimit(lightningDeviceNow(), null);
-    return rows.length < limit;
-  }, [lightningMySessions.rows]);
-
-  const handleOpenSiblingLightningPool = useCallback(
-    (gameId: string) => {
-      const path = lightningJoinRoute(gameId);
-      const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
-      const opened = openNamedWindow(`${base}${path}`, '_blank', 'noopener,noreferrer');
-      if (!opened && !embeddedTableId) {
-        navigate(path);
-      }
-    },
-    [embeddedTableId, navigate]
-  );
-
   const hudUpperRight = useMemo(
     () => (
       <div className="hud-ur-column">
         {lightningRoom && !lightningRoomClosed && tableId ? (
           <LightningInPoolHud
-            clusterId={lightningRoom.clusterId}
             poolSessionId={tableId}
-            clubId={lightningRoom.meta?.clubId ?? null}
-            handCountRefreshKey={tableState.handNumber ?? 0}
             autoTopUpEnabled={isAutoRebuyEnabled}
             onToggleAutoTopUp={() => setIsAutoRebuyEnabled(!isAutoRebuyEnabled)}
-            onOpenSiblingPool={handleOpenSiblingLightningPool}
-            canAddAnotherTable={lightningCanAddAnotherTable}
           />
         ) : null}
         {!tableState.isTournament &&
@@ -32695,9 +32665,7 @@ function LiveTablePage({
       clusterRefreshKey,
       handleClusterGoToTable,
       handleOpenMustMoveLobby,
-      handleOpenSiblingLightningPool,
       isAutoRebuyEnabled,
-      lightningCanAddAnotherTable,
       lightningRoom,
       lightningRoomClosed,
       seatChangeEnabled,
@@ -37056,7 +37024,7 @@ function LiveTablePage({
                shows the offer for ~2.5s; a player who missed it can buy the same
                reveal here, through the same charging call. */
               onRabbitHunt={handleRabbitReveal}
-              rabbitIsVIP={viewerIsVip}
+              rabbitIsVIP={viewerVipKnown ? viewerIsVip : undefined}
               rabbitTableId={lightningRoom ? null : (tableId ?? null)}
               onRabbitHuntReceipt={handleRabbitReceipt}
               rabbitUserId={userId === 'guest' ? null : userId}
