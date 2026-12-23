@@ -1,23 +1,23 @@
 {
-  "schema": "horse-option-acted-receipts-fragment/v1",
-  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentReraisedOpenerIsPricedByHandClass (do not edit by hand)",
-  "option": "holdemTournamentReraisedOpenerIsPricedByHandClass",
-  "entry": {
-    "releaseDefault": "off",
-    "source": "ledger",
-    "keys": [
-      "holdem_reraised_opener_class_all_in",
-      "holdem_reraised_opener_class_call",
-      "holdem_reraised_opener_class_fold",
-      "holdem_reraised_opener_class_kept_seen",
-      "holdem_reraised_opener_class_priced_seen",
-      "holdem_reraised_opener_class_prize_zone_seen",
-      "holdem_reraised_opener_class_replaced_raise_seen",
-      "holdem_reraised_opener_class_stood_aside_seen",
-      "holdem_reraised_opener_class_strong_hand_seen",
-      "holdem_reraised_opener_class_unpriced_seen"
-    ],
-    "prefixes": [],
-    "unlessOn": []
-  }
+ "schema": "horse-option-acted-receipts-fragment/v1",
+ "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentReraisedOpenerIsPricedByHandClass (do not edit by hand)",
+ "option": "holdemTournamentReraisedOpenerIsPricedByHandClass",
+ "entry": {
+  "releaseDefault": "off",
+  "source": "ledger",
+  "keys": [
+   "holdem_reraised_opener_class_all_in",
+   "holdem_reraised_opener_class_call",
+   "holdem_reraised_opener_class_fold",
+   "holdem_reraised_opener_class_kept_seen",
+   "holdem_reraised_opener_class_priced_seen",
+   "holdem_reraised_opener_class_prize_zone_seen",
+   "holdem_reraised_opener_class_replaced_raise_seen",
+   "holdem_reraised_opener_class_stood_aside_seen",
+   "holdem_reraised_opener_class_strong_hand_seen",
+   "holdem_reraised_opener_class_unpriced_seen"
+  ],
+  "prefixes": [],
+  "unlessOn": []
+ }
 }

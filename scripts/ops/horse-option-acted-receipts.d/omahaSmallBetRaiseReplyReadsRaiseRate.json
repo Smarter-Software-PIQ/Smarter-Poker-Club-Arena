@@ -1,0 +1,19 @@
+{
+ "schema": "horse-option-acted-receipts-fragment/v1",
+ "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaSmallBetRaiseReplyReadsRaiseRate (do not edit by hand)",
+ "option": "omahaSmallBetRaiseReplyReadsRaiseRate",
+ "entry": {
+  "releaseDefault": "off",
+  "source": "declared",
+  "keys": [
+   "omaha_small_bet_raise_reply_call",
+   "omaha_small_bet_raise_reply_fold",
+   "omaha_small_bet_raise_reply_record_asked",
+   "omaha_small_bet_raise_reply_stand_down"
+  ],
+  "prefixes": [
+   "omaha_small_bet_raise_reply_call"
+  ],
+  "unlessOn": []
+ }
+}

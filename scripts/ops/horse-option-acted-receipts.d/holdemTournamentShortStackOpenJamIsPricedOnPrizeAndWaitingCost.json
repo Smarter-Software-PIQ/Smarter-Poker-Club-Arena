@@ -1,17 +1,17 @@
 {
-  "schema": "horse-option-acted-receipts-fragment/v1",
-  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost (do not edit by hand)",
-  "option": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
-  "entry": {
-    "releaseDefault": "off",
-    "source": "ledger",
-    "keys": [
-      "holdem_tournament_short_open_jam_prize_chip_seen",
-      "holdem_tournament_short_open_jam_prize_fold",
-      "holdem_tournament_short_open_jam_prize_priced_seen",
-      "holdem_tournament_short_open_jam_prize_unpriced_seen"
-    ],
-    "prefixes": [],
-    "unlessOn": []
-  }
+ "schema": "horse-option-acted-receipts-fragment/v1",
+ "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost (do not edit by hand)",
+ "option": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+ "entry": {
+  "releaseDefault": "off",
+  "source": "ledger",
+  "keys": [
+   "holdem_tournament_short_open_jam_prize_chip_seen",
+   "holdem_tournament_short_open_jam_prize_fold",
+   "holdem_tournament_short_open_jam_prize_priced_seen",
+   "holdem_tournament_short_open_jam_prize_unpriced_seen"
+  ],
+  "prefixes": [],
+  "unlessOn": []
+ }
 }

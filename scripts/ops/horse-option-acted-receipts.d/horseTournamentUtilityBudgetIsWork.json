@@ -1,19 +1,21 @@
 {
-  "schema": "horse-option-acted-receipts-fragment/v1",
-  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of horseTournamentUtilityBudgetIsWork (do not edit by hand)",
-  "option": "horseTournamentUtilityBudgetIsWork",
-  "entry": {
-    "releaseDefault": "off",
-    "source": "declared",
-    "keys": [
-      "phase13_utility_safety_stopped",
-      "phase13_utility_work_budget_evaluated",
-      "phase13_utility_work_budget_stopped",
-      "phase7_utility_safety_stopped",
-      "phase7_utility_work_budget_evaluated",
-      "phase7_utility_work_budget_stopped"
-    ],
-    "prefixes": ["horse_tournament_utility_work_budget_"],
-    "unlessOn": []
-  }
+ "schema": "horse-option-acted-receipts-fragment/v1",
+ "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of horseTournamentUtilityBudgetIsWork (do not edit by hand)",
+ "option": "horseTournamentUtilityBudgetIsWork",
+ "entry": {
+  "releaseDefault": "off",
+  "source": "declared",
+  "keys": [
+   "phase13_utility_safety_stopped",
+   "phase13_utility_work_budget_evaluated",
+   "phase13_utility_work_budget_stopped",
+   "phase7_utility_safety_stopped",
+   "phase7_utility_work_budget_evaluated",
+   "phase7_utility_work_budget_stopped"
+  ],
+  "prefixes": [
+   "horse_tournament_utility_work_budget_"
+  ],
+  "unlessOn": []
+ }
 }

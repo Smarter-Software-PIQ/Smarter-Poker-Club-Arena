@@ -1,16 +1,18 @@
 {
-  "schema": "horse-option-acted-receipts-fragment/v1",
-  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaCardImpactRiverBetIsPriced (do not edit by hand)",
-  "option": "omahaCardImpactRiverBetIsPriced",
-  "entry": {
-    "releaseDefault": "off",
-    "source": "declared",
-    "keys": [
-      "omaha_card_impact_river_bet_priced_kept",
-      "omaha_card_impact_river_bet_priced_kept_stands",
-      "omaha_card_impact_river_bet_priced_kept_vetoed"
-    ],
-    "prefixes": ["omaha_card_impact_river_bet_priced_"],
-    "unlessOn": []
-  }
+ "schema": "horse-option-acted-receipts-fragment/v1",
+ "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaCardImpactRiverBetIsPriced (do not edit by hand)",
+ "option": "omahaCardImpactRiverBetIsPriced",
+ "entry": {
+  "releaseDefault": "off",
+  "source": "declared",
+  "keys": [
+   "omaha_card_impact_river_bet_priced_kept",
+   "omaha_card_impact_river_bet_priced_kept_stands",
+   "omaha_card_impact_river_bet_priced_kept_vetoed"
+  ],
+  "prefixes": [
+   "omaha_card_impact_river_bet_priced_"
+  ],
+  "unlessOn": []
+ }
 }

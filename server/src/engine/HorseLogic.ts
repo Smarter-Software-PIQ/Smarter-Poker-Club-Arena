@@ -293,6 +293,7 @@ import {
 } from './HorsePlo6RiverFacingComposition.js';
 import { plo6ShownVerdict, type Plo6ShownVerdict } from './HorsePlo6RiverShownRange.js';
 import { plo6RiverBluffV2Rule } from './HorsePlo6RiverBluffV2.js';
+import { omahaRiverWhoContinuesRule } from './HorseOmahaRiverWhoContinues.js';
 import { omahaOpeningBluffRule } from './HorseOmahaOpeningBluff.js';
 import { omahaMultiwayRiverBluffRule } from './HorseOmahaMultiwayRiverBluff.js';
 import { omahaPeopleFoldLineOf, omahaPeopleRiverCurve } from './HorseOmahaPeopleFold.js';
@@ -399,6 +400,7 @@ import {
 } from './HorseOmahaBombPotFacingBetPriced.js';
 import { omahaReraisedFlopRealisedRule } from './HorseOmahaReraisedFlopRealisedPrice.js';
 import { omahaRaisedOwnBetRule } from './HorseOmahaRaisedOwnBetRecord.js';
+import { omahaSmallBetRaiseReplyRule } from './HorseOmahaSmallBetRaiseReply.js';
 import { omahaSmallBetRangeProtectionRule } from './HorseOmahaSmallBetRangeProtection.js';
 import { omahaSizingFoldElasticity } from './HorseOmahaSizingElasticity.js';
 import {
@@ -1452,6 +1454,16 @@ import {
   type ShortOpenJamOpponent,
 } from './HorseHoldemTournamentShortStackOpenJamPrize.js';
 import {
+  deadSmallBlindPostsOf,
+  deadSmallBlindRing,
+  postedBlindSeatsOf,
+  seatRing,
+  seatRolesReadPostsNow,
+  takeSeatRoleMoved,
+  withSeatRolesFromPostedBlinds,
+  type PostedBlindSeats,
+} from './HorseSeatRoles.js';
+import {
   SATELLITE_SEAT_EQUITY_FIELD_MAX,
   SATELLITE_SEAT_EQUITY_NOISE,
   satelliteSeatEquity,
@@ -2319,13 +2331,16 @@ export function resolveHorseStyle(
 type PositionClass = 'early' | 'middle' | 'late' | 'sb' | 'bb';
 
 /** Dealt-in seats clockwise from the seat after the dealer (SB, BB, UTG, ...,
- *  BTN). Null when there is no dealer or fewer than two dealt in. */
+ *  BTN). Null when there is no dealer or fewer than two dealt in. `posted` is given
+ *  where the small blind is dead and the option reads it (HorseSeatRoles.ts): its
+ *  empty slot then heads the ring. */
 function dealtSeatOrder(
   heroSeat: number,
   dealerSeat: number | undefined,
   players: SeatPlayer[],
   v13: boolean = true,
-  allPlayersDealt: boolean = false
+  allPlayersDealt: boolean = false,
+  posted?: PostedBlindSeats
 ): number[] | null {
   // ── V13 (2026-08-23): position comes from who was DEALT IN ───────────────
   // Filtering on `!is_folded` derived position from who is still LIVE, so
@@ -2350,20 +2365,7 @@ function dealtSeatOrder(
     .sort((a, b) => a - b);
   if (dealerSeat === undefined || inHand.length < 2) return null;
 
-  // Order seats clockwise starting after the dealer: SB, BB, UTG, ..., BTN
-  const after = (seat: number) => {
-    const higher = inHand.filter((s) => s > seat);
-    return higher.length > 0 ? higher : inHand;
-  };
-  const order: number[] = [];
-  let cur = dealerSeat;
-  for (let i = 0; i < inHand.length; i++) {
-    const nxt = after(cur)[0];
-    order.push(nxt);
-    cur = nxt;
-    if (order.length > 1 && nxt === order[0]) break;
-  }
-  return order;
+  return seatRing(dealerSeat, inHand, posted);
 }
 
 function classifyPosition(
@@ -2371,9 +2373,10 @@ function classifyPosition(
   dealerSeat: number | undefined,
   players: SeatPlayer[],
   v13: boolean = true,
-  allPlayersDealt: boolean = false
+  allPlayersDealt: boolean = false,
+  posted?: PostedBlindSeats
 ): PositionClass {
-  const order = dealtSeatOrder(heroSeat, dealerSeat, players, v13, allPlayersDealt);
+  const order = dealtSeatOrder(heroSeat, dealerSeat, players, v13, allPlayersDealt, posted);
   if (!order) return 'middle';
   const idx = order.indexOf(heroSeat);
   const n = order.length;
@@ -2427,7 +2430,8 @@ function classifyGamePosition(heroSeat: number, gs: HorseGameStateV2, v13 = true
     gs.dealerSeat,
     players,
     v13,
-    hasCensus || gs.tournament?.schemaVersion === 1
+    hasCensus || gs.tournament?.schemaVersion === 1,
+    deadSmallBlindPostsOf(gs)
   );
 }
 
@@ -2454,7 +2458,8 @@ function vpipLimpEvAt(
     gs.dealerSeat,
     players,
     opts.v13 !== false,
-    hasCensus || gs.tournament?.schemaVersion === 1
+    hasCensus || gs.tournament?.schemaVersion === 1,
+    deadSmallBlindPostsOf(gs)
   );
   if (!order || !order.includes(player.seat)) return Number.NaN;
   const n = order.length;
@@ -2545,7 +2550,8 @@ function preflopPlayersBehind(heroSeat: number, gs: HorseGameStateV2, v13 = true
     gs.dealerSeat,
     players,
     v13,
-    hasCensus || gs.tournament?.schemaVersion === 1
+    hasCensus || gs.tournament?.schemaVersion === 1,
+    deadSmallBlindPostsOf(gs)
   );
   if (!order) return null;
   const n = order.length;
@@ -2577,7 +2583,8 @@ function preflopStraddleOpenBehind(
     gs.dealerSeat,
     players,
     v13,
-    hasCensus || gs.tournament?.schemaVersion === 1
+    hasCensus || gs.tournament?.schemaVersion === 1,
+    deadSmallBlindPostsOf(gs)
   );
   if (!order) return null;
   const n = order.length;
@@ -4394,19 +4401,6 @@ let shortOpenJamPrizeLast: ShortOpenJamPrizeRead | null = null;
 /** The price of the last decision that priced one (tests and the grade's replay; read by nothing that decides). */
 export function shortOpenJamPrizeOfLastDecision(): ShortOpenJamPrizeRead | null {
   return shortOpenJamPrizeLast;
-}
-/** The blinds this hand posted: the controller's own record, else (older snapshots) the walk from the button. */
-function postedBlindSeatsOf(
-  gs: HorseGameStateV2,
-  seats: readonly number[]
-): { smallBlind: number | null; bigBlind: number } | null {
-  if (gs.blindSeats !== undefined) return gs.blindSeats;
-  const dealer = gs.dealerSeat;
-  if (dealer === undefined || seats.length < 2) return null;
-  const after = (seat: number) => seats.find((s) => s > seat) ?? seats[0]!;
-  if (seats.length === 2)
-    return { smallBlind: dealer, bigBlind: seats.find((s) => s !== dealer) ?? seats[0]! };
-  return { smallBlind: after(dealer), bigBlind: after(after(dealer)) };
 }
 /** Exported for the option's law (every input it reads moves the price); the engine calls it only with the switch on. */
 export function shortOpenJamPrizeRead(
@@ -12537,7 +12531,14 @@ function phase7PlayersBehind(gs: HorseGameStateV2, hero: SeatPlayer): Set<string
     return dealt[(index + steps) % dealt.length].seat;
   };
   let firstSeat: number;
-  if (gs.stage === 'preflop') {
+  const deadRing = deadSmallBlindRing(
+    deadSmallBlindPostsOf(gs),
+    dealt.map((player) => player.seat)
+  );
+  if (deadRing) {
+    // the small blind is dead: the seat after the big blind opens the hand, the big blind every later street
+    firstSeat = gs.stage === 'preflop' ? deadRing[2]! : deadRing[1]!;
+  } else if (gs.stage === 'preflop') {
     if (dealt.length === 2) firstSeat = gs.dealerSeat;
     else {
       // Button -> SB -> BB -> first actor. A live straddle advances one more
@@ -16249,7 +16250,14 @@ function cashThreeBetSizingSpot(
     gs.dealtSeatIds === undefined
       ? gs.players
       : horsePolicyDealtPlayers(gs.players, player.seat, gs.dealtSeatIds);
-  const order = dealtSeatOrder(player.seat, gs.dealerSeat, dealt, true, true);
+  const order = dealtSeatOrder(
+    player.seat,
+    gs.dealerSeat,
+    dealt,
+    true,
+    true,
+    deadSmallBlindPostsOf(gs)
+  );
   if (!order || !order.includes(player.seat)) return undefined;
   const opponents = gs.players.filter(
     (p) =>
@@ -20787,6 +20795,77 @@ function omahaRaisedOwnBetAfterRules(
   });
 }
 
+/**
+ * omahaSmallBetRaiseReplyReadsRaiseRate (PLO/NLH Strategy lane lead-24 worker raiseresp25 2026-12-22, default off, read
+ * `=== true`): PLO4/PLO5 cash, heads-up, the flop or the turn, a FOLD facing one raise of the Horse's own first wager of
+ * under 40% of the pot (the V23 bet-time plan's fold included) asks for the raiser's own public rate of raising such a
+ * wager (the decision HUD record f|t.rBet.s). No record, or a record not above the population rate at its narrow side:
+ * the fold stands unpriced. Otherwise the street's own facing-bet verdict prices the call against the range that rate
+ * implies, with the out-of-position seat priced below the in-position one (HorseOmahaSmallBetRaiseReply.ts). Fold -> call
+ * only; never a raise; never a whole-stack call. Who the raiser is never enters. Exported for the lane's grade replay,
+ * which hands recorded decisions to this exact step.
+ */
+export function omahaSmallBetRaiseReplyAfterRules(
+  ruled: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (
+    opts.omahaSmallBetRaiseReplyReadsRaiseRate !== true ||
+    ruled.action !== 'fold' ||
+    (gs.stage !== 'flop' && gs.stage !== 'turn')
+  )
+    return ruled;
+  const inPosition = actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []);
+  const ip = realizationFactor({ street: 'turn', inPosition: true });
+  const oop = realizationFactor({ street: 'turn', inPosition: false });
+  try {
+    const replied = omahaSmallBetRaiseReplyRule(ruled, player, gs, {
+      // the decision HUD packet the main thread attached to this decision (never the worker's own memory)
+      record: (raiserId, game, street) => {
+        const r = withHudEquilibriumAnchor(false, () =>
+          hudStat(raiserId, game, `${street === 'flop' ? 'f' : 't'}.rBet.s`, null, false)
+        );
+        return r.source === 'lifetime' ? { p: r.p, n: r.n, k: r.k, prior: r.prior } : null;
+      },
+      rake: isTournamentMode(gs)
+        ? 0
+        : rakeDrag(gs.pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)),
+      inPosition,
+      turnVerdict: (spot, read) =>
+        omahaFacingBetEvVerdict(
+          spot,
+          player.cards ?? [],
+          gs.communityCards ?? [],
+          player.knownDeadCards ?? [],
+          read,
+          {
+            rake: isTournamentMode(gs) ? 0 : omahaFacingBetDeduction(player, gs, opts),
+            // out of position counts against the call below the chips-behind ceiling too: the engine's own
+            // in-position / out-of-position ratio, applied once more to the out-of-position seat
+            realization: inPosition ? ip : (oop * oop) / ip,
+          }
+        ),
+    });
+    if (replied.outcome === 'outside') return ruled;
+    if (telemetryOn(opts)) {
+      noteFire('omaha_small_bet_raise_reply_record_asked');
+      if (replied.outcome === 'stand_down') noteFire('omaha_small_bet_raise_reply_stand_down');
+      else if (replied.outcome === 'fold') noteFire('omaha_small_bet_raise_reply_fold');
+      else {
+        noteFire('omaha_small_bet_raise_reply_call');
+        // PER-HAND OPTION RECEIPT (telemetry only): the fold this option turned into the call.
+        noteDecisionRuleReceipt('omaha_small_bet_raise_reply_call', ruled, replied.decision);
+      }
+    }
+    return replied.decision;
+  } catch {
+    if (telemetryOn(opts)) noteFire('omaha_strategy_rule_failed');
+    return ruled;
+  }
+}
+
 function omahaFacingBetEvRule(
   decision: HorseDecision,
   player: SeatPlayer,
@@ -25120,32 +25199,37 @@ function pairedBoardFoldOutsideGraph(
         omahaSlowplayOutside(
           omahaStrongHandValueOutside(
             omahaReraisedFlopFoldAfterRules(
-              omahaRaisedOwnBetAfterRules(
-                omahaFacingBetEvRule(
-                  omahaRiverMediumBetStrongHandCalls(
-                    omahaReraisedPotRulesThenCallVsRaise(
-                      omahaOutermostCallDiscipline(
-                        omahaReraisedPotFold(
-                          omahaBigBetCallFold(
-                            omahaOwnBetRules(
-                              pairedBoardRiverCheck(
-                                pairedBoardFold(
-                                  omahaMadeHandDefenseRules(
-                                    omahaRiverNutRaiseOnly(
-                                      decision,
+              omahaSmallBetRaiseReplyAfterRules(
+                omahaRaisedOwnBetAfterRules(
+                  omahaFacingBetEvRule(
+                    omahaRiverMediumBetStrongHandCalls(
+                      omahaReraisedPotRulesThenCallVsRaise(
+                        omahaOutermostCallDiscipline(
+                          omahaReraisedPotFold(
+                            omahaBigBetCallFold(
+                              omahaOwnBetRules(
+                                pairedBoardRiverCheck(
+                                  pairedBoardFold(
+                                    omahaMadeHandDefenseRules(
+                                      omahaRiverNutRaiseOnly(
+                                        decision,
+                                        player,
+                                        gs,
+                                        // The default-off near-nut value candidate keeps its own raise
+                                        // when a league arm switches it on; production never does.
+                                        opts.omahaRiverNutRaiseOnly !== false &&
+                                          !nearNutChosenRaises.has(decision) &&
+                                          !omahaPricedOwnsTurnRiverRaise(player, gs, opts)
+                                      ).decision,
                                       player,
                                       gs,
-                                      // The default-off near-nut value candidate keeps its own raise
-                                      // when a league arm switches it on; production never does.
-                                      opts.omahaRiverNutRaiseOnly !== false &&
-                                        !nearNutChosenRaises.has(decision) &&
-                                        !omahaPricedOwnsTurnRiverRaise(player, gs, opts)
-                                    ).decision,
+                                      opts,
+                                      null,
+                                      nearNutChosenRaises.has(decision)
+                                    ),
                                     player,
                                     gs,
-                                    opts,
-                                    null,
-                                    nearNutChosenRaises.has(decision)
+                                    opts
                                   ),
                                   player,
                                   gs,
@@ -26231,6 +26315,35 @@ function holdemPricedCall(
     return { action: 'all_in', thinkTime };
   const toCall = Math.max(0, gs.currentBet - player.bet);
   return { action: 'call', amount: Math.min(toCall, player.stack), thinkTime };
+}
+
+/** Every reader of a dealt seat's role, for aSeatRoleComesFromTheBlindsReallyPosted.law.test.ts and the grade. */
+export function horseSeatRoleReads(
+  gs: HorseGameStateV2,
+  seat: number,
+  on: boolean
+): {
+  position: string;
+  behind: number | null;
+  caller: NashCallerKind;
+  atlas: string;
+  actsAfter: string[];
+} {
+  return withSeatRolesFromPostedBlinds(on, () => {
+    const dealt = (
+      gs.dealtSeatIds === undefined
+        ? gs.players
+        : horsePolicyDealtPlayers(gs.players, seat, gs.dealtSeatIds)
+    ).map((p) => p.seat);
+    const hero = gs.players.find((p) => p.seat === seat)!;
+    return {
+      position: classifyGamePosition(seat, gs),
+      behind: preflopPlayersBehind(seat, gs),
+      caller: holdemCallerKind(seat, gs, true),
+      atlas: tournamentPositionForSeat(seat, gs.dealerSeat, dealt, deadSmallBlindPostsOf(gs)),
+      actsAfter: [...phase7PlayersBehind(gs, hero)],
+    };
+  });
 }
 
 /** A seat's caller kind against a jam, from its players behind. */
@@ -28605,6 +28718,30 @@ export class HorseLogic {
     planReadCapture?: HorsePlanReadCapture,
     deepDiveCapture?: HorseDeepDiveCapture
   ): HorseDecision {
+    // horseSeatRolesComeFromThePostedBlinds (default OFF; HorseSeatRoles.ts): this decision's seat roles come from
+    // the blinds really posted where the small blind is dead. The outermost frame, so every path of the decision and
+    // every decide entered inside it reads the same roles. Off, or in any other hand: read from the button as before.
+    const rolesReadPosts = opts.horseSeatRolesComeFromThePostedBlinds === true;
+    if (rolesReadPosts !== seatRolesReadPostsNow()) {
+      takeSeatRoleMoved();
+      const onPostedRoles = withSeatRolesFromPostedBlinds(rolesReadPosts, () =>
+        HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        )
+      );
+      if (rolesReadPosts && takeSeatRoleMoved() && telemetryOn(opts)) {
+        noteFire('horse_seat_roles_from_posts_decided');
+        noteDecisionRuleReceipt('horse_seat_roles_from_posts_decided', null, onPostedRoles);
+      }
+      return onPostedRoles;
+    }
     // satelliteSeatEquityDecidesBeforeChips (default OFF, the graded record) and its successor
     // satelliteSeatEquityDecidesOnce (default OFF, the same decisions at a bounded cost): the outermost frame of the
     // decision. The satellite context is completed from the provisional award plan where that is its only gap, and a
@@ -31892,8 +32029,13 @@ export class HorseLogic {
       );
       const facingBetRuled = wagerStage('omaha_facing_bet_ev', riverMediumRuled, () =>
         omahaReraisedFlopFoldAfterRules(
-          omahaRaisedOwnBetAfterRules(
-            omahaFacingBetEvRule(riverMediumRuled, player, gs, opts),
+          omahaSmallBetRaiseReplyAfterRules(
+            omahaRaisedOwnBetAfterRules(
+              omahaFacingBetEvRule(riverMediumRuled, player, gs, opts),
+              player,
+              gs,
+              opts
+            ),
             player,
             gs,
             opts
@@ -32905,6 +33047,39 @@ export class HorseLogic {
           strongCheck.decision
         );
       }
+      // omahaRiverOpeningBetIsPricedOnWhoContinues (PLO lead-24 omahabluff25 2026-12-22, default off): the river opening
+      // bet that reaches the end of this node (the brain's, or one a river bluff rule above made) in PLO4/PLO5/PLO6
+      // cash, heads-up with nothing to call, priced on who continues: the measured outcomes of such bets and of the
+      // check by the hand's band, size and position, his fold from the population cell moved by his own record
+      // (HorseOmahaRiverWhoContinues.ts). It changes only a bet into the check; off it returns the decision it was
+      // given (the same object).
+      const whoContinues = omahaRiverWhoContinuesRule(
+        strongCheck.decision,
+        player,
+        gs,
+        opts.omahaRiverOpeningBetIsPricedOnWhoContinues === true,
+        {
+          record: (opponent) =>
+            HorseMind.omahaStrongHandCheckRecordsOf(
+              opponent.user_id,
+              String(gs.gameVariant ?? ''),
+              'river',
+              1
+            ),
+          record6: (opponent) => HorseMind.riverBetFoldRecordOf(opponent.user_id),
+        }
+      );
+      if (whoContinues.changed) {
+        if (tele) {
+          noteFire('omaha_river_bet_priced_on_who_continues_checked');
+          noteDecisionRuleReceipt(
+            'omaha_river_bet_priced_on_who_continues_checked',
+            strongCheck.decision,
+            whoContinues.decision
+          );
+        }
+        (strongCheck as { decision: HorseDecision }).decision = whoContinues.decision;
+      }
       // EMERG lane PREFLOP-UNCONTESTED 2026-11-20 (omahaFourBetFoldPricedCall, default off): a final
       // preflop fold after hero's own raise, facing a 4-bet or more heads-up, becomes the legal call only
       // when the engine's priced call of a re-raise has EV(call) > 0 (HorseOmahaFourBetFoldPricedCall.ts).
@@ -33510,10 +33685,16 @@ export class HorseLogic {
           : horsePolicyDealtPlayers(gs.players, player.seat, gs.dealtSeatIds).map(
               (candidate) => candidate.seat
             );
-      const heroPosition = tournamentPositionForSeat(player.seat, gs.dealerSeat, dealtInSeats);
+      const postedDead = deadSmallBlindPostsOf(gs);
+      const heroPosition = tournamentPositionForSeat(
+        player.seat,
+        gs.dealerSeat,
+        dealtInSeats,
+        postedDead
+      );
       const exactRaiserPosition =
         lastRaiserSeat >= 0
-          ? tournamentPositionForSeat(lastRaiserSeat, gs.dealerSeat, dealtInSeats)
+          ? tournamentPositionForSeat(lastRaiserSeat, gs.dealerSeat, dealtInSeats, postedDead)
           : null;
       // A player whose blind consumed a short stack is marked is_all_in but
       // made no strategic all-in action. Count only seats with an actual
@@ -33578,7 +33759,11 @@ export class HorseLogic {
       const policyInput: TournamentPreflopPolicyInput = {
         gameFamily,
         contextStatus: tournament.contextStatus ?? 'incomplete',
-        tableSize: tournament.playersAtTable ?? dealtHorseTableSize(gs, player.seat),
+        // the atlas is keyed by the ring its position names come from: a dead small blind keeps its slot
+        tableSize:
+          deadSmallBlindRing(postedDead, dealtInSeats)?.length ??
+          tournament.playersAtTable ??
+          dealtHorseTableSize(gs, player.seat),
         heroPosition,
         raiserPosition: exactRaiserPosition,
         anteType:

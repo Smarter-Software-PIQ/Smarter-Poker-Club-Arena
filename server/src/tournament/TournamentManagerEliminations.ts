@@ -5557,12 +5557,21 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
    * broadcast is a knockout with no animation; a reserve that throws would
    * stop the sweep processing every other bustout in the event.
    */
-  private async mysteryAwardSettlementProven(awardId: string): Promise<boolean> {
-    const { data: award, error: awardErr } = await supabase
-      .from('tournament_bounty_awards')
-      .select('status,bounty_obligation_id')
-      .eq('id', awardId)
-      .maybeSingle();
+  private async mysteryAwardSettlementProven(
+    awardId: string,
+    preloadedAward?: { status?: string | null; bounty_obligation_id?: string | null } | null
+  ): Promise<boolean> {
+    let award = preloadedAward;
+    let awardErr: unknown = null;
+    if (award === undefined) {
+      const res = await supabase
+        .from('tournament_bounty_awards')
+        .select('status,bounty_obligation_id')
+        .eq('id', awardId)
+        .maybeSingle();
+      award = res.data;
+      awardErr = res.error;
+    }
     if (awardErr || award?.status !== 'completed' || !award?.bounty_obligation_id) {
       return false;
     }
@@ -6230,7 +6239,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         .maybeSingle();
       const settlementProven =
         !awardErr && award?.status === 'completed'
-          ? await this.mysteryAwardSettlementProven(awardId)
+          ? await this.mysteryAwardSettlementProven(awardId, award)
           : false;
       const recoveredLostPayResponse = !!payErr && settlementProven;
       if (

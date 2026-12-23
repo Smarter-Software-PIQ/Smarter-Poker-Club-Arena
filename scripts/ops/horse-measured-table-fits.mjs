@@ -72,6 +72,22 @@ const foldShares = (cells) =>
       .filter(([, c]) => c && Number(c.n) > 0)
       .map(([k, c]) => [k, { value: Number(c.fold) / Number(c.n), n: Number(c.n) }])
   );
+/** The river who-continues table as one number per cell: the share when answered (n = answered bets), the fold share
+ *  (n = bets), the check's part of the pot (n = checks) and the population fold (n = bets of every hand). */
+export const whoContinuesCells = (t) => {
+  const out = {};
+  for (const [k, c] of Object.entries(t.bets ?? {})) {
+    if (Number(c.ans) > 0) out[`bets|${k}#w`] = { value: Number(c.w), n: Number(c.ans) };
+    if (Number(c.n) > 0)
+      out[`bets|${k}#fold`] = { value: 1 - Number(c.ans) / Number(c.n), n: Number(c.n) };
+  }
+  for (const [k, c] of Object.entries(t.checks ?? {}))
+    if (Number(c.n) > 0) out[`checks|${k}#v`] = { value: Number(c.v), n: Number(c.n) };
+  for (const [k, c] of Object.entries(t.pop ?? {}))
+    if (Number(c.n) > 0)
+      out[`pop|${k}#fold`] = { value: Number(c.folds) / Number(c.n), n: Number(c.n) };
+  return out;
+};
 const notTopOfRegions = (cells, top = 3) =>
   Object.fromEntries(
     Object.entries(cells ?? {})
@@ -973,6 +989,38 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     output: 'behind.data.ts',
     cells: (m) => coldCallBehindCells(m),
     recent: (ctx, refit, cells) => coldCallBehindRecent(cells, refit),
+  },
+  // omahabluff25 (2026-12-22): what a Horse's heads-up Omaha cash river opening bet returned when answered, how often
+  // it was folded to and what a check returned, by the hand's band, size and position (every opponent, no label), read
+  // by the default-off omahaRiverOpeningBetIsPricedOnWhoContinues. ROLLING: the next refit is this fit on the newest
+  // two weeks (hand_history keeps Horse-only hands about 14 days).
+  'omaha-river-who-continues': {
+    table: 'src/engine/HorseOmahaRiverWhoContinuesTables.json',
+    kind: 'plo-river-openings',
+    unit: 'hand',
+    generator: 'server/scripts/omaha-river-who-continues-fit.ts',
+    originalWindow: {
+      from: '2026-12-09T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: "declared in the option's bars before the fit (lane record omahabluff25/BARS.md, amendment A1): the 13 Chicago days Dec 9 - Dec 21; the table's fitWindow records it",
+    },
+    steps: (ctx) => [
+      nodeTsx([
+        'scripts/omaha-river-who-continues-fit.ts',
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+        '--from',
+        new Date(ctx.from).toISOString(),
+        '--to',
+        new Date(ctx.to).toISOString(),
+        ...pagesOf(ctx.pages),
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => whoContinuesCells(t),
+    recent: (ctx, refit, cells) => byHand(cells),
   },
 });
 
