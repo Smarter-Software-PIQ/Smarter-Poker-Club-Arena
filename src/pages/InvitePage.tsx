@@ -489,13 +489,7 @@ export default function InvitePage() {
             <p className="club-stats">
               <MembersIcon />
               <span className="stat-value">{memberCount}</span>
-              <span>
-                {club.member_display_addition
-                  ? `Member Display Total (+${club.member_display_addition.toLocaleString()} Configured)`
-                  : club.member_count === 1
-                    ? 'Member'
-                    : 'Members'}
-              </span>
+              <span>{club.member_count === 1 ? 'Member' : 'Members'}</span>
             </p>
           )}
 

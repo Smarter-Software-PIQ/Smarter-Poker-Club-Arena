@@ -1,8 +1,9 @@
-# tests/ai-opponents-are-disclosed.law.test.tsx
+# Forward-facing surfaces never mention Horses or AI Opponents
 
-Dan, 2026-10-25: add one line to the sign-up disclosures. Horses play under
-ordinary player names and the table never says which seats they hold
-(CLAUDE.md 10.5); players are told once, up front, that AI opponents may be
-seated. The sentence lives in `src/components/legal/aiOpponentsDisclosure.ts`
-and this law fails if the native sign-up form, the Terms of Service page or
-the acceptance modal stops showing it.
+Owner direction, December 23, 2026 (superseding October 25, 2026): no sign-up
+page, invite preview, Terms of Service page, TOS acceptance modal, popup, or
+forward-facing Club Arena surface may mention Horses, "Includes Horses",
+"AI Opponents", "Run By Smarter.Poker", or "(+0 Configured)" / "Display Total".
+AI opponents are referenced only inside Academy practice training games.
+Enforced by `tests/ai-opponents-are-disclosed.law.test.tsx` and
+`tests/a-horse-is-never-named.law.test.ts`.
