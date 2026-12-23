@@ -6,7 +6,8 @@
     "HorseTournamentUtility.ts",
     "HorseHoldemTournamentShortStackOpenJamPrize.ts",
     "HorseHoldemTournamentAllInCallPrize.ts",
-    "HorseHoldemFirstInShortStackPrice.ts"
+    "HorseHoldemFirstInShortStackPrice.ts",
+    "HorseSatelliteSeatPrice.ts"
   ],
   "entries": [
     {
@@ -468,6 +469,33 @@
       "value": "0.8",
       "introducedBy": "holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen",
       "note": "a raise of at least this share of the effective stack is a shove; default-off options, read only by their module and its site"
+    },
+    {
+      "file": "HorseSatelliteSeatPrice.ts",
+      "name": "SATELLITE_SEAT_PRICE_HAND_SECONDS",
+      "kind": "const",
+      "baseline": "43",
+      "value": "43",
+      "introducedBy": "satelliteShortStackAllInIsPricedOnSeatProbability",
+      "note": "seconds one dealt hand takes in a satellite: turns the level clock into hands (default-off option; read only by its module and frame)"
+    },
+    {
+      "file": "HorseSatelliteSeatPrice.ts",
+      "name": "SATELLITE_SEAT_PRICE_CLOSE",
+      "kind": "const",
+      "baseline": "0.005",
+      "value": "0.005",
+      "introducedBy": "satelliteShortStackAllInIsPricedOnSeatProbability",
+      "note": "seats: a smaller difference between the all-in and the fold keeps the answer the decision had (default-off option; read only by its module and frame)"
+    },
+    {
+      "file": "HorseSatelliteSeatPrice.ts",
+      "name": "LEAST_STACK_SHARE",
+      "kind": "const",
+      "baseline": "0.002",
+      "value": "0.002",
+      "introducedBy": "satelliteShortStackAllInIsPricedOnSeatProbability",
+      "note": "the least share of the mean stack a live stack is read at (default-off option; read only by its module and frame)"
     }
   ]
 }

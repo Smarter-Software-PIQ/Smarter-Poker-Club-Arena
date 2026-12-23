@@ -1484,6 +1484,15 @@ import {
   type PostedBlindSeats,
 } from './HorseSeatRoles.js';
 import {
+  blindTimingChips,
+  expectedSeats,
+  SATELLITE_SEAT_PRICE_CLOSE,
+  SATELLITE_SEAT_PRICE_HAND_SECONDS,
+  satelliteJamCall,
+  satelliteSeatValue,
+  type SatelliteOutcome,
+} from './HorseSatelliteSeatPrice.js';
+import {
   SATELLITE_SEAT_EQUITY_FIELD_MAX,
   SATELLITE_SEAT_EQUITY_NOISE,
   satelliteSeatEquity,
@@ -1521,7 +1530,11 @@ import {
   type PreflopRole,
   HOLDEM_CLASSES,
 } from './HorseHoldemTournamentAllInCall.js';
-import { holdemEstimateBand, holdemExactHeadsUpEquity } from './HorseHoldemPreflopExactEquity.js';
+import {
+  holdemEstimateBand,
+  holdemExactClassIndex,
+  holdemExactHeadsUpEquity,
+} from './HorseHoldemPreflopExactEquity.js';
 // holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved (default OFF): a preflop all-in priced on prize equity
 // against the players involved
 import {
@@ -1579,6 +1592,7 @@ import {
   rejamOwnScale,
 } from './HorseHoldemTournamentRejamRange.js';
 import {
+  type ReshoveSeatGroup,
   clearReshovePending,
   holdemShortStackReshoveReference,
   reshoveOfLastDecision,
@@ -1586,6 +1600,13 @@ import {
   reshoveUnpricedOfLastDecision,
 } from './HorseHoldemTournamentShortStackReshove.js';
 import {
+  ocBandOf,
+  ocCallRange,
+  ocFirstFold,
+  ocMultiwayShare,
+  ocOpenRange,
+  ocOverCall,
+  ocStackShare,
   clearReshoveOcPending,
   holdemShortStackReshoveOverCallsReference,
   reshoveOcOfLastDecision,
@@ -3990,6 +4011,527 @@ function satelliteSeatVerdictOpenOnce(
   if (res.complete && res.equity === null) return { kind: 'declined' };
   const jam = jamAt(res.complete ? (res.equity as number) : res.lo);
   return { kind: 'open', keep: jam >= fold, jam, fold };
+}
+
+/**
+ * satelliteShortStackAllInIsPricedOnSeatProbability (default OFF; HorseSatelliteSeatPrice.ts; PLO lead-24 worker
+ * satshort24, 2026-12-21). The four preflop all-in decisions of a No Limit Hold'em satellite, priced in seats: a call of an
+ * all-in, a first-in jam, a re-shove and an all-in 3-bet. Field: every stack of the trusted context, this table's chips as
+ * they stand, each seat's hands until his next big blind, the level clock. Null where it does not price (the decision keeps
+ * every path it had): no trusted context, not a satellite, one seat (chips are then worth what they win), seats decided,
+ * two or fewer left, entry, re-entry or rebuy still open (a bust is not a finish and the pool still grows), a player at
+ * the table without a stack slot.
+ */
+interface SatelliteSeatPriced {
+  stacks: number[];
+  timing: number[];
+  seats: number;
+  leftOverShare: number;
+  hero: number;
+  slotOf: Map<number, number>;
+}
+let satelliteSeatPriceFrameOpen = false;
+/** The older satellite seat frames (satelliteSeatEquityDecidesBeforeChips, ...Once, ...Exactly, ...ReachesEveryStack) stand
+ *  aside where this option is on: one price for a satellite all-in, never two. */
+function olderSatelliteSeatFrameActs(opts: HorseDecideOpts): boolean {
+  if (opts.satelliteShortStackAllInIsPricedOnSeatProbability === true) return false;
+  return true;
+}
+/** Exported for the option's law and the grade: what the last decision priced (read by nothing that decides). */
+export interface SatelliteSeatPriceRead {
+  node: 'call' | 'open' | 'reshove';
+  act: number;
+  fold: number;
+  /** 'fold': the all-in gives fewer seats than the fold; 'close': inside the price's own error; 'act': more (an estimate that
+   *  stopped early says only that it is not a fold) */
+  answer: 'act' | 'fold' | 'close';
+  /** a jam: the chance that somebody calls, and the Horse's equity when called */
+  called?: number;
+  equity?: number;
+  /** a jam: every way it can be called, with its chance, the seats that call and the Horse's equity (for the grade) */
+  ways?: ReadonlyArray<{ chance: number; seats: readonly number[]; equity: number }>;
+}
+let satelliteSeatPriceLast: SatelliteSeatPriceRead | null = null;
+export function satelliteSeatPriceOfLastDecision(): SatelliteSeatPriceRead | null {
+  return satelliteSeatPriceLast;
+}
+
+/** The seats dealt this hand and the blinds they posted (the controller's record): roles are read from the posts. */
+function satelliteTableOf(
+  player: SeatPlayer,
+  gs: HorseGameStateV2
+): { dealtSeats: number[]; posted: { smallBlind: number | null; bigBlind: number } | null } {
+  const dealtSeats = (
+    gs.dealtSeatIds !== undefined
+      ? horsePolicyDealtPlayers(gs.players, player.seat, gs.dealtSeatIds)
+      : gs.players
+  )
+    .map((p) => p.seat)
+    .sort((a, b) => a - b);
+  return { dealtSeats, posted: postedBlindSeatsOf(gs, dealtSeats) };
+}
+/** Everyone still in but the Horse, clockwise from it: the order they answer an all-in in. */
+function satelliteStillIn(player: SeatPlayer, gs: HorseGameStateV2): SeatPlayer[] {
+  const turn = (seat: number) => (seat > player.seat ? seat : seat + 1000);
+  return gs.players
+    .filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (p.is_sitting_out !== true || p.is_all_in)
+    )
+    .sort((a, b) => turn(a.seat) - turn(b.seat));
+}
+
+function satelliteSeatPriced(player: SeatPlayer, gs: HorseGameStateV2): SatelliteSeatPriced | null {
+  if (!isTournamentMode(gs) || gs.allInOrFold === true) return null;
+  const t = trustedTournamentContext(gs);
+  if (!t || t.satellite !== true) return null;
+  const seats = t.satelliteSeats ?? 0;
+  const left = t.playersLeft ?? 0;
+  const bb = gs.bigBlind;
+  if (!(seats >= 2) || !(left > seats) || !(bb > 0)) return null;
+  if (t.rebuyOpen === true || t.reentryOpen === true || t.lateRegistrationOpen === true)
+    return null;
+  const byUser = t.stackByUser;
+  const pay = t.payoutPct;
+  if (!Array.isArray(t.stacks) || !byUser || !Array.isArray(pay) || !(pay[0] > 0)) return null;
+  const all = t.stacks;
+  const stacks = all.slice();
+  const timing = new Array<number>(stacks.length).fill(0);
+  const used = new Set<number>();
+  const slotOf = new Map<number, number>();
+  for (const p of gs.players) {
+    const seen = p.user_id && Object.hasOwn(byUser, p.user_id) ? byUser[p.user_id] : undefined;
+    const slot =
+      typeof seen === 'number'
+        ? all.findIndex((v, i) => !used.has(i) && Math.abs(v - seen) <= 0.005)
+        : -1;
+    if (slot < 0) {
+      if (p.is_folded && !(p.stack > 0)) continue;
+      return null;
+    }
+    used.add(slot);
+    slotOf.set(p.seat, slot);
+    stacks[slot] = Math.max(0, Number.isFinite(p.stack) ? p.stack : 0);
+  }
+  const hero = slotOf.get(player.seat);
+  if (hero === undefined || !(player.stack > 0)) return null;
+  // the timing of each seat's next big blind, counted from the seat that posts it next hand: the engine's own blind rule
+  // (nextHandForcedBets over the seats dealt and the blinds this hand posted), so a dead small blind or a dead button
+  // moves nobody's turn. Counting from the button is one seat wrong whenever the small blind is dead.
+  const { dealtSeats, posted } = satelliteTableOf(player, gs);
+  if (!posted) return null;
+  const first = dealtSeats.findIndex(
+    (seat) =>
+      (nextHandForcedBets({
+        seats: dealtSeats,
+        seat,
+        posted,
+        level: { smallBlind: 0, bigBlind: 1, ante: 0 },
+        bigBlindAnte: false,
+      }) ?? 0) > 0
+  );
+  if (first >= 0) {
+    const dealt = dealtSeats.length;
+    const orbit = (big: number, small: number, ante: number) =>
+      small + big + Math.max(0, anteOrbitCostBB(ante, dealt, big, gs.bigBlindAnte === true)) * big;
+    const now = orbit(bb, gs.smallBlind ?? bb / 2, gs.ante ?? 0);
+    const nextBig = Number(t.nextBigBlind) || 0;
+    const next =
+      nextBig > 0
+        ? orbit(nextBig, Number(t.nextSmallBlind) || nextBig / 2, Number(t.nextAnte) || 0)
+        : 0;
+    const minutes = t.nextBlindInMin;
+    const handsLeft =
+      typeof minutes === 'number' && Number.isFinite(minutes)
+        ? Math.max(0, (minutes * 60) / SATELLITE_SEAT_PRICE_HAND_SECONDS)
+        : Number.POSITIVE_INFINITY;
+    for (let i = 0; i < dealt; i++) {
+      const slot = slotOf.get(dealtSeats[i]);
+      if (slot === undefined) continue;
+      timing[slot] = blindTimingChips({
+        handsUntilBigBlind: (i - first + dealt) % dealt,
+        dealt,
+        orbitChips: now,
+        nextOrbitChips: next,
+        handsLeftAtLevel: handsLeft,
+      });
+    }
+  }
+  const leftOver = Number(pay[seats]);
+  return {
+    stacks,
+    timing,
+    seats,
+    leftOverShare: Number.isFinite(leftOver) && leftOver > 0 ? leftOver / pay[0] : 0,
+    hero,
+    slotOf,
+  };
+}
+
+/** Hero's seats with his chips set to `chips` and each named slot moved by its delta. */
+function seatsWith(
+  f: SatelliteSeatPriced,
+  chips: number,
+  ...moves: ReadonlyArray<readonly [number | undefined, number]>
+): number | null {
+  const stacks = f.stacks.slice();
+  stacks[f.hero] = Math.max(0, chips);
+  for (const [slot, delta] of moves)
+    if (slot !== undefined && slot !== f.hero) stacks[slot] = Math.max(0, stacks[slot] + delta);
+  return satelliteSeatValue({ ...f, stacks }, f.hero);
+}
+
+/** A call of an all-in (or a call that puts the Horse all in): the engine's own ranges in the pot and overcall behind. */
+function satelliteSeatPricedCall(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts,
+  f: SatelliteSeatPriced
+): SatelliteSeatPriceRead | null {
+  const S = player.stack;
+  const call = Math.min(Math.max(0, gs.currentBet - player.bet), S);
+  if (!(call > 0)) return null;
+  let foldSeats: number | null = null;
+  let price: ((scenarios: readonly AllInCallScenario[], shift: number) => number | null) | null =
+    null;
+  const settle: SatelliteAllInSettle = (inPot, winnable) => {
+    const jammer = inPot.reduce<SeatPlayer | undefined>(
+      (best, p) => (!best || p.stack + p.bet > best.stack + best.bet ? p : best),
+      undefined
+    );
+    const taker = jammer ? f.slotOf.get(jammer.seat) : undefined;
+    if (taker === undefined) return null;
+    // chips the best stack in the pot put in beyond what the Horse can match come back to him whoever wins
+    const excess = Math.max(0, (jammer as SeatPlayer).bet - (player.bet + call));
+    foldSeats = seatsWith(f, S, [taker, Math.max(winnable, Number(gs.pot) || 0)]);
+    if (foldSeats === null) return null;
+    const memo = new Map<number, readonly [number | null, number | null]>();
+    const ends = (w: number): readonly [number | null, number | null] => {
+      let v = memo.get(w);
+      if (v === undefined) {
+        // a player all in who loses is out unless chips come back to him
+        v = [
+          seatsWith(f, S + w, [taker, excess]),
+          seatsWith(f, S - call, [taker, w + call + excess]),
+        ];
+        memo.set(w, v);
+      }
+      return v;
+    };
+    price = (scenarios, shift) => {
+      const out: SatelliteOutcome[] = [];
+      for (const sc of scenarios) {
+        const [won, lost] = ends(sc.winnable);
+        if (won === null || lost === null) return null;
+        const e = Math.max(0, Math.min(1, sc.equity + shift));
+        out.push({ chance: sc.probability, value: e * won + (1 - e) * lost });
+      }
+      return expectedSeats(out);
+    };
+    return (scenarios) => {
+      const v = price!(scenarios, 0);
+      if (v === null || foldSeats === null) return 'declined';
+      // an early answer keeps the same margin as a complete one: only a fold that is better by more than the price's own
+      // error is a fold, so a big stack whose seat the call cannot cost keeps its call
+      return v < foldSeats - SATELLITE_SEAT_PRICE_CLOSE ? 'fold' : 'call';
+    };
+  };
+  const built = holdemPreflopAllInCallScenarios(
+    player,
+    gs,
+    vi,
+    { ...opts, satelliteSeatEquityDecidesExactly: true },
+    true,
+    settle
+  );
+  if (built === null || built === 'unpriced' || foldSeats === null || price === null) return null;
+  if (built.settled === undefined || built.settled === 'declined') return null;
+  const read = (scenarios: readonly AllInCallScenario[], shift: number) =>
+    (price as (s: readonly AllInCallScenario[], d: number) => number | null)(scenarios, shift);
+  const fold: number = foldSeats;
+  // a complete estimate: the answer must hold over three standard errors of its draws, and beyond the price's own error
+  if (built.scenarios.length > 0) {
+    const act = read(built.scenarios, 0);
+    if (act === null) return null;
+    const draws =
+      built.scenarios.length > 1 || built.inPot.length > 1
+        ? ALL_IN_EQUITY_ITERATIONS_MULTIWAY
+        : ALL_IN_EQUITY_ITERATIONS_HEADS_UP;
+    const e = built.scenarios[0].equity;
+    const se = built.exactEquity === true ? 0 : 3 * Math.sqrt(Math.max(0.01, e * (1 - e)) / draws);
+    const low = read(built.scenarios, -se);
+    const high = read(built.scenarios, se);
+    if (low === null || high === null) return null;
+    const answer =
+      low > fold + SATELLITE_SEAT_PRICE_CLOSE
+        ? 'act'
+        : high < fold - SATELLITE_SEAT_PRICE_CLOSE
+          ? 'fold'
+          : 'close';
+    return { node: 'call', act, fold, answer };
+  }
+  return { node: 'call', act: Number.NaN, fold, answer: built.settled === 'call' ? 'act' : 'fold' };
+}
+
+/** One player who can answer the Horse's all-in, in turn: how often he calls first and behind a caller, the Horse's
+ *  equity against each, and the band of his calling hands (the multiway table's). */
+interface SatelliteSeatAnswerer {
+  p: SeatPlayer;
+  call: number;
+  equity: number;
+  band: number;
+  over: number;
+  overBand: number;
+}
+/** The Horse's all-in, priced in seats: nobody calls, one player calls, or a second calls behind him (a third is not
+ *  followed). */
+function satelliteSeatPricedJam(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  f: SatelliteSeatPriced,
+  answerers: readonly SatelliteSeatAnswerer[],
+  taker: number | undefined
+): Pick<SatelliteSeatPriceRead, 'act' | 'fold' | 'called' | 'equity' | 'ways'> | null {
+  const pot = Math.max(0, Number(gs.pot) || 0);
+  const S = player.stack;
+  const total = S + player.bet;
+  const heroClass = holdemExactClassIndex(player.cards);
+  const fold = seatsWith(f, S, [taker, pot]);
+  const stolen = seatsWith(f, S + pot);
+  if (fold === null || stolen === null || heroClass < 0) return null;
+  const outcomes: SatelliteOutcome[] = [];
+  const ways: Array<{ chance: number; seats: readonly number[]; equity: number }> = [];
+  const against = (callers: readonly SeatPlayer[], equity: number): number | null => {
+    // chips each caller still has to put in, and what of the Horse's is at risk (the deepest caller)
+    let adds = 0;
+    let risk = 0;
+    const won: Array<readonly [number | undefined, number]> = [];
+    for (const c of callers) {
+      const even = Math.min(total, c.stack + c.bet);
+      const add = Math.max(0, even - c.bet);
+      adds += add;
+      risk = Math.max(risk, even - player.bet);
+      won.push([f.slotOf.get(c.seat), -add]);
+    }
+    const w = seatsWith(f, S + pot + adds, ...won);
+    const l = seatsWith(f, S - risk, [f.slotOf.get(callers[0].seat), pot + risk]);
+    return w === null || l === null ? null : equity * w + (1 - equity) * l;
+  };
+  let nobody = 1;
+  let when = 0;
+  for (let i = 0; i < answerers.length; i++) {
+    const a = answerers[i];
+    const first = nobody * a.call;
+    nobody *= 1 - a.call;
+    if (!(first > 0)) continue;
+    let alone = first;
+    for (let j = i + 1; j < answerers.length; j++) {
+      const o = answerers[j];
+      const both = alone * o.over;
+      alone -= both;
+      if (!(both > 0)) continue;
+      const equity = ocMultiwayShare(heroClass, [a.band, o.overBand]);
+      const value = against([a.p, o.p], equity);
+      if (value === null) return null;
+      outcomes.push({ chance: both, value });
+      ways.push({ chance: both, seats: [a.p.seat, o.p.seat], equity });
+    }
+    const value = against([a.p], a.equity);
+    if (value === null) return null;
+    outcomes.push({ chance: alone, value });
+    ways.push({ chance: alone, seats: [a.p.seat], equity: a.equity });
+    when += first * a.equity;
+  }
+  outcomes.push({ chance: nobody, value: stolen });
+  const act = expectedSeats(outcomes);
+  return act === null
+    ? null
+    : { act, fold, called: 1 - nobody, equity: nobody < 1 ? when / (1 - nobody) : 0, ways };
+}
+function satelliteSeatAnswer(act: number, fold: number): SatelliteSeatPriceRead['answer'] {
+  if (act > fold + SATELLITE_SEAT_PRICE_CLOSE) return 'act';
+  return act < fold - SATELLITE_SEAT_PRICE_CLOSE ? 'fold' : 'close';
+}
+
+/** Folded to the Horse (blinds and folds only): the jam against the players behind, each at his push/fold call range. */
+function satelliteSeatPricedOpen(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  f: SatelliteSeatPriced
+): SatelliteSeatPriceRead | null {
+  const bb = gs.bigBlind;
+  const total = player.stack + player.bet;
+  const { posted } = satelliteTableOf(player, gs);
+  if (!posted) return null;
+  const answerers: SatelliteSeatAnswerer[] = [];
+  for (const p of satelliteStillIn(player, gs)) {
+    const kind = p.seat === posted.bigBlind ? 'bb' : p.seat === posted.smallBlind ? 'sb' : 'open';
+    const depth = Math.min(total, p.stack + p.bet) / bb;
+    const call = p.is_all_in ? 1 : satelliteJamCall(kind, depth, false);
+    const over = p.is_all_in ? 1 : satelliteJamCall(kind, depth, true);
+    const equity = holdemExactHeadsUpEquity(player.cards, holdemTopRange(call));
+    if (equity === null) return null;
+    answerers.push({ p, call, equity, band: call, over, overBand: over });
+  }
+  const v = satelliteSeatPricedJam(player, gs, f, answerers, f.slotOf.get(posted.bigBlind));
+  return v === null ? null : { node: 'open', ...v, answer: satelliteSeatAnswer(v.act, v.fold) };
+}
+
+/** The seats that raised before the Horse's decision, in order: each street total above the last level. */
+function satelliteRaisesAhead(gs: HorseGameStateV2): number[] {
+  const out: number[] = [];
+  let level = gs.bigBlind;
+  for (const a of gs.actionHistory ?? []) {
+    const amount = Number(a.amount) || 0;
+    if (
+      a.stage === 'preflop' &&
+      (a.action === 'raise' || a.action === 'bet' || a.action === 'all_in') &&
+      amount > level + 1e-9
+    ) {
+      out.push(a.seat);
+      level = amount;
+    }
+  }
+  return out;
+}
+/** One raise ahead that is not all in, and the Horse re-shoves: the opener and the players behind answer it at the
+ *  measured rates of an all-in re-shove over an open; each calls with the strongest part of his range. */
+function satelliteSeatPricedReshove(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  f: SatelliteSeatPriced
+): SatelliteSeatPriceRead | null {
+  const bb = gs.bigBlind;
+  const total = player.stack + player.bet;
+  // one raise only, and its own seat: a flat caller has the same chips in and is not the raiser
+  const raises = satelliteRaisesAhead(gs);
+  const raiser = gs.players.find((p) => p.seat === raises[0] && !p.is_folded);
+  if (raises.length !== 1 || !raiser || raiser.seat === player.seat || raiser.is_all_in)
+    return null;
+  const { dealtSeats, posted } = satelliteTableOf(player, gs);
+  if (!posted) return null;
+  // the opener's seat as the measured tables name it: the dealt seats after him up to the button
+  const dealer = gs.dealerSeat ?? raiser.seat;
+  const span = (seat: number) => (seat > raiser.seat ? seat : seat + 1000);
+  const toButton =
+    raiser.seat === dealer || raiser.seat === posted.smallBlind
+      ? 0
+      : dealtSeats.filter((seat) => seat !== raiser.seat && span(seat) <= span(dealer)).length;
+  const group: ReshoveSeatGroup =
+    toButton === 0 ? 'btn' : toButton === 1 ? 'co' : toButton === 2 ? 'hj' : 'ep';
+  const opened = ocOpenRange(group, (raiser.stack + raiser.bet) / bb);
+  if (!opened) return null;
+  const answerers: SatelliteSeatAnswerer[] = [];
+  for (const p of satelliteStillIn(player, gs)) {
+    const add = Math.max(0, Math.min(total, p.stack + p.bet) - p.bet);
+    const role =
+      p.seat === raiser.seat
+        ? 'raiser'
+        : p.bet >= gs.currentBet - 1e-9
+          ? 'caller'
+          : p.seat === posted.bigBlind || p.seat === posted.smallBlind
+            ? 'behind_blind'
+            : 'behind_other';
+    const { fold } = ocFirstFold(role, group, add / bb, ocStackShare(add, p.stack));
+    const call = 1 - Math.max(0, Math.min(1, fold));
+    const over = Math.max(0, Math.min(1, ocOverCall(role, add / bb).call));
+    const own =
+      role === 'raiser'
+        ? opened.range
+        : role === 'caller'
+          ? (ocCallRange((p.stack + p.bet) / bb)?.range ?? holdemTopRange(1))
+          : holdemTopRange(1);
+    const part = holdemTopOfRange(own, call);
+    const equity = call > 0 ? holdemExactHeadsUpEquity(player.cards, part) : 0;
+    if (equity === null) return null;
+    answerers.push({
+      p,
+      call,
+      equity,
+      band: ocBandOf(part),
+      over,
+      overBand: ocBandOf(holdemTopOfRange(own, over)),
+    });
+  }
+  const v = satelliteSeatPricedJam(player, gs, f, answerers, f.slotOf.get(raiser.seat));
+  return v === null ? null : { node: 'reshove', ...v, answer: satelliteSeatAnswer(v.act, v.fold) };
+}
+
+/** True where the decision puts in every chip the Horse can lose here (all in, or a raise covering everyone still in). */
+function satelliteSeatIsAllIn(d: HorseDecision, player: SeatPlayer, gs: HorseGameStateV2): boolean {
+  if (d.action === 'all_in') return true;
+  if ((d.action !== 'raise' && d.action !== 'bet') || !Number.isFinite(d.amount)) return false;
+  let deepest = 0;
+  for (const p of gs.players)
+    if (p.seat !== player.seat && !p.is_folded) deepest = Math.max(deepest, p.stack + p.bet);
+  return (d.amount as number) >= Math.min(player.stack + player.bet, deepest) - 1e-9;
+}
+
+/** The frame's decision (see the option's note at SatelliteSeatPriced). `ask` is the rest of the decision, unchanged. */
+function satelliteSeatPriceDecide(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  ask: () => HorseDecision,
+  time: (final: HorseDecision, vi: VariantInfo) => void
+): HorseDecision {
+  const vi = variantInfo(gs.gameVariant);
+  const f =
+    gs.stage === 'preflop' && holdemAllInCallScope(player, gs, vi)
+      ? satelliteSeatPriced(player, gs)
+      : null;
+  if (f === null) return ask();
+  const tele = telemetryOn(opts);
+  const done = (final: HorseDecision, off: HorseDecision | null): HorseDecision => {
+    time(final, vi);
+    if (tele) {
+      // Literal keys: the ledger contract finds each receipt by its noteFire call.
+      noteFire('satellite_seat_price_fold');
+      noteDecisionRuleReceipt(
+        'satellite_seat_price_fold',
+        off === null ? null : { action: off.action, amount: off.amount ?? null },
+        { action: final.action, amount: final.amount ?? null }
+      );
+    }
+    return final;
+  };
+  const priced = (r: SatelliteSeatPriceRead | null): SatelliteSeatPriceRead | null => {
+    satelliteSeatPriceLast = r;
+    if (tele) {
+      if (r === null) noteFire('satellite_seat_price_declined_seen');
+      else if (r.answer === 'close') noteFire('satellite_seat_price_close_seen');
+      else noteFire('satellite_seat_price_priced_seen');
+    }
+    return r;
+  };
+  const toCall = Math.max(0, gs.currentBet - player.bet);
+  const facingAllIn =
+    toCall > 0 &&
+    (toCall >= player.stack - 1e-9 ||
+      gs.players.some(
+        (p) =>
+          p.seat !== player.seat && !p.is_folded && p.is_all_in && p.bet >= gs.currentBet - 1e-9
+      ));
+  if (facingAllIn) {
+    // the owner's ruling of 2026-10-26 (HorseShortAllInCallFloor): 20 big blinds or more call an all-in under 3
+    if (shortAllInSpot(player, gs) !== null) return ask();
+    const r = priced(satelliteSeatPricedCall(player, gs, vi, opts, f));
+    // measured (lane satshort24): the folds of an all-in are right in every group, so the price stops calls and adds none
+    return r !== null && r.answer === 'fold' ? done({ action: 'fold', thinkTime: 0 }, null) : ask();
+  }
+  const raised = gs.currentBet > gs.bigBlind + 1e-9;
+  const limped = (gs.actionHistory ?? []).some(
+    (a) => a.stage === 'preflop' && a.seat !== player.seat && a.action === 'call'
+  );
+  const inner = ask();
+  // a jam over limpers: nothing measured says how a limper answers, so it keeps the answer it had
+  if (!satelliteSeatIsAllIn(inner, player, gs) || (!raised && limped)) return inner;
+  const r = priced(
+    raised ? satelliteSeatPricedReshove(player, gs, f) : satelliteSeatPricedOpen(player, gs, f)
+  );
+  if (r === null || r.answer !== 'fold') return inner;
+  const free = toCall <= 0.005 && (gs.legalActions?.includes('check') ?? true);
+  return done({ action: free ? 'check' : 'fold', thinkTime: 0 }, inner);
 }
 
 /** True where no raise was made before hero this street (blinds, folds and limps only). */
@@ -27267,6 +27809,8 @@ interface HoldemPreflopAllInCallScenarios {
   /** Settle mode only (satelliteSeatEquityDecidesOnce): the verdict the full scenarios give, decided as soon as
    *  the estimates' certain intervals settle it. scenarios is then empty when it settled early. */
   settled?: 'call' | 'fold' | 'declined';
+  /** Settle mode only (satelliteShortStackAllInIsPricedOnSeatProbability): the one scenario's equity is exact, not drawn. */
+  exactEquity?: boolean;
   /** holdemTournamentRejamCallReadsPrecomputedRange, the receipt's option-off look only: the price of the decision's
    *  own priced scenarios with the re-jammer's range change applied (no second Monte Carlo); the chip price returns it. */
   leanPrice?: NonNullable<ReturnType<typeof priceAllInCall>>;
@@ -27779,6 +28323,7 @@ function holdemPreflopAllInCallScenarios(
       if (verdict(single(hi)) !== a) return false;
       return !two || (verdict(pair(lo, 0)) === a && verdict(pair(hi, 1)) === a);
     };
+    let exactFirst: number | null = null;
     if (opts.satelliteSeatEquityDecidesExactly === true) {
       // satelliteSeatEquityDecidesExactly: a heads-up first estimate is taken exact first; where every value the
       // settled estimate below can land on (the exact value +/- SATELLITE_EXACT_SIGMAS standard errors of its draws)
@@ -27792,22 +28337,36 @@ function holdemPreflopAllInCallScenarios(
           noteSatelliteExact(true);
           return { ...shell, scenarios: [], settled: verdict(single(lo)) };
         }
+        // satelliteShortStackAllInIsPricedOnSeatProbability: the exact equity is the estimate, no draw at all
+        if (opts.satelliteShortStackAllInIsPricedOnSeatProbability === true) exactFirst = ex;
       }
       noteSatelliteExact(false);
     }
-    const r0 = holdemRangeEquityUntilSettled(
-      player.cards,
-      [],
-      ranges,
-      seedOf(0),
-      iterations(ranges.length),
-      settles0
-    );
+    const r0 =
+      exactFirst !== null
+        ? {
+            complete: !(two && settles0(exactFirst, exactFirst)),
+            lo: exactFirst,
+            equity: exactFirst,
+          }
+        : holdemRangeEquityUntilSettled(
+            player.cards,
+            [],
+            ranges,
+            seedOf(0),
+            iterations(ranges.length),
+            settles0
+          );
     if (!r0.complete) return { ...shell, scenarios: [], settled: verdict(single(r0.lo)) };
     const e0 = r0.equity;
     if (e0 === null) return 'unpriced';
     if (!two || widestS === null)
-      return { ...shell, scenarios: single(e0), settled: verdict(single(e0)) };
+      return {
+        ...shell,
+        scenarios: single(e0),
+        settled: verdict(single(e0)),
+        ...(exactFirst !== null ? { exactEquity: true } : {}),
+      };
     const r1 = holdemRangeEquityUntilSettled(
       player.cards,
       [],
@@ -29288,6 +29847,38 @@ export class HorseLogic {
         return onCurrentPool;
       }
     }
+    // satelliteShortStackAllInIsPricedOnSeatProbability (default OFF; lead-24 satshort24): the outermost frame of a
+    // satellite's preflop decision. A call of an all-in is priced in seats before any other path runs; a first-in jam, a
+    // re-shove and an all-in 3-bet are priced on the answer the decision gives. An all-in that gives fewer seats than the
+    // fold is folded; a price that is close, better or not to be had leaves the decision the answer it had.
+    if (
+      opts.satelliteShortStackAllInIsPricedOnSeatProbability === true &&
+      !satelliteSeatPriceFrameOpen
+    ) {
+      satelliteSeatPriceFrameOpen = true;
+      satelliteSeatPriceLast = null;
+      try {
+        return satelliteSeatPriceDecide(
+          player,
+          gameState,
+          opts,
+          () =>
+            HorseLogic.decide(
+              player,
+              gameState,
+              style,
+              mods,
+              opts,
+              rangeCapture,
+              planReadCapture,
+              deepDiveCapture
+            ),
+          (final, vi) => HorseLogic.timeSatelliteFrame(final, player, gameState, style, vi, opts)
+        );
+      } finally {
+        satelliteSeatPriceFrameOpen = false;
+      }
+    }
     // satelliteSeatEquityDecidesBeforeChips (default OFF, the graded record) and its successor
     // satelliteSeatEquityDecidesOnce (default OFF, the same decisions at a bounded cost): the outermost frame of the
     // decision. The satellite context is completed from the provisional award plan where that is its only gap, and a
@@ -29300,7 +29891,7 @@ export class HorseLogic {
     const satEvery = !satGraded && opts.satelliteSeatEquityReachesEveryStack === true;
     const satExact = !satGraded && (opts.satelliteSeatEquityDecidesExactly === true || satEvery);
     const satOnce = !satGraded && (opts.satelliteSeatEquityDecidesOnce === true || satExact);
-    if ((satGraded || satOnce) && !satelliteSeatFrameOpen) {
+    if ((satGraded || satOnce) && !satelliteSeatFrameOpen && olderSatelliteSeatFrameActs(opts)) {
       satelliteSeatFrameOpen = true;
       try {
         const gs = satelliteDecisionContext(gameState, opts);
@@ -29331,20 +29922,8 @@ export class HorseLogic {
         if (underLine && tele) noteFire('satellite_seat_equity_under_line_seen');
         // The successor's think time is the final action's own, by the one timing step (the graded frame took the inner
         // decision's, whose action the verdict may have replaced: a timing tell).
-        const timed = (final: HorseDecision): HorseDecision => {
-          difficultyHint = 0;
-          v87HollywoodEligible = false;
-          HorseLogic.timingStep(
-            final,
-            player,
-            gs,
-            STYLE_PARAMS[Object.hasOwn(STYLE_PARAMS, style) ? style : 'balanced'],
-            vi,
-            opts,
-            Math.max(0, gs.currentBet - player.bet)
-          );
-          return final;
-        };
+        const timed = (final: HorseDecision): HorseDecision =>
+          HorseLogic.timeSatelliteFrame(final, player, gs, style, vi, opts);
         const decided = (final: HorseDecision): void => noteSatelliteSeatDecided(opts, final);
         if (field) {
           const facing = satOnce
@@ -56385,6 +56964,30 @@ export class HorseLogic {
    * bank the engine auto-grants".
    */
   static readonly THINK_TIMEBANK_SENTINEL = 90_000;
+
+  /** The think time of a decision a satellite frame makes itself: the final action's own, by the one timing step, with the
+   *  private hints of the decision it replaced cleared (a hint left over is a timing tell). Both satellite frames use it. */
+  private static timeSatelliteFrame(
+    final: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    style: HorseStyle,
+    vi: VariantInfo,
+    opts: HorseDecideOpts
+  ): HorseDecision {
+    difficultyHint = 0;
+    v87HollywoodEligible = false;
+    HorseLogic.timingStep(
+      final,
+      player,
+      gs,
+      STYLE_PARAMS[Object.hasOwn(STYLE_PARAMS, style) ? style : 'balanced'],
+      vi,
+      opts,
+      Math.max(0, gs.currentBet - player.bet)
+    );
+    return final;
+  }
 
   /**
    * THE TIMING STEP: the one producer of a decision's think time (horsePublicActionTimeMs on the public spot where

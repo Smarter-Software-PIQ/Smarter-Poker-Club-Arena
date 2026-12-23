@@ -223,6 +223,16 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 6,
     cards: 'horse-own',
   },
+  'nlh-satellite': {
+    what: 'NLH satellites that completed: who got a seat, and every hand from ten minutes before entry closed (stacks, preflop actions; server/scripts/satellite-seat-price-fit/satellite-hands-pull.sql; no card selected)',
+    sql: (a, b) =>
+      sqlFile('server/scripts/satellite-seat-price-fit/satellite-hands-pull.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: unwrap('j'),
+    pageHours: 6,
+    cards: 'none',
+  },
 });
 
 /** The re-raised opener's export (HorseHoldemTournamentReraisedOpenerAllIn.data.ts), like reshoveSql below. */
