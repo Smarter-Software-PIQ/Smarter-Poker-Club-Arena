@@ -244,6 +244,9 @@ function gate(script: string[], adopt: number[] = []) {
       rehearsal_engine_log() { :; }
       curl() { echo '{"releaseSha":"${SHA_B}"}'; }
       docker() { echo "docker:$*" >> "$STATE_DIR/docker-ops"; }
+      wait_clear_of_routine_break() { :; }
+      request_break() { echo "docker:break" >> "$STATE_DIR/docker-ops"; }
+      capture_frozen_seats() { echo "docker:park" >> "$STATE_DIR/docker-ops"; }
       ensure_serving_image_available() { :; }
       echo 0 > "$STATE_DIR/calls"
       certified_player_swap() {
@@ -278,6 +281,7 @@ function gate(script: string[], adopt: number[] = []) {
     records: out.filter((l) => l.startsWith('record:')).map((l) => l.slice(7)),
     spent: out.filter((l) => l.startsWith('spent:')),
     stops: out.filter((l) => l.startsWith('docker:stop')),
+    ops: out.filter((l) => l.startsWith('docker:')).map((l) => l.split(' ')[0].slice(7)),
     again: out.filter((l) => l.includes('once more with a new witness')),
   };
 }
@@ -294,6 +298,9 @@ describe('a witness whose seat left earns one more rehearsal, and only that', ()
     // The engine left serving is stopped gracefully before the direction is rebuilt.
     expect(g.stops).toHaveLength(1);
     expect(g.stops[0]).toContain('docker:stop -t 60');
+    // Stopped while dealing, the candidate misses its shutdown deadline and is
+    // refused for it (run 51256224468).
+    expect(g.ops.slice(0, 3)).toEqual(['break', 'park', 'stop']);
   });
 
   it('the rollback direction gets the same single extra attempt', () => {

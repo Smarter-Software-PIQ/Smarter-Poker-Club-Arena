@@ -51,7 +51,7 @@ export interface SupplyEvent {
   startMs: number;
   /** When entry closes. */
   closeMs: number;
-  /** Entries the guarantee needs; for a free event, the field it is filled to. */
+  /** Entrants the guarantee needs; for a free event, the field it is filled to. */
   neededEntries: number;
   guaranteed: boolean;
 }
@@ -64,6 +64,25 @@ export interface SupplyFinding {
 
 /** Share of the fleet one event may count on: a horse enters an event once. */
 export const SINGLE_EVENT_FLEET_SHARE = 0.8;
+
+/**
+ * Paid entries one entrant is worth where rebuys and an add-on are both sold.
+ * A horse enters once, but every rebuy and add-on it buys pays toward the
+ * guarantee. Measured over the 56 completed guaranteed events of that kind
+ * with more than 20 entrants, 2026-12-12 to 12-23: 1.89 at the lowest, median
+ * about 2.5. This sits below all of them. An event missing either counts one
+ * entry an entrant.
+ */
+export const PAID_ENTRIES_PER_REBUY_ENTRANT = 1.8;
+
+/** Entrants a guarantee needs, from the paid entries that cover it. */
+export function entrantsForPaidEntries(
+  paidEntries: number,
+  sells: { rebuys: boolean; addOn: boolean }
+): number {
+  const paid = Math.max(0, Math.ceil(Number(paidEntries) || 0));
+  return sells.rebuys && sells.addOn ? Math.ceil(paid / PAID_ENTRIES_PER_REBUY_ENTRANT) : paid;
+}
 
 /** Games each horse keeps for tournaments whatever the cash floor is doing. */
 export const TOURNAMENT_GAMES_PER_HORSE = CONCURRENT_GAME_LIMIT - HORSE_MAX_CASH_TABLES;
@@ -91,7 +110,7 @@ export function guaranteeSupplyFindings(
     if (e.neededEntries > single) {
       findings.push({
         id: e.id,
-        message: `${e.name} needs ${e.neededEntries} entries to cover its guarantee and the fleet can supply about ${single}`,
+        message: `${e.name} needs ${e.neededEntries} entrants to cover its guarantee and the fleet can supply about ${single}`,
         detail: { needed_entries: e.neededEntries, single_event_supply: single },
       });
       continue;
@@ -103,7 +122,7 @@ export function guaranteeSupplyFindings(
     if (overlapping > games) {
       findings.push({
         id: e.id,
-        message: `${e.name} shares its entry window with events needing ${overlapping} entries in total; the fleet keeps ${games} tournament games free of cash`,
+        message: `${e.name} shares its entry window with events needing ${overlapping} entrants in total; the fleet keeps ${games} tournament games free of cash`,
         detail: { overlapping_entries: overlapping, tournament_games: games },
       });
     }

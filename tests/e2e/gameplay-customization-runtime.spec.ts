@@ -77,7 +77,7 @@ const NOTED_PLAYERS_READ_TIMEOUT = 2 * RESPONSE_TIMEOUT;
 const BASELINE = {
   game_type: 'ALL',
   theme_id: 'default-dark',
-  table_id: 'classic_green',
+  table_id: 'classic_black',
   button_id: 'classic-white',
   background_id: 'midnight',
   cards_id: 'classic_red',

@@ -114,6 +114,17 @@ try:
             else:
                 require(instant(active_release) == release, 'foreign_release_boundary')
         else:
+            # fn_platform_frozen() turns true two minutes after the announcement
+            # by the clock; the engine writes counting_down a moment later. A
+            # first capture that lands between the two waits for the engine.
+            # Only the trial's own break waits: the routine one is refused.
+            if (sys.argv[3] == 'poll' and original is None
+                    and current['evidenceKind'] == 'active' and current['phase'] == 'last_hand'
+                    and current['startedAt'] is None and current['releaseAt'] is None
+                    and current['reason'] == 'Deployment Recovery'):
+                uuid.UUID(current['token'])
+                print('starting')
+                sys.exit(0)
             require(current['evidenceKind'] == 'active' and current['phase'] == 'counting_down', 'active_freeze_row_unavailable')
             require(isinstance(current['reason'], str), 'break_reason_invalid')
         require(isinstance(current['declaredBy'], str), 'declared_owner_invalid')
@@ -183,6 +194,7 @@ capture_frozen_seats() { # absolute bounded deadline [drained]; result in FROZEN
     snapshot=$(frozen_seat_snapshot 2>&1) || { record_seat_rejection "$snapshot" snapshot_read_failed; return 1; }
     state=$(frozen_seat_state "$snapshot" '' poll 2>&1) || { record_seat_rejection "$snapshot" "$state"; return 1; }
     if [ "$state" = frozen ]; then FROZEN_SEATS=$snapshot; return 0; fi
+    [ "$state" != starting ] || waiting=freeze_never_started_counting_down
     sleep 1
   done
   record_seat_rejection '{}' "$waiting"
