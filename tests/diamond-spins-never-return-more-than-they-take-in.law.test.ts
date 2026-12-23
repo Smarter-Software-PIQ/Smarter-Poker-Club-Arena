@@ -288,9 +288,42 @@ describe('a later change to any payout input must re-prove this law', () => {
     /UPDATE public\.diamond_wheel_release SET contract_version/,
     /fn_choice_prizes_v\d+|fn_diamond_spins_game_value/,
   ];
+  /**
+   * A later migration that names a payout input only to DROP it (owner ruling
+   * 2026-12-22: clean up every dead version). The proof above is of contract
+   * 6 and of what contract 6 calls, so dropping the inputs of a version with
+   * no stored round and no caller moves no economics. Each entry lists the
+   * inputs it may name, and the assertion below holds that the file drops
+   * them and declares, inserts and updates nothing.
+   */
+  const REVIEWED_DROPS: Record<string, string[]> = {
+    '20261223021748_diamond_spins_dead_versions_are_dropped.sql': ['fn_wheel_v2_model'],
+  };
+  it('a reviewed drop removes a dead input and changes no payout input', () => {
+    for (const [file, dropped] of Object.entries(REVIEWED_DROPS)) {
+      const sql = readFileSync(join(MIGRATIONS, file), 'utf8');
+      const statements = sql
+        .split('\n')
+        .map((line) => line.replace(/--.*$/, ''))
+        .join('\n');
+      // Every payout input the file names is one it is reviewed to drop.
+      for (const re of INPUTS)
+        for (const match of statements.matchAll(new RegExp(re.source, 'g')))
+          expect(dropped, `${file} names payout input ${match[0]}`).toContain(match[0]);
+      for (const fn of dropped) {
+        expect(statements).toMatch(new RegExp(`DROP FUNCTION public\\.${fn}\\(`));
+        // Not the proven contract's input, and not one it calls.
+        expect(sixSql).not.toContain(`public.${fn}(`);
+      }
+      expect(statements).not.toMatch(/\bCREATE\s+(OR\s+REPLACE\s+)?FUNCTION\b/i);
+      expect(statements).not.toMatch(/\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM|ALTER\s+TABLE)\b/i);
+    }
+  });
+
   it(`no migration after ${PROVEN_THROUGH} touches a payout input`, () => {
     const later = readdirSync(MIGRATIONS)
       .filter((f) => f.endsWith('.sql') && f > PROVEN_THROUGH)
+      .filter((f) => !(f in REVIEWED_DROPS))
       .filter((f) => {
         const sql = readFileSync(join(MIGRATIONS, f), 'utf8');
         return INPUTS.some((re) => re.test(sql));
