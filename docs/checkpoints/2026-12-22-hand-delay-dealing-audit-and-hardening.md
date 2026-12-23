@@ -13,7 +13,7 @@
   - `OPERATING-LAW.md` (`/Users/smarter.poker/Documents/AGENT-OPERATING-LAW.md`): `a8bc3c04dce3354ebdd51a89c0b7d715af3344edcc794d33f6b3ad64506961d5`
   - `HARDENING.md` (`/Users/smarter.poker/Documents/AGENT-HARDENING-STANDARD.md`): `d5fc451ce5caf6d6b5e64597a13883e1246581678fe53c962339d0a66136993e`
   - `REFERENCE-INDEX.md` (`/Users/smarter.poker/Documents/AGENT-REFERENCE-INDEX.md`): `c418ca81f8af9ee867605c9ae9966f9a86fcad072e6a4fd79eeba9ee7bc7e4f0`
-  - Emitted & read in full at session start and on resumption (`2026-12-23T03:10:57.947Z` canonical; `2026-12-23T03:32:07.024Z` portable worktree) alongside repository `AGENTS.md`, `PUBLISHING.md`, and `AGENT-PLAYBOOK.md`.
+  - Emitted & read in full at session start and on resumptions (`2026-12-23T03:10:57.947Z` canonical; `2026-12-23T03:32:07.024Z` portable worktree; `2026-12-23T06:07:50.238Z` canonical post-compaction) alongside repository `AGENTS.md`, `PUBLISHING.md`, `docs/ENGINE-RELEASE-RUNBOOK.md`, `docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md`, and `AGENT-PLAYBOOK.md`.
 - **Storage Verification**:
   - SSD2 work root: `/Volumes/SmarterWork/agent-work/extreme-capacity/agy-hand-delay-20261222`
   - Owned worktree: `/Volumes/SmarterWork/agent-work/extreme-capacity/agy-hand-delay-20261222/agy-368d229d`

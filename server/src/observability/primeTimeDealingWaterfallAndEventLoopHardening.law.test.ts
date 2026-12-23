@@ -78,6 +78,14 @@ function makeTestEngine(opts: { tournament?: boolean; cluster?: boolean } = {}) 
     club_id: '44444444-4444-4444-8444-444444444444',
     cluster_id: opts.tournament || opts.cluster === false ? null : CLUSTER_ID,
     tournament_id: opts.tournament ? TOURNAMENT_ID : null,
+    game_variant: 'nlh',
+    small_blind: 1,
+    big_blind: 2,
+    max_players: 6,
+    min_buy_in: 20,
+    max_buy_in: 200,
+    rake_percent: 0,
+    bbj_percent: 0,
     nit_game: false,
   };
   e.getEngineLeaseAuthority = () => ({
@@ -570,6 +578,140 @@ describe('Prime-Time dealing waterfall, event-loop & bulkhead priority hardening
     const bareResult = await bare.readCashHandDepartures();
     expect(bareResult.usedCommittedZeroLeaveProof).toBeUndefined();
     expect(leaveSeatQueries).toBe(2);
+
+    // 4. An empty or partial committed-stack row set (e.g. `[]` or missing a seated hand participant)
+    // must NEVER vacuously stamp lastCommittedZeroLeaveSignalGen via `[].every(...) === true`.
+    const postHandEngine = makeTestEngine({ tournament: false, cluster: false });
+    postHandEngine.seatedPlayers = [
+      {
+        user_id: 'u1',
+        seat_id: 'seat-1',
+        seat_joined_at: '2026-12-23T00:00:00.000Z',
+        occupancy_id: 'occ-1',
+        seat_number: 1,
+        stack: 200,
+        is_horse: false,
+      },
+      {
+        user_id: 'u2',
+        seat_id: 'seat-2',
+        seat_joined_at: '2026-12-23T00:00:00.000Z',
+        occupancy_id: 'occ-2',
+        seat_number: 2,
+        stack: 200,
+        is_horse: false,
+      },
+    ];
+    postHandEngine.handCount = 42;
+    postHandEngine.currentHandVariant = 'nlh';
+    postHandEngine.currentHandPotSize = 20;
+    postHandEngine.currentHandRake = 0;
+    postHandEngine.currentHandBBJFee = 0;
+    postHandEngine.currentHandInsuranceNet = 0;
+    postHandEngine.currentHandContributions = new Map([
+      ['u1', 10],
+      ['u2', 10],
+    ]);
+    postHandEngine.currentHandDealtStacks = new Map([
+      ['u1', 200],
+      ['u2', 200],
+    ]);
+    postHandEngine.currentHandSeatGenerations = new Map([
+      ['u1', { seat_id: 'seat-1', seat_joined_at: '2026-12-23T00:00:00.000Z' }],
+      ['u2', { seat_id: 'seat-2', seat_joined_at: '2026-12-23T00:00:00.000Z' }],
+    ]);
+    postHandEngine.currentHandWinners = [{ userId: 'u2', amount: 20 }];
+    postHandEngine.currentHandStartedAt = Date.UTC(2026, 11, 23, 2, 46, 0) - 1000;
+    postHandEngine.lifecycleCanMutate = () => true;
+    postHandEngine.hasCurrentEngineLeaseAuthority = () => true;
+    postHandEngine.getEngineLeaseAuthority = () => ({
+      verified: true,
+      generation: 'aaaaaaaa-0000-4000-8000-000000000001',
+      scope: 'cash',
+    });
+    postHandEngine.finishTerminalBoundaryPersistence = vi.fn();
+    postHandEngine.announceEnvelopeResolvedAddOns = vi.fn().mockResolvedValue(undefined);
+    postHandEngine.executePendingSeatMoves = vi.fn().mockResolvedValue(undefined);
+    postHandEngine.wakeClusterGame = vi.fn();
+    postHandEngine.killForRestart = vi.fn();
+    postHandEngine.hub = { emitEvent: vi.fn(), sendToUser: vi.fn() };
+    vi.spyOn(supabase, 'rpc').mockImplementation(((fn: string, args: any) => {
+      const wrap = (res: unknown) => {
+        const p: any = Promise.resolve(res);
+        p.setHeader = () => p;
+        return p;
+      };
+      if (fn === 'fn_ca_retain_hand_submission') {
+        return wrap({
+          data: {
+            retained: true,
+            submission_id: args.p_request.p_hand_row.id,
+            request_hash: 'a'.repeat(64),
+          },
+          error: null,
+        });
+      }
+      if (fn === 'fn_ca_commit_hand_submission') {
+        return wrap({
+          data: {
+            success: true,
+            atomic_hand_commit: true,
+            submission_id: args.p_submission_id,
+            submission_hash: 'a'.repeat(64),
+            snapshot_completed: true,
+            post_commit_obligations: true,
+            history_id: args.p_submission_id,
+          },
+          error: null,
+        });
+      }
+      if (fn === 'fn_ca_process_hand_post_commit_obligations') {
+        return wrap({ data: { ok: true, pending_addons: 0 }, error: null });
+      }
+      return wrap({ data: null, error: null });
+    }) as any);
+    let stackReadRows: Array<{ user_id: string; stack: number; leave_pending: boolean }> = [];
+    let stackReadCalls = 0;
+    let leaveSweepCalls = 0;
+    vi.spyOn(supabase, 'from').mockImplementation(((table: string) => {
+      if (table === 'table_seats') {
+        let isStackRead = false;
+        const chain: any = {
+          select: (cols: string) => {
+            isStackRead = cols === 'user_id,stack,leave_pending';
+            if (isStackRead) stackReadCalls++;
+            else if (cols !== 'id') leaveSweepCalls++;
+            return chain;
+          },
+          eq: () => chain,
+          is: () => Promise.resolve({ data: isStackRead ? stackReadRows : [], error: null }),
+        };
+        return chain;
+      }
+      const genericChain: any = {
+        select: () => genericChain,
+        eq: () => genericChain,
+        is: () => Promise.resolve({ data: [], error: null }),
+        maybeSingle: () => Promise.resolve({ data: null, error: null }),
+      };
+      return genericChain;
+    }) as any);
+    // 4a. Empty stack-read rows (`[]`) NEVER skip processLeavePending:
+    await postHandEngine.postHandTasks(postHandEngine.seatedPlayers, 1);
+    await postHandEngine.tableUnlockTail;
+    expect(stackReadCalls).toBe(1);
+    expect(leaveSweepCalls).toBe(1);
+
+    // 4b. Complete roster rows with explicit `leave_pending: false` DO skip processLeavePending end-to-end:
+    stackReadRows = [
+      { user_id: 'u1', stack: 190, leave_pending: false },
+      { user_id: 'u2', stack: 210, leave_pending: false },
+    ];
+    postHandEngine.handCount = 43;
+    await postHandEngine.postHandTasks(postHandEngine.seatedPlayers, 2);
+    await postHandEngine.tableUnlockTail;
+    expect(stackReadCalls).toBe(2);
+    expect(leaveSweepCalls).toBe(1); // still 1 — zero additional leave_pending table_seats query!
   });
 
   it('CA-DW-RC6: memoizes NextHandGapRecorder.snapshot() and CashDealGapRecorder.snapshot() across sub-second scrapes without re-sorting while invalidating immediately on record() or next-second window rollover', () => {

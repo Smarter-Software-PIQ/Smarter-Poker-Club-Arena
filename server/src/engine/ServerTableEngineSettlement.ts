@@ -3705,8 +3705,15 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         if (
           !persistedSeatError &&
           Array.isArray(persistedSeats) &&
+          persistedSeats.length > 0 &&
+          players.length > 0 &&
           typeof persistedSeatsLeaveGen === 'number' &&
-          persistedSeats.every((seat) => seat.leave_pending === false)
+          persistedSeats.every((seat) => seat.leave_pending === false) &&
+          players.every((player) =>
+            persistedSeats.some(
+              (seat) => seat.user_id === player.user_id && seat.leave_pending === false
+            )
+          )
         ) {
           this.lastCommittedZeroLeaveSignalGen = persistedSeatsLeaveGen;
         }
