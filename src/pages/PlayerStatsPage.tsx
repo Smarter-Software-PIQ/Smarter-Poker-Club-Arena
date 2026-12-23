@@ -1482,6 +1482,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       pfr: overall.pfr,
       bb_per_100: overall.bb_per_100,
       total_winnings: overall.total_winnings,
+      locked: overall.locked,
     }),
     [overall, statsContract.quality.metric_availability]
   );
@@ -1796,7 +1797,6 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                     windowDays={windowDays}
                     printing={printing}
                     cashOpportunityStats={cashOpportunityStats}
-                    ratesLocked={full?.locked_sections?.includes('play_rates') === true}
                     cashOpportunityLoading={cashOpportunityLoading}
                     cashOpportunityError={cashOpportunityError}
                     onRetryCashOpportunities={() => setCashOpportunityReload((value) => value + 1)}

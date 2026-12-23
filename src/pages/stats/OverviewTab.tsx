@@ -160,7 +160,7 @@ export default function OverviewTab({
             number here. */}
           <StatRow
             label={aggressionFactorLabel(overall.aggression_factor_basis)}
-            vip={full?.locked_sections?.includes('play_rates')}
+            vip={overall.locked}
             value={
               clubId && !metricAvailability.aggression_factor
                 ? NOT_YET_MEASURED

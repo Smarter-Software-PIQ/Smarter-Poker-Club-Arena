@@ -130,7 +130,7 @@ export default function PositionsTab({
           before they read any individual number, and a web that pinches
           at the button is a leak no table of rates makes obvious. Pure
           presentation over full.positions, which is already loaded. */}
-      {full?.locked_sections?.includes('positions') ? (
+      {full?.overall.locked ? (
         <StatsLock tab="positions" />
       ) : (
         <>

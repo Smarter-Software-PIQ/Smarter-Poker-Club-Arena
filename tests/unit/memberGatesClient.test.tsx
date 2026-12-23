@@ -20,6 +20,7 @@ vi.mock('../../src/hooks/useVipIntroEligibility', () => ({
 
 import { buildReplay, replayInputFromRow } from '../../src/utils/handReplay';
 import HandDetailView from '../../src/components/handdetail/HandDetailView';
+import AdvancedStatsSummary from '../../src/components/stats/AdvancedStatsSummary';
 import PositionsTab from '../../src/pages/stats/PositionsTab';
 import PerformanceTab from '../../src/pages/stats/PerformanceTab';
 import { normalizeFull } from '../../src/pages/stats/playerStatsPageModel';
@@ -131,21 +132,20 @@ describe('advanced stats the server withheld', () => {
     );
     expect(screen.getByTestId('member-lock').textContent).toContain('Always Free');
     unmount();
-    expect(normalizeFull({ positions: [] }).locked_sections).toEqual([]);
+    expect(normalizeFull({ positions: [] }).overall.locked).toBe(false);
   });
 
   it('says With VIP for a withheld rate and keeps the headline', () => {
     render(
       <MemoryRouter>
         <PerformanceTab
-          overall={{ ...overall, total_hands: 10, vpip: 0.4 }}
+          overall={{ ...overall, locked: true, total_hands: 10, vpip: 0.4 }}
           showdownWinRate="50%"
           isOwnProfile={false}
           panelResetKey="k"
           targetUserId="me"
           windowDays={30}
           printing={false}
-          ratesLocked
         />
       </MemoryRouter>
     );
@@ -153,5 +153,26 @@ describe('advanced stats the server withheld', () => {
     expect(screen.getByText('40.0%')).toBeTruthy();
     // A withheld rate is not a missing sample.
     expect(document.body.textContent).not.toMatch(/Denominator Unavailable/i);
+  });
+
+  it('keeps hourly rate, profit rate and showdowns in the analysis panel', () => {
+    render(
+      <AdvancedStatsSummary
+        initialData={{
+          locked: true,
+          total_hands: 812,
+          cash_hands: 812,
+          total_profit: 412,
+          cash_hours_played: 4,
+          bb_per_100: 6.3,
+          showdowns_won: 86,
+          showdowns_total: 160,
+          metric_availability: { cash_hours_played: true },
+        }}
+      />
+    );
+    expect(screen.getAllByText('With VIP')).toHaveLength(4);
+    const text = document.body.textContent ?? '';
+    for (const free of ['+103', '812', '53.8%', '+6.3']) expect(text).toContain(free);
   });
 });

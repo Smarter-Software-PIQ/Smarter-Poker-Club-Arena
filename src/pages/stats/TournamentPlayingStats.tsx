@@ -4,6 +4,8 @@ import StatsLock from './StatsLock';
 import { ratioOrUnmeasured, aggressionFactorLabel } from './format';
 import type { FullStats, OverallStats } from './types';
 
+const percent = (v: number) => `${v.toFixed(1)}%`;
+
 export default function TournamentPlayingStats({
   overall,
   full,
@@ -15,7 +17,7 @@ export default function TournamentPlayingStats({
   onOpenHands?: () => void;
   onOpenLeakFinder?: () => void;
 }) {
-  const locked = full?.locked_sections?.includes('play_rates');
+  const measured = full?.contract.quality.metric_availability;
   return (
     <div className="stats-workbench stats-readouts">
       <section
@@ -43,47 +45,39 @@ export default function TournamentPlayingStats({
           <StatRow label="Hands" value={overall.tourney_hands.toLocaleString()} />
           <StatRow
             label="VPIP"
-            value={ratioOrUnmeasured(
-              overall.vpip * 100,
-              overall.tourney_hands,
-              (v) => `${v.toFixed(1)}%`
-            )}
+            value={ratioOrUnmeasured(overall.vpip * 100, overall.tourney_hands, percent)}
           />
           <StatRow
             label="PFR"
-            value={ratioOrUnmeasured(
-              overall.pfr * 100,
-              overall.tourney_hands,
-              (v) => `${v.toFixed(1)}%`
-            )}
+            value={ratioOrUnmeasured(overall.pfr * 100, overall.tourney_hands, percent)}
           />
           <StatRow label="Hands Won" value={overall.hands_won.toLocaleString()} />
           <StatRow label="Showdowns" value={overall.showdowns_total.toLocaleString()} />
           <StatRow
             label="3-Bet"
-            vip={locked}
+            vip={overall.locked}
             value={ratioOrUnmeasured(
               overall.three_bet_percent * 100,
-              full?.contract.quality.metric_availability.three_bet_opportunities ?? 0,
-              (v) => `${v.toFixed(1)}%`
+              measured?.three_bet_opportunities ?? 0,
+              percent
             )}
           />
           <StatRow
             label="Flop C-Bet"
-            vip={locked}
+            vip={overall.locked}
             value={ratioOrUnmeasured(
               overall.cbet_flop * 100,
-              full?.contract.quality.metric_availability.cbet_flop_opportunities ?? 0,
-              (v) => `${v.toFixed(1)}%`
+              measured?.cbet_flop_opportunities ?? 0,
+              percent
             )}
           />
           <StatRow
             label="WTSD"
-            vip={locked}
+            vip={overall.locked}
             value={ratioOrUnmeasured(
               overall.wtsd * 100,
-              full?.contract.quality.metric_availability.wtsd_opportunities ?? 0,
-              (v) => `${v.toFixed(1)}%`
+              measured?.wtsd_opportunities ?? 0,
+              percent
             )}
           />
           <StatRow
@@ -91,21 +85,21 @@ export default function TournamentPlayingStats({
             value={ratioOrUnmeasured(
               (overall.showdowns_won / overall.showdowns_total) * 100,
               overall.showdowns_total,
-              (v) => `${v.toFixed(1)}%`
+              percent
             )}
           />
           <StatRow
             label={aggressionFactorLabel(overall.aggression_factor_basis)}
-            vip={locked}
+            vip={overall.locked}
             value={ratioOrUnmeasured(
               overall.aggression_factor,
-              full?.contract.quality.metric_availability.aggression_factor_denominator ?? 0,
+              measured?.aggression_factor_denominator ?? 0,
               (v) => v.toFixed(2)
             )}
           />
         </div>
       </section>
-      {locked && <StatsLock tab="tournament" />}
+      {overall.locked && <StatsLock tab="tournament" />}
       {(full?.positions.length ?? 0) > 0 && (
         <section
           className="stats-workbench-surface tournament-playing"
@@ -136,14 +130,14 @@ export default function TournamentPlayingStats({
                       {ratioOrUnmeasured(
                         (row.vpip_count / row.hands_played) * 100,
                         row.hands_played,
-                        (v) => `${v.toFixed(1)}%`
+                        percent
                       )}
                     </td>
                     <td>
                       {ratioOrUnmeasured(
                         (row.pfr_count / row.hands_played) * 100,
                         row.hands_played,
-                        (v) => `${v.toFixed(1)}%`
+                        percent
                       )}
                     </td>
                   </tr>

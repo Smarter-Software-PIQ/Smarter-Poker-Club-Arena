@@ -47,8 +47,6 @@ export interface PerformanceTabProps {
   cashOpportunityError?: string | null;
   onRetryCashOpportunities?: () => void;
   onOpenCashEvidence?: (metric: CashEvidenceMetric) => void;
-  /** The server withheld the play rates and opportunity counts (`locked_sections`). */
-  ratesLocked?: boolean;
 }
 
 export default function PerformanceTab({
@@ -67,7 +65,6 @@ export default function PerformanceTab({
   cashOpportunityError = null,
   onRetryCashOpportunities,
   onOpenCashEvidence,
-  ratesLocked,
 }: PerformanceTabProps) {
   const exactThreeBet = cashOpportunityStats?.opportunities.three_bet;
   const exactCbet = cashOpportunityStats?.opportunities.cbet_flop;
@@ -113,7 +110,7 @@ export default function PerformanceTab({
           />
           <StatRow
             label="3-Bet %"
-            vip={ratesLocked}
+            vip={overall.locked}
             value={
               exactThreeBet
                 ? threeBetMeasured
@@ -134,7 +131,7 @@ export default function PerformanceTab({
           />
           <StatRow
             label="Fold To 3-Bet"
-            vip={ratesLocked}
+            vip={overall.locked}
             value={
               metricAvailability?.fold_to_three_bet !== true
                 ? NOT_YET_MEASURED
@@ -157,7 +154,7 @@ export default function PerformanceTab({
         <div className="stats-rate-grid">
           <StatRow
             label="C-Bet Flop"
-            vip={ratesLocked}
+            vip={overall.locked}
             value={
               exactCbet
                 ? cbetMeasured
@@ -178,7 +175,7 @@ export default function PerformanceTab({
           />
           <StatRow
             label="WTSD"
-            vip={ratesLocked}
+            vip={overall.locked}
             value={
               metricAvailability?.wtsd !== true
                 ? NOT_YET_MEASURED
@@ -194,7 +191,7 @@ export default function PerformanceTab({
           {/* See the Overview tab: the provable empty sample is "no hands". */}
           <StatRow
             label={aggressionFactorLabel(overall.aggression_factor_basis)}
-            vip={ratesLocked}
+            vip={overall.locked}
             value={
               metricAvailability?.aggression_factor !== true
                 ? NOT_YET_MEASURED
@@ -273,8 +270,8 @@ export default function PerformanceTab({
         </PanelBoundary>
       )}
 
-      {ratesLocked && <StatsLock tab="performance" />}
-      {isOwnProfile && !ratesLocked && (
+      {overall.locked && <StatsLock tab="performance" />}
+      {isOwnProfile && !overall.locked && (
         <PanelBoundary name="Cash Intelligence" resetKey={panelResetKey}>
           <Suspense
             fallback={<div className="hand-empty hand-loading">Loading Cash Intelligence...</div>}

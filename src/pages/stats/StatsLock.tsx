@@ -10,7 +10,6 @@ const COPY = {
     'Advanced Stats',
     '3-Bet, C-Bet, WTSD, Aggression, Steals, Squeezes And Every Street Come With VIP.',
   ],
-  analysis: ['Betting And Showdown Statistics', '3-Bet, C-Bet, WTSD And Aggression Come With VIP.'],
   tournament: [
     'Advanced Tournament Stats',
     '3-Bet, C-Bet, WTSD, Aggression And Position Stats Come With VIP.',

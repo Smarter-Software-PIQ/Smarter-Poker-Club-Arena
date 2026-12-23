@@ -10,7 +10,6 @@
  */
 import { Suspense, useMemo, type ReactNode } from 'react';
 import StatsJump from './StatsJump';
-import StatsLock from './StatsLock';
 import { StatsTrend } from './StatsTrend';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import LeakPanel from '../../components/stats/LeakPanel';
@@ -226,11 +225,7 @@ export default function AnalysisTab({
       </PanelBoundary>
 
       <PanelBoundary name="Betting And Showdown Statistics" resetKey={panelResetKey}>
-        {full?.locked_sections?.includes('play_rates') ? (
-          <StatsLock tab="analysis" />
-        ) : (
-          <AdvancedStatsSummary initialData={advancedInitialData} rangeLabel={rangeLabel} />
-        )}
+        <AdvancedStatsSummary initialData={advancedInitialData} rangeLabel={rangeLabel} />
       </PanelBoundary>
 
       {/* Charts */}

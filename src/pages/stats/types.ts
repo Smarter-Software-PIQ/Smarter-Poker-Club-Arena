@@ -8,6 +8,8 @@ import type { StatsContractMetadata } from '../../services/statsContract';
 
 // ── Types matching the ca_player_stats_overview_v2 RPC payload ──
 export interface OverallStats {
+  /** The server withheld positions and play rates as members only. Never inferred here. */
+  locked?: boolean;
   total_hands: number;
   cash_hands: number;
   tourney_hands: number;
@@ -180,8 +182,6 @@ export interface FullStats {
   stakes: StakeRow[];
   tournaments: TournamentSummary;
   recent_tournaments: RecentTournament[];
-  /** Sections the server withheld as members only. Never inferred here. */
-  locked_sections?: string[];
 }
 
 /** The filters View Hand Histories can carry into /hand-history. */
