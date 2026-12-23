@@ -49,6 +49,19 @@ BEGIN
   IF v_n <> 10 THEN
     RAISE EXCEPTION 'expected ten ids that default to gen_random_uuid(), found %; read them again first', v_n;
   END IF;
+  -- Another role that inserts would be refused its own default.
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_class c
+      CROSS JOIN LATERAL aclexplode(c.relacl) x
+     WHERE c.relnamespace = 'public'::regnamespace AND x.privilege_type = 'INSERT'
+       AND x.grantee NOT IN (c.relowner, 'service_role'::regrole)
+       AND c.relname IN (
+         'accounting_cash_rake_sources', 'accounting_tournament_fee_sources', 'ca_settlements', 'chip_ledger',
+         'game_management_events', 'rake_attributions', 'rake_records', 'tournament_participant_funding_receipts',
+         'tournament_refund_entitlements', 'wallet_transactions')
+  ) THEN
+    RAISE EXCEPTION 'a role other than the owner and service_role inserts into these tables; grant it the id function first';
+  END IF;
 END
 $pre$;
 
@@ -63,8 +76,9 @@ AS $function$
            PLACING substring(int8send(floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint) FROM 3)
            FROM 1 FOR 6), 'hex')::uuid
 $function$;
--- A default runs as whoever inserts; it reads nothing.
-GRANT EXECUTE ON FUNCTION smarter_private.fn_time_ordered_uuid() TO PUBLIC;
+-- A default runs as whoever inserts. Only the owner and service_role may insert into these ten tables (checked above).
+REVOKE ALL ON FUNCTION smarter_private.fn_time_ordered_uuid() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION smarter_private.fn_time_ordered_uuid() TO service_role;
 
 ALTER TABLE public.accounting_cash_rake_sources ALTER COLUMN id SET DEFAULT smarter_private.fn_time_ordered_uuid();
 ALTER TABLE public.accounting_tournament_fee_sources ALTER COLUMN id SET DEFAULT smarter_private.fn_time_ordered_uuid();
