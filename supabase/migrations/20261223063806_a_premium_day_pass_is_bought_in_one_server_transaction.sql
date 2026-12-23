@@ -234,8 +234,7 @@ BEGIN
    WHERE p.id = p_user_id AND p.is_vip IS TRUE
      AND (p.vip_expires_at IS NULL OR p.vip_expires_at > now());
   IF FOUND THEN
-    RAISE EXCEPTION 'the player became a VIP during a premium pass purchase'
-      USING ERRCODE = '40001';
+    RAISE EXCEPTION 'the player became a VIP during a premium pass purchase';
   END IF;
 
   v_expires := now() + make_interval(hours => v_pass.duration_hours);
