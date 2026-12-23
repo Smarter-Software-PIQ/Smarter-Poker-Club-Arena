@@ -4,10 +4,15 @@
  */
 
 import { create } from 'zustand';
-import { tableService } from '../services/TableService';
 import { masterBus } from '../core/MasterBus';
 import type { PokerTable, HandState, SeatPlayer, ActionType, Card } from '../types/database.types';
 import { reportError } from '../utils/errorReporter';
+
+/**
+ * Loaded on demand. MasterBus imports this store to read and reset its state,
+ * so whatever it imports is in the first load of every player.
+ */
+const tables = async () => (await import('../services/TableService')).tableService;
 
 // WebSocket send function type
 type SendActionFn = (action: string, data: Record<string, unknown>) => Promise<boolean>;
@@ -86,7 +91,7 @@ export const useTableStore = create<TableState>((set, get) => ({
   loadTable: async (tableId: string) => {
     set({ isLoading: true, error: null });
     try {
-      const table = await tableService.getTable(tableId);
+      const table = await (await tables()).getTable(tableId);
       if (!table) {
         set({ error: 'Table not found', isLoading: false });
         return;
@@ -139,7 +144,7 @@ export const useTableStore = create<TableState>((set, get) => ({
 
     // Update table player count (non-blocking — seat is already visually taken)
     try {
-      await tableService.updatePlayerCount(tableId, newSeats.filter(Boolean).length);
+      await (await tables()).updatePlayerCount(tableId, newSeats.filter(Boolean).length);
     } catch (err) {
       reportError(err, 'useTableStore.Failed_to_update_player_count_after_join');
     }
@@ -153,8 +158,10 @@ export const useTableStore = create<TableState>((set, get) => ({
     newSeats[mySeat - 1] = null;
 
     // Update player count (fire-and-forget with error handling)
-    tableService
-      .updatePlayerCount(currentTable.id, newSeats.filter(Boolean).length)
+    tables()
+      .then((service) =>
+        service.updatePlayerCount(currentTable.id, newSeats.filter(Boolean).length)
+      )
       .catch((err: unknown) => {
         reportError(err, 'useTableStore.Failed_to_update_player_count_after_leav');
       });
@@ -304,9 +311,17 @@ export const useTableStore = create<TableState>((set, get) => ({
 
     // Subscribe to table updates (postgres-changes on `tables` row — row-level
     // metadata only; NOT live game state)
-    const unsubTable = tableService.subscribeToTable(currentTable.id, (table) =>
-      set({ currentTable: table })
-    );
+    let ended = false;
+    let unsubTable: (() => void) | null = null;
+    tables()
+      .then((service) => {
+        // Unsubscribed before the service arrived: there is nothing to end.
+        if (ended) return;
+        unsubTable = service.subscribeToTable(currentTable.id, (table) =>
+          set({ currentTable: table })
+        );
+      })
+      .catch((err: unknown) => reportError(err, 'useTableStore.Failed_to_subscribe'));
 
     // Phase 1.1 PR-5 (NO-GO-2): hand-state subscription DELETED.
     // Live game state now flows through the engine WebSocket consumed by
@@ -314,7 +329,8 @@ export const useTableStore = create<TableState>((set, get) => ({
     // currentHand slice. Any consumer that needs live hand state must
     // read it off TablePage's tableState / EngineStateClient snapshot.
     return () => {
-      unsubTable();
+      ended = true;
+      unsubTable?.();
     };
   },
 

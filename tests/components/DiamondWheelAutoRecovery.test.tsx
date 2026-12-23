@@ -58,6 +58,8 @@ vi.mock('../../src/services/SoundService', () => ({
 }));
 vi.mock('../../src/services/HapticService', () => ({ triggerHaptic: vi.fn() }));
 import DiamondWheelPage from '../../src/pages/DiamondWheelPage';
+import DiamondWheelService from '../../src/services/DiamondWheelService';
+import { selfHealDoor } from '../../src/hooks/useSelfHeal';
 import {
   WheelBatchService,
   type PaidWheelBatch,
@@ -153,6 +155,7 @@ beforeEach(() => {
     run_id,
     spins_done: 0,
     pending_awards: [],
+    pending_cards: [],
   }));
 });
 afterEach(() => {
@@ -598,5 +601,150 @@ describe('previously committed prepaid runs', () => {
     expect(backend.runBegin).not.toHaveBeenCalled();
     expect(backend.spin).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Run Complete' })).toBeInTheDocument();
+  });
+});
+
+/* A STEP THAT FAILED IS TAKEN AGAIN BY THE PAGE (owner ruling 2026-12-22: "it
+   needs to self heal and auto refresh"). These four used to end in a slide-in
+   message and nothing else: the player had to press again or reload. */
+describe('a failed step after the spin mends itself', () => {
+  const reload = vi.fn();
+  const offline = () => new Error('Failed To Fetch');
+  const open = { run_id: RUN_ID, spins: 5, spins_done: 5 };
+  beforeEach(() => {
+    reload.mockClear();
+    selfHealDoor.reload = reload;
+  });
+
+  it('a paid prize whose balance read failed reads the balance again, and pays once', async () => {
+    const claim = vi.fn(async () => 40);
+    (DiamondWheelService as any).claimChipPrize = claim;
+    const reserved = {
+      ...state,
+      pending_chip_prizes: [{ key: 'wheel:1', chips: 40 }],
+    };
+    backend.state.mockResolvedValue(reserved);
+    vi.useFakeTimers();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    backend.state.mockRejectedValueOnce(offline());
+    backend.state.mockResolvedValue({ ...state, pending_chip_prizes: [] });
+    fireEvent.click(screen.getByRole('button', { name: /Claim Prize/ }));
+    await tick(0);
+    expect(screen.getByRole('button', { name: /Claim Prize/ })).toBeInTheDocument();
+    await tick(1000);
+    expect(screen.queryByRole('button', { name: /Claim Prize/ })).toBeNull();
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(backend.toast.error).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('a run whose close was lost is closed again by the page', async () => {
+    backend.state.mockResolvedValue({ ...state, contract_version: 4, auto_run: open });
+    vi.useFakeTimers();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    backend.runEnd.mockRejectedValueOnce(offline());
+    fireEvent.click(screen.getByRole('button', { name: 'End Run' }));
+    await tick(0);
+    expect(backend.runEnd).toHaveBeenCalledTimes(1);
+    await tick(1000);
+    expect(backend.runEnd).toHaveBeenCalledTimes(2);
+    expect(backend.runEnd).toHaveBeenLastCalledWith(RUN_ID);
+    await tick(60_000);
+    expect(backend.runEnd).toHaveBeenCalledTimes(2);
+    expect(backend.toast.error).not.toHaveBeenCalled();
+  });
+
+  it('a saved run that could not be read back is read again, on one press', async () => {
+    backend.state.mockResolvedValue({ ...state, contract_version: 4, auto_run: open });
+    const paid = prepaidFixture({
+      userId: 'player',
+      clubId: sample.club_id!,
+      requestId: 'd1000000-0000-4000-8000-000000000abc',
+      spins: 5,
+      entryDiamonds: 100,
+      seed: 'previously-committed',
+      presented: 0,
+    });
+    const read = vi
+      .spyOn(WheelBatchService, 'read')
+      .mockRejectedValueOnce(offline())
+      .mockRejectedValueOnce(offline())
+      .mockResolvedValue(paid);
+    vi.useFakeTimers();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Review Saved Run' }));
+    await tick(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    await tick(1000);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Resuming Your Game')).toBeInTheDocument();
+    await tick(2000);
+    expect(read).toHaveBeenCalledTimes(3);
+    await tick(0);
+    expect(screen.getByRole('button', { name: 'Land Wheel' })).toBeEnabled();
+    expect(screen.queryByText('Resuming Your Game')).toBeNull();
+    expect(backend.toast.error).not.toHaveBeenCalled();
+    expect(backend.spin).not.toHaveBeenCalled();
+  });
+
+  it('a run the server closed meanwhile is not resumed for ever', async () => {
+    backend.state.mockResolvedValue({ ...state, contract_version: 4, auto_run: open });
+    const read = vi.spyOn(WheelBatchService, 'read').mockRejectedValue(offline());
+    vi.useFakeTimers();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Review Saved Run' }));
+    await tick(0);
+    await tick(1000);
+    expect(screen.getByText('Resuming Your Game')).toBeInTheDocument();
+    backend.state.mockResolvedValue({ ...state, contract_version: 4, auto_run: null });
+    fireEvent.click(screen.getByRole('button', { name: 'End Run' }));
+    await tick(0);
+    await tick(8000);
+    expect(screen.queryByText('Resuming Your Game')).toBeNull();
+    const reads = read.mock.calls.length;
+    await tick(60_000);
+    expect(read).toHaveBeenCalledTimes(reads);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('the next saved prize opens by itself after a read that failed', async () => {
+    const { paid } = await reviewHistoricalPaidRun();
+    await land();
+    backend.state.mockRejectedValueOnce(offline());
+    backend.state.mockResolvedValue({
+      ...state,
+      contract_version: 4,
+      auto_run: open,
+      pending_awards: [paid.receipts[0].bonus],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Play Next Saved Game' }));
+    await tick(0);
+    expect(backend.navigate).not.toHaveBeenCalled();
+    await tick(1000);
+    expect(backend.navigate).toHaveBeenCalledTimes(1);
+    expect(backend.navigate).toHaveBeenCalledWith(
+      `/clubs/club/plinko?wheelAward=${paid.receipts[0].bonus!.id}`
+    );
+    expect(backend.toast.error).not.toHaveBeenCalled();
+  });
+
+  it('a step that keeps failing refreshes the page once, never in a loop', async () => {
+    backend.state.mockResolvedValue({ ...state, contract_version: 4, auto_run: open });
+    vi.spyOn(WheelBatchService, 'read').mockRejectedValue(offline());
+    vi.useFakeTimers();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Review Saved Run' }));
+    await tick(0);
+    expect(reload).not.toHaveBeenCalled();
+    for (const wait of [1000, 2000, 4000, 8000]) await tick(wait);
+    expect(reload).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 10; i++) await tick(8000);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(backend.spin).not.toHaveBeenCalled();
   });
 });

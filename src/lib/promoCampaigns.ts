@@ -42,9 +42,10 @@ export function campaignPath(destination: Destination, clubId: string): string {
   switch (destination) {
     case 'cash':
       return club;
+    case 'jackpot':
+      return `${club}?bbj=1`;
     case 'tournaments':
     case 'wheel':
-    case 'jackpot':
     case 'cashier':
       return `${club}/${destination}`;
     default:
