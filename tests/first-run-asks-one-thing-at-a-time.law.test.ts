@@ -19,12 +19,23 @@ const layout = readFileSync(resolve(__dirname, '../src/components/layouts/AppLay
 describe('the first-run prompts take turns', () => {
   it('the welcome mounts only once the profile gate has decided and is down', () => {
     expect(layout).toMatch(
-      /isReady && !!user && profileReady && !showProfileModal && \(\s*<ClubArenaWelcomeModal/
+      /isReady && !!user && profileReady && !showProfileModal && showWelcome && \(\s*<Suspense fallback=\{null\}>\s*<ClubArenaWelcomeModal/
     );
     // and it does not hold the prompt lane while it is not on screen
     expect(layout).toMatch(
       /useHoldPromptLane\(\s*'welcome',\s*isReady && !!user && profileReady && !showProfileModal && showWelcome\s*\)/
     );
+  });
+
+  // 2026-12-23: main reached 321kB of first download against a 320kB limit and
+  // every production build failed. These popups are for a player once, or never.
+  it('a first-run popup is never in the download every player makes', () => {
+    for (const popup of ['ClubArenaWelcomeModal', 'CompleteProfileModal', 'PlayerNoticeModal']) {
+      expect(layout).not.toMatch(new RegExp(`^import [^;]*/${popup}'`, 'm'));
+      expect(layout).toMatch(
+        new RegExp(`lazyWithRetry\\(\\(\\) => import\\('[^']*/${popup}'\\)\\)`)
+      );
+    }
   });
 
   it('the daily bonus sheet never opens over an invite landing', () => {

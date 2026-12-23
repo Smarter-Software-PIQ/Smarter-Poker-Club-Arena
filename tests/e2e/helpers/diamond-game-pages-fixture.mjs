@@ -32,7 +32,8 @@ export function diamondGamePagesFixture() {
   return (bundled ??= (async () => {
     const stubs = {
       // ── The shell around the page ──────────────────────────────────────
-      ClubArenaWelcomeModal: `export default()=>null;export const useClubArenaWelcome=()=>({isReady:false,showWelcome:false,acceptWelcome:()=>{}});`,
+      ClubArenaWelcomeModal: `export default()=>null;`,
+      useClubArenaWelcome: `export const useClubArenaWelcome=()=>({isReady:false,showWelcome:false,acceptWelcome:()=>{}});`,
       CompleteProfileModal: `export default()=>null;export const useCompleteProfile=()=>({isReady:false,showProfileModal:false,profileStatus:'complete',finishProfile:()=>{}});`,
       DailyBonusEntry: `export default()=>null;`,
       ClubWorkspaceContext: `export const ClubWorkspaceProvider=({children})=>children;export const useClubWorkspace=()=>({routeClubId:'fixture'});`,

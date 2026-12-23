@@ -33,7 +33,8 @@ export function diamondWheelPageFixture() {
     const stubs = {
       supabase: `export const supabase={rpc:async()=>({data:{ok:true,games:['wheel','mines','crossing','crash','plinko'].map(game=>({game,rounds:0,losses:0,average_return:null,average_safe_steps:null,average_before_loss:null,average_crash:null}))},error:null})};`,
       DiamondReplayService: `export const DiamondReplayService={list:async()=>[]}; export const bonusReplayTitle=()=> 'Diamond Plinko';`,
-      ClubArenaWelcomeModal: `export default()=>null;export const useClubArenaWelcome=()=>({isReady:false,showWelcome:false,acceptWelcome:()=>{}});`,
+      ClubArenaWelcomeModal: `export default()=>null;`,
+      useClubArenaWelcome: `export const useClubArenaWelcome=()=>({isReady:false,showWelcome:false,acceptWelcome:()=>{}});`,
       CompleteProfileModal: `export default()=>null;export const useCompleteProfile=()=>({isReady:false,showProfileModal:false,profileStatus:'complete',finishProfile:()=>{}});`,
       DailyBonusEntry: `export default()=>null;`,
       ClubWorkspaceContext: `export const ClubWorkspaceProvider=({children})=>children;export const useClubWorkspace=()=>({routeClubId:'fixture'});`,
