@@ -870,7 +870,9 @@ export class HorseFleetManager {
    * has no engine here or has not dealt yet; the choice then ignores position.
    */
   private readonly buttonSeatOf: (tableId: string) => number | null;
-  private readonly wakeCashTableOption: ((tableId: string) => void) | null;
+  private readonly wakeCashTableOption:
+    | ((tableId: string, clusterId?: string | null) => void)
+    | null;
   private readonly seatArrivalOf:
     | ((
         tableId: string,
@@ -901,7 +903,7 @@ export class HorseFleetManager {
   constructor(
     opts: {
       buttonSeatOf?: (tableId: string) => number | null;
-      wakeCashTable?: (tableId: string) => void;
+      wakeCashTable?: (tableId: string, clusterId?: string | null) => void;
       seatArrivalOf?: (
         tableId: string,
         userId: string,
@@ -918,13 +920,21 @@ export class HorseFleetManager {
     return this.pendingHorseBuyIns.has(tableId);
   }
 
-  private notifyCashTableWoken(tableId: string): void {
+  private notifyCashTableWoken(tableId: string, clusterId?: string | null): void {
     try {
-      this.wakeCashTableOption?.(tableId);
+      if (clusterId !== undefined) {
+        this.wakeCashTableOption?.(tableId, clusterId);
+      } else {
+        this.wakeCashTableOption?.(tableId);
+      }
     } catch {
       /* best-effort wake */
     }
-    wakeCashTable(tableId);
+    if (clusterId !== undefined) {
+      wakeCashTable(tableId, clusterId);
+    } else {
+      wakeCashTable(tableId);
+    }
   }
 
   private buttonSeat(tableId: string): number | null {
@@ -2086,7 +2096,10 @@ export class HorseFleetManager {
         } else if (rescueRamp.inRamp) {
           recordNewTableHorseSeated('staggered');
         }
-        this.notifyCashTableWoken(String(table.id));
+        this.notifyCashTableWoken(
+          String(table.id),
+          table.cluster_id ? String(table.cluster_id) : null
+        );
       };
       const ok = await this.seatHorse(
         String(table.id),
@@ -6141,7 +6154,10 @@ export class HorseFleetManager {
             };
             const finalizeSeedCommit = async () => {
               recordSeedPaceEvidence();
-              this.notifyCashTableWoken(String(table.id));
+              this.notifyCashTableWoken(
+                String(table.id),
+                table.cluster_id ? String(table.cluster_id) : null
+              );
               if (stagedSeed && currentCount + 1 >= 2) {
                 await supabase
                   .from('tables')
@@ -6188,7 +6204,10 @@ export class HorseFleetManager {
             if (!success) return false;
             if (!stagedSeed) {
               recordSeedPaceEvidence();
-              this.notifyCashTableWoken(String(table.id));
+              this.notifyCashTableWoken(
+                String(table.id),
+                table.cluster_id ? String(table.cluster_id) : null
+              );
             }
             if (hourly.startsGame) {
               if (!horseStarted) hourlyAutonomousStarted = true;
@@ -7691,7 +7710,10 @@ export class HorseFleetManager {
           if (updErr) {
             reportError(new Error(updErr.message), 'HorseFleet.claimOfferedSeats_mark_seated');
           }
-          this.notifyCashTableWoken(String(table.id));
+          this.notifyCashTableWoken(
+            String(table.id),
+            table.cluster_id ? String(table.cluster_id) : null
+          );
         };
 
         const ok = await this.seatHorse(

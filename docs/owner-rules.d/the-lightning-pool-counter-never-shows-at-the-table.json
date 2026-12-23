@@ -1,0 +1,9 @@
+{
+  "id": "the-lightning-pool-counter-never-shows-at-the-table",
+  "rule": "The Lightning pool counter never shows at the table",
+  "words": "the counter for \"lightning games\" should not be displaying on the table. thats an internal only feature and function. Remove it from ever appearing on any table again in the future.",
+  "wordsKind": "verbatim",
+  "date": "2026-12-22",
+  "dateSource": "stated in the law",
+  "law": "tests/lightning/the-lightning-pool-counter-never-shows-at-the-table.law.test.tsx"
+}

@@ -2630,7 +2630,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             }
           }
         }
-        if (topPhase && topPhaseMs > 0) {
+        if (topPhase && topPhaseMs > (cadenceTarget.top_phase_ms ?? 0)) {
           cadenceTarget.top_phase = topPhase;
           cadenceTarget.top_phase_ms = topPhaseMs;
         }
@@ -2736,6 +2736,27 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   protected postHandStageTiming: PostHandStageTiming | null = null;
   private postHandCompletionStamp: CompletionHoldStamp | null = null;
 
+  /**
+   * Stamp the dominant non-excluded sub-stage of `span` onto `target` (or the
+   * active hand's cadence record) using `Math.max` duration comparison so slow
+   * post-rest deal phases (`deal_allocate`, `deal_retain_original`,
+   * `deal_retain_start`) and multi-pass retry spans are never lost when rest
+   * finishes before `dealHand()` or an earlier pass aborts past 2,000 ms.
+   */
+  private stampDominantBreachStageToCadence(
+    span: CashNextHandSpan | null | undefined,
+    target?: { top_phase?: string; top_phase_ms?: number } | null
+  ): void {
+    if (!span || span.excluded) return;
+    const cadenceTarget = target ?? this.currentHandCadence ?? this.pendingPriorHandCadence;
+    if (!cadenceTarget) return;
+    const dominant = span.dominantStage();
+    if (dominant && dominant.ms > (cadenceTarget.top_phase_ms ?? 0)) {
+      cadenceTarget.top_phase = dominant.stage;
+      cadenceTarget.top_phase_ms = dominant.ms;
+    }
+  }
+
   // Preparation may be cancelled at the final look. A retained controller
   // can also start privately before its first batch is durable. Close both
   // clocks only when this deal actually dispatches HAND_START to the table.
@@ -2745,6 +2766,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const breachSpan = this.cashBreachSpan;
       this.cashDealGapAnchorMs = null;
       this.cashBreachSpan = null;
+      this.stampDominantBreachStageToCadence(breachSpan);
 
       const breachEnd = breachSpan?.close();
       const startAtMs = Date.now();
@@ -2825,8 +2847,24 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const span = this.cashBreachSpan;
     if (!span?.restEnded) return;
     const reason = 'next_hand_not_started:' + String(this.loopPhase || 'unknown');
-    if (span.elapsedMs() > CASH_NEXT_HAND_LIMIT_MS) this.settleCashBreachSpan('aborted', reason);
-    else span.retried ??= reason;
+    if (span.elapsedMs() > CASH_NEXT_HAND_LIMIT_MS) {
+      this.stampDominantBreachStageToCadence(span, this.pendingPriorHandCadence);
+      this.settleCashBreachSpan('aborted', reason);
+      if (this.running && this.lifecycleCanMutate() && this.pendingPriorHandCadence != null) {
+        const nextSpan = new CashNextHandSpan(
+          this.tableId,
+          span.handNumber,
+          String(this.loopPhase || 'dealing'),
+          performance.now(),
+          span.mode,
+          span.cadence
+        );
+        nextSpan.retried = reason;
+        this.cashBreachSpan = nextSpan;
+      }
+    } else {
+      span.retried ??= reason;
+    }
   }
 
   /**
@@ -2835,6 +2873,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    */
   override stop(): Promise<void> {
     this.settleCashBreachSpan('aborted', 'table_stopped');
+    this.clearPreparedOperatorFloor();
     this.clearPreparedTimeBankReads();
     this.clearPreparedNitStatus();
     return super.stop();
@@ -2843,6 +2882,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   protected override discardPreparedHandForPause(): boolean {
     const discarded = super.discardPreparedHandForPause();
     if (discarded) {
+      this.clearPreparedOperatorFloor();
       this.clearPreparedTimeBankReads();
       this.clearPreparedNitStatus();
     }
@@ -3882,8 +3922,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     return { permitId: String(binding.permit_id), handNumber: String(binding.hand_number) };
   }
 
-  private static readonly SHOWDOWN_LOAD_SEATS_MIN_HOLD_MS = 2_000;
+  private static readonly SHOWDOWN_LOAD_SEATS_MIN_HOLD_MS = 900;
   private static readonly SHOWDOWN_LOAD_SEATS_LEAD_MS = 650;
+  private static readonly POST_HAND_HOLD_PREWARM_MIN_REMAINING_MS = 150;
   private static readonly PREPARED_LOAD_SEATS_MAX_AGE_MS = 1_500;
   private preparedLoadSeats: {
     at: number;
@@ -3896,11 +3937,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   }
 
   /**
-   * On tournament completion holds (`remainingHoldMs >= 2000 ms`), settlement
+   * On all tournament completion holds (`remainingHoldMs >= 900 ms`, covering
+   * both `1,850 ms` fold holds and `2,500-4,750 ms` showdown holds), settlement
    * typically finishes well before the hold ends. Launch read-only high-priority
-   * `loadSeatedPlayers`, hand-number allocation, and F06 state pre-warm at the
-   * tail of the hold (`650 ms` before `holdDeadlineMs`) once settlement has
-   * already finished and no pause/move/halt stands, pulling those round trips
+   * `loadSeatedPlayers`, hand-number allocation, F06 state pre-warm, and
+   * `fn_ca_operator_floor_state` at the tail of the hold (`650 ms` before
+   * `holdDeadlineMs`, or immediately upon `postHandTasksPromise` completion if
+   * settlement finishes inside that `650 ms` tail with `>= 150 ms` of hold left)
+   * once no pause/move/halt stands, pulling the entire Wave-1 read round trip
    * out of the 1,500 ms rest window.
    */
   protected scheduleShowdownLoadSeatsPrewarm(resultDisplayMs: number): () => void {
@@ -3913,48 +3957,80 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     ) {
       return () => {};
     }
+    const holdDeadlineMs = Date.now() + resultDisplayMs;
     const delayMs = Math.max(
       0,
       resultDisplayMs - ServerTableEngineDealing.SHOWDOWN_LOAD_SEATS_LEAD_MS
     );
     let cancelled = false;
+    let launched = false;
+    const tryLaunchPrewarm = () => {
+      if (
+        cancelled ||
+        launched ||
+        !this.running ||
+        !this.lifecycleCanMutate() ||
+        this.postHandTasksPromise != null ||
+        this.dealingHaltLock ||
+        this.isNextHandPaused?.() ||
+        this.isHandForHandReleaseBlocked?.() ||
+        this.terminalCloseoutPaused ||
+        (this.tournamentMovePauseOwners?.size ?? 0) > 0
+      ) {
+        return;
+      }
+      launched = true;
+      const arrivalGeneration = seatArrivalGeneration(this.tableId);
+      const promise = runWithEventDbPriority('high', () => loadSeatedPlayers(this.tableId));
+      promise.catch(() => {});
+      this.preparedLoadSeats = { at: Date.now(), arrivalGeneration, promise };
+      if (this.f06CurrentPermit == null) {
+        if (
+          this.hasF06Allocator() ||
+          this.hasF06HandAdmission() ||
+          Object.prototype.hasOwnProperty.call(this, 'allocateGlobalHandNumber') ||
+          Object.prototype.hasOwnProperty.call(this, 'ensurePreparedHandNumber')
+        ) {
+          this.ensurePreparedHandNumber();
+        }
+        this.prefetchF06HandState();
+      }
+      if (
+        !this.operatorFloorPaused &&
+        !this.hasFreshPreparedOperatorFloor(
+          ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS
+        ) &&
+        !Object.prototype.hasOwnProperty.call(this, 'startPreDealReadOverlap') &&
+        !Object.prototype.hasOwnProperty.call(this, 'passOperatorFloorBoundary')
+      ) {
+        this.startPreparedOperatorFloor(
+          (work) => this.timeCashPrepareBranch('refresh_operator_floor', work),
+          holdDeadlineMs + HAND_COMPLETION.NEXT_HAND_REST_MS,
+          { speculativePrewarm: true }
+        );
+      }
+    };
     const timer = this.tableTimeout(
       'showdown_load_seats_prewarm',
       () => {
-        if (
-          cancelled ||
-          !this.running ||
-          !this.lifecycleCanMutate() ||
-          this.postHandTasksPromise !== null ||
-          this.dealingHaltLock ||
-          this.isNextHandPaused() ||
-          this.isHandForHandReleaseBlocked() ||
-          this.terminalCloseoutPaused ||
-          this.tournamentMovePauseOwners.size > 0
-        ) {
+        if (cancelled || launched) return;
+        const pendingSettlement = this.postHandTasksPromise ?? null;
+        if (pendingSettlement !== null) {
+          const onSettled = () => {
+            if (
+              cancelled ||
+              launched ||
+              holdDeadlineMs - Date.now() <
+                ServerTableEngineDealing.POST_HAND_HOLD_PREWARM_MIN_REMAINING_MS
+            ) {
+              return;
+            }
+            tryLaunchPrewarm();
+          };
+          void pendingSettlement.then(onSettled).catch(onSettled);
           return;
         }
-        const arrivalGeneration = seatArrivalGeneration(this.tableId);
-        const promise = runWithEventDbPriority('high', () => loadSeatedPlayers(this.tableId));
-        promise.catch(() => {});
-        this.preparedLoadSeats = { at: Date.now(), arrivalGeneration, promise };
-        if (!this.operatorFloorPaused) {
-          this.startPreparedOperatorFloor(
-            (work) => this.timeCashPrepareBranch('refresh_operator_floor', work),
-            null
-          );
-        }
-        if (this.f06CurrentPermit === null) {
-          if (
-            this.hasF06Allocator() ||
-            this.hasF06HandAdmission() ||
-            Object.prototype.hasOwnProperty.call(this, 'allocateGlobalHandNumber') ||
-            Object.prototype.hasOwnProperty.call(this, 'ensurePreparedHandNumber')
-          ) {
-            this.ensurePreparedHandNumber();
-          }
-          this.prefetchF06HandState();
-        }
+        tryLaunchPrewarm();
       },
       delayMs
     );

@@ -2,6 +2,7 @@ import { isSatelliteEvent } from './isSatelliteEvent.js';
 import { startsFreshAfterDemandHold } from './demandHoldStarts.js';
 import { DiamondTournamentPolicyClosedError } from '../services/cashTablePlayEligibility.js';
 import { ELIMINATION_SWEEP_STUCK_MS } from './eliminationLock.js';
+import { addOnBreakMs } from './addOnBreakLength.js';
 import { TournamentAbortBoundary, type AbortBoundaryRequest } from './TournamentAbortBoundary.js';
 import { noteTerminalFinishClub } from './terminalSettlementRpc.js';
 import type { SatelliteQualifierState } from './satelliteQualifierRpc.js';
@@ -14138,9 +14139,10 @@ export abstract class TournamentManagerBase {
   }
 
   private addOnBreakDurationMs(): number {
-    // Owner 2026-10-31: every add-on tournament owes one fully parked minute.
-    // Historical creator settings cannot lengthen or shorten that minute.
-    return 60_000;
+    // One fully parked break: 60 seconds, or 90 for a buy-in of 35 chips or
+    // more (owner 2026-10-31 and 2026-12-22, addOnBreakLength.ts). Historical
+    // creator settings cannot lengthen or shorten it.
+    return addOnBreakMs(this.tournamentCache, this.tournamentUnit() ?? undefined);
   }
 
   /** The persisted window's final segment is its one add-on break. */
@@ -14164,7 +14166,7 @@ export abstract class TournamentManagerBase {
 
   /**
    * Reconstruct the add-on break from the durable window. No second flag or
-   * entitlement is needed: breakStart = persisted end - 60 seconds.
+   * entitlement is needed: breakStart = persisted end - the break's own length.
    * Calling this after resume or thaw therefore restores the same phase rather
    * than granting a new one.
    */
@@ -14707,7 +14709,9 @@ export abstract class TournamentManagerBase {
     const heldPassEndsAt = heldOperationStartedAt + TournamentManagerBase.ADD_ON_BREAK_PASS_MS;
     const heldPurchaseEndsAt = Math.min(
       Date.parse(String(this.tournamentCache?.addon_period_ends_at ?? '')),
-      heldOperationStartedAt + ELIMINATION_SWEEP_STUCK_MS
+      // Never shorter than the break itself: a second pass would spend its
+      // first seconds reading the field again.
+      heldOperationStartedAt + Math.max(ELIMINATION_SWEEP_STUCK_MS, this.addOnBreakDurationMs())
     );
     const addOnWorkAllowed = () =>
       !isMaintenanceFrozen() &&

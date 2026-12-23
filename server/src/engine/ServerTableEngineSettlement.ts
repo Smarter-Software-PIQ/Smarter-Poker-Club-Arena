@@ -3430,6 +3430,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
        lost-response successor because its outbox DELETE cannot commit until the
        same envelope reports complete. */
     let postCommitStateCanReflect = this.lifecycleCanMutate();
+    this.lastCommittedZeroLeaveSignalGen = null;
     if (durablePostCommitObligations && v_handHistoryId) {
       let obligationsApplied = false;
       let lastObligationError: unknown = null;
@@ -3490,13 +3491,15 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
          the whole barrier. */
       const seatCreditsInFlightAtRead = this.directSeatCreditsInFlight ?? 0;
       const seatCreditEpochAtRead = this.directSeatCreditEpoch ?? 0;
-      const readCommittedStacks = () =>
-        readCommittedSeatStacks({
+      const readCommittedStacks = () => {
+        const leaveGenBeforeRead =
+          typeof this.leaveSignalGeneration === 'number' ? this.leaveSignalGeneration : null;
+        return readCommittedSeatStacks({
           read: () =>
             runWithEventDbPriority('high', () =>
               supabase
                 .from('table_seats')
-                .select('user_id,stack')
+                .select('user_id,stack,leave_pending')
                 .eq('table_id', this.tableId)
                 .is('left_at', null)
             ),
@@ -3508,7 +3511,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
               tableId: this.tableId,
               attempt,
             }),
-        });
+        }).then((rows) => ({ rows, leaveGenBeforeRead }));
+      };
       /* An earlier hand's envelope at this table, still unapplied, would be
          completed first by the call below (predecessor_pending) and could
          resolve add-ons after this read; the receipt below counts only this
@@ -3530,8 +3534,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         seatCreditsInFlightAtRead === 0 &&
         this.lifecycleCanMutate()
           ? readCommittedStacks().then(
-              (rows) => ({ ok: true as const, rows }),
-              () => ({ ok: false as const, rows: null })
+              ({ rows, leaveGenBeforeRead }) => ({
+                ok: true as const,
+                rows,
+                leaveGenBeforeRead,
+              }),
+              () => ({ ok: false as const, rows: null, leaveGenBeforeRead: null })
             )
           : null;
       const drainDeadline = Date.now() + POST_COMMIT_DRAIN_BUDGET_MS;
@@ -3693,25 +3701,48 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
            response: a concurrent worker may have completed the row first, and
            its replay receipt intentionally does not claim which process did it. */
         let persistedSeats: Awaited<ReturnType<typeof readCommittedSeatStacks>> = null;
+        let persistedSeatsLeaveGen: number | null = null;
         let persistedSeatError: unknown = null;
         const finishRefreshTiming = stageTiming.start('committed_seat_refresh', 'barrier');
         const tournamentNeedsNoEnvelopeStackRefresh =
           this.isTournamentTable() && (resolvedAddOnCount ?? 0) === 0;
         try {
           const beside = stacksReadBesideEnvelope ? await stacksReadBesideEnvelope : null;
-          persistedSeats = tournamentNeedsNoEnvelopeStackRefresh
-            ? null
-            : beside?.ok === true &&
-                beside.rows !== null &&
-                resolvedAddOnCount === 0 &&
-                (this.directSeatCreditsInFlight ?? 0) === 0 &&
-                (this.directSeatCreditEpoch ?? 0) === seatCreditEpochAtRead
-              ? beside.rows
-              : await readCommittedStacks();
+          if (tournamentNeedsNoEnvelopeStackRefresh) {
+            persistedSeats = null;
+          } else if (
+            beside?.ok === true &&
+            beside.rows !== null &&
+            resolvedAddOnCount === 0 &&
+            (this.directSeatCreditsInFlight ?? 0) === 0 &&
+            (this.directSeatCreditEpoch ?? 0) === seatCreditEpochAtRead
+          ) {
+            persistedSeats = beside.rows;
+            persistedSeatsLeaveGen = beside.leaveGenBeforeRead;
+          } else {
+            const inline = await readCommittedStacks();
+            persistedSeats = inline.rows;
+            persistedSeatsLeaveGen = inline.leaveGenBeforeRead;
+          }
           finishRefreshTiming('returned');
         } catch (error) {
           finishRefreshTiming('threw');
           persistedSeatError = error;
+        }
+        if (
+          !persistedSeatError &&
+          Array.isArray(persistedSeats) &&
+          persistedSeats.length > 0 &&
+          players.length > 0 &&
+          typeof persistedSeatsLeaveGen === 'number' &&
+          persistedSeats.every((seat) => seat.leave_pending === false) &&
+          players.every((player) =>
+            persistedSeats.some(
+              (seat) => seat.user_id === player.user_id && seat.leave_pending === false
+            )
+          )
+        ) {
+          this.lastCommittedZeroLeaveSignalGen = persistedSeatsLeaveGen;
         }
         if (!this.lifecycleCanMutate()) {
           postCommitStateCanReflect = false;
@@ -4612,7 +4643,17 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
               [SUPPORTS_PREFETCHED_LEAVE_PENDING]?: boolean;
             }
           )?.[SUPPORTS_PREFETCHED_LEAVE_PENDING] === true;
-        if (this.lifecycleCanMutate() && leaveHandlerSupportsPrefetch) {
+        const alreadyProvedZeroLeaves =
+          typeof this.lastCommittedZeroLeaveSignalGen === 'number' &&
+          this.lastCommittedZeroLeaveSignalGen === this.leaveSignalGeneration &&
+          !this.dealingHaltLock &&
+          (this.heldDepartures?.size ?? 0) === 0 &&
+          (this.deferredBankTheWin?.size ?? 0) === 0 &&
+          (this.lightningDeferredLeaves?.size ?? 0) === 0 &&
+          (this.leaveHeldByClock?.size ?? 0) === 0 &&
+          Array.isArray(this.seatedPlayers) &&
+          this.seatedPlayers.every((p) => p.leave_pending !== true);
+        if (this.lifecycleCanMutate() && leaveHandlerSupportsPrefetch && !alreadyProvedZeroLeaves) {
           const leaveGen = this.leaveSignalGeneration;
           const leavePromise = runWithEventDbPriority('high', () =>
             readLeavePendingSeats(this.tableId)
@@ -4789,8 +4830,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         diagnostic?.phase('local_teardown');
         this.tearDownDepartedSeats();
         const leaveSignalGenAtSweepStart = this.leaveSignalGeneration;
-        const { cashedOutIds, pendingMoves, departuresStillSettling } =
-          await this.readCashHandDepartures(diagnostic);
+        const {
+          cashedOutIds,
+          pendingMoves,
+          departuresStillSettling,
+          usedCommittedZeroLeaveSignalGen,
+        } = await this.readCashHandDepartures(diagnostic);
         const afterDepartures = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_departures', afterDepartures);
         if (!afterDepartures) return;
@@ -4816,7 +4861,11 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         const afterMirrors = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_move_mirrors', afterMirrors);
         if (!afterMirrors) return;
-        this.markPostHandLeaveSweepClean(leaveSignalGenAtSweepStart);
+        this.markPostHandLeaveSweepClean(
+          typeof usedCommittedZeroLeaveSignalGen === 'number'
+            ? usedCommittedZeroLeaveSignalGen
+            : leaveSignalGenAtSweepStart
+        );
       }
     });
     if (!this.lifecycleCanMutate()) return;
@@ -5153,7 +5202,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
    * still rechecks the live source seat, destination and expiry under its existing
    * database locks; the caller retains the announced-only filter. This list belongs to this boundary only.
    */
-  protected async readCashHandDepartures(diagnostic?: LeavePendingAttempt): Promise<{
+  protected lastCommittedZeroLeaveSignalGen: number | null = null;
+
+  protected async readCashHandDepartures(
+    diagnostic?: LeavePendingAttempt,
+    explicitZeroLeaveSignalGen?: number | null
+  ): Promise<{
     cashedOutIds: Array<{ userId: string; occupancyId: string }>;
     /** `null` is a read that FAILED - never an empty list (CLAUDE.md 10.86). */
     pendingMoves: PendingSeatMove[] | null;
@@ -5162,7 +5216,15 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
      * stopped waiting for it. Its outcome lands later through the callbacks.
      */
     departuresStillSettling?: boolean;
+    /** True when the committed stack refresh already proved zero leave_pending seats. */
+    usedCommittedZeroLeaveProof?: boolean;
+    usedCommittedZeroLeaveSignalGen?: number;
   }> {
+    const committedZeroLeaveSignalGen =
+      explicitZeroLeaveSignalGen !== undefined
+        ? explicitZeroLeaveSignalGen
+        : (this.lastCommittedZeroLeaveSignalGen ?? null);
+    this.lastCommittedZeroLeaveSignalGen = null;
     const prefetched = this.prefetchedPendingMovesRead;
     this.prefetchedPendingMovesRead = null;
     const prefetchedLeaves = this.prefetchedLeavePendingSeatsRead;
@@ -5197,7 +5259,19 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         this.wakeClusterGame('seat_left');
       }
     );
-    if (prefetchedLeaveSeatsPromise) {
+    const canSkipDepartureDbRead =
+      typeof committedZeroLeaveSignalGen === 'number' &&
+      typeof this.leaveSignalGeneration === 'number' &&
+      this.leaveSignalGeneration === committedZeroLeaveSignalGen &&
+      !this.dealingHaltLock &&
+      !Object.prototype.hasOwnProperty.call(this, 'processLeavePending') &&
+      (this.heldDepartures?.size ?? 0) === 0 &&
+      (this.deferredBankTheWin?.size ?? 0) === 0 &&
+      (this.lightningDeferredLeaves?.size ?? 0) === 0 &&
+      (this.leaveHeldByClock?.size ?? 0) === 0 &&
+      Array.isArray(this.seatedPlayers) &&
+      this.seatedPlayers.every((p) => p.leave_pending !== true);
+    if (!canSkipDepartureDbRead && prefetchedLeaveSeatsPromise) {
       if (dealWait) {
         dealWait.prefetchedPendingSeats = prefetchedLeaveSeatsPromise;
       } else {
@@ -5208,50 +5282,56 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     if (prefetchedPendingMovesPromise) diagnostic?.move_read.phase('move_enumeration_rpc');
     const [leaves, moves] = await runWithEventDbPriority('high', () =>
       Promise.allSettled([
-        processLeavePending(
-          this.tableId,
-          this.tableInfo?.club_id || '',
-          (lockedUserId, stayRemainingMs, occupancyId) => {
-            this.clearCashoutOutcomeUnconfirmed(occupancyId);
-            const callbackAllowed = this.lifecycleCanMutate();
-            this.recordLeavePendingGuard(diagnostic, 'departure_locked_callback', callbackAllowed);
-            if (callbackAllowed) {
-              this.onLeaveRefusedAtSettlement(lockedUserId, stayRemainingMs, occupancyId);
-            }
-          },
-          // Owed the moment the cash-out commits, so a later seat's timeout or a
-          // rejected sibling read cannot take the teardown with it.
-          (departedUserId, occupancyId) => {
-            this.clearCashoutOutcomeUnconfirmed(occupancyId);
-            this.rememberDepartedSeat(departedUserId, occupancyId);
-          },
-          diagnostic?.departures,
-          // Lightning (2026-09-26): a seat deferred here is retried every pass.
-          (userId, occupancyId) => {
-            this.clearCashoutOutcomeUnconfirmed(occupancyId);
-            this.noteLightningDeferredLeave(userId, occupancyId);
-          },
-          // 2026-11-15: a seat still in the presentation stays until the push lands.
-          (userId, occupancyId) => {
-            // A rebuy or other settlement work can outlast the push. Hand
-            // this confirmed occupancy to the pre-deal sweep and keep the
-            // move barrier until that sweep owns the departure.
-            if (this.deferSettlementExitForDeal(userId, occupancyId)) {
-              departuresStillSettling = true;
-              return true;
-            }
-            if (!this.holdsSeatForPresentation(userId)) return false;
-            this.noteHeldDeparture(userId, occupancyId);
-            this.confirmedHeldLeavePending?.add(occupancyId);
-            // The money moves during the push, once this settlement has landed.
-            this.startHeldDepartureCashout(userId, occupancyId);
-            return true;
-          },
-          (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId),
-          // 2026-12-17: the deal waits for these cash-outs at most
-          // DEPARTURE_DEAL_WAIT_MS; a slower one finishes alongside it.
-          ...((dealWait ? [undefined, dealWait] : []) as LeavePendingTrailingArgs)
-        ),
+        canSkipDepartureDbRead
+          ? Promise.resolve<Array<{ userId: string; occupancyId: string }>>([])
+          : processLeavePending(
+              this.tableId,
+              this.tableInfo?.club_id || '',
+              (lockedUserId, stayRemainingMs, occupancyId) => {
+                this.clearCashoutOutcomeUnconfirmed(occupancyId);
+                const callbackAllowed = this.lifecycleCanMutate();
+                this.recordLeavePendingGuard(
+                  diagnostic,
+                  'departure_locked_callback',
+                  callbackAllowed
+                );
+                if (callbackAllowed) {
+                  this.onLeaveRefusedAtSettlement(lockedUserId, stayRemainingMs, occupancyId);
+                }
+              },
+              // Owed the moment the cash-out commits, so a later seat's timeout or a
+              // rejected sibling read cannot take the teardown with it.
+              (departedUserId, occupancyId) => {
+                this.clearCashoutOutcomeUnconfirmed(occupancyId);
+                this.rememberDepartedSeat(departedUserId, occupancyId);
+              },
+              diagnostic?.departures,
+              // Lightning (2026-09-26): a seat deferred here is retried every pass.
+              (userId, occupancyId) => {
+                this.clearCashoutOutcomeUnconfirmed(occupancyId);
+                this.noteLightningDeferredLeave(userId, occupancyId);
+              },
+              // 2026-11-15: a seat still in the presentation stays until the push lands.
+              (userId, occupancyId) => {
+                // A rebuy or other settlement work can outlast the push. Hand
+                // this confirmed occupancy to the pre-deal sweep and keep the
+                // move barrier until that sweep owns the departure.
+                if (this.deferSettlementExitForDeal(userId, occupancyId)) {
+                  departuresStillSettling = true;
+                  return true;
+                }
+                if (!this.holdsSeatForPresentation(userId)) return false;
+                this.noteHeldDeparture(userId, occupancyId);
+                this.confirmedHeldLeavePending?.add(occupancyId);
+                // The money moves during the push, once this settlement has landed.
+                this.startHeldDepartureCashout(userId, occupancyId);
+                return true;
+              },
+              (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId),
+              // 2026-12-17: the deal waits for these cash-outs at most
+              // DEPARTURE_DEAL_WAIT_MS; a slower one finishes alongside it.
+              ...((dealWait ? [undefined, dealWait] : []) as LeavePendingTrailingArgs)
+            ),
         prefetchedPendingMovesPromise
           ? prefetchedPendingMovesPromise
           : this.tableInfo?.cluster_id
@@ -5277,6 +5357,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       cashedOutIds: leaves.value,
       pendingMoves: moves.value,
       ...(departuresStillSettling ? { departuresStillSettling } : {}),
+      ...(canSkipDepartureDbRead && committedZeroLeaveSignalGen !== null
+        ? {
+            usedCommittedZeroLeaveProof: true,
+            usedCommittedZeroLeaveSignalGen: committedZeroLeaveSignalGen,
+          }
+        : {}),
     };
   }
 }

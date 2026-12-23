@@ -925,6 +925,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   const isAutomaticArena = arenaAccess?.automaticMembership === true;
   const automaticMembershipRef = useRef(isAutomaticArena);
   automaticMembershipRef.current = isAutomaticArena;
+  const isLightningClubArenaRef = useRef(
+    (arenaAccess?.arena as { kind?: string } | null | undefined)?.kind === 'lightning_arena'
+  );
+  isLightningClubArenaRef.current =
+    (arenaAccess?.arena as { kind?: string } | null | undefined)?.kind === 'lightning_arena';
   /* Dan 2026-09-11: "HAVE IT SAY JUST 'ACTIVE' AND THE NUMBER UNDER IT. AND
      THE FREE ROLL STARTS CLOCK." The arena has no membership to count and no
      level to climb, so its identity rail carries those two figures instead.
@@ -1592,6 +1597,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
        repaints from the new club's cache in the same commit when it has one,
        so a cached club still opens without a flash. */
     setClub(null);
+    setClubNames({});
     setTables([]);
     setTournaments([]);
     setLoading(true);
@@ -3118,8 +3124,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          load and by unmount, so a late answer knows it is stale. */
       const stale = () => loadToken !== loadTokenRef.current;
       const fastTournamentRevisionAtRead = tournamentRevisionRef.current;
+      const isLightningClubArena = isLightningClubArenaRef.current;
       if (listsPaintedRef.current) {
-        if (!automaticMembershipRef.current) {
+        if (!isLightningClubArena) {
           Promise.resolve(supabase.rpc('get_club_players_playing', { p_club_key: clubData.id }))
             .then(({ data, error }) => {
               if (error || stale() || (getIsMounted && !getIsMounted())) return;
@@ -3155,6 +3162,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
              */
             if (typeof home.players_playing === 'number') {
               setPlayersPlaying(home.players_playing);
+            }
+            if (home.club_names && typeof home.club_names === 'object') {
+              setClubNames(home.club_names as Record<string, string>);
             }
 
             if (lobbyPainted) return; // the real chain already answered
@@ -4030,7 +4040,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
         // The warm fast path cannot remove old rows. A confirmed empty read
         // may do so, but a failed or cache-only scope cannot prove absence.
-        listsPaintedRef.current = true;
         if (allTournaments.length > 0) {
           setTournaments(allTournaments);
           tournamentsRead = true;
@@ -4049,7 +4058,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         // first-paint RPC may still finish after this complete read.
       }
       // A failed or unconfirmed half is not a loaded list; the next load retries.
-      if (tablesRead && tournamentsRead) setGameListsLoaded(true);
+      if (tablesRead && tournamentsRead) {
+        listsPaintedRef.current = true;
+        setGameListsLoaded(true);
+      }
       // The tournament window is complete or failed; only cash retains a row cap.
       setCountsCapped(tableCapped);
 

@@ -63,7 +63,7 @@ describe('LAW: Phase 3C desktop landscape oval, left-wing dock, copy hand & high
     expect(hcCardBlock).not.toMatch(/will-change|preserve-3d|translateZ|translate3d/);
     expect(autoFitCases).toContain('Phase 3C widescreen landscape oval');
     expect(autoFitCases).toContain('Phase 3C left-wing dock');
-    expect(autoFitCases).toContain('Phase 3C urgent action queue strip');
+    expect(autoFitCases).toContain('Phase 3C idle-pane animation pacing');
     expect(mainTsx).not.toContain('desktopLandscapeGeometry');
     expect(mainTsx).not.toContain('DesktopLeftDock');
   });
