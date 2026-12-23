@@ -25,6 +25,7 @@ export const HORSE_DECISION_BRANCHES = Object.freeze([
   // p. preflop
   'p.nash_aof_jam',
   'p.nash_call',
+  'p.nash_call_gives_way',
   'p.nash_fold',
   'p.nash_open_jam',
   'p.nash_open_jam_exact_chart',
