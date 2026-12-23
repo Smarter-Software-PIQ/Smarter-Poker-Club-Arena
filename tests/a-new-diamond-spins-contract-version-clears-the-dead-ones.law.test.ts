@@ -37,6 +37,7 @@ import {
   REGISTER_PATH,
   ROOT,
   VERSIONED_NAME,
+  deadObjects,
   functionSightings,
   namedTogether,
   names,
@@ -113,14 +114,36 @@ describe('no dead version is left standing', () => {
     REGISTER.games[o.game]?.stored_versions[o.version] ?? 0;
 
   it('holds no object with no caller and no stored round unless it is dropped', () => {
-    const dead = objects
-      .filter(([, o]) => o.status !== 'dropped')
-      .filter(([, o]) => o.called_by.length === 0 && o.client.length === 0 && stored(o) === 0)
-      .map(([fn]) => fn);
+    const dead = deadObjects(REGISTER);
     expect(
       dead,
       `dead versions: no caller and no stored round. Drop them in this pull request: ${review}`
     ).toEqual([]);
+  });
+
+  it('lets the next contract stand beside the current one until the current one is really dead', () => {
+    const object = (version: string, called_by: string[]) => ({
+      game: 'wheel' as const,
+      version,
+      status: 'live' as const,
+      called_by,
+      client: [],
+    });
+    const estate = (sixCallers: string[], sixRounds: number) => ({
+      games: {
+        ...REGISTER.games,
+        wheel: { ...REGISTER.games.wheel, stored_versions: { '6': sixRounds } },
+      },
+      objects: {
+        fn_wheel_v6_weights: object('6', sixCallers),
+        fn_wheel_v7_weights: object('7', ['fn_wheel_spin_v7_core']),
+      },
+    });
+    // Both live; then 6 uncalled but with stored rounds: both stand.
+    expect(deadObjects(estate(['fn_wheel_spin_v6_core'], 929))).toEqual([]);
+    expect(deadObjects(estate([], 929))).toEqual([]);
+    // Uncalled and without a round: it must be dropped.
+    expect(deadObjects(estate([], 0))).toEqual(['fn_wheel_v6_weights']);
   });
 
   it('calls an object live only when something calls it, and history only when rounds are stored', () => {

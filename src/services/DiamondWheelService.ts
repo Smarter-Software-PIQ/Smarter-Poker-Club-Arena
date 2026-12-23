@@ -16,7 +16,7 @@ function safeInvalidateOwnProfile(userId?: string): void {
   }
 }
 
-export type WheelContractVersion = 2 | 3 | 4 | 5 | 6;
+export type WheelContractVersion = 2 | 3 | 4 | 5 | 6 | 7;
 export type WheelDrawDomain =
   | 'wheel-v2'
   | 'wheel-v2-upgrade'
@@ -27,7 +27,9 @@ export type WheelDrawDomain =
   | 'wheel-v5'
   | 'wheel-v5-upgrade'
   | 'wheel-v6'
-  | 'wheel-v6-upgrade';
+  | 'wheel-v6-upgrade'
+  | 'wheel-v7'
+  | 'wheel-v7-upgrade';
 export const WHEEL_DRAW_DOMAINS: readonly WheelDrawDomain[] = [
   'wheel-v2',
   'wheel-v2-upgrade',
@@ -39,6 +41,8 @@ export const WHEEL_DRAW_DOMAINS: readonly WheelDrawDomain[] = [
   'wheel-v5-upgrade',
   'wheel-v6',
   'wheel-v6-upgrade',
+  'wheel-v7',
+  'wheel-v7-upgrade',
 ];
 
 /** Legacy receipts retain their original kind; new tables never include an empty prize. */
@@ -173,6 +177,14 @@ export interface WheelState {
   min_entry?: number;
   max_entry?: number;
   max_funded_entry?: number;
+  /** Contract 7 takes entries in steps of this many diamonds (2). Absent before it. */
+  entry_step?: number;
+  /**
+   * The multiple this wheel may promise out loud, in hundredths (5000 is 50x), and
+   * only while the server would really seal every game at it on this entry.
+   * Null or absent: nothing is promised here, and the game shows its own top prize.
+   */
+  headline_cents?: number | null;
   welcome?: { available: boolean; entry_diamonds: number };
   /** Every bonus game won and not yet played, oldest first. Empty on an older server. */
   pending_awards?: WheelBonusAward[];
@@ -312,6 +324,12 @@ export interface WheelFairness {
    * keeps the base weights, so the odds a player is shown never move.
    */
   weights?: number[];
+  /**
+   * Contract 7: the server drew this spin again from its own stored seeds before
+   * it answered. No weight, roll or chance is ever sent (owner ruling 2026-12-22:
+   * the odds are "internal use only"), so this and the seed's hash are the check.
+   */
+  checked?: boolean;
 }
 
 /**
@@ -660,7 +678,9 @@ function normaliseAutoRun(raw: unknown): WheelAutoRun | null {
 
 /** Only explicitly supported contracts: an unreadable version is never guessed at. */
 function contractVersion(raw: unknown): WheelContractVersion | undefined {
-  return raw === 2 || raw === 3 || raw === 4 || raw === 5 || raw === 6 ? raw : undefined;
+  return raw === 2 || raw === 3 || raw === 4 || raw === 5 || raw === 6 || raw === 7
+    ? raw
+    : undefined;
 }
 
 function normaliseState(raw: Record<string, unknown>): WheelState {
@@ -680,6 +700,8 @@ function normaliseState(raw: Record<string, unknown>): WheelState {
     min_entry: num(raw.min_entry),
     max_entry: num(raw.max_entry),
     max_funded_entry: raw.max_funded_entry == null ? undefined : num(raw.max_funded_entry),
+    ...(raw.entry_step == null ? {} : { entry_step: num(raw.entry_step) }),
+    ...(raw.headline_cents === undefined ? {} : { headline_cents: numOrNull(raw.headline_cents) }),
     welcome:
       raw.welcome && typeof raw.welcome === 'object'
         ? {
@@ -777,6 +799,7 @@ function normaliseFairness(fairness: Record<string, unknown>): WheelFairness {
       : [],
     // Contract 4 only. `previous` is deliberately null on a first spin, which is
     // not the same as an older server never having sent the field at all.
+    ...(fairness.checked === true ? { checked: true } : {}),
     ...(Array.isArray(fairness.weights)
       ? { weights: (fairness.weights as unknown[]).map(num) }
       : {}),
@@ -1065,7 +1088,14 @@ const DiamondWheelService = {
         (state.min_entry === 25 && state.max_entry === 2500) ||
         (state.min_entry === 1 &&
           Number.isSafeInteger(state.max_entry) &&
-          (state.max_entry ?? -1) >= 0)
+          (state.max_entry ?? -1) >= 0) ||
+        // Contract 7 takes even entries, where 1.5x of the entry is a whole cent.
+        (state.contract_version === 7 &&
+          state.min_entry === 2 &&
+          state.entry_step === 2 &&
+          Number.isSafeInteger(state.max_entry) &&
+          (state.max_entry ?? -1) >= 0 &&
+          state.max_entry! % 2 === 0)
       ) ||
       state.segments.length !== 12 ||
       state.segments.some((s) => s.kind === 'nothing')
@@ -1077,7 +1107,8 @@ const DiamondWheelService = {
       assertWheelUpgradeTable(
         state.upgrade_segments,
         entryDiamonds,
-        state.config.diamonds_per_chip
+        state.config.diamonds_per_chip,
+        state.contract_version >= 7
       );
     }
     return state;
@@ -1093,11 +1124,14 @@ const DiamondWheelService = {
     ticketId: string | null;
   }): Promise<WheelSpinResult> {
     const data = await sendSpin(
-      input.mode === 'paid' && input.contractVersion === 6
-        ? 'fn_wheel_spin_v6'
-        : input.mode === 'paid' && input.contractVersion === 5
-          ? 'fn_wheel_spin_v5'
-          : 'fn_wheel_spin_v2',
+      // From contract 7 paid, welcome and bonus spins all play the one wheel.
+      input.contractVersion === 7
+        ? 'fn_wheel_spin_v7'
+        : input.mode === 'paid' && input.contractVersion === 6
+          ? 'fn_wheel_spin_v6'
+          : input.mode === 'paid' && input.contractVersion === 5
+            ? 'fn_wheel_spin_v5'
+            : 'fn_wheel_spin_v2',
       {
         p_club_id: input.clubId,
         p_commit_id: input.commitId,
