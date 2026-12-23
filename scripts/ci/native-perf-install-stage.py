@@ -16,7 +16,7 @@ import sys
 import tarfile
 
 MAX_BUNDLE = 66 * 1024 * 1024
-NATIVE_SHA = '020c6c74be9e6942feadb2b9b3eca80db41f8af1515deaa48f9b8ba5d6d76a72'
+NATIVE_SHA = 'ac32baccc424d2c3737cbfa2b50be71e0e0ee28641915c3c57e4640a0737d2a9'
 
 
 def stage(op, engine, bundle_sha, installer_sha, planner_sha, profile_sha, raw):

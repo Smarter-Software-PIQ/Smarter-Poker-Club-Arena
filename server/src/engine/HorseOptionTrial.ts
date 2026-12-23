@@ -114,6 +114,7 @@ export const OPTION_TRIAL_REFUSED: readonly string[] = Object.freeze([
   'omahaSlowplayMixInLightning',
   'omahaStrategyInPlo6',
   'omahaTurnRiverRaiseIsPriced',
+  'ownPublicHistoryIsAsOfItsRead',
   'plo6FacingBetIsLinePriced',
   'plo6FacingBetIsPriced',
   'plo6FacingBetIsPricedV2',

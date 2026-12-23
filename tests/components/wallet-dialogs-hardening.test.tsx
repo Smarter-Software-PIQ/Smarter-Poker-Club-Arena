@@ -370,7 +370,7 @@ describe('a failed read of recent sends is not an empty list', () => {
 });
 
 describe('a standalone club opens its own jackpot, never a union panel', () => {
-  it('routes the BBJ Backup row to the club jackpot', async () => {
+  it('opens the live Bad Beat Jackpot modal instead of the removed jackpot page', async () => {
     panel = {
       authorized: true,
       scope: 'club',
@@ -381,8 +381,8 @@ describe('a standalone club opens its own jackpot, never a union panel', () => {
     };
     cashier('club');
     fireEvent.click(await screen.findByRole('button', { name: 'Open BBJ Backup Wallet' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByTestId('where')).toHaveTextContent(`/clubs/${CLUB}/jackpot`);
+    expect(await screen.findByRole('dialog', { name: 'Bad Beat Jackpot' })).toBeVisible();
+    expect(screen.getByTestId('where')).not.toHaveTextContent(`/clubs/${CLUB}/jackpot`);
   });
 });
 

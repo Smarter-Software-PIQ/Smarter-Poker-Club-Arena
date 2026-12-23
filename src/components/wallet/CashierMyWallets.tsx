@@ -4,6 +4,7 @@ import DynamicWallet from './DynamicWallet';
 import WalletCashierModal from './WalletCashierModal';
 import PlayerWalletModal from './PlayerWalletModal';
 import DiamondWalletModal from './DiamondWalletModal';
+import ClubBBJModal from '../bbj/ClubBBJModal';
 import { DEFAULT_CASHIER_WALLET } from './cashierModes';
 import UnionWalletModal, { type UnionWalletKey } from '../union/UnionWalletModal';
 import UnionTreasuryDetailModal, {
@@ -55,6 +56,7 @@ export default function CashierMyWallets({
   // member's own statement - a read-only view, so it is not an activeCashier.
   const [showPlayerWallet, setShowPlayerWallet] = useState(false);
   const [showDiamondWallet, setShowDiamondWallet] = useState(false);
+  const [showBBJInfo, setShowBBJInfo] = useState(false);
 
   return (
     <section
@@ -138,7 +140,7 @@ export default function CashierMyWallets({
             onOpenClubBank={() => setActiveCashier('club_bank')}
             onOpenBBJ={() => {
               haptic.medium();
-              navigate(`/clubs/${clubId}/jackpot`);
+              setShowBBJInfo(true);
             }}
             onOpenUnionBank={(balance) => {
               setUnionWalletModal({ key: 'chips', label: 'Union Bank', balance });
@@ -240,6 +242,12 @@ export default function CashierMyWallets({
         onClose={() => setShowDiamondWallet(false)}
         onBuyClick={() => navigate(withClubContext('/vip', clubId))}
         cashierDialog={consoleLayout}
+      />
+      <ClubBBJModal
+        isOpen={showBBJInfo}
+        onClose={() => setShowBBJInfo(false)}
+        clubId={clubId}
+        currentUserId={userId}
       />
     </section>
   );
