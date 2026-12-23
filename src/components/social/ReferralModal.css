@@ -402,3 +402,45 @@
 .rfc__ref-earned {
   font-weight: 800;
 }
+
+/* ── v3: Downline Card, Missed Code, Nudge, History & Owner Panel ───────── */
+
+.rfc__downline-card,
+.rfc__missed-code,
+.rfc__owner-panel {
+  display: grid;
+  gap: 1.4cqw;
+  padding-top: 2.2cqw;
+  border-top: var(--rfc-rule);
+  box-shadow: var(--rfc-rule-lit);
+}
+
+.rfc__owner-requests {
+  display: grid;
+  gap: 1.2cqw;
+}
+
+.rfc__owner-actions {
+  display: flex;
+  gap: 2cqw;
+  justify-content: flex-end;
+}
+
+.rfc__nudge-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.rfc__nudge-btn {
+  min-height: 36px;
+  padding: 0.6cqw 1.2cqw;
+  font-size: clamp(11px, 2.8cqw, 13px);
+}
+
+.rfc__history-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2cqw;
+  align-items: center;
+  justify-content: space-between;
+}

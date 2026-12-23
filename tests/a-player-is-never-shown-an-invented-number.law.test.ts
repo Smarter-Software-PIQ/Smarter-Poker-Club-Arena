@@ -52,7 +52,6 @@ const ALLOWED: Record<string, Reason> = {
   'src/components/effects/ConfettiEffect.tsx': 'animation',
   'src/components/effects/DiamondRainEffect.tsx': 'animation',
   'src/components/gamification/ConfettiEffect.tsx': 'animation',
-  'src/components/gamification/LuckyDrawWheel.tsx': 'animation', // spin count only; the winner comes from the server
   'src/components/home/FloatingOrbs.tsx': 'animation',
   'src/components/modals/CompleteProfileModal.tsx': 'user-requested-pick', // suggested display name the player may keep or change
   'src/components/table/BBJCelebration.tsx': 'animation',

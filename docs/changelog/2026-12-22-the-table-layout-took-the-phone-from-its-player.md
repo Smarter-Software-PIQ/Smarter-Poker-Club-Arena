@@ -33,14 +33,14 @@ slowed twelve times went from 4 to 31 frames a second.
 
 Median of three runs each, nine seats, phone viewport, built app:
 
-| CPU slowed | Pace | | Frames a second | Median wait to run a tap |
-|---|---|---|---|---|
-| 12x | an action every 1.5 s | before | 4 | 239 ms |
-| | | after | 13 | 26 ms |
-| 6x | an action every 0.8 s | before | 13 | 87 ms |
-| | | after | 22 | 10 ms |
-| 12x | an action every 0.8 s | before | 2.5 | 940 ms |
-| | | after | 2.5 | 598 ms |
+| CPU slowed | Pace                  |        | Frames a second | Median wait to run a tap |
+| ---------- | --------------------- | ------ | --------------- | ------------------------ |
+| 12x        | an action every 1.5 s | before | 4               | 239 ms                   |
+|            |                       | after  | 13              | 26 ms                    |
+| 6x         | an action every 0.8 s | before | 13              | 87 ms                    |
+|            |                       | after  | 22              | 10 ms                    |
+| 12x        | an action every 0.8 s | before | 2.5             | 940 ms                   |
+|            |                       | after  | 2.5             | 598 ms                   |
 
 The longest single wait did not measurably change, and the slowest setting at
 the fastest pace is still overloaded: other work remains there. The bench is a

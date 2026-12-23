@@ -257,8 +257,10 @@ export const FEATURE_PRICING: Record<VIPFeature, FeaturePrice> = {
   throwable: { cost: 1, usageType: 'per_use', description: 'Throw Item At Table' },
   theme_unlock: { cost: 25, usageType: 'permanent', description: 'Unlock Table Theme' },
   club_creation: { cost: 100, usageType: 'permanent', description: 'Create Club' },
-  emoji_pack: { cost: 1, usageType: 'permanent', description: 'Unlock 50 Emojis' },
-  tag_pack: { cost: 1, usageType: 'permanent', description: 'Player Tag' },
+  /* 200 each since 2026-12-22 (migration 20261223045248). Both were 1 Diamond,
+     the January seed price, for a permanent unlock. */
+  emoji_pack: { cost: 200, usageType: 'permanent', description: 'Unlock 50 Emojis' },
+  tag_pack: { cost: 200, usageType: 'permanent', description: 'Player Tag' },
 };
 
 /**

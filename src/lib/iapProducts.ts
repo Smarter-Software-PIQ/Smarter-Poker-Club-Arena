@@ -12,6 +12,14 @@
  *   diamonds   poker.smarter.clubarena.diamonds.<package_key>   (consumable)
  *   VIP        poker.smarter.clubarena.vip.<monthly|yearly>     (auto-renewing)
  *
+ * VIP IS NOT SOLD THROUGH THE STORES TODAY (2026-12-22). The two VIP rows
+ * were seeded at $9.99 and $99.99, against the ruling of $1 for the first
+ * month and then $20 a month. Nothing was ever sold on them (the native app is
+ * not shipped), so migration 20261223045248 removed both rows and the
+ * database now accepts a VIP store product only as monthly at $20. The id rule
+ * below is kept so a refund or renewal event for such a product can still be
+ * recognised; `purchaseNative` refuses to start a VIP purchase.
+ *
  * The web is unaffected: Stripe Checkout keeps selling the same packages at
  * the same prices; only the store on the device changes.
  *

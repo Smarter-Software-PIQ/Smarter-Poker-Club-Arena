@@ -345,7 +345,7 @@ export const SNAP_MS = 1500;
 /** V43: a bet this many ms or more after the previous action is a tank. */
 export const TANK_MS = 8000;
 
-const freshStats = (): OpponentStats => ({
+export const freshStats = (): OpponentStats => ({
   hands: 0,
   vpip: 0,
   pfr: 0,
