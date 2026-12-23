@@ -1,8 +1,8 @@
-/** Only the current Diamond lobby's exact advert destination owns its modal. */
+/** Any club lobby's jackpot advert opens its live Bad Beat Jackpot modal directly. */
 export function isDiamondJackpotAdvertTarget(
   path: string,
-  automaticArena: boolean,
+  _automaticArena: boolean,
   clubKeys: readonly (string | null | undefined)[]
 ): boolean {
-  return automaticArena && clubKeys.some((key) => Boolean(key) && path === `/clubs/${key}/jackpot`);
+  return clubKeys.some((key) => Boolean(key) && path === `/clubs/${key}/jackpot`);
 }

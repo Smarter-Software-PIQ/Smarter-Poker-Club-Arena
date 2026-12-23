@@ -21,6 +21,7 @@ export default function PromoCampaignCard({
   clubId,
   busy,
   onClaim,
+  onOpenBBJ,
   onSetup,
   playerNumber,
 }: {
@@ -29,6 +30,8 @@ export default function PromoCampaignCard({
   busy: boolean;
   /** Resolves true when the claim was taken, so the task form can close. */
   onClaim: (c: PromoCampaign, proof?: string) => Promise<boolean>;
+  /** Opens the live Bad Beat Jackpot modal in-place instead of navigating. */
+  onOpenBBJ?: () => void;
   /** Takes the owner or agent to the switch that turns the deposit bonus on. */
   onSetup?: () => void;
   playerNumber?: string | null;
@@ -63,6 +66,7 @@ export default function PromoCampaignCard({
       </a>
     );
   }
+  const opensBBJModal = c.state === 'info' && c.destination === 'jackpot' && Boolean(onOpenBBJ);
   const to =
     c.state === 'deposit'
       ? campaignPath('cashier', clubId)
@@ -77,16 +81,24 @@ export default function PromoCampaignCard({
       type="button"
       className={campaignIsAhead(c) ? 'promo-card promo-card--ahead' : 'promo-card'}
       data-action={campaignAction(c)}
-      aria-expanded={to || claim || setup ? undefined : open}
+      aria-expanded={opensBBJModal || to || claim || setup ? undefined : open}
       disabled={busy && claim}
       onClick={() =>
-        to ? navigate(to) : setup ? setup() : claim ? void onClaim(c) : setOpen(!open)
+        opensBBJModal
+          ? onOpenBBJ?.()
+          : to
+            ? navigate(to)
+            : setup
+              ? setup()
+              : claim
+                ? void onClaim(c)
+                : setOpen(!open)
       }
     >
       {face}
     </button>
   );
-  if (to || claim || setup) return card;
+  if (opensBBJModal || to || claim || setup) return card;
   return (
     <div className="promo-task">
       {card}

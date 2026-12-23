@@ -1,5 +1,6 @@
 import type { CrashRound } from '../services/DiamondGamesService';
 import { earnedWheelMinimum, validBonusMinimum } from './diamondBonusPayout';
+import { sealedCrashHolds } from './sealedGame';
 import {
   CRASH_FLOORED_VERSION,
   crashCashoutFloorCents,
@@ -17,6 +18,12 @@ export function validateCrashSettlement(
     throw new Error('The Crash Result Could Not Be Verified');
   };
   if (value.ok === false && typeof value.error === 'string' && value.error.length) return;
+  // Contract 8 (wheel contract 7) is sealed, paid and closed when it starts, so
+  // there is no clock, no booking and no earlier copy of it to agree with.
+  if (value.payout_version === 8) {
+    if (!sealedCrashHolds(value, roundId)) reject();
+    return;
+  }
   const proof = value.fairness as Record<string, unknown> | null;
   const outcome = value.outcome as Record<string, unknown> | null;
   const integer = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n);

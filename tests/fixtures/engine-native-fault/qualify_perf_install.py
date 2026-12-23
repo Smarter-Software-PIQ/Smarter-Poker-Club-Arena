@@ -157,7 +157,7 @@ def start_target(scene, machinery, folder):
     (context / 'index.js').write_text(script.replace('__EXPECTED_ENGINE_SHA__', scene.expected))
     (context / 'Dockerfile').write_text('FROM ' + machinery.IMAGE + '\nWORKDIR /app\n'
         'COPY index.js /app/dist/index.js\nLABEL org.opencontainers.image.revision=' + scene.expected
-        + '\nENTRYPOINT []\nCMD ["node","dist/index.js"]\n')
+        + '\nENTRYPOINT []\nCMD ["node","--dns-result-order=ipv4first","--max-old-space-size=12288","--max-semi-space-size=64","dist/index.js"]\n')
     tag = 'ca-perf-installer-fixture-' + str(os.getpid())
     scene.docker('build', '--network=none', '--pull=false', '--tag', tag, str(context), timeout=60)
     image = scene.docker('image', 'inspect', '--format', '{{.Id}}', tag)
