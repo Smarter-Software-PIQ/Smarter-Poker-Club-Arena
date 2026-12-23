@@ -1328,7 +1328,7 @@ for (const reason of FINISH_REFUSAL_REASONS) {
  */
 export const tournamentAddOnBreakUnservedTotal: Counter = alwaysOnRegistry.counter(
   'poker_tournament_addon_break_unserved_total',
-  'Horses selected for the add-on that the 60-second add-on break closed on before their purchase was made'
+  'Horses selected for the add-on that the add-on break closed on before their purchase was made'
 );
 tournamentAddOnBreakUnservedTotal.inc(0);
 

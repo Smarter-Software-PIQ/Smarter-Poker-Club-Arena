@@ -9,7 +9,7 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { invalidateOwnProfileCache, readCachedOrInFlightOwnProfile } from '../../lib/ownProfile';
+import * as ownProfileMod from '../../lib/ownProfile';
 import { supabase } from '../../lib/supabase';
 import { identityDNA } from '../../core/IdentityDNA';
 import InstallGuideButtons from './InstallGuideButtons';
@@ -858,7 +858,9 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     if (user?.id) {
       const menuProfileCols = `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, tier, role, phone_verified`;
       (async () =>
-        (await readCachedOrInFlightOwnProfile<any>(user.id, menuProfileCols)) ??
+        (typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+          ? await ownProfileMod.readCachedOrInFlightOwnProfile<any>(user.id, menuProfileCols)
+          : null) ??
         (await supabase
           .from('profiles')
           .select(
@@ -1082,7 +1084,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     dbKey: string,
     value: boolean,
     rollback: () => void
-  ) => {
+  ): Promise<boolean> => {
     try {
       localStorage.setItem(localKey, String(value));
     } catch (err) {
@@ -1103,8 +1105,10 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           } catch {
             /* */
           }
-        } else {
-          invalidateOwnProfileCache(user.id);
+          return false;
+        }
+        if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+          ownProfileMod.invalidateOwnProfileCache(user.id);
         }
       } catch (error) {
         reportError(error, 'HamburgerMenu.Error_updating_setting');
@@ -1115,31 +1119,33 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         } catch {
           /* */
         }
+        return false;
       }
     }
+    return true;
   };
 
-  const handleSoundsToggle = () => {
+  const handleSoundsToggle = async () => {
     const newValue = !soundsEnabled;
     setSoundsEnabled(newValue);
-    updateSetting(STORAGE_KEYS.SOUNDS, 'sounds_enabled', newValue, () =>
-      setSoundsEnabled(!newValue)
-    );
     // SOUND AUDIT 2026-08-27: this toggle wrote only STORAGE_KEYS.SOUNDS.
     // The shared gate fails closed on EITHER key, so a player who had muted
     // in-table ('ca_sound_enabled'='false') and then flipped this switch ON
     // got a switch reading ON with a still-silent app. setEnabled() persists
     // the choice to BOTH gate keys so the switches always agree.
     soundService.setEnabled(newValue);
-    masterBus.emit('SETTINGS_CHANGED', { setting: 'isSoundEnabled', value: newValue });
+    const saved = await updateSetting(STORAGE_KEYS.SOUNDS, 'sounds_enabled', newValue, () => {
+      setSoundsEnabled(!newValue);
+      soundService.setEnabled(!newValue);
+    });
+    if (saved) {
+      masterBus.emit('SETTINGS_CHANGED', { setting: 'isSoundEnabled', value: newValue });
+    }
   };
 
-  const handleVibrationsToggle = () => {
+  const handleVibrationsToggle = async () => {
     const newValue = !vibrationsEnabled;
     setVibrationsEnabled(newValue);
-    updateSetting(STORAGE_KEYS.VIBRATIONS, 'vibrations_enabled', newValue, () =>
-      setVibrationsEnabled(!newValue)
-    );
     /* Through the GATE, which writes both of its keys. The sound sibling above
        got `soundService.setEnabled` on 2026-08-27 for precisely this reason and
        the haptic half was left behind: turning vibration ON here could not clear
@@ -1149,13 +1155,24 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     // Turned on: the player feels what they switched on, inside this tap
     // (an iPhone browser feels the switch's own TapHaptic tick instead).
     if (newValue) triggerHaptic('medium');
+    const saved = await updateSetting(
+      STORAGE_KEYS.VIBRATIONS,
+      'vibrations_enabled',
+      newValue,
+      () => {
+        setVibrationsEnabled(!newValue);
+        setVibrationAllowed(!newValue);
+      }
+    );
     /* 2026-08-26: the key was `vibrationsEnabled`, which is NOT a field of
        useTableSettings — the store calls it `isHapticEnabled` — so the
        whitelist at useTableSettings dropped this event silently and an open
        table never learned haptics had been turned off. (The localStorage
        write above still worked, which is why it half-functioned and was easy
        to miss.) The store's own name is what the bus must carry. */
-    masterBus.emit('SETTINGS_CHANGED', { setting: 'isHapticEnabled', value: newValue });
+    if (saved) {
+      masterBus.emit('SETTINGS_CHANGED', { setting: 'isHapticEnabled', value: newValue });
+    }
   };
 
   /* ── `handleShowBBToggle` DELETED 2026-08-29 ────────────────────────────
@@ -1193,33 +1210,38 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     onClose();
   };
 
-  const handleUseRealNameToggle = () => {
+  const handleUseRealNameToggle = async () => {
     const newValue = !useRealName;
     setUseRealName(newValue);
-    updateSetting(STORAGE_KEYS.USE_REAL_NAME, 'use_real_name', newValue, () =>
+    const saved = await updateSetting(STORAGE_KEYS.USE_REAL_NAME, 'use_real_name', newValue, () =>
       setUseRealName(!newValue)
     );
+    if (!saved) return;
     masterBus.emit('SETTINGS_CHANGED', { setting: 'useRealName', value: newValue });
 
     // Switch the local preview
     if (user?.id) {
-      supabase
-        .from('profiles')
-        .select(PLAYER_NAME_COLUMNS)
-        .eq('id', user.id)
-        .maybeSingle()
-        .then(({ data, error }) => {
-          if (error) {
-            reportError(error, 'HamburgerMenu.refreshDisplayName');
-            return;
-          }
-          if (data) {
-            /* The preference changed, but the arena name did not depend on it
-               and still does not. Re-read so the header reflects any other
-               edit, and resolve it the one way. */
-            setUserName(playerDisplayName(data));
-          }
-        });
+      const uid = user.id;
+      const cached =
+        typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+          ? await ownProfileMod.readCachedOrInFlightOwnProfile<Record<string, any>>(
+              uid,
+              PLAYER_NAME_COLUMNS
+            )
+          : null;
+      const { data, error } =
+        cached ??
+        (await supabase.from('profiles').select(PLAYER_NAME_COLUMNS).eq('id', uid).maybeSingle());
+      if (error) {
+        reportError(error, 'HamburgerMenu.refreshDisplayName');
+        return;
+      }
+      if (data) {
+        /* The preference changed, but the arena name did not depend on it
+           and still does not. Re-read so the header reflects any other
+           edit, and resolve it the one way. */
+        setUserName(playerDisplayName(data));
+      }
     }
   };
 
