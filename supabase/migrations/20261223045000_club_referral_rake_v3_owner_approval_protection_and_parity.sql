@@ -36,6 +36,8 @@
 -- ============================================================================
 
 BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 1. Schema: Default Downline Split Preset + Widened Mode/Notice Checks
@@ -229,7 +231,7 @@ BEGIN
       UNION
       -- 10-chip Midway referral attributions
       SELECT ra.club_id, ra.inviter_id AS upline_id, ra.user_id AS downline_id, 'midway_10_chip_bonus'::text AS src
-        FROM public.referral_attributions ra
+        FROM public.club_invite_attributions ra
        WHERE ra.club_id IS NOT NULL
          AND ra.inviter_id IS NOT NULL
          AND ra.inviter_id <> ra.user_id
@@ -2125,7 +2127,7 @@ BEGIN
        WHERE cm.club_id = p_club_id AND cm.invited_by = v_uid AND cm.user_id <> v_uid
       UNION
       SELECT ra.user_id AS downline_id, 'midway_10_chip_bonus'::text AS src
-        FROM public.referral_attributions ra
+        FROM public.club_invite_attributions ra
        WHERE ra.club_id = p_club_id AND ra.inviter_id = v_uid AND ra.user_id <> v_uid
     )
     SELECT r.downline_id, r.src,
