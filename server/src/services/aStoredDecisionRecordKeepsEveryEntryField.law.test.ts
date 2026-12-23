@@ -122,6 +122,11 @@ function fullEntry(): HorseDecisionRecordEntry {
       workerShard: 3,
       // the own-VPIP floor read (inputs24, 2026-12-21)
       ownVpip: { h: 10, v: 30 },
+      // what the platform held on each live opponent (adapt25, 2026-12-22)
+      knowledgeHeld: [
+        [3, 226],
+        [5, 20054],
+      ],
     }
   );
   if (entry === null) throw new Error('fixture refused');
@@ -145,7 +150,7 @@ describe('a stored decision record keeps every entry field', () => {
     expect(new Set(HORSE_DECISION_RECORD_ENTRY_FIELDS).size).toBe(
       HORSE_DECISION_RECORD_ENTRY_FIELDS.length
     );
-    for (const f of ['or', 'cs', 'gs', 'sk', 'w', 'hi', 'ov', 'om', 'b', 'ba', 'in'])
+    for (const f of ['or', 'cs', 'gs', 'sk', 'w', 'hi', 'ov', 'kh', 'om', 'b', 'ba', 'in'])
       expect(HORSE_DECISION_RECORD_ENTRY_FIELDS).toContain(f);
     expect(sorted(Object.keys(fullEntry()))).toEqual(sorted(HORSE_DECISION_RECORD_ENTRY_FIELDS));
   });

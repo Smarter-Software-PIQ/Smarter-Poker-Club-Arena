@@ -2264,6 +2264,51 @@ export function opponentHudReadInstantsBySeat(
   }
 }
 
+/**
+ * RECORD ONLY (2026-12-22, adapt25): WHAT THE PLATFORM HELD on each live opponent when a decision was asked, as
+ * [seat, lifetime hands] pairs in seat order: the hands of that player's lifetime public profile in this game family,
+ * for every opponent whose profile is warm in this engine process. Unlike the read instants above it does not need a
+ * packet: it is the measure of what a decision COULD have read (HorseDecisionRecord `kh`, beside `or`, what the deciding
+ * Horse's own memory held). A plain map peek: it loads nothing, warms nothing, moves no cache order and counts no
+ * fire. Keyed by seat, never by a person's id; the same call for a person and a Horse. The caller keeps the result
+ * beside the snapshot and hands it to the decision's record after the action was accepted; it is never put in the
+ * snapshot, the worker request or the decision key, and nothing reads it to decide
+ * (aDecisionRecordSaysWhatThePlatformHeld.law.test.ts). Undefined when the store is absent, the game has no lifetime
+ * family, no live opponent has a warm profile, or on any failure. Never throws.
+ */
+export function opponentKnowledgeHeldBySeat(
+  gs: {
+    gameVariant?: unknown;
+    players?: readonly { user_id?: string; seat?: unknown; is_folded?: boolean }[];
+  },
+  heroId: string
+): Array<[number, number]> | undefined {
+  try {
+    if (!shared) return undefined;
+    const family = familyOf(gs.gameVariant);
+    if (!family) return undefined;
+    const out: Array<[number, number]> = [];
+    for (const p of gs.players ?? []) {
+      if (
+        !p ||
+        p.is_folded === true ||
+        typeof p.user_id !== 'string' ||
+        p.user_id === heroId ||
+        typeof p.seat !== 'number' ||
+        !Number.isInteger(p.seat)
+      )
+        continue;
+      const hands = shared.profile(p.user_id, family)?.hands;
+      if (typeof hands === 'number' && Number.isFinite(hands) && hands >= 0)
+        out.push([p.seat, hands]);
+    }
+    out.sort((a, b) => a[0] - b[0]);
+    return out.length > 0 ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The decision snapshot field (ServerTableEngineTurns, LightningHorse): `{ opponentHud }` while armed for an active
  *  Omaha consumer on PLO4/PLO5 cash, an active NLH cash consumer (heads-up flop/turn/river or preflop + multiway
  *  flop/turn/river when an NLH preflop/adaptation consumer is active), or an active NLH tournament consumer on
