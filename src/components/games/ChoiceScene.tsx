@@ -55,6 +55,8 @@ interface Props {
   onPick: (cell: number) => void;
   roundId?: string;
   onSettled?: () => void;
+  /** A sealed game (wheel contract 7) plays itself out: the player has no move, so none is named. */
+  playOut?: boolean;
   /** Multiplier cents per street: the prize for reaching it. Defaults to the one road. */
   ladder?: readonly number[];
   /** Chip prizes per step for this round or its quote, in step order. */
@@ -2498,7 +2500,7 @@ function CrossingScene(props: Props) {
       }
     : shownPhase === 'cashed'
       ? {
-          label: `Booked At Street ${shownStep}`,
+          label: `${props.playOut ? 'Made It To' : 'Booked At'} Street ${shownStep}`,
           value: booked === null ? 'Win Booked' : `${gameChips(booked)} Chips`,
           note:
             props.roadEnd === null
@@ -2511,14 +2513,16 @@ function CrossingScene(props: Props) {
         }
       : shownStep > 0
         ? {
-            label: 'Cash Out Value',
+            label: props.playOut ? 'Your Prize So Far' : 'Cash Out Value',
             value: reached === null ? mult(shownStep - 1) : `${gameChips(reached)} Chips`,
             note:
               shownStep < lastStreet
                 ? ahead === null
                   ? `Next Street At ${mult(shownStep)}`
                   : `Next Street ${gameChips(ahead)} At ${mult(shownStep)}`
-                : 'The Final Street. Book The Win.',
+                : props.playOut
+                  ? 'The Final Street'
+                  : 'The Final Street. Book The Win.',
           }
         : {
             label: 'First Street Pays',
@@ -2567,14 +2571,18 @@ function CrossingScene(props: Props) {
             // the same words the readout, the receipt and the history row use.
             `Hit At Street ${shownStep}${props.payoutChips ? ' · Guarantee Paid' : ''}`
           : shownPhase === 'cashed'
-            ? 'Win Booked · Showing The Remaining Route'
+            ? props.playOut
+              ? `Street ${shownStep} · Prize Paid`
+              : 'Win Booked · Showing The Remaining Route'
             : shownPhase === 'idle'
               ? 'Highway Ahead'
               : // Never "Next Street Clear": the next street is sealed, and the
                 // traffic on screen does not decide it.
                 shownStep === 0
-                ? 'Start · Your Move'
-                : `Safe On Street ${shownStep} · Your Move`}
+                ? props.playOut
+                  ? 'On The Way'
+                  : 'Start · Your Move'
+                : `Safe On Street ${shownStep}${props.playOut ? '' : ' · Your Move'}`}
       </div>
       {/* Not a live region. The page has the one polite region for both games,
           and it speaks each street once, when the scene reaches it. */}
