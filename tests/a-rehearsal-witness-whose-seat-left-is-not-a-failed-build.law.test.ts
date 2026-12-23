@@ -378,6 +378,8 @@ describe('the witness is picked where play is steadiest, and never at a closed t
     expect(sql).toContain("t.status is distinct from 'closed'");
     expect(sql).toContain('t.is_deleted is not true');
     expect(sql).toContain("coalesce(t.lifecycle, 'live') not in ('breaking', 'closed')");
+    // A Lightning host table is halted: its hands are played in another room (2026-12-23).
+    expect(sql).toContain('and t.dealing_halted_at is null order by');
     // Most hands in the window first, then the freshest hand, then a stable tie-break.
     expect(sql).toContain(
       'order by dealt.hands desc, dealt.last_hand desc, s.table_id, s.seat_number limit 1'
@@ -394,6 +396,45 @@ describe('the witness is picked where play is steadiest, and never at a closed t
         echo "rc=$rc pid=\${witness_pid:-none}"`);
       expect(r.stdout.trim(), r.stderr).toBe('rc=1 pid=none');
     }
+  });
+});
+
+describe('a witness that never reached its seat says why', () => {
+  const start = (pick: string, docker: string, after = '') =>
+    shell(`
+      psql_db() { cat >/dev/null; ${pick}; }
+      docker() { ${docker}; }
+      id() { echo 1000; }
+      CONTAINER=c; NETWORK=n; IMAGE_REPO=r; witness_name=w; witness_start_stage=''
+      witness_dir="$STATE_DIR/proof"; mkdir -p "$witness_dir"
+      ${after}
+      rc=0; start_player_witness ${SHA_B} ${SHA_A} </dev/null || rc=$?
+      printf 'rc=%s {"x":1%s}\\n' "$rc" "$(witness_start_detail)"
+      [ -z "\${witness_pid:-}" ] || kill "$witness_pid" 2>/dev/null || true`);
+  const row = `echo '${TABLE}|${USER}|4'`;
+  const detail = (r: ReturnType<typeof start>) => {
+    const line = r.stdout.trim().split('\n').pop()!;
+    expect(line, r.stderr).toMatch(/^rc=1 /);
+    return JSON.parse(line.slice(5)).witnessStart;
+  };
+
+  it('no seat, a witness that ended with its own words, and one never seen are three causes', () => {
+    expect(detail(start('echo ""', ':'))).toBe('no_seat_to_pick');
+    const said = `[ "$1" != run ] || echo '{"witnessFailed":"Backup table socket error"}'`;
+    expect(detail(start(row, said))).toBe('witness_ended: Backup table socket error');
+    // SECONDS is the shell's own clock: the 45 second limit without the wait.
+    const r = start(
+      row,
+      '[ "$1" != run ] || command sleep 5',
+      'sleep() { SECONDS=$((SECONDS + 46)); }'
+    );
+    expect(detail(r)).toBe('never_seen_at_the_seat');
+  });
+
+  it('the refusal carries it', () => {
+    expect(readFileSync(TRIALS, 'utf8')).toContain(
+      `trial_verdict swap fail ',"reason":"player_session_unavailable"'"$(witness_start_detail)"; fi`
+    );
   });
 });
 

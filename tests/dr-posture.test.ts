@@ -1970,7 +1970,7 @@ describe('the Backup rig proves its own sign-in before it judges a build', () =>
       `if [ "$rig_auth" = silent ]; then trial_verdict swap fail ',"reason":"rig_auth_unavailable"'`
     );
     expect(refusal).toContain(
-      `else trial_verdict swap fail ',"reason":"player_session_unavailable"'; fi`
+      `else trial_verdict swap fail ',"reason":"player_session_unavailable"'"$(witness_start_detail)"; fi`
     );
     // The self-check alone ends no trial.
     expect(trials).not.toMatch(/ensure_rig_auth \|\| \{[^}]*return 1/);

@@ -665,7 +665,13 @@ ensure_rig_auth() {
 # marks closed, breaking or deleted, and prefers the table with the most hands
 # in the last five minutes, then the most recent hand, then table and seat for
 # a stable answer. This lowers the odds; it cannot see a closure the fleet has
-# not decided yet, which is what await_player_witness below is for. The horse
+# not decided yet, which is what await_player_witness below is for.
+# A table whose dealing is halted is left out too (2026-12-23). A Lightning
+# host table is halted while its Cluster plays Lightning, yet every Lightning
+# hand is recorded against it (50 hands in five minutes, against 13 at the next
+# table), so it always won "most hands" while its own socket showed the player
+# at no hand. The witness then ran out its 45 seconds and the build was refused
+# untested, as player_session_unavailable (22 such verdicts in six days). The horse
 # flag only identifies an account the rig may sign in as (CLAUDE.md 10.5).
 player_witness_pick() {
   psql_db -At <<'SQL_WITNESS_PICK'
@@ -684,6 +690,7 @@ select s.table_id, s.user_id, s.seat_number
    and t.status is distinct from 'closed'
    and t.is_deleted is not true
    and coalesce(t.lifecycle, 'live') not in ('breaking', 'closed')
+   and t.dealing_halted_at is null
  order by dealt.hands desc, dealt.last_hand desc, s.table_id, s.seat_number
  limit 1;
 SQL_WITNESS_PICK
@@ -788,8 +795,26 @@ print(json.dumps(verdict, separators=(",", ":")))
 PY_WITNESS_VERDICT
 }
 
+# Why the witness never reached its seat, as one JSON field for the verdict. Until
+# 2026-12-23 the refusal said only "player_session_unavailable" and the witness's
+# own words were deleted with its folder, so four causes looked the same.
+witness_start_detail() {
+  python3 - "${witness_start_stage:-unknown}" "${witness_dir:-}/verdict" <<'PY_WITNESS_START'
+import json, sys
+stage, path = sys.argv[1:3]
+try:
+    said = json.loads(open(path).read().strip().splitlines()[-1]).get("witnessFailed")
+except Exception:
+    said = None
+if isinstance(said, str) and said:
+    stage += ": " + said[:200]
+print(',"witnessStart":' + json.dumps(stage), end="")
+PY_WITNESS_START
+}
+
 start_player_witness() {
   local from=$1 to=$2 row table user seat script=/usr/local/share/club-arena-standby/player-reconnect.mjs
+  witness_start_stage=no_seat_to_pick
   row=$(player_witness_pick) || return 1
   IFS='|' read -r table user seat <<< "$row"
   [[ "$table" =~ ^[a-f0-9-]{36}$ && "$user" =~ ^[a-f0-9-]{36}$ && "$seat" =~ ^[0-9]+$ ]] || return 1
@@ -808,10 +833,13 @@ start_player_witness() {
   ) > "$witness_dir/verdict" &
   witness_pid=$!
   local end=$((SECONDS + 45))
+  witness_start_stage=never_seen_at_the_seat
   until [ -f "$witness_dir/connected" ]; do
-    kill -0 "$witness_pid" 2>/dev/null && (( SECONDS < end )) || return 1
+    kill -0 "$witness_pid" 2>/dev/null || { witness_start_stage=witness_ended; return 1; }
+    (( SECONDS < end )) || return 1
     sleep 0.2
   done
+  witness_start_stage=connected
 }
 
 _cleanup_certified_player_swap() {
@@ -849,7 +877,7 @@ _run_saved_swap_trap() {
 
 certified_player_swap() {
   local witness_dir witness_name witness_pid='' conn_sampler_pid='' result=1
-  local witness_table='' witness_user='' witness_seat='' witness_rc=0 witness_outcome=''
+  local witness_table='' witness_user='' witness_seat='' witness_rc=0 witness_outcome='' witness_start_stage=''
   local baseline_conn='' post_conn='' conn_rc=0
   local prev_trap_exit prev_trap_int prev_trap_term
   SWAP_PEAK_DB_CONNECTIONS=null
@@ -971,7 +999,7 @@ trial_swap() {
     [ "$rig_rc" != 1 ] || rig_auth=silent
     start_player_witness "$from" "$to" || {
       if [ "$rig_auth" = silent ]; then trial_verdict swap fail ',"reason":"rig_auth_unavailable"'
-      else trial_verdict swap fail ',"reason":"player_session_unavailable"'; fi
+      else trial_verdict swap fail ',"reason":"player_session_unavailable"'"$(witness_start_detail)"; fi
       return 1
     }
   fi
