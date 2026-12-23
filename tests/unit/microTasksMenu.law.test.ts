@@ -16,6 +16,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MicroTasksMenu from '../../src/components/lobby/MicroTasksMenu';
+import { InTabLobbyContext, type InTabLobbyNav } from '../../src/context/InTabLobbyContext';
 import {
   MICRO_TASK_CATEGORIES,
   MICRO_TASK_PAGE_SIZE,
@@ -34,6 +35,7 @@ const rtState = vi.hoisted(() => ({
   removedChannels: 0,
   lastFilter: '',
   sessionToken: 'tok-live',
+  busEmit: vi.fn(),
 }));
 
 vi.mock('../../src/lib/supabase', () => ({
@@ -69,7 +71,7 @@ vi.mock('../../src/lib/supabase', () => ({
 }));
 
 vi.mock('../../src/core/MasterBus', () => ({
-  masterBus: { emit: vi.fn() },
+  masterBus: { emit: rtState.busEmit },
 }));
 
 vi.mock('../../src/utils/errorReporter', () => ({
@@ -83,27 +85,24 @@ function buildOffer(raw: Record<string, unknown>): EarnOffer {
 }
 
 beforeEach(() => {
-  const happyWin = window as unknown as {
-    happyDOM?: { settings?: { disableIframePageLoading?: boolean } };
-  };
-  if (happyWin.happyDOM?.settings) {
-    happyWin.happyDOM.settings.disableIframePageLoading = true;
-  }
   rtState.insertHandler = null;
   rtState.removedChannels = 0;
   rtState.lastFilter = '';
+  rtState.busEmit.mockReset();
+  document.body?.removeAttribute('data-ca-live-tables');
   if (typeof window !== 'undefined' && window.localStorage) {
     window.localStorage.clear();
   }
 });
 
 afterEach(() => {
+  document.body?.removeAttribute('data-ca-live-tables');
   cleanup();
   vi.unstubAllGlobals();
 });
 
-describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump or external bounce', () => {
-  it('ClubPromotions mounts MicroTasksMenu and never dumps raw unsorted feedOffers.map or bounces partner clicks to /hub/smarter-rewards', () => {
+describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw iframe, or external bounce', () => {
+  it('ClubPromotions mounts MicroTasksMenu, adds zero raw <iframe> tags outside HubFrame, and never bounces partner clicks straight out via microTaskStartPath', () => {
     const clubPromosSrc = readFileSync(
       join(ROOT, 'src/components/lobby/ClubPromotions.tsx'),
       'utf8'
@@ -121,15 +120,17 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump or ext
     expect(startPathFn).not.toContain('EARN_DIAMONDS_PAGE_PATH');
     expect(startPathFn).not.toContain('/hub/smarter-rewards');
 
-    // No random shuffling in feed or menu
+    // No random shuffling in feed
     expect(feedSrc).not.toContain('Math.random');
 
     // Responsive @600.webp srcSet present on MicroTaskCard
     expect(cardSrc).toContain('microTaskImageSrcSet');
     expect(cardSrc).toContain('srcSet={srcSet}');
 
-    // Sandboxed in-place iframe and filtered diamond_transactions realtime listener
-    expect(menuSrc).toContain('sandbox="allow-scripts allow-forms allow-same-origin"');
+    // Zero <iframe> tags in MicroTasksMenu (HubFrame is the single sanctioned iframe in src/)
+    expect(menuSrc).not.toMatch(/<iframe\b/i);
+    expect(menuSrc).toContain('useInTabLobby');
+    expect(menuSrc).toContain("'OPEN_HUB_TAB'");
     expect(menuSrc).toContain("table: 'diamond_transactions'");
     expect(menuSrc).toContain('filter: `user_id=eq.${userId}`');
   });
@@ -156,7 +157,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump or ext
     ]);
   });
 
-  it('windows 600+ micro tasks at 48 per page, supports sorting/filtering/compact view, and opens partner tasks in-place inside Kings Club', async () => {
+  it('windows 120+ micro tasks at 48 per page, supports sorting/filtering/compact view, opens the in-place Kings Club Offer Detail Modal, and fires Realtime credit toast', async () => {
     const survey = buildOffer({
       id: 'smarter:survey',
       provider: 'smarterpoker',
@@ -294,16 +295,11 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump or ext
     expect(searchedCards[0]?.textContent).toContain('2 Milestones');
     expect(searchedCards[0]?.textContent).toContain('Matched');
 
-    // Clicking partner offer opens in-place Kings Club modal drawer with iframe (NO /hub/smarter-rewards bounce!)
+    // Clicking partner offer opens in-place Kings Club Offer Detail & Milestone Modal (ZERO immediate bounce!)
     fireEvent.click(searchedCards[0] as HTMLElement);
     const dialog = await screen.findByRole('dialog', { name: 'Galactic Empire Quest' });
     expect(within(dialog).getByText(/Milestone Checklist \(2\)/)).toBeTruthy();
     expect(within(dialog).getByText(/50% Screen-Out Guarantee/)).toBeTruthy();
-    await waitFor(() => {
-      const iframe = dialog.querySelector('iframe.micro-task-modal__frame');
-      expect(iframe).toBeTruthy();
-      expect(iframe?.getAttribute('src')).toBe('https://offerwall.gg/click/task-1');
-    });
     expect(onAssignOut).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close Task Drawer' }));
 
@@ -335,7 +331,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump or ext
     expect(rtState.removedChannels).toBe(1);
   });
 
-  it('navigates Smarter.Poker Player Survey to /hub/player-survey, hands off store installs via /api/offerwall/out with checklist modal open, and exposes /hub/smarter-rewards fallback ONLY when frameBlocked', async () => {
+  it('launches store installs via /api/offerwall/out keeping In-Progress modal open, and routes Hub tasks through inTabLobby.openHub / OPEN_HUB_TAB / location.assign', async () => {
     const survey = buildOffer({
       id: 'smarter:survey',
       provider: 'smarterpoker',
@@ -357,15 +353,15 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump or ext
       estimatedMinutes: 3,
       clickUrl: 'https://admantum.com/click/store-1',
     });
-    const blockedTask = buildOffer({
-      id: 'offery:blocked-frame',
+    const webTask = buildOffer({
+      id: 'offery:web-survey',
       provider: 'offery',
-      title: 'Strict Frame Survey',
+      title: 'Opinion Web Survey',
       image: 'https://smarter.poker/images/micro-tasks/surveys-02.webp',
       category: 'surveys',
       payoutDiamonds: 300,
       estimatedMinutes: 6,
-      clickUrl: 'https://offery.io/click/blocked-frame',
+      clickUrl: 'https://offery.io/click/web-survey',
     });
 
     vi.stubGlobal(
@@ -382,14 +378,14 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump or ext
             }),
           };
         }
-        if (url.startsWith('/api/offerwall/launch') && url.includes('blocked-frame')) {
+        if (url.startsWith('/api/offerwall/launch') && url.includes('web-survey')) {
           return {
             ok: true,
             status: 200,
             json: async () => ({
               mode: 'frame',
-              frameUrl: 'https://offery.io/click/blocked-frame',
-              frameBlocked: true,
+              frameUrl: 'https://offery.io/click/web-survey',
+              frameBlocked: false,
             }),
           };
         }
@@ -398,53 +394,78 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump or ext
     );
 
     const onAssignOut = vi.fn();
+    const openHub = vi.fn(() => false);
+    const inTabNav: InTabLobbyNav = {
+      openTournament: vi.fn(),
+      openHub,
+      goBack: vi.fn(),
+    };
+
     render(
       createElement(
         MemoryRouter,
         null,
-        createElement(MicroTasksMenu, {
-          userId: 'player-42',
-          feed: {
-            status: 'ready',
-            offers: [survey, storeTask, blockedTask],
-            inProgressOffers: [],
-            completedOffers: [],
-            error: '',
-          },
-          onRefresh: vi.fn(),
-          onAssignOut,
-        })
+        createElement(
+          InTabLobbyContext.Provider,
+          { value: inTabNav },
+          createElement(MicroTasksMenu, {
+            userId: 'player-42',
+            feed: {
+              status: 'ready',
+              offers: [survey, storeTask, webTask],
+              inProgressOffers: [],
+              completedOffers: [],
+              error: '',
+            },
+            onRefresh: vi.fn(),
+            onAssignOut,
+          })
+        )
       )
     );
 
-    // 1. Smarter.Poker Player Survey navigates directly to /hub/player-survey
     const cards = document.querySelectorAll('.micro-task-card');
-    fireEvent.click(cards[0] as HTMLElement);
-    await waitFor(() => expect(onAssignOut).toHaveBeenCalledWith('/hub/player-survey'));
-    onAssignOut.mockClear();
 
-    // 2. Store install hands off via /api/offerwall/out while keeping In Progress checklist modal open underneath
+    // 1. When inTabLobby.openHub returns true, Smarter.Poker Player Survey opens inside the in-tab HubFrame
+    openHub.mockReturnValueOnce(true);
+    fireEvent.click(cards[0] as HTMLElement);
+    await waitFor(() => expect(openHub).toHaveBeenCalledWith('/hub/player-survey'));
+    expect(onAssignOut).not.toHaveBeenCalled();
+
+    // 2. Store install task opens Kings Club modal, and tapping Launch Task triggers /api/offerwall/out while keeping In-Progress modal open
     fireEvent.click(cards[1] as HTMLElement);
     const storeDialog = await screen.findByRole('dialog', { name: 'Install Poker Companion' });
+    fireEvent.click(within(storeDialog).getByRole('button', { name: 'Launch Task' }));
     await waitFor(() =>
       expect(onAssignOut).toHaveBeenCalledWith(
         '/api/offerwall/out?u=' + encodeURIComponent('https://apps.apple.com/us/app/id999999')
       )
     );
     expect(within(storeDialog).getByText(/Task In Progress:/)).toBeTruthy();
-    expect(within(storeDialog).queryByText('Continue In Smarter Rewards')).toBeNull();
     fireEvent.click(within(storeDialog).getByRole('button', { name: 'Close Task Drawer' }));
     onAssignOut.mockClear();
 
-    // 3. frameBlocked task exposes deep-link /hub/smarter-rewards?offer=<id> fallback button
+    // 3. With live tables open (data-ca-live-tables > 0) and openHub returning false, web/survey task emits OPEN_HUB_TAB
+    document.body.setAttribute('data-ca-live-tables', '2');
     fireEvent.click(cards[2] as HTMLElement);
-    const blockedDialog = await screen.findByRole('dialog', { name: 'Strict Frame Survey' });
-    const fallbackBtn = await within(blockedDialog).findByRole('button', {
-      name: 'Continue In Smarter Rewards',
+    const webDialog = await screen.findByRole('dialog', { name: 'Opinion Web Survey' });
+    fireEvent.click(within(webDialog).getByRole('button', { name: 'Launch Task' }));
+    await waitFor(() =>
+      expect(rtState.busEmit).toHaveBeenCalledWith('OPEN_HUB_TAB', {
+        path: '/hub/smarter-rewards?offer=' + encodeURIComponent('offery:web-survey'),
+        requestedBy: 'player-42',
+      })
+    );
+    expect(onAssignOut).not.toHaveBeenCalled();
+
+    // 4. With 0 live tables and openHub returning false, tapping Open Task Tab Again falls through to location.assign
+    document.body.setAttribute('data-ca-live-tables', '0');
+    const reopenBtn = await within(webDialog).findByRole('button', {
+      name: 'Open Task Tab Again',
     });
-    fireEvent.click(fallbackBtn);
+    fireEvent.click(reopenBtn);
     expect(onAssignOut).toHaveBeenCalledWith(
-      '/hub/smarter-rewards?offer=' + encodeURIComponent('offery:blocked-frame')
+      '/hub/smarter-rewards?offer=' + encodeURIComponent('offery:web-survey')
     );
   });
 });

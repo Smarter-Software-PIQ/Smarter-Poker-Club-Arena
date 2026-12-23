@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
+import { useInTabLobby } from '../../context/InTabLobbyContext';
 import { reportError } from '../../utils/errorReporter';
 import { promoBannerUrl } from '../../lib/promoArt';
 import {
@@ -10,6 +11,7 @@ import {
   MICRO_TASK_PAGE_SIZE,
   MICRO_TASK_SORT_OPTIONS,
   MICRO_TASK_TIME_OPTIONS,
+  buildFrameBlockedFallbackPath,
   launchPartnerMicroTask,
   microTaskImageSrcSet,
   microTaskStartPath,
@@ -43,7 +45,7 @@ export interface MicroTasksMenuProps {
 
 type ModalState = {
   offer: EarnOffer;
-  loading: boolean;
+  launching: boolean;
   outcome: PartnerLaunchOutcome | null;
   inProgressItem: EarnInProgressOffer | null;
 };
@@ -57,6 +59,7 @@ export default function MicroTasksMenu({
   onAssignOut,
 }: MicroTasksMenuProps) {
   const navigate = useNavigate();
+  const inTabLobby = useInTabLobby();
 
   const [statusTab, setStatusTab] = useState<MicroTaskStatusTab>('available');
   const [viewMode, setViewMode] = useState<MicroTaskViewMode>('cards');
@@ -88,6 +91,20 @@ export default function MicroTasksMenu({
       window.location.assign(href);
     },
     [onAssignOut]
+  );
+
+  // Sanctioned Club Arena -> World Hub navigation seam (HubFrame is the single app iframe).
+  const openHubDestination = useCallback(
+    (targetPath: string) => {
+      if (inTabLobby?.openHub(targetPath)) return;
+      const liveTables = Number(document.body?.getAttribute('data-ca-live-tables') ?? '0');
+      if (liveTables > 0) {
+        masterBus.emit?.('OPEN_HUB_TAB', { path: targetPath, requestedBy: userId });
+        return;
+      }
+      assignOut(targetPath);
+    },
+    [assignOut, inTabLobby, userId]
   );
 
   // Reset windowed pagination whenever sort/filter/tab changes.
@@ -224,11 +241,11 @@ export default function MicroTasksMenu({
     return () => observer.disconnect();
   }, [hasMore, filteredOffers.length]);
 
-  const handleStartOffer = useCallback(
+  const handleSelectOffer = useCallback(
     async (offer: EarnOffer) => {
       onOfferTap?.();
 
-      // Internal first-party Smarter.Poker Player Survey navigates directly inside Smarter.Poker.
+      // Internal first-party Smarter.Poker Player Survey opens directly via Club Arena's Hub tab seam.
       const directPath = microTaskStartPath(offer);
       if (directPath && !directPath.startsWith('/api/offerwall/out')) {
         const {
@@ -241,7 +258,7 @@ export default function MicroTasksMenu({
         const token = sessionError ? undefined : session?.access_token;
         if (token) void recordMicroTaskStart(offer, token);
         if (directPath.startsWith('/hub/')) {
-          assignOut(directPath);
+          openHubDestination(directPath);
         } else {
           navigate(directPath);
         }
@@ -255,27 +272,46 @@ export default function MicroTasksMenu({
       setClaimFeedback('');
       setModal({
         offer,
-        loading: true,
+        launching: false,
         outcome: null,
         inProgressItem: matchingInProgress,
       });
+    },
+    [feed.inProgressOffers, navigate, onOfferTap, openHubDestination]
+  );
+
+  const handleLaunchFromModal = useCallback(
+    async (offer: EarnOffer) => {
+      setModal((current) =>
+        current && current.offer.id === offer.id
+          ? { ...current, launching: true, outcome: null }
+          : current
+      );
 
       const outcome = await launchPartnerMicroTask(offer, { userId });
       setModal((current) => {
         if (!current || current.offer.id !== offer.id) return current;
         return {
           ...current,
-          loading: false,
+          launching: false,
           outcome,
         };
       });
 
       if (outcome.mode === 'store') {
         assignOut(outcome.storeOutPath);
+      } else if (outcome.mode === 'internal') {
+        if (outcome.path.startsWith('/hub/')) {
+          openHubDestination(outcome.path);
+        } else {
+          navigate(outcome.path);
+        }
+      } else if (outcome.mode === 'frame' || outcome.mode === 'blocked') {
+        openHubDestination(buildFrameBlockedFallbackPath(offer));
       }
       void onRefreshRef.current();
     },
-    [assignOut, feed.inProgressOffers, navigate, onOfferTap, userId]
+    [assignOut, navigate, openHubDestination, userId]
   );
 
   const handleOpenInProgressItem = useCallback(
@@ -303,9 +339,15 @@ export default function MicroTasksMenu({
         completed: false,
         blocked: false,
       };
-      void handleStartOffer(matchedOffer);
+      setClaimFeedback('');
+      setModal({
+        offer: matchedOffer,
+        launching: false,
+        outcome: null,
+        inProgressItem: item,
+      });
     },
-    [feed.offers, handleStartOffer]
+    [feed.offers]
   );
 
   const handleMissingClaim = useCallback(async (item: EarnInProgressOffer) => {
@@ -520,7 +562,7 @@ export default function MicroTasksMenu({
                 key={offer.id}
                 offer={offer}
                 viewMode={viewMode}
-                onStart={(item) => void handleStartOffer(item)}
+                onStart={(item) => void handleSelectOffer(item)}
               />
             ))}
           </div>
@@ -702,16 +744,38 @@ export default function MicroTasksMenu({
             )}
 
             <div className="micro-task-modal__body">
-              {modal.loading && (
-                <div className="micro-task-modal__notice" role="status">
-                  Preparing Task Inside Kings Club...
+              {modal.offer.description && (
+                <div className="micro-task-modal__notice">
+                  <p>{modal.offer.description}</p>
                 </div>
               )}
 
-              {!modal.loading && modal.outcome?.mode === 'store' && (
+              {modal.launching && (
+                <div className="micro-task-modal__notice" role="status">
+                  Preparing Task Launch...
+                </div>
+              )}
+
+              {!modal.launching && !modal.outcome && (
+                <div className="micro-task-modal__notice">
+                  <p>
+                    Review The Reward And Objectives Above, Then Tap Launch Task To Begin And Track
+                    Your Progress Inside Kings Club.
+                  </p>
+                  <button
+                    type="button"
+                    className="micro-task-modal__cta"
+                    onClick={() => void handleLaunchFromModal(modal.offer)}
+                  >
+                    Launch Task
+                  </button>
+                </div>
+              )}
+
+              {!modal.launching && modal.outcome?.mode === 'store' && (
                 <div className="micro-task-modal__notice" role="status">
                   <p>
-                    Task In Progress: Complete The App Install And Objectives Below To Receive Your{' '}
+                    Task In Progress: Complete The App Install And Objectives Above To Receive Your{' '}
                     {modal.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds Automatically.
                   </p>
                   <button
@@ -726,31 +790,24 @@ export default function MicroTasksMenu({
                 </div>
               )}
 
-              {!modal.loading && modal.outcome?.mode === 'frame' && (
-                <iframe
-                  className="micro-task-modal__frame"
-                  title={modal.offer.title}
-                  src={modal.outcome.frameUrl}
-                  sandbox="allow-scripts allow-forms allow-same-origin"
-                />
-              )}
+              {!modal.launching &&
+                (modal.outcome?.mode === 'frame' || modal.outcome?.mode === 'blocked') && (
+                  <div className="micro-task-modal__notice" role="status">
+                    <p>
+                      Task In Progress: Complete The Task To Receive Your{' '}
+                      {modal.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds Automatically.
+                    </p>
+                    <button
+                      type="button"
+                      className="micro-task-modal__cta"
+                      onClick={() => openHubDestination(buildFrameBlockedFallbackPath(modal.offer))}
+                    >
+                      Open Task Tab Again
+                    </button>
+                  </div>
+                )}
 
-              {!modal.loading && modal.outcome?.mode === 'blocked' && (
-                <div className="micro-task-modal__notice" role="status">
-                  <p>This Partner Requires Opening In The Full Smarter Rewards Frame.</p>
-                  <button
-                    type="button"
-                    className="micro-task-modal__cta"
-                    onClick={() =>
-                      modal.outcome?.mode === 'blocked' && assignOut(modal.outcome.fallbackPath)
-                    }
-                  >
-                    Continue In Smarter Rewards
-                  </button>
-                </div>
-              )}
-
-              {!modal.loading && modal.outcome?.mode === 'refused' && (
+              {!modal.launching && modal.outcome?.mode === 'refused' && (
                 <div className="micro-task-modal__notice" role="alert">
                   <p>{modal.outcome.error}</p>
                 </div>

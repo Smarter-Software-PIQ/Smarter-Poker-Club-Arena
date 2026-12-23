@@ -998,18 +998,9 @@
 
 .micro-task-modal__body {
   flex: 1 1 auto;
-  min-height: 240px;
   display: flex;
   flex-direction: column;
   overflow: auto;
-}
-
-.micro-task-modal__frame {
-  width: 100%;
-  flex: 1 1 auto;
-  min-height: 56dvh;
-  border: 0;
-  background: #fff;
 }
 
 .micro-task-modal__notice {
