@@ -32,6 +32,7 @@ import { checkClubReferralUnverified } from '../../services/ClubReferralRakeServ
 import PromoArt from './PromoArt';
 import PromoCampaignCard from './PromoCampaignCard';
 import PromoEngine from './PromoEngine';
+import PromoDepositSetup from './PromoDepositSetup';
 import {
   campaignIsReady,
   campaignShows,
@@ -61,6 +62,8 @@ interface Props {
   /** Which pill the page has lit: what can be taken now, the free events still
    *  to start, the micro tasks, or everything. */
   view?: PromoView;
+  /** Written into the text a player sends to make a first deposit. */
+  playerNumber?: string | null;
 }
 export type PromoView = 'active' | 'upcoming' | 'micro' | 'all';
 /** The next few are the offer; the tournament lobby is the full schedule. */
@@ -111,6 +114,7 @@ export default function ClubPromotions({
   onTournament,
   onSummary,
   view = 'all',
+  playerNumber,
 }: Props) {
   const navigate = useNavigate();
   const { offer, localVip } = useVipMenuOffer(userId, true);
@@ -122,6 +126,8 @@ export default function ClubPromotions({
   const [ownerUnread, setOwnerUnread] = useState(false);
   const [engineUnread, setEngineUnread] = useState(false);
   const [showBBJInfo, setShowBBJInfo] = useState(false);
+  const [hostUnread, setHostUnread] = useState(false);
+  const hostSwitch = useRef<HTMLElement>(null);
   const busy = useRef(false);
   const latest = useRef(0);
 
@@ -262,6 +268,11 @@ export default function ClubPromotions({
       onOpenBBJ={() => {
         recordOfferTap(clubId, 'jackpot');
         setShowBBJInfo(true);
+      }}
+      playerNumber={playerNumber}
+      onSetup={() => {
+        hostSwitch.current?.scrollIntoView({ block: 'center' });
+        hostSwitch.current?.querySelector('input')?.focus({ preventScroll: true });
       }}
     />
   );
@@ -429,6 +440,14 @@ export default function ClubPromotions({
           {lead.map(card)}
         </section>
       )}
+      {/* The owner's or agent's switch sits under the bonus it turns on. */}
+      <PromoDepositSetup
+        ref={hostSwitch}
+        clubId={clubId}
+        round={round}
+        onRead={setHostUnread}
+        onSaved={() => void reload()}
+      />
       {(notice || (showNow && (!data || waiting.length + claimable.length > 0))) && (
         <section
           className="arena-case arena-ops-case club-offers-list"
@@ -529,7 +548,7 @@ export default function ClubPromotions({
             {showNow && standing}
           </div>
           {showNow && referral && <ReferralProgress referral={referral} />}
-          {(data?.partial || ownerUnread || engineUnread) && (
+          {(data?.partial || ownerUnread || engineUnread || hostUnread) && (
             <div className="club-offers-retry">
               Some Offers Could Not Be Checked
               <button type="button" onClick={() => void reload()}>

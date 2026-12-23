@@ -1,0 +1,9 @@
+{
+  "id": "diamond-spins-show-no-odds",
+  "rule": "Diamond Spins show a player no odds",
+  "words": "you don't need to show the odds of the game. thats internal use only.",
+  "wordsKind": "verbatim",
+  "date": "2026-12-22",
+  "dateSource": "stated in the law",
+  "law": "tests/diamond-spins-show-no-odds.law.test.ts"
+}

@@ -20,8 +20,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { surfacePin } from '../helpers/surfacePin';
 
 const LIMITS = {
-  rabbitHunts: { used: 12, limit: 100 },
-  timeBankSeconds: { used: 40, limit: 120 },
+  rabbitHunts: { used: 12, limit: 500 },
+  timeBankSeconds: { used: 40, limit: 4000 },
   emojis: { used: 300, limit: 1200 },
   tags: { used: 7, limit: 1000 },
   throwables: { used: 499, limit: 500 },
@@ -51,8 +51,9 @@ vi.mock('../../src/hooks/useVipIntroEligibility', () => ({
 }));
 vi.mock('../../src/services/VIPService', () => ({
   VIP_MONTHLY_ALLOWANCES: {
-    rabbitHunts: 100,
-    timeBankSeconds: 120,
+    rabbitHunts: 500,
+    timeBankSeconds: 4000,
+    timeBanks: 200,
     emojis: 1200,
     tags: 1000,
     throwables: 500,

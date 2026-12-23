@@ -11,6 +11,8 @@
 
 import { noteCashSeatVacated } from '../../cluster/cashSeatCommittedSignal.js';
 import { supabase } from './client.js';
+import { runInBackgroundDbLane } from './backgroundDatabaseBulkhead.js';
+import { bindToProcessRoot } from './dataActorContext.js';
 import { pushFinancialUpdate } from '../financialPush.js';
 import { pushWaitlistSeatOpen } from '../waitlistSeatPush.js';
 import { reportError } from '../errorReporter.js';
@@ -510,57 +512,61 @@ export async function atomicCashout(
  *                           person waiting for a seat (Dan 2026-08-29)
  */
 export async function notifyWaitlistSeatOpen(tableId: string): Promise<void> {
-  try {
-    const { data, error } = await supabase.rpc('fn_offer_open_seat', {
-      p_table_id: tableId,
-    });
+  await bindToProcessRoot(() =>
+    runInBackgroundDbLane('waitlist_seat_offer', async () => {
+      try {
+        const { data, error } = await supabase.rpc('fn_offer_open_seat', {
+          p_table_id: tableId,
+        });
 
-    if (error) {
-      console.warn(`[Waitlist] seat offer failed for ${tableId.slice(0, 8)}: ${error.message}`);
-      return;
-    }
+        if (error) {
+          console.warn(`[Waitlist] seat offer failed for ${tableId.slice(0, 8)}: ${error.message}`);
+          return;
+        }
 
-    const result = (data ?? {}) as {
-      ok?: boolean;
-      reason?: string;
-      user_id?: string;
-      table_name?: string;
-      notification_id?: string;
-      hold_expires_in_seconds?: number;
-      offers_expired?: number;
-    };
+        const result = (data ?? {}) as {
+          ok?: boolean;
+          reason?: string;
+          user_id?: string;
+          table_name?: string;
+          notification_id?: string;
+          hold_expires_in_seconds?: number;
+          offers_expired?: number;
+        };
 
-    if (result.offers_expired && result.offers_expired > 0) {
-      console.log(
-        `[Waitlist] reclaimed ${result.offers_expired} lapsed offer(s) at ${tableId.slice(0, 8)}`
-      );
-    }
+        if (result.offers_expired && result.offers_expired > 0) {
+          console.log(
+            `[Waitlist] reclaimed ${result.offers_expired} lapsed offer(s) at ${tableId.slice(0, 8)}`
+          );
+        }
 
-    if (!result.ok) {
-      // Every one of these is ordinary: the table filled again, it is a
-      // tournament table, or nobody human is queued. Logged at debug volume
-      // only for the reasons that are worth seeing.
-      if (result.reason && result.reason !== 'nobody_waiting') {
-        console.log(`[Waitlist] no offer at ${tableId.slice(0, 8)}: ${result.reason}`);
+        if (!result.ok) {
+          // Every one of these is ordinary: the table filled again, it is a
+          // tournament table, or nobody human is queued. Logged at debug volume
+          // only for the reasons that are worth seeing.
+          if (result.reason && result.reason !== 'nobody_waiting') {
+            console.log(`[Waitlist] no offer at ${tableId.slice(0, 8)}: ${result.reason}`);
+          }
+          return;
+        }
+
+        if (result.user_id) {
+          pushWaitlistSeatOpen(result.user_id, {
+            tableId,
+            tableName: result.table_name ?? null,
+            holdSeconds: result.hold_expires_in_seconds ?? null,
+            notificationId: result.notification_id ?? null,
+          });
+        }
+
+        console.log(
+          `[Waitlist] Notified ${String(result.user_id ?? '').slice(0, 8)} - seat open at ${tableId.slice(0, 8)}`
+        );
+      } catch (e) {
+        console.warn(`[Waitlist] notify failed for table ${tableId}:`, e);
       }
-      return;
-    }
-
-    if (result.user_id) {
-      pushWaitlistSeatOpen(result.user_id, {
-        tableId,
-        tableName: result.table_name ?? null,
-        holdSeconds: result.hold_expires_in_seconds ?? null,
-        notificationId: result.notification_id ?? null,
-      });
-    }
-
-    console.log(
-      `[Waitlist] Notified ${String(result.user_id ?? '').slice(0, 8)} - seat open at ${tableId.slice(0, 8)}`
-    );
-  } catch (e) {
-    console.warn(`[Waitlist] notify failed for table ${tableId}:`, e);
-  }
+    })
+  )();
 }
 
 /* Two short waits inside one hand boundary, the same budget the post-hand
@@ -634,6 +640,25 @@ export interface LeavePendingDealWait {
   onDetachedWork: (work: Promise<void>) => void;
   /** A seat whose cash-out committed after the wait ended: the returned list no longer carries it. */
   onLateDeparted?: (userId: string, occupancyId: string) => void;
+  /** Optional readLeavePendingSeats promise overlapped with chip_continuity (CA-P5-3). */
+  prefetchedPendingSeats?: Promise<PendingLeaveSeat[]> | null;
+}
+
+export const SUPPORTS_PREFETCHED_LEAVE_PENDING = Symbol.for(
+  'ca.processLeavePending.supportsPrefetch'
+);
+
+const prefetchedLeaveSeatsByTable = new Map<string, Promise<PendingLeaveSeat[]>>();
+
+/**
+ * Stages a valid single-use `readLeavePendingSeats(tableId)` promise prefetched
+ * alongside `chip_continuity` when `dealWait` is absent (e.g. halted/Lightning).
+ */
+export function primePrefetchedLeavePendingSeats(
+  tableId: string,
+  promise: Promise<PendingLeaveSeat[]>
+): void {
+  prefetchedLeaveSeatsByTable.set(tableId, promise);
 }
 
 /** processLeavePending's last two arguments, for callers that add them only when needed. */
@@ -669,6 +694,11 @@ export async function readLeavePendingSeats(
   diagnostic?: LeavePendingOperation
 ): Promise<PendingLeaveSeat[]> {
   diagnostic?.phase('table_seats_query');
+  const stagedPrefetch = prefetchedLeaveSeatsByTable.get(tableId) ?? null;
+  if (stagedPrefetch !== null) {
+    prefetchedLeaveSeatsByTable.delete(tableId);
+    return stagedPrefetch;
+  }
   let pendingSeats: PendingLeaveSeat[] | null = null;
   let pendingReadError: { message?: string; code?: unknown } | null = null;
   for (let attempt = 0; ; attempt++) {
@@ -765,7 +795,12 @@ export async function processLeavePending(
    * 2026-12-17: how long the next deal waits for these cash-outs. Absent:
    * the sweep waits for every one of them, as it always did.
    */
-  dealWait?: LeavePendingDealWait
+  dealWait?: LeavePendingDealWait,
+  /**
+   * CA-P5-3: optional `readLeavePendingSeats(tableId)` promise prefetched
+   * alongside `chip_continuity` so step 6 `leave_pending` pays 0 ms when empty.
+   */
+  prefetchedPendingSeats?: Promise<PendingLeaveSeat[]> | null
 ): Promise<Array<{ userId: string; occupancyId: string }>> {
   /* Deliberately does NOT select `stack`. This query only ENUMERATES which
      seats asked to leave; the amount comes from the locked read inside
@@ -862,7 +897,12 @@ export async function processLeavePending(
     dispatchedUsers.has(seat.user_id) ||
     departureCashoutsInFlight.has(seat.occupancy_id);
 
-  // Start enumerating all leave_pending seats immediately.
+  // Start enumerating all leave_pending seats immediately (or reuse a valid
+  // promise prefetched concurrently alongside chip_continuity).
+  const explicitPrefetch = prefetchedPendingSeats ?? dealWait?.prefetchedPendingSeats ?? null;
+  if (explicitPrefetch !== null) {
+    primePrefetchedLeavePendingSeats(tableId, explicitPrefetch);
+  }
   const pendingSeatsPromise = readLeavePendingSeats(tableId, diagnostic);
 
   // Wave 7B: If caller passed confirmed knownLeavingSeats, launch their
@@ -995,3 +1035,7 @@ export async function processLeavePending(
   // players who cashed out. Without this, DisconnectEngine.playerStates leaks.
   return cashedOut;
 }
+Object.defineProperty(processLeavePending, SUPPORTS_PREFETCHED_LEAVE_PENDING, {
+  value: true,
+  enumerable: false,
+});

@@ -103,15 +103,38 @@ describe('a fenced generation may read its own time bank receipt', () => {
     expect(SQL.match(/^BEGIN;$/gm)?.length).toBe(1);
     expect(SQL.match(/^COMMIT;$/gm)?.length).toBe(1);
     expect(SQL).not.toMatch(/^GRANT /m);
+    const laterFiles = readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql') && f > FILE);
+    const later = laterFiles.filter((f) =>
+      readFileSync(join(MIGRATIONS, f), 'utf8').includes(
+        'FUNCTION smarter_private.fn_smarter_data_api_pre_request('
+      )
+    );
+    expect(later).toEqual([]);
+  });
+
+  /**
+   * 2026-12-22: 20261223044912 redefines fn_consume_time_bank so the monthly
+   * VIP seconds come from fn_vip_monthly_allowance('time_bank_seconds')
+   * instead of the literal 120. That is the one later definition, and the
+   * fenced receipt read is this law's to keep: a later body must be the body
+   * above with nothing changed but that allowance, so the marker is still
+   * answered only from a committed receipt, before any lock or write.
+   */
+  it('a later definition of fn_consume_time_bank keeps this body, changing only the VIP allowance', () => {
     const later = readdirSync(MIGRATIONS)
       .filter((f) => f.endsWith('.sql') && f > FILE)
-      .filter((f) => {
-        const t = readFileSync(join(MIGRATIONS, f), 'utf8');
-        return (
-          t.includes('FUNCTION smarter_private.fn_smarter_data_api_pre_request(') ||
-          t.includes('FUNCTION public.fn_consume_time_bank(')
-        );
-      });
-    expect(later).toEqual([]);
+      .filter((f) =>
+        readFileSync(join(MIGRATIONS, f), 'utf8').includes('FUNCTION public.fn_consume_time_bank(')
+      );
+    expect(later).toEqual(['20261223044912_vip_monthly_allowances_have_one_server_source.sql']);
+    for (const f of later) {
+      const sql = readFileSync(join(MIGRATIONS, f), 'utf8');
+      const at = sql.indexOf('FUNCTION public.fn_consume_time_bank(');
+      const open = sql.indexOf('AS $function$', at) + 'AS $function$'.length;
+      const now = sql.slice(open, sql.indexOf('$function$', open));
+      const call = "public.fn_vip_monthly_allowance('time_bank_seconds')";
+      expect(now.split(call).length, f).toBe(2);
+      expect(md5(now.replace(call, '120')), f).toBe(D.ctb_post);
+    }
   });
 });

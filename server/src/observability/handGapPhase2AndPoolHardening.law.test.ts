@@ -1098,6 +1098,7 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
     e.dealingHaltLock = false;
     e.tournamentMovePauseOwners = new Set();
     e.postHandTasksPromise = null;
+    e.refreshOperatorFloor = vi.fn(async () => {});
     e.refreshRakeConfig = vi.fn(async () => {});
     e.refreshDealingHalt = vi.fn(async () => {});
 
@@ -1470,6 +1471,7 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
       e.tournamentMovePauseOwners = new Set();
       e.postHandTasksPromise = null;
       e.f06CurrentPermit = null;
+      e.refreshOperatorFloor = vi.fn(async () => {});
 
       let allocCalls = 0;
       e.allocateGlobalHandNumber = vi.fn(async () => {

@@ -114,11 +114,11 @@
   cursor: default;
 }
 .promise {
-  color: #ffd98a;
+  color: #a0e6ff;
   font-weight: 700;
 }
 .entry[data-guarantee='super'] > span {
-  color: #ffd98a;
+  color: #a0e6ff;
 }
 .total {
   margin: 0;
@@ -127,7 +127,7 @@
 }
 .short {
   margin: 0;
-  color: #ffc68a;
+  color: #a0e6ff;
 }
 .links {
   display: flex;
