@@ -363,7 +363,8 @@ import {
 import { askToSignInAgain, isDeadSessionRefusal } from '../lib/deadSessionRefusal';
 import { useTableWebSocket } from '../services/TableWebSocket';
 import { supabase, getAuthUser } from '../lib/supabase';
-import { ownProfile } from '../lib/ownProfile';
+import * as ownProfileMod from '../lib/ownProfile';
+const { ownProfile } = ownProfileMod;
 import { playableLevelSeconds } from '../utils/tournamentPlayableClock';
 import { parseBlindStructure } from '../utils/parseBlindStructure';
 import {
@@ -2955,11 +2956,18 @@ function LiveTablePage({
       heroProfileUserIdRef.current = user.id;
       if (isMounted.current) setUserId(user.id);
       try {
-        const { data: profile, error: profileErr } = await supabase
-          .from('profiles')
-          .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
-          .eq('id', user.id)
-          .maybeSingle();
+        const heroCols = `${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`;
+        const cachedHero =
+          typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+            ? await ownProfileMod.readCachedOrInFlightOwnProfile<any>(user.id, heroCols)
+            : null;
+        const { data: profile, error: profileErr } =
+          cachedHero ??
+          (await supabase
+            .from('profiles')
+            .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
+            .eq('id', user.id)
+            .maybeSingle());
         /* ROUND 9 (2026-08-29): a FAILED read used to fall through as an
            empty profile - the hero became 'Player' AND persistIdentity below
            overwrote the first-paint cache with nulls, so the failure
@@ -8232,7 +8240,19 @@ function LiveTablePage({
             .eq('user_id', userId)
             .maybeSingle(),
           supabase.from('clubs').select('union_id').eq('id', clubId).maybeSingle(),
-          supabase.from('profiles').select('is_admin').eq('id', userId).maybeSingle(),
+          (async () => {
+            const cachedOwn =
+              typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+                ? await ownProfileMod.readCachedOrInFlightOwnProfile<{ is_admin?: boolean | null }>(
+                    userId,
+                    'is_admin'
+                  )
+                : null;
+            return (
+              cachedOwn ??
+              (await supabase.from('profiles').select('is_admin').eq('id', userId).maybeSingle())
+            );
+          })(),
         ]);
         if (cancelled) return;
         if (membershipErr) reportError(membershipErr, 'TablePage.observerChat.membership');
@@ -17532,9 +17552,16 @@ function LiveTablePage({
     if (heroProfileUserIdRef.current === userId) return;
     heroProfileUserIdRef.current = userId;
     let alive = true;
-    void Promise.resolve(
-      supabase.from('profiles').select(PLAYER_NAME_COLUMNS).eq('id', userId).maybeSingle()
-    )
+    void (async () => {
+      const cachedOwn =
+        typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+          ? await ownProfileMod.readCachedOrInFlightOwnProfile<any>(userId, PLAYER_NAME_COLUMNS)
+          : null;
+      return (
+        cachedOwn ??
+        (await supabase.from('profiles').select(PLAYER_NAME_COLUMNS).eq('id', userId).maybeSingle())
+      );
+    })()
       .then(({ data, error }) => {
         if (!alive || heroProfileUserIdRef.current !== userId) return;
         if (error) {
@@ -17680,6 +17707,7 @@ function LiveTablePage({
     let isMounted = true;
     let durableCompletionRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let bountyMapPollTimer: ReturnType<typeof setInterval> | null = null;
+    let bountyMapVisibilityHandler: (() => void) | null = null;
     let breakPgChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
     let breakPgChanKey: string | null = null;
     let durableCompletionRetryCycle = 0;
@@ -18801,7 +18829,13 @@ function LiveTablePage({
                being priced against. One bounded read on a slow cadence keeps
                every badge true; a failed read keeps the map the table has. */
             const refreshBountyMap = async (attempt = 0): Promise<void> => {
-              if (!isMounted || document.hidden) return;
+              if (
+                !isMounted ||
+                document.hidden ||
+                (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+              ) {
+                return;
+              }
               const gen = bountyMapGenRef.current;
               const seatedIds = getSeatedBountyUserIds();
               let bountyQuery = supabase
@@ -18837,12 +18871,27 @@ function LiveTablePage({
                head shows on the next snapshot rather than up to 30s later. */
             bountyMapRefreshRef.current = refreshBountyMap;
             if (bountyMapPollTimer) clearInterval(bountyMapPollTimer);
+            if (bountyMapVisibilityHandler && typeof document !== 'undefined') {
+              document.removeEventListener('visibilitychange', bountyMapVisibilityHandler);
+            }
             bountyMapPollTimer = setInterval(() => {
               // Every seat carries the engine's head: its own reads keep them
               // true, so this poll would only repeat them.
               if (!seatsNeedLedgerHeadsRef.current) return;
               void refreshBountyMap();
             }, BOUNTY_HEAD_POLL_MS);
+            bountyMapVisibilityHandler = () => {
+              if (
+                typeof document !== 'undefined' &&
+                document.visibilityState === 'visible' &&
+                seatsNeedLedgerHeadsRef.current
+              ) {
+                void refreshBountyMap();
+              }
+            };
+            if (typeof document !== 'undefined') {
+              document.addEventListener('visibilitychange', bountyMapVisibilityHandler);
+            }
           } else if (tournData?.spin_multiplier) {
             setTableState((prev) => ({
               ...prev,
@@ -20927,6 +20976,10 @@ function LiveTablePage({
       if (bountyMapPollTimer) {
         clearInterval(bountyMapPollTimer);
         bountyMapPollTimer = null;
+      }
+      if (bountyMapVisibilityHandler && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', bountyMapVisibilityHandler);
+        bountyMapVisibilityHandler = null;
       }
       if (rebalanceJitterTimerRef.current) {
         clearTimeout(rebalanceJitterTimerRef.current);
@@ -27969,10 +28022,24 @@ function LiveTablePage({
       navigate(`/table/${liveId}`, { replace: true });
     };
 
-    const id = window.setInterval(() => void check(), 20_000);
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void check();
+    }, 20_000);
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void check();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
     return () => {
       cancelled = true;
       window.clearInterval(id);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, [
     followingPlayer,
@@ -29888,6 +29955,10 @@ function LiveTablePage({
           return true;
         }
         if (result.idempotent === true && result.granted === false) {
+          invalidateCachedTimeBankAllowance(requestedUserId);
+          if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+            ownProfileMod.invalidateOwnProfileCache(requestedUserId);
+          }
           const remaining = Number(result.diamonds_remaining);
           if (Number.isFinite(remaining)) setDiamondBalance(remaining);
           toast?.success?.('Time Bank Purchase Already Processed', { vital: true });
