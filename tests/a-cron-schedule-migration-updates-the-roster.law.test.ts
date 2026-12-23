@@ -115,16 +115,6 @@ export function findUnlistedCronSchedules(
   return extractScheduledCronJobNames(sql).filter((name) => !rosterJobNames.has(name));
 }
 
-/** True when `sql` executes cron.unschedule for `job` and does not schedule it again. */
-export function retiresCronJob(sql: string, job: string): boolean {
-  const clean = stripSqlComments(sql);
-  return (
-    /\bcron\.unschedule\s*\(/i.test(clean) &&
-    clean.includes(`'${job}'`) &&
-    !extractScheduledCronJobNames(sql).includes(job)
-  );
-}
-
 function readRosterJobNames(): { names: Set<string>; headerActive: number } {
   const raw = readFileSync(ROSTER_PATH, 'utf8');
   const lines = raw.split('\n').filter((l) => l.trim() !== '');
@@ -175,16 +165,6 @@ describe('LAW: a migration calling cron.schedule( updates docs/attestation/cron-
     expect(pinnedActive).toBe(names.size);
   });
 
-  it('a retirement counts only when executed and not followed by a new schedule', () => {
-    const off = "PERFORM cron.unschedule(j.jobid) FROM cron.job j WHERE j.jobname = 'x-5m';";
-    expect(retiresCronJob(off, 'x-5m')).toBe(true);
-    expect(retiresCronJob(off, 'y-5m')).toBe(false);
-    expect(retiresCronJob(`-- ${off}`, 'x-5m')).toBe(false);
-    expect(retiresCronJob(`${off} SELECT cron.schedule('x-5m', '1 * * * *', '');`, 'x-5m')).toBe(
-      false
-    );
-  });
-
   it('every migration from 2026-12-12 onward that calls cron.schedule( pins its job in docs/attestation/cron-roster.tsv', () => {
     if (!existsSync(MIGRATIONS_DIR)) return;
     const { names: rosterNames } = readRosterJobNames();
@@ -196,11 +176,6 @@ describe('LAW: a migration calling cron.schedule( updates docs/attestation/cron-
       const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
       const unlisted = findUnlistedCronSchedules(sql, rosterNames);
       for (const job of unlisted) {
-        // A NEWER migration that unschedules the job is why the roster lacks it.
-        const retired = files.some(
-          (f) => f > file && retiresCronJob(readFileSync(join(MIGRATIONS_DIR, f), 'utf8'), job)
-        );
-        if (retired) continue;
         failures.push(
           `${file}: schedules pg_cron job '${job}' without adding it to docs/attestation/cron-roster.tsv and updating ACTIVE_JOBS in tests/the-scheduled-work-roster-is-pinned.law.test.ts`
         );

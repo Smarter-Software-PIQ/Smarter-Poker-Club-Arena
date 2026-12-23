@@ -15,8 +15,8 @@
  * relies on and the client's visibility rule.
  * docs/changelog/2026-12-18-lightning-prime-time-calls-its-players.md
  *
- * RETIRED TO PLAYERS (Dan, 2026-12-23): the job that sent the alert and the
- * lobby banner are gone (tests/lightning/lightning-pools-are-never-shown-to-players
+ * RETIRED TO PLAYERS (Dan, 2026-12-23): the lobby banner is gone
+ * (tests/lightning/lightning-pools-are-never-shown-to-players
  * .law.test.tsx). What stays here pins the applied migration's own text.
  */
 import { readFileSync } from 'node:fs';

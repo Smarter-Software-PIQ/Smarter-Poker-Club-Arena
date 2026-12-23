@@ -759,12 +759,6 @@ describe('LAW: Wave 5C cron spread, roster sync, and concurrent index hygiene', 
       for (const { jobname, schedule } of extractAlteredCronSchedules(sql)) {
         latestAlteredSchedule.set(jobname, { schedule, file });
       }
-      // A newer migration that unschedules a job retires its altered schedule too.
-      const executable = sql.replace(/--[^\n]*/g, '');
-      if (/\bcron\.unschedule\s*\(/.test(executable) && !/\bcron\.schedule\s*\(/.test(executable)) {
-        for (const jobname of [...latestAlteredSchedule.keys()])
-          if (executable.includes(`'${jobname}'`)) latestAlteredSchedule.delete(jobname);
-      }
       // A VERIFIED RECORDING KEEPS PRODUCTION'S SHAPE. A row in
       // scripts/ci/recorded-migrations.manifest.json whose file hashes to what
       // production ran (recording-only.mjs, manifestMatched) is that SQL byte for
@@ -776,8 +770,7 @@ describe('LAW: Wave 5C cron spread, roster sync, and concurrent index hygiene', 
       const verifiedRecording =
         classifyMigration(`supabase/migrations/${file}`, { repo: ROOT }).manifestMatched === true;
       for (const v of findConcurrentIndexHygieneViolations(sql)) {
-        if (verifiedRecording && v.startsWith('invalid concurrent preamble / transaction shape:'))
-          continue;
+        if (verifiedRecording && v.startsWith('invalid concurrent preamble / transaction shape:')) continue;
         indexViolations.push(`${file}: ${v}`);
       }
     }

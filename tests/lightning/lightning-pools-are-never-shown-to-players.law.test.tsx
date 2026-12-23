@@ -8,7 +8,7 @@
  * Gone: the lobby and home Prime Time banner (pool counts, hands per hour, wait
  * and both alert switches), the 5 PM peak-alert prompt and the other-pool button
  * at the table, the "Live Lightning Pools Running Now" list on the entry page,
- * the pool status word on the lobby card, the push alert that sent pool counts,
+ * the pool status word on the lobby card,
  * and the words "Lightning Pool" on every screen a player opens.
  *
  * The staff surfaces named in STAFF keep their pool readings.
@@ -88,19 +88,5 @@ describe('Lightning pools are never shown to players', () => {
       'src/lightning/lightningPrimeTime.ts',
     ])
       expect(existsSync(resolve(root, path)), path).toBe(false);
-  });
-
-  it('the push alert job is retired and no later migration schedules it again', () => {
-    const job = 'lightning-prime-time-live-alert-5m';
-    expect(read('docs/attestation/cron-roster.tsv')).not.toMatch(new RegExp(`^${job}\\t`, 'm'));
-    const dir = 'supabase/migrations';
-    const retired = '20261223141500_lightning_pool_alerts_never_go_to_players.sql';
-    expect(read(`${dir}/${retired}`)).toContain('PERFORM cron.unschedule(j.jobid)');
-    const again = readdirSync(join(root, dir)).filter((f) => {
-      if (f <= retired || !f.endsWith('.sql')) return false;
-      const code = read(`${dir}/${f}`).replace(/--[^\n]*/g, '');
-      return /cron\.schedule/.test(code) && code.includes('fn_lightning_prime_time_alert_send');
-    });
-    expect(again).toEqual([]);
   });
 });
