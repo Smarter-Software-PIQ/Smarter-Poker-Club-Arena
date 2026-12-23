@@ -126,6 +126,7 @@ import {
   bountyGuaranteeArrivals,
   isGuaranteedBountyMtt,
   paidGuaranteeEntries,
+  projectedMissingEntrants,
 } from './bountyFieldCountsEveryPaidEntry.js';
 import { engineRuntimeSettings } from '../engine/runtimeSettings/index.js';
 
@@ -533,12 +534,13 @@ interface LateRegRow {
   is_bounty?: boolean | null;
   is_pko?: boolean | null;
   is_mystery_bounty?: boolean | null;
+  is_rebuy?: boolean | null;
 }
 
 /** One roster count: every entry, the live field, or entries after `afterIso`. */
 async function rosterCount(
   tournamentId: string,
-  which: 'all' | 'live' | { afterIso: string }
+  which: 'all' | 'live' | 'addOn' | { afterIso: string }
 ): Promise<number | null> {
   const base = supabase
     .from('tournament_players')
@@ -549,10 +551,52 @@ async function rosterCount(
       ? base
       : which === 'live'
         ? base.in('status', ['registered', 'playing'])
-        : base.gt('registered_at', which.afterIso);
+        : which === 'addOn'
+          ? base.eq('add_on', true)
+          : base.gt('registered_at', which.afterIso);
   const { count, error } = await query;
   if (error || typeof count !== 'number') return null;
   return count;
+}
+
+/** Where a bounty event's guarantee is heading (bountyFieldCountsEveryPaidEntry.ts). */
+async function bountyProjectedMissing(
+  t: LateRegRow,
+  missingEntries: number,
+  startedAtMs: number,
+  nowMs: number
+): Promise<number | null> {
+  if (missingEntries <= 0) return 0;
+  const periodStart = Date.parse(t.addon_period_started_at ?? '');
+  const periodEnd = Date.parse(t.addon_period_ends_at ?? '');
+  const addOnAhead =
+    t.add_on_available === true && !(Number.isFinite(periodEnd) && periodEnd <= nowMs);
+  const addOnsSold = addOnAhead && (t.addon_from_start === true || Number.isFinite(periodStart));
+  const [entrants, live, addOnsTaken] = await Promise.all([
+    rosterCount(t.id, 'all'),
+    rosterCount(t.id, 'live'),
+    addOnsSold ? rosterCount(t.id, 'addOn') : Promise.resolve(0),
+  ]);
+  const levels = Number(t.late_reg_levels ?? t.rebuy_levels ?? 0) || 0;
+  return projectedMissingEntrants({
+    missingEntries,
+    entrants,
+    live,
+    progress: lateRegProgress({
+      tournament_id: t.id,
+      startedAtMs,
+      nowMs,
+      lateRegMins: Number(t.late_reg_mins) || 0,
+      lateRegLevels: levels,
+      currentLevel: Number(t.current_level) || 0,
+      entriesAtStart: 0,
+      levelWindowMs: mttLevelWindowMs(t.blind_structure, levels),
+      lateEntries: 0,
+    }),
+    rebuys: t.is_rebuy === true,
+    addOnAhead,
+    addOnsTaken,
+  });
 }
 
 /**
@@ -580,7 +624,7 @@ export async function lateRegisterHorsesOnce(
     const { data: rows, error } = await supabase
       .from('tournaments')
       .select(
-        'id, name, status, format_contract, start_time, started_at, current_level, late_reg_levels, rebuy_levels, late_reg_mins, buy_in_amount, buy_in_fee, bounty_amount, guaranteed_prize, blind_structure, max_players, prize_pool_finalized, level_started_at, on_break, break_started_at, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, is_pinned, free_buy, min_players, satellite_target_id, satellite_target, variant, tournament_type, is_bounty, is_pko, is_mystery_bounty'
+        'id, name, status, format_contract, start_time, started_at, current_level, late_reg_levels, rebuy_levels, late_reg_mins, buy_in_amount, buy_in_fee, bounty_amount, guaranteed_prize, blind_structure, max_players, prize_pool_finalized, level_started_at, on_break, break_started_at, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, is_pinned, free_buy, min_players, satellite_target_id, satellite_target, variant, tournament_type, is_bounty, is_pko, is_mystery_bounty, is_rebuy'
       )
       .eq('status', 'RUNNING')
       .eq('prize_pool_finalized', false)
@@ -649,6 +693,8 @@ export async function lateRegisterHorsesOnce(
       let missing = 0;
       // Whole entries already paid toward the guarantee; null is "could not tell".
       let paidEntries: number | null = null;
+      // Bounty events only: entrants still needed after expected rebuys and add-ons.
+      let projectedMissing: number | null = null;
       if (Number(t.guaranteed_prize) > 0) {
         const { data: funding, error: fundingError } = await supabase.rpc(
           'fn_ca_guarantee_funding',
@@ -658,8 +704,14 @@ export async function lateRegisterHorsesOnce(
         try {
           if (fundingError) throw new Error(fundingError.message);
           missing = horseOverlayRescueEntries(funding, mttGuaranteeEntryAmount(t));
-          markGuaranteeShort(t.id, missing, nowMs);
           paidEntries = paidGuaranteeEntries(funding, entryAmount);
+          if (!attendanceFloors.has(t.id) && isGuaranteedBountyMtt({ ...t })) {
+            projectedMissing = await bountyProjectedMissing(t, missing, startedAtMs, nowMs);
+            if (!shouldContinue() || isMaintenanceFrozen()) return added;
+            // Heading for cover is not short: no forced rebuys, no rescue call.
+            if (projectedMissing !== null) missing = projectedMissing;
+          }
+          markGuaranteeShort(t.id, missing, nowMs);
         } catch (error) {
           reportError(error, 'HorseOverlayGuard.net_overlay_funding_unreadable');
           // An unavailable rescue read cannot cancel ordinary legal arrivals.
@@ -750,6 +802,7 @@ export async function lateRegisterHorsesOnce(
           }),
           coveringEntries: guaranteeCoveringEntries(t.guaranteed_prize, entryAmount),
           paidEntries,
+          projectedMissing,
           progress: lateRegProgress(arrival),
           windowMs: Number.isFinite(windowMs) ? windowMs : undefined,
           cycleMs: CYCLE_MS,
