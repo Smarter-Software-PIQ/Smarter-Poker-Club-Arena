@@ -15,9 +15,15 @@
  *      committed to the worker's memory under the hand's identity; the replay dropped them.
  *   4. THE OWNER-ACTIVATED PHASE PACKS. A live cash decision runs phases 10, 11, 12 and 13 in the mode the worker's
  *      authority admits (`candidate` since the owner's order of 2026-10-26); the replay left the brain's own default.
+ *   5. THE PUSH/FOLD CHARTS (memory_charts_gold; added 2026-12-22, second pass). A Hold'em stack of 15 bb or less folded to
+ *      with no ante in the pot, and a big blind facing a lone small-blind all-in of 25 bb or less, answer from them
+ *      (HorseLogic V27). Dec 18 to 21, every such Horse decision of a tournament with its cards kept: 99% of the live
+ *      actions with the charts, 53% to 80% first in without them. With an ante the computed table answers and no chart
+ *      is read.
  * Record: docs/horse-root-causes.d/the-replay-had-no-solver-store-plan-or-horse-profile.md. Measurement tooling only: no
  * live path imports this file.
  */
+import { setGtoCharts, type GtoChartRow } from '../engine/GtoCharts.js';
 import { replaceGtoPostflop, type GtoPostflopRow } from '../engine/GtoPostflop.js';
 import {
   HorseMind,
@@ -25,6 +31,7 @@ import {
   type HorseMindSandbox,
 } from '../engine/HorseMind.js';
 import { horseMindHandIdentity } from '../engine/HorseMindHandIdentity.js';
+import { assertCompleteGtoChartCorpus } from '../gto/GtoChartCorpus.js';
 import type { HorsePlanContext } from '../engine/HorsePlanHandIdentity.js';
 import {
   admitHorsePhase10LiveAuthority,
@@ -73,6 +80,24 @@ export function replaySolverStoreFor(ask: {
       "a live Hold'em decision with nothing to call reads the solver open-node store: give its rows (--solver-store <gto_postflop_compact rows>), or say the run goes without them by name (--no-solver-store; no live Horse decides so)"
     );
   return 'none';
+}
+
+/** The same rule for the push/fold charts a short Hold'em stack answers from before the flop. */
+export function replayPushFoldChartsFor(
+  ask: Parameters<typeof replaySolverStoreFor>[0]
+): ReplaySolverStore {
+  if (ask.given) return 'loaded';
+  if (ask.holdem && ask.memoryOn && !ask.without)
+    throw new Error(
+      "a short live Hold'em stack at a table with no ante answers from the push/fold charts: give their rows (--push-fold-charts <memory_charts_gold rows>), or say the run goes without them by name (--no-push-fold-charts; no live Horse decides so)"
+    );
+  return 'none';
+}
+
+/** Installs the charts through the live loader's own completeness check and setter. */
+export function installReplayPushFoldCharts(rows: readonly GtoChartRow[]): number {
+  assertCompleteGtoChartCorpus([...rows]);
+  return setGtoCharts([...rows]);
 }
 
 /** Installs the store through the live loader's own function and refuses a file that loads short. */

@@ -213,15 +213,25 @@ describe("a Horse decision's record keeps what the decision had", () => {
 
   it('record only: the worker builds these after its decision is final, and no decision input or key names them', () => {
     const runtime = read('engine/horseDecision/workerRuntime.ts');
-    // both record builds (the fast decision and the second look) read the opponent records
-    expect(runtime.split('opponentRecords: opponentRecordSizesBySeat(request)').length - 1).toBe(2);
-    // the fast build comes after the decision was captured and timed
+    const reads = [...runtime.matchAll(/opponentRecordSizesBySeat\(request\)/g)].map(
+      (m) => m.index
+    );
+    const second = runtime.indexOf('private executeDeep(');
+    // The fast look reads the opponent records inside the Horse's own view: once for its record, once kept with its read
+    // frame. The second look decides on that frame, so its record carries the kept ones. Until 2026-12-22 this law asked
+    // both builds to read them afresh; the second look runs outside every view, so it stored the worker's process mind
+    // (up to 231,000 hands of a Horse; docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md).
+    expect(reads).toHaveLength(2);
+    expect(second).toBeGreaterThan(0);
+    for (const at of reads) expect(at).toBeLessThan(second);
+    expect(runtime.indexOf('opponentRecords: retained.opponentRecords,')).toBeGreaterThan(second);
+    // both reads come after the decision was captured, the record's own after it was timed
     const captured = runtime.indexOf('captured = run.value;');
     const timed = runtime.indexOf('const computeMs = Math.max(0, this.deps.now() - startedAt);');
-    const built = runtime.indexOf('opponentRecords: opponentRecordSizesBySeat(request)');
     expect(captured).toBeGreaterThan(0);
     expect(timed).toBeGreaterThan(captured);
-    expect(built).toBeGreaterThan(timed);
+    expect(reads[0]).toBeGreaterThan(captured);
+    expect(reads[1]).toBeGreaterThan(timed);
     // the decision brain, its memory, the decision key and the snapshot protocol never name the reader or the fields
     for (const file of [
       'engine/HorseLogic.ts',
