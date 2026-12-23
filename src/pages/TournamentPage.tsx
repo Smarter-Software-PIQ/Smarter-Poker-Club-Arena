@@ -944,23 +944,32 @@ export default function TournamentPage() {
     const id = selectedTournament?.id;
     if (!id) return;
     let alive = true;
+    let pulling = false;
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
     const pull = async () => {
-      const { data, error } = await readMttArtworkProjection<Partial<Tournament> | null>((extra) =>
-        supabase
-          .from('tournaments')
-          .select(
-            'id, name, status, current_players, max_players, prize_pool, guaranteed_prize' +
-              extra +
-              ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
-          )
-          .eq('id', id)
-          .maybeSingle()
-      );
-      if (!alive || error || !data || typeof data !== 'object') return;
-      setSelectedTournament((prev) =>
-        prev && prev.id === id ? ({ ...prev, ...data } as Tournament) : prev
-      );
+      if (!alive || pulling) return;
+      pulling = true;
+      try {
+        const { data, error } = await readMttArtworkProjection<Partial<Tournament> | null>(
+          (extra) =>
+            supabase
+              .from('tournaments')
+              .select(
+                'id, name, status, current_players, max_players, prize_pool, guaranteed_prize' +
+                  extra +
+                  ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
+              )
+              .eq('id', id)
+              .maybeSingle()
+        );
+        if (!alive || error || !data || typeof data !== 'object') return;
+        setSelectedTournament((prev) =>
+          prev && prev.id === id ? ({ ...prev, ...data } as Tournament) : prev
+        );
+      } finally {
+        pulling = false;
+      }
     };
 
     const channelKey = `tournament-detail-${id}`;
@@ -975,14 +984,24 @@ export default function TournamentPage() {
       )
       .subscribe();
 
-    // Backstop for the case realtime is degraded — the pane is open and being
-    // read, so a slow poll here is worth it.
-    const iv = setInterval(() => void pull(), 15_000);
-    void pull();
+    // Backstop for the case realtime is degraded — pause while hidden and catch up on return.
+    const iv = setInterval(() => {
+      if (!isHidden()) void pull();
+    }, 15_000);
+    const onVisibilityChange = () => {
+      if (!isHidden()) void pull();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (!isHidden()) void pull();
 
     return () => {
       alive = false;
       clearInterval(iv);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
       masterBus.removeRegisteredChannel(channelKey, channel);
     };
   }, [selectedTournament?.id]);
@@ -1349,11 +1368,23 @@ export default function TournamentPage() {
         busy = false;
       }
     };
-    void load();
-    const iv = setInterval(load, 20_000);
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (!isHidden()) void load();
+    const iv = setInterval(() => {
+      if (!isHidden()) void load();
+    }, 20_000);
+    const onVisibilityChange = () => {
+      if (!isHidden()) void load();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
     return () => {
       controller.abort();
       clearInterval(iv);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, [selectionOwner, selectedTournament?.status]);
 

@@ -222,7 +222,7 @@ describe('wiring that only a phone can exercise', () => {
     const src = read('src/pages/marketplace/MembershipTab.tsx');
     expect(src).toContain('Restore Purchases');
     expect(src).toContain('restoreNativePurchases(userId)');
-    expect(src).toContain('openNativeSubscriptionManagement()');
+    expect(src).toContain('openNativeSubscriptionManagement(userId)');
     expect(src).toContain("checkoutProviderReadyForCurrentPlatform('subscription')");
     expect(src).toContain('disabled={busy !== null || !cardPaymentAvailable}');
     // the web keeps its link

@@ -41,13 +41,15 @@ export async function readXmttLobby(
   const scope = await clubGamesOrFilter(clubId);
   if (signal.aborted) throw new Error('Tournament Read Cancelled');
   const query = (selected: XmttFilter, head = false, extraColumns = '') => {
-    let q = supabase
-      .from('tournaments')
-      .select(
-        'format_contract, id, name, status, type:tournament_type, buy_in:buy_in_amount, buy_in_fee, max_players, registered_count:current_players, start_time, created_at, prize_pool, guaranteed_prize, bounty_pool, total_rake, prize_pool_finalized, club_id, union_id, game_type, is_bounty, bounty_amount, is_pko, is_mystery_bounty' +
-          extraColumns,
-        { count: 'exact', head }
-      )
+    let q = head
+      ? supabase.from('tournaments').select('id', { count: 'exact', head: true })
+      : supabase
+          .from('tournaments')
+          .select(
+            'format_contract, id, name, status, type:tournament_type, buy_in:buy_in_amount, buy_in_fee, max_players, registered_count:current_players, start_time, created_at, prize_pool, guaranteed_prize, bounty_pool, total_rake, prize_pool_finalized, club_id, union_id, game_type, is_bounty, bounty_amount, is_pko, is_mystery_bounty' +
+              extraColumns
+          );
+    q = q
       .or(scope)
       .in('tournament_type', ['MTT', 'XMTT'])
       .not('id', 'in', `(${RETIRED_TOURNAMENT_IDS.join(',')})`);
@@ -62,41 +64,53 @@ export async function readXmttLobby(
         throw new Error('Tournament Count Unavailable');
       return [status, count!] as const;
     })
-  );
+  ).then((entries) => Object.fromEntries(entries) as Record<Exclude<XmttFilter, 'all'>, number>);
   const rowsPromise = (async () => {
     const rows: XmttTournament[] = [];
-    let total = 0;
+    let resolvedTotal: number | null = null;
     for (let from = 0; from < visibleLimit; from += XMTT_PAGE_SIZE) {
-      const { data, count, error } = await readMttArtworkProjection<XmttTournament[]>(
+      const pageSize = Math.min(visibleLimit - from, XMTT_PAGE_SIZE);
+      const { data, error } = await readMttArtworkProjection<XmttTournament[]>(
         (extra) =>
           query(filter, false, extra)
             .order('start_time', { ascending: false })
             .order('id', { ascending: false })
-            .range(from, Math.min(visibleLimit, from + XMTT_PAGE_SIZE) - 1),
+            .range(from, from + pageSize - 1),
         signal
       );
       if (error) throw error;
-      if (!Array.isArray(data) || !Number.isSafeInteger(count) || count! < 0)
-        throw new Error('Tournament List Unavailable');
-      const pageSize = Math.min(visibleLimit - from, XMTT_PAGE_SIZE);
+      if (!Array.isArray(data)) throw new Error('Tournament List Unavailable');
       if (
         data.length > pageSize ||
         data.some((row) => !row || typeof row.id !== 'string' || !row.id)
       )
         throw new Error('Tournament List Unavailable');
-      total = count!;
       rows.push(...(data as unknown as XmttTournament[]));
-      if (rows.length >= total || data.length < XMTT_PAGE_SIZE) break;
+      if (from === 0) {
+        if (filter !== 'all') {
+          const statusCounts = await countsPromise;
+          resolvedTotal = statusCounts[filter];
+        } else if (data.length < pageSize) {
+          resolvedTotal = data.length;
+        } else {
+          const { count: allCount, error: allErr } = await query('all', true);
+          if (allErr) throw allErr;
+          if (!Number.isSafeInteger(allCount) || allCount! < 0)
+            throw new Error('Tournament List Unavailable');
+          resolvedTotal = allCount!;
+        }
+      }
+      if (rows.length >= (resolvedTotal ?? 0) || data.length < XMTT_PAGE_SIZE) break;
     }
     // Offset pages can move during a concurrent insertion. Do not present an incomplete duplicate list as current.
     if (new Set(rows.map((row) => row.id)).size !== rows.length)
       throw new Error('Tournament List Changed. Refresh To Continue.');
-    return { rows, total };
+    return { rows, total: resolvedTotal ?? rows.length };
   })();
   const [result, counts] = await Promise.all([rowsPromise, countsPromise]);
   return {
     ...result,
-    counts: Object.fromEntries(counts) as Record<Exclude<XmttFilter, 'all'>, number>,
+    counts,
   };
 }
 

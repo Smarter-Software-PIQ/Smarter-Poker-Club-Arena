@@ -10,6 +10,7 @@
 
 import { capture } from '../lib/analytics';
 import { supabase } from '../lib/supabase';
+import { readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { awaitQueuedCashouts, hasQueuedCashout } from './queuedCashoutWatcher';
 import { cashBuyInRefusalText } from '../lib/cashBuyIn';
 import { PLATFORM_FROZEN_MESSAGE } from '../utils/platformFrozen';
@@ -82,11 +83,9 @@ export async function resolveLobbyKickAuthority(input: {
   if (typeof supabase.from !== 'function') return false;
   try {
     if (asset === 'diamonds') {
-      const { data: profile, error } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', userId)
-        .maybeSingle();
+      const { data: profile, error } =
+        (await readCachedOrInFlightOwnProfile<{ role?: string | null }>(userId, 'role')) ??
+        (await supabase.from('profiles').select('role').eq('id', userId).maybeSingle());
       if (error || !profile) return false;
       return (LOBBY_KICK_PLATFORM_STAFF_ROLES as readonly string[]).includes(
         String(profile.role ?? '').toLowerCase()
@@ -474,10 +473,113 @@ export function mustMoveListRows(
     }));
 }
 
-export async function fetchCashGameLobby(gameId: string): Promise<CashGameLobby> {
+export interface FetchCashGameLobbyOptions {
+  /** Coalesce onto an active passive single-flight read for the same (viewerId, gameId). */
+  passive?: boolean;
+  viewerId?: string | null;
+  isOwnerActive?: () => boolean;
+}
+
+interface PassiveLobbyInFlightEntry {
+  generation: number;
+  startedAt: number;
+  promise: Promise<CashGameLobby>;
+  isOwnerActive: () => boolean;
+}
+
+const PASSIVE_LOBBY_IN_FLIGHT_MAX_AGE_MS = 10_000;
+let passiveLobbyGeneration = 0;
+const passiveLobbyInFlight = new Map<string, PassiveLobbyInFlightEntry>();
+let passiveLobbyBusWired = false;
+
+function hasActiveLobbyBusListener(eventName: string): boolean {
+  const busAny = masterBus as unknown as {
+    subscribers?: Map<string, Set<unknown>>;
+    listeners?: Map<string, Set<unknown>>;
+  };
+  const internal = busAny?.subscribers ?? busAny?.listeners;
+  if (!(internal instanceof Map)) return passiveLobbyBusWired;
+  return (internal.get(eventName)?.size ?? 0) > 0;
+}
+
+function ensureCashGameLobbyBusInvalidators(): void {
+  if (
+    passiveLobbyBusWired &&
+    hasActiveLobbyBusListener('AUTH_STATE_CHANGED') &&
+    hasActiveLobbyBusListener('WAITLIST_CHANGED')
+  ) {
+    return;
+  }
+  if (typeof masterBus?.subscribe !== 'function') return;
+  passiveLobbyBusWired = true;
+  const invalidateAll = () => invalidateCashGameLobbyInFlight();
+  masterBus.subscribe('AUTH_STATE_CHANGED', invalidateAll);
+  masterBus.subscribe('WAITLIST_CHANGED', invalidateAll);
+  masterBus.subscribe('TABLE_SEATED', invalidateAll);
+  masterBus.subscribe('TABLE_LEFT', invalidateAll);
+  masterBus.subscribe('SESSION_ENDED', invalidateAll);
+}
+
+/**
+ * Synchronously unlink passive in-flight `fn_cash_game_lobby` reads for one game
+ * (or every game when omitted) so post-mutation/explicit reads never coalesce
+ * onto a pre-mutation flight.
+ */
+export function invalidateCashGameLobbyInFlight(gameId?: string): void {
+  passiveLobbyGeneration += 1;
+  if (!gameId) {
+    passiveLobbyInFlight.clear();
+    return;
+  }
+  const suffix = `\0${gameId}`;
+  for (const key of passiveLobbyInFlight.keys()) {
+    if (key.endsWith(suffix)) {
+      passiveLobbyInFlight.delete(key);
+    }
+  }
+}
+
+async function rawFetchCashGameLobby(gameId: string): Promise<CashGameLobby> {
   const { data, error } = await supabase.rpc('fn_cash_game_lobby', { p_game_id: gameId });
   if (error) throw error;
   return data as CashGameLobby;
+}
+
+export async function fetchCashGameLobby(
+  gameId: string,
+  options?: FetchCashGameLobbyOptions
+): Promise<CashGameLobby> {
+  ensureCashGameLobbyBusInvalidators();
+  if (!options?.passive) {
+    return rawFetchCashGameLobby(gameId);
+  }
+  const now = Date.now();
+  const key = `${options.viewerId ?? ''}\0${gameId}`;
+  const existing = passiveLobbyInFlight.get(key);
+  if (
+    existing &&
+    existing.isOwnerActive() &&
+    now >= existing.startedAt &&
+    now - existing.startedAt < PASSIVE_LOBBY_IN_FLIGHT_MAX_AGE_MS
+  ) {
+    return existing.promise;
+  }
+  let flightPending = true;
+  const ownerCheck = options.isOwnerActive;
+  const generation = passiveLobbyGeneration;
+  const entry: PassiveLobbyInFlightEntry = {
+    generation,
+    startedAt: now,
+    isOwnerActive: () => flightPending && (ownerCheck ? ownerCheck() : true),
+    promise: rawFetchCashGameLobby(gameId).finally(() => {
+      flightPending = false;
+      if (passiveLobbyInFlight.get(key) === entry) {
+        passiveLobbyInFlight.delete(key);
+      }
+    }),
+  };
+  passiveLobbyInFlight.set(key, entry);
+  return entry.promise;
 }
 
 /**
@@ -530,10 +632,12 @@ export async function requestSeatChange(
   gameId: string,
   toTableId: string | null
 ): Promise<SeatChangeResult> {
+  invalidateCashGameLobbyInFlight(gameId);
   const { data, error } = await supabase.rpc('fn_cash_seat_change_request', {
     p_game_id: gameId,
     p_to_table_id: toTableId,
   });
+  invalidateCashGameLobbyInFlight(gameId);
   if (error) throw error;
   if (data?.ok !== true) throw new Error(String(data?.reason ?? 'Seat change was not confirmed'));
   const hasRequest = typeof data.request_id === 'string' && data.request_id.trim().length > 0;
@@ -549,7 +653,9 @@ export async function requestSeatChange(
 export async function cancelSeatChange(
   gameId: string
 ): Promise<{ ok: boolean; cancelled: number }> {
+  invalidateCashGameLobbyInFlight(gameId);
   const { data, error } = await supabase.rpc('fn_cash_seat_change_cancel', { p_game_id: gameId });
+  invalidateCashGameLobbyInFlight(gameId);
   if (error) throw error;
   if (data?.ok !== true)
     throw new Error(String(data?.reason ?? 'Seat change cancellation was not confirmed'));
@@ -562,7 +668,9 @@ export async function cancelSeatChange(
 export async function leaveCashGameWaitlist(
   gameId: string
 ): Promise<{ ok: true; cancelled: number; released_offers: number }> {
+  invalidateCashGameLobbyInFlight(gameId);
   const { data, error } = await supabase.rpc('fn_cash_game_leave_waitlist', { p_game_id: gameId });
+  invalidateCashGameLobbyInFlight(gameId);
   if (error) throw error;
   if (
     data?.ok !== true ||
@@ -625,11 +733,13 @@ function captureAdmission(event: string, properties: Record<string, unknown>): v
 
 export async function joinCashGame(gameId: string): Promise<CashGameJoinResult> {
   const started = Date.now();
+  invalidateCashGameLobbyInFlight(gameId);
   captureAdmission('cash_game_admission_started', { game_id: gameId });
   try {
     // A leave finishing its last hand returns its seat and chips first.
     if (hasQueuedCashout()) await awaitQueuedCashouts();
     const { data, error } = await supabase.rpc('fn_cash_game_join', { p_game_id: gameId });
+    invalidateCashGameLobbyInFlight(gameId);
     if (error) throw error;
     if (data?.ok !== true) {
       const refusalErr = new Error(

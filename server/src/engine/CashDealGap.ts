@@ -194,6 +194,17 @@ export class CashNextHandSpan {
   }
 
   /**
+   * Explicitly mark this span as excluded for a structural tournament hold
+   * (such as a post-rest Hand-for-Hand gate inside `runOriginalController`)
+   * even after `restEnded` was stamped.
+   */
+  exclude(reason: string): void {
+    if (reason && this.excluded === null) {
+      this.excluded = reason;
+    }
+  }
+
+  /**
    * Record an overlapping parallel-branch RPC duration (e.g. `load_seats`,
    * `refresh_rake`, `refresh_dealing_halt`, `leave_pending` inside
    * `prepareNextHand`). Accumulated across passes; never added to `stages`.

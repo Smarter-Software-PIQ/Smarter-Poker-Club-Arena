@@ -1570,15 +1570,38 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     },
     [loadUserContext, user?.id]
   );
+  const cashierAuthorityChannelName =
+    user?.id && clubId ? `advanced-cashier-authority-${user.id}-${clubId}` : null;
+  const cashierAuthoritySubStateRef = useRef<{
+    channelName: string | null;
+    hasSubscribedOnce: boolean;
+    hadRealtimeDisconnect: boolean;
+  }>({ channelName: null, hasSubscribedOnce: false, hadRealtimeDisconnect: false });
+  if (cashierAuthoritySubStateRef.current.channelName !== cashierAuthorityChannelName) {
+    cashierAuthoritySubStateRef.current = {
+      channelName: cashierAuthorityChannelName,
+      hasSubscribedOnce: false,
+      hadRealtimeDisconnect: false,
+    };
+  }
   useMasterBusChannel({
-    channelName: user?.id && clubId ? `advanced-cashier-authority-${user.id}-${clubId}` : null,
+    channelName: cashierAuthorityChannelName,
     table: 'club_members',
     filter: user?.id ? `user_id=eq.${user.id}` : null,
     event: '*',
     enabled: !!user?.id && !!clubId,
     onPayload: refreshCashierAuthority,
     onSubscriptionStatus: (status) => {
-      if (status === 'SUBSCRIBED') refreshCashierAuthority();
+      const subState = cashierAuthoritySubStateRef.current;
+      if (status === 'SUBSCRIBED') {
+        const isInitialCleanSubscribe =
+          !subState.hasSubscribedOnce && !subState.hadRealtimeDisconnect;
+        subState.hasSubscribedOnce = true;
+        subState.hadRealtimeDisconnect = false;
+        if (!isInitialCleanSubscribe) refreshCashierAuthority();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        subState.hadRealtimeDisconnect = true;
+      }
     },
   });
   useMasterBusSubscriptions(['MEMBER_ROLE_CHANGED', 'AGENT_UPDATED'], refreshCashierAuthority);
