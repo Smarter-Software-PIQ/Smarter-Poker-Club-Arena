@@ -254,3 +254,37 @@
 .page[data-workspace='play-records'] .card {
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
+
+.page[data-lobby-view] > [id] {
+  scroll-margin-top: 150px;
+}
+
+.page[data-lobby-view] .ledger {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.page[data-lobby-view] .ledger > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  min-height: 44px;
+  padding: 6px;
+  background: none;
+  border: none;
+  border-image: none;
+}
+.page[data-lobby-view] .ledger > div + div {
+  border-top: 1px solid #253e57;
+}
+.page[data-lobby-view] .ledger > div dt {
+  font: 700 14px/1.2 var(--lobby-font);
+  text-align: left;
+  text-transform: none;
+  color: #f1f5fc;
+}
+.page[data-lobby-view] .ledger > div dd {
+  margin: 0;
+  font: 800 15px/1.2 var(--lobby-font);
+  color: var(--lobby-signal);
+  text-align: right;
+}

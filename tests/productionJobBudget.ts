@@ -5,7 +5,7 @@ export function timeoutBudgetMinutes(value: string): { ordinary: number; optIn: 
     /^\$\{\{ github\.event_name == 'repository_dispatch' && toJSON\(github\.event\.client_payload\.mobile_multirun\) == 'true' && (\d+) \|\| (\d+) \}\}$/
   );
   const sharedObservation = value.match(
-    /^\$\{\{ github\.event_name == 'repository_dispatch' && \(toJSON\(github\.event\.client_payload\.mobile_multirun\) == 'true' \|\| toJSON\(github\.event\.client_payload\.horse_social\) == 'true'\) && (\d+) \|\| (\d+) \}\}$/
+    /^\$\{\{ github\.event_name == 'repository_dispatch' && \(toJSON\(github\.event\.client_payload\.mobile_multirun\) == 'true' \|\| toJSON\(github\.event\.client_payload\.horse_social\) == 'true'(?: \|\| toJSON\(github\.event\.client_payload\.natural_starts\) == 'true')?\) && (\d+) \|\| (\d+) \}\}$/
   );
   const admitted = selected || sharedObservation;
   if (!admitted) throw new Error(`Unrecognized Fixture Job Budget: ${value}`);

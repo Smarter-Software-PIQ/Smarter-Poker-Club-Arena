@@ -9,6 +9,8 @@
  * the page, where `printing` can override them for the dossier.
  */
 import { Suspense, useMemo, type ReactNode } from 'react';
+import StatsJump from './StatsJump';
+import { StatsTrend } from './StatsTrend';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import LeakPanel from '../../components/stats/LeakPanel';
 import type { AdvancedStatsInput } from '../../components/stats/AdvancedStatsSummary';
@@ -194,6 +196,18 @@ export default function AnalysisTab({
 
   return (
     <div className="stats-workbench player-study-console study-analysis">
+      <StatsJump
+        links={[
+          ['Charts', '.charts-section'],
+          ['Notable Hands', '[data-review="hands"]'],
+          ['Sessions', '[data-review="sessions"]'],
+        ]}
+      />
+      {!printing && full?.contract && (
+        <div className="stats-readouts">
+          <StatsTrend full={full} scope={exportContext.asset} rangeLabel={rangeLabel} />
+        </div>
+      )}
       {exactSessionPanel}
       {/* The coach first (phase 2, 2026-09-04). findLeaks was built, tested
               and exported on 2026-08-25 and then rendered nowhere. It is a pure
@@ -248,7 +262,7 @@ export default function AnalysisTab({
 
       {/* Notable hands - every stat above used to be a dead end. */}
       <PanelBoundary name="Notable Hands" resetKey={panelResetKey}>
-        <div className="stats-workbench-surface">
+        <div data-review="hands" className="stats-workbench-surface">
           {/* ALL TIME ON A RANGE-SCOPED PAGE (Stats contract truth, 2026-09-20).
               ca_player_hands_v2 takes no window argument, and the loader in
               PlayerStatsPage leaves rangeKey out of its dependencies on
@@ -339,7 +353,7 @@ export default function AnalysisTab({
       </PanelBoundary>
 
       {/* Sessions */}
-      <div className="stats-workbench-surface">
+      <div data-review="sessions" className="stats-workbench-surface">
         <div className="stats-section-header">
           <h3>Cash Sessions</h3>
         </div>

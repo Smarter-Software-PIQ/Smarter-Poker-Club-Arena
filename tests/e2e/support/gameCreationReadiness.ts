@@ -1,12 +1,12 @@
-import type { Page, Response } from '@playwright/test';
+import type { Page, Request, Response } from '@playwright/test';
 
 /** Observe the route's own authorization request; never issue a second RPC. */
-export function matchesGameCreationRead(response: Response, clubId: string): boolean {
+export function matchesGameCreationRead(request: Request, clubId: string): boolean {
   try {
     return (
-      new URL(response.url()).pathname === '/rest/v1/rpc/fn_game_creation_access' &&
-      response.request().method() === 'POST' &&
-      response.request().postDataJSON()?.p_club_id === clubId
+      new URL(request.url()).pathname === '/rest/v1/rpc/fn_game_creation_access' &&
+      request.method() === 'POST' &&
+      request.postDataJSON()?.p_club_id === clubId
     );
   } catch {
     return false;
@@ -15,14 +15,20 @@ export function matchesGameCreationRead(response: Response, clubId: string): boo
 
 /** DOMContentLoaded precedes the asynchronous GameCreationGuard decision. */
 export async function waitForGameCreationAuthority(
-  page: Pick<Page, 'waitForResponse'>,
+  page: Pick<Page, 'waitForEvent'>,
   clubId: string,
   timeout: number
 ): Promise<Response> {
-  const response = await page.waitForResponse(
-    (candidate) => matchesGameCreationRead(candidate, clubId),
-    { timeout }
-  );
+  // GameCreationGuard aborts its previous read on a route change. Chromium
+  // can emit response headers before that abort, with no readable body.
+  // Observe the first completed transfer, including HTTP errors, and keep
+  // the original deadline even when no replacement request arrives.
+  const request = await page.waitForEvent('requestfinished', {
+    predicate: (candidate) => matchesGameCreationRead(candidate, clubId),
+    timeout,
+  });
+  const response = await request.response();
+  if (!response) throw new Error('Game creation permission completed without a response');
   if (!response.ok()) {
     throw new Error(`Game creation permission read failed: HTTP ${response.status()}`);
   }

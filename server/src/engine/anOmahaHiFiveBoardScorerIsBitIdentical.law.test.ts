@@ -14,6 +14,9 @@
  *    boards, a scorer reused across boards included;
  *  - omahaFlopEvCounts on 60 deterministic flops (fields, shares, dead cards, a smaller river sample) serializes to
  *    the SHA-256 recorded from the code before the change (62da01fb...). A change to the sample fails it;
+ *    re-recorded 2026-12-20 (56716293...) when the field draws moved to their own streams (HorseOmahaFieldDraws,
+ *    walkfix24): the entries with a field change by design; the heads-up entries are unchanged, pinned to the hash of
+ *    the code before by HorseOmahaFieldDrawsAreIndependent.law.test.ts;
  *  - omahaBigDrawEquities (with its counts and bins) and omahaBigDrawContinues on 120 deterministic flops and turns
  *    serialize to the SHA-256 recorded before the change (1f5383a8...).
  */
@@ -97,7 +100,7 @@ describe('LAW: the five-board Omaha scorer is bit-identical and the flop EV samp
       );
     }
     expect(createHash('sha256').update(JSON.stringify(res)).digest('hex')).toBe(
-      '62da01fb502203080409cf17bf1eb501b825369eff85915681bb11ca722ee308'
+      '56716293f712eb8007ce69d431bfc17fc8677f514d66330ede5d92b450a442d5'
     );
   });
 

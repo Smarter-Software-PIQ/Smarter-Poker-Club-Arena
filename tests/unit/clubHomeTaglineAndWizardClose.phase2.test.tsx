@@ -389,12 +389,14 @@ describe('Find Your Game starts with two separate sections', () => {
     ).toEqual(['All Tables', 'Favorites', 'Filters']);
     expect(document.querySelector('.lt-row[data-id="cash-a"]')).not.toBeNull();
     expect(document.querySelector('.lt-row[data-id="limit-a"]')).toBeNull();
-    // Cash Visibility settings live inside the Filters sheet, without exposing Hold'em-only filters on All Games.
+    // Cash All Games exposes full cash filters (Games, Blinds/Stakes, Features, Cash Visibility) without a cross-tab switcher bar.
     fireEvent.click(screen.getByRole('button', { name: 'Filters And Sort', exact: true }));
     await flush();
     const allGamesDialog = screen.getByRole('dialog', { name: 'Game Filters' });
     expect(within(allGamesDialog).queryByRole('group', { name: 'Game Type' })).toBeNull();
-    expect(within(allGamesDialog).queryByRole('heading', { name: 'Required Features' })).toBeNull();
+    expect(within(allGamesDialog).getByRole('heading', { name: 'Games' })).toBeTruthy();
+    expect(within(allGamesDialog).getByRole('heading', { name: /^Blinds ·/ })).toBeTruthy();
+    expect(within(allGamesDialog).getByRole('heading', { name: 'Required Features' })).toBeTruthy();
     const limitToggle = within(allGamesDialog).getByRole('button', { name: 'Include Limit' });
     expect(limitToggle.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(limitToggle);
@@ -409,7 +411,9 @@ describe('Find Your Game starts with two separate sections', () => {
     fireEvent.click(limitToggle);
     await flush();
     expect(document.querySelector('.lt-row[data-id="limit-a"]')).toBeNull();
-    fireEvent.click(within(allGamesDialog).getByRole('button', { name: 'Done', exact: true }));
+    fireEvent.click(
+      within(allGamesDialog).getByRole('button', { name: 'Close Game Filters', exact: true })
+    );
     await flush();
     fireEvent.click(screen.getByRole('tab', { name: 'Limit', exact: true }));
     await flush();
@@ -425,15 +429,12 @@ describe('Find Your Game starts with two separate sections', () => {
     await flush();
     fireEvent.click(screen.getByRole('button', { name: 'Filters And Sort', exact: true }));
     await flush();
-    const filterTabs = within(screen.getByRole('dialog', { name: 'Game Filters' })).getByRole(
-      'group',
-      { name: 'Game Type' }
-    );
-    expect(
-      within(filterTabs)
-        .getAllByRole('button')
-        .map((t) => t.textContent)
-    ).not.toContain('MTTs');
+    const ploDialog = screen.getByRole('dialog', { name: 'Game Filters' });
+    // PLO filters are strictly scoped to Omaha — no cross-game switcher tabs and no NLH/MTT buttons.
+    expect(within(ploDialog).queryByRole('group', { name: 'Game Type' })).toBeNull();
+    expect(within(ploDialog).queryByRole('button', { name: 'NLH', exact: true })).toBeNull();
+    expect(within(ploDialog).queryByRole('button', { name: 'MTTs', exact: true })).toBeNull();
+    expect(within(ploDialog).getByRole('button', { name: 'PLO 4c', exact: true })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close Game Filters' }));
     await flush();
     fireEvent.click(tournaments);

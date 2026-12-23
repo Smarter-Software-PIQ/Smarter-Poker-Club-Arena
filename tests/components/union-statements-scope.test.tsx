@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ReactNode } from 'react';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const testState = vi.hoisted(() => ({
@@ -54,48 +54,6 @@ vi.mock('../../src/utils/downloadCsv', async (importOriginal) => {
 
 vi.mock('../../src/utils/errorReporter', () => ({
   reportError: (...args: unknown[]) => testState.reportError(...args),
-}));
-
-function ConsoleMock({
-  title,
-  children,
-  plates,
-}: {
-  title: string;
-  children?: ReactNode;
-  plates?: {
-    secondary?: { label: string; disabled?: boolean; onClick?: () => void };
-    primary?: { label: string; disabled?: boolean; onClick?: () => void };
-  };
-}) {
-  return (
-    <section>
-      <h2>{title}</h2>
-      {children}
-      {plates?.secondary && (
-        <button
-          type="button"
-          disabled={plates.secondary.disabled}
-          onClick={plates.secondary.onClick}
-        >
-          {plates.secondary.label}
-        </button>
-      )}
-      {plates?.primary && (
-        <button type="button" disabled={plates.primary.disabled} onClick={plates.primary.onClick}>
-          {plates.primary.label}
-        </button>
-      )}
-    </section>
-  );
-}
-
-vi.mock('../../src/components/console/SpadeConsole', () => ({
-  SpadeConsole: ConsoleMock,
-}));
-
-vi.mock('../../src/components/rewards/RewardsSurfaceHeader', () => ({
-  default: ConsoleMock,
 }));
 
 vi.mock('../../src/components/agent/UnionAccountingRunStatus', () => ({
@@ -355,6 +313,11 @@ describe('Union Statements request identity', () => {
       beta.resolve({ data: statementBoard('union-b', 'beta union', 'beta club'), error: null })
     );
     expect(await screen.findByText('Beta Union')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Missing' }));
+    expect(screen.getByText('No Member Clubs Match This Filter.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Issued' }));
+    expect(screen.getByRole('button', { name: /Statement Details/ })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'All Clubs' }));
     expect(screen.getByText('Beta Club')).toBeVisible();
 
     await act(async () =>
@@ -639,26 +602,18 @@ describe('Union Statements request identity', () => {
   });
 });
 
-describe('Union Statements painted-console contract', () => {
+describe('Union Statements lobby contract', () => {
   const source = readFileSync('src/pages/UnionStatementsPage.tsx', 'utf8');
   const css = readFileSync('src/pages/UnionStatementsPage.module.css', 'utf8');
 
-  it('keeps every page state and action on approved, intentional console families', () => {
-    expect(source).toContain('RewardsSurfaceHeader');
-    // 2026-10-17: the page header is a page bar with the "?" (Dan: "PAGES
-    // DON'T NEED TITLES LIKE THIS"); it paints no console of its own.
-    const header = source.match(/<CasinoSurfaceHeader\b[\s\S]*?\/>/)?.[0] ?? '';
-    expect(header).not.toMatch(/\b(?:crest|family|eyebrow)=/);
-    expect(source).toContain("label: 'Back'");
-    expect(source).toContain("label: 'Export CSV'");
-
-    const consoles = source.match(/<SpadeConsole\b[\s\S]*?>/g) ?? [];
-    expect(consoles).toHaveLength(4);
-    for (const consoleOpening of consoles) {
-      expect(consoleOpening).toMatch(/family="(?:spade|shark|riveted)"/);
-      expect(consoleOpening).toMatch(/crest="(?:spade|flat)"/);
-      expect(consoleOpening).not.toMatch(/crest="(?:club|diamond)"/);
-    }
+  it('keeps every page state in an arena case with accessible navigation and export', () => {
+    expect(source).toContain('<ArenaWorkspaceHeader');
+    expect(source).toContain('data-lobby-view="compact"');
+    expect(source).toContain('aria-label="Go Back"');
+    expect(source).toContain('aria-label="Export CSV"');
+    expect(source).toContain('onClick={exportCsv}');
+    expect(source.match(/<ClubPageSection\s+arena/g)).toHaveLength(4);
+    expect(source).not.toMatch(/<SpadeConsole|<CasinoSurfaceHeader/);
   });
 
   it('uses engraved glass rows without CSS-drawn frames or generic effects', () => {

@@ -27,6 +27,7 @@ export default function ReferralDashboard({ userId }: ReferralDashboardProps) {
   const [stats, setStats] = useState<ReferralStats>({
     code: '',
     totalReferrals: 0,
+    milestoneReferrals: 0,
     totalDiamondsEarned: 0,
   });
   const [milestones, setMilestones] = useState<ReferralMilestone[]>([]);
@@ -54,13 +55,13 @@ export default function ReferralDashboard({ userId }: ReferralDashboardProps) {
     setLoading(true);
     try {
       const s = await referralService.getStats(userId);
-      const m = referralService.getMilestones(s.totalReferrals);
+      const m = referralService.getMilestones(s.milestoneReferrals);
       if (isMounted.current) {
         setStats(s);
         setMilestones(m);
       }
       // Check for unclaimed milestones
-      await referralService.checkMilestones(userId, s.totalReferrals);
+      await referralService.checkMilestones(userId, s.milestoneReferrals);
     } catch (err) {
       reportError(err, 'ReferralDashboard.load_error');
     }
@@ -103,6 +104,11 @@ export default function ReferralDashboard({ userId }: ReferralDashboardProps) {
    * (`PromotionsPage`, `InvitePage`, both `?ref=`), so this was the one that
    * leaked, not the pattern.
    *
+   * 2026-12-22: the link opens Create An Account with the player's own number.
+   * It used to be `/invite?ref=<random code>`: a page that needs a club and a
+   * code signup could not read, so the friend signed up credited to nobody.
+   * No number means no link, never a link that credits nobody.
+   *
    * `window.location.origin` rather than a hardcoded host: this SPA is served
    * from smarter.poker in production and from a preview host otherwise, and a
    * hardcoded link in a preview build sends testers to production.
@@ -111,13 +117,13 @@ export default function ReferralDashboard({ userId }: ReferralDashboardProps) {
     // publicOrigin(): the current origin on the web (a preview build keeps
     // sending testers to itself), smarter.poker inside the native app.
     const origin = publicOrigin();
-    const base = `${origin}/hub/club-arena/invite`;
-    return stats.code ? `${base}?ref=${encodeURIComponent(stats.code)}` : base;
+    return stats.code ? `${origin}/auth/signup?ref=${encodeURIComponent(stats.code)}` : '';
   };
 
   const handleShare = async () => {
     const url = referralUrl();
     setShareFallbackUrl('');
+    if (!url) return;
     /* Diamonds, and the number the server actually pays a new player. Dan
        2026-09-05: nothing on this platform earns chips. */
     const shareText = `Join me on Club Arena. Use my referral code ${stats.code} to start with bonus diamonds.`;
@@ -182,7 +188,7 @@ export default function ReferralDashboard({ userId }: ReferralDashboardProps) {
       </div>
 
       {/* Share Button */}
-      <button className="refd-share-btn" onClick={handleShare}>
+      <button className="refd-share-btn" onClick={handleShare} disabled={!stats.code}>
         Invite Friends
       </button>
       {shareFallbackUrl && <ShareLinkFallback url={shareFallbackUrl} label="Invite Link" />}

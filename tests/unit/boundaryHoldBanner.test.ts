@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  isAwaitingTournamentBalance,
   resolveHandForHandState,
   selectBoundaryHoldBanner,
 } from '../../src/utils/boundaryHoldBanner';
@@ -43,14 +42,14 @@ describe('selectBoundaryHoldBanner', () => {
     ).toMatchObject({ kind: 'hand_for_hand' });
   });
 
-  it('shows table balancing banner for tournament_move holds and closeout for terminal_closeout', () => {
+  it('shows no banner for a tournament_move hold (owner ruling 2026-12-22) and closeout for terminal_closeout', () => {
     expect(
       selectBoundaryHoldBanner({
         isTournament: true,
         isHandInProgress: false,
         pauseOwners: ['tournament_move'],
       })
-    ).toMatchObject({ kind: 'tournament_move', title: 'Balancing Tables' });
+    ).toBeNull();
     expect(
       selectBoundaryHoldBanner({
         isTournament: true,
@@ -79,7 +78,7 @@ describe('selectBoundaryHoldBanner', () => {
     ).toBeNull();
   });
 
-  it('shows final_table_deal and solo awaiting_balance banners when parked outside breaks', () => {
+  it('shows the final_table_deal banner when parked outside breaks', () => {
     expect(
       selectBoundaryHoldBanner({
         isTournament: true,
@@ -91,17 +90,8 @@ describe('selectBoundaryHoldBanner', () => {
       selectBoundaryHoldBanner({
         isTournament: true,
         isHandInProgress: false,
-        pauseOwners: [],
-        awaitingBalance: true,
-      })
-    ).toMatchObject({ kind: 'awaiting_balance', title: 'Balancing Tables' });
-    expect(
-      selectBoundaryHoldBanner({
-        isTournament: true,
-        isHandInProgress: false,
-        pauseOwners: [],
+        pauseOwners: ['final_table_deal'],
         breakActive: true,
-        awaitingBalance: true,
       })
     ).toBeNull();
   });
@@ -114,30 +104,5 @@ describe('selectBoundaryHoldBanner', () => {
     // Unknown (null/undefined) -> preserves fallback broadcast state.
     expect(resolveHandForHandState(null, true)).toBe(true);
     expect(resolveHandForHandState(undefined, false)).toBe(false);
-  });
-
-  it('guards isAwaitingTournamentBalance against non-MTTs, Final Tables, non-RUNNING statuses, maintenance, and 0-chip rebuy opponents (2026-12-15 Wave 3A)', () => {
-    const base = {
-      isTournament: true,
-      isHandInProgress: false,
-      breakActive: false,
-      maintenanceActive: false,
-      tournamentWinner: false,
-      heroSeat: 1,
-      tournamentFormat: 'mtt' as const,
-      isFinalTable: false,
-      isRunning: true,
-      nonEliminatedSeatedCount: 1,
-      playersRemaining: 12,
-    };
-    expect(isAwaitingTournamentBalance(base)).toBe(true);
-    expect(isAwaitingTournamentBalance({ ...base, tournamentFormat: 'spin' })).toBe(false);
-    expect(isAwaitingTournamentBalance({ ...base, tournamentFormat: 'sng' })).toBe(false);
-    expect(isAwaitingTournamentBalance({ ...base, tournamentFormat: null })).toBe(false);
-    expect(isAwaitingTournamentBalance({ ...base, isFinalTable: true })).toBe(false);
-    expect(isAwaitingTournamentBalance({ ...base, isRunning: false })).toBe(false);
-    expect(isAwaitingTournamentBalance({ ...base, maintenanceActive: true })).toBe(false);
-    // Opponent seated with 0 chips in a rebuy prompt keeps nonEliminatedSeatedCount = 2.
-    expect(isAwaitingTournamentBalance({ ...base, nonEliminatedSeatedCount: 2 })).toBe(false);
   });
 });

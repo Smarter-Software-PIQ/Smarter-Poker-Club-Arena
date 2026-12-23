@@ -50,7 +50,7 @@ describe('the diagnostic cannot certify a late animation as on time', () => {
     expect(spec).toContain("entry.kind === 'deal-animation'");
     expect(spec).toContain("entry.kind === 'dealer-button-moved'");
     expect(spec).not.toContain("entry.kind === 'presentation-timing'");
-    expect(spec).toContain("const TOURNAMENT_FORMATS = ['mtt', 'spin', 'sng'] as const");
+    expect(spec).toContain("const TOURNAMENT_FORMATS = ['sng', 'spin', 'mtt'] as const");
     const journal = read('tests/e2e/support/liveTableRealtime.ts');
     expect(journal).toContain('if (count >= 8) return');
     expect(journal).toContain('handCounts.size >= 8');

@@ -124,6 +124,19 @@ export function resolveClubUUIDSync(clubIdParam: string): string | null {
 }
 
 /**
+ * Synchronous canonical-or-cached UUID lookup for non-authorization lobby/RPC
+ * surfaces: returns `KINGS_CLUB_UUID` for the pinned `'kings-club'` /
+ * `'shark-club'` aliases (matching `resolveClubIdFilter`), any literal UUID, or
+ * a previously verified cache entry, without short-circuiting
+ * `resolveClubUUIDStrict`'s live `clubs` existence/permission check.
+ */
+export function resolveKnownClubUUIDSync(clubIdParam: string): string | null {
+  const filter = resolveClubIdFilter(clubIdParam);
+  if (filter.column === 'id' && typeof filter.value === 'string') return filter.value;
+  return resolveClubUUIDSync(clubIdParam);
+}
+
+/**
  * Resolves any club ID (UUID or integer) to its actual UUID.
  * If the provided ID is already a UUID, returns it immediately.
  * If it's an integer, queries the clubs table to find the UUID.

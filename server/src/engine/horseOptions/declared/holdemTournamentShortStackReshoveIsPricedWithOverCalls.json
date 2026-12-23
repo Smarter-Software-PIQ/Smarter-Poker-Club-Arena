@@ -1,0 +1,185 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentShortStackReshoveIsPricedWithOverCalls",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-21 PLO lead-24 worker reshove22: successor of holdemTournamentShortStackReshoveIsPricedOnEveryAnswer (#13603, graded Dec 21 NOT MET on B3, B4, B6a). Settled on hands dealt up to Dec 20 (lane reshove22/BARS.md, hashed before this code): the failed grade valued an unplayed all in with a size-blind, first-caller-only response (checked against 30,204 played re-shoves it was 1.19 bb off; a size-aware valuation with over-calls 0.01); so valued, the predecessor's changes were worth -0.078 +/- 0.201 bb, its short re-shoves lost (-0.315 +/- 0.117 at 10 bb or less) because it priced the first caller only, and its response table pooled the opener's seat (after a button open the raiser folds 0.197 more than predicted, after an early open 0.093 less). Default off (read === true). Same node, same canonical every-answer logic and same bounty stand-down as the predecessor; its OWN tables refitted on hands dealt Dec 4-20 (open and flat-call ranges per class, realisation, the first answer keyed role | opener seat | chips to add | stack share, the over-call by role | chips to add; measured shrinkage, each player once) and the all in priced with up to three callers and side pots (a precomputed multiway table for three- and four-way pots). A re-shove over a raise, never an open shove; never a non-all-in raise; the tiny-all-in ruling untouched. Takes precedence over both predecessors where on. No random draw, no identity. Cash and every other node untouched. Off: identical in every state of the other options.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_reshove_oc_priced_seen",
+        "consumer": "HorseLogic.holdemShortStackReshoveFinal (holdemTournamentShortStackReshoveIsPricedWithOverCalls)",
+        "note": "default-off holdemTournamentShortStackReshoveIsPricedWithOverCalls: the not-in-a-blind facing-one-raise node at 25bb or less was reached and fold / call / all in were priced with over-calls; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_reshove_oc_kept_seen",
+        "consumer": "HorseLogic.holdemShortStackReshoveFinal (holdemTournamentShortStackReshoveIsPricedWithOverCalls)",
+        "note": "the priced node's option-off answer already was the best priced action in its canonical form; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_reshove_oc_replaced_raise_seen",
+        "consumer": "HorseLogic.holdemShortStackReshoveFinal (holdemTournamentShortStackReshoveIsPricedWithOverCalls)",
+        "note": "the option-off answer was a non-all-in re-raise (or another action outside fold / call / all in) and was replaced by the best priced action; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_reshove_oc_bounty_stand_down_seen",
+        "consumer": "HorseLogic.holdemShortStackReshoveFinal (holdemTournamentShortStackReshoveIsPricedWithOverCalls)",
+        "note": "a bounty event where the Horse covers a live player or a bounty price option is on: the node was not priced and the answer passed through untouched; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_reshove_oc_unpriced_seen",
+        "consumer": "HorseLogic.holdemShortStackReshoveFinal (holdemTournamentShortStackReshoveIsPricedWithOverCalls)",
+        "note": "the node could not be priced (no range cell, no equity or no hand class) and the decision passed through untouched; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_reshove_oc_prize_zone_seen",
+        "consumer": "HorseLogic.holdemShortStackReshoveFinal (holdemTournamentShortStackReshoveIsPricedWithOverCalls)",
+        "note": "the node was priced with a pairwise bubble factor above 1 (prize zone); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_reshove_oc_fold",
+        "consumer": "HorseLogic.holdemShortStackReshoveFinal (holdemTournamentShortStackReshoveIsPricedWithOverCalls)",
+        "note": "the over-call price replaced the decision with a fold (the best priced action, whatever the option-off answer was)",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_reshove_oc_call",
+        "consumer": "HorseLogic.holdemShortStackReshoveFinal (holdemTournamentShortStackReshoveIsPricedWithOverCalls)",
+        "note": "the over-call price replaced the decision with a call (the best priced action, whatever the option-off answer was)",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_reshove_oc_all_in",
+        "consumer": "HorseLogic.holdemShortStackReshoveFinal (holdemTournamentShortStackReshoveIsPricedWithOverCalls)",
+        "note": "the over-call price replaced the decision with an all in (the best priced action, whatever the option-off answer was); a re-shove over a raise, never an open shove",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_tournament_reshove_oc_fold",
+      "holdem_tournament_reshove_oc_call",
+      "holdem_tournament_reshove_oc_all_in"
+    ]
+  },
+  "costLaw": "engine/aHoldemTournamentShortStackReshoveIsPricedWithOverCalls.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_short_stack_reshove_priced_with_over_calls_17bb",
+      "seats": 6,
+      "stackBB": 17,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentShortStackReshoveIsPricedWithOverCalls": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.ts": "the default-off short-stack re-shove priced with over-calls (PLO lead-24 reshove22, 2026-12-21, holdemTournamentShortStackReshoveIsPricedWithOverCalls): fold, call or all in for a Horse not in a blind facing one open at 25bb or less, on its own measured tables",
+    "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts": "the generated measured opening and flat-call ranges per hand class, call realisation, first answer to a re-shove by role, opener seat, chips to add and stack share, over-call, and the computed multiway all-in table (server/scripts/holdem-tournament-short-stack-reshove-fit/fit22.py, emgen.py, gen22_data.py: each player once, a dominated cell refused) the default-off holdemTournamentShortStackReshoveIsPricedWithOverCalls reads; read only through HorseHoldemTournamentShortStackReshoveOverCalls.ts"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts": {
+      "options": ["holdemTournamentShortStackReshoveIsPricedWithOverCalls"],
+      "whose": "mixed",
+      "measures": "no-limit hold'em tournament preflop after folds and one first-in non-all-in open: the opener's hand class (Horse openers: only their cards are read) by seat and depth; the non-blind flat caller's class (Horse callers); the realisation of a non-blind Horse's call; the FIRST answer of every player to an all-in re-shove over that open by role, the opener's seat, chips to add and stack share; every player's over-call after someone called it (public actions); each player counted once, no own cell above a 0.30 one-player share; plus a computed multiway all-in table (no hand data)",
+      "fitWindow": {
+        "from": "2026-12-04",
+        "to": "2026-12-20",
+        "recorded": "its generated header: created 2026-12-04T06:00:49Z to 2026-12-21T05:55:38Z (fit window 2026-12-04 00:00 to 2026-12-21 00:00 Chicago)"
+      },
+      "horseShare": 0.962,
+      "horseShareRecorded": "the fit counts in its generated header: 39 people of 1,039 answering players (294 of 130,730 first answers); ranges and realisation are Horse play only",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"],
+      "fit": "holdem-tournament-short-stack-reshove-over-calls"
+    }
+  }
+}

@@ -32,6 +32,15 @@ export const UNKNOWN_END_REREAD_MS = 15_000;
 const AFTER_END_MS = 750;
 
 let state: EntryFreeze = ENTRY_OPEN;
+/**
+ * True when a server write just returned PLATFORM_FROZEN while
+ * `fn_entry_purchases_frozen()` reported open (for example during an emergency
+ * money freeze, where `fn_platform_frozen()` is true while
+ * `fn_entry_purchases_frozen()` is false). Only while this is true does
+ * `readEntryFreeze()` also consult `fn_platform_frozen()` before declaring the
+ * door open again — zero extra RPCs on normal traffic.
+ */
+let platformFreezeFallback = false;
 const listeners = new Set<() => void>();
 let inFlight: Promise<EntryFreeze> | null = null;
 /** One fresh read owed to whoever asked while a read was already running. */
@@ -82,9 +91,23 @@ export function readEntryFreeze(): Promise<EntryFreeze> {
       ]);
       const verdict =
         !guard.error && typeof guard.data === 'boolean' ? (guard.data as boolean) : null;
-      if (verdict === false) publish(ENTRY_OPEN);
-      else if (!row.error || verdict === true)
+      if (verdict === false) {
+        if (platformFreezeFallback) {
+          const pf = await supabase.rpc('fn_platform_frozen');
+          const pfVerdict = !pf.error && typeof pf.data === 'boolean' ? (pf.data as boolean) : null;
+          if (pfVerdict === true) {
+            publish({ frozen: true, endsAtMs: null });
+          } else if (pfVerdict === false) {
+            platformFreezeFallback = false;
+            publish(ENTRY_OPEN);
+          }
+        } else {
+          publish(ENTRY_OPEN);
+        }
+      } else if (!row.error || verdict === true) {
+        if (verdict === true) platformFreezeFallback = false;
         publish(entryFreezeFrom(verdict, row.error ? null : row.data, serverNow()));
+      }
     } catch {
       /* the door is still the authority; keep what we knew */
     }
@@ -133,10 +156,21 @@ export function subscribeEntryFreeze(listener: () => void): () => void {
 /**
  * A refusal sentence with the reopening time in it. Any other sentence is
  * returned unchanged. Reading here also updates every Join button at once.
+ *
+ * If the database just refused with PLATFORM_FROZEN while
+ * `fn_entry_purchases_frozen()` still reported open (e.g. an emergency money
+ * freeze where `fn_platform_frozen()` is true), keep the store frozen until
+ * `fn_platform_frozen()` clears so the door cannot stay falsely open.
  */
 export async function withFreezeTime(message: string): Promise<string> {
   if (message !== PLATFORM_FROZEN_MESSAGE) return message;
   const freeze = await readEntryFreeze();
+  if (!freeze.frozen) {
+    platformFreezeFallback = true;
+    publish({ frozen: true, endsAtMs: null });
+    schedule();
+    return PLATFORM_FROZEN_MESSAGE;
+  }
   return platformFrozenMessageUntil(freeze.endsAtMs, serverNow());
 }
 
@@ -148,6 +182,7 @@ export async function freezeRefusalText(err: unknown): Promise<string | null> {
 /** For tests only: forget the shared store. */
 export function __resetEntryFreezeForTests(): void {
   state = ENTRY_OPEN;
+  platformFreezeFallback = false;
   listeners.clear();
   inFlight = null;
   followUp = null;

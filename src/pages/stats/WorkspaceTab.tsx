@@ -7,6 +7,7 @@ import {
   trackPreferenceWrite,
 } from '../../lib/tableSettingIntents';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import StatsJump from './StatsJump';
 import StatsWorkspacePanel from '../../components/stats/StatsWorkspacePanel';
 import StatsSection from '../../components/stats/StatsSection';
 import {
@@ -411,6 +412,15 @@ export default function WorkspaceTab({
 
   return (
     <div className="stats-workbench player-study-console study-workspace">
+      {isOwnProfile && workspace && !loading && !error && (
+        <StatsJump
+          links={[
+            ['Goals', '#workspace-goals-title'],
+            ['Leaks', '#workspace-leaks-title'],
+            ['Reports', '#workspace-reports-title'],
+          ]}
+        />
+      )}
       <StatsWorkspacePanel
         isOwnProfile={isOwnProfile}
         workspace={workspace}

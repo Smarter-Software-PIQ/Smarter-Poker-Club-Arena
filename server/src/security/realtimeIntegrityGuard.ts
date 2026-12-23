@@ -286,6 +286,10 @@ export class RealtimeCollusionGuard {
     if (tableMap.size === 0) this.tables.delete(tableId);
   }
 
+  releaseTable(tableId: string): void {
+    this.tables.delete(tableId);
+  }
+
   releaseUser(userId: string): void {
     for (const [tableId, tableMap] of this.tables) {
       if (tableMap.delete(userId) && tableMap.size === 0) {

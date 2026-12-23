@@ -216,3 +216,34 @@ test('cash and tournament position numbers stay inside their own table viewport'
     }
   }
 });
+
+test('all four analysis ranges share the full rail at phone and desktop widths', async ({
+  page,
+}) => {
+  const css = ['src/pages/PlayerStatsPage.css', 'src/pages/stats/PlayerStatsLobby.css']
+    .map((path) => readFileSync(resolve(path), 'utf8'))
+    .join('\n');
+  await page.setContent(`<style>${css}</style>
+    <div class="stats-page stats-lobby arena-workspace">
+      <div class="stats-range-row" role="group" aria-label="Analysis Range">
+        <button>7 Days</button><button>30 Days</button><button>90 Days</button><button>All</button>
+      </div>
+    </div>`);
+  for (const width of [393, 1280]) {
+    await page.setViewportSize({ width, height: 852 });
+    const rects = await page.getByRole('group', { name: 'Analysis Range' }).evaluate((rail) => {
+      const outer = rail.getBoundingClientRect();
+      const buttons = [...rail.querySelectorAll('button')].map((button) =>
+        button.getBoundingClientRect()
+      );
+      return {
+        left: buttons[0].left - outer.left,
+        right: outer.right - buttons[3].right,
+        tops: buttons.map((button) => button.top),
+      };
+    });
+    expect(Math.abs(rects.left)).toBeLessThan(2);
+    expect(Math.abs(rects.right)).toBeLessThan(2);
+    expect(new Set(rects.tops).size).toBe(1);
+  }
+});

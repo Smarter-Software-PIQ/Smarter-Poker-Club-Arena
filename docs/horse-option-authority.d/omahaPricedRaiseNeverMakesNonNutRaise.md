@@ -38,3 +38,13 @@ Recorded 2026-11-25 by the Horse SWITCH lane from `public.ca_horse_style_switch_
 - `audit #197`, 2026-11-24T16:31:46Z, default to `shadow`, by PLO-OWNER lead-6: live shadow of at least 60 minutes on serving `7f6e30be571d`, watch-only.
 - `audit #198`, 2026-11-24T18:09:58Z, `shadow` to `on`, by PLO-OWNER lead-6, citing this file at sha256 `00f8171bcf9cf49d1265feda6fe63d91ae7f14d2cd59a6bf8b502d4493269037` (its text before this record was added, which still read "stays OFF").
 - The status paragraph keeps "Evidence NOT MET": the shared switch tool (`scripts/ops/horse-option-switch.mjs`) would have refused this switch-on. The write went through the option owner's own wrapper, under the owner's standard for PLO options.
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: no opponent memory at all.
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 144 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 146 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 144 are the same, 0 disappear, 2 appear, 0 become another action.
+- Chips against people per changed decision, from the decision on: -14.6 +/- 7.9 bb (n 83) then, -16.0 +/- 7.9 bb (n 85) now; without the most frequent person -5.1 +/- 4.5 bb (n 7) then, -4.6 +/- 4.4 bb (n 7) now; against Horses +1.3 +/- 5.1 bb (n 28) now.
+- Against no opponent memory at all (Nov 28 to Dec 21): 84 changes without memory, 100 with what a live Horse holds, 74 the same.
+- Finding: **RESTATE**. Its evidence was counts only; valued now, the calls and folds it makes instead of raises read below zero under both memories (a first look, see the root-cause record).

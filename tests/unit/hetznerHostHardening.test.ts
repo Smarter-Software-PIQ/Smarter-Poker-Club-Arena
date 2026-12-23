@@ -21,6 +21,20 @@ describe('Hetzner host hardening authoritative source (ca-engine & ca-backup)', 
     }
   });
 
+  it('a strict sandbox still lets each collector write the gauges it exists to write', () => {
+    for (const [unit, script] of [
+      ['club-arena-money-health', 'collect-monitoring-health.sh'],
+      ['club-arena-verify', 'verify-recovery-stack.sh'],
+    ]) {
+      const dir = /TEXTFILE_DIR:-([^}]+)\}/.exec(
+        readFileSync(join(ROOT, 'server/scripts', script), 'utf8')
+      )![1];
+      const dropIn = readFileSync(join(BASE, 'systemd', `${unit}-hardening.conf`), 'utf8');
+      const writable = /^ReadWritePaths=(.*)$/m.exec(dropIn)![1].split(' ');
+      expect(writable, unit).toContain(dir);
+    }
+  });
+
   it('firewall scripts fail closed, pass bash -n, default to dry-run, and enforce loopback binds', () => {
     const dir = join(BASE, 'firewall');
     const scripts = readdirSync(dir).filter((f) => f.endsWith('.sh'));

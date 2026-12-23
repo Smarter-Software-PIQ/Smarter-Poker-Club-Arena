@@ -419,7 +419,7 @@ test(PRIVATE_RECORD_CLIENT_TITLE, async ({ page, context }, testInfo) => {
     const rosterRow = page.getByRole('listitem').filter({
       has: page
         .locator('.member-number')
-        .filter({ hasText: new RegExp(`^PlayerID: ${playerNumber}$`) }),
+        .filter({ hasText: new RegExp(`^Player ID ${playerNumber}$`) }),
     });
     await expect(rosterRow).toHaveCount(1, { timeout: 45_000 });
     const rosterAvatar = rosterRow.locator('.member-avatar img');

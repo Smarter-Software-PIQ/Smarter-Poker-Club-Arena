@@ -36,7 +36,12 @@ export default function CashierBalanceLedger({ balances }: { balances: LedgerBal
               data-wallet-key={row.key}
               aria-label={`Open ${row.label}`}
               aria-description={row.amount === '-' ? 'Unavailable' : `${row.amount} ${unit}`}
-              onClick={row.onOpen}
+              onClick={(event) => {
+                // Safari does not focus a button on pointer activation. The
+                // wallet's focus trap needs the opener before it mounts.
+                event.currentTarget.focus({ preventScroll: true });
+                row.onOpen?.();
+              }}
             >
               {contents}
             </button>

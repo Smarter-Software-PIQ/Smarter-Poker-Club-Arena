@@ -48,6 +48,30 @@ describe('useAuthUser', () => {
     expect(result.current.user).toBeNull();
   });
 
+  it('does not replace a poker portrait with a social photo during a pending session read', async () => {
+    let finish!: (value: unknown) => void;
+    authMocks.getSession.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    const { result } = renderHook(() => useAuthUser());
+    await waitFor(() => expect(result.current.isHydrating).toBe(true));
+    const portrait = '/avatars/table/free_lion@2x.webp';
+    await act(async () => {
+      useUserStore.getState().setUser({ id: 'same', avatar_url: portrait });
+      finish({
+        data: {
+          session: {
+            user: { id: 'same', user_metadata: { avatar_url: 'https://example.org/social.jpg' } },
+          },
+        },
+      });
+      await Promise.resolve();
+    });
+    expect(result.current.user?.avatar_url).toBe(portrait);
+  });
+
   it('clears hydration after restoring a valid session', async () => {
     let resolveSession!: (value: unknown) => void;
     authMocks.getSession.mockReturnValue(
@@ -66,7 +90,10 @@ describe('useAuthUser', () => {
             user: {
               id: 'restored-user',
               email: 'restored@example.com',
-              user_metadata: { display_name: 'Restored Player' },
+              user_metadata: {
+                display_name: 'Restored Player',
+                avatar_url: 'https://example.org/letter.jpg',
+              },
             },
           },
         },
@@ -79,5 +106,6 @@ describe('useAuthUser', () => {
       expect(result.current.isHydrating).toBe(false);
     });
     expect(result.current.user?.display_name).toBe('Restored Player');
+    expect(result.current.user?.avatar_url).toBeNull();
   });
 });

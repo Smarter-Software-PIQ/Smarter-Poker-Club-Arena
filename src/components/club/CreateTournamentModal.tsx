@@ -1196,8 +1196,8 @@ export default function CreateTournamentModal({
         addOnCost: effectiveAddOnAvailable
           ? Math.round(Number(addOnCost)) || Math.round(Number(rebuyCost)) || parsedBuyIn
           : undefined,
-        // Exactly one 60-second add-on period begins when rebuys close.
-        // `addonBreakMinutes` carries the duration; addonLevels remains one
+        // Exactly one add-on period begins when rebuys close; the engine sets its
+        // length (server addOnBreakLength.ts), not `addonBreakMinutes`; addonLevels remains one
         // only for compatibility with older database rows.
         addOnLevels: effectiveAddOnAvailable ? 1 : undefined,
         freeBuy: mttEntryRules === 'free_buy',
@@ -2760,7 +2760,7 @@ export default function CreateTournamentModal({
                         <div className={styles.readOnlyRule}>
                           {isFreeBuy
                             ? 'From Seating Until The Add-On Window Closes'
-                            : 'One 60-Second Period When The Rebuy Period Closes'}
+                            : 'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'}
                         </div>
                         <span className={styles.helperText}>
                           {isFreeBuy

@@ -1,0 +1,4 @@
+{
+  "_owner": "chore/diamond-spins-dead-versions",
+  "removedFunctions": ["claim_lucky_wheel_spin", "fn_wheel_v2_model", "fn_wheel_v2_segments"]
+}

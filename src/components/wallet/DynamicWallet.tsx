@@ -65,6 +65,13 @@ import {
   dedupedFetch,
 } from '../../lib/walletCache';
 import { useVisibleRead } from '../../hooks/useVisibleRead';
+import {
+  WALLET_EVENT_COALESCE_MS,
+  getWalletMutationEpoch,
+  isWalletReadCurrent,
+  subscribeDirectWalletSnapshots,
+  subscribeWalletCacheUpdates,
+} from '../../lib/walletLiveSync';
 import { normaliseRole, type ClubRole } from '../../types/clubRoles';
 import {
   canSeeClubBank,
@@ -184,11 +191,12 @@ interface DynamicWalletProps {
   onOpenAgentWallet?: () => void;
   onOpenPlayerWallet?: () => void;
   onOpenBBJ?: () => void;
-  onOpenUnionRake?: (balance: number) => void;
-  onOpenUnionBackupBBJ?: (balance: number) => void;
-  onOpenUnionBank?: (balance: number) => void;
-  onOpenUnionPromo?: (balance: number) => void;
-  onOpenUnionSpins?: (balance: number) => void;
+  /** Union figures are null when this panel could not read them. */
+  onOpenUnionRake?: (balance: number | null) => void;
+  onOpenUnionBackupBBJ?: (balance: number | null) => void;
+  onOpenUnionBank?: (balance: number | null) => void;
+  onOpenUnionPromo?: (balance: number | null) => void;
+  onOpenUnionSpins?: (balance: number | null) => void;
   onOpenClubRake?: (balance: number) => void;
   onOpenClubSpins?: (balance: number) => void;
 }
@@ -819,44 +827,58 @@ export default function DynamicWallet({
          that cannot exist. An empty answer resolves to the same zeros the row
          filter already hides, so the only thing they bought was load. */
       const chipEmpty = { data: null, error: null } as never;
-      return dedupedFetch(
-        `dw_fetch_${userId}_${resolvedId}_${hasChipWallet ? 'chips' : 'arena'}`,
-        () => {
-          // One shared, bounded read for concurrent panels. Its deadline belongs
-          // to the shared request; closing one panel must not abort another's.
-          const request = new AbortController();
-          const deadline = setTimeout(() => request.abort(), 15_000);
-          return Promise.all([
-            // The player's own balance, through the owner door (ruling 25).
-            ownProfile(userId).select('diamonds').abortSignal(request.signal).maybeSingle(),
-            hasChipWallet
-              ? supabase
-                  .from('club_members')
-                  .select('chip_balance')
-                  .eq('club_id', resolvedId)
-                  .eq('user_id', userId)
-                  .abortSignal(request.signal)
-                  .maybeSingle()
-              : Promise.resolve(chipEmpty),
-            hasChipWallet
-              ? supabase
-                  .from('agents')
-                  .select('agent_wallet_balance, promo_wallet_balance')
-                  .eq('club_id', resolvedId)
-                  .eq('user_id', userId)
-                  .abortSignal(request.signal)
-                  .maybeSingle()
-              : Promise.resolve(chipEmpty),
-            hasChipWallet
-              ? supabase
-                  .rpc('fn_club_money_panel', { p_club_id: resolvedId })
-                  .abortSignal(request.signal)
-              : Promise.resolve(chipEmpty),
-          ]).finally(() => clearTimeout(deadline));
-        }
-      );
+      const startedEpoch = getWalletMutationEpoch(userId);
+      const runSharedWalletFetch = () => {
+        return dedupedFetch(
+          `dw_fetch_${userId}_${resolvedId}_${hasChipWallet ? 'chips' : 'arena'}`,
+          () => {
+            // One shared, bounded read for concurrent panels. Its deadline belongs
+            // to the shared request; closing one panel must not abort another's.
+            const request = new AbortController();
+            const deadline = setTimeout(() => request.abort(), 15_000);
+            return Promise.all([
+              // The player's own balance, through the owner door (ruling 25).
+              ownProfile(userId).select('diamonds').abortSignal(request.signal).maybeSingle(),
+              hasChipWallet
+                ? supabase
+                    .from('club_members')
+                    .select('chip_balance')
+                    .eq('club_id', resolvedId)
+                    .eq('user_id', userId)
+                    .abortSignal(request.signal)
+                    .maybeSingle()
+                : Promise.resolve(chipEmpty),
+              hasChipWallet
+                ? supabase
+                    .from('agents')
+                    .select('agent_wallet_balance, promo_wallet_balance')
+                    .eq('club_id', resolvedId)
+                    .eq('user_id', userId)
+                    .abortSignal(request.signal)
+                    .maybeSingle()
+                : Promise.resolve(chipEmpty),
+              hasChipWallet
+                ? supabase
+                    .rpc('fn_club_money_panel', { p_club_id: resolvedId })
+                    .abortSignal(request.signal)
+                : Promise.resolve(chipEmpty),
+            ]).finally(() => clearTimeout(deadline));
+          }
+        );
+      };
+      const responses = await runSharedWalletFetch();
+      return { responses, startedEpoch };
     },
-    onData: ([profileRes, memberRes, agentRes, panelRes]) => {
+    onData: ({ responses: [profileRes, memberRes, agentRes, panelRes], startedEpoch }) => {
+      // Read-your-own-writes guard: if a wallet mutation or direct committed
+      // snapshot landed while this older read was in flight, discard the stale
+      // pre-mutation payload and immediately launch one fresh read.
+      if (!isWalletReadCurrent(startedEpoch, userId)) {
+        queueMicrotask(() => {
+          if (isMounted.current) fetchData();
+        });
+        return;
+      }
       // A REJECTED READ IS NOT A BALANCE OF ZERO.
       //
       // supabase-js does not throw on a query or RPC error - it RESOLVES with
@@ -1034,14 +1056,60 @@ export default function DynamicWallet({
     viewerRole,
   ]);
 
-  // ── MasterBus: Refresh on ALL balance-related events (debounced 500ms) ─────
+  // ── MasterBus: Coalesce multi-event bursts in 50ms single-flight window ────
   useMasterBusSubscriptions(
     [...WALLET_BUS_EVENTS],
-    () => {
-      if (!manualOnly) fetchData();
+    (payload) => {
+      if (manualOnly) return;
+      // Direct committed snapshots from `profile-account:<uid>` already patched
+      // personal wallet figures below in 0 roundtrips; skip redundant re-fetch
+      // when viewer only displays personal rows (player role).
+      const src = (payload as { source?: string } | null)?.source;
+      if (src === 'profile-account-direct' && variant === 'club' && viewerRole === 'player') {
+        return;
+      }
+      fetchData();
     },
-    { debounce: 500 }
+    { debounce: WALLET_EVENT_COALESCE_MS }
   );
+
+  // ── Cross-tab cache coherence & zero-roundtrip direct wallet snapshots ─────
+  useEffect(() => {
+    if (manualOnly || !cacheKey) return;
+    const stopCache = subscribeWalletCacheUpdates((event) => {
+      if (!isMounted.current || event.type !== 'UPSERT' || event.key !== cacheKey) return;
+      const incoming = event.envelope.data as CachedPanel | null;
+      if (!incoming || !incoming.data) return;
+      paintedKeyRef.current = cacheKey;
+      setData(incoming.data);
+      setIsClubInUnion(Boolean(incoming.isClubInUnion));
+      setCurrentUnionId(incoming.unionId ?? null);
+      setFetchError(false);
+      setEverRead(true);
+      setLoading(false);
+    });
+    const stopDirect = subscribeDirectWalletSnapshots((snap) => {
+      if (!isMounted.current || variant !== 'club') return;
+      if (snap.userId !== userId || !resolvedId || snap.clubId !== resolvedId.toLowerCase()) return;
+      setData((prev) => ({
+        ...prev,
+        ...(snap.figures.chipBalance !== undefined
+          ? { chipBalance: snap.figures.chipBalance }
+          : {}),
+        ...(snap.figures.agentBalance !== undefined
+          ? { agentBalance: snap.figures.agentBalance }
+          : {}),
+        ...(snap.figures.agentPromoBalance !== undefined
+          ? { promoBalance: snap.figures.agentPromoBalance }
+          : {}),
+        ...(snap.figures.diamonds !== undefined ? { diamonds: snap.figures.diamonds } : {}),
+      }));
+    });
+    return () => {
+      stopCache();
+      stopDirect();
+    };
+  }, [cacheKey, manualOnly, resolvedId, userId, variant]);
 
   const lastRefreshKey = useRef(refreshKey);
   useEffect(() => {
@@ -1061,6 +1129,9 @@ export default function DynamicWallet({
   // owners/admins. If we are not allowed to read them we must say so rather
   // than print 0.00 — a wrong number on a money surface is worse than none.
   const unionFiguresKnown = data.scope === 'union';
+  /** What a union desk is opened with: the figure read, or null. A 0 nobody read
+      makes the desk refuse every send against it. */
+  const unionFigure = (value: number): number | null => (unionFiguresKnown ? value : null);
   const closeDay = data.nextCloseAt
     ? new Date(data.nextCloseAt).toLocaleDateString('en-US', {
         weekday: 'short',
@@ -1076,7 +1147,8 @@ export default function DynamicWallet({
     value: number;
     hint?: string;
     known?: boolean;
-    /** Makes the row a button. Only the Club Bank has one. */
+    /** Makes the row a button. Absent when this page passes no handler, so a
+        row that opens nothing is a plain readout and never a dead control. */
     onOpen?: () => void;
   };
 
@@ -1129,7 +1201,7 @@ export default function DynamicWallet({
       icon: 'treasury',
       value: animSpins,
       known: spins.state !== null,
-      onOpen: () => onOpenClubSpins?.(spins.balance || 0),
+      onOpen: onOpenClubSpins && (() => onOpenClubSpins(spins.balance || 0)),
     },
     rake_treasury: {
       key: 'rake_treasury',
@@ -1139,14 +1211,17 @@ export default function DynamicWallet({
       // A standalone club keeps its own rake. `null` from the panel means the
       // account is not applicable or not readable — "-" beats a made-up zero.
       known: data.clubRakeTreasury !== null,
-      onOpen: () => onOpenClubRake?.(data.clubRakeTreasury || 0),
+      onOpen: onOpenClubRake && (() => onOpenClubRake(data.clubRakeTreasury || 0)),
     },
     backup_bbj: {
       key: 'backup_bbj',
       label: 'BBJ Backup Wallet',
       icon: 'reserve',
       value: animBackupBBJ,
-      onOpen: () => onOpenUnionBackupBBJ?.(data.backupBBJ || 0),
+      /* THE CLUB'S OWN JACKPOT (2026-12-22). This row belongs to a standalone
+         club, and it opened the union treasury panel with the club's id: a
+         panel whose pool lookup is by union_id and can never find it. */
+      onOpen: onOpenBBJ,
     },
   };
 
@@ -1159,7 +1234,7 @@ export default function DynamicWallet({
       value: animUnionBank,
       known: unionFiguresKnown,
       hint: unionFiguresKnown ? undefined : 'Union Admins Only',
-      onOpen: () => onOpenUnionBank?.(data.unionBank || 0),
+      onOpen: onOpenUnionBank && (() => onOpenUnionBank(unionFigure(data.unionBank))),
     },
     {
       key: 'union_rake',
@@ -1170,7 +1245,7 @@ export default function DynamicWallet({
       hint: unionFiguresKnown
         ? `Held In Trust · ${formatBalance(data.projectedClubsShare)} To Clubs ${closeDay}`
         : 'Union Admins Only',
-      onOpen: () => onOpenUnionRake?.(data.unionRake || 0),
+      onOpen: onOpenUnionRake && (() => onOpenUnionRake(unionFigure(data.unionRake))),
     },
     {
       key: 'union_backup_bbj',
@@ -1178,7 +1253,7 @@ export default function DynamicWallet({
       icon: 'reserve',
       value: animBackupBBJ,
       known: unionFiguresKnown,
-      onOpen: () => onOpenUnionBackupBBJ?.(data.backupBBJ || 0),
+      onOpen: onOpenUnionBackupBBJ && (() => onOpenUnionBackupBBJ(unionFigure(data.backupBBJ))),
     },
     {
       key: 'union_promo',
@@ -1186,7 +1261,7 @@ export default function DynamicWallet({
       icon: 'promo',
       value: animPromo,
       known: unionFiguresKnown,
-      onOpen: () => onOpenUnionPromo?.(data.unionPromo || 0),
+      onOpen: onOpenUnionPromo && (() => onOpenUnionPromo(unionFigure(data.unionPromo))),
     },
     {
       key: 'union_spins',
@@ -1201,7 +1276,7 @@ export default function DynamicWallet({
       hint: unionFiguresKnown
         ? `${formatBalance(data.unionSpinDeployed)} Deployed · ${formatBalance(data.unionSpinIdle)} Idle`
         : undefined,
-      onOpen: () => onOpenUnionSpins?.(data.unionSpinIdle || 0),
+      onOpen: onOpenUnionSpins && (() => onOpenUnionSpins(unionFigure(data.unionSpinIdle))),
     },
   ];
 

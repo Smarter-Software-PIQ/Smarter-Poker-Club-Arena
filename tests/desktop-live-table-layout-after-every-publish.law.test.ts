@@ -134,6 +134,19 @@ describe('LAW: the desktop table is measured live after every publish', () => {
     }
   });
 
+  it('checks the selected portrait anonymously and rejects stale reads in both live proofs', () => {
+    const source = read('tests/e2e/support/livePortraitSources.ts');
+    expect(source).toContain("probe.crossOrigin = 'anonymous'");
+    expect(source).toContain('(image.currentSrc || image.src) === probe.src');
+    expect(source).toContain('probe.naturalWidth === image.naturalWidth');
+    expect(source).toContain('probe.naturalHeight === image.naturalHeight');
+    for (const device of ['desktop', 'mobile']) {
+      expect(read(`tests/e2e/support/${device}LiveTableLayout.ts`)).toContain(
+        'await livePortraitSources(page)'
+      );
+    }
+  });
+
   it('names every violation, so a clean frame is the only pass', () => {
     const clean = {
       seats: 9,
@@ -144,9 +157,13 @@ describe('LAW: the desktop table is measured live after every publish', () => {
       boardCovered: [],
       coveredStacks: [],
       portraitOverPlate: [],
+      unreadablePortraits: [],
       offScreen: [],
     };
     expect(desktopLayoutViolations(clean)).toEqual([]);
+    expect(desktopLayoutViolations({ ...clean, unreadablePortraits: ['Photo'] })).toEqual([
+      'unreadable portrait pixels: Photo',
+    ]);
     expect(
       desktopLayoutViolations({
         ...clean,

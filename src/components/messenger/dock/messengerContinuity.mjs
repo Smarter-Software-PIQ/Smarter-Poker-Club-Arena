@@ -1,4 +1,10 @@
 export const CONTINUITY_PREFIX = 'sp-messenger-continuity-v1:';
+// World Hub (src/lib/messengerContinuity.mjs and its dock's copy) and Club
+// Arena (src/components/messenger/dock/messengerContinuity.mjs) run this same
+// code on one origin and share the stored record named by CONTINUITY_PREFIX.
+// A change to the code below is made in BOTH repositories, with this number
+// raised in both. MSGR-CONTINUITY-ONE-CONTRACT-1
+export const CONTINUITY_CONTRACT_VERSION = 2;
 export const continuityWorkspaceKey = workspace => workspace?.workspace === 'club'
     ? `club:${workspace.clubId}:${workspace.folder === 'invoices' ? 'invoices' : 'messages'}` : 'social:messages';
 export const isMessageId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -69,7 +75,19 @@ export function createContinuityController({ actorId, workspace, storage, reques
         if (!storage) throw new Error('Browser Storage Is Unavailable');
         const key = `${CONTINUITY_PREFIX}${actorId}:${conversationId}`;
         const record = state(conversationId);
-        if (!record.draft.dirty && !record.position.dirty && !record.draft.text && !record.draft.replyToId && !record.position.messageId) {
+        // A field this page only shows because another tab wrote it is that
+        // tab's to store. Writing it back would put an older copy of the other
+        // tab's typing over its newer one (MSGR-TAB-MIRROR-IS-NOT-A-DRAFT-1).
+        let stored = null;
+        if (record.draft.mirrored || record.position.mirrored) {
+            try { stored = JSON.parse(storage.getItem(key) || 'null'); } catch { stored = null; }
+            if (!stored || stored.actorId !== actorId || stored.conversationId !== conversationId) stored = null;
+        }
+        const own = field => record[field].mirrored && stored && valid(field, stored[field]) ? stored[field]
+            : { ...fieldValue(field, record[field]), revision: record[field].revision, dirty: record[field].dirty === true };
+        const draft = own('draft');
+        const position = own('position');
+        if (!draft.dirty && !position.dirty && !draft.text && !draft.replyToId && !position.messageId) {
             storage.removeItem(key);
             return;
         }
@@ -78,8 +96,6 @@ export function createContinuityController({ actorId, workspace, storage, reques
             for (let index = 0; index < storage.length; index++) if (storage.key(index)?.startsWith(`${CONTINUITY_PREFIX}${actorId}:`)) count++;
             if (count >= 200) throw new Error('Draft Storage Is Full');
         }
-        const draft = { ...fieldValue('draft', record.draft), revision: record.draft.revision, dirty: record.draft.dirty === true };
-        const position = { ...fieldValue('position', record.position), revision: record.position.revision, dirty: record.position.dirty === true };
         storage.setItem(key, JSON.stringify({ actorId, conversationId, draft, position }));
     };
     const remember = conversationId => {
@@ -93,7 +109,17 @@ export function createContinuityController({ actorId, workspace, storage, reques
         if (remote.revision < observedRevision(local)) return;
         if (local.dirty && !equal(fieldValue(field, local), fieldValue(field, remote))) {
             record[field] = { ...local, remote, conflict: local.revision !== remote.revision };
-        } else record[field] = { ...remote, dirty: false };
+        } else if (local.mirrored && local.peerDirty && remote.revision === local.revision
+            && !equal(fieldValue(field, local), fieldValue(field, remote))) {
+            // Another tab is typing on this revision and has not saved yet:
+            // its text is newer than the account's copy. Keep showing it.
+            return;
+        } else {
+            // The same value read again is not an edit: a send on its way
+            // still recognises the draft it was written from.
+            const same = equal(fieldValue(field, local), fieldValue(field, remote));
+            record[field] = { ...remote, dirty: false, edit: (local.edit || 0) + (same ? 0 : 1) };
+        }
     };
     controller.state = state;
     controller.read = async (conversationId = null, cursor = null) => {
@@ -158,8 +184,13 @@ export function createContinuityController({ actorId, workspace, storage, reques
         if (!isCurrent() || !isMessageId(conversationId) || !['draft', 'position'].includes(field)) return;
         const record = state(conversationId);
         if (equal(fieldValue(field, record[field]), value)) return false;
-        const next = { ...record[field], ...value, dirty: true, edit: (record[field].edit || 0) + 1 };
+        // A new explicit edit/scroll chooses the active device's value. Rebase
+        // on the observed revision without replaying a failed write or letting
+        // a peer replace the text currently being composed.
+        const next = { ...record[field], ...value, revision: observedRevision(record[field]),
+            conflict: false, remote: undefined, dirty: true, mirrored: false, peerDirty: false, edit: (record[field].edit || 0) + 1 };
         if (!valid(field, next)) return;
+        if (record[field].conflict) errors.delete(`${conversationId}:${field}`);
         record[field] = next;
         remember(conversationId); notify();
         return true;
@@ -258,16 +289,75 @@ export function createContinuityController({ actorId, workspace, storage, reques
         void controller.write(conversationId, 'draft');
         return true;
     };
+    // A sent message clears its draft on the server as part of the send, which
+    // answers with the draft's new revision (World Hub's send-message route).
+    // This takes that answer without another request. If the draft is still
+    // what `captured` was, it becomes empty and saved; text typed since is
+    // kept and only moves onto the new revision, so the next save expects it.
+    // An answer older than what this controller has already seen is ignored.
+    controller.adoptClearedDraft = (conversationId, captured, revision) => {
+        if (!isCurrent() || !isMessageId(conversationId) || !validRevision(revision)) return null;
+        const record = state(conversationId);
+        const draft = record.draft;
+        if (revision < observedRevision(draft) || (revision === draft.revision && !draft.conflict)) return null;
+        const unchanged = !!captured && draft.edit === captured.edit && draft.text === captured.text
+            && (draft.replyToId || null) === (captured.replyToId || null);
+        const cleared = { text: '', replyToId: null };
+        const kept = unchanged ? cleared : fieldValue('draft', draft);
+        // Text another tab typed while this send travelled is still that tab's.
+        const theirs = !unchanged && draft.mirrored === true;
+        record.draft = { ...kept, revision, dirty: !theirs && !equal(kept, cleared), edit: (draft.edit || 0) + (unchanged ? 1 : 0),
+            ...(theirs ? { mirrored: true, peerDirty: draft.peerDirty === true } : {}) };
+        errors.delete(`${conversationId}:draft`);
+        remember(conversationId);
+        committed(conversationId, { field: 'draft', value: cleared, revision });
+        notify();
+        return unchanged ? 'cleared' : 'kept';
+    };
+    // Another tab of this account wrote this conversation's record.
+    //
+    // Until 2026-12-21 this copied that tab's record with its `dirty` flag, so
+    // a page that had typed nothing took the other tab's first unsaved letter
+    // as its own typing. Every later letter then read as a clash with "its"
+    // draft and was refused, the letter outlived the send that cleared it, and
+    // it was written back to the browser and came back as a draft (the stray
+    // "y" in the composer). A value seen this way is now held as the other
+    // tab's: shown, followed letter by letter, cleared with it, never stored
+    // or saved by this page, and never a reason for a conflict.
+    // MSGR-TAB-MIRROR-IS-NOT-A-DRAFT-1
     controller.acceptLocal = conversationId => {
         if (!isCurrent()) return;
-        const remote = readLocalContinuity(storage, actorId, conversationId);
+        let present = true;
+        try { present = storage?.getItem(`${CONTINUITY_PREFIX}${actorId}:${conversationId}`) != null; } catch { present = true; }
+        const peer = readLocalContinuity(storage, actorId, conversationId);
+        const record = state(conversationId);
         for (const field of ['draft', 'position']) {
-            const local = state(conversationId)[field];
-            if (remote[field].revision < observedRevision(local)) continue;
-            if (!local.dirty) state(conversationId)[field] = remote[field];
-            else if (!equal(fieldValue(field, local), fieldValue(field, remote[field]))) {
-                state(conversationId)[field] = { ...local, conflict: true, remote: remote[field] };
+            const local = record[field];
+            const seen = peer[field];
+            // Unsaved text found in the browser when this page opened, and not
+            // touched here since: a tab that writes or clears it now is still
+            // typing it, so it is that tab's and is followed like any other.
+            const found = local.dirty && !local.edit && !local.conflict;
+            if (local.dirty && !found) {
+                // This page's own unsaved edit: another tab changing the same
+                // field on a revision this page has reached is a real clash.
+                if (!present || seen.revision < observedRevision(local)) continue;
+                if (!equal(fieldValue(field, local), fieldValue(field, seen))) record[field] = { ...local, conflict: true, remote: seen };
+                continue;
             }
+            if (!present) {
+                // The other tab sent or saved its typing and left nothing unsaved.
+                if (found || (local.mirrored && local.peerDirty)) {
+                    record[field] = { ...fieldValue(field, empty()[field]), revision: local.revision, dirty: false, edit: (local.edit || 0) + 1 };
+                }
+                continue;
+            }
+            if (seen.revision < observedRevision(local)) continue;
+            // Every write by the other tab arrives here, its scrolling too:
+            // only a different value counts as an edit of this field.
+            const same = equal(fieldValue(field, local), fieldValue(field, seen));
+            record[field] = { ...fieldValue(field, seen), revision: seen.revision, dirty: false,
+                mirrored: true, peerDirty: seen.dirty === true, edit: (local.edit || 0) + (same ? 0 : 1) };
         }
         notify();
     };

@@ -27,6 +27,34 @@
  * given keep a record that never restarted and the run line counts them. Export hands with no time in --history are
  * not learned. Record: docs/horse-root-causes.d/the-replayed-bet-read-record-never-restarted-with-the-engine.md
  *
+ * THE MEMORY ARM (default since 2026-12-21, replayaudit24; src/benchmark/ReplayMemoryArm.ts). With --history every
+ * decision reads the deciding Horse's own observer view as the live worker does (src/benchmark/ReplayObserverMemory.ts):
+ * one memory per observer context, emptied at each engine boot, preloaded with his last 64 context hands and learning his
+ * context hands after; the floor memory's per-opponent exploit rows laid over it and the hand in flight observed into
+ * it. It needs the boot instants: --observer-boots <engine-boots.json> (or the --betread-boots file, which is the same
+ * list). --pooled-memory asks by name for the memory of before: one memory of every history hand for every Horse, which
+ * held 12x (people) to 54x (Horses) the hands the live decision held (Dec 21, decision record `or`). The first output
+ * line names the arm (meta.memoryArm 'per-horse' | 'pooled' | 'off') and the run prints it; a verdict must copy it.
+ * --observer-memory is accepted and changes nothing. Every line carries inputs.or either way.
+ * Record: docs/horse-root-causes.d/the-replay-did-not-hold-what-the-live-worker-held.md
+ *
+ * --runtime-settings <settings.json> (2026-12-21, replayaudit24): the published engine runtime settings ({key: number},
+ * ca_engine_runtime_settings_versions.settings of the active version). Every arm then decides with the decision options
+ * they set, as the worker does: the one game an omaha* option is confined to, the ten-hand window's games, a tuned
+ * constant. Without it the compiled defaults apply and meta.runtimeSettings says 'compiled'.
+ *
+ * --solver-store <gto_postflop_compact rows, one JSON array, plain or .gz> (2026-12-22, checkgap24): the solver open-node
+ * store the live worker loads before it decides. A heads-up Hold'em Horse with the betting lead and nothing to call reads
+ * his check / bet mix from it, and an empty store means "no advice", so without it those decisions are other decisions. A
+ * memory-on job with a Hold'em hand refuses to run without it unless --no-solver-store says so by name.
+ * --push-fold-charts <memory_charts_gold rows, one JSON array, plain or .gz>: the no-ante push/fold charts a short Hold'em
+ * stack answers from before the flop. The same refusal; --no-push-fold-charts says so by name (meta.pushFoldCharts).
+ * --hud-stored <opponent_hud_profiles.profile rows, JSON lines .gz> (needs --hud-asof): the stored lifetime profiles laid
+ * over the as-of packet (the guard pulls the Horses' own: they hold thousands of hands with no person in them, which the
+ * people rows of --hud-asof lack). meta.solverStore and meta.storedHudProfiles name both; the plan a Horse carries between
+ * streets and the live phase modes need no input (meta.planCarried).
+ * Record: docs/horse-root-causes.d/the-replay-had-no-solver-store-plan-or-horse-profile.md
+ *
  * --bounty-asof: the bounty-event records (src/benchmark/ReplayBountyAsOf.ts) that rebuild, as of each decision, the
  * bounty figures of bounty-event nodes recorded before 2026-12-10 (they carry the flags but not the figures). A node in
  * a bounty event with neither recorded nor rebuilt figures is refused (line.refused 'bounty_figures_missing').
@@ -40,6 +68,14 @@
  * (opponent_hud_profiles user '*'), the priors production attaches by stake; without it the priors are empty and
  * meta.hudPriors says "none".
  *
+ * --style-evidence-every-hand <dir of partNNNNN.jsonl.gz> [--style-evidence-boots <engine-boots.json>] (needs
+ * --history): every hand of the floor (public columns only: src/benchmark/ReplayStyleEvidenceArms.ts FloorHandRow).
+ * The arms then read the style maps a production worker would have held: `off` the own-table maps of the worker
+ * that owns the decision's table on 4 workers, an arm named `off8` the same on 8, and `on` the style evidence floor
+ * as of the decision (option styleEvidenceIsTheSameOnEveryWorker). Every boot empties and rebuilds them as the
+ * engine does (boots from the file, else read off the hands' engine builds). meta.styleEvidence reports the hands,
+ * the floor's counters and each boot's seed.
+ *
  * --bands: the Omaha people traffic band file (scripts/ops/people-traffic-bands.mjs; kept outside the repository). Every
  * output line then carries opponentBand top1 / top3 / rest / horse (ReplayTrafficBand.ts); without it every line says
  * `unbanded` and meta.bands is "none", so a grade can split "with and without the dominant player" only with the file.
@@ -51,7 +87,20 @@
 import { createWriteStream, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { AsOfOpponentMemory, historyHandOf } from '../src/benchmark/ReplayOpponentMemory.js';
+import {
+  AsOfOpponentMemory,
+  historyHandOf,
+  type HistoryHand,
+} from '../src/benchmark/ReplayOpponentMemory.js';
+import { ReplayObserverMemory } from '../src/benchmark/ReplayObserverMemory.js';
+import { replayMemoryArmFor, replayMemoryArmStatement } from '../src/benchmark/ReplayMemoryArm.js';
+import {
+  ReplayStoredHudProfiles,
+  replayPushFoldChartsFor,
+  replaySolverStoreFor,
+} from '../src/benchmark/ReplayLiveDecisionInputs.js';
+import type { GtoChartRow } from '../src/engine/GtoCharts.js';
+import type { GtoPostflopRow } from '../src/engine/GtoPostflop.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
 import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
 import {
@@ -63,6 +112,12 @@ import {
   type SwitchRow,
 } from '../src/benchmark/MemoryOnRealNodeReplay.js';
 import { trafficBandMapsOf } from '../src/benchmark/ReplayTrafficBand.js';
+import { ReplayEntryReadFloor } from '../src/benchmark/ReplayEntryReadFloor.js';
+import { ReplayOneOpponentMemory } from '../src/benchmark/ReplayOneOpponentMemory.js';
+import {
+  ReplayStyleEvidenceArms,
+  type FloorHandRow,
+} from '../src/benchmark/ReplayStyleEvidenceArms.js';
 import { OpponentHudAsOf } from '../src/engine/opponentHud/OpponentHudAsOf.js';
 import { parseHudPopulation, type HudPopulation } from '../src/engine/opponentHud/OpponentHud.js';
 
@@ -91,6 +146,7 @@ const armSpecs = Object.fromEntries(
 );
 
 let history: AsOfOpponentMemory | null = null;
+let historyHands: HistoryHand[] = [];
 /** every history hand's settled time (the clock --betread-hand-asof learns the bet-read export on) */
 const handTimes = new Map<string, number>();
 const hd = opt('history');
@@ -110,8 +166,36 @@ if (hd) {
       }
     }
   history = new AsOfOpponentMemory(hands);
+  historyHands = hands;
   console.error(`history hands ${hands.length}`);
 }
+let observer: ReplayObserverMemory | null = null;
+const observerBootsFile = opt('observer-boots') ?? opt('betread-boots');
+const memoryArm = replayMemoryArmFor({
+  history: history !== null,
+  pooled: args.includes('--pooled-memory'),
+  boots: observerBootsFile !== undefined,
+});
+if (args.includes('--observer-memory') && memoryArm !== 'per-horse')
+  throw new Error('--observer-memory needs --history and refuses --pooled-memory');
+// --observer-view-key exact|table-size|one (MEASUREMENT ONLY, membug25 2026-12-22): how the per-Horse view is keyed.
+// `exact` (the default) is the live worker's key. The others are views no live Horse holds; they measure what the exact
+// key costs (docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md) and the run's stderr says so.
+const observerViewKey = opt('observer-view-key') ?? 'exact';
+if (observerViewKey !== 'exact' && observerViewKey !== 'table-size' && observerViewKey !== 'one')
+  throw new Error('--observer-view-key is exact, table-size or one');
+if (observerViewKey !== 'exact' && memoryArm !== 'per-horse')
+  throw new Error('--observer-view-key needs the per-Horse memory');
+if (memoryArm === 'per-horse')
+  observer = new ReplayObserverMemory(historyHands, {
+    boots: engineBootInstantsOf(JSON.parse(readFileSync(observerBootsFile!, 'utf8'))),
+    viewKey: observerViewKey,
+  });
+if (observerViewKey !== 'exact')
+  console.error(
+    `MEASUREMENT RUN: observer views keyed "${observerViewKey}"; no live Horse holds this memory, and this output is not a grade`
+  );
+console.error(replayMemoryArmStatement(memoryArm));
 let betRead: AsOfBetRead | null = null;
 const bd = opt('betread');
 if (bd) {
@@ -192,15 +276,118 @@ const bounty = bountyFile
   ? new ReplayBountyAsOf(JSON.parse(readFileSync(bountyFile, 'utf8')))
   : null;
 
+// --style-evidence-every-hand: every hand of the floor (public columns, ReplayStyleEvidenceArms.FloorHandRow), so
+// each arm reads the style maps a production worker would have held (styleEvidenceIsTheSameOnEveryWorker).
+let styleEvidence: ReplayStyleEvidenceArms | null = null;
+const se = opt('style-evidence-every-hand');
+if (se) {
+  if (!history) throw new Error('--style-evidence-every-hand needs --history');
+  const floorRows: FloorHandRow[] = [];
+  for (const f of readdirSync(se)
+    .filter((n) => /^part\d+\.jsonl\.gz$/.test(n))
+    .sort())
+    for (const l of gunzipSync(readFileSync(join(se, f)))
+      .toString('utf8')
+      .split('\n'))
+      if (l.trim()) floorRows.push(JSON.parse(l) as FloorHandRow);
+  if (floorRows.length === 0) throw new Error('--style-evidence-every-hand: no floor hand rows');
+  const sb = opt('style-evidence-boots');
+  styleEvidence = new ReplayStyleEvidenceArms(
+    floorRows,
+    undefined,
+    sb ? engineBootInstantsOf(JSON.parse(readFileSync(sb, 'utf8'))) : null
+  );
+  console.error(
+    `style evidence floor hands ${styleEvidence.size} (${styleEvidence.skipped} rows not learnable), boots ${sb ? 'from the file' : 'read off the builds'}`
+  );
+} else if (opt('style-evidence-boots'))
+  throw new Error('--style-evidence-boots needs --style-evidence-every-hand');
+// --entry-floor <dir of partNNNNN.jsonl.gz> (needs --history): every floor hand (the same rows as
+// --style-evidence-every-hand), so an arm whose options turn observerEntryReadsTheFloorRecordWindowed on reads the
+// entry-read floor's windows as of the decision (src/benchmark/ReplayEntryReadFloor.ts), and an arm whose options turn
+// preflopRaiseReadsTheFloorRecordWindowed on reads the same floor's pfr windows.
+let entryFloor: ReplayEntryReadFloor | null = null;
+let oneMemory: ReplayOneOpponentMemory | null = null;
+const ef = opt('entry-floor');
+if (ef) {
+  if (!history) throw new Error('--entry-floor needs --history');
+  const rows: FloorHandRow[] = [];
+  for (const f of readdirSync(ef)
+    .filter((n) => /^part\d+\.jsonl\.gz$/.test(n))
+    .sort())
+    for (const l of gunzipSync(readFileSync(join(ef, f)))
+      .toString('utf8')
+      .split('\n'))
+      if (l.trim()) rows.push(JSON.parse(l) as FloorHandRow);
+  if (rows.length === 0) throw new Error('--entry-floor: no floor hand rows');
+  entryFloor = new ReplayEntryReadFloor(rows);
+  // horseHoldsOneMemoryOfAnOpponent reads the same floor hands, each Horse the ones it was dealt into
+  oneMemory = new ReplayOneOpponentMemory(rows);
+  console.error(
+    `entry-read floor hands ${entryFloor.size} (${entryFloor.skipped} rows without a time)`
+  );
+}
+
 const bf = opt('bands');
 const bands = bf ? trafficBandMapsOf(JSON.parse(readFileSync(bf, 'utf8'))) : null;
 
+const readRows = (f: string): string => {
+  const b = readFileSync(f);
+  return (f.endsWith('.gz') ? gunzipSync(b) : b).toString('utf8');
+};
+const ss = opt('solver-store');
+const solverStore = ss ? (JSON.parse(readRows(ss)) as GtoPostflopRow[]) : null;
+console.error(
+  `solver open-node store: ${replaySolverStoreFor({
+    given: solverStore !== null,
+    holdem: job.hands.some((x) => x.hand.variant === 'nlh'),
+    memoryOn: history !== null,
+    without: args.includes('--no-solver-store'),
+  })}`
+);
+const pf = opt('push-fold-charts');
+const pushFoldCharts = pf ? (JSON.parse(readRows(pf)) as GtoChartRow[]) : null;
+console.error(
+  `push/fold charts: ${replayPushFoldChartsFor({
+    given: pushFoldCharts !== null,
+    holdem: job.hands.some((x) => x.hand.variant === 'nlh'),
+    memoryOn: history !== null,
+    without: args.includes('--no-push-fold-charts'),
+  })}`
+);
+const hs = opt('hud-stored');
+if (hs && !hud) throw new Error('--hud-stored needs --hud-asof');
+const storedProfiles = hs
+  ? new ReplayStoredHudProfiles(
+      readRows(hs)
+        .split('\n')
+        .filter((l) => l.trim())
+        .map((l) => JSON.parse(l) as unknown)
+    )
+  : null;
+if (storedProfiles) console.error(`stored HUD profiles ${storedProfiles.size}`);
+
 const out = createWriteStream(need('out'));
 const lines: string[] = [];
+const settingsFile = opt('runtime-settings');
 const { meta } = replayJob(job, rows, {
+  runtimeSettings: settingsFile
+    ? (JSON.parse(readFileSync(settingsFile, 'utf8')) as Record<string, number>)
+    : null,
   seeds,
   armSpecs,
-  memory: { history, betRead, allowMemoryOff: args.includes('--allow-memory-off'), hud, bounty },
+  liveInputs: { solverStore, pushFoldCharts, storedProfiles },
+  memory: {
+    history,
+    betRead,
+    allowMemoryOff: args.includes('--allow-memory-off'),
+    hud,
+    bounty,
+    styleEvidence,
+    entryFloor,
+    oneMemory,
+    observer,
+  },
   bands,
   onLine: (line) => lines.push(JSON.stringify(line)),
 });
@@ -208,9 +395,9 @@ out.write(`${JSON.stringify({ meta })}\n`);
 for (const l of lines) out.write(`${l}\n`);
 out.end(() => {
   console.error(
-    `done ${lines.length} nodes; memory ${meta.memory}, bet-read ${meta.betRead}` +
+    `done ${lines.length} nodes; memory ${meta.memory} (arm ${meta.memoryArm}), runtime settings ${meta.runtimeSettings}, bet-read ${meta.betRead}` +
       (betRead
-        ? `; bet-read hands ${betRead.hands}, learned ${betRead.learned} (${betRead.learnedWithoutAShownCard} with no shown card)` +
+        ? `; bet-read hands ${betRead.hands}, learned ${betRead.learned} (${betRead.learnedWithoutAShownCard} with no shown card), NLH hands learned ${betRead.nlhLearned}` +
           (betRead.handAsOf
             ? `; hand as-of: ${betRead.timedHands} export hands by their own time, ${betRead.dayRuleHands} with no time ${betRead.bootsMs ? 'not learned' : 'on the day rule'}`
             : '') +

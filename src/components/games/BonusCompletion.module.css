@@ -42,6 +42,32 @@
   background: linear-gradient(#265985, #0d2a52 47%, #05152e 51%, #163752);
   font-weight: 700;
 }
+/* A contract 7 receipt's keys wear the chrome key art the arena pages wear. */
+.receipt footer[data-plates] button {
+  position: relative;
+  min-width: min(100%, 15.5rem);
+  min-height: 54px;
+  padding: 0.8rem 1.6rem;
+  color: #fff;
+  background: linear-gradient(#0a84ff, #0044ac 52%, #002b68);
+  border: 9px solid transparent;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp') 11 / 9px
+    stretch;
+  border-radius: 8px;
+  box-shadow:
+    0 10px 22px rgb(0 0 0 / 60%),
+    inset 0 1px 0 rgb(255 255 255 / 28%);
+  font:
+    800 1.02rem/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 2px rgb(0 0 0 / 75%);
+}
+.receipt footer[data-plates] button:active {
+  transform: translateY(1px);
+  filter: brightness(1.12);
+}
 .receipt button:focus-visible,
 .details summary:focus-visible {
   outline: 3px solid #62cbff;

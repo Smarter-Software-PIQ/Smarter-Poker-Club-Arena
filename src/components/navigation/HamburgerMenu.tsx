@@ -9,8 +9,12 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import * as ownProfileMod from '../../lib/ownProfile';
 import { supabase } from '../../lib/supabase';
 import { identityDNA } from '../../core/IdentityDNA';
+import InstallGuideButtons from './InstallGuideButtons';
+import PokerTutorial from './PokerTutorial';
+import { canWatchTutorial, isClubLanding, type InstallPlatform } from '../../lib/pokerTutorial';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { unionService } from '../../services/UnionService';
 import { useToast } from '../common/Toast';
@@ -40,6 +44,8 @@ import { ThemeSettingsModal } from '../table/ThemeSettingsModal';
 import { getClubLevel, ClubLevelInfo } from '../../utils/clubLevels';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { reportError } from '../../utils/errorReporter';
+import { resolveVipStatus } from '../../utils/vipStatus';
+import { leaveForHub } from '../../lib/openExternal';
 import { mayLeaveCurrentPage } from '../../lib/navigationGuard';
 import { AUTH_STORAGE_KEY, SPA_AUTH_BREADCRUMB } from '../../lib/authUtils';
 import { isPlatformStaffRole } from '../../utils/platformRoles';
@@ -55,6 +61,10 @@ import { AvatarGallery } from '../customization/AvatarGallery';
 import AvatarCosmetics from '../avatars/AvatarCosmetics';
 import { CLUB_ARENA_SUPPORT_NAV, getClubArenaNavigation } from '../../config/clubArenaNavigation';
 import { switchClubTarget } from '../../utils/clubScopedPath';
+import { usePromoPlayThrough } from '../../hooks/usePromoPlayThrough';
+import { hasPromoWithdrawalRestriction } from '../../utils/promoPlayThroughVisibility';
+import { useUserStore } from '../../stores/useUserStore';
+import { DIAMOND_ARENA_SLUG } from '../../lib/constants';
 import { useClubWorkspace } from '../../contexts/ClubWorkspaceContext';
 import { capture } from '../../lib/analytics';
 import { VIP_MEMBERSHIP_PURCHASE_PATH } from '../../hooks/useVipIntroEligibility';
@@ -233,6 +243,14 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   const checkoutResumeHandledRef = useRef(false);
 
   const location = useLocation();
+  const [tutorialRequest, setTutorialRequest] = useState<{
+    scope: string;
+    install?: InstallPlatform;
+  } | null>(null);
+  const tutorialScope = `${user?.id}:${location.key}`;
+  useEffect(() => {
+    if (isOpen || tutorialRequest?.scope !== tutorialScope) setTutorialRequest(null);
+  }, [isOpen, tutorialRequest, tutorialScope]);
   const workspace = useClubWorkspace();
   const { canCreateUnion } = useCanCreateUnion();
   const { canOperateUnionNetwork } = useCanOperateUnionNetwork();
@@ -466,7 +484,29 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
      drawer is navigation rather than an authorization boundary (the route and
      API guards are what actually enforce /admin). */
   const effectivePlatformStaff = workspace.isPlatformStaff || isPlatformStaff;
+  // Read only on a deliberate drawer open. Never use an agent float, club pot,
+  // or a previous club's snapshot to decide what is in the player's wallet.
+  const lastEnteredClubId = useUserStore((state) => state.currentClubId);
+  const walletClub = inTabLobbyActive
+    ? inTabLobbyClubId
+    : clubId
+      ? workspace.isMember
+        ? workspace.clubUUID
+        : null
+      : lastEnteredClubId;
+  const promoClub =
+    isOpen && user?.id && !workspace.isOffline && walletClub !== DIAMOND_ARENA_SLUG
+      ? walletClub
+      : null;
+  const promo = usePromoPlayThrough(promoClub, user?.id, Boolean(promoClub));
   const navigationGroups = getClubArenaNavigation({
+    hasPlayerPromo: Boolean(
+      promoClub &&
+      !promo.loading &&
+      !promo.error &&
+      promo.summary &&
+      hasPromoWithdrawalRestriction(promo.summary)
+    ),
     clubId,
     clubRole,
     isPlatformStaff: effectivePlatformStaff,
@@ -817,37 +857,41 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     if (useReal !== null) setUseRealName(useReal === 'true');
 
     if (user?.id) {
-      supabase
-        .from('profiles')
-        .select(
-          `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, tier, role, phone_verified`
-        )
-        .eq('id', user.id)
-        .maybeSingle()
-        .then(({ data, error }) => {
-          if (error) {
-            console.warn(
-              '[HamburgerMenu] Profile load failed (using localStorage fallback):',
-              error.message
-            );
-            return;
-          }
-          if (data) {
-            // Avatar is consumed from useHeaderDataStore — no need to set locally
-            /* Dan 2026-09-02: "THE CLUB ARENA SHOULD ALWAYS 100% OF THE TIME
+      const menuProfileCols = `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, vip_tier, vip_expires_at, role, phone_verified`;
+      (async () =>
+        (typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+          ? await ownProfileMod.readCachedOrInFlightOwnProfile<any>(user.id, menuProfileCols)
+          : null) ??
+        (await supabase
+          .from('profiles')
+          .select(
+            `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, vip_tier, vip_expires_at, role, phone_verified`
+          )
+          .eq('id', user.id)
+          .maybeSingle()))().then(({ data, error }) => {
+        if (error) {
+          console.warn(
+            '[HamburgerMenu] Profile load failed (using localStorage fallback):',
+            error.message
+          );
+          return;
+        }
+        if (data) {
+          // Avatar is consumed from useHeaderDataStore — no need to set locally
+          /* Dan 2026-09-02: "THE CLUB ARENA SHOULD ALWAYS 100% OF THE TIME
                USE THE POKER ALIAS AND NOT THE REAL NAME." The header is an
                arena surface, so it no longer consults USE_REAL_NAME - that
                preference now governs social/World Hub display only, and the
                toggle below says so. */
-            setUserName(playerDisplayName(data));
-            // First-paint identity cache (2026-08-28 flash sweep): what the
-            // database just said is what the header and hero seat should wear
-            // on the NEXT cold open, before any round trip.
-            persistIdentity(user.id, {
-              displayName: playerDisplayName(data),
-              avatarUrl: data.avatar_url || null,
-            });
-            /* ── `profiles.sounds_enabled` / `vibrations_enabled` ARE NO LONGER
+          setUserName(playerDisplayName(data));
+          // First-paint identity cache (2026-08-28 flash sweep): what the
+          // database just said is what the header and hero seat should wear
+          // on the NEXT cold open, before any round trip.
+          persistIdentity(user.id, {
+            displayName: playerDisplayName(data),
+            avatarUrl: data.avatar_url || null,
+          });
+          /* ── `profiles.sounds_enabled` / `vibrations_enabled` ARE NO LONGER
                   READ BACK OVER THE GATES (2026-08-29) ──────────────────────
                This used to `setState` from the profile row AND write the gate's
                `club_arena_sounds` / `vibrationsEnabled` keys directly, bypassing
@@ -865,16 +909,17 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
                The columns are still WRITTEN below (`updateSetting` mirrors to
                them for older surfaces). They are simply not an input any more:
                the gates are, and they are what the audio engine consults. */
-            /* `profiles.show_stack_bb` is NOT read here any more — see the note
+          /* `profiles.show_stack_bb` is NOT read here any more — see the note
                where the second query used to be. */
-            setIsVIP(data.is_vip || data.tier === 'vip' || false);
-            /* Dan 2026-12-03: every player who has not verified their phone
+          // Membership, for the badge and the member avatars. `tier` was never VIP.
+          setIsVIP(resolveVipStatus(data) !== 'none');
+          /* Dan 2026-12-03: every player who has not verified their phone
                number yet (including VIP / null rows) must see the top-of-menu
                Verify Your Phone Number link right under their profile card. */
-            setPhoneUnverified(data.phone_verified !== true);
-            setIsPlatformStaff(isPlatformStaffRole(data.role));
-          }
-        });
+          setPhoneUnverified(data.phone_verified !== true);
+          setIsPlatformStaff(isPlatformStaffRole(data.role));
+        }
+      });
 
       /* ── WHY THERE IS NO show_stack_bb QUERY HERE ANY MORE (2026-08-29) ──
        *
@@ -1014,6 +1059,9 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   useEffect(() => {
     if (isOpen) setShowDeviceCheck(false);
   }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen) setSearchQuery('');
+  }, [isOpen]);
 
   const togglePinnedPath = (path: string) => {
     const nextPinnedPaths = pinnedPaths.includes(path)
@@ -1038,7 +1086,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     dbKey: string,
     value: boolean,
     rollback: () => void
-  ) => {
+  ): Promise<boolean> => {
     try {
       localStorage.setItem(localKey, String(value));
     } catch (err) {
@@ -1059,6 +1107,10 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           } catch {
             /* */
           }
+          return false;
+        }
+        if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+          ownProfileMod.invalidateOwnProfileCache(user.id);
         }
       } catch (error) {
         reportError(error, 'HamburgerMenu.Error_updating_setting');
@@ -1069,31 +1121,33 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         } catch {
           /* */
         }
+        return false;
       }
     }
+    return true;
   };
 
-  const handleSoundsToggle = () => {
+  const handleSoundsToggle = async () => {
     const newValue = !soundsEnabled;
     setSoundsEnabled(newValue);
-    updateSetting(STORAGE_KEYS.SOUNDS, 'sounds_enabled', newValue, () =>
-      setSoundsEnabled(!newValue)
-    );
     // SOUND AUDIT 2026-08-27: this toggle wrote only STORAGE_KEYS.SOUNDS.
     // The shared gate fails closed on EITHER key, so a player who had muted
     // in-table ('ca_sound_enabled'='false') and then flipped this switch ON
     // got a switch reading ON with a still-silent app. setEnabled() persists
     // the choice to BOTH gate keys so the switches always agree.
     soundService.setEnabled(newValue);
-    masterBus.emit('SETTINGS_CHANGED', { setting: 'isSoundEnabled', value: newValue });
+    const saved = await updateSetting(STORAGE_KEYS.SOUNDS, 'sounds_enabled', newValue, () => {
+      setSoundsEnabled(!newValue);
+      soundService.setEnabled(!newValue);
+    });
+    if (saved) {
+      masterBus.emit('SETTINGS_CHANGED', { setting: 'isSoundEnabled', value: newValue });
+    }
   };
 
-  const handleVibrationsToggle = () => {
+  const handleVibrationsToggle = async () => {
     const newValue = !vibrationsEnabled;
     setVibrationsEnabled(newValue);
-    updateSetting(STORAGE_KEYS.VIBRATIONS, 'vibrations_enabled', newValue, () =>
-      setVibrationsEnabled(!newValue)
-    );
     /* Through the GATE, which writes both of its keys. The sound sibling above
        got `soundService.setEnabled` on 2026-08-27 for precisely this reason and
        the haptic half was left behind: turning vibration ON here could not clear
@@ -1103,13 +1157,24 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     // Turned on: the player feels what they switched on, inside this tap
     // (an iPhone browser feels the switch's own TapHaptic tick instead).
     if (newValue) triggerHaptic('medium');
+    const saved = await updateSetting(
+      STORAGE_KEYS.VIBRATIONS,
+      'vibrations_enabled',
+      newValue,
+      () => {
+        setVibrationsEnabled(!newValue);
+        setVibrationAllowed(!newValue);
+      }
+    );
     /* 2026-08-26: the key was `vibrationsEnabled`, which is NOT a field of
        useTableSettings — the store calls it `isHapticEnabled` — so the
        whitelist at useTableSettings dropped this event silently and an open
        table never learned haptics had been turned off. (The localStorage
        write above still worked, which is why it half-functioned and was easy
        to miss.) The store's own name is what the bus must carry. */
-    masterBus.emit('SETTINGS_CHANGED', { setting: 'isHapticEnabled', value: newValue });
+    if (saved) {
+      masterBus.emit('SETTINGS_CHANGED', { setting: 'isHapticEnabled', value: newValue });
+    }
   };
 
   /* ── `handleShowBBToggle` DELETED 2026-08-29 ────────────────────────────
@@ -1147,33 +1212,38 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     onClose();
   };
 
-  const handleUseRealNameToggle = () => {
+  const handleUseRealNameToggle = async () => {
     const newValue = !useRealName;
     setUseRealName(newValue);
-    updateSetting(STORAGE_KEYS.USE_REAL_NAME, 'use_real_name', newValue, () =>
+    const saved = await updateSetting(STORAGE_KEYS.USE_REAL_NAME, 'use_real_name', newValue, () =>
       setUseRealName(!newValue)
     );
+    if (!saved) return;
     masterBus.emit('SETTINGS_CHANGED', { setting: 'useRealName', value: newValue });
 
     // Switch the local preview
     if (user?.id) {
-      supabase
-        .from('profiles')
-        .select(PLAYER_NAME_COLUMNS)
-        .eq('id', user.id)
-        .maybeSingle()
-        .then(({ data, error }) => {
-          if (error) {
-            reportError(error, 'HamburgerMenu.refreshDisplayName');
-            return;
-          }
-          if (data) {
-            /* The preference changed, but the arena name did not depend on it
-               and still does not. Re-read so the header reflects any other
-               edit, and resolve it the one way. */
-            setUserName(playerDisplayName(data));
-          }
-        });
+      const uid = user.id;
+      const cached =
+        typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+          ? await ownProfileMod.readCachedOrInFlightOwnProfile<Record<string, any>>(
+              uid,
+              PLAYER_NAME_COLUMNS
+            )
+          : null;
+      const { data, error } =
+        cached ??
+        (await supabase.from('profiles').select(PLAYER_NAME_COLUMNS).eq('id', uid).maybeSingle());
+      if (error) {
+        reportError(error, 'HamburgerMenu.refreshDisplayName');
+        return;
+      }
+      if (data) {
+        /* The preference changed, but the arena name did not depend on it
+           and still does not. Re-read so the header reflects any other
+           edit, and resolve it the one way. */
+        setUserName(playerDisplayName(data));
+      }
     }
   };
 
@@ -1214,7 +1284,6 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     } catch (error) {
       reportError(error, 'HamburgerMenu.Error_logging_out');
       try {
-        const { useUserStore } = await import('../../stores/useUserStore');
         useUserStore.getState().logout();
       } catch {
         /* store already gone */
@@ -1248,12 +1317,23 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   // Do not leave an off-canvas tree full of focusable controls in the tab order.
   if (!isOpen) {
     if (showDeviceCheck) return <DeviceCheck isOpen onClose={() => setShowDeviceCheck(false)} />;
+    if (tutorialRequest?.scope === tutorialScope && user?.id) {
+      return (
+        <PokerTutorial
+          club={isClubLanding(location.pathname, workspace)}
+          install={tutorialRequest.install}
+          onReplayEnd={(unavailable) => {
+            setTutorialRequest(null);
+            if (unavailable) toast.error('Tutorial Unavailable. Please Try Again.');
+          }}
+        />
+      );
+    }
     return showThemeSettings ? (
       <ThemeSettingsModal
         isOpen
         onClose={() => setShowThemeSettings(false)}
         userId={user?.id || ''}
-        isVip={isVIP}
         checkoutReturnResult={tableStudioCheckoutResult(location.search)}
       />
     ) : null;
@@ -1303,6 +1383,66 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             Close
           </button>
         </div>
+
+        {/* The World Hub's one search, from here too (owner to-do list,
+            2026-12-22: search on every page). Never offered beside a live
+            table, because it leaves Poker Arena. */}
+        {!inTabLobbyActive && canWatchTutorial(location.pathname) && (
+          <button
+            type="button"
+            className={`${styles.watchTutorial} ${styles.searchEverywhere}`}
+            data-search-everywhere
+            onClick={() => {
+              onClose();
+              leaveForHub('/hub?panel=search');
+            }}
+          >
+            <svg viewBox="0 0 40 40" aria-hidden="true">
+              <circle cx="18" cy="18" r="10" fill="none" stroke="#85d9ff" strokeWidth="3" />
+              <path d="M26 26l8 8" stroke="#85d9ff" strokeWidth="3" strokeLinecap="round" />
+            </svg>
+            <span>
+              Search Everywhere
+              <small>Find Any Game, Tool Or Setting</small>
+            </span>
+            <b aria-hidden="true">›</b>
+          </button>
+        )}
+
+        {user?.id && !inTabLobbyActive && canWatchTutorial(location.pathname) && (
+          <>
+            <button
+              type="button"
+              className={styles.watchTutorial}
+              aria-label="Watch Tutorial"
+              onClick={() => {
+                setTutorialRequest({ scope: tutorialScope });
+                onClose();
+              }}
+            >
+              <svg viewBox="0 0 40 40" aria-hidden="true">
+                <circle cx="20" cy="20" r="17" fill="#0b3269" stroke="#85d9ff" strokeWidth="2" />
+                <path d="M16 11.5L29 20L16 28Z" fill="#ecfaff" />
+              </svg>
+              <span>
+                Watch Tutorial
+                <small>
+                  {clubChoices.find((choice) => choice.id === workspace.clubUUID)?.name ||
+                    'Poker Arena'}{' '}
+                  · With Geeves
+                </small>
+              </span>
+              <b aria-hidden="true">›</b>
+            </button>
+            <InstallGuideButtons
+              drawer
+              onSelect={(install) => {
+                setTutorialRequest({ scope: tutorialScope, install });
+                onClose();
+              }}
+            />
+          </>
+        )}
 
         {/* Sign Up For VIP: the top setting (Dan 2026-12-17). What it says and
             whether it shows come from the server (src/lib/vipMenuOffer.ts); a
@@ -1519,8 +1659,17 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           >
             <input
               type="search"
+              autoComplete="off"
+              spellCheck={false}
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && searchQuery) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setSearchQuery('');
+                }
+              }}
               placeholder="Search Destinations Or The Arena"
               aria-label="Search Destinations Or The Arena"
             />
@@ -2034,7 +2183,6 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         isOpen={showThemeSettings}
         onClose={() => setShowThemeSettings(false)}
         userId={user?.id || ''}
-        isVip={isVIP}
         checkoutReturnResult={tableStudioCheckoutResult(location.search)}
       />
     </>

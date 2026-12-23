@@ -27,6 +27,7 @@ import {
   MuxTableSocket,
   isMuxEnabled,
   CLOSE_MUX_SUPERSEDED,
+  DELTA_RESUME_MAX_AGE_MS,
   engineSocketUrl,
   accessRefusalFromClose,
   isTournamentTablePausedClose,
@@ -40,6 +41,7 @@ import {
   nextRoomVisibilitySeq,
 } from '../lib/nativeResume';
 import { withLightningDevice } from '../lightning/lightningDeviceReport';
+import { createFramePacer } from './channelReplayPacing';
 import { noteLightningUserEvent } from '../lightning/lightningDecisionQueue';
 const { applyPatch } = jsonPatch;
 
@@ -91,6 +93,8 @@ export interface TournamentEngineHudSnapshot {
   tablesFinishing?: number | null;
   isClockPaused?: boolean;
   playersRemaining?: number;
+  /** The engine says playersRemaining is the recorded field, not a count of chairs. */
+  playersRecorded?: boolean;
   averageStack?: number;
   prizePool?: number;
   prizePoolFinalized?: boolean;
@@ -182,6 +186,7 @@ export function extractTournamentEngineHudSnapshot(
   const playersRemaining = num(raw.playersRemaining ?? raw.players_remaining);
   if (playersRemaining !== undefined)
     out.playersRemaining = Math.max(0, Math.trunc(playersRemaining));
+  if (bool(raw.playersRecorded ?? raw.players_recorded) === true) out.playersRecorded = true;
   const averageStack = num(raw.averageStack ?? raw.average_stack);
   if (averageStack !== undefined) out.averageStack = Math.max(0, Math.trunc(averageStack));
   const prizePool = num(raw.prizePool ?? raw.prize_pool);
@@ -502,7 +507,14 @@ export const RESTART_WINDOW_GRACE_MS = 90_000;
    time rather than at a call site anyone would suspect. A third module would
    be cleaner still and costs an entry-chunk slot that every player downloads
    before first paint for two constants. */
-export { PROTOCOL_VERSION, engineSocketUrl } from './EngineSocketMux';
+export {
+  PROTOCOL_VERSION,
+  DELTA_RESUME_MAX_AGE_MS,
+  engineSocketUrl,
+  prewarmEngineSocketMux,
+  getSharedEngineSocketMux,
+  type PrewarmEngineSocketMuxOptions,
+} from './EngineSocketMux';
 
 export type EngineConnectionStatus =
   | 'idle'
@@ -644,6 +656,11 @@ export class EngineStateClient {
 
   private snapshot: EngineSnapshot | null = null;
   private seq: number = 0;
+  /** Phase 2 Item #17: latest applied contiguous `seq` and local receipt timestamp for `<15s` delta resume. */
+  private lastSeenSeq = 0;
+  private lastSeenSeqAt = 0;
+  private resumeCandidateSnapshot: EngineSnapshot | null = null;
+  private resumeCandidateSeq = 0;
 
   // ─── Dan 2026-08-15 — INBOUND STALENESS WATCHDOG (item 6) ────────────────
   //
@@ -670,6 +687,33 @@ export class EngineStateClient {
   private static readonly FOREGROUND_STATE_BUDGET_MS = 5_000;
   /** Wake grace must not forgive resyncs that still have no snapshot reply. */
   private unansweredSnapshotResyncs = 0;
+  /**
+   * ONE RESYNC OUTSTANDING PER TABLE (2026-12-21). When a state frame is missed, EVERY update that follows
+   * is out of order until the snapshot arrives, and each one used to send its own RESYNC. A page returning
+   * from the background drains its whole queue in one task, so one missed frame became dozens of RESYNCs in
+   * the same instant, per table; the engine closes a socket past 30 inbound messages a second, and on the
+   * multiplexed socket that close took every open table dark together. The engine answers ONE RESYNC with
+   * one full snapshot, so the rest asked for nothing new.
+   *
+   * This is the instant the last RESYNC went out with no snapshot back yet (null: none outstanding). While
+   * it is set and younger than RESYNC_OUTSTANDING_MS, an out-of-order update sends nothing at once. Its
+   * request is not lost: the snapshot on its way may have been built before the update that asked, so ONE
+   * follow-up RESYNC goes out when that snapshot arrives, or when the wait runs out with no snapshot. A
+   * burst of any size is therefore two RESYNCs, and the table still ends on state newer than its last
+   * request, as before. Cleared by a socket boundary and by the engine's restart notice. A deliberate
+   * question (the watchdog, a foreground probe, a purchase refresh) is always sent: those are paced by
+   * their own callers and their meaning is "answer me now".
+   */
+  private resyncOutstandingSince: number | null = null;
+  /** An automatic RESYNC was held back behind the outstanding one and is still owed. */
+  private resyncOwed = false;
+  private resyncOwedTimer: number | null = null;
+  /**
+   * How long one unanswered RESYNC holds back the next automatic one. The engine answers in the task that
+   * reads the frame, so the wait is one round trip; this covers a slow mobile link and is shorter than every
+   * recovery clock above it (the 5 s foreground probe, the 5 s watchdog tick), so none of them waits on it.
+   */
+  static readonly RESYNC_OUTSTANDING_MS = 2_000;
   private watchdogTimer: number | null = null;
   /**
    * 2026-08-22: consecutive watchdog RESYNCs sent with NO inbound frame in
@@ -711,6 +755,9 @@ export class EngineStateClient {
   private static readonly HANDSHAKE_TIMEOUT_MS = 15_000;
 
   constructor(opts: EngineStateClientOptions) {
+    // So a display that falls behind can say what held the page (longFrameWatch.ts).
+    // Loaded with the table, never in the entry chunk every visitor downloads.
+    void import('../lib/longFrameWatch').then((m) => m.watchLongFrames()).catch(() => undefined);
     this.opts = {
       onStatus: () => undefined,
       onEvent: () => undefined,
@@ -873,6 +920,10 @@ export class EngineStateClient {
     // Review fix 2026-08-25: no queued frame may fire onSnapshot/onEvent
     // against a page that has moved on (the CA-22 class).
     this.resetInbox();
+    this.lastSeenSeq = 0;
+    this.lastSeenSeqAt = 0;
+    this.resumeCandidateSnapshot = null;
+    this.resumeCandidateSeq = 0;
     if (this.onOnline !== null && typeof window !== 'undefined') {
       window.removeEventListener('online', this.onOnline);
       this.onOnline = null;
@@ -896,6 +947,8 @@ export class EngineStateClient {
     // up to four of these exist and tabs open/close freely, that leaks a timer
     // per closed table and keeps firing against a dead socket.
     this.stopWatchdog();
+    // A closed table owes no follow-up RESYNC and keeps no timer for one.
+    this.clearOutstandingResync();
     this.clearHandshakeTimer();
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
@@ -926,6 +979,30 @@ export class EngineStateClient {
 
   getSeq(): number {
     return this.seq;
+  }
+
+  /** Latest contiguous `seq` applied by this client across reconnect blips. */
+  getLastSeenSeq(): number {
+    return this.lastSeenSeq;
+  }
+
+  /** Epoch ms when `getLastSeenSeq()` was applied, or 0 before any state frame. */
+  getLastSeenSeqAt(): number {
+    return this.lastSeenSeqAt;
+  }
+
+  /**
+   * Returns `lastSeenSeq` when this client holds a recent (`<15s`) applied
+   * snapshot for `this.opts.tableId` eligible for delta-resume reconnect, or
+   * `undefined` when full snapshot hydration is required.
+   */
+  getResumeLastSeenSeq(now = Date.now()): number | undefined {
+    if (this.lastSeenSeq <= 0 || this.lastSeenSeqAt <= 0) return undefined;
+    if (this.snapshot === null && this.resumeCandidateSnapshot === null) return undefined;
+    if (now < this.lastSeenSeqAt || now - this.lastSeenSeqAt >= DELTA_RESUME_MAX_AGE_MS) {
+      return undefined;
+    }
+    return this.lastSeenSeq;
   }
 
   // ─── Internal ─────────────────────────────────────────────────────────────
@@ -989,10 +1066,28 @@ export class EngineStateClient {
     }
 
     // LIGHTNING PHASE 8: a Lightning room says which device this is (?p=).
-    const wsUrl = withLightningDevice(
+    const baseWsUrl = withLightningDevice(
       engineSocketUrl(this.opts.baseUrl, '/ws/table/' + this.opts.tableId),
       this.opts.tableId
     );
+    const resumeFromSeq = this.getResumeLastSeenSeq();
+    if (resumeFromSeq !== undefined) {
+      const candidateSnap = this.snapshot ?? this.resumeCandidateSnapshot;
+      if (candidateSnap) {
+        this.resumeCandidateSnapshot = candidateSnap;
+        this.resumeCandidateSeq = resumeFromSeq;
+      } else {
+        this.resumeCandidateSnapshot = null;
+        this.resumeCandidateSeq = 0;
+      }
+    } else {
+      this.resumeCandidateSnapshot = null;
+      this.resumeCandidateSeq = 0;
+    }
+    const wsUrl =
+      resumeFromSeq !== undefined
+        ? `${baseWsUrl}${baseWsUrl.includes('?') ? '&' : '?'}lastSeenSeq=${resumeFromSeq}`
+        : baseWsUrl;
     // Subprotocol carries auth. Two entries: the literal "bearer", then the JWT.
     //
     // Roadmap batch 6 (2026-08-21), DEFAULT ON since 2026-08-24: all tables
@@ -1006,7 +1101,9 @@ export class EngineStateClient {
       ws = engineSocketMux.acquire(
         this.opts.baseUrl,
         this.opts.tableId,
-        token
+        token,
+        false,
+        resumeFromSeq
       ) as unknown as WebSocket;
     } else {
       try {
@@ -1057,10 +1154,24 @@ export class EngineStateClient {
       // because the hub sends a SNAPSHOT on subscribe, and a hub that ever
       // stopped would have frozen every reconnected table silently.
       const hadState = this.seq > 0;
+      const canResumeDelta =
+        resumeFromSeq !== undefined &&
+        ((this.snapshot !== null && this.seq === resumeFromSeq) ||
+          (this.resumeCandidateSnapshot !== null && this.resumeCandidateSeq === resumeFromSeq));
+      const preservedSnapshot = canResumeDelta
+        ? (this.snapshot ?? this.resumeCandidateSnapshot)
+        : null;
       // Review fix 2026-08-25: a fresh connection starts with an empty
       // inbound queue and a fresh event-seq epoch — the dead socket's
       // frames must not precede (or dedupe against) this connection's.
       this.resetInbox();
+      if (preservedSnapshot !== null && resumeFromSeq !== undefined) {
+        this.resumeCandidateSnapshot = preservedSnapshot;
+        this.resumeCandidateSeq = resumeFromSeq;
+      } else {
+        this.resumeCandidateSnapshot = null;
+        this.resumeCandidateSeq = 0;
+      }
       this.retryCount = 0;
       this.rateLimitedBackoff = false;
       this.handshakeFailures = 0;
@@ -1078,6 +1189,7 @@ export class EngineStateClient {
         // hydration.
         this.reportEventGap('reconnect');
         try {
+          this.resyncOutstandingSince = Date.now();
           ws.send(JSON.stringify({ type: 'RESYNC' }));
         } catch {
           /* will be covered by next onclose → reconnect */
@@ -1468,19 +1580,80 @@ export class EngineStateClient {
     return this.lastPageAwayAt > 0 && this.lastPageAwayAt >= headArrivedAt;
   }
 
+  /**
+   * THE REPORT SAYS WHY THE DISPLAY FELL BEHIND (2026-12-22).
+   *
+   * Production, 2026-12-20 and 12-21: 449 of these reports, 441 of them from
+   * 33 players on Android phones (median wait 3.8 s, one in ten over 10.8 s)
+   * and 8 from 4 players on iPhones. Seventeen people new that day on Android
+   * filed 84 table errors per 100 hands while everybody else stayed at 4 to
+   * 12, and the same players' reads timed out and their sockets dropped in
+   * the same minutes. The frames had ARRIVED; the phone had not got to them.
+   * The report carried two numbers (how long, how many) and nothing that
+   * says which of three different things kept the page from them:
+   *
+   *  - `stuckMs`: the longest this queue's own zero-delay timer was kept
+   *    waiting. The page could not run anything for that long (a long task,
+   *    or the browser holding timers back).
+   *  - `slowestEventMs`: the longest one event took inside its listener.
+   *  - neither: the engine simply sent more than one event a turn of the loop.
+   *
+   * With the phone's own description (`cores`, `memoryGb`) and whether the
+   * enhanced view was on, one report now names the cause. Where the browser
+   * can say which script or how much layout made the worst frame of the last
+   * 30 seconds (lib/longFrameWatch.ts), the report carries that too. Both maxima are
+   * measured since the last report and cleared when one is filed. Nothing
+   * here changes what is skipped, delivered or shown.
+   */
+  private drainLateMaxMs = 0;
+  private eventDispatchMaxMs = 0;
+
+  /** What this device is, as the browser tells it. Absent fields stay absent. */
+  private static deviceFacts(): Record<string, number | boolean> {
+    const facts: Record<string, number | boolean> = {};
+    try {
+      if (typeof navigator !== 'undefined') {
+        const nav = navigator as Navigator & { deviceMemory?: number };
+        if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency > 0)
+          facts.cores = nav.hardwareConcurrency;
+        if (typeof nav.deviceMemory === 'number' && nav.deviceMemory > 0)
+          facts.memoryGb = nav.deviceMemory;
+      }
+      if (typeof document !== 'undefined')
+        facts.enhancedView = document.documentElement.hasAttribute('data-enhanced-view');
+    } catch {
+      /* a browser that will not say is not a reason to lose the report */
+    }
+    return facts;
+  }
+
   /** Somebody has to be told (CLAUDE.md 10.83). One report a minute, never awaited. */
   private noteSkippedToPresent(skippedEvents: number, waitedMs: number): void {
     const now = Date.now();
     if (now - this.lastSkipReportedAt < 60_000) return;
     this.lastSkipReportedAt = now;
+    const stuckMs = Math.round(this.drainLateMaxMs);
+    const slowestEventMs = Math.round(this.eventDispatchMaxMs);
+    this.drainLateMaxMs = 0;
+    this.eventDispatchMaxMs = 0;
+    const why = {
+      stuckMs,
+      slowestEventMs,
+      ...EngineStateClient.deviceFacts(),
+    };
     void import('../utils/errorReporter')
-      .then((m) =>
+      .then(async (m) => {
+        // The report goes out with or without the note.
+        const longFrame = await import('../lib/longFrameWatch').then(
+          (watch) => watch.takeRecentLongFrame(now),
+          () => null
+        );
         m.reportError(
           new Error('Table Display Fell Behind The Engine And Was Brought To The Present'),
           'EngineStateClient.inbox_skipped_to_present',
-          { skippedEvents, waitedMs: Math.round(waitedMs) }
-        )
-      )
+          { skippedEvents, waitedMs: Math.round(waitedMs), ...why, ...(longFrame ?? {}) }
+        );
+      })
       .catch(() => {
         /* telemetry never disturbs the table */
       });
@@ -1569,7 +1742,13 @@ export class EngineStateClient {
       this.pendingTurnChange = null;
       this.seq = 0;
       this.snapshot = null;
+      this.lastSeenSeq = 0;
+      this.lastSeenSeqAt = 0;
+      this.resumeCandidateSnapshot = null;
+      this.resumeCandidateSeq = 0;
       this.pendingSnapshotSince ??= Date.now();
+      // The rebuilt engine starts a new sequence: an earlier question is void.
+      this.clearOutstandingResync();
       // Still surface it: TablePage can show its reconnect chrome rather than
       // a silently frozen table while the rebuilt engine publishes.
       try {
@@ -1650,8 +1829,13 @@ export class EngineStateClient {
   private scheduleDrain(): void {
     if (this.drainScheduled) return;
     this.drainScheduled = true;
+    const askedAt = Date.now();
     setTimeout(() => {
       this.drainScheduled = false;
+      // How long a zero-delay timer was kept waiting is how long this page
+      // could not run anything at all (see `drainLateMaxMs`).
+      const lateMs = Date.now() - askedAt;
+      if (lateMs > this.drainLateMaxMs) this.drainLateMaxMs = lateMs;
       this.drainInbox();
     }, 0);
   }
@@ -1719,6 +1903,7 @@ export class EngineStateClient {
           return;
         }
         if (msg.payload?.type === 'turn_change') this.pendingTurnChange = null;
+        const dispatchedAt = Date.now();
         try {
           this.opts.onEvent(msg.payload);
         } catch (err) {
@@ -1726,6 +1911,8 @@ export class EngineStateClient {
           // message pump — it would kill the connection.
           console.error('[EngineStateClient] onEvent listener threw', err);
         }
+        const dispatchMs = Date.now() - dispatchedAt;
+        if (dispatchMs > this.eventDispatchMaxMs) this.eventDispatchMaxMs = dispatchMs;
         // One render per event: yield before anything else is observed,
         // unless the queue has fallen behind. Then the next event follows at
         // once, still on its own dispatch, for a bounded burst.
@@ -1747,6 +1934,10 @@ export class EngineStateClient {
 
   private applyStateFrame(msg: ServerMessage): void {
     if (msg.type === 'SNAPSHOT') {
+      // A snapshot is the answer to the outstanding RESYNC, kept or not. A request that was held back
+      // behind it may be newer than this snapshot, so its one follow-up goes out now.
+      this.resyncOutstandingSince = null;
+      this.sendOwedResync();
       // Monotonicity belt: never roll state backwards. The hub's seq is
       // monotonic per table and an engine restart forces a reconnect (which
       // clears local seq via the fresh subscribe), so an older seq here can
@@ -1754,6 +1945,12 @@ export class EngineStateClient {
       if (this.snapshot && typeof msg.seq === 'number' && msg.seq < this.seq) return;
       this.snapshot = msg.state;
       this.seq = msg.seq;
+      this.resumeCandidateSnapshot = null;
+      this.resumeCandidateSeq = 0;
+      if (typeof msg.seq === 'number' && Number.isFinite(msg.seq) && msg.seq > 0) {
+        this.lastSeenSeq = msg.seq;
+        this.lastSeenSeqAt = Date.now();
+      }
       this.pendingSnapshotSince = null;
       this.clearForegroundStateProbe();
       this.unansweredSnapshotResyncs = 0;
@@ -1762,9 +1959,65 @@ export class EngineStateClient {
       return;
     }
     if (msg.type !== 'DELTA') return;
-    // If we don't have a snapshot yet, we can't apply a patch — request one.
+    // Short `<15s` delta-resume promotion: when `resetInbox()` cleared `this.snapshot`
+    // on reconnect, a contiguous DELTA starting at `resumeCandidateSeq` proves the
+    // server is continuing the exact pre-blip sequence without a full snapshot snap.
     if (!this.snapshot) {
-      this.requestResync();
+      const now = Date.now();
+      if (
+        this.resumeCandidateSnapshot !== null &&
+        this.resumeCandidateSeq > 0 &&
+        this.lastSeenSeqAt > 0 &&
+        now >= this.lastSeenSeqAt &&
+        now - this.lastSeenSeqAt < DELTA_RESUME_MAX_AGE_MS &&
+        msg.prev === this.resumeCandidateSeq
+      ) {
+        if (
+          msg.seq === this.resumeCandidateSeq &&
+          Array.isArray(msg.patch) &&
+          msg.patch.length === 0
+        ) {
+          this.snapshot = this.resumeCandidateSnapshot;
+          this.seq = this.resumeCandidateSeq;
+          this.resumeCandidateSnapshot = null;
+          this.resumeCandidateSeq = 0;
+          this.lastSeenSeq = this.seq;
+          this.lastSeenSeqAt = now;
+          this.pendingSnapshotSince = null;
+          this.clearForegroundStateProbe();
+          this.unansweredSnapshotResyncs = 0;
+          this.opts.onSnapshot(this.snapshot, this.seq);
+          this.releaseRecoveredTurn();
+          return;
+        }
+        if (typeof msg.seq === 'number' && msg.seq > msg.prev) {
+          this.snapshot = this.resumeCandidateSnapshot;
+          this.seq = this.resumeCandidateSeq;
+          this.resumeCandidateSnapshot = null;
+          this.resumeCandidateSeq = 0;
+          this.pendingSnapshotSince = null;
+          this.clearForegroundStateProbe();
+          this.unansweredSnapshotResyncs = 0;
+        } else {
+          this.resumeCandidateSnapshot = null;
+          this.resumeCandidateSeq = 0;
+          this.requestResync();
+          return;
+        }
+      } else {
+        this.resumeCandidateSnapshot = null;
+        this.resumeCandidateSeq = 0;
+        this.requestResync();
+        return;
+      }
+    }
+    // Idempotently accept a 0-op quiet-blip confirmation DELTA at current seq.
+    if (
+      msg.prev === this.seq &&
+      msg.seq === this.seq &&
+      Array.isArray(msg.patch) &&
+      msg.patch.length === 0
+    ) {
       return;
     }
     // Gap detection: if msg.prev !== local seq, we're missing something.
@@ -1779,10 +2032,16 @@ export class EngineStateClient {
       applyPatch(next, msg.patch, /* validate */ false);
       this.snapshot = next;
       this.seq = msg.seq;
+      if (typeof msg.seq === 'number' && Number.isFinite(msg.seq) && msg.seq > 0) {
+        this.lastSeenSeq = msg.seq;
+        this.lastSeenSeqAt = Date.now();
+      }
       this.opts.onSnapshot(this.snapshot, this.seq);
       this.releaseRecoveredTurn();
     } catch {
       // Patch failed — force a resync
+      this.resumeCandidateSnapshot = null;
+      this.resumeCandidateSeq = 0;
       this.requestResync();
     }
   }
@@ -1831,6 +2090,8 @@ export class EngineStateClient {
     this.snapshot = null;
     this.pendingSnapshotSince = null;
     this.unansweredSnapshotResyncs = 0;
+    // A question asked on the old socket is not outstanding on the new one.
+    this.clearOutstandingResync();
   }
 
   private clearForegroundStateProbe(): void {
@@ -1905,7 +2166,8 @@ export class EngineStateClient {
 
   /** Refresh authoritative state after a confirmed server purchase. */
   requestSnapshot(): void {
-    this.requestResync();
+    // Deliberate: a snapshot asked for before the purchase may not show it.
+    this.requestResync({ deliberate: true });
   }
 
   /**
@@ -1966,7 +2228,25 @@ export class EngineStateClient {
     return this.accessRefusal;
   }
 
-  private requestResync(opts?: { visibilitySeq?: number }): void {
+  /** Forget the outstanding RESYNC and anything held back behind it. */
+  private clearOutstandingResync(): void {
+    this.resyncOutstandingSince = null;
+    this.resyncOwed = false;
+    if (this.resyncOwedTimer !== null) {
+      window.clearTimeout(this.resyncOwedTimer);
+      this.resyncOwedTimer = null;
+    }
+  }
+
+  /** The one follow-up for every automatic RESYNC that was held back. */
+  private sendOwedResync(): void {
+    if (!this.resyncOwed) return;
+    this.clearOutstandingResync();
+    if (this.intentionalClose || this.ws?.readyState !== 1) return;
+    this.requestResync({ deliberate: true });
+  }
+
+  private requestResync(opts?: { visibilitySeq?: number; deliberate?: boolean }): void {
     // Repeated gaps and PINGs must not extend the first request's deadline.
     if (this.ws?.readyState === 1) this.pendingSnapshotSince ??= Date.now();
     const visibilitySeq =
@@ -1975,6 +2255,30 @@ export class EngineStateClient {
       opts.visibilitySeq > 0
         ? opts.visibilitySeq
         : undefined;
+    // One outstanding at a time (see resyncOutstandingSince). Only the automatic request of an out-of-order
+    // update is held; a foreground return (visibilitySeq) and a deliberate question always go out.
+    const now = Date.now();
+    if (
+      visibilitySeq === undefined &&
+      opts?.deliberate !== true &&
+      this.resyncOutstandingSince !== null &&
+      now >= this.resyncOutstandingSince &&
+      now - this.resyncOutstandingSince < EngineStateClient.RESYNC_OUTSTANDING_MS
+    ) {
+      this.resyncOwed = true;
+      if (this.resyncOwedTimer === null) {
+        this.resyncOwedTimer = window.setTimeout(
+          () => {
+            this.resyncOwedTimer = null;
+            this.sendOwedResync();
+          },
+          Math.max(0, this.resyncOutstandingSince + EngineStateClient.RESYNC_OUTSTANDING_MS - now)
+        );
+      }
+      return;
+    }
+    this.clearOutstandingResync();
+    if (this.ws?.readyState === 1) this.resyncOutstandingSince = now;
     try {
       this.ws?.send(
         JSON.stringify(
@@ -2060,7 +2364,7 @@ export class EngineStateClient {
         // snapshot. A reply refreshes lastInboundAt and clears the condition.
         this.unansweredResyncs++;
         if (snapshotWait >= EngineStateClient.STALE_SOFT_MS) this.unansweredSnapshotResyncs++;
-        this.requestResync();
+        this.requestResync({ deliberate: true });
       }
     }, EngineStateClient.WATCHDOG_TICK_MS);
 
@@ -2538,8 +2842,47 @@ export class EngineChannelClient {
     }
   }
 
-  /** @internal Re-send the desired subscription state on a fresh socket. */
-  private replayDesiredState(ws: WebSocket): void {
+  /**
+   * PACED (2026-12-21, channelReplayPacing.ts). The replay and the queued requests of a fresh socket used
+   * to leave in one task; the engine closes a channel socket past 30 frames a second while allowing 64 clubs
+   * and 64 tournaments, so a player in enough of them was closed by their own replay, again after every
+   * reconnect. Everything this client sends by itself now goes through one pacer at two thirds of the
+   * engine's rate. A message the player sends (send()) is never held.
+   */
+  private pacedSocket: WebSocket | null = null;
+  private outboundPacer = createFramePacer<{ msg: ChannelClientMessage; replay: boolean }>({
+    open: () =>
+      this.pacedSocket !== null && this.ws === this.pacedSocket && this.ws.readyState === 1,
+    send: ({ msg, replay }) => {
+      // A subscription left while its replay frame was waiting is not joined again.
+      if (replay && !this.stillDesired(msg)) return false;
+      this.pacedSocket?.send(JSON.stringify(msg));
+      return true;
+    },
+    setTimer: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimer: (id) => window.clearTimeout(id as number),
+  });
+
+  /** @internal Is this replay frame still what the page wants? */
+  private stillDesired(msg: ChannelClientMessage): boolean {
+    switch (msg.type) {
+      case 'JOIN_PRIVATE_RECORD':
+        return this.privateRecordListeners.has(msg.topic);
+      case 'JOIN_CLUB':
+        return this.desiredClubs.has(msg.clubId);
+      case 'UPDATE_PRESENCE':
+        return this.lastPresence.get(msg.clubId) === msg;
+      case 'JOIN_TOURNAMENT':
+        return this.desiredTournaments.has(msg.tournamentId);
+      case 'JOIN_LOBBY':
+        return this.desiredLobby;
+      default:
+        return true;
+    }
+  }
+
+  /** @internal Re-send the desired subscription state on a fresh socket, and any queued requests after it. */
+  private replayDesiredState(ws: WebSocket, queued: readonly ChannelClientMessage[] = []): void {
     const replay: ChannelClientMessage[] = [];
     for (const topic of this.privateRecordListeners.keys())
       replay.push({ type: 'JOIN_PRIVATE_RECORD', topic });
@@ -2548,13 +2891,15 @@ export class EngineChannelClient {
     for (const tournamentId of this.desiredTournaments)
       replay.push({ type: 'JOIN_TOURNAMENT', tournamentId });
     if (this.desiredLobby) replay.push({ type: 'JOIN_LOBBY' });
-    for (const msg of replay) {
-      try {
-        ws.send(JSON.stringify(msg));
-      } catch {
-        /* onclose will drive the next reconnect */
-      }
-    }
+    // Another socket's queue is void; on the same socket a new replay supersedes the unsent rest of the
+    // previous one (queued requests keep their place).
+    if (this.pacedSocket !== ws) this.outboundPacer.clear();
+    else this.outboundPacer.drop((frame) => frame.replay);
+    this.pacedSocket = ws;
+    this.outboundPacer.push([
+      ...replay.map((msg) => ({ msg, replay: true })),
+      ...queued.map((msg) => ({ msg, replay: false })),
+    ]);
   }
 
   // 2026-08-22: staleness watchdog + online-event recovery, mirroring
@@ -2743,6 +3088,9 @@ export class EngineChannelClient {
     this.tokenWait = null;
     this.clearHandshakeTimer();
     this.stopWatchdog();
+    // The unsent rest of a replay belongs to the socket being closed.
+    this.outboundPacer.clear();
+    this.pacedSocket = null;
     if (this.onOnline !== null && typeof window !== 'undefined') {
       window.removeEventListener('online', this.onOnline);
       this.onOnline = null;
@@ -3000,20 +3348,12 @@ export class EngineChannelClient {
       this.handshakeFailures = 0;
       // A fresh socket has no subscriptions, including on the first connect.
       // Send current desired state once; the queue contains only transient work.
-      this.replayDesiredState(ws);
+      // The queued requests follow the replay through the same pacer, in order.
+      this.replayDesiredState(ws, this.sendQueue.splice(0));
       // Fresh socket just (re)played its state — start the re-assert clock now.
       this.lastReassertAt = Date.now();
       this.setStatus('connected');
       this.startWatchdog();
-      // Flush any queued messages
-      const queued = this.sendQueue.splice(0);
-      for (const msg of queued) {
-        try {
-          ws.send(JSON.stringify(msg));
-        } catch {
-          /* ignore */
-        }
-      }
     };
 
     ws.onmessage = (e) => {

@@ -20,8 +20,8 @@
  * This law keeps the alarm from silently stopping: the 15-second job, the
  * self-check that pages when that job stops, the engine_crash class for every
  * engine crash signal, the crash message branch in the escalation renderer,
- * the one-message-per-crash grouping trigger, the quiet windows (maintenance
- * breaks and 4 to 6 AM Chicago, never anything wider), the drill, the email
+ * the one-message-per-crash grouping trigger, the one quiet window (a recorded
+ * maintenance break, never an hour of the day), the drill, the email
  * route, and that no later migration unschedules or drops any of it.
  */
 import { readdirSync, readFileSync } from 'node:fs';
@@ -113,14 +113,39 @@ describe('an engine crash reaches the owner with its cause', () => {
     expect(cause).toContain("r.detail->>'stack'");
   });
 
-  it('quiet windows are the maintenance breaks and 4 to 6 AM Chicago, nothing wider', () => {
-    const quiet = body('public.fn_ca_engine_quiet_reason');
+  it('the only quiet window is a recorded maintenance break, never an hour of the day (51a9b18d)', () => {
+    // Until 2026-12-18 every instant from 04:00 to 06:00 Chicago was quiet, so a
+    // total outage at 04:50:53 was not recorded until 06:00:00. The NEWEST
+    // definition is read, so a later migration cannot bring the clock back.
+    const defining = files.filter((f) =>
+      readFileSync(join(DIR, f), 'utf8').includes(
+        'CREATE OR REPLACE FUNCTION public.fn_ca_engine_quiet_reason('
+      )
+    );
+    const newest = readFileSync(join(DIR, defining[defining.length - 1]), 'utf8');
+    const start = newest.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_engine_quiet_reason(');
+    const quiet = newest.slice(start, newest.indexOf('$function$;', start));
     expect(quiet).toContain('FROM public.engine_maintenance_break b');
     expect(quiet).toContain('FROM public.engine_maintenance_break_log l');
-    expect(quiet).toContain("time '04:00'");
-    expect(quiet).toContain("time '06:00'");
-    expect(quiet).toContain("'America/Chicago'");
+    expect(quiet).not.toMatch(/AT TIME ZONE|::time\b|\btime '|extract\s*\(|date_part|to_char/i);
     expect(quiet).not.toMatch(/interval '(1[3-9]|[2-9]\d) minutes'/);
+    // Exactly the two recorded-break branches; a third quiet reason needs its own evidence.
+    expect(quiet.match(/\bTHEN '/g)).toHaveLength(2);
+  });
+
+  it('nothing lowers an engine alert because of the hour it arrived', () => {
+    const defining = files.filter((f) =>
+      readFileSync(join(DIR, f), 'utf8').includes(
+        'CREATE OR REPLACE FUNCTION smarter_private.ca_engine_crash_episode('
+      )
+    );
+    const newest = readFileSync(join(DIR, defining[defining.length - 1]), 'utf8');
+    const start = newest.indexOf(
+      'CREATE OR REPLACE FUNCTION smarter_private.ca_engine_crash_episode('
+    );
+    const episode = newest.slice(start, newest.indexOf('$function$;', start));
+    expect(episode).not.toMatch(/NEW\.severity\s*:=|fn_ca_engine_quiet_reason/);
+    expect(episode).toContain("interval '15 minutes'");
   });
 
   it('every engine crash signal is one class, one group per 15 minutes, one crash message', () => {

@@ -1,7 +1,7 @@
 import { readMyLiveStandings, readPublicWinners } from './myLiveStandings';
 import { tournamentInPlay } from '../../utils/tournamentEntryWindow';
 import { TICKETS_CHANGED_EVENT } from '../../hooks/useHeldTicketCount';
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import {
   FAVORITES_SCOPE,
@@ -33,14 +33,16 @@ export type TicketEvent = {
   isRegistered: boolean | null;
   personalEntry?: MyEntry;
 };
-type TicketMatches = Map<string, 'Satellite' | 'Entry'>;
+type TicketMatches = Map<string, 'Satellite' | 'Entry' | 'Promo'>;
 
 // A held ticket is only a candidate. The registration selector verifies price,
 // club, provenance and destination before a match is shown. It never redeems.
 export async function readTicketMatches(owner: string, events: TicketEvent[], signal: AbortSignal) {
   const held = await supabase
     .from('tournament_tickets')
-    .select('id, value, source_tournament_id, source_satellite_id, source_refund_entitlement_id')
+    .select(
+      'id, value, redemption_mode, source_tournament_id, source_satellite_id, source_refund_entitlement_id'
+    )
     .eq('holder_id', owner)
     .eq('status', 'issued')
     .abortSignal(signal);
@@ -58,10 +60,13 @@ export async function readTicketMatches(owner: string, events: TicketEvent[], si
   const destinations = new Set(
     targets.data.filter((row) => inventory.has(row.ticket_id)).map((row) => row.tournament_id)
   );
+  const bound = new Set(targets.data.map((row) => row.ticket_id));
   const transferable = new Set<number>();
   for (const row of held.data) {
     if (row.source_refund_entitlement_id) transferable.add(Number(row.value));
     else if (row.source_tournament_id) destinations.add(row.source_tournament_id);
+    else if (row.redemption_mode === 'wallet_chips' && !bound.has(row.id))
+      transferable.add(Number(row.value));
   }
   const candidates = events.filter(
     (row) =>
@@ -81,7 +86,9 @@ export async function readTicketMatches(owner: string, events: TicketEvent[], si
         event.id,
         heldTicket.source_satellite_id && heldTicket.source_tournament_id === event.id
           ? 'Satellite'
-          : 'Entry'
+          : match.promoChipBuyIn
+            ? 'Promo'
+            : 'Entry'
       );
     }
   }
@@ -206,13 +213,30 @@ export function useMyTournamentBoard(
   }, [owner, ticketKey, revision, ticketRevision]);
 
   const [winners, setWinners] = useState(new Map<string, string[]>());
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
+  const completedWinnersKey = events
+    .filter((t) => t.status === 'COMPLETED')
+    .map((t) => {
+      const row = t as TicketEvent & {
+        is_private?: boolean | null;
+        format_contract?: unknown;
+        variant?: string;
+        tournamentType?: string;
+        satellite_target_id?: string | null;
+        satellite_target?: string | null;
+      };
+      return `${row.id}:${String(row.is_private ?? '')}:${String(row.format_contract ?? '')}:${row.variant ?? ''}:${row.tournamentType ?? ''}:${row.satellite_target_id ?? ''}:${row.satellite_target ?? ''}`;
+    })
+    .join('|');
   useEffect(() => {
-    if (!events.some((t) => t.status === 'COMPLETED')) {
+    if (!completedWinnersKey) {
       setWinners((previous) => (previous.size ? new Map() : previous));
       return;
     }
+    const snapshot = eventsRef.current;
     const controller = new AbortController();
-    void runWithRequestDeadline((signal) => readPublicWinners(events, signal), {
+    void runWithRequestDeadline((signal) => readPublicWinners(snapshot, signal), {
       signal: controller.signal,
     }).then(
       (rows) => {
@@ -226,24 +250,30 @@ export function useMyTournamentBoard(
       }
     );
     return () => controller.abort();
-  }, [events, revision]);
+  }, [completedWinnersKey, revision]);
 
   const [standings, setStandings] = useState<Awaited<ReturnType<typeof readMyLiveStandings>>>(
     new Map()
   );
+  const activeIdsKey = useMemo(
+    () =>
+      events
+        .filter(
+          (t) =>
+            tournamentInPlay(t.status) &&
+            t.personalEntry?.tournament_id === t.id &&
+            ['registered', 'playing'].includes(t.personalEntry.status)
+        )
+        .map((t) => t.id)
+        .join(','),
+    [events]
+  );
   useEffect(() => {
-    const active = events
-      .filter(
-        (t) =>
-          tournamentInPlay(t.status) &&
-          t.personalEntry?.tournament_id === t.id &&
-          ['registered', 'playing'].includes(t.personalEntry.status)
-      )
-      .map((t) => t.id);
-    if (!owner || !active.length) {
+    if (!owner || !activeIdsKey) {
       setStandings((previous) => (previous.size ? new Map() : previous));
       return;
     }
+    const active = activeIdsKey.split(',');
     const controller = new AbortController();
     void runWithRequestDeadline((signal) => readMyLiveStandings(owner, active, signal), {
       signal: controller.signal,
@@ -259,7 +289,7 @@ export function useMyTournamentBoard(
       }
     );
     return () => controller.abort();
-  }, [owner, events, revision]);
+  }, [owner, activeIdsKey, revision]);
 
   const [seats, setSeats] = useState<
     Map<string, { number: number; name: string; tournamentId: string }>
@@ -306,7 +336,7 @@ export function useMyTournamentBoard(
         setSeats(new Map());
       });
     return () => controller.abort();
-  }, [owner, tables, events, revision]);
+  }, [owner, tables, revision]);
   return {
     favorites,
     unavailable,

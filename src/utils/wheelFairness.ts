@@ -225,6 +225,25 @@ export async function verifyWheelReceiptFairness(
   receipt: WheelSpinResult,
   legacySegments: WheelSegment[] = []
 ): Promise<WheelFairnessVerdict> {
+  // CONTRACT 7: the odds never leave the server, so a browser cannot walk the
+  // draw. It checks what it can (the seed revealed is the seed sealed before the
+  // spin) and the server says it drew the spin again from that seed.
+  if (receipt.contract_version === 7) {
+    const computedHash = await sha256Hex(receipt.fairness.server_seed);
+    const hashMatches = computedHash === receipt.fairness.server_seed_hash.toLowerCase();
+    const checked = receipt.fairness.checked === true;
+    return {
+      hashMatches,
+      rollMatches: checked,
+      outcomeMatches: checked,
+      lawMatches: checked,
+      fair: hashMatches && checked,
+      computedHash,
+      computedRoll: 0,
+      computedPoint: 0,
+      computedOrd: checked ? receipt.outcome.ord : null,
+    };
+  }
   // FROM CONTRACT 4 THE TABLE AND THE DRAW ARE TWO DIFFERENT THINGS. `segments`
   // is the published prize table, always at its base weights, so the odds a
   // player was shown never move; `fairness.weights` is the row this one spin

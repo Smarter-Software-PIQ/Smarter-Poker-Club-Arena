@@ -1035,3 +1035,94 @@ jobs:
         run: |
           [[ "$CODE" =~ ^[0-9]+$ ]] || { echo '::error::The installed-migration verdict is missing.'; exit 1; }
           exit "$CODE"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # IS THE LIVE PRIVATE-RECORD GATEWAY BEHIND MAIN? (2026-12-22, issue #13928)
+  #
+  # The gateway publishes as its own component, and from 2026-11-18 to
+  # 2026-12-22 every activation was refused on the host while gateway fixes
+  # kept merging: the old revision kept serving and nothing told anyone. This
+  # job reads the live health, derives the gateway's source from its own build
+  # (the TypeScript program of server/tsconfig.private-record-gateway.json plus
+  # the artifact's copied manifests) and keeps ONE `private-record-gateway-behind`
+  # issue naming every gateway-source change that has waited on main for more
+  # than 48 hours. Exit 3 is COULD NOT TELL (health unreadable, no revision, or
+  # a revision this checkout does not know) and is never read as current. The
+  # issue is its only write; it never publishes, dispatches or retries.
+  # scripts/ci/private-record-gateway-freshness.mjs;
+  # tests/a-gateway-release-names-its-blocker.law.test.ts.
+  # ───────────────────────────────────────────────────────────────────────────
+  private_record_gateway_is_current:
+    if: github.event.client_payload.tournament_log_observation == null && github.event.client_payload.release_recovery_observation == null && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: The live private-record gateway is not behind main
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout main with full history
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          persist-credentials: false
+          # The live revision is compared with main by git log/diff, which need
+          # real history; blob:none keeps every commit and tree.
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+
+      - name: Install only the gateway build's pinned TypeScript
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./server/package-lock.json').packages['node_modules/typescript'].version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '::error::The gateway build pins no TypeScript version'; exit 1; }
+          npm install --prefix "$RUNNER_TEMP/gateway-ts" --no-save --no-audit --no-fund --ignore-scripts "typescript@$version"
+
+      - name: Compare the live gateway with the gateway source on main
+        id: gateway
+        run: |
+          set +e
+          TYPESCRIPT_MODULE="$RUNNER_TEMP/gateway-ts/node_modules/typescript" \
+            node scripts/ci/private-record-gateway-freshness.mjs /tmp/gateway-behind.md 2>&1 | tee /tmp/gateway-behind.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          title=$(sed -n 's/^title=//p' /tmp/gateway-behind.log | head -1)
+          echo "title=$title" >> "$GITHUB_OUTPUT"
+          { echo "## Private-record gateway against main"; echo '```'; cat /tmp/gateway-behind.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the one private-record-gateway-behind issue current
+        if: steps.gateway.outputs.code == '0' || steps.gateway.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.gateway.outputs.code }}
+          TITLE: ${{ steps.gateway.outputs.title }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label private-record-gateway-behind --limit 1 --json number --jq '.[0].number // empty')
+          if [ "$CODE" = 1 ]; then
+            printf '\n\nLatest run: %s\n' "$RUN" >> /tmp/gateway-behind.md
+            if [ -n "$EXISTING" ]; then
+              gh issue edit "$EXISTING" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file /tmp/gateway-behind.md
+            else
+              gh api "repos/$GITHUB_REPOSITORY/labels" -f name=private-record-gateway-behind -f color=B60205 >/dev/null 2>&1 || true
+              gh issue create --repo "$GITHUB_REPOSITORY" --label private-record-gateway-behind --title "$TITLE" --body-file /tmp/gateway-behind.md
+            fi
+          elif [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --repo "$GITHUB_REPOSITORY" --comment "The live private-record gateway carries every gateway-source change older than 48 hours. Run: $RUN"
+          fi
+
+      - name: Carry the verdict
+        if: always()
+        env:
+          CODE: ${{ steps.gateway.outputs.code }}
+        run: |
+          [[ "$CODE" =~ ^[0-9]+$ ]] || { echo '::error::The private-record gateway verdict is missing.'; exit 1; }
+          [ "$CODE" = 3 ] && echo '::error title=Private-record gateway::COULD NOT TELL whether the live gateway is behind main; no issue was raised or closed.'
+          exit "$CODE"

@@ -14,6 +14,7 @@
 
 import { Session, AuthChangeEvent, isAuthSessionMissingError } from '@supabase/supabase-js';
 import { useUserStore } from '../stores/useUserStore';
+import { readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { supabase } from '../lib/supabase';
 import { readLocalSession as readLocalSessionShared, SPA_AUTH_BREADCRUMB } from '../lib/authUtils';
 import { masterBus } from './MasterBus';
@@ -409,7 +410,8 @@ class IdentityDNACore {
     const email = session.user.email;
     const metadata = session.user.user_metadata;
 
-    /* Set basic info from session — instant, no SDK calls.
+    /* Set basic info from session — instant, no SDK calls. Omit the social photo
+       so a token refresh cannot replace the saved poker portrait.
 
        THE JWT'S `full_name` IS A REAL NAME AND BELONGS IN `full_name` (Dan
        2026-09-03: "IT SHOULD SAY THE POKER ALIAS (KingFish) NOT DAN BEKAVAC").
@@ -424,7 +426,6 @@ class IdentityDNACore {
       username: email?.split('@')[0] || 'Player',
       display_name: metadata?.display_name || null,
       full_name: metadata?.full_name || null,
-      avatar_url: metadata?.avatar_url || null,
     });
   }
 
@@ -503,24 +504,23 @@ class IdentityDNACore {
      * Ask for the columns this actually returns. Adding one here means
      * checking it is granted first.
      */
-    const { data, error } = await supabase
-      .from('profiles')
-      /* PLAYER_NAME_COLUMNS is the list `playerDisplayName` resolves over, and
-         it is imported rather than retyped so this select and the store's can
-         never drift apart again. All eight are granted to `authenticated` -
-         verified against the live schema, and it matters: per the note above,
-         ONE ungranted column 403s the whole statement and the profile then
-         silently never loads. `status` (granted, checked 2026-09-29) is how a
-         closed account is recognised: 'deleted'. */
-      /* No `updated_at`: the presence heartbeat stamps it with last_seen, so
-         it is its owner's (ruling 25) and naming it 403s this read WHOLE -
-         which the benign-error branch below would swallow, and the profile
-         would silently never load. Nothing here reads it. */
-      .select(
-        `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, tier, created_at, player_number, status`
-      )
-      .eq('id', userId)
-      .maybeSingle();
+    const cachedOwn = await readCachedOrInFlightOwnProfile(
+      userId,
+      `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, tier, created_at, player_number, status`
+    );
+    const { data, error } =
+      cachedOwn ??
+      (await supabase
+        .from('profiles')
+        /* PLAYER_NAME_COLUMNS is the list `playerDisplayName` resolves over, and
+           it is imported rather than retyped so this select and the store's can
+           never drift apart again. `status` (granted, checked 2026-09-29) is how a
+           closed account is recognised: 'deleted'. */
+        .select(
+          `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, tier, created_at, player_number, status`
+        )
+        .eq('id', userId)
+        .maybeSingle());
 
     if (error) {
       // PGRST116 = row not found (new user, profile not yet created)

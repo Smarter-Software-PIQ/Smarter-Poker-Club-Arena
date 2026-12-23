@@ -4,13 +4,11 @@ import { describe, expect, it } from 'vitest';
 
 const pages = {
   DisputeManagementPage: {
-    persisted: ['activeTab', 'searchQuery'],
-    transient: ['resolutionText', 'adjustmentAmount', 'adjustmentType'],
+    persisted: ['activeTab'],
+    transient: ['searchQuery', 'resolutionText', 'adjustmentAmount', 'adjustmentType'],
   },
   CashierTradePage: {
     persisted: [
-      'search',
-      'recordQuery',
       'recordDirection',
       'groupByRole',
       'historyPerson',
@@ -18,9 +16,9 @@ const pages = {
       'historyKind',
       'historyRange',
     ],
-    transient: ['clubUuid', 'clubResolveFailed', 'historySearch'],
+    transient: ['search', 'recordQuery', 'clubUuid', 'clubResolveFailed', 'historySearch'],
   },
-  ClubDetailPage: { persisted: ['activeTab', 'memberSearch'], transient: [] },
+  ClubDetailPage: { persisted: ['activeTab'], transient: ['memberSearch'] },
 };
 
 describe('page preference ownership bindings', () => {

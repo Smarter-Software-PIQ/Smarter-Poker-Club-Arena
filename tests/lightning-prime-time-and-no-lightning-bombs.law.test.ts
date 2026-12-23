@@ -24,6 +24,22 @@ import { migrationCorpus } from './helpers/migrationCorpus';
 const ROOT = join(__dirname, '..');
 const NAME = '20261218031113_lightning_prime_time_and_no_lightning_bombs.sql';
 const MIGRATION = readFileSync(join(ROOT, 'supabase/migrations', NAME), 'utf8');
+/**
+ * The migrations that carry the ruling's reads. 20261218142726 rewrote
+ * fn_ca_lightning_pool_needs_ring (a bound before conversion) and keeps both
+ * reads in it; tests/lightning-prime-time-reaches-its-crowd.law.test.ts holds
+ * that file to them.
+ */
+const CARRIERS = new Set([
+  NAME,
+  '20261218142726_lightning_prime_time_reaches_its_crowd.sql',
+  '20261222204500_lightning_wave4_audit_hardening.sql',
+  '20261219193500_lightning_daily_half_one_ten_am_to_one_am.sql',
+  '20261221174128_lightning_config_peak_afk_and_ring_expansion.sql',
+  '20261221174229_lightning_prime_time_dst_alerts_and_scoreboard.sql',
+  '20261222003641_lightning_wave2_peak24_wait_pool_taper_health_and_rake_backf.sql',
+  '20261222003742_lightning_wave2_state_alert_dedupe_and_lobby_telemetry.sql',
+]);
 
 /** Newest migration that writes `marker` into `fn` (by CREATE or by patching its text). */
 function newestTouching(fn: string): { name: string; sql: string } {
@@ -88,7 +104,7 @@ describe('Lightning prime time is a standard', () => {
       'fn_lightning_prime_time_active(cg.id)',
       'fn_lightning_prime_time_table(c.table_id)',
     ]) {
-      expect(newestTouching(fn)?.name, fn).toBe(NAME);
+      expect(CARRIERS.has(newestTouching(fn)?.name), fn).toBe(true);
     }
   });
 });

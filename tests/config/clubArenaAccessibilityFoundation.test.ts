@@ -46,6 +46,9 @@ describe('Club Arena accessibility foundation', () => {
     expect(source).toContain('ref={mainRef}');
     expect(source).toContain('tabIndex={-1}');
     expect(source).toContain('mainRef.current?.focus({ preventScroll: true })');
+    expect(source).toContain("focusRouteKey.startsWith('/legal/')");
+    expect(source).toContain("window.location.hash === '#' + target.id");
+    expect(source).toContain('mainRef.current?.contains(target)');
     expect(mainSource).toContain("import './styles/club-engine.css'");
     expect(engineStyles).toContain('.skip-link {');
     expect(engineStyles).toContain('transform: translateY(calc(-100% - 16px))');
@@ -166,7 +169,9 @@ describe('Club Arena accessibility foundation', () => {
     const layoutSource = read('src/components/layouts/AppLayout.tsx');
 
     expect(pageSource).toContain('aria-labelledby={`ops-${group.id}`}');
-    expect(pageSource).toContain('<ul className={styles.toolGrid}>');
+    expect(pageSource).toContain(
+      '<ul className={`arena-ops-rows arena-ops-rows--single ${styles.toolGrid}`}>'
+    );
     expect(pageSource).toContain('aria-describedby={descriptionId}');
     expect(railBodySource).toContain('aria-label="Club Operations Sections"');
     expect(railBodySource).toContain("aria-current={isActive ? 'page' : undefined}");

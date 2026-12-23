@@ -10,6 +10,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { measureMobileTapTargets } from './support/mobileTapTargets';
 
 const identityCss = readFileSync('src/components/club-buttons/ClubIdentityCard.css', 'utf8');
 const lobbyCss = readFileSync('src/pages/ClubHomePage.css', 'utf8');
@@ -198,3 +199,40 @@ for (const width of [375, 393]) {
     expect(hit).toBe('Share And Invite');
   });
 }
+
+test('membership share and wallet own separate thumb targets in every header layout', async ({
+  page,
+}) => {
+  const styles = ['ClubMembershipCard', 'ClubLobbyDesign']
+    .map((name) => readFileSync('src/components/lobby/' + name + '.css', 'utf8'))
+    .join('\n');
+  for (const width of [375, 320, 393, 616]) {
+    await page.setViewportSize({ width, height: 812 });
+    await page.setContent(`<meta name="viewport" content="width=device-width,initial-scale=1">
+      <style>*{box-sizing:border-box}body{margin:0;padding:6px}${lobbyCss}${styles}</style>
+      <main id="main-content" class="club-home" data-membership>
+      <section class="club-membership">
+        <div class="club-membership__playing"><span>199 Playing Now</span></div>
+        <button class="club-membership__share">Share &amp; Invite</button>
+        <button class="lobby-player-wallet">Player Wallet Balance</button>
+      </section></main>`);
+    for (const layout of ['signature', 'centered', 'compact']) {
+      const bounds = await page.locator('.club-membership').evaluate((card, value) => {
+        card.setAttribute('data-header-layout', value);
+        const share = card.querySelector('.club-membership__share')!.getBoundingClientRect();
+        const wallet = card.querySelector('.lobby-player-wallet')!.getBoundingClientRect();
+        const count = card.querySelector('.club-membership__playing')!.getBoundingClientRect();
+        return {
+          height: share.height,
+          clearWallet: share.bottom <= wallet.top,
+          clearCount: share.bottom <= count.top || share.top >= count.bottom,
+        };
+      }, layout);
+      const sample = await page.evaluate(measureMobileTapTargets, { REACH: 20 });
+      expect(sample.n).toBe(2);
+      expect(sample.out, `${width} ${layout}`).toEqual([]);
+      expect(bounds.height).toBeGreaterThanOrEqual(44);
+      expect(bounds.clearWallet && bounds.clearCount).toBe(true);
+    }
+  }
+});

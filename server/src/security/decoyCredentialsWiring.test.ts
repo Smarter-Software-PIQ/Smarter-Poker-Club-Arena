@@ -27,10 +27,10 @@ const req = (token: string) =>
     url: '/api/table/state?t=1',
     headers: {
       authorization: `Bearer ${token}`,
-      'x-forwarded-for': '198.51.100.7, 10.0.0.1',
+      'x-forwarded-for': '203.0.113.5, 198.51.100.7',
       'user-agent': 'curl/8.4',
     },
-    socket: {},
+    socket: { remoteAddress: '127.0.0.1' },
   }) as unknown as IncomingMessage;
 
 describe('a decoy bearer at the engine', () => {
@@ -65,5 +65,28 @@ describe('a decoy bearer at the engine', () => {
     expect(await authenticateRequest(req('synthetic-not-a-decoy-0123456789'))).toBeNull();
     await new Promise((r) => setTimeout(r, 20));
     expect(rpc.mock.calls.filter(([fn]) => fn === 'fn_security_decoy_record_use')).toHaveLength(0);
+  });
+
+  it('ignores spoofed X-Forwarded-For when the socket peer is not a trusted proxy', async () => {
+    const untrustedReq = {
+      url: '/api/table/state?t=1',
+      headers: {
+        authorization: `Bearer ${DECOY}`,
+        'x-forwarded-for': '198.51.100.7, 10.0.0.1',
+        'user-agent': 'curl/8.4',
+      },
+      socket: { remoteAddress: '203.0.113.99' },
+    } as unknown as IncomingMessage;
+    expect(await authenticateRequest(untrustedReq)).toBeNull();
+    await vi.waitFor(() =>
+      expect(rpc.mock.calls.filter(([fn]) => fn === 'fn_security_decoy_record_use')).toHaveLength(1)
+    );
+    const [, args] = rpc.mock.calls.find(([fn]) => fn === 'fn_security_decoy_record_use')!;
+    expect(args).toMatchObject({
+      p_component: 'engine',
+      p_route: '/api/table/state',
+      p_address: '203.0.113.99',
+      p_user_agent: 'curl/8.4',
+    });
   });
 });

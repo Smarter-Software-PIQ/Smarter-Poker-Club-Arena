@@ -5,7 +5,7 @@
  * from CompleteProfileModal so existing imports keep working.
  */
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { supabase } from '../../lib/supabase';
+import { ownProfile } from '../../lib/ownProfile';
 import { reportError } from '../../utils/errorReporter';
 
 // handle_new_user (20261006050830) uses the first nine UUID hex digits.
@@ -28,19 +28,9 @@ export function isPlaceholderAlias(alias: string, userId?: string): boolean {
  * gate was reading the Zustand user, and FOUR separate paths seed that store
  * with a session STUB before the profile row arrives:
  *
- *   IdentityDNA.hydrateUserFromSession   username: email.split('@')[0]
- *   useAuthUser.rehydrate                avatar_url: metadata?.avatar_url ?? null
- *   AuthGuard.hydrateStoreFromSession    (same)
- *   AuthGuard.hydrateStoreFromLocalStorage  avatar_url: null, hard-coded
- *
- * Every one of them writes `avatar_url: null` for a player who has an avatar,
- * because the avatar lives in `profiles.arena_avatar_url` and a JWT does not
- * carry it. The gate read that null as "this player has never chosen an avatar"
- * and threw up a blocking modal — on every cold load, and again on every token
- * refresh, since `hydrateUserFromSession` runs on SIGNED_IN, TOKEN_REFRESHED and
- * USER_UPDATED alike. It cleared itself a moment later when the profile landed,
- * which is exactly why it read as "glitching": a hard gate flickering over a
- * player who had already passed it.
+ * Session refreshes omit the poker portrait. Only the profile knows whether
+ * a choice is missing. Reuse this answer when completing a placeholder alias
+ * so a late profile load cannot replace the player's saved portrait.
  *
  * So the decision is made from the one place that actually knows, and:
  *
@@ -58,6 +48,7 @@ export function useCompleteProfile(user: any) {
   const [isReady, setIsReady] = useState(false);
   const [decision, setDecision] = useState<{
     userId: string | null;
+    avatar?: string | null;
     status: 'pending' | 'complete' | 'incomplete' | 'unavailable';
   }>({ userId: null, status: 'pending' });
   /** Account id this hook has already decided for. Null means undecided. */
@@ -114,10 +105,8 @@ export function useCompleteProfile(user: any) {
 
     (async () => {
       try {
-        const { data, error } = await supabase
-          .from('profiles')
+        const { data, error } = await ownProfile(userId)
           .select('username, arena_avatar_url')
-          .eq('id', userId)
           .maybeSingle();
 
         if (cancelled) return;
@@ -139,7 +128,11 @@ export function useCompleteProfile(user: any) {
         const incomplete = needsAlias || needsAvatar;
         retryAttemptRef.current = 0;
         setShowProfileModal(incomplete);
-        setDecision({ userId, status: incomplete ? 'incomplete' : 'complete' });
+        setDecision({
+          userId,
+          avatar: data.arena_avatar_url ?? null,
+          status: incomplete ? 'incomplete' : 'complete',
+        });
         setIsReady(true);
       } catch (err) {
         if (cancelled) return;
@@ -165,7 +158,8 @@ export function useCompleteProfile(user: any) {
       : 'pending';
 
   return {
-    showProfileModal,
+    showProfileModal: showProfileModal && profileStatus === 'incomplete',
+    profileAvatar: decision.userId === userId ? decision.avatar : undefined,
     isReady,
     profileStatus,
     finishProfile,

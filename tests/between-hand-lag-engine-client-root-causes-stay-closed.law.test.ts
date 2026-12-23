@@ -51,7 +51,10 @@ describe('between-hand lag engine and client root causes stay closed', () => {
     expect(elim).toContain('Math.max(observedAt, lastBustProgressAt)');
 
     const mgr = read('server/src/tournament/TournamentManager.ts');
-    const serveBlock = sliceMethod(mgr, 'serveParkedBoundaryBalanceWithinSweep(');
+    const serveBlock = sliceMethod(
+      mgr,
+      'protected override async serveParkedBoundaryBalanceWithinSweep('
+    );
     expect(serveBlock).toContain("this.noteEliminationSweepStep('boundary_balance')");
   });
 
@@ -101,8 +104,7 @@ describe('between-hand lag engine and client root causes stay closed', () => {
     expect(hud).toContain('feed.onStandingsChanged()');
 
     const reader = read('src/services/readTournamentStandings.ts');
-    expect(reader).toContain(
-      "cursor === null && includeExactCount ? { count: 'exact' } : undefined"
-    );
+    expect(reader).toContain(".from('tournament_players_public')\n      .select(projection)");
+    expect(reader).toContain(".select('id', { count: 'exact', head: true })");
   });
 });

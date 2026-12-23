@@ -77,8 +77,8 @@
   position: relative;
   width: 100%;
   aspect-ratio: 1000 / 348;
-  background: url('/assets/club-buttons/console/spade-console-v2/top.png') top center / 100% auto
-    no-repeat;
+  background: url('/assets/club-buttons/console/spade-console-v2/top-opt-v1.webp') top center / 100%
+    auto no-repeat;
 }
 
 .buy-in-modal__title > span {

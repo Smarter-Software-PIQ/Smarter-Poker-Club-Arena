@@ -1,5 +1,6 @@
 import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
 import { createLayoutPassBudget } from './layoutPassBudget';
+import { createFixedPoint, tablePicture } from './tablePicture';
 import {
   enlargeMobileAvatars,
   enlargeMobileFrames,
@@ -51,12 +52,16 @@ import {
   wagerAnchor,
   wagerRestPoint,
   retainedWagerCorrection,
+  restoringWagerWouldCoverNote,
   type WagerAnchor,
 } from '../lib/retainedWagerAnchor';
 
 type SettledCardRow = { translate: string; width: string; step: string };
 
 /** Layout belongs to the table that paints it; no global selectors or game-state writes. */
+/** Clocks count down for a whole turn and move nothing else. */
+const CLOCKS = '.seat__timer-ring, .seat__timer-wipe, .seat__timer-ink';
+
 export function useProtectedCardLayout(
   root: RefObject<HTMLDivElement | null>,
   revision: string,
@@ -96,6 +101,9 @@ export function useProtectedCardLayout(
     const page = scaler?.closest('.table-page');
     if (!scaler || !page) return;
     let active = true;
+    /** The next pass was asked for by something the table's picture cannot show. */
+    let mustPlace = false;
+    const fixedPoint = createFixedPoint();
     const observedCardAnimations = new WeakSet<Animation>();
     const tournamentSideCaptions = new Set<HTMLElement>();
     const clearTournamentSideCaptions = () => {
@@ -412,6 +420,15 @@ export function useProtectedCardLayout(
         }
       return entering.length > 0;
     };
+    // A later run may arrive after the hands have permanent slots. Fit the
+    // actual stack in the remaining lane. Reserving a hypothetical stack at
+    // reveal displaces wide hands even when the players agree to a single run.
+    let fittedStack: HTMLElement | null = null;
+    const clearStackFit = () => {
+      fittedStack?.style.removeProperty('scale');
+      fittedStack?.style.removeProperty('translate');
+      fittedStack = null;
+    };
     /* The tabled hands. On a phone they are placed BEFORE the wagers and the
        dealer button (Dan 2026-10-22: a shown hand must be clearly displayed at
        its own player), which are then placed round them; elsewhere, after. */
@@ -450,6 +467,59 @@ export function useProtectedCardLayout(
             : element.getBoundingClientRect();
         return box.width > 0 && box.height > 0 ? box : null;
       };
+      clearStackFit();
+      if (
+        !withMarkers &&
+        page.hasAttribute('data-boards') &&
+        page.getAttribute('data-hero') === 'false'
+      ) {
+        const board = scaler.querySelector<HTMLElement>('.community-area');
+        const felt = scaler.querySelector('.table-surface')?.getBoundingClientRect();
+        if (board && felt) {
+          const cards = rows
+            .filter((row) => settled.current.rows.has(row))
+            .flatMap((row) => Array.from(row.querySelectorAll('.seat__card')))
+            .map(visibleBox)
+            .filter((box): box is CardBox => box !== null);
+          const stack = board.getBoundingClientRect();
+          const inLane = (box: CardBox) =>
+            box.left < stack.right && box.left + box.width > stack.left;
+          if (
+            stack.height &&
+            cards.some(
+              (card) =>
+                inLane(card) && card.top < stack.bottom && card.top + card.height > stack.top
+            )
+          ) {
+            const obstacles = Array.from(
+              scaler.querySelectorAll(
+                '.seat__info,.pot-display,.pot-display__pile,.table-brand,.seat__bet-chips,.seat__cards--opponent:not(.seat__cards--revealed),.seat__action,.seat__bounty,.dealer-button,.hud-box'
+              )
+            )
+              .map(visibleBox)
+              .filter((box): box is CardBox => box !== null);
+            const centre = stack.top + stack.height / 2;
+            let top = felt.top;
+            let bottom = felt.bottom;
+            for (const box of cards.concat(obstacles).filter(inLane)) {
+              if (box.top + box.height / 2 < centre)
+                top = Math.max(top, box.top + box.height + scale);
+              else bottom = Math.min(bottom, box.top - scale);
+            }
+            if (bottom > top) {
+              fittedStack = board;
+              const ratio = Math.min(1, (bottom - top) / stack.height);
+              if (ratio < 1) board.style.scale = String(ratio);
+              // Individual scale also scales the board's percentage transform.
+              // Re-centre after measuring its actual footprint on the felt.
+              const drawn = board.getBoundingClientRect();
+              const y = Math.max(top, Math.min(drawn.top, bottom - drawn.height));
+              const dx = stack.left + stack.width / 2 - drawn.left - drawn.width / 2;
+              board.style.translate = `${dx / scale}px ${(y - drawn.top) / scale}px`;
+            }
+          }
+        }
+      }
       const protectedEntries = Array.from(
         page.querySelectorAll(
           (withMarkers ? '.seat__bet-chips, ' : '') +
@@ -736,9 +806,14 @@ export function useProtectedCardLayout(
       scaler,
       page as HTMLElement,
       opponentArt.current,
-      () => schedule()
+      () => {
+        // The portrait solver's own state moved on; the picture cannot show it.
+        mustPlace = true;
+        schedule();
+      }
     );
     let paintReady = false;
+    let ranToItsEnd = false;
     const placeBase = (
       remainingOwnerSpacingPasses = wagers().length,
       spacingOrigins?: Map<HTMLElement, { y: number; radius: number }>
@@ -764,14 +839,28 @@ export function useProtectedCardLayout(
           if (stored.translation) translateWager(bet, stored.translation);
           // A raise's label width or an all-in sibling can change the CSS rest
           // point. Keep this contribution's actual scaler-relative centre.
-          const correction = retainedWagerCorrection(
-            stored.anchor,
-            bet.getBoundingClientRect(),
-            scaler.getBoundingClientRect(),
-            tableRenderScale(scaler),
-            wagerRestPoint(bet)
-          );
+          const live = bet.getBoundingClientRect();
+          const canvas = scaler.getBoundingClientRect();
+          const ratio = tableRenderScale(scaler);
+          const point = wagerRestPoint(bet);
+          const correction = retainedWagerCorrection(stored.anchor, live, canvas, ratio, point);
           if (!correction.x && !correction.y) continue;
+          // On a wide table clearSeatWagers can move the entire all-in
+          // row for a newly visible note. Restoring the old child anchor
+          // on the next pass would put the chips back across the button.
+          // Adopt the cleared spot only if the old one is now obstructed.
+          if (
+            stored.translation &&
+            bet.closest<HTMLElement>('.seat__wager-group')?.style.getPropertyValue('--bet-offset-x')
+          ) {
+            const notes = Array.from(scaler.querySelectorAll('.seat__note-marker'), (node) =>
+              node.getBoundingClientRect()
+            );
+            if (restoringWagerWouldCoverNote(live, correction, ratio, notes)) {
+              stored.anchor = wagerAnchor(live, canvas, ratio, point);
+              continue;
+            }
+          }
           const values = stored.offsets.map((value) => parseFloat(value) || 0);
           if (stored.translation) {
             stored.translation = [
@@ -929,7 +1018,21 @@ export function useProtectedCardLayout(
           plateTop: number;
         }[] = [];
         for (const pod of topPods()) {
-          if (settled.current.pods.has(pod)) continue;
+          const retained = settled.current.pods.get(pod);
+          if (retained !== undefined) {
+            // A chair can empty and refill without changing the ring or hand.
+            // Its first plate measurement can still be transient. Measure the
+            // unshifted box again on the existing rail pass, without moving
+            // the pod to measure it or applying its old translation twice.
+            if (!desktopStage && railRule && stationIsOnTheTopRail(parseFloat(pod.style.top))) {
+              const plate = pod.querySelector('.seat__info')?.getBoundingClientRect();
+              if (plate && plate.height > 0) {
+                const shift = Number(retained);
+                placed.push({ pod, shift, floor: shift, plateTop: plate.top - shift * scale });
+              }
+            }
+            continue;
+          }
           const avatar = pod.querySelector<HTMLImageElement>('.seat__avatar-img');
           const image = avatar ? restingAvatarBox(avatar, scale) : null;
           if (image && image.height > 0) {
@@ -1033,6 +1136,13 @@ export function useProtectedCardLayout(
               scale,
               rest: railRest,
             });
+            // A DOMRect round trip can change the last serialized digit of
+            // translate even on a stationary chair. Keep the exact placement
+            // below one Blink/WebKit layout unit (1/64 of a CSS pixel).
+            const previous = settled.current.pods.get(entry.pod);
+            if (previous !== undefined && Math.abs(entry.shift - Number(previous)) < 1 / 64) {
+              entry.shift = Number(previous);
+            }
             continue;
           }
           if (sixMax) continue;
@@ -3067,6 +3177,7 @@ export function useProtectedCardLayout(
       const restorePaint = retainMobilePaint(scaler);
       resetMobileAvatarPaint(scaler, true);
       paintReady = false;
+      ranToItsEnd = false;
       placeBase(...args);
       syncCollectionTargets();
       /* Off the phone, the post-it is cleared on EVERY pass, not only one
@@ -3090,6 +3201,7 @@ export function useProtectedCardLayout(
         paintReady &&
         !hasPendingCardMotion(Array.from(scaler.querySelectorAll<HTMLElement>('.seat__cards')))
       ) {
+        ranToItsEnd = true;
         const painted = enlargeMobileAvatars(
           scaler,
           page as HTMLElement,
@@ -3113,8 +3225,15 @@ export function useProtectedCardLayout(
         // A carried-over portrait changes nothing an observer watches, so ask
         // for the refit pass ourselves: one frame at a time, bounded, until
         // the table has refitted at its new geometry.
-        // Self-bounded (240 frames), so it does not ask the pass budget.
-        if (!keepPaint && carryOverPasses++ < 240) requestAnimationFrame(() => runFrame());
+        // Self-bounded (240 looks), and paused while a card is in the air.
+        if (!keepPaint && carryOverPasses++ < 240)
+          requestAnimationFrame(() => {
+            if (!active) return;
+            mustPlace = true;
+            const pause = pauseLeft();
+            if (pause > 0) runLater(pause);
+            else runFrame();
+          });
       } else {
         // The layout no longer takes the paint: drop the rest of it too.
         resetMobileAvatarPaint(scaler);
@@ -3166,25 +3285,66 @@ export function useProtectedCardLayout(
       if (frame !== null) return;
       frame = requestAnimationFrame(() => {
         frame = null;
+        const before = tablePicture(page);
+        // A pass from this very picture already ran and changed nothing.
+        if (!mustPlace && fixedPoint.known(before)) return;
+        mustPlace = false;
         budget.ran(performance.now());
         place();
+        budget.finished(performance.now());
+        // A pass that stopped early (art, a slot or a landing card still
+        // missing) proves nothing.
+        fixedPoint.learn(ranToItsEnd ? before : null, tablePicture(page));
       });
     };
+    const runLater = (wait: number) => {
+      if (heldTimer !== null || frame !== null) return;
+      heldTimer = setTimeout(() => {
+        heldTimer = null;
+        if (active) runFrame();
+      }, wait);
+    };
+    /** What a pass waits for is still landing: the cards, and until the
+     *  portraits have their permanent slots, the seats and captions too. On a
+     *  device where one pass is costly, anything but a clock that still moves. */
+    const stillLanding = () => {
+      const costly = budget.costly;
+      const waitsFor = artwork.ready()
+        ? '.seat__cards'
+        : '.seat__cards, .seat__avatar-wrap, .seat__action';
+      return (scaler.getAnimations?.({ subtree: true }) ?? []).some((animation) => {
+        const target = (animation.effect as KeyframeEffect | null)?.target;
+        return (
+          animation.playState === 'running' &&
+          Boolean(target && (costly ? !target.closest(CLOCKS) : target.closest(waitsFor))) &&
+          Number.isFinite(animation.effect?.getComputedTiming().iterations)
+        );
+      });
+    };
+    /** How long an unfinished pass may wait before it is looked at again. */
+    const pauseLeft = () => {
+      const pause = ranToItsEnd && !budget.costly ? 0 : budget.pause(performance.now());
+      return pause > 0 && stillLanding() ? pause : 0;
+    };
     const request = (external: boolean) => {
-      const wait = budget.request(external, performance.now());
-      if (wait > 0) {
-        if (heldTimer === null && frame === null)
-          heldTimer = setTimeout(() => {
-            heldTimer = null;
-            if (active) runFrame();
-          }, wait);
-        return;
+      if (external) mustPlace = true;
+      // The last pass stopped because something had not landed, or cost more
+      // than this device can pay for every small event. While the table still
+      // moves the next look waits its turn; coming to rest asks again and runs.
+      else {
+        const pause = pauseLeft();
+        if (pause > 0) {
+          runLater(pause);
+          return;
+        }
       }
-      if (heldTimer !== null) {
+      const wait = budget.request(external, performance.now());
+      if (heldTimer !== null && wait === 0) {
         clearTimeout(heldTimer);
         heldTimer = null;
       }
-      runFrame();
+      if (wait > 0) runLater(wait);
+      else runFrame();
     };
     /** The table's own reactions: observers, motion ends, metadata. */
     const schedule = () => request(false);
@@ -3262,6 +3422,7 @@ export function useProtectedCardLayout(
     scaler.addEventListener('error', scheduleExternal, true);
     return () => {
       active = false;
+      clearStackFit();
       clearTournamentSideCaptions();
       unsubDpr?.();
       placeRef.current = null;

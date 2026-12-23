@@ -40,8 +40,30 @@ describe('a chrome-case proof reads where the rim is painted', () => {
       /\.arena-workspace \.arena-case,[\s\S]*?border-image-source: url\('\.\/console-art\/chrome-case\.webp'\)/
     );
     const spec = read('tests/e2e/financial-admin-deep.spec.ts');
-    expect(spec).toContain('getComputedStyle(element).borderImageSource');
+    // The Agent Portal can replace the wallet case with its refusal while
+    // Playwright resolves a visible element. Verify the live locator's own CSS.
+    const proof = spec.slice(
+      spec.indexOf('async function expectSpadeConsoleCase'),
+      spec.indexOf('async function expectNoRawBackendCopy')
+    );
+    expect(proof).toContain("expect(page).toHaveCSS('border-image-source', /chrome-case/)");
+    for (const frame of ['frame', 'console']) {
+      expect(proof).toContain(`expect(${frame}).toHaveCSS('border-image-source', SPADE_RIM)`);
+    }
+    expect(spec).toContain(
+      String.raw`const SPADE_RIM = /\/assets\/club-buttons\/console\/smarterdesign-v1\/chrome-case/`
+    );
     expect(spec).not.toMatch(/getComputedStyle\(element, '::before'\)\.borderImageSource/);
+  });
+
+  it('checks the Rate Audit Trail in the Arena case that contains its results', () => {
+    expect(read('src/pages/RateAuditPage.tsx')).toContain(
+      '<section className="arena-case" aria-label="Rate Changes">'
+    );
+    const spec = read('tests/e2e/financial-admin-deep.spec.ts');
+    const start = spec.indexOf("label: 'Rate Audit Trail'");
+    const rate = spec.slice(start, spec.indexOf('\n  },', start));
+    expect(rate).toContain("chassis: 'arena'");
   });
 
   it('expects Table Config in its own chrome case, not the painted spade frame', () => {

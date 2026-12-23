@@ -558,7 +558,11 @@ describe('creator controls describe the committed purchase and mystery contracts
     expect(screen.queryByLabelText('Add-On Chips')).toBeNull();
     expect(screen.getByText('Same As The Starting Stack')).toBeVisible();
     expect(screen.getByText('From Seating Until The Add-On Window Closes')).toBeVisible();
-    expect(screen.queryByText('One 60-Second Period When The Rebuy Period Closes')).toBeNull();
+    expect(
+      screen.queryByText(
+        'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'
+      )
+    ).toBeNull();
     const raw = await submitDraft(container);
     expect(raw.rebuyChips).toBeUndefined();
     expect(raw.rebuyLevels).toBeUndefined();
@@ -590,7 +594,11 @@ describe('creator controls describe the committed purchase and mystery contracts
     // Owner 2026-12-07: every rebuy tournament includes an add-on (locked ON), while price remains editable.
     expect(screen.getByRole('switch', { name: 'Allow Add-Ons' })).toBeChecked();
     expect(screen.getByRole('switch', { name: 'Allow Add-Ons' })).toBeDisabled();
-    expect(screen.getByText('One 60-Second Period When The Rebuy Period Closes')).toBeVisible();
+    expect(
+      screen.getByText(
+        'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'
+      )
+    ).toBeVisible();
     const config = tournamentService.buildRpcConfig(await submitDraft(container));
     expect(config).toMatchObject({
       buyIn: 10,

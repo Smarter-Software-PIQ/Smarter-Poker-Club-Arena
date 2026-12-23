@@ -153,6 +153,22 @@ describe('human tournament registration with entry-only tickets', () => {
     }
   );
 
+  it('shows the promo buy-in before charging the exact ticket, without a wallet charge', async () => {
+    mocks.findTicket.mockResolvedValue({ id: 'promo', value: 110, promoChipBuyIn: true });
+    render(<SignUpHost />);
+    const hook = renderHook(() => useTournamentRegistration());
+    let registration!: Promise<void>;
+    act(() => {
+      registration = hook.result.current.register(tournament);
+    });
+    expect(await screen.findByText('Promo Chip Buy-In')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await act(async () => registration);
+    expect(mocks.readBalance).not.toHaveBeenCalled();
+    expect(mocks.registerPlayer.mock.calls[0][3]).toBe('promo');
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(expect.stringContaining('Promo Chip Buy-In'));
+  });
+
   it('waits for the selector, shows Tournament Ticket, and passes its exact id', async () => {
     let resolveTicket!: (ticket: { id: string; value: number }) => void;
     mocks.findTicket.mockReturnValue(

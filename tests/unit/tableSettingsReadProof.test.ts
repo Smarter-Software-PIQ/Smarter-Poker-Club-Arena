@@ -1,3 +1,4 @@
+import { USER_TABLE_SETTINGS_COLUMNS } from '../../src/hooks/useUserTableSettings';
 import type { Response } from '@playwright/test';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -29,6 +30,19 @@ describe('complete authenticated table settings readiness', () => {
     expect(isCompleteSettingsRead(reply({ method: 'POST' }), 'owner')).toBe(false);
     expect(isCompleteSettingsRead(reply({ owner: 'other' }), 'owner')).toBe(false);
     expect(isCompleteSettingsRead(reply({ owner: '' }))).toBe(false);
+  });
+  it('recognizes the settings hook projection on the wire and requires the saved choice', async () => {
+    const select = USER_TABLE_SETTINGS_COLUMNS.replace(/\s/g, '');
+    expect(isCompleteSettingsRead(reply({ select }), 'owner')).toBe(true);
+    expect(select.split(',')).toContain('user_id');
+    expect(select.split(',')).toContain('auto_time_bank');
+    expect(isCompleteSettingsRead(reply({ select: 'user_id,auto_time_bank' }))).toBe(false);
+    expect(isCompleteSettingsRead(reply({ select: select.replace('user_id,', '') }))).toBe(false);
+    for (const body of [{ user_id: 'owner' }, { user_id: 'owner', auto_time_bank: 'false' }]) {
+      await expect(requireOwnSettingsRow(reply({ select, body }), 'owner')).rejects.toThrow(
+        'Auto Time Bank'
+      );
+    }
   });
   it('rejects duplicate owner filters', () => {
     const response = reply();

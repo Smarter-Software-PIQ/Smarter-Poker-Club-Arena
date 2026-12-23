@@ -1,3 +1,4 @@
+import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { countdownPlacementError } from './support/countdownFeltGeometry';
 import {
   verifyPublishedControllerSettings,
@@ -27,6 +28,7 @@ import {
 } from './support/appearanceRealtimeObservation';
 import { GAMEPLAY_CERTIFICATE_BOARD } from './support/gameplayCertificateBoard';
 import {
+  assertStillSignedIn,
   completeCustomizationSignIn,
   seedCustomizationAccountSession,
 } from './support/completeCustomizationSignIn';
@@ -45,6 +47,7 @@ import {
   createTemporaryCustomizationAccount,
   readServiceRows,
   requireCustomizationCertificationEnvironment,
+  requireMembershipWindow,
   withCauses,
   type CustomizationCertificationEnvironment,
   type TemporaryCustomizationAccount,
@@ -74,7 +77,7 @@ const NOTED_PLAYERS_READ_TIMEOUT = 2 * RESPONSE_TIMEOUT;
 const BASELINE = {
   game_type: 'ALL',
   theme_id: 'default-dark',
-  table_id: 'classic_green',
+  table_id: 'classic_black',
   button_id: 'classic-white',
   background_id: 'midnight',
   cards_id: 'classic_red',
@@ -531,6 +534,11 @@ async function blockProjectedTableWrites(page: Page) {
 }
 
 async function expectClassicCountdownOnFelt(root: Locator) {
+  // The shell and table art can finish before the first projected SNAPSHOT.
+  // Hand 7 and the hero's two remaining hands come from that same snapshot.
+  await expect(root.locator('.table-brand .table-brand__hand')).toHaveText('Hand #7', {
+    timeout: 30_000,
+  });
   const classicCount = root.locator('.table-brand .table-brand__line--hand + [role="status"]');
   await expect(
     classicCount.getByRole('button', { name: /Hands Before You Can Leave: 2/ })
@@ -547,18 +555,7 @@ async function signIn(
   await seedCustomizationAccountSession(page, account);
   const protectedURL = new URL('notifications', baseURL).toString();
   await page.goto(protectedURL, { waitUntil: 'domcontentloaded', timeout: RESPONSE_TIMEOUT });
-  if (page.url().includes('/auth')) {
-    const email = page.locator('input[type="email"]').first();
-    const password = page.locator('input[type="password"]').first();
-    await expect(email).toBeVisible({ timeout: 30_000 });
-    await email.fill(account.email);
-    await password.fill(account.password);
-    const titled = page.locator('button[type="submit"][title="Sign In"]').first();
-    const submit = (await titled.count())
-      ? titled
-      : page.locator('form button[type="submit"], button[type="submit"]').first();
-    await submit.click();
-  }
+  assertStillSignedIn(page, account.id);
   await completeCustomizationSignIn(page, protectedURL);
   await page.evaluate(() => localStorage.setItem('club_arena_welcome_accepted', 'true'));
   if (enrollment) await enrollCustomizationBrowser(page, account, enrollment.approvedBy);
@@ -1333,7 +1330,10 @@ async function verifyPublishedLightning(
   const notice = page.getByText(/Bad Beat Jackpot: You Won 125(?:\.00)? From Hand #10\./).first();
   await expect(notice).toBeVisible();
   const celebration = page.getByRole('dialog', { name: /^Bad Beat Jackpot Hit\. Total Payout/ });
-  await expect(celebration).toBeVisible();
+  // TablePage holds this overlay for 3 s so the showdown is seen first, then
+  // loads its chunk. The default 5 s budget left 2 s for that and failed on a
+  // slow runner (four times on 2026-12-17) with nothing wrong on the table.
+  await expect(celebration).toBeVisible({ timeout: 20_000 });
   await expect(celebration.locator('.bbj-hero-share')).toContainText('125.00');
   await expect(celebration).toContainText('Payout Destination: Your Club Wallet');
   await expect(celebration).not.toContainText('Table Balance');
@@ -1381,6 +1381,15 @@ async function verifyPublishedLightning(
   return receiptToReadMs;
 }
 
+// A maintenance screen intercepts taps and a parked fleet supplies no
+// live layout fixtures. Wait once, before accounts or observations begin.
+test.beforeAll(async () => {
+  if (CERTIFICATION_ENABLED) {
+    test.setTimeout(TABLE_READINESS_TIMEOUT);
+    await requirePlayableTables();
+  }
+});
+
 test.describe('published hero showdown celebrations', () => {
   test.skip(
     !CERTIFICATION_ENABLED,
@@ -1402,6 +1411,8 @@ test.describe('published hero showdown celebrations', () => {
     let context: BrowserContext | undefined;
     let journeyFailure: unknown;
     const cleanupFailures: unknown[] = [];
+    let changedPublication: Error | undefined;
+    let servedSha: string | undefined;
     const verifyPublication = async (point: string) => {
       for (const origin of [
         'https://ca-static.smarter.poker/build-info.json',
@@ -1412,11 +1423,20 @@ test.describe('published hero showdown celebrations', () => {
           headers: { 'Cache-Control': 'no-cache' },
         });
         expect(response.ok(), `${point}: public build provenance is readable`).toBe(true);
-        expect((await response.json()).ca_sha, `${point}: ${origin}`).toBe(expectedSha);
+        const actual = (await response.json()).ca_sha;
+        if (typeof actual === 'string' && /^[0-9a-f]{40}$/.test(actual) && actual !== expectedSha) {
+          servedSha = actual;
+          changedPublication = new Error(
+            `${point}: ${origin} served ${actual}, expected ${expectedSha}`
+          );
+          throw changedPublication;
+        }
+        expect(actual, `${point}: ${origin}`).toBe(expectedSha);
       }
     };
 
     try {
+      await requireMembershipWindow(environment);
       await test.step(
         'verify the served hero celebration with local hand events',
         async () => {
@@ -1565,6 +1585,14 @@ test.describe('published hero showdown celebrations', () => {
           console.log('[hero-celebration] owned zero-balance fixture cleanup passed');
       }
     }
+    // Only the exact publication error, after successful teardown, can
+    // authorize a recheck across another deployment. The test still fails.
+    if (changedPublication && journeyFailure === changedPublication && !cleanupFailures.length) {
+      await testInfo.attach('verified-client-release-change', {
+        body: Buffer.from(JSON.stringify({ before: expectedSha, after: servedSha })),
+        contentType: 'application/json',
+      });
+    }
     if (journeyFailure || cleanupFailures.length)
       throw new AggregateError(
         [...(journeyFailure ? [journeyFailure] : []), ...cleanupFailures],
@@ -1602,6 +1630,7 @@ test.describe('production routed gameplay customization', () => {
     const cleanupFailures: unknown[] = [];
 
     try {
+      await requireMembershipWindow(environment);
       account = await createTemporaryCustomizationAccount(environment, 'gameplay-runtime', 0);
       notesOpponent = await createTemporaryCustomizationAccount(environment, 'gameplay-notes', 0);
       VILLAIN_ID = notesOpponent.id;

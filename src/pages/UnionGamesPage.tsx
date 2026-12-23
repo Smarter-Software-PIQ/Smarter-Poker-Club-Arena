@@ -6,8 +6,10 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { fetchAllRows } from '../utils/fetchAllRows';
 import {
   getTournamentEntryCapacity,
+  isTournamentEntryUnavailable,
   tournamentStartsWhenFull,
 } from '../utils/tournamentPresentation';
+import { tournamentEntryWindowOpen } from '../utils/tournamentEntryWindow';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  CLUB ENGINE — Union Games Page
@@ -18,6 +20,7 @@ import {
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useReturnToPlace } from '../hooks/useReturnToPlace';
 import { useUnionRouteId } from '../hooks/useUnionRouteId';
 import { supabase } from '../lib/supabase';
 import { useAuthUser } from '../hooks/useAuthUser';
@@ -32,7 +35,9 @@ import { fmt, fmtChips } from '../utils/format';
 import { jackpotChips } from '../utils/jackpotExact';
 import { reportError } from '../utils/errorReporter';
 import { useTournamentRegistration } from '../hooks/useTournamentRegistration';
-import CasinoSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
+import { useEntryFreeze } from '../hooks/useEntryFreeze';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import { ArenaReadings } from '../components/ops/ArenaOps';
 import GameCreationActions from '../components/club/GameCreationActions';
 import { unionService } from '../services/UnionService';
 import { ErrorState } from '../components/common/EmptyState';
@@ -84,6 +89,16 @@ interface UnionTournament {
   is_rebuy?: boolean;
   is_reentry?: boolean;
   add_on_available?: boolean;
+  addon_from_start?: boolean | null;
+  addon_period_started_at?: string | null;
+  addon_period_ends_at?: string | null;
+  late_reg_levels?: number | null;
+  late_reg_mins?: number | null;
+  rebuy_levels?: number | null;
+  started_at?: string | null;
+  current_level?: number | null;
+  prize_pool_finalized?: boolean | null;
+  free_buy?: boolean | null;
   current_players?: number;
   max_players: number | null;
   tournament_type?: string | null;
@@ -118,7 +133,9 @@ interface BBJPool {
 }
 
 export default function UnionGamesPage() {
+  useReturnToPlace();
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration();
+  const { label: entryHeld } = useEntryFreeze();
 
   const { user } = useAuthUser();
   const toast = useToast();
@@ -231,22 +248,33 @@ export default function UnionGamesPage() {
                   supabase
                     .from('tournaments')
                     .select(
-                      'id, name, status, format_contract, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, buy_in_amount, buy_in_fee, guaranteed_prize, starting_chips, current_players, max_players, start_time, prize_pool, club_id, is_xmtt, is_bounty, is_pko, is_mystery_bounty, bounty_amount, is_rebuy, is_reentry, add_on_available, union_id, game_type, clubs(name)' +
+                      'id, name, status, format_contract, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, free_buy, buy_in_amount, buy_in_fee, guaranteed_prize, starting_chips, current_players, max_players, start_time, started_at, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, prize_pool, club_id, is_xmtt, is_bounty, is_pko, is_mystery_bounty, bounty_amount, is_rebuy, is_reentry, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, union_id, game_type, clubs(name)' +
                         extra
                     )
                     .eq('union_id', targetUnion)
-                    .not('status', 'in', '(COMPLETED,CANCELLED,CANCELED,FAILED)')
+                    // Seek the live statuses instead of filtering the entire union archive.
+                    // Include every nonterminal tournaments_status_check value, even
+                    // between playing days and while a result is being settled.
+                    .in('status', [
+                      'ANNOUNCED',
+                      'REGISTERING',
+                      'LATE_REG',
+                      'RUNNING',
+                      'COMPLETING',
+                      'BAGGED',
+                    ])
+                    // A registration opening mid-read must not reorder pages.
                     .order('start_time', { ascending: true })
                     .order('id', { ascending: true })
                     .range(from, to)
                 ),
-              { label: 'Union Games Tournaments' }
+              { label: 'Union Games Tournaments', pageSize: 200 }
             ),
             readMttArtworkProjection<UnionTournament[]>((extra) =>
               supabase
                 .from('tournaments')
                 .select(
-                  'id, name, status, format_contract, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, buy_in_amount, buy_in_fee, guaranteed_prize, starting_chips, current_players, max_players, start_time, prize_pool, club_id, is_xmtt, is_bounty, is_pko, is_mystery_bounty, bounty_amount, is_rebuy, is_reentry, add_on_available, union_id, game_type, clubs(name)' +
+                  'id, name, status, format_contract, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, free_buy, buy_in_amount, buy_in_fee, guaranteed_prize, starting_chips, current_players, max_players, start_time, started_at, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, prize_pool, club_id, is_xmtt, is_bounty, is_pko, is_mystery_bounty, bounty_amount, is_rebuy, is_reentry, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, union_id, game_type, clubs(name)' +
                     extra
                 )
                 .eq('union_id', targetUnion)
@@ -371,7 +399,7 @@ export default function UnionGamesPage() {
     return () => {
       isMounted = false;
     };
-  }, [user, paramUnionId, unionRef, resolutionStatus, searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user?.id, paramUnionId, unionRef, resolutionStatus, searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Bus updates (debounced, visibility-gated; public.tournaments is excluded from
   // supabase_realtime per 20260919141903 so no dead postgres_changes channel is opened)
@@ -431,6 +459,8 @@ export default function UnionGamesPage() {
         name: t.name,
         buy_in_amount: Number((t as any).buy_in_amount ?? (t as any).buy_in ?? 0),
         buy_in_fee: Number((t as any).buy_in_fee ?? 0),
+        free_buy: t.free_buy ?? null,
+        tournament_type: t.tournament_type ?? null,
         start_time: (t as any).start_time ?? null,
         startsWhenFull: tournamentStartsWhenFull(t),
         /* Deliberately NOT `t.club_id`. A union-owned tournament carries the
@@ -483,117 +513,99 @@ export default function UnionGamesPage() {
   }
 
   return (
-    <div className={styles.page}>
-      <CasinoSurfaceHeader
-        title={`${unionName || 'Union'} Games`}
-        description="Enter Active Union Tables, Register For Network Tournaments, And Inspect The Shared Bad-Beat Pool Through The Existing Game Services."
-        status="UNION GAMES // LIVE"
-        metrics={[
-          {
-            label: 'Active Events',
-            value: tournaments.filter((t) =>
-              ['registering', 'running'].includes(t.status?.toLowerCase())
-            ).length,
-            tone: 'attention',
-          },
-          { label: 'Live Tables', value: activeTables.length, tone: 'live' },
-          {
-            label: 'Seated',
-            value: tables.reduce((sum, table) => sum + (table.current_players || 0), 0),
-          },
-        ]}
-        actions={
+    <div
+      className={`${styles.page} arena-workspace`}
+      data-arena-surface="lobby-board"
+      data-lobby-view="cards"
+    >
+      <ArenaWorkspaceHeader
+        area="dashboard"
+        title="Union Games"
+        context={unionName}
+        subtitle={
           <>
-            {unionId && canManageGames && (
-              <>
-                <Link
-                  to={`/unions/${unionRef || unionId}/table-management`}
-                  className={styles.btnGhost}
-                >
-                  Table Management
-                </Link>
-                <GameCreationActions
-                  managementPath={`/unions/${unionRef || unionId}/table-management`}
-                  compact
-                />
-              </>
-            )}
-            {unionId && (
-              <Link to={`/unions/${unionRef || unionId}`} className={styles.btnGhost}>
-                Union
-              </Link>
-            )}
-            <Link to="/" className={styles.btnGhost}>
-              Lobby
-            </Link>
-            <button onClick={() => loadUnionData(unionId || undefined)} className={styles.btnGhost}>
-              Refresh
-            </button>
+            <span>Union Overview</span>
+            <span>Games Today</span>
           </>
         }
+        summary="Browse Union Tables, Tournaments And The Shared Bad Beat Jackpot."
       />
-
-      {/* Stats Row */}
-      <div className={styles.statsGrid}>
-        <div className={styles.statCard}>
-          <div className={styles.statValueGold}>
-            {fmt(
+      <ArenaReadings
+        className="lobby-totals"
+        label="Union Games"
+        readings={[
+          {
+            id: 'events',
+            label: 'Active Events',
+            value: fmt(
               tournaments.filter((t) =>
                 ['registering', 'running'].includes(t.status?.toLowerCase())
               ).length
-            )}
-          </div>
-          <div className={styles.statLabel}>Active Tournaments</div>
-        </div>
-        <div className={styles.statCard}>
-          <div className={styles.statValueGreen}>{fmt(activeTables.length)}</div>
-          <div className={styles.statLabel}>Live Tables</div>
-        </div>
-        <div className={styles.statCard}>
-          <div className={styles.statValueBlue}>
-            {fmt(tables.reduce((sum, t) => sum + (t.current_players || 0), 0))}
-          </div>
-          <div className={styles.statLabel}>Players At Tables</div>
-        </div>
-        {bbjPool && (
-          <div className={styles.statCard}>
-            <div className={styles.statValuePurple}>{jackpotChips(bbjPool.total_pool)}</div>
-            <div className={styles.statLabel}>BBJ Pool</div>
-          </div>
-        )}
-      </div>
-
+            ),
+            tone: 'live',
+          },
+          { id: 'tables', label: 'Live Tables', value: fmt(activeTables.length) },
+          {
+            id: 'players',
+            label: 'Seated',
+            value: fmt(tables.reduce((sum, t) => sum + (t.current_players || 0), 0)),
+          },
+        ]}
+      />
       {/* Tabs */}
-      <nav className={styles.tabNav}>
-        <button
-          className={`${styles.tab} ${tab === 'tournaments' ? styles.tabActive : ''}`}
-          onClick={() => setTab('tournaments')}
-        >
+      <nav className="arena-switch lobby-tabs" aria-label="Union Games">
+        <button aria-pressed={tab === 'tournaments'} onClick={() => setTab('tournaments')}>
           Tournaments <span className={styles.tabBadge}>{tournaments.length}</span>
         </button>
-        <button
-          className={`${styles.tab} ${tab === 'tables' ? styles.tabActive : ''}`}
-          onClick={() => setTab('tables')}
-        >
+        <button aria-pressed={tab === 'tables'} onClick={() => setTab('tables')}>
           Tables <span className={styles.tabBadge}>{tables.length}</span>
         </button>
-        <button
-          className={`${styles.tab} ${tab === 'bbj' ? styles.tabActive : ''}`}
-          onClick={() => setTab('bbj')}
-        >
+        <button aria-pressed={tab === 'bbj'} onClick={() => setTab('bbj')}>
           BBJ Pool
         </button>
       </nav>
+      <div className="arena-switch lobby-links">
+        {unionId && canManageGames && (
+          <>
+            <Link
+              to={`/unions/${unionRef || unionId}/table-management`}
+              className={styles.btnGhost}
+            >
+              Table Management
+            </Link>
+            <GameCreationActions
+              managementPath={`/unions/${unionRef || unionId}/table-management`}
+              compact
+            />
+          </>
+        )}
+        {unionId && (
+          <Link to={`/unions/${unionRef || unionId}`} className={styles.btnGhost}>
+            Union
+          </Link>
+        )}
+        <Link to="/" className={styles.btnGhost}>
+          Lobby
+        </Link>
+        <button onClick={() => loadUnionData(unionId || undefined)} className={styles.btnGhost}>
+          Refresh
+        </button>
+      </div>
+      {bbjPool && tab !== 'bbj' && (
+        <button type="button" className="arena-meter lobby-jackpot" onClick={() => setTab('bbj')}>
+          BBJ Pool <b>{jackpotChips(bbjPool.total_pool)}</b>
+        </button>
+      )}
 
       {/* ═══════════ TAB: TOURNAMENTS ═══════════════ */}
       {tab === 'tournaments' && (
         <div className={styles.section}>
           {/* Filter */}
-          <div className={styles.filterBar}>
+          <div className="arena-switch lobby-tabs">
             {(['all', 'registering', 'running', 'completed'] as const).map((f) => (
               <button
                 key={f}
-                className={tournFilter === f ? styles.btnPrimary : styles.btnGhost}
+                aria-pressed={tournFilter === f}
                 onClick={() => setTournFilter(f)}
                 style={{ textTransform: 'capitalize' }}
               >
@@ -610,8 +622,8 @@ export default function UnionGamesPage() {
           ) : (
             <div className={styles.cardList}>
               {filteredTournaments.map((t) => (
-                <div key={t.id} className={styles.tournCard}>
-                  <div className={styles.tournHeader}>
+                <div key={t.id} className={`${styles.tournCard} arena-case`}>
+                  <div className={`${styles.tournHeader} lobby-scene`}>
                     <div>
                       <div className={styles.tournName}>
                         {formatTournamentTitle(mttTitle(t, t.name)) || 'Tournament'}
@@ -656,14 +668,16 @@ export default function UnionGamesPage() {
                     <Link to={`/tournaments/${t.id}`} className={styles.btnGhost}>
                       View Details
                     </Link>
-                    {t.status?.toLowerCase() === 'registering' && (
+                    {t.status?.toLowerCase() === 'registering' ? (
                       <>
                         <button
                           onClick={() => handleRegister(t.id)}
-                          disabled={isRegisteringMtt || unregisteringId === t.id}
+                          disabled={
+                            isRegisteringMtt || unregisteringId === t.id || entryHeld !== undefined
+                          }
                           className={styles.btnRegister}
                         >
-                          {isRegisteringMtt ? 'Registering...' : 'Register'}
+                          {isRegisteringMtt ? 'Registering...' : (entryHeld ?? 'Register')}
                         </button>
                         <button
                           onClick={() => handleUnregister(t.id)}
@@ -673,7 +687,20 @@ export default function UnionGamesPage() {
                           {unregisteringId === t.id ? 'Unregistering...' : 'Unregister'}
                         </button>
                       </>
-                    )}
+                    ) : tournamentEntryWindowOpen(t, Date.now()) ? (
+                      <button
+                        onClick={() => handleRegister(t.id)}
+                        disabled={
+                          isRegisteringMtt ||
+                          unregisteringId === t.id ||
+                          entryHeld !== undefined ||
+                          isTournamentEntryUnavailable(t, t.current_players ?? 0)
+                        }
+                        className={styles.btnRegister}
+                      >
+                        {isRegisteringMtt ? 'Registering...' : (entryHeld ?? 'Late Register')}
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               ))}
@@ -695,21 +722,16 @@ export default function UnionGamesPage() {
               {activeTables.length > 0 && (
                 <>
                   <h3 className={styles.subsectionTitle}>Active Tables ({activeTables.length})</h3>
-                  <div className={styles.tableGrid}>
+                  <div className="lobby-rows">
                     {activeTables.map((table) => (
-                      <Link key={table.id} to={`/table/${table.id}`} className={styles.tableCard}>
-                        <div className={styles.tableCardHeader}>
-                          <span className={styles.tableName}>{table.name}</span>
-                          <span className={styles.playerCountActive}>
-                            {table.current_players}/{table.max_players}
-                          </span>
-                        </div>
-                        <div className={styles.tableCardMeta}>
-                          <span>
-                            {table.small_blind}/{table.big_blind}
-                          </span>
-                          <span>{table.game_variant || 'NLH'}</span>
-                        </div>
+                      <Link key={table.id} to={`/table/${table.id}`} className="lobby-row">
+                        <strong>{table.name}</strong>
+                        <span>
+                          {table.small_blind}/{table.big_blind} · {table.game_variant || 'NLH'}
+                        </span>
+                        <b>
+                          {table.current_players || 0}/{table.max_players}
+                        </b>
                       </Link>
                     ))}
                   </div>
@@ -721,24 +743,16 @@ export default function UnionGamesPage() {
                   <h3 className={styles.subsectionTitle} style={{ marginTop: 24 }}>
                     Empty Tables ({emptyTables.length})
                   </h3>
-                  <div className={styles.tableGrid}>
+                  <div className="lobby-rows">
                     {emptyTables.map((table) => (
-                      <Link
-                        key={table.id}
-                        to={`/table/${table.id}`}
-                        className={styles.tableCard}
-                        style={{ opacity: 0.6 }}
-                      >
-                        <div className={styles.tableCardHeader}>
-                          <span className={styles.tableName}>{table.name}</span>
-                          <span className={styles.playerCountEmpty}>0/{table.max_players}</span>
-                        </div>
-                        <div className={styles.tableCardMeta}>
-                          <span>
-                            {table.small_blind}/{table.big_blind}
-                          </span>
-                          <span>{table.game_variant || 'NLH'}</span>
-                        </div>
+                      <Link key={table.id} to={`/table/${table.id}`} className="lobby-row">
+                        <strong>{table.name}</strong>
+                        <span>
+                          {table.small_blind}/{table.big_blind} · {table.game_variant || 'NLH'}
+                        </span>
+                        <b>
+                          {table.current_players || 0}/{table.max_players}
+                        </b>
                       </Link>
                     ))}
                   </div>

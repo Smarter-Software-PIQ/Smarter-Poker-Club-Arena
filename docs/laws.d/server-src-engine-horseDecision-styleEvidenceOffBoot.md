@@ -1,0 +1,3 @@
+# server/src/engine/horseDecision/styleEvidenceOffBoot.law.test.ts
+
+styleEvidenceIsTheSameOnEveryWorker loads nothing while it is off (lead-23 ruling 2026-12-18: no ungated load). With the option off, the decision worker's `exploit_reads` boot step (the only boot step the option touches) issues exactly the database reads main's step issues, call for call and argument for argument, and files nothing into the style evidence floor; switched on, the one added read (the newest floor hands whoever was dealt) is the only addition. The file is portable: on a tree without the option it records main's own step, and `STYLE_OFF_BOOT_LOG=<file>` writes the off-boot reads so two trees' logs can be compared byte for byte.

@@ -25,11 +25,17 @@ import { publicMemoryDomainFromRules } from '../engine/HorsePublicMemoryDomain.j
  * the time-bank burn for a "tank" decision when the horse's bank is usable.
  */
 import {
+  opponentHudReadInstantsBySeat,
+  opponentKnowledgeHeldBySeat,
   opponentHudSnapshotField,
   opponentRecordSnapshotField,
 } from '../services/OpponentHudStore.js';
 import { horseOptionsOn, recordHorseError } from '../services/HorseErrorLog.js';
 import { HorseLogic, type HorseGameStateV2 } from '../engine/HorseLogic.js';
+import {
+  horseDecisionOwnVpipOf,
+  type HorseDecisionRecordOwnVpip,
+} from '../engine/HorseDecisionRecord.js';
 import { riverNutsRaise } from '../engine/HorseRiverNuts.js';
 import { omahaValueSizeBandHolds } from '../engine/HorseOmahaValueSizeBand.js';
 import { omahaFallbackPricedCall } from '../engine/HorseOmahaFacingBetEquity.js';
@@ -138,6 +144,16 @@ export interface LightningHorseDecision {
   /** COREGUARD: the omahaMathCore receipt of a worker-failure answer the core's minimal computation priced
    *  (omahaMathCoreRecover); absent otherwise (the lane's own decision carries its receipt in `fast`). */
   omahaMathCore?: HorseDecision['omahaMathCore'];
+  /** RECORD ONLY (2026-12-18): the read instants of the opponent HUD profiles behind the asked snapshot's packet, by
+   *  seat (OpponentHudStore opponentHudReadInstantsBySeat). Kept beside the snapshot for the decision's record;
+   *  never in the snapshot, the worker request or the decision key. */
+  hudReadInstants?: Array<[number, number]>;
+  /** RECORD ONLY (2026-12-21): the pool floor read the asked snapshot carried (HorseDecisionRecord `ov`); never a
+   *  decision input. */
+  ownVpip?: HorseDecisionRecordOwnVpip;
+  /** RECORD ONLY (2026-12-22): what the platform held on each live opponent (HorseDecisionRecord `kh`); never a
+   *  decision input. */
+  knowledgeHeld?: Array<[number, number]>;
 }
 
 /** The physical engine's snapshot of this turn, for this horse. */
@@ -288,6 +304,16 @@ export async function decideLightningHorse(
     }
     const snapshot = buildLightningHorseSnapshot(turn);
     asked = snapshot;
+    // RECORD ONLY: read beside the finished snapshot (its key is already built), handed to the record on accept.
+    const hudReadInstants = opponentHudReadInstantsBySeat(
+      snapshot.gameState,
+      snapshot.player.user_id,
+      (snapshot as { opponentHud?: unknown }).opponentHud !== undefined
+    );
+    // RECORD ONLY (2026-12-21, inputs24): the pool floor read this decision received (`ov`); never a decision input.
+    const ownVpip = horseDecisionOwnVpipOf(snapshot.gameState);
+    // RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`); never a decision input.
+    const knowledgeHeld = opponentKnowledgeHeldBySeat(snapshot.gameState, snapshot.player.user_id);
     const fast = await lane().decideFast(snapshot, signal, {
       deadlineMs: horseDecisionDeadlineMs({
         actionTimeSeconds: turn.actionTimeSeconds,
@@ -301,6 +327,9 @@ export async function decideLightningHorse(
       workerFallback: false,
       fast,
       ...(fast.decision.valueSize !== undefined ? { valueSize: fast.decision.valueSize } : {}),
+      ...(hudReadInstants ? { hudReadInstants } : {}),
+      ...(ownVpip ? { ownVpip } : {}),
+      ...(knowledgeHeld ? { knowledgeHeld } : {}),
     });
   } catch (err) {
     if (signal.aborted) throw err;
@@ -485,6 +514,32 @@ export function lightningHorseThinkTimeMs(input: {
   const u = Math.max(1e-6, 1 - random());
   const backoff = Math.min(-Math.log(u) * 900, Math.max(0, cap - 2500));
   return Math.round(Math.max(250, cap - backoff));
+}
+
+/**
+ * Empty-pool think-time throttle (2026-12-21): when a Lightning hand has zero
+ * human participants AND zero human spectators (neither in a player room nor on
+ * any public anchor table), scale ordinary Horse turn think time gently to cut
+ * background CPU/DB hand churn while remaining strictly below the turn clock.
+ * Fast-fold reaction times are untouched; any hand with a human player or human
+ * spectator is byte-identical.
+ */
+export const LIGHTNING_EMPTY_POOL_THINK_SCALE = 1.65;
+export const LIGHTNING_EMPTY_POOL_CLOCK_MARGIN_MS = 3_000;
+
+export function lightningEmptyPoolThinkTimeMs(input: {
+  baseThinkMs: number;
+  actionTimeMs: number;
+  workerFallback: boolean;
+  emptyPool: boolean;
+}): number {
+  if (!input.emptyPool || input.workerFallback) return input.baseThinkMs;
+  const scaled = Math.round(input.baseThinkMs * LIGHTNING_EMPTY_POOL_THINK_SCALE);
+  const safeCeiling = Math.max(
+    input.baseThinkMs,
+    input.actionTimeMs - LIGHTNING_EMPTY_POOL_CLOCK_MARGIN_MS
+  );
+  return Math.min(scaled, safeCeiling);
 }
 
 /**

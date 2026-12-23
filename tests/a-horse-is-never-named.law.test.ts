@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { categoryLabel } from '../src/components/wallet/ChipStatement';
 import {
   describeChipTransaction,
   presentChipTransaction,
@@ -296,6 +297,7 @@ describe('no horse row wears a label of its own (B-5)', () => {
     'src/components/wallet/PlayerWalletModal.tsx',
     'src/components/wallet/ChipStatement.tsx',
     'src/components/wallet/TransactionHistory.tsx',
+    'src/components/common/TransactionLedgerView.tsx',
     'src/pages/CashierStatementsPage.tsx',
     'src/pages/CashierPage.tsx',
   ];
@@ -310,6 +312,28 @@ describe('no horse row wears a label of its own (B-5)', () => {
     const horse = entries.filter((e) => /horse/.test(e.key));
     for (const entry of horse) expect(human.has(entry.value), `${file} ${entry.key}`).toBe(true);
     expect(source).not.toMatch(/'(?:Treasury Funding|Table Funding|Auto Refill)'/);
+  });
+
+  /* The source scan above cannot see a key the SERVER renames: 20261012040542
+     returns `table_funding`, no map named it, and the fallback title-cased it
+     into the retired label on every such row (2026-12-22). So the category the
+     server really sends is run through the reader. */
+  it('the chip statement prints a funded seat as a Club Bank send, under every key it can arrive by', () => {
+    const page = readFileSync(
+      join(
+        ROOT,
+        'supabase/migrations/20261012040542_a_treasury_funded_seat_reads_as_a_club_bank_send.sql'
+      ),
+      'utf8'
+    );
+    const sent = [...page.matchAll(/p\.category = 'horse_funding' THEN '([a-z_]+)'/g)].map(
+      (m) => m[1]
+    );
+    expect(sent.length).toBeGreaterThan(0);
+    for (const key of new Set([...sent, 'horse_funding'])) {
+      expect(categoryLabel(key), key).toBe(categoryLabel('club_bank_send'));
+    }
+    expect(categoryLabel('club_bank_send')).toBe('Club Bank Send');
   });
 
   it('the wallet history prints a club refill exactly as a transfer', () => {

@@ -154,17 +154,20 @@ export function WheelRunSummary({
       ariaLabel={title}
       onClose={onClose}
       closeOnOverlay={false}
-      closeOnEscape
+      // A won game is played before the player moves on (owner ruling
+      // 2026-12-22): with a game to play there is no way past this summary
+      // except Play Game.
+      closeOnEscape={!next}
       showCloseButton={false}
       className={revealStyles.dialog}
     >
       <SpadeConsole
-        onClose={onClose}
+        onClose={next ? undefined : onClose}
         eyebrow="Auto Spin"
         title={title}
         pill={`${summary.done.toLocaleString()} Of ${summary.total.toLocaleString()}`}
         plates={{
-          secondary: { label: next ? 'Not Now' : 'Close', onClick: onClose },
+          secondary: next ? undefined : { label: 'Close', onClick: onClose },
           primary: next
             ? { label: 'Play Game', ink: 'gold', onClick: () => onPlay(next) }
             : { label: 'Continue', ink: 'white', onClick: onClose },

@@ -45,7 +45,7 @@ describe('Wave 7B engine history cache, pre-deal parallelism, metrics, and fleet
   it('1. isolates HorseOwnPublicHistory inside BackgroundDatabaseBulkhead with bounded base-key raw-read cache and monotonicity guard', () => {
     const src = read('server/src/services/HorseOwnPublicHistory.ts');
     expect(src).toContain("runInBackgroundDbLane('horse_own_public_history'");
-    expect(src).toContain('export const HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_ENTRIES = 4_000;');
+    expect(src).toContain('export const HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_ENTRIES = 16_384;');
     expect(src).toContain(
       'export const HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_BYTES = 64 * 1024 * 1024;'
     );

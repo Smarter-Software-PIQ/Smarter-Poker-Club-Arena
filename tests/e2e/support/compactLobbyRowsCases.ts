@@ -3,12 +3,106 @@ import { readFileSync } from 'node:fs';
 import { lobbyRowsBundle, serveFixtureArtwork } from './fixtureBundle';
 
 export function registerCompactLobbyRowsCases() {
+  test('phone lobby keeps the crown clear, MTT images painted and italic NLH intact', async ({
+    page,
+  }) => {
+    const bundle = await lobbyRowsBundle();
+    const sheets = [
+      'lobby/LobbyTable',
+      'lobby/CompactLobbyRows',
+      'tournament/MttArtwork',
+      'lobby/PremiumMttRows',
+      'lobby/ClubMembershipCard',
+      'lobby/ClubLobbyDesign',
+    ]
+      .map((name) => readFileSync(`src/components/${name}.css`, 'utf8'))
+      .join('\n');
+    await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
+    await serveFixtureArtwork(page, bundle);
+    await page.route('**/roboto-condensed-latin.woff2', (route) =>
+      route.fulfill({
+        path: 'tests/e2e/fixtures/table-art/fonts/roboto-condensed-latin.woff2',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      })
+    );
+    await page.setViewportSize({ width: 320, height: 810 });
+    for (const kind of ['tournaments', 'cash']) {
+      await page.setContent(
+        `<base href="https://fixture.invalid/"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>@font-face{font-family:"Roboto Condensed";src:url(roboto-condensed-latin.woff2);font-weight:100 900}
+        *{box-sizing:border-box}body{margin:0 6px}${sheets}</style>
+        <body data-test-membership data-lobby-fixture="${kind}"><div id="root"></div></body>`
+      );
+      await page.addScriptTag({ content: bundle.script });
+      const table = page.locator('.compact-lobby');
+      if (kind === 'tournaments') {
+        const image = table.locator('.mtt-scene > img').first();
+        await expect(image).toBeVisible();
+        await image.evaluate((el: HTMLImageElement) => el.decode());
+        // A decoded image with empty CSS content still renders blank on WebKit.
+        await expect(image).toHaveCSS('content', 'normal');
+      } else {
+        const title = table.locator('.premium-lobby-title-fit').filter({ hasText: /^NLH$/ });
+        await expect(title).toHaveCSS('overflow', 'visible');
+        await page.evaluate(() => document.fonts.ready);
+        const card = page.locator('.club-membership');
+        for (const width of [320, 390, 430]) {
+          await page.setViewportSize({ width, height: 810 });
+          await expect(async () => {
+            const clear = await card.evaluate((element) => {
+              const { left, width } = element.getBoundingClientRect();
+              const title = element.querySelector('h1')!.getBoundingClientRect();
+              const alias = element
+                .querySelector('.club-membership__alias')!
+                .getBoundingClientRect();
+              // Crown and spade are painted into the membership background.
+              return (
+                title.left >= left + 0.31 * width &&
+                title.right <= left + 0.65 * width &&
+                title.bottom + 4 <= alias.top
+              );
+            });
+            expect(clear).toBe(true);
+          }).toPass({ timeout: 5000 });
+        }
+      }
+    }
+  });
+
+  test('illustrated cash panels receive their own clicks on desktop and phone', async ({
+    page,
+  }) => {
+    const bundle = await lobbyRowsBundle();
+    const sheets = ['LobbyTable', 'CompactLobbyRows', 'PremiumMttRows', 'ClubLobbyDesign']
+      .map((name) => readFileSync(`src/components/lobby/${name}.css`, 'utf8'))
+      .join('\n');
+    await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
+    await serveFixtureArtwork(page, bundle);
+    for (const width of [1440, 393]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.setContent(
+        `<base href="https://fixture.invalid/"><style>*{box-sizing:border-box}${sheets}</style><div id="root"></div>`
+      );
+      await page.addScriptTag({ content: bundle.script });
+      for (const id of ['fixture-classic', 'fixture-madness']) {
+        const row = page.locator(`tr[data-board-scene] + tr[data-id="${id}"]:visible`);
+        await row.locator('.lt-fav').click({ timeout: 4000 });
+        await expect(page.locator('body')).toHaveAttribute('data-favorite', id);
+        await expect(page.locator('body')).not.toHaveAttribute('data-selected', 'true');
+        await row.click({ timeout: 4000 });
+        await expect(page.locator('body')).toHaveAttribute('data-selected', 'true');
+        await page.evaluate(() => {
+          delete document.body.dataset.selected;
+        });
+      }
+    }
+  });
   test('premium cash Details is contained by its own row and favorites remain separate', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 393, height: 812 });
     await page.setContent(
-      `<meta name="viewport" content="width=device-width,initial-scale=1"><main class="club-home"><nav class="lobby-sticky-filters" aria-label="Quick Lobby Filters" hidden><button>Browse Game Types</button></nav><div class="lobby-table-wrap"><table class="compact-lobby has-premium-chassis"><tbody>${['first', 'second', 'third'].map((id) => `<tr data-game-heading="${id}" data-kind="cash"><td><span class="lt-tournament-heading"><span class="lt-tournament-icon">Cash Game</span></span></td></tr><tr data-id="${id}" data-kind="cash"><td><button class="lt-fav" aria-label="Favorite ${id}" onclick="document.body.dataset.favorite='${id}'">Star</button><button class="compact-lobby__open" aria-label="Details: ${id}" onclick="document.body.dataset.details='${id}'"><span class="premium-cash-style">Classic</span></button></td><td data-label="Stakes">1/2</td><td>6</td><td>Running</td></tr>`).join('')}</tbody></table></div></main>`
+      `<base href="https://fixture.invalid/"><meta name="viewport" content="width=device-width,initial-scale=1"><main class="club-home"><nav class="lobby-sticky-filters" aria-label="Quick Lobby Filters" hidden><button>Browse Game Types</button></nav><div class="lobby-table-wrap"><table class="compact-lobby has-premium-chassis"><tbody>${['first', 'second', 'third'].map((id) => `<tr data-game-heading="${id}" data-kind="cash"><td><span class="lt-tournament-heading"><span class="lt-tournament-icon">Cash Game</span></span></td></tr><tr data-id="${id}" data-kind="cash"><td><button class="lt-fav" aria-label="Favorite ${id}" onclick="document.body.dataset.favorite='${id}'">Star</button><button class="compact-lobby__open" aria-label="Details: ${id}" onclick="document.body.dataset.details='${id}'"><span class="premium-cash-style">Classic</span></button></td><td data-label="Stakes">1/2</td><td>6</td><td>Running</td></tr>`).join('')}</tbody></table></div></main>`
     );
     await page.addStyleTag({
       content: [
@@ -112,7 +206,7 @@ export function registerCompactLobbyRowsCases() {
     for (const width of [320, 393, 616, 1024]) {
       await page.setViewportSize({ width, height: 800 });
       await page.setContent(
-        `<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${fontStylesheet}"><style>html,body{margin:0;background:#000}*{box-sizing:border-box}${sheets}</style><div id="root"></div>`
+        `<base href="https://fixture.invalid/"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${fontStylesheet}"><style>html,body{margin:0;background:#000}*{box-sizing:border-box}${sheets}</style><div id="root"></div>`
       );
       await page.addScriptTag({ content: bundle.script });
       const table = page.locator(width <= 900 ? '.compact-lobby' : '.lobby-table');
@@ -128,9 +222,6 @@ export function registerCompactLobbyRowsCases() {
         }
       });
       const geometry = await table.evaluate((root) => {
-        const header = [...root.querySelectorAll('th')].find((el) =>
-          el.textContent?.includes('Players')
-        )!;
         const center = (el: Element) => {
           const r = el.getBoundingClientRect();
           return r.x + r.width / 2;
@@ -140,7 +231,7 @@ export function registerCompactLobbyRowsCases() {
             ...root.querySelectorAll(
               '.lt-seats--game .lt-seats__num, .lt-seats--game .lt-seats__tables'
             ),
-          ].map((el) => Math.abs(center(el) - center(header))),
+          ].map((el) => Math.abs(center(el) - center(el.closest('td')!))),
           overflow: root.scrollWidth - root.clientWidth,
           meta: [...root.querySelectorAll('.compact-lobby__meta')].map((el) => ({
             whiteSpace: getComputedStyle(el).whiteSpace,
@@ -197,6 +288,10 @@ export function registerCompactLobbyRowsCases() {
               const plate = row.querySelector('.lt-tournament-heading__guarantee')!;
               const icon = row.querySelector('.lt-tournament-icon')!.getBoundingClientRect();
               const card = row.getBoundingClientRect();
+              const panel = row.nextElementSibling!;
+              const price = panel.querySelector('[data-label="Stakes"]')!.getBoundingClientRect();
+              const buyIn = plate.getBoundingClientRect();
+              const favorite = panel.querySelector('.lt-fav')!.getBoundingClientRect();
               const line = document.createRange();
               line.selectNodeContents(title);
               const ink = line.getBoundingClientRect();
@@ -209,32 +304,36 @@ export function registerCompactLobbyRowsCases() {
                   plateSize: parseFloat(getComputedStyle(plate).fontSize),
                   lines: line.getClientRects().length,
                   clipped: title.scrollWidth > title.clientWidth + 1,
-                  // Cash chip artwork has transparent padding. Its painted right edge is
-                  // at 85.3% of the image, and the buy-in rim starts at 65.2% of the card.
                   fitsFrame:
-                    ink.left >= icon.left + icon.width * 0.853 + 2 &&
-                    ink.right <= card.left + card.width * 0.652 - 2 &&
+                    ink.left >= card.left + 2 &&
+                    ink.right <= card.right - 2 &&
                     ink.top >= card.top + 2 &&
-                    ink.bottom <= card.bottom - 2,
+                    ink.bottom <= price.top &&
+                    icon.top >= price.top &&
+                    icon.right < price.left &&
+                    price.right <= buyIn.left + 1 &&
+                    buyIn.right <= favorite.left + 1 &&
+                    favorite.right <= card.right + 1 &&
+                    icon.bottom <= style.getBoundingClientRect().top + 1,
                   fitsAboveRules:
                     !rules ||
                     title.getBoundingClientRect().bottom <= rules.getBoundingClientRect().top + 0.5,
                   badgesFit:
                     !badges ||
                     (badges.top >= (rules ?? title).getBoundingClientRect().bottom - 0.5 &&
-                      badges.bottom <= card.bottom - 2 &&
-                      badges.left >= icon.left + icon.width * 0.853 + 2 &&
-                      badges.right <= card.left + card.width * 0.652 - 2),
+                      badges.bottom <= price.top - 2 &&
+                      badges.left >= card.left + 2 &&
+                      badges.right <= card.right - 2),
                 },
               ] as const;
             })
           )
         );
         for (const [id, gameTitle] of [
-          ['fixture-plain-classic', 'PLO 1/2'],
-          ['fixture-classic', 'PLO6 1/2'],
-          ['fixture-straight-madness', 'PLO5 1/2'],
-          ['fixture-madness', 'Lightning PLO 0.25/0.50'],
+          ['fixture-plain-classic', 'PLO'],
+          ['fixture-classic', 'PLO6'],
+          ['fixture-straight-madness', 'PLO5'],
+          ['fixture-madness', 'Lightning PLO'],
         ]) {
           expect(titles[id], `${width}px ${gameTitle}`).toMatchObject({
             text: gameTitle,
@@ -245,14 +344,10 @@ export function registerCompactLobbyRowsCases() {
             badgesFit: true,
           });
         }
-        for (const id of ['fixture-plain-classic', 'fixture-classic']) {
-          expect(titles[id].size, `${width}px ${id}`).toBeCloseTo(titles[id].styleSize, 1);
+        for (const title of Object.values(titles)) {
+          expect(title.size).toBeGreaterThan(title.styleSize);
+          expect(title.size).toBeGreaterThan(title.plateSize * 1.08);
         }
-        expect(titles['fixture-straight-madness'].size).toBeGreaterThan(
-          titles['fixture-classic'].size
-        );
-        const lightning = titles['fixture-madness'];
-        expect(lightning.size).toBeGreaterThan(lightning.plateSize * 1.08);
       }).toPass({ timeout: 5_000 });
 
       // Measure the actual font ink and each field's available glass, across
@@ -346,6 +441,17 @@ export function registerCompactLobbyRowsCases() {
           .join('\n');
         await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
         await serveFixtureArtwork(page, bundle);
+        const badges = [
+          ['rebuy', 'rebuy-addon-chip-stack-v1.webp', 'Rebuy + Add On'],
+          ['bounty', 'bounty-steel-target-v1.webp', 'Bounty'],
+          ['pko', 'progressive-ko-v1.webp', 'Progressive Knockout'],
+          ['mystery', 'mystery-chest-cobalt-v1.webp', 'Mystery Bounty'],
+        ] as const;
+        for (const [, file] of badges) {
+          await page.route(`https://fixture.invalid/game-card-icons/${file}`, (route) =>
+            route.fulfill({ path: `public/game-card-icons/${file}` })
+          );
+        }
         await page.route('**/rpc/fn_mtt_lobby_entry_counts', (route) => {
           const ids: string[] = route.request().postDataJSON().p_tournament_ids;
           return route.fulfill({
@@ -359,7 +465,7 @@ export function registerCompactLobbyRowsCases() {
         // The live 390px phone leaves a 378px card after its two 6px insets.
         const inset = width === 390 ? 6 : 0;
         await page.setContent(
-          `<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${fontStylesheet}"><style>html,body{margin:0;background:#000}*{box-sizing:border-box}body{padding-inline:${inset}px}${sheets}</style><body data-lobby-fixture="tournaments" data-lobby-fixture-dense="${dense}"><div id="root"></div></body>`
+          `<base href="https://fixture.invalid/"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${fontStylesheet}"><style>html,body{margin:0;background:#000}*{box-sizing:border-box}body{padding-inline:${inset}px}${sheets}</style><body data-lobby-fixture="tournaments" data-lobby-fixture-dense="${dense}"><div id="root"></div></body>`
         );
         await page.addScriptTag({ content: bundle.script });
         const table = page.locator(width <= 900 ? '.compact-lobby' : '.lobby-table');
@@ -384,10 +490,34 @@ export function registerCompactLobbyRowsCases() {
           }
           await document.fonts.ready;
         });
-        // Illustrated headers stack their copy over the image. Measure their
+        // Illustrated headers split the title and the opaque information panel. Measure their
         // own frame and note rail independently of the four split-plaque rows.
         const artwork = table.locator('tr[data-mtt-artwork]');
         await expect(artwork).toHaveCount(4);
+        for (const [kind, file, label] of badges) {
+          const icon = artwork.locator(`[data-tournament-icon="${kind}"]`);
+          const image = icon.locator('img');
+          await expect(image).toHaveAttribute('src', `/game-card-icons/${file}`);
+          await image.evaluate((element: HTMLImageElement) => element.decode());
+          if (label) {
+            const caption = icon.locator('.lt-format-caption');
+            await expect(caption).toHaveText(label);
+            expect(
+              await caption.evaluate((element) => {
+                const labelBox = element.getBoundingClientRect();
+                const iconBox = element.parentElement!.getBoundingClientRect();
+                const imageBox = element.previousElementSibling!.getBoundingClientRect();
+                return (
+                  getComputedStyle(element).clipPath === 'none' &&
+                  imageBox.height > 0 &&
+                  imageBox.bottom <= labelBox.top &&
+                  labelBox.bottom <= iconBox.bottom + 1 &&
+                  element.scrollWidth <= element.clientWidth + 1
+                );
+              })
+            ).toBe(true);
+          }
+        }
         // Exercise the optional club badge on one of the actual row layouts.
         await artwork
           .first()
@@ -413,7 +543,9 @@ export function registerCompactLobbyRowsCases() {
             rows.map((row) => {
               const scene = row.querySelector('.mtt-scene')!;
               const box = scene.getBoundingClientRect();
-              const icon = scene.querySelector('.lt-tournament-icon')!.getBoundingClientRect();
+              const panel = scene.querySelector('.lt-mtt-panel')!;
+              const panelBox = panel.getBoundingClientRect();
+              const icon = panel.querySelector('.lt-tournament-icon')!.getBoundingClientRect();
               const title = scene.querySelector('.mtt-scene-title')!;
               const image = scene.querySelector(':scope > img') as HTMLImageElement;
               const copy = [
@@ -432,15 +564,24 @@ export function registerCompactLobbyRowsCases() {
                   r.top >= bottom - 1 &&
                   r.bottom <= box.bottom + 1 &&
                   el.scrollWidth <= el.clientWidth + 1 &&
-                  (r.left >= icon.right || r.top >= icon.bottom);
+                  (panel.contains(el)
+                    ? r.left >= icon.right && r.top >= panelBox.top
+                    : r.bottom <= panelBox.top);
                 bottom = r.bottom;
                 return [el.textContent, valid] as const;
               });
               return {
                 id: row.getAttribute('data-tournament-heading'),
                 fits,
+                split:
+                  image.getBoundingClientRect().bottom <= panelBox.top + 1 &&
+                  getComputedStyle(panel).backgroundColor === 'rgb(0, 16, 37)' &&
+                  icon.width > 0 &&
+                  icon.top >= panelBox.top &&
+                  icon.bottom <= panelBox.bottom + 1,
                 logoClear: [...scene.querySelectorAll('.mtt-badge--logoUrl')].every(
-                  (badge) => badge.getBoundingClientRect().right <= icon.left
+                  (badge) =>
+                    badge.getBoundingClientRect().bottom <= title.getBoundingClientRect().top
                 ),
                 width: box.width,
                 image: image.complete && image.naturalWidth > 0,
@@ -459,6 +600,7 @@ export function registerCompactLobbyRowsCases() {
             expect(item.width).toBeGreaterThanOrEqual(Math.min(300, width - inset * 2));
             expect(item.font).toBeGreaterThanOrEqual(16);
             expect(item.logoClear, item.id!).toBe(true);
+            expect(item.split, item.id!).toBe(true);
             expect(item.notesClear, item.id!).toBe(true);
             expect(item.fits.length).toBeGreaterThanOrEqual(3);
             for (const [str, fits] of item.fits)
@@ -476,12 +618,12 @@ export function registerCompactLobbyRowsCases() {
             const scene = row
               .previousElementSibling!.querySelector('.mtt-scene')!
               .getBoundingClientRect();
-            const controls = [
-              '.premium-lobby-start-toggle',
-              '.lt-seats__num',
-              '.lt-status',
-              '.lt-fav',
-            ].map((selector) => row.querySelector(selector)!.getBoundingClientRect());
+            const panel = row.previousElementSibling!.querySelector('.lt-mtt-panel')!;
+            const icon = panel.querySelector('.lt-tournament-icon')!.getBoundingClientRect();
+            const star = row.querySelector('.lt-fav')!.getBoundingClientRect();
+            const controls = ['.premium-lobby-start-toggle', '.lt-seats__num', '.lt-status'].map(
+              (selector) => row.querySelector(selector)!.getBoundingClientRect()
+            );
             return {
               clean: ['::before', '::after'].every(
                 (side) => getComputedStyle(row, side).display === 'none'
@@ -492,13 +634,19 @@ export function registerCompactLobbyRowsCases() {
                   box.height > 0 &&
                   box.top >= row.getBoundingClientRect().top &&
                   box.bottom <= scene.bottom &&
-                  box.left >= (i ? controls[i - 1].right : scene.left) &&
+                  box.left >= (i ? controls[i - 1].right : icon.right) &&
                   box.right <= scene.right
               ),
-              touch: [controls[0], controls[3]].every((box) => box.width >= 44 && box.height >= 44),
+              star:
+                star.top >= panel.getBoundingClientRect().top - 1 &&
+                star.bottom <= row.getBoundingClientRect().top + 1 &&
+                star.left >=
+                  panel.querySelector('.mtt-scene-gtd')!.getBoundingClientRect().right - 1 &&
+                star.right <= scene.right + 1,
+              touch: [controls[0], star].every((box) => box.width >= 44 && box.height >= 44),
             };
           });
-          expect(bounds).toEqual({ clean: true, inside: true, touch: true });
+          expect(bounds).toEqual({ clean: true, inside: true, star: true, touch: true });
         }
         const late = table.locator('tr[data-id="long-pko"] [data-clock-tone="late"]');
         await expect(late).toContainText('Late Reg Ends');
@@ -586,14 +734,13 @@ export function registerCompactLobbyRowsCases() {
               );
               const iconElement = row.querySelector('.lt-tournament-icon')!;
               const icon = iconElement.getBoundingClientRect();
-              const chipRing = getComputedStyle(iconElement, '::before');
-              const chipSymbol = getComputedStyle(iconElement, '::after');
-              const symbolSize = chipSymbol.backgroundSize.split(' ');
+              const chipStyle = getComputedStyle(iconElement);
+              const panel = row.nextElementSibling!.getBoundingClientRect();
               const plate = row.querySelector('.lt-tournament-heading__guarantee')!;
               const plateBox = plate.getBoundingClientRect();
               const plateInk = glyphs(plate);
-              // Full-width MTT artwork stacks the copy below the format emblem.
-              // The satellite and seat-first plaques keep their side-by-side fields.
+              // Illustrated MTTs place the format emblem beside the price below the picture.
+              // Satellite and seat-first events use a single full-color chip in the lower panel.
               const sceneBox = scene?.getBoundingClientRect();
               const meta = scene && glyphs(row.querySelector('.mtt-scene-meta')!);
               const sceneWidth = sceneBox
@@ -617,28 +764,26 @@ export function registerCompactLobbyRowsCases() {
                 scene: !!scene,
                 targetSize: scene
                   ? title.textContent!.length <= 16
-                    ? Math.min(46, Math.max(19, sceneWidth * 0.08))
-                    : Math.min(30, Math.max(16, sceneWidth * 0.055))
+                    ? Math.min(40, Math.max(19, sceneWidth * 0.064))
+                    : Math.min(34, Math.max(16, sceneWidth * 0.055))
                   : Math.min(36, Math.max(15, contentWidth * 0.049)),
                 lines: text.lines,
-                chip: iconElement.hasAttribute('data-chip-icon')
-                  ? {
+                chip: scene
+                  ? null
+                  : {
                       width: icon.width,
                       height: icon.height,
-                      ringWidth: parseFloat(chipRing.width),
-                      ringHeight: parseFloat(chipRing.height),
-                      symbolSize,
-                      symbolPosition: chipSymbol.backgroundPosition,
-                      ringInset: [chipRing.top, chipRing.right, chipRing.bottom, chipRing.left],
-                      symbolInset: [
-                        chipSymbol.top,
-                        chipSymbol.right,
-                        chipSymbol.bottom,
-                        chipSymbol.left,
-                      ],
-                      parentBackgroundSize: getComputedStyle(iconElement).backgroundSize,
-                    }
-                  : null,
+                      art: chipStyle.backgroundImage,
+                      size: chipStyle.backgroundSize,
+                      position: chipStyle.backgroundPosition,
+                      centered:
+                        Math.abs((icon.left + icon.width / 2 - card.left) / card.width - 0.11) <
+                        0.005,
+                      inside:
+                        icon.top >= panel.top &&
+                        icon.bottom <= panel.bottom &&
+                        icon.right < plateBox.left,
+                    },
                 titleFits:
                   text.left >= titleBox.left - 1 &&
                   text.right <= titleBox.right + 1 &&
@@ -650,7 +795,7 @@ export function registerCompactLobbyRowsCases() {
                     ? {
                         left: text.left - sceneBox.left,
                         right: sceneBox.right - text.right,
-                        top: text.top - icon.bottom,
+                        top: icon.top - text.bottom,
                         bottom: sceneBox.bottom - meta.bottom,
                       }
                     : {
@@ -672,7 +817,8 @@ export function registerCompactLobbyRowsCases() {
                 fieldsFit:
                   sceneBox && meta
                     ? sceneBox.width >= card.width - 4 &&
-                      text.top >= icon.bottom + 1 &&
+                      icon.top >= (ruleInk?.bottom ?? text.bottom) + 1 &&
+                      Math.min(plateInk.left, meta.left) >= icon.right &&
                       plateInk.top >= (ruleInk?.bottom ?? text.bottom) + 1 &&
                       meta.top >= plateInk.bottom + 1 &&
                       [...copy, plateInk, meta].every(
@@ -691,11 +837,13 @@ export function registerCompactLobbyRowsCases() {
                       )
                     : fields.every(
                         (field) =>
-                          field.left >= icon.right + 2 &&
-                          field.right <= card.left + card.width * 0.652 - 2 &&
-                          field.top >= card.top + card.height * (0.026 / 0.1434) + 1 &&
-                          field.bottom <= card.top + card.height * (0.133 / 0.1434) - 1
-                      ),
+                          field.left >= card.left + 2 &&
+                          field.right <= card.right - 2 &&
+                          field.top >= card.top + 2 &&
+                          field.bottom <= panel.top - 1
+                      ) &&
+                      plateBox.top >= panel.top - 1 &&
+                      plateBox.bottom <= panel.bottom,
                 rulesClear: !rule || rule.getBoundingClientRect().top >= titleBox.bottom + 1,
                 badgesClear:
                   !marks.length ||
@@ -727,25 +875,22 @@ export function registerCompactLobbyRowsCases() {
               expect(field.contentWidth, label).toBe(378);
               expect(field.fit, label).toBe(1);
             }
-            if (['sng', 'spin', 'heads-up'].includes(field.id!)) {
-              expect(field.chip, label).not.toBeNull();
-            }
-            if (field.chip) {
-              expect(field.chip.width, label).toBeCloseTo(field.chip.height, 1);
-              expect(field.chip.ringWidth, label).toBeCloseTo(field.chip.ringHeight, 1);
-              expect(field.chip.ringWidth, label).toBeCloseTo(field.chip.width, 1);
-              // A one-value computed size has an implicit auto height. Chromium
-              // may omit that token; either form preserves the 256x252 rotor.
-              expect(field.chip.symbolSize[1] ?? 'auto', label).toBe('auto');
-              expect(parseFloat(field.chip.symbolSize[0]), label).toBeGreaterThan(0);
-              expect(parseFloat(field.chip.symbolSize[0]), label).toBeLessThan(field.chip.width);
-              expect(field.chip.symbolPosition, label).toBe('50% 50%');
-              expect(field.chip.ringInset, label).toEqual(['0px', '0px', '0px', '0px']);
-              expect(field.chip.symbolInset, label).toEqual(['0px', '0px', '0px', '0px']);
-              expect(field.chip.parentBackgroundSize, label).toBe('0px 0px');
-              if (dense && width <= 616 && (field.id === 'sng' || field.id === 'spin')) {
-                expect(field.lines, label).toBe(2);
-              }
+            if (!field.scene) {
+              expect(field.chip, label).toMatchObject({
+                size: 'contain',
+                position: '50% 50%',
+                centered: true,
+                inside: true,
+              });
+              const icon =
+                field.id === 'satellite-nightly'
+                  ? 'satellite'
+                  : field.id === 'spin'
+                    ? 'spin'
+                    : 'sit';
+              expect(field.chip!.art, label).toContain(icon + '-chip.webp');
+              expect(field.chip!.width, label).toBeGreaterThan(30);
+              expect(field.chip!.width, label).toBeCloseTo(field.chip!.height, 1);
             }
           }
           const short = fields.find((field) => field.id === 'heads-up')!;

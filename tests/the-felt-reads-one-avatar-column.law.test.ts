@@ -108,3 +108,22 @@ describe('LAW: the felt reads one avatar column', () => {
     );
   });
 });
+
+it('records a seated profile before a queued render and retains it through both partial rosters', () => {
+  const page = read('src/pages/TablePage.tsx');
+  const handler = page.slice(
+    page.indexOf('const handleSeatedProfileChange ='),
+    page.indexOf('const seatedProfileSync =')
+  );
+  const record = handler.indexOf('seatIdentityOverridesRef.current.record(change,');
+  const anonymous = handler.indexOf('if (tableIsAnonymousRef.current) return');
+  expect(anonymous).toBeGreaterThan(-1);
+  expect(record).toBeGreaterThan(anonymous);
+  expect(record).toBeLessThan(handler.indexOf('setTableState('));
+  expect(page).toMatch(
+    /tableIsAnonymousRef\.current\s*\? p\s*:\s*seatIdentityOverridesRef\.current\.bootstrap\(p\)/
+  );
+  expect(page).toMatch(
+    /tableIsAnonymousRef\.current\s*\? updatedPlayers\s*:\s*seatIdentityOverridesRef\.current\.bootstrap\(updatedPlayers\)/
+  );
+});

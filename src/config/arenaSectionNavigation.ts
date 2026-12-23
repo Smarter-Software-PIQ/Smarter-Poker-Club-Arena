@@ -55,6 +55,7 @@ const SUPPORT_ITEMS: ArenaSectionItem[] = [
   { label: 'Terms', path: '/legal/tos' },
   { label: 'Privacy', path: '/legal/privacy' },
   { label: 'Promotion Rules', path: '/legal/promotions' },
+  { label: 'Promo Chips', path: '/legal/promo-chips' },
 ];
 
 function cleanPath(pathname: string): string {

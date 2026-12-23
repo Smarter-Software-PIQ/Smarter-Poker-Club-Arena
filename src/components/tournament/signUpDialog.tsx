@@ -86,6 +86,11 @@ import { reportError } from '../../utils/errorReporter';
 import { freeBuyTicketCardValue, type FreeBuyTicketBook } from '../../utils/freeBuyTickets';
 import { formatPrizeAtUnit, moneyWordAtUnit } from '../../utils/format';
 import { CHIP_UNIT_CENTS, DIAMOND_UNIT_CENTS } from '../../../server/src/tournament/tournamentUnit';
+import {
+  FREEROLL_PROMO_DISCLOSURE,
+  isFreerollTournamentLike,
+} from '../../lib/freerollPromoDisclosure';
+import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 // Do not pull the artwork catalogue into the initial app bundle. If the lazy
 // import fails, the exact tournament name still identifies the purchase.
 const MttArtwork = lazy(() =>
@@ -156,11 +161,14 @@ export interface SignUpDialogOptions {
   isLateRegistration?: boolean;
   /** Exact noncash entry instrument selected by the server before this opens. */
   tournamentTicketId?: string | null;
+  promoChipBuyIn?: boolean;
   /**
    * The Free Buy ticket book this entry draws on (owner, 2026-11-06), read by
    * the registration hook. Null or absent prints no ticket row.
    */
   freeBuyTickets?: FreeBuyTicketBook | null;
+  /** True when the event is a freeroll or Free Buy whose winnings pay in Promo Chips. */
+  isFreeroll?: boolean;
 }
 
 interface SignUpRequest {
@@ -448,12 +456,105 @@ export function SignUpHost() {
 
   if (!current) return null;
 
+  return (
+    <SignUpDialogCard
+      current={current}
+      wallet={wallet}
+      unitCents={unitCents}
+      cardRef={cardRef}
+      settle={settle}
+      clubId={clubId}
+      usesTournamentTicket={usesTournamentTicket}
+      pricedInDiamonds={pricedInDiamonds}
+      pricedInChips={pricedInChips}
+    />
+  );
+}
+
+function SignUpDialogCard({
+  current,
+  wallet,
+  unitCents,
+  cardRef,
+  settle,
+  clubId,
+  usesTournamentTicket,
+  pricedInDiamonds,
+  pricedInChips,
+}: {
+  current: SignUpRequest;
+  wallet: { id: number; balance: number | null } | null;
+  unitCents: number | null;
+  cardRef: React.RefObject<HTMLDivElement | null>;
+  settle: (id: number, result: boolean) => void;
+  clubId: string | null;
+  usesTournamentTicket: boolean;
+  pricedInDiamonds: boolean;
+  pricedInChips: boolean;
+}) {
+  const [entryFreeze, setEntryFreeze] = useState<{
+    frozen: boolean;
+    label: string | undefined;
+    clock: string | null;
+  }>({ frozen: false, label: undefined, clock: null });
+
+  useEffect(() => {
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+    let tick: ReturnType<typeof setInterval> | null = null;
+
+    void Promise.all([
+      import('../../hooks/useEntryFreeze'),
+      import('../../utils/entryFreeze'),
+      import('../../utils/serverClock'),
+    ])
+      .then(([freezeMod, utilMod, clockMod]) => {
+        if (cancelled) return;
+        const sync = () => {
+          const freeze = freezeMod.getEntryFreeze();
+          const now = clockMod.serverNow();
+          const secondsLeft =
+            freeze.frozen && freeze.endsAtMs !== null && freeze.endsAtMs > now
+              ? utilMod.secondsUntil(freeze.endsAtMs, now)
+              : null;
+          setEntryFreeze({
+            frozen: freeze.frozen,
+            label: utilMod.entryFreezeLabel(freeze, now),
+            clock: secondsLeft !== null ? utilMod.formatClock(secondsLeft) : null,
+          });
+        };
+        unsub = freezeMod.subscribeEntryFreeze(sync);
+        sync();
+        tick = setInterval(sync, 1000);
+      })
+      .catch(() => {
+        /* entry freeze guard is still enforced server-side */
+      });
+
+    return () => {
+      cancelled = true;
+      unsub?.();
+      if (tick) clearInterval(tick);
+    };
+  }, []);
+
+  const isMaintenanceFrozen = entryFreeze.frozen;
   const o = current.opts;
   const id = current.id;
   const balance = wallet?.id === id ? wallet.balance : null;
   const cost = totalBuyIn(o.buyInAmount, o.buyInFee ?? 0, o);
   const startLabel = o.startsWhenFull ? 'When Full' : formatStart(o.startTime);
   const short = !usesTournamentTicket && balance !== null && balance < cost;
+  const artworkRow = o.artworkTournament as
+    | { free_buy?: boolean | null; tournament_type?: string | null }
+    | undefined;
+  const isFreeroll =
+    o.isFreeroll ??
+    isFreerollTournamentLike({
+      buy_in_amount: o.buyInAmount,
+      free_buy: artworkRow?.free_buy ?? (o.freeBuyTickets?.applies ? true : null),
+      tournament_type: artworkRow?.tournament_type ?? null,
+    });
   const missingCurrency =
     !usesTournamentTicket &&
     unitCents === null &&
@@ -513,11 +614,11 @@ export function SignUpHost() {
               'aria-label': 'Cancel Sign Up',
             },
             primary: {
-              label: 'Confirm',
+              label: isMaintenanceFrozen ? (entryFreeze.label ?? 'Opening Shortly') : 'Confirm',
               ink: 'white' as const,
               className: 'btn-confirm',
               onClick: () => settle(id, true),
-              disabled: short || missingCurrency,
+              disabled: short || missingCurrency || isMaintenanceFrozen,
             },
           }}
         >
@@ -536,7 +637,9 @@ export function SignUpHost() {
                there is no figure to print and no balance to gate on. */
             <div className="signup-row total">
               <span className="signup-label sc-label sc-ink--blue">Entry</span>
-              <span className="signup-value sc-ink--silver">Tournament Ticket</span>
+              <span className="signup-value sc-ink--silver">
+                {o.promoChipBuyIn ? 'Promo Chip Buy-In' : 'Tournament Ticket'}
+              </span>
             </div>
           ) : (
             /* One line, not three. The player is deciding on the TOTAL; where it
@@ -608,6 +711,17 @@ export function SignUpHost() {
             </div>
           )}
 
+          {isMaintenanceFrozen && (
+            <p
+              className="signup-note signup-note--error"
+              role="alert"
+              data-testid="signup-maintenance-break-notice"
+            >
+              {entryFreeze.clock !== null
+                ? `We Are On A 5-Minute Maintenance Break. You Can Register In ${entryFreeze.clock}.`
+                : 'We Are On A Short Maintenance Break. Registration Will Reopen Shortly.'}
+            </p>
+          )}
           {missingCurrency && (
             <p className="signup-note signup-note--error" role="alert">
               Entry Currency Unavailable. Cancel And Reopen Registration To Check Again.
@@ -625,6 +739,19 @@ export function SignUpHost() {
                 settle(id, false);
               }}
             />
+          )}
+          {isFreeroll && (
+            <p
+              className="signup-note signup-note--promo"
+              data-testid="signup-freeroll-promo-disclosure"
+            >
+              {FREEROLL_PROMO_DISCLOSURE}{' '}
+              <PromoRulesInlineLink
+                label="Promo Rules"
+                className="signup-promo-link"
+                onNavigate={() => settle(id, false)}
+              />
+            </p>
           )}
           {/* True for any event you are entering BEFORE the off: a scheduled
               one until its clock, and a starts-when-full Sit And Go until its

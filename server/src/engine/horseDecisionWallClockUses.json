@@ -41,8 +41,8 @@
       "file": "src/engine/HorseLogic.ts",
       "line": ": () => performance.now() - utilityStarted < 4;",
       "count": 1,
-      "use": "deciding",
-      "reason": "Phase 13 joint arbiter's 4 ms wall-clock budget (option OFF path): the arbiter's answer depends on machine load (5% of evaluations stopped on quiet days, 23-31% at the 4-worker evening peak). Fixed by horseTournamentUtilityBudgetIsWork (work count); stays until that option is ON and its OFF path is retired."
+      "use": "measure",
+      "reason": "measure in every mode it can be reached (slow24, 2026-12-20; was listed 'deciding', which was wrong for every build since the label was written): the Phase 13 joint arbiter's 4 ms wall-clock budget, inside isTournamentMode only. LIVE (worker): horsePhase13AdmittedMode admits any gameMode other than cash as shadow, whatever the caller or the authority says, and in shadow the acted decision is never assigned from this evaluation, so a stop changes the receipt only (utilityOwner phase7_unavailable, reason operation_budget, decision-record field cs): replay a7bd5e3a clocks always vs never stopped, 0 of 14,762 tournament decisions changed (budget24). OFFLINE candidate (benchmarks, phase13Joint candidate) and evidence mode: the budget is () => true, the clock is never read, the evaluation runs to completion. horseTournamentUtilityBudgetIsWork ON: the work meter replaces it. Law aTournamentPhase13ClockNeverDecides.law.test.ts fails if a candidate receipt can reach it or a live tournament receipt can be candidate. It still costs time (up to 4 ms on ~30-40% of big-field preflop decisions) and it is kept because the daily audit (fn_audit_layer_drift) counts phase13_utility_phase7_* against decide_tournament."
     },
     {
       "file": "src/engine/HorseLogic.ts",
@@ -69,8 +69,8 @@
       "file": "src/engine/HorseLogic.ts",
       "line": "const utilityStarted = performance.now();",
       "count": 1,
-      "use": "deciding",
-      "reason": "start of the Phase 13 4 ms budget above (and its latency receipt); same fix, same retirement."
+      "use": "measure",
+      "reason": "measure: start of the Phase 13 tournament 4 ms shadow budget above (reached by shadow receipts only) and of its utilityLatencyMs receipt (slow24 relabel; was 'deciding'). Same reasons and the same law as the budget line."
     },
     {
       "file": "src/engine/HorseLogic.ts",
@@ -596,6 +596,13 @@
       "count": 1,
       "use": "clock_of_record",
       "reason": "availableAtMs of the pooled bootstrap: decisions before it do not read it (availability, not load)."
+    },
+    {
+      "file": "src/engine/horseDecision/styleEvidenceFloor.ts",
+      "line": "private readonly now: () => number = Date.now,",
+      "count": 1,
+      "use": "measure",
+      "reason": "the instant a completed hand is filed into the style evidence floor: read only for the mirror lag receipt and as the file-under time of a hand whose actions carry no timestamp. A decision's view is cut at the decision's own decisionTimeMs, never at this clock (styleEvidenceIsTheSameOnEveryWorker)."
     }
   ]
 }

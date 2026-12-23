@@ -21,14 +21,19 @@
  * resolves to an explicit non-`unclassified` `incident_class`, while the
  * global `priority = 1000` fallback stays `unclassified` for unknown alerts.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   CLUB_ARENA_WATCH_ALERTS,
+  ROOT,
   classify,
   digestAndCriticalScanAlertsInRepo,
   prometheusAlertsInRepo,
+  reliabilityAlertClassCorpus,
   replayReliabilityAlertClasses,
   serverEngineAlertsInRepo,
+  splitStatements,
 } from './helpers/reliabilityAlertClassReplay';
 import { migrationCorpus } from './helpers/migrationCorpus';
 
@@ -159,5 +164,204 @@ describe('every emitted alert has an explicit non-unclassified reliability class
     expect(mig!.sql).toContain('-- @live-proof:');
     expect(mig!.sql).not.toMatch(/\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\b/i);
     expect(mig!.sql).not.toMatch(/\bcron\.(?:schedule|alter_job|unschedule)\b/i);
+  });
+
+  it('classifies 100% of registered alert producers in alert-producer-resolution.json (RED-before / GREEN-after *_classify_all_registered_alert_producers.sql)', () => {
+    const phase2Mig = reliabilityAlertClassCorpus().find((m) =>
+      m.name.endsWith('_classify_all_registered_alert_producers.sql')
+    );
+    expect(phase2Mig, 'Phase 2 alert-producer classification migration must exist').toBeDefined();
+    expect(phase2Mig!.sql).toContain('-- @live-proof:');
+    expect(phase2Mig!.sql).not.toMatch(/\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\b/i);
+    expect(phase2Mig!.sql).not.toMatch(/\bcron\.(?:schedule|alter_job|unschedule)\b/i);
+
+    const prePhase2Rules = replayReliabilityAlertClasses(phase2Mig!.name.slice(0, 14));
+    const redBeforePairs: Array<[string, string]> = [
+      ['worldhub.stripe-webhook', 'StripeVipPaymentUnconfirmed'],
+      ['worldhub.stripe-webhook', 'StripePaidCheckoutUnconfirmed'],
+      ['worldhub.trivia-money-watch', 'EscrowSettlementDrift'],
+      ['worldhub.trivia-questions', 'QuestionPoolRunwayLow'],
+      ['worldhub.auth-anomaly', 'AuthCredentialStuffingBurst'],
+      ['worldhub.csp-report', 'CspViolationSpike'],
+      ['worldhub.provider-account-watch', 'ProviderAccountWatchCoverageGap'],
+      ['worldhub.cron-health', 'ScheduledJobFailing'],
+      ['worldhub.hetzner-silence', 'HetznerHeartbeatSilent'],
+      ['worldhub.scheduled-job-watch', 'ScheduledJobMissed'],
+      ['worldhub.text-channel', 'TextsNotWorking'],
+      ['worldhub.push-health', 'OwnerAccountPushNotificationsOff'],
+      ['club-invite-notifications', 'ClubInviteNotificationStalled'],
+      ['notification-producers', 'NotificationProducerError'],
+      ['security-decoy', 'DecoyCanaryTouched'],
+      ['provider-account-watch', 'ProviderAccountTokenExpiringSoon'],
+      ['home-games-ops', 'HomeGamesCronFailed'],
+      ['home-games-safety', 'HomeGamesSafetyReport'],
+      ['weekly-payout', 'MondayCloseBlockerFoundEarly'],
+    ];
+    for (const [source, alertname] of redBeforePairs) {
+      const beforeCls = classify(prePhase2Rules, source, alertname, 'warning', false);
+      expect(
+        beforeCls?.incident_class,
+        `${source}/${alertname} before ${phase2Mig!.name.slice(0, 14)}`
+      ).toBe('unclassified');
+
+      const afterCls = classify(rules, source, alertname, 'warning', false);
+      expect(afterCls, `${source}/${alertname} must match a rule`).toBeDefined();
+      expect(afterCls!.incident_class, `${source}/${alertname} after ${phase2Mig!.name}`).not.toBe(
+        'unclassified'
+      );
+    }
+
+    expect(
+      classify(rules, 'worldhub.stripe-webhook', 'StripeVipPaymentUnconfirmed', 'critical', false)
+        ?.incident_class
+    ).toBe('money_integrity');
+    expect(
+      classify(rules, 'worldhub.stripe-webhook', 'StripePaidCheckoutUnconfirmed', 'critical', false)
+        ?.incident_class
+    ).toBe('money_integrity');
+
+    // Every registered source in docs/reliability-controller/alert-producer-resolution.json
+    // (tested with a generic unknown alertname when the source has source-level coverage, or
+    // its representative alertname) must classify out of `unclassified`.
+    const registryPath = join(
+      ROOT,
+      'docs',
+      'reliability-controller',
+      'alert-producer-resolution.json'
+    );
+    const registrySources = JSON.parse(readFileSync(registryPath, 'utf8')).sources as Record<
+      string,
+      { kind: string }
+    >;
+    const representativeAlertBySource: Record<string, string> = {
+      alertmanager: 'ClassicCashFloorDark',
+      'engine-alerts-backfill': 'OpponentHudDrift',
+      'financial-alerts-backfill': 'vip_signup_promo_diamonds',
+      'financial-alerts-updates': 'vip_signup_promo_diamonds',
+      'drift-incidents-backfill': 'chip_conservation_drift',
+      'drift-incidents-updates': 'chip_conservation_drift',
+      'host-heartbeat': 'HostDiskNearlyFull',
+      'sp-critical-pager': 'CriticalPage.hub_health',
+      'sp-daily-digest': 'DailyDigest.phone_verification_low',
+      'owner-operational-notifications':
+        'financial_attestation:📋 Chip integrity: attention needed',
+      'weekly-payout': 'MondayCloseBlockerFoundEarly',
+      'worldhub.push-health': 'OwnerAccountPushNotificationsOff',
+      'horse-exposure-watch': 'PersonBeatsHorsesBeyondTwoSE',
+      'money-tripwire': 'MoneyTripwireAccountCredit',
+      'ledger-fingerprint': 'LedgerFingerprintMismatch',
+      'player-timeout-watch': 'ConnectedPlayerForcedOut',
+      'local.tour-scraper-runtime': 'DailyDigest.tour_sources_stale',
+    };
+    const unclassifiedRegisteredSources: string[] = [];
+    for (const source of Object.keys(registrySources)) {
+      const sampleAlert = representativeAlertBySource[source] ?? 'RegisteredProducerSampleAlert';
+      const cls = classify(rules, source, sampleAlert, 'warning', false);
+      if (!cls || cls.incident_class === 'unclassified') {
+        unclassifiedRegisteredSources.push(`${source}/${sampleAlert}`);
+      }
+    }
+    expect(
+      unclassifiedRegisteredSources,
+      'Every registered source in alert-producer-resolution.json must classify out of unclassified.'
+    ).toEqual([]);
+
+    // Phase 3 RED-before / GREEN-after proof for *_classify_and_resolve_all_remaining_operational_alert_sources.sql
+    const phase3Mig = reliabilityAlertClassCorpus().find((m) =>
+      m.name.endsWith('_classify_and_resolve_all_remaining_operational_alert_sources.sql')
+    );
+    expect(
+      phase3Mig,
+      'Phase 3 operational alert classification migration must exist'
+    ).toBeDefined();
+    expect(phase3Mig!.sql).toContain('-- @live-proof:');
+    const prePhase3Rules = replayReliabilityAlertClasses(phase3Mig!.name.slice(0, 14));
+    const phase3Pairs: Array<[string, string, string]> = [
+      ['worldhub.revenuecat-webhook', 'RevenueCatIapSettlementUnconfirmed', 'money_integrity'],
+      ['kings-club-ad-offers', 'KingsClubAdOfferAutoPayoutStalled', 'money_integrity'],
+      ['kings-club-ad-offers', 'MidwayUnionPromoWalletLow', 'money_integrity'],
+      ['meta-oauth-canary', 'MetaOAuthCanaryFailed', 'product_health'],
+      ['charity-scraper', 'ScraperFailure', 'product_health'],
+      ['tour-scraper', 'ScraperFailure', 'product_health'],
+      ['club-arena.heads-up-rematch-certification', 'ProductionCertificationFailing', 'release'],
+      ['promo-leak-watch', 'PromoUntrackedLeakDetected', 'money_integrity'],
+      ['host-heartbeat', 'HostVolumeNotMounted', 'host_capacity'],
+      ['host-heartbeat', 'HostHeartbeatFutureCheck', 'host_capacity'],
+    ];
+    for (const [source, alertname, expectedClass] of phase3Pairs) {
+      expect(
+        classify(prePhase3Rules, source, alertname, 'critical', false)?.incident_class,
+        `${source}/${alertname} before ${phase3Mig!.name}`
+      ).toBe('unclassified');
+      expect(
+        classify(rules, source, alertname, 'critical', false)?.incident_class,
+        `${source}/${alertname} after ${phase3Mig!.name}`
+      ).toBe(expectedClass);
+    }
+    expect(
+      classify(rules, 'host-heartbeat', 'HostEnvCredentialRejected', 'critical', false)
+        ?.incident_class
+    ).toBe('security_access');
+  });
+
+  it('replays INSERT SELECT FROM (VALUES ...), job_pattern filters, dollar-quoted DO blocks, and DELETE rules accurately', () => {
+    // 20261206195814 uses INSERT ... SELECT ... FROM (VALUES (...), (...)) AS v(alertname, hint)
+    expect(
+      classify(rules, 'player-timeout-watch', 'ConnectedPlayerForcedOut', 'warning', false)
+        ?.incident_class
+    ).toBe('client_health');
+    expect(
+      classify(rules, 'player-timeout-watch', 'PlayerLateActionRefused', 'warning', false)
+        ?.incident_class
+    ).toBe('client_health');
+
+    // Dollar-quoted DO block splitting must never cut function bodies or drop multiple DML statements
+    const stmts = splitStatements(`
+      CREATE OR REPLACE FUNCTION public.sample_fn() RETURNS void LANGUAGE plpgsql AS $fn$
+      BEGIN
+        INSERT INTO smarter_private.reliability_alert_classes (priority) VALUES (1);
+      END;
+      $fn$;
+      DO $classes$
+      BEGIN
+        IF to_regclass('smarter_private.reliability_alert_classes') IS NOT NULL THEN
+          INSERT INTO smarter_private.reliability_alert_classes (priority, source_pattern, alertname_pattern, severity_pattern, job_pattern, incident_class, default_severity, escalate_immediately, is_incident)
+          VALUES (120, 'job-scoped-src', 'JobAlert', '%', 'nightly-job', 'monitoring_self', 'warning', false, true);
+          DELETE FROM smarter_private.reliability_alert_classes WHERE source_pattern = 'obsolete-src';
+        END IF;
+      END
+      $classes$;
+    `);
+    expect(stmts.some((s) => s.startsWith('CREATE OR REPLACE FUNCTION'))).toBe(true);
+    expect(
+      stmts.some((s) => /^INSERT\s+INTO\s+smarter_private\.reliability_alert_classes/i.test(s))
+    ).toBe(true);
+    expect(
+      stmts.some((s) => /^DELETE\s+FROM\s+smarter_private\.reliability_alert_classes/i.test(s))
+    ).toBe(true);
+
+    // 4-arg classify requires job_pattern === '%', while 5-arg classify matches explicit job_pattern
+    const syntheticRules = [
+      ...rules,
+      {
+        id: 99991,
+        priority: 50,
+        source_pattern: 'job-scoped-src',
+        alertname_pattern: 'JobAlert',
+        severity_pattern: '%',
+        job_pattern: 'nightly-job',
+        incident_class: 'monitoring_self',
+        default_severity: 'warning',
+        escalate_immediately: false,
+        is_incident: true,
+      },
+    ];
+    expect(
+      classify(syntheticRules, 'job-scoped-src', 'JobAlert', 'warning', false)?.incident_class
+    ).toBe('unclassified');
+    expect(
+      classify(syntheticRules, 'job-scoped-src', 'JobAlert', 'warning', false, 'nightly-job')
+        ?.incident_class
+    ).toBe('monitoring_self');
   });
 });

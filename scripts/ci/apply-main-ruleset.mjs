@@ -45,12 +45,14 @@
  * deliberate, and this script tells you plainly which of the two is missing.
  */
 
+import { pathToFileURL } from 'node:url';
+
 const OWNER = 'Smarter-Software-PIQ';
 const REPO = 'Smarter-Poker-Club-Arena';
 const NAME = 'main protection';
 
 /** The checks that must pass, matching live ruleset 21163380 (`main protection`). */
-const REQUIRED_CHECKS = [
+export const REQUIRED_CHECKS = [
   { context: 'TypeScript Check' },
   { context: 'Client Unit Tests (vitest)' },
   { context: 'Server Engine (typecheck + tests)' },
@@ -66,21 +68,44 @@ const REQUIRED_CHECKS = [
   // window-migrations-install-before-merge.yml (guards job): every PR reports it;
   // a PR with no migration passes in seconds, pinned to GitHub Actions.
   { context: "Production's DDL guards pass before merge", integration_id: 15368 },
+  // ci.yml promo play-through job. Added to the live ruleset by hand and missing
+  // here until 2026-12-18: re-applying this file would have dropped it.
+  { context: 'Promo play-through lock ledger and fee meter' },
+  // incident-class-proofs.yml, pinned to GitHub Actions. Same history as above.
+  { context: 'Incident class proofs', integration_id: 15368 },
+  // The migration merge window gate. Same history as above.
+  { context: 'Migration merge window' },
+  // window-migrations-install-before-merge.yml (ordinary job, 2026-12-18): every
+  // PR reports it; a PR with no migration passes in seconds. Main's queued
+  // ordinary migrations, then the PR's, each proven on production's schema,
+  // and the Lightning prime-time evening. Pinned to GitHub Actions.
+  { context: "Ordinary migrations apply, probe and prove on production's schema", integration_id: 15368 },
+  // laws-on-current-main.yml (required since 2026-12-22): the only check judged
+  // against the main a pull request merges into. It renews itself; nobody
+  // re-runs it (#13954, tests/a-laws-verdict-renews-itself.law.test.ts).
+  { context: 'Laws pass on the merge with current main' },
 ];
 
 const args = process.argv.slice(2);
 const stage = Number((args.find((a) => a.startsWith('--stage=')) || '--stage=1').split('=')[1]);
 const dryRun = args.includes('--dry-run');
+// RE-APPLYING THIS FILE NEVER DROPS A LIVE CHECK (2026-12-18). Three required
+// checks had been added to live ruleset 21163380 by hand and never here, so
+// one `--stage=2` would have removed them from main's gate in silence. Now a
+// live required check this file does not list refuses the update unless it is
+// named, one flag per check: --allow-drop="<context>".
+const allowDrop = new Set(
+  args.filter((a) => a.startsWith('--allow-drop=')).map((a) => a.slice('--allow-drop='.length))
+);
+
+/** Live required checks this file would remove (context + integration). */
+export function droppedChecks(live, wanted) {
+  const key = (c) => `${c.context}\u0000${c.integration_id ?? ''}`;
+  const keep = new Set(wanted.map(key));
+  return (live ?? []).filter((c) => !keep.has(key(c)));
+}
 const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
 
-if (!token) {
-  console.error('No token. Authenticate gh or provide a short-lived repository administration token without writing it to an env file.');
-  process.exit(1);
-}
-if (stage !== 1 && stage !== 2) {
-  console.error('--stage must be 1 or 2. See the header for what each one does.');
-  process.exit(1);
-}
 
 const api = async (path, init = {}) => {
   const res = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}${path}`, {
@@ -156,6 +181,14 @@ const explain = (status, body) => {
 };
 
 const run = async () => {
+  if (!token) {
+    console.error('No token. Authenticate gh or provide a short-lived repository administration token without writing it to an env file.');
+    process.exit(1);
+  }
+  if (stage !== 1 && stage !== 2) {
+    console.error('--stage must be 1 or 2. See the header for what each one does.');
+    process.exit(1);
+  }
   console.log(`Ruleset "${NAME}" on ${OWNER}/${REPO}, stage ${stage}:`);
   for (const r of payload.rules) console.log(`  - ${r.type}`);
   if (stage === 2) console.log(`  required checks: ${REQUIRED_CHECKS.map((c) => c.context).join(', ')}`);
@@ -172,6 +205,21 @@ const run = async () => {
   }
 
   const existing = list.body.find((r) => r.name === NAME);
+  if (existing) {
+    const live = await api(`/rulesets/${existing.id}`);
+    const liveChecks =
+      (live.body?.rules ?? []).find((r) => r.type === 'required_status_checks')?.parameters
+        ?.required_status_checks ?? [];
+    const dropped = droppedChecks(liveChecks, stage === 2 ? REQUIRED_CHECKS : []).filter(
+      (c) => !allowDrop.has(c.context)
+    );
+    if (dropped.length > 0) {
+      console.error('\n  REFUSED: this update would remove live required checks this file does not list:');
+      for (const c of dropped) console.error(`    - ${c.context}${c.integration_id ? ` (integration ${c.integration_id})` : ''}`);
+      console.error('  Add them to REQUIRED_CHECKS, or name each one you mean to remove with --allow-drop="<context>".\n');
+      process.exit(1);
+    }
+  }
   const res = existing
     ? await api(`/rulesets/${existing.id}`, { method: 'PUT', body: JSON.stringify(payload) })
     : await api('/rulesets', { method: 'POST', body: JSON.stringify(payload) });
@@ -184,7 +232,9 @@ const run = async () => {
   process.exit(1);
 };
 
-run().catch((e) => {
-  console.error(e?.message || e);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  run().catch((e) => {
+    console.error(e?.message || e);
+    process.exit(1);
+  });
+}

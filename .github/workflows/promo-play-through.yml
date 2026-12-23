@@ -71,7 +71,10 @@ jobs:
             scripts/ci/test-signup-promo-identity.py
             tests/fixtures/signup-promo-identity/**
             scripts/ci/test-promo-play-through.py
+            scripts/ci/test-promo-engine.py
+            tests/sql/promo-engine.sql
             scripts/ci/test-promo-activation.py
+            scripts/ci/test-promo-p2-player-live-refresh.py
             scripts/ci/test-promo-profit*.py
             tests/fixtures/promo-profit-*/**
             scripts/ci/test-promo-principal-returns.py
@@ -81,6 +84,7 @@ jobs:
             scripts/ci/test-promo-tournament-earning-financial.py
             tests/fixtures/promo-tournament-earning-generation/**
             scripts/ci/test-promo-notices.py
+            scripts/ci/test-promo-p2-operator-caps-and-roi.py
             tests/fixtures/promo-notices/**
             scripts/ci/test-promo-custody.py
             scripts/ci/test-promo-custody-accepted-hand.py
@@ -117,6 +121,7 @@ jobs:
             tests/fixtures/spin-fee-guard/**
             .github/workflows/promo-play-through.yml
             scripts/ci/test-promo-obligation-earning-matrix.py
+            scripts/ci/test-promo-p2-db-hardening-and-perf.py
             scripts/ci/test-promo-mystery-bounty-pool-residual.py
             scripts/ci/test-promo-weekly-statement-gross-rake.py
             tests/fixtures/promo-weekly-statement-gross-rake/**
@@ -125,7 +130,11 @@ jobs:
             scripts/ci/test-promo-sweep-idle-and-lateral-clock.py
             tests/fixtures/promo-obligation-earning-matrix/**
             scripts/ci/test-hot-path-no-history-scans.py
+            scripts/ci/test-freeroll-winnings-promo-chips.py
+            scripts/ci/test-promo-leaderboard-bounty-and-expiry-hardening.py
             tests/hot-path-never-scans-promo-history.law.test.ts
+            tests/freeroll-winnings-are-promo-chips.law.test.ts
+            tests/promo-zero-untracked-leak-and-hardening.law.test.ts
             tests/promo-play-through-is-a-required-proof.law.test.ts
         shell: bash
         run: |
@@ -192,6 +201,9 @@ jobs:
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-signup-promo-identity.py --output artifacts/signup-promo-identity
+      - name: The promo engine pays one claim once, from one verdict, inside its budget
+        if: steps.relevant.outputs.run == 'true'
+        run: python3 -B scripts/ci/test-promo-engine.py --pg-bin /usr/lib/postgresql/17/bin
       - name: Promo fees preserve gross rake and exclude free earnings
         if: steps.relevant.outputs.run == 'true'
         run: python3 -B scripts/ci/test-promo-fee-basis.py --pg-bin /usr/lib/postgresql/17/bin --output artifacts/promo-fee-basis
@@ -292,6 +304,30 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-hot-path-no-history-scans.py --pg-bin /usr/lib/postgresql/17/bin --output artifacts/hot-path-no-history-scans
+      - name: Phase 2 Track C player live play-through refresh, 48h expiry metadata and cash-out timeline
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-promo-p2-player-live-refresh.py
+      - name: Freeroll winnings are tracked as promo chips with 2x/4x play-through
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-freeroll-winnings-promo-chips.py --output artifacts/freeroll-winnings-promo-chips
+      - name: Promo hardening closes leaderboard payouts, consolidates PKO freeroll bounties, silences horse spam, and sends expiry reminders
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-promo-leaderboard-bounty-and-expiry-hardening.py --output artifacts/promo-leaderboard-bounty-expiry-hardening
+      - name: Phase 2 Track B operator cash-out caps, stale TTL, rescue escalation, forensic drawer, farming guard, ROI and presets
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-promo-p2-operator-caps-and-roi.py
       - name: Promo fee sweep skips idle accounts and short-circuits hand_atomic_commits (6efe4260)
         if: steps.relevant.outputs.run == 'true'
         env:
@@ -316,6 +352,12 @@ jobs:
           set -o pipefail
           python3 -B scripts/ci/test-promo-gross-rake-hardening.py --pg-bin /usr/lib/postgresql/17/bin | tee "$RUNNER_TEMP/promo-gross-rake-hardening.log"
           tail -n 1 "$RUNNER_TEMP/promo-gross-rake-hardening.log" | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get("status")=="passed" and v.get("checks",0)>=16 else "the gross rake hardening proof printed no passed verdict")'
+      - name: Phase 2 promo horse silence, human-first sweep priority, dust reconciler, leak audit, and cashout indexes
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-promo-p2-db-hardening-and-perf.py --output artifacts/promo-p2-db-hardening
       - name: The bounty proof reads its unit once per head with equal results
         if: steps.relevant.outputs.run == 'true'
         env:
@@ -357,6 +399,8 @@ jobs:
             artifacts/promo-integrity/review-race-*.log
             artifacts/promo-integrity-accepted-hand/RESULTS.json
             artifacts/hot-path-no-history-scans/RESULTS.json
+            artifacts/freeroll-winnings-promo-chips/RESULTS.json
+            artifacts/promo-p2-db-hardening/RESULTS.json
             artifacts/bounty-proof-unit-once/RESULTS.json
           retention-days: 7
           if-no-files-found: warn

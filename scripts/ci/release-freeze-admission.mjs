@@ -75,10 +75,12 @@ export function releaseFreezeAdmission({
   nowMs,
   dryRun = false,
   maintenanceWindow = false,
+  nonEngine = false,
   override = null,
   cadence = declaredCutoverCadence(),
 }) {
   if (!Number.isFinite(nowMs)) throw new Error('nowMs must be a finite epoch millisecond');
+  if (nonEngine) return { admit: true, basis: 'non_engine_migration' };
   const nightly = inReleaseSchemaFreeze(nowMs);
   // 'unknown' holds like three-hourly: only an explicit 'daily' lifts the cycle hold.
   const cycle = !nightly && cadence !== 'daily' ? threeHourlyDeferralWindow(nowMs) : null;

@@ -21,8 +21,8 @@
  *   401  no valid session (authenticateRequest, exactly as every other engine handler; rollout 2, and rollout 1
  *        never answers it)
  *   429  more than PLAYER_HUD_RATE_LIMIT_MAX requests from one caller across the three routes inside
- *        PLAYER_HUD_RATE_LIMIT_WINDOW_MS (60 per 60 s: a player at four tables asking once a hand, with taps on
- *        the popup, stays far under it)
+ *        PLAYER_HUD_RATE_LIMIT_WINDOW_MS (60 per 60 s, computed in shared/playerHudRequestBudget.ts from the
+ *        client's own pace: 40 automatic reads of every open table together plus 20 for the viewer's taps)
  *   400  the body is unreadable or names no table (or no player)
  *   404  this engine holds no such table (`Table Not Ready`; a Lightning room between two hands included)
  *   403  the caller does not HOLD A SEAT at that table (services/playerHud/PlayerHudSeated.ts: an observer, a player
@@ -76,7 +76,8 @@
  * a profile that is not loaded yet is simply not used on this request.
  *
  * THE READ PATH WRITES NOTHING ITSELF. No database write, no broadcast. Its database reads are the viewer's
- * membership row (is_vip, vip_tier, vip_expires_at, role), at most once a minute per viewer and one at a time, and
+ * membership row (is_vip, vip_tier, vip_expires_at, role) with its entitlement (fn_vip_entitlement), at most once a
+ * minute per viewer and one at a time, and
  * (inside the entitlement) the viewer's stored trial count, once per engine process.
  */
 import type { IncomingMessage, ServerResponse } from 'http';
@@ -84,6 +85,7 @@ import { sendJSON } from '../http/respond.js';
 import { authenticateRequest } from '../http/auth.js';
 import { readBody } from '../http/body.js';
 import { reportError } from '../services/errorReporter.js';
+import { readVipEntitlement, vipEntitlementIncludes } from '../services/vipEntitlement.js';
 import type { HudPriors } from '../engine/opponentHud/OpponentHud.js';
 import {
   isHudFamily,
@@ -159,13 +161,22 @@ import {
   type PlayerHudViewerVerdict,
 } from '../services/playerHud/PlayerHudEntitlement.js';
 import {
+  PLAYER_HUD_BUDGET_WINDOW_MS,
+  PLAYER_HUD_ENGINE_REQUESTS_PER_MINUTE,
+} from '../shared/playerHudRequestBudget.js';
+import {
   playerHudFormatOf,
   type PlayerHudTableRecord,
   type PlayerHudTournamentRow,
 } from '../services/playerHud/PlayerHudTable.js';
 
-export const PLAYER_HUD_RATE_LIMIT_MAX = 60;
-export const PLAYER_HUD_RATE_LIMIT_WINDOW_MS = 60_000;
+/**
+ * COMPUTED, NOT TYPED (2026-12-21): the cap is the client's own automatic pace plus the room left for the viewer's
+ * taps, both written once in shared/playerHudRequestBudget.ts, which the client imports too. Change the pace there
+ * and both sides move together. tests/client-request-pace.law.test.ts refuses a number typed here again.
+ */
+export const PLAYER_HUD_RATE_LIMIT_MAX = PLAYER_HUD_ENGINE_REQUESTS_PER_MINUTE;
+export const PLAYER_HUD_RATE_LIMIT_WINDOW_MS = PLAYER_HUD_BUDGET_WINDOW_MS;
 /** callers remembered by the limiter before finished windows are let go, and how many are looked at per request */
 export const PLAYER_HUD_RATE_LIMIT_CALLERS = 5_000;
 export const PLAYER_HUD_RATE_LIMIT_SWEEP = 16;
@@ -737,16 +748,27 @@ export async function playerHudProductionDeps(
     formatStore.playerHudAlsoPersist(() => meter.flush());
     const entitlement = new PlayerHudEntitlement({
       now,
-      // one row, one read: the membership fields
+      // the membership fields, and the one entitlement answer beside them
       async readMembership(userId, signal): Promise<PlayerHudMembershipRow | null> {
-        const { data, error } = await supabase
-          .from('profiles')
-          .select('is_vip, vip_tier, vip_expires_at')
-          .eq('id', userId)
-          .abortSignal(signal)
-          .maybeSingle();
+        const [{ data, error }, included] = await Promise.all([
+          supabase
+            .from('profiles')
+            .select('is_vip, vip_tier, vip_expires_at')
+            .eq('id', userId)
+            .abortSignal(signal)
+            .maybeSingle(),
+          // gives up inside the membership read's own time, so a slow answer leaves the row to decide
+          readVipEntitlement(userId, signal).then(
+            (answer) => vipEntitlementIncludes(answer, 'player_hud'),
+            (err: unknown) => {
+              if (!signal.aborted) reportError(err, 'PlayerHud.entitlement_read_failed');
+              return undefined;
+            }
+          ),
+        ]);
         if (error) throw error;
-        return (data as PlayerHudMembershipRow | null) ?? null;
+        if (!data) return null;
+        return { ...(data as PlayerHudMembershipRow), included };
       },
       // the trial count's durable home: batched, summed across months, read once per viewer per process
       trialPersistence: meter.trialPersistence(),

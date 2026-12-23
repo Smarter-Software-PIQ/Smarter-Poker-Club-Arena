@@ -278,13 +278,24 @@ def proc_start(pid, tid=None):
 
 
 
+# Exactly server/Dockerfile's CMD. It gained flags and this check, like the CPU
+# profiler's, then refused every production run; the test reads the Dockerfile.
+ENGINE_COMMAND = ['node', '--dns-result-order=ipv4first', '--max-old-space-size=12288',
+                  '--max-semi-space-size=64', 'dist/index.js']
+
+
+def is_engine_command(command_line, configured):
+    arguments = '\0'.join(ENGINE_COMMAND[1:]).encode() + b'\0'
+    return (command_line in (b'node\0' + arguments, b'/usr/local/bin/node\0' + arguments)
+            and configured == ENGINE_COMMAND)
+
+
 def engine_health_identity(pid, value, expected):
     import urllib.request
     command_line = Path(f'/proc/{pid}/cmdline').read_bytes()
     executable = os.readlink(f'/proc/{pid}/exe')
-    if (executable != '/usr/local/bin/node' or command_line not in
-            (b'node\0dist/index.js\0', b'/usr/local/bin/node\0dist/index.js\0')
-            or value.get('Config', {}).get('Cmd') != ['node', 'dist/index.js']):
+    if (executable != '/usr/local/bin/node'
+            or not is_engine_command(command_line, value.get('Config', {}).get('Cmd'))):
         refuse('engine_process_command_refused')
     cwd = os.stat(f'/proc/{pid}/cwd')
     app = os.stat(f'/proc/{pid}/root/app')

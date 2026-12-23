@@ -1,0 +1,79 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "plo6RiverFacingBetIsPricedOnShownHands",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-24 worker plo6river24 2026-12-20 (owner orders: PLO6 audited and improved fully; decisions from the math, never a blanket rule; identity never selects a strategy). PLO6 cash (one board, no bomb pot, not a tournament), the RIVER, the Horse facing the first wager or a raise of its own wager, heads-up or multiway (at most 4 other live players); default off (read === true); every other game and street untouched. The bettor's range is what PLO6 bettors of his wager cell (kind, size; line when that cell qualifies) show at showdown, every bettor unlabelled, each player counted once; PLO6 is the only source and a cell with one player over 0.30 of its wagers or read hands, or under 20 players, is refused (no change). Heads-up equity is exact (six-card card removal over the strength bins); multiway it is a card-seeded sample of disjoint holdings, every other player from his own stream (players already in from the same cell, players to act uniform). A fold becomes the call or a call the fold only when |equity - price| >= 2 x the error (player spread, plus sampling multiway). Never makes or removes a raise; where the call is priced the paired-board fold stands aside. HorsePlo6RiverShownRange.ts",
+    "since": "PLO6 lane",
+    "receipts": [
+      {
+        "key": "plo6_river_shown_priced_called",
+        "consumer": "HorseLogic.decidePostflop wager rules (HorsePlo6RiverShownRange, plo6RiverFacingBetIsPricedOnShownHands)",
+        "note": "default-off plo6RiverFacingBetIsPricedOnShownHands: a PLO6 river fold became the call (equity above the price by at least 2 errors)",
+        "since": "PLO6 lane"
+      },
+      {
+        "key": "plo6_river_shown_priced_folded",
+        "consumer": "HorseLogic.decidePostflop wager rules (HorsePlo6RiverShownRange, plo6RiverFacingBetIsPricedOnShownHands)",
+        "note": "default-off plo6RiverFacingBetIsPricedOnShownHands: a PLO6 river call became the fold (price above the equity by at least 2 errors)",
+        "since": "PLO6 lane"
+      },
+      {
+        "key": "plo6_river_shown_priced_paired_fold_not_run",
+        "consumer": "HorseLogic.pairedBoardFold (HorsePlo6RiverShownRange, plo6RiverFacingBetIsPricedOnShownHands)",
+        "note": "default-off plo6RiverFacingBetIsPricedOnShownHands: the PLO6 paired-board fold stood aside where the call is priced",
+        "since": "PLO6 lane"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["plo6_river_shown_priced_changed"]
+  },
+  "omahaBasis": {
+    "kind": "priced",
+    "range": "what PLO6 bettors of his wager cell show: the strength histogram of PLO6 river wagers answered heads-up by kind and size (line when that cell qualifies), every bettor unlabelled, each player counted once; PLO6 only, cells with one player over 0.30 or under 20 players refused (no change)",
+    "equity": "heads-up exact six-card card removal over the strength bins (omahaOpeningBinsOnBoard six); multiway a card-seeded sample of disjoint holdings with independent field streams; error = spread over the per-player histograms / sqrt(players), plus sampling multiway (HorsePlo6RiverShownRange.ts)",
+    "realization": "river showdown (no later street, no realization factor)",
+    "price": "call / (pot including his wager + call); fold <-> call only when |equity - price| >= 2 x the error"
+  },
+  "costLaw": "engine/aPlo6RiverFacingBetIsPricedOnShownHands.law.test.ts",
+  "actedReceipts": {
+    "prefixes": ["plo6_river_shown_priced_"]
+  },
+  "league": [
+    {
+      "name": "plo6_river_facing_bet_is_priced_on_shown_hands_hu",
+      "variant": "plo6",
+      "seats": 2,
+      "pairs": 3000,
+      "productionStyles": true,
+      "a": {
+        "plo6RiverFacingBetIsPricedOnShownHands": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorsePlo6RiverShownRange.ts": "the default-off PLO6 river facing-bet price (PLO lead-24 plo6river24 2026-12-20, plo6RiverFacingBetIsPricedOnShownHands): fold <-> call on what PLO6 bettors of the wager cell show (players counted once, PLO6 only), only outside 2 errors; off never runs",
+    "src/engine/HorsePlo6RiverShownRangeTables.json": "the PLO6-only shown-hand table behind HorsePlo6RiverShownRange.ts (each player counted once; dominated cells refused; scripts/ops/plo6-river-shown-composition-fit.mjs)"
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "PLO6 (cash river facing a wager priced on what PLO6 bettors show, players counted once, PLO6 only; default off)"
+  },
+  "measuredTables": {
+    "src/engine/HorsePlo6RiverShownRangeTables.json": {
+      "options": ["plo6RiverFacingBetIsPricedOnShownHands"],
+      "whose": "pooled",
+      "measures": "the strength of PLO6 cash river wagers answered heads-up by a call and shown at showdown, by kind (first wager / raise), size and turn line, every bettor unlabelled, each player counted once",
+      "fitWindow": {
+        "from": "2026-11-01",
+        "to": "2026-12-20",
+        "recorded": "its authority doc: fit on Nov 1 - Dec 20 2026 (7,387 wagers, 1,347 read)"
+      },
+      "horseShare": 0.955,
+      "horseShareRecorded": "the fit input of plo6river24 (fit/side2.txt): 7,056 of 7,387 wagers by Horses",
+      "playChangedBy": ["^(omaha|plo)"]
+    }
+  }
+}

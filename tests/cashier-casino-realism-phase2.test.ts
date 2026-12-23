@@ -70,7 +70,11 @@ describe('cashier phase 2 completes keyboard and structural semantics', () => {
   it('traps dialog focus and restores it to the opening control', () => {
     expect(PAGE).toContain("if (e.key !== 'Tab' || !dialogRef.current) return");
     expect(PAGE).toContain('dialogTriggerRef.current?.focus()');
-    expect(PAGE.match(/ref=\{dialogRef\}/g)).toHaveLength(5);
+    // Every dialog the page prints is the one the trap holds. Cash Out Requests
+    // was added without it and left focus on the page behind (2026-12-22).
+    const dialogs = PAGE.match(/role="dialog"/g);
+    expect(dialogs).toHaveLength(6);
+    expect(PAGE.match(/ref=\{dialogRef\}/g)).toHaveLength(dialogs!.length);
     expect(PAGE).toMatch(/ref=\{dialogRef\}[\s\S]*?aria-labelledby="cashier-actions-title"/);
   });
 

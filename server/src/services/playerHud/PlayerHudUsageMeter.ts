@@ -36,7 +36,11 @@
  *
  * Nothing here knows what kind of player a viewer is, and nothing here is on the hand settlement path.
  */
-import { bindToProcessRoot } from '../supabase/dataActorContext.js';
+import { runInBackgroundDbLane } from '../supabase/backgroundDatabaseBulkhead.js';
+import {
+  bindToProcessRoot,
+  bindToProcessRootPreservingBackgroundLane,
+} from '../supabase/dataActorContext.js';
 import type { PlayerHudTrialPersistence } from './PlayerHudEntitlement.js';
 
 export const PLAYER_HUD_USAGE_FEATURE = 'player_hud' as const;
@@ -272,28 +276,32 @@ export function supabasePlayerHudUsageDeps(clientForTest?: unknown): PlayerHudUs
       ? (clientForTest as DbClient)
       : ((await import('../supabase.js')).supabase as unknown as DbClient);
   return {
-    add: bindToProcessRoot(async (rows: PlayerHudUsageRow[], signal: AbortSignal) => {
-      // the function answers how many rows it added; a row it refuses is skipped there and is not sent again from
-      // here (sending the batch again would add the accepted rows twice). The count goes back to the meter, which
-      // reports a save that added fewer rows than it sent as not clean.
-      const { data, error } = await (await client())
-        .rpc('fn_player_hud_usage_add', { p_rows: rows })
-        .abortSignal(signal);
-      if (error)
-        throw new Error(
-          missing(error) ? PLAYER_HUD_USAGE_SCHEMA_MISSING : 'player hud usage add failed'
-        );
-      const added = Number(data);
-      return Number.isFinite(added) ? added : undefined;
-    }),
-    trialHandsUsed: bindToProcessRoot(async (userId: string, signal: AbortSignal) => {
-      const { data, error } = await (await client())
-        .rpc('fn_player_hud_trial_hands_used', { p_user_id: userId })
-        .abortSignal(signal);
-      if (error) throw new Error('player hud trial read failed');
-      const n = Number(data);
-      return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
-    }),
+    add: bindToProcessRoot(async (rows: PlayerHudUsageRow[], signal: AbortSignal) =>
+      runInBackgroundDbLane('player_hud_usage', async () => {
+        // the function answers how many rows it added; a row it refuses is skipped there and is not sent again from
+        // here (sending the batch again would add the accepted rows twice). The count goes back to the meter, which
+        // reports a save that added fewer rows than it sent as not clean.
+        const { data, error } = await (await client())
+          .rpc('fn_player_hud_usage_add', { p_rows: rows })
+          .abortSignal(signal);
+        if (error)
+          throw new Error(
+            missing(error) ? PLAYER_HUD_USAGE_SCHEMA_MISSING : 'player hud usage add failed'
+          );
+        const added = Number(data);
+        return Number.isFinite(added) ? added : undefined;
+      })
+    ),
+    trialHandsUsed: bindToProcessRootPreservingBackgroundLane(
+      async (userId: string, signal: AbortSignal) => {
+        const { data, error } = await (await client())
+          .rpc('fn_player_hud_trial_hands_used', { p_user_id: userId })
+          .abortSignal(signal);
+        if (error) throw new Error('player hud trial read failed');
+        const n = Number(data);
+        return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+      }
+    ),
     now: () => Date.now(),
   };
 }

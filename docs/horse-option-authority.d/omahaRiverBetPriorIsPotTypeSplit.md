@@ -132,3 +132,12 @@ Fixed by it in PLO4: the re-raised river cells move from +26.56 to +12.65 bb per
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer 5302af2ab3e; source placed verdict-only; arm POT vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 1; unchanged 2696; unjudged 1; set PLO-hand-audit-2026-11-20-to-24; scorer 5302af2ab3e; source placed verdict-only; arm POT vs off; replayed 2697 of 2697
 - Note (2026-11-27): arm POT = omahaPeoplePriorCountsHiddenBets + omahaTurnFacingBetPriorIsLineSplit + omahaHiddenBetsArePricedAsGiveUps + this option, opponent memory off; the arm without this option (BASE) gives the same two rows, so the audited sets hold no decision this option changes: the bar (fixed >= 2 x newly wrong) is met trivially and says nothing. The evidence is the real-node replay above.
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: one pooled memory of every people hand before the decision, whichever Horse decides (no live Horse holds it).
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 58 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 58 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 58 are the same, 0 disappear, 0 appear, 0 become another action.
+- Chips against people per changed decision, from the decision on: +21.0 +/- 26.0 bb (n 48) then, +21.0 +/- 26.0 bb (n 48) now; without the most frequent person -52.0 +/- 27.5 bb (n 3) then, -52.0 +/- 27.5 bb (n 3) now; against Horses +8.6 +/- 25.6 bb (n 10) now.
+- Finding: **STANDS**. Every change is the same under both memories.

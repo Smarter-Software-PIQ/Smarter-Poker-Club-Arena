@@ -1,3 +1,4 @@
+import { ADD_ON_BREAK_MS, addOnBreakMs } from '../../../server/src/tournament/addOnBreakLength';
 import { readTournamentStandings } from '../../services/readTournamentStandings';
 import { STANDINGS_TTL_CACHE_MS } from '../../services/tournamentStandingsCache';
 import { maintenanceClockFrozen } from '../../utils/maintenanceLevelClock';
@@ -358,6 +359,91 @@ export interface TournamentHudSnapshot {
   isRunning?: boolean;
   heroBountiesWon?: number | null;
   heroBountyEarnings?: number | null;
+  /** Minimum chip stack to qualify for the tournament top 10% blue highlight (null if <2 players or all stacks tied). */
+  topTenPercentStackCutoff?: number | null;
+}
+
+/**
+ * Computes the minimum stack threshold for the top 10% of active tournament
+ * players from an `fn_tournament_hud_summary` payload (`top_players` sorted
+ * descending). Returns `null` when fewer than 2 active players exist or all
+ * stacks are equal (e.g. start of tournament before stacks diverge).
+ */
+export function computeTopTenPercentStackCutoffFromSummary(summary: {
+  active_count: number;
+  largest_stack: number;
+  smallest_stack: number;
+  top_players?: ReadonlyArray<{ chips: number }>;
+}): number | null {
+  const activeCount = summary.active_count;
+  if (!Number.isFinite(activeCount) || activeCount < 2) return null;
+  if (!Number.isFinite(summary.largest_stack) || summary.largest_stack <= 0) return null;
+  if (Number.isFinite(summary.smallest_stack) && summary.largest_stack <= summary.smallest_stack) {
+    return null;
+  }
+  const topPlayers = summary.top_players;
+  if (!Array.isArray(topPlayers) || topPlayers.length === 0) return null;
+  const topCount = Math.max(1, Math.ceil(activeCount * 0.1));
+  const cutoffIdx = Math.min(topCount, topPlayers.length) - 1;
+  const cutoff = Number(topPlayers[cutoffIdx]?.chips ?? 0);
+  return Number.isFinite(cutoff) && cutoff > 0 ? cutoff : null;
+}
+
+/**
+ * Computes the minimum stack threshold for the top 10% of active tournament
+ * players from raw active player chip counts using a bounded min-heap (no full
+ * field sort). Returns `null` when fewer than 2 active players exist or all
+ * stacks are equal.
+ */
+export function computeTopTenPercentStackCutoffFromStacks(
+  stacks: ReadonlyArray<number>
+): number | null {
+  const n = stacks.length;
+  if (n < 2) return null;
+  const k = Math.max(1, Math.ceil(n * 0.1));
+  let largest = 0;
+  let smallest = Infinity;
+  const heap: number[] = [];
+
+  for (let i = 0; i < n; i += 1) {
+    const raw = stacks[i];
+    const v = Number.isFinite(raw) && raw > 0 ? raw : 0;
+    if (v > largest) largest = v;
+    if (v < smallest) smallest = v;
+
+    if (heap.length < k) {
+      heap.push(v);
+      let idx = heap.length - 1;
+      while (idx > 0) {
+        const parent = (idx - 1) >> 1;
+        if (heap[parent] <= heap[idx]) break;
+        const tmp = heap[parent];
+        heap[parent] = heap[idx];
+        heap[idx] = tmp;
+        idx = parent;
+      }
+    } else if (v > heap[0]) {
+      heap[0] = v;
+      let idx = 0;
+      const len = heap.length;
+      while (true) {
+        const left = (idx << 1) + 1;
+        const right = left + 1;
+        let minIdx = idx;
+        if (left < len && heap[left] < heap[minIdx]) minIdx = left;
+        if (right < len && heap[right] < heap[minIdx]) minIdx = right;
+        if (minIdx === idx) break;
+        const tmp = heap[idx];
+        heap[idx] = heap[minIdx];
+        heap[minIdx] = tmp;
+        idx = minIdx;
+      }
+    }
+  }
+
+  if (largest <= 0 || largest <= smallest) return null;
+  const cutoff = heap[0] ?? 0;
+  return Number.isFinite(cutoff) && cutoff > 0 ? cutoff : null;
 }
 
 export interface TournamentHudExtraOptions {
@@ -687,9 +773,9 @@ function fmtChips(n: number): string {
  * there is no clock to show yet. As TournamentClock does, a stamped end still
  * in the future counts on its own.
  *
- * The add-on break is not a column: it is the final `addon_break_minutes`
- * (1 to 10, default 1) of the persisted add-on window, exactly the arithmetic
- * TournamentManagerBase.addOnBreakStartMs uses to schedule it.
+ * The add-on break is not a column: it is the end of the persisted add-on
+ * window, 60 or 90 seconds long (server addOnBreakLength.ts). A Free Buy's longer
+ * early offer is not a break.
  */
 type HudPause =
   | { kind: 'none' }
@@ -707,9 +793,9 @@ function hudPause(row: Tournament, nowMs: number): HudPause {
   if (
     addOnStarts !== null &&
     addOnEnds !== null &&
-    !(row.addon_from_start === true && addOnEnds - addOnStarts > 60_000) &&
+    !(row.addon_from_start === true && addOnEnds - addOnStarts > ADD_ON_BREAK_MS) &&
     nowMs < addOnEnds &&
-    nowMs >= Math.max(addOnStarts, addOnEnds - 60_000)
+    nowMs >= Math.max(addOnStarts, addOnEnds - addOnBreakMs(row))
   ) {
     return { kind: 'addon', endsAtMs: addOnEnds };
   }
@@ -843,6 +929,7 @@ interface HudField {
   heroBounty?: number | null;
   heroBountiesWon?: number | null;
   heroBountyEarnings?: number | null;
+  topTenPercentStackCutoff?: number | null;
 }
 
 interface HudPaint {
@@ -1431,7 +1518,7 @@ class HudFeed {
       // Automatically falls back to coalesced `readTournamentStandings` when the
       // RPC is absent/unavailable or mocked out in unit fixtures.
       const summary = await readTournamentHudSummary(this.tournamentId, {
-        topN: 0,
+        topN: 50,
         signal: controller.signal,
         maxAgeMs: this.fieldReadCount <= 1 ? STANDINGS_TTL_CACHE_MS : 0,
       });
@@ -1483,6 +1570,7 @@ class HudFeed {
           heroBounty,
           heroBountiesWon,
           heroBountyEarnings,
+          topTenPercentStackCutoff: computeTopTenPercentStackCutoffFromSummary(summary.data),
         });
         return;
       }
@@ -1572,6 +1660,9 @@ class HudFeed {
         }
       }
     }
+    const topTenPercentStackCutoff = computeTopTenPercentStackCutoffFromStacks(
+      field.map((r) => Number(r.chips ?? 0))
+    );
     // A bubble count that arrived after this read began is the newer fact.
     const bubble = this.leftPatch && this.leftPatch.seq > seqAtStart ? this.leftPatch : null;
     if (!bubble) this.leftPatch = null;
@@ -1583,6 +1674,7 @@ class HudFeed {
       heroBounty,
       heroBountiesWon,
       heroBountyEarnings,
+      topTenPercentStackCutoff,
     });
   }
 
@@ -1852,7 +1944,8 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
           (prev.heroRebuys ?? null) === (next.heroRebuys ?? null) &&
           (prev.heroBounty ?? null) === (next.heroBounty ?? null) &&
           (prev.heroBountiesWon ?? null) === (next.heroBountiesWon ?? null) &&
-          (prev.heroBountyEarnings ?? null) === (next.heroBountyEarnings ?? null)
+          (prev.heroBountyEarnings ?? null) === (next.heroBountyEarnings ?? null) &&
+          (prev.topTenPercentStackCutoff ?? null) === (next.topTenPercentStackCutoff ?? null)
             ? prev
             : { key, ...next }
         );
@@ -2112,7 +2205,13 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   const shownPlayers =
     playersRemaining !== undefined
       ? playersRemaining
-      : (freshEngineHud?.playersRemaining ?? fieldNow?.remaining ?? undefined);
+      : /* PLAYERS LEFT IS THE RECORDED FIELD (2026-12-22). An engine build that
+           counts chairs loses every player a table break is moving, and near the
+           bubble that said "In The Money" with 134 in and 126 paid. Its number is
+           used only when the engine says it is the recorded field. */
+        ((freshEngineHud?.playersRecorded === true ? freshEngineHud.playersRemaining : undefined) ??
+        fieldNow?.remaining ??
+        undefined);
   const engineOrFieldAvg =
     freshEngineHud?.averageStack !== undefined
       ? Math.trunc(freshEngineHud.averageStack)
@@ -2295,6 +2394,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
         handForHand ?? null,
         fieldNow?.heroBountiesWon ?? null,
         fieldNow?.heroBountyEarnings ?? null,
+        fieldNow?.topTenPercentStackCutoff ?? null,
         row.status === 'RUNNING',
         snapshotEndsAtMs !== null,
       ])
@@ -2342,6 +2442,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       isRunning: row.status === 'RUNNING',
       heroBountiesWon: fieldNow?.heroBountiesWon ?? null,
       heroBountyEarnings: fieldNow?.heroBountyEarnings ?? null,
+      topTenPercentStackCutoff: fieldNow?.topTenPercentStackCutoff ?? null,
     });
   }, [
     hidden,
@@ -2360,6 +2461,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     shownRank,
     fieldNow?.heroBountiesWon,
     fieldNow?.heroBountyEarnings,
+    fieldNow?.topTenPercentStackCutoff,
     cur?.smallBlind,
     cur?.bigBlind,
     cur?.ante,

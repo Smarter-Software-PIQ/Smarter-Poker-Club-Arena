@@ -46,6 +46,11 @@ export function checkRateLimit(userId: string, tableId?: string): boolean {
   return true;
 }
 
+/** Test-only: how many windows are held (one per user and table that acted). */
+export function __rateLimiterSizeForTests(): number {
+  return actionRateLimiter.size;
+}
+
 /** Test-only: forget every window so cases cannot bleed into each other. */
 export function __resetRateLimiterForTests(): void {
   actionRateLimiter.clear();

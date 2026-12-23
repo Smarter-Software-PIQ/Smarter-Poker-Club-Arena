@@ -36,6 +36,15 @@ export default function LegalDocumentLayout({
 }: LegalDocumentLayoutProps) {
   const location = useLocation();
 
+  // A link from another route can arrive before this lazy document has mounted.
+  useEffect(() => {
+    const id = location.hash.slice(1);
+    if (!id || !sections.some((section) => section.id === id)) return;
+    const section = document.getElementById(id);
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView({ block: 'center' });
+  }, [location.hash, sections]);
+
   /*
    * AEO phase 3 (2026-09-18): the tab title was built from `title`, which is
    * the visible heading. The head that a crawler reads comes from

@@ -1,0 +1,4 @@
+{
+  "_owner": "agent/antigravity/feat/promo-p2-player-ux-and-live-refresh",
+  "functions": ["fn_ca_my_promo_play_through_refresh", "fn_ca_my_cashout_timeline"]
+}

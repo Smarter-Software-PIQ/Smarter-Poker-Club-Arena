@@ -234,12 +234,17 @@
   --color-danger: #ef4444;
   --color-info: #3b82f6;
 
-  /* ─── Stack Color Thresholds ─── */
-  --stack-healthy: #f3f4f6; /* ≥100 BB — white */
-  --stack-normal: #3fb950; /* 50-99 BB — house green */
-  --stack-warning: #f59e0b; /* 20-49 BB — amber */
-  --stack-danger: #f97316; /* 10-19 BB — orange */
-  --stack-critical: #ef4444; /* <10 BB — red */
+  /* ─── Stack Color Thresholds — WHITE + TOP 10% BLUE (owner direction 2026-12-18) ───
+     Player display chip counts are white globally across all games (cash games
+     are always 100% white), except tournament players in the top 10% of active
+     stacks display in blue (--stack-top-ten). Tokens stay in place so existing
+     class and token references remain valid without merge conflicts. */
+  --stack-healthy: #ffffff; /* ≥100 BB — white */
+  --stack-normal: #ffffff; /* 50-99 BB — white */
+  --stack-warning: #ffffff; /* 20-49 BB — white */
+  --stack-danger: #ffffff; /* 10-19 BB — white */
+  --stack-critical: #ffffff; /* <10 BB — white */
+  --stack-top-ten: #60a5fa; /* Tournament top 10% stack — blue */
 
   /* ─── Timer Colors — DEAD, AND DELIBERATELY DEFUSED (2026-08-26) ───
      Nothing consumes any of these: `var(--timer-…)` appears nowhere in src/.

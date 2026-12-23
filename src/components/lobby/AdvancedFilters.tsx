@@ -57,7 +57,7 @@ import { usePlatformCapability } from '../../hooks/usePlatformCapability';
 import './AdvancedFilters.css';
 
 const TABS: { key: FilterGameType; label: string }[] = [
-  { key: 'ALL', label: 'All' },
+  { key: 'ALL', label: 'All Games' },
   { key: 'HOLDEM', label: "Hold'em" },
   { key: 'OMAHA', label: 'Omaha' },
   { key: 'LIMIT', label: 'Limit' },
@@ -66,6 +66,9 @@ const TABS: { key: FilterGameType; label: string }[] = [
   { key: 'SNG', label: "Sit N Go's" },
   { key: 'SATELLITE', label: 'Satellites' },
 ];
+
+const isCashFilterType = (type: FilterGameType): boolean =>
+  type === 'ALL' || type === 'HOLDEM' || type === 'OMAHA' || type === 'LIMIT';
 
 export type FilterStore = Partial<Record<FilterGameType, GameFilterValue>>;
 
@@ -130,7 +133,7 @@ export function sanitizeStore(parsed: FilterStore | null | undefined): FilterSto
        malformed tab - a `games` saved as a string, say, which throws on
        `.filter` - discarded the user's OTHER, perfectly valid tabs. */
     try {
-      const spec = FILTER_SPECS[type as Exclude<FilterGameType, 'ALL'>];
+      const spec = FILTER_SPECS[type as FilterGameType];
       if (!spec || !value || typeof value !== 'object') continue;
       const known = new Set(spec.features.map((f) => f.key));
       const gameKeys = new Set((spec.games ?? []).map((g) => g.key));
@@ -514,12 +517,9 @@ export default function AdvancedFilters({
   // A deployed shell must not replace a sheet while the player is editing.
   // All closing paths unmount this owner and release only its own lease.
   useEffect(() => holdShellReload(), []);
-  const [activeType, setActiveType] = useState<FilterGameType>(
-    // ALL has no spec of its own; open on Hold'em, the first that does.
-    initialType === 'ALL' ? 'HOLDEM' : initialType
-  );
+  const [activeType, setActiveType] = useState<FilterGameType>(initialType);
   useEffect(() => {
-    setActiveType(initialType === 'ALL' ? 'HOLDEM' : initialType);
+    setActiveType(initialType);
   }, [initialType]);
   const ownerId = useRef(currentUserId()).current;
   const [store, setStore] = useState<FilterStore>(() => loadFilters(clubId, ownerId));
@@ -642,8 +642,7 @@ export default function AdvancedFilters({
     };
   }, []);
 
-  const spec: GameFilterSpec | undefined =
-    activeType === 'ALL' ? undefined : FILTER_SPECS[activeType];
+  const spec: GameFilterSpec | undefined = FILTER_SPECS[activeType];
 
   /* A CHIP FOR A CAPABILITY IS DRAWN ONLY WHILE IT IS LIVE (kill-v1). The
      registry is asked only when this tab carries such a chip, and anything but
@@ -763,6 +762,10 @@ export default function AdvancedFilters({
     </div>
   );
 
+  const visibleTabs = TABS.filter(
+    (t) => t.key !== 'ALL' && (!allowedTypes || allowedTypes.includes(t.key))
+  );
+
   return createPortal(
     <div className="afx-overlay" role="presentation" onClick={onClose}>
       <div
@@ -776,7 +779,9 @@ export default function AdvancedFilters({
         <header className="afx-head">
           <div className="afx-head__copy">
             <span className="afx-head__eyebrow">
-              {allowedTypes?.includes('HOLDEM') ? 'Cash Games' : 'Tournament Board'}
+              {isCashFilterType(activeType) || allowedTypes?.some(isCashFilterType)
+                ? 'Cash Games'
+                : 'Tournament Board'}
             </span>
             <h2>{pureSortSheet ? 'Sort Games' : 'Game Filters'}</h2>
             <p>
@@ -795,11 +800,9 @@ export default function AdvancedFilters({
           </button>
         </header>
 
-        {!sortOnly && (
+        {!sortOnly && visibleTabs.length > 1 && (
           <div className="afx-tabs" role="group" aria-label="Game Type">
-            {TABS.filter(
-              (t) => t.key !== 'ALL' && (!allowedTypes || allowedTypes.includes(t.key))
-            ).map((t) => (
+            {visibleTabs.map((t) => (
               <button
                 key={t.key}
                 type="button"

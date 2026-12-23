@@ -115,6 +115,8 @@ export interface WsMetricsDeps {
       muxSubscriptions: number;
       maxSubsOnOneSocket: number;
     };
+    /** Optional — frames dropped past the inbound rate and sockets closed as floods since boot. */
+    inboundRateStats?(): { inboundFramesDropped: number; inboundFloodCloses: number };
   };
   /**
    * 2026-08-24: the /ws/channel side — wallet FINANCIAL_UPDATEs, tournament
@@ -273,6 +275,8 @@ export function handleWsMetrics(res: ServerResponse, deps: WsMetricsDeps): void 
     connectionAccess: deps.engineWs.connectionAccessStats?.() ?? null,
     ...mux,
     ...backpressure,
+    // 2026-12-21: frames dropped past the inbound rate and sockets closed as floods (inboundFrameRate.ts).
+    ...(deps.engineWs.inboundRateStats?.() ?? {}),
     // 2026-08-24: channel transport visibility — see WsMetricsDeps.channelHub.
     channelSockets: deps.channelHub?.connectionCount() ?? 0,
     channelUsers: deps.channelHub?.userCount() ?? 0,

@@ -77,7 +77,7 @@ describe('the wiring', () => {
       squash('readReplayRabbitReceipt(detailHand.tableId as string, handNumber)')
     );
     expect(page).toContain(squash('rabbitUserId={userId}'));
-    expect(page).toContain(squash('rabbitIsVIP={viewerIsVip}'));
+    expect(page).toContain(squash('rabbitIsVIP={viewerVipKnown ? viewerIsVip : undefined}'));
   });
 
   it("the adapter carries the hand's table, which the engine keys a run-out by", () => {

@@ -200,6 +200,9 @@ describe('LAW: a hand records which Horse option receipts fired in it', () => {
       .filter((f) => !/\.test\.ts$/.test(f))
       .sort();
     expect(files).toEqual([
+      // the read-only dormant-option report (dead24, 2026-12-21): one SELECT counting receipt hands per option
+      // (split_part of the receipt text, never a card) joined to the hand's time
+      'scripts/ops/horse-option-dormant-lib.mjs',
       // the read-only option guard (2026-12-10): one SELECT of (hand_id, receipt, decisions) per
       // receipt hand of an option switched ON in 14 days, and the replay layer's read of the hand's receipts
       'scripts/ops/horse-option-guard-lib.mjs',
@@ -230,6 +233,7 @@ describe('LAW: a hand records which Horse option receipts fired in it', () => {
     expect(board).not.toMatch(/\b(insert|update|delete)\b[^;]*ca_horse_hand_receipts/i);
     // and so does the option guard
     for (const f of [
+      'scripts/ops/horse-option-dormant-lib.mjs',
       'scripts/ops/horse-option-guard-lib.mjs',
       'scripts/ops/horse-option-guard-replay.sh',
       'scripts/ops/horse-option-guard-v2-lib.mjs',

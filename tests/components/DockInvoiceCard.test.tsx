@@ -432,7 +432,13 @@ describe('MessengerChat invoice messages', () => {
         identity={identity}
         conversation={{ id: CONVERSATION, title: 'Midway Union' }}
         services={services}
-        continuityOwner={{ get: () => continuity }}
+        continuityOwner={{
+          get: () => continuity,
+          // The owner's sync contract (dockContinuityOwner.mjs), idle here.
+          subscribe: () => () => undefined,
+          flush: () => undefined,
+          needsAttention: () => false,
+        }}
         onMinimize={() => undefined}
         onClose={() => undefined}
         onRead={() => undefined}

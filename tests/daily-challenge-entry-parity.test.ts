@@ -105,7 +105,7 @@ describe('every Daily Challenges entry keeps the club and the shell paints the p
     const rail = read('src/components/navigation/ArenaSectionRail.tsx');
     expect(rail).toContain('const { routeClubId } = useClubWorkspace();');
     expect(rail).toContain('to={withClubContext(item.path, routeClubId)}');
-    expect(grid).toContain('const { routeClubId } = useClubWorkspace();');
+    expect(grid).toContain('const { routeClubId, canControlClub } = useClubWorkspace();');
     expect(grid).toContain('to={withClubContext(item.path, routeClubId)}');
     expect(grid).not.toContain('to={item.path}');
     expect(workspaces).toContain(

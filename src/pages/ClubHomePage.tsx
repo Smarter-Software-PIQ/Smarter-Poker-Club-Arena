@@ -98,6 +98,7 @@ import { watchBbjHits } from '../lib/bbjHitFeed';
 import { useMasterBusChannel } from '../hooks/useMasterBusChannel';
 import { useCoalescedRefresh } from '../hooks/useCoalescedRefresh';
 import haptic from '../services/HapticService';
+import ClubPromotionsPill from '../components/lobby/ClubPromotionsPill';
 import GameCreationActions, {
   type GameCreationTarget,
 } from '../components/club/GameCreationActions';
@@ -190,21 +191,35 @@ import { waitlistService } from '../services/WaitlistService';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { retryFetch } from '../utils/retryFetch';
 import StickyLobbyFilters from '../components/lobby/StickyLobbyFilters';
+import { useReturnToPlace } from '../hooks/useReturnToPlace';
 import { useNotedPlayersLobbyFilter } from '../components/lobby/useNotedPlayersLobbyFilter';
 import { useTaggedPlayersLobbyMarks } from '../components/lobby/useTaggedPlayersLobbyMarks';
 import type { NoteFilterValue } from '../hooks/useNoteFilter';
 import './ClubHomePage.css';
+import type { ReactNode } from 'react';
+import { ClubLobbyDesignProvider } from '../components/lobby/ClubLobbyDesignProvider';
 import '../components/lobby/ClubLobbyCommandTop.css';
 import './ClubHomeMobilePremium.css';
 import '../components/lobby/LobbyStreamlinedChrome.css';
+import '../components/lobby/TriviaLiveBanner.css';
+import '../components/lobby/ClubMembershipCard.css';
+import { useFitText } from '../components/lobby/game-cards/useFitText';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
 
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
-import { resolveClubUUID, resolveClubUUIDSync } from '../utils/clubIdResolver';
+import {
+  isUUID,
+  resolveClubUUID,
+  resolveClubUUIDSync,
+  resolveKnownClubUUIDSync,
+} from '../utils/clubIdResolver';
+const activeClubHomeTableChannelKeys = new Set<string>();
+let nextClubHomeMountSeq = 0;
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
 import BBJInfoModal from '../components/bbj/BBJInfoModal';
+import KingsClubLobbyOfferStrip from '../components/club/KingsClubLobbyOfferStrip';
 import { readLocalSession } from '../lib/authUtils';
 import { reportError } from '../utils/errorReporter';
 import { reportSlowLoadIfNeeded } from '../utils/slowLoadMonitor';
@@ -233,6 +248,8 @@ import { LobbyClubMessageRow } from '../components/lobby/LobbyClubMessageRow';
 import { useUserStore } from '../stores/useUserStore';
 import ClubLobbyCommandTop from '../components/lobby/ClubLobbyCommandTop';
 import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner';
+import TriviaLiveBanner from '../components/lobby/TriviaLiveBanner';
+import PokerTutorial from '../components/navigation/PokerTutorial';
 import HouseAdRotator from '../components/ads/HouseAdRotator';
 import { ClubBBJShell } from '../components/wallet/ClubWalletArtwork';
 import { ClubIdentityCard } from '../components/club-buttons';
@@ -284,6 +301,8 @@ const LazyAcademyFirstTwentyLobbyBanner = lazyWithRetry(() =>
     default: m.AcademyFirstTwentyLobbyBanner,
   }))
 );
+
+const LazyPromoExpiryBanner = lazyWithRetry(() => import('../components/promo/PromoExpiryBanner'));
 
 // Shark Club fallback logo — used when DB logo_url is null
 /* Dan 2026-08-20: "replace the old logo image with the new one". v25 was a
@@ -797,6 +816,8 @@ interface ClubHomePageProps {
   clubIdOverride?: string;
   initialGameType?: EmbeddedLobbyList;
   onInitialGameTypeConsumed?: () => void;
+  /** The "+" tab this lobby is drawn in, so Back in the tab keeps the player's place. */
+  placeKey?: string;
   /**
    * When false (e.g. embedded in a background MultiTablePage lobby tab),
    * background 20s occupancy and 90s fallback polls pause until the tab
@@ -810,10 +831,42 @@ type UnionLookupResult = { data: { union_id?: string | null } | null; error: unk
 const inFlightUnionLookups = new Map<string, Promise<UnionLookupResult>>();
 const recentUnionLookups = new Map<string, { unionId: string | null; expiresAt: number }>();
 
+function ClubLobbyFrame({
+  club,
+  automatic,
+  children,
+}: {
+  club: ClubData;
+  automatic: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <ClubLobbyDesignProvider settings={automatic ? undefined : club.settings}>
+      <div className="club-lobby-frame" data-membership={!automatic || undefined}>
+        {children}
+      </div>
+    </ClubLobbyDesignProvider>
+  );
+}
+
+function ClubJackpotAmount({ amount }: { amount: number }) {
+  const text =
+    amount > 0
+      ? amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : '-';
+  const ref = useFitText<HTMLSpanElement>(text, 1, 0.3);
+  return (
+    <strong className="lobby-bbj__amount">
+      <span ref={ref}>{text}</span>
+    </strong>
+  );
+}
+
 const ClubHomePage = memo(function ClubHomePage({
   clubIdOverride,
   initialGameType,
   onInitialGameTypeConsumed,
+  placeKey,
   isVisible = true,
 }: ClubHomePageProps = {}) {
   // Routed entry is checked by ClubMemberGuard. Embedded table lobbies need
@@ -826,6 +879,7 @@ const ClubHomePage = memo(function ClubHomePage({
             clubIdOverride={clubIdOverride}
             initialGameType={initialGameType}
             onInitialGameTypeConsumed={onInitialGameTypeConsumed}
+            placeKey={placeKey}
             isVisible={isVisible}
           />
         </ArenaAccessBoundary>
@@ -842,11 +896,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   clubIdOverride,
   initialGameType,
   onInitialGameTypeConsumed,
+  placeKey,
   isVisible = true,
 }: ClubHomePageProps = {}) {
+  const homeRef = useRef<HTMLDivElement>(null);
+  useReturnToPlace(homeRef, placeKey);
   const isVisibleRef = useRef(isVisible);
   isVisibleRef.current = isVisible;
   const prevVisibleRef = useRef(isVisible);
+  const needsRefreshOnVisibleRef = useRef(false);
   const mttStartHold = useTournamentStartHold();
   const [showMttUpdateModal, setShowMttUpdateModal] = useState(false);
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration(
@@ -866,6 +924,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   const isAutomaticArena = arenaAccess?.automaticMembership === true;
   const automaticMembershipRef = useRef(isAutomaticArena);
   automaticMembershipRef.current = isAutomaticArena;
+  const isLightningClubArenaRef = useRef(
+    (arenaAccess?.arena as { kind?: string } | null | undefined)?.kind === 'lightning_arena'
+  );
+  isLightningClubArenaRef.current =
+    (arenaAccess?.arena as { kind?: string } | null | undefined)?.kind === 'lightning_arena';
   /* Dan 2026-09-11: "HAVE IT SAY JUST 'ACTIVE' AND THE NUMBER UNDER IT. AND
      THE FREE ROLL STARTS CLOCK." The arena has no membership to count and no
      level to climb, so its identity rail carries those two figures instead.
@@ -920,7 +983,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   /* Diamond Phase 8: the arena's tournaments have their own switch, read from
      the same server entitlement, and the same label while it is off. */
   const arenaRegistrationClosedLabel =
-    isAutomaticArena && arenaAccess?.tournamentsEnabled !== true ? 'Not Open Yet' : undefined;
+    (isAutomaticArena && arenaAccess?.tournamentsEnabled !== true ? 'Not Open Yet' : undefined) ??
+    entryFreeze.label;
   /* A failed read of the opening setup state is retried once immediately (see
      the effect below) and, if that also fails, once more on the page's next
      natural refresh. No timer and no loop: the flag is consumed when used. */
@@ -928,6 +992,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   const [openingSetupReadRevision, setOpeningSetupReadRevision] = useState(0);
   const refreshStandaloneWaitlistRef = useRef<(() => void) | null>(null);
   useVisibilityRefresh(() => {
+    if (!isVisibleRef.current) {
+      needsRefreshOnVisibleRef.current = true;
+      return;
+    }
+    needsRefreshOnVisibleRef.current = false;
     refreshStandaloneWaitlistRef.current?.();
     if (openingSetupReadFailedRef.current) {
       openingSetupReadFailedRef.current = false;
@@ -1079,6 +1148,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          itself still applies, so an explicit tab change filters the linked
          game out and closes its card exactly as it does any other (#8072). */
   const [searchParams, setSearchParams] = useSearchParams();
+  const [plainArrival] = useState(() => !searchParams.size);
   const academySearch = searchParams.toString();
   const [showAcademyFirstTwenty, setShowAcademyFirstTwenty] = useState(() =>
     hasActiveAcademyGraduationHandoff(academySearch)
@@ -1103,6 +1173,14 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     };
   }, [academySearch]);
   const urlSyncEnabled = !clubIdOverride;
+  useEffect(() => {
+    if (!urlSyncEnabled) return;
+    if (searchParams.get('bbj') !== '1') return;
+    setShowBBJInfo(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('bbj');
+    setSearchParams(next, { replace: true });
+  }, [urlSyncEnabled, searchParams, setSearchParams]);
   const [linkedGameId, setLinkedGameId] = useState<string | null>(() =>
     urlSyncEnabled ? searchParams.get('game') : null
   );
@@ -1527,6 +1605,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
        repaints from the new club's cache in the same commit when it has one,
        so a cached club still opens without a flash. */
     setClub(null);
+    setClubNames({});
     setTables([]);
     setTournaments([]);
     setLoading(true);
@@ -1604,6 +1683,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clubId]);
 
+  const clubHomeMountUidRef = useRef(0);
+  if (clubHomeMountUidRef.current === 0) {
+    nextClubHomeMountSeq += 1;
+    clubHomeMountUidRef.current = nextClubHomeMountSeq;
+  }
   const clubHomeChannelInstanceRef = useRef(0);
   // ── Realtime subscription: live table updates (player counts, status) ──
   useEffect(() => {
@@ -1614,8 +1698,12 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     let activeChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
     clubHomeChannelInstanceRef.current += 1;
     const mountInstanceId = clubHomeChannelInstanceRef.current;
+    const baseChannelKey = `club-tables-${clubId}`;
     const channelKey =
-      mountInstanceId > 1 ? `club-tables-${clubId}-${mountInstanceId}` : `club-tables-${clubId}`;
+      mountInstanceId > 1 || activeClubHomeTableChannelKeys.has(baseChannelKey)
+        ? `${baseChannelKey}-${clubHomeMountUidRef.current}-${mountInstanceId}`
+        : baseChannelKey;
+    activeClubHomeTableChannelKeys.add(channelKey);
     let playingRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     let occupancyTimer: ReturnType<typeof setInterval> | null = null;
     /* The jackpot feeds are ref-counted per club and per pool, so a table open
@@ -1653,7 +1741,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       stopRealtimeFeeds();
       setWsConnected(false);
       const resolvedId = await resolveClubUUID(clubId);
-      if (!isCurrent()) return;
+      if (!isCurrent() || !resolvedId) return;
       // UNION LAW (Dan 2026-08-20): remember the club the player entered
       // through. Buy-ins draw chips from THIS club and rake is earned for it,
       // so the club context must survive the hop into a union table.
@@ -1820,9 +1908,22 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          database it saturated is the one every hand and buy-in queues behind.
          get_club_players_playing answers the same question in ~50 ms, and two
          seconds of debounce turns a burst of seat events into one recount. */
+      const isLobbyVisibleNow = () =>
+        isVisibleRef.current &&
+        (typeof document === 'undefined' || document.visibilityState === 'visible');
+
       const refreshScopedPlaying = () => {
+        if (!isLobbyVisibleNow()) {
+          needsRefreshOnVisibleRef.current = true;
+          return;
+        }
         if (playingRefreshTimer) clearTimeout(playingRefreshTimer);
         playingRefreshTimer = setTimeout(async () => {
+          if (!isCurrent()) return;
+          if (!isLobbyVisibleNow()) {
+            needsRefreshOnVisibleRef.current = true;
+            return;
+          }
           const { data, error } = await supabase.rpc('get_club_players_playing', {
             p_club_key: resolvedId,
           });
@@ -2049,7 +2150,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       let occupancyInFlight = false;
       const pollOccupancy = async () => {
         if (!isCurrent() || occupancyInFlight || !isVisibleRef.current) return;
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+          needsRefreshOnVisibleRef.current = true;
+          return;
+        }
         occupancyInFlight = true;
         try {
           const q = supabase
@@ -2111,6 +2215,13 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         }
       };
       occupancyTimer = setInterval(() => {
+        if (
+          !isVisibleRef.current ||
+          (typeof document !== 'undefined' && document.visibilityState !== 'visible')
+        ) {
+          needsRefreshOnVisibleRef.current = true;
+          return;
+        }
         void pollOccupancy();
       }, 20_000);
 
@@ -2123,6 +2234,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           subscribed = true;
           if (firstSubscribe) {
             firstSubscribe = false;
+          } else if (!isLobbyVisibleNow()) {
+            needsRefreshOnVisibleRef.current = true;
           } else {
             // Re-armed after a drop: whatever happened in the gap is missing.
             void loadClubData(() => isMounted);
@@ -2142,17 +2255,20 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
     return () => {
       isMounted = false;
+      activeClubHomeTableChannelKeys.delete(channelKey);
       stopRealtimeFeeds();
       // Drop the factory FIRST. Removing the channel while its factory is
       // still registered is an invitation for the health monitor to rebuild
       // the one we are deliberately tearing down.
-      masterBus.removeChannelFactory(`club-tables-${clubId}`);
-      if (mountInstanceId > 1) masterBus.removeChannelFactory(channelKey);
-      if (activeChannel) {
-        if (mountInstanceId > 1) {
-          masterBus.removeRegisteredChannel(channelKey, activeChannel);
-        } else {
+      if (channelKey === `club-tables-${clubId}`) {
+        masterBus.removeChannelFactory(`club-tables-${clubId}`);
+        if (activeChannel) {
           masterBus.removeRegisteredChannel(`club-tables-${clubId}`, activeChannel);
+        }
+      } else {
+        masterBus.removeChannelFactory(channelKey);
+        if (activeChannel) {
+          masterBus.removeRegisteredChannel(channelKey, activeChannel);
         }
       }
     };
@@ -2164,7 +2280,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   // the device (clubIdResolver) — the wallet and every realtime filter that
   // keys on this can bind in the first render instead of one roundtrip later.
   const [resolvedClubId, setResolvedClubId] = useState<string | null>(() =>
-    clubId ? resolveClubUUIDSync(clubId) : null
+    clubId ? resolveKnownClubUUIDSync(clubId) : null
   );
 
   useEffect(() => {
@@ -2358,9 +2474,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       setResolvedClubId(null);
       return;
     }
+    let cancelled = false;
     resolveClubUUID(clubId)
-      .then(setResolvedClubId)
+      .then((uuid) => {
+        if (!cancelled) setResolvedClubId(uuid);
+      })
       .catch((e) => console.warn('[ClubHomePage] Failed to resolve clubId:', e));
+    return () => {
+      cancelled = true;
+    };
   }, [clubId]);
 
   /* Saved Advanced Filters are keyed per club, so they can only be read once
@@ -2700,6 +2822,13 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   const handleMemberUpdate = useCallback(
     (payload: { eventType?: string } | undefined) => {
       setAgentSetupRevision((revision) => revision + 1);
+      if (
+        !isVisibleRef.current ||
+        (typeof document !== 'undefined' && document.visibilityState !== 'visible')
+      ) {
+        needsRefreshOnVisibleRef.current = true;
+        return;
+      }
       const eventType = payload?.eventType ?? 'UPDATE';
       if (eventType === 'INSERT' || eventType === 'DELETE') {
         memberRefresh.refreshNow();
@@ -2718,17 +2847,25 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   useMasterBusChannel({
     channelName: clubId ? `club-members-${clubId}` : null,
     table: 'club_members',
-    filter: resolvedClubId ? `club_id=eq.${resolvedClubId}` : null,
+    filter: resolvedClubId && isUUID(resolvedClubId) ? `club_id=eq.${resolvedClubId}` : null,
     event: '*',
     onPayload: handleMemberUpdate,
-    enabled: !!resolvedClubId && !isAutomaticArena,
+    enabled: !!resolvedClubId && !isAutomaticArena && isUUID(resolvedClubId),
   });
 
   // ── Bus Listeners: cross-page event reactivity (subscribeDebounced) ──
   useEffect(() => {
     let isMounted = true;
     const reload = () => {
-      if (isMounted) loadClubDataRef.current(() => isMounted);
+      if (!isMounted) return;
+      if (
+        !isVisibleRef.current ||
+        (typeof document !== 'undefined' && document.visibilityState !== 'visible')
+      ) {
+        needsRefreshOnVisibleRef.current = true;
+        return;
+      }
+      loadClubDataRef.current(() => isMounted);
     };
 
     /* A club event may name the club by its UUID or by the id in the URL -
@@ -2777,8 +2914,12 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     // correct: a player coming back wants current data immediately, not up to
     // 90 seconds later.
     const runFallback = () => {
+      if (!isVisibleRef.current) needsRefreshOnVisibleRef.current = true;
       if (!isVisibleRef.current) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        needsRefreshOnVisibleRef.current = true;
+        return;
+      }
       refreshStandaloneWaitlistRef.current?.();
       reload();
     };
@@ -2809,7 +2950,13 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   useEffect(() => {
     const wasVisible = prevVisibleRef.current;
     prevVisibleRef.current = isVisible;
-    if (!wasVisible && isVisible && clubId) {
+    if (
+      (!wasVisible || needsRefreshOnVisibleRef.current) &&
+      isVisible &&
+      clubId &&
+      (typeof document === 'undefined' || document.visibilityState === 'visible')
+    ) {
+      needsRefreshOnVisibleRef.current = false;
       refreshStandaloneWaitlistRef.current?.();
       loadClubDataRef.current?.();
     }
@@ -2825,6 +2972,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     }
     loadingRef.current = true;
     reloadPendingRef.current = false;
+    needsRefreshOnVisibleRef.current = false;
     const loadToken = ++loadTokenRef.current;
     const callerIsMounted = getIsMounted;
     getIsMounted = () =>
@@ -2837,6 +2985,53 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
     try {
       if (getIsMounted && !getIsMounted()) return;
+
+      // Resolve auth user concurrently with the club lookup + clubs row fetch,
+      // and share one per-invocation club_members query across both the fast
+      // path and the authoritative chain (eliminates duplicate getAuthUser()
+      // and duplicate club_members round trips).
+      const sharedAuthPromise = getAuthUser().then(
+        (r) => r,
+        (error) => ({ data: { user: null }, error, failed: true as const })
+      );
+      const sharedMembershipPromises = new Map<
+        string,
+        Promise<{
+          data: { role?: any; status: string; chip_balance?: unknown } | null;
+          error: unknown;
+        }>
+      >();
+      const readSharedMembership = (
+        targetClubId: string,
+        targetUserId: string,
+        queryOverride?: () => PromiseLike<{ data: unknown; error: unknown }>
+      ) => {
+        const key = `${targetClubId}:${targetUserId}`;
+        const existing = sharedMembershipPromises.get(key);
+        if (existing) return existing;
+        const promise = Promise.resolve(
+          queryOverride
+            ? queryOverride()
+            : supabase
+                .from('club_members')
+                .select('role, status, chip_balance')
+                .eq('club_id', targetClubId)
+                .eq('user_id', targetUserId)
+                .maybeSingle()
+        ).then(
+          (r) => ({
+            data: r.data as {
+              role?: any;
+              status: string;
+              chip_balance?: unknown;
+            } | null,
+            error: r.error,
+          }),
+          (error) => ({ data: null, error })
+        );
+        sharedMembershipPromises.set(key, promise);
+        return promise;
+      };
 
       // Load club info — smart resolve: clubId may be UUID or integer club_id
       const { column: clubCol, value: clubVal } = await resolveClubLookupFilter(clubId);
@@ -2887,6 +3082,14 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       if (getIsMounted && !getIsMounted()) return;
       setClub(clubData);
 
+      // Pre-warm the single shared club_members lookup as soon as clubData.id is
+      // known so it runs in parallel with get_club_home, union_clubs, and
+      // fn_get_club_realtime_member_count.
+      const prewarmSession = readLocalSession();
+      if (!automaticMembershipRef.current && prewarmSession?.userId) {
+        void readSharedMembership(clubData.id, prewarmSession.userId);
+      }
+
       // ── ONE ROUND TRIP FOR THE WHOLE VISIBLE LOBBY ────────────────────────
       //
       // PERF 2026-08-23. Painting this page took SIX sequential round trips:
@@ -2929,156 +3132,181 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          load and by unmount, so a late answer knows it is stale. */
       const stale = () => loadToken !== loadTokenRef.current;
       const fastTournamentRevisionAtRead = tournamentRevisionRef.current;
-      Promise.resolve(supabase.rpc('get_club_home', { p_club_key: clubId }))
-        .then(async ({ data: home, error: homeErr }) => {
-          if (homeErr || !home || home.found !== true) return;
-          if (stale() || (getIsMounted && !getIsMounted())) return;
+      const isLightningClubArena = isLightningClubArenaRef.current;
+      if (listsPaintedRef.current) {
+        if (!isLightningClubArena) {
+          Promise.resolve(supabase.rpc('get_club_players_playing', { p_club_key: clubData.id }))
+            .then(({ data, error }) => {
+              if (error || stale() || (getIsMounted && !getIsMounted())) return;
+              const next = Number(data);
+              if (Number.isFinite(next)) setPlayersPlaying(next);
+            })
+            .catch(() => {
+              // Warm count refresh is non-fatal; realtime and authoritative reads continue.
+            });
+        }
+      } else {
+        Promise.resolve(supabase.rpc('get_club_home', { p_club_key: clubId }))
+          .then(async ({ data: home, error: homeErr }) => {
+            if (homeErr || !home || home.found !== true) return;
+            if (stale() || (getIsMounted && !getIsMounted())) return;
 
-          /**
-           * PLAYERS CURRENTLY PLAYING.
-           *
-           * clubs.online_count is a denormalised column nothing keeps current,
-           * so get_club_home counts occupied live seats directly. The RPC now
-           * applies the same club/union visibility scope as the two game lists:
-           * a standalone club sees only its own players, and a union-attached
-           * club sees the players in the games available from that lobby.
-           * No club may inherit the platform-wide total from another room.
-           *
-           * SET BEFORE THE lobbyPainted GUARD, deliberately. That guard exists
-           * to stop a stale SNAPSHOT OF THE LISTS painting over fresher rows;
-           * this number is not in the lists and has no fresher writer. Behind
-           * the guard it was skipped on every warm load where the chain won
-           * the race, and the header fell back to the stale 12 - which is
-           * precisely the flapping being fixed here.
-           */
-          if (typeof home.players_playing === 'number') {
-            setPlayersPlaying(home.players_playing);
-          }
-
-          if (lobbyPainted) return; // the real chain already answered
-
-          /* WARM RELOAD: the authoritative chain has already painted this
-             club's lists, and its rows carry five columns this RPC does not
-             select. Painting now can only take information away, which is the
-             card-jumping Dan recorded. The fast path exists to remove
-             first-paint latency and there is none left to remove here.
-
-             NOT `hasDataRef` - that is seeded from a boot cache holding no
-             tournaments, so gating on it would skip the fast path on exactly
-             the visit that needs it and leave the MTT board blank. See the
-             declaration of listsPaintedRef. Cleared per club by the reset
-             effect, so switching clubs still gets the speed-up. */
-          if (listsPaintedRef.current) return;
-
-          if (stale() || (getIsMounted && !getIsMounted())) return;
-          lobbyPainted = true;
-          try {
-            if (home.club) {
-              setClub((prev) => ({
-                ...(prev || {}),
-                ...home.club,
-                member_count: home.member_count ?? home.club.member_count,
-              }));
+            /**
+             * PLAYERS CURRENTLY PLAYING.
+             *
+             * clubs.online_count is a denormalised column nothing keeps current,
+             * so get_club_home counts occupied live seats directly. The RPC now
+             * applies the same club/union visibility scope as the two game lists:
+             * a standalone club sees only its own players, and a union-attached
+             * club sees the players in the games available from that lobby.
+             * No club may inherit the platform-wide total from another room.
+             *
+             * SET BEFORE THE lobbyPainted GUARD, deliberately. That guard exists
+             * to stop a stale SNAPSHOT OF THE LISTS painting over fresher rows;
+             * this number is not in the lists and has no fresher writer. Behind
+             * the guard it was skipped on every warm load where the chain won
+             * the race, and the header fell back to the stale 12 - which is
+             * precisely the flapping being fixed here.
+             */
+            if (typeof home.players_playing === 'number') {
+              setPlayersPlaying(home.players_playing);
             }
-            if (Array.isArray(home.tables)) setTables((prev) => mergeFastRows(prev, home.tables));
-            if (Array.isArray(home.tournaments)) {
-              const fastTournaments = reconcileTournamentLobbyRead(
-                home.tournaments,
-                tournamentReadChangesRef.current,
-                fastTournamentRevisionAtRead
-              );
-              setTournaments((prev) => mergeFastRows(prev, fastTournaments));
-            }
-            if (home.union_id) {
-              setIsInUnion(true);
-              setUnionIdForCreate(home.union_id);
-            }
-            /* id -> name for every club whose games can land on this board.
-               A union lobby lists games from several clubs side by side and
-               had no way to say whose was whose. */
             if (home.club_names && typeof home.club_names === 'object') {
               setClubNames(home.club_names as Record<string, string>);
             }
-            // Force a status check to ensure non-members and pending members get sent to the Invite page.
-            let localSession = readLocalSession();
-            if (!localSession?.userId) {
-              const authRes = await getAuthUser();
-              if (authRes?.data?.user?.id) {
-                localSession = { userId: authRes.data.user.id } as any;
+
+            if (lobbyPainted) return; // the real chain already answered
+
+            /* WARM RELOAD: the authoritative chain has already painted this
+               club's lists, and its rows carry five columns this RPC does not
+               select. Painting now can only take information away, which is the
+               card-jumping Dan recorded. The fast path exists to remove
+               first-paint latency and there is none left to remove here.
+
+               NOT `hasDataRef` - that is seeded from a boot cache holding no
+               tournaments, so gating on it would skip the fast path on exactly
+               the visit that needs it and leave the MTT board blank. See the
+               declaration of listsPaintedRef. Cleared per club by the reset
+               effect, so switching clubs still gets the speed-up. */
+            if (listsPaintedRef.current) return;
+
+            if (stale() || (getIsMounted && !getIsMounted())) return;
+            lobbyPainted = true;
+            try {
+              if (home.club) {
+                setClub((prev) => ({
+                  ...(prev || {}),
+                  ...home.club,
+                  member_count: home.member_count ?? home.club.member_count,
+                }));
               }
-            }
-            if (automaticMembershipRef.current) {
-              /* An arena whose membership the server grants automatically has
-                 no `club_members` row to read and no invite page to be sent
-                 to, and ArenaAccessBoundary verified the entitlement before
-                 this page mounted. Guarding only the eviction was not enough:
-                 the read itself dereferenced `home.club.id`, and the fast-path
-                 payload carries no club row for the arena, so every arena load
-                 threw here and lost the fast path with it. */
-            } else if (localSession?.userId) {
-              const { data: memStat, error: memErr } = await supabase
-                .from('club_members')
-                .select('status')
-                .eq('club_id', home.club.id)
-                .eq('user_id', localSession.userId)
-                .maybeSingle();
-              /* A FAILED READ IS NOT "NOT A MEMBER" (2026-08-28 audit).
-                 `error` was discarded here, and Supabase resolves
-                 `{ data: null, error }` on a query-level failure — so a
-                 timeout, a 500 or an RLS hiccup was indistinguishable from a
-                 stranger, and a paid-up member on a flaky connection was
-                 ejected from their own club onto the invite screen with no
-                 explanation. That is the exact anti-pattern this file's own
-                 doctrine forbids a hundred lines below ("the database has
-                 been timing statements out under load all day"), and which
-                 loadMyGameStates already handles correctly.
+              if (Array.isArray(home.tables)) setTables((prev) => mergeFastRows(prev, home.tables));
+              if (Array.isArray(home.tournaments)) {
+                const fastTournaments = reconcileTournamentLobbyRead(
+                  home.tournaments,
+                  tournamentReadChangesRef.current,
+                  fastTournamentRevisionAtRead
+                );
+                setTournaments((prev) => mergeFastRows(prev, fastTournaments));
+              }
+              if (home.union_id) {
+                setIsInUnion(true);
+                setUnionIdForCreate(home.union_id);
+              }
+              /* id -> name for every club whose games can land on this board.
+                 A union lobby lists games from several clubs side by side and
+                 had no way to say whose was whose. */
+              if (home.club_names && typeof home.club_names === 'object') {
+                setClubNames(home.club_names as Record<string, string>);
+              }
+              // Force a status check to ensure non-members and pending members get sent to the Invite page.
+              let localSession = readLocalSession();
+              if (!localSession?.userId) {
+                const authRes = await sharedAuthPromise;
+                if (authRes?.data?.user?.id) {
+                  localSession = { userId: authRes.data.user.id } as any;
+                }
+              }
+              if (automaticMembershipRef.current) {
+                /* An arena whose membership the server grants automatically has
+                   no `club_members` row to read and no invite page to be sent
+                   to, and ArenaAccessBoundary verified the entitlement before
+                   this page mounted. Guarding only the eviction was not enough:
+                   the read itself dereferenced `home.club.id`, and the fast-path
+                   payload carries no club row for the arena, so every arena load
+                   threw here and lost the fast path with it. */
+              } else if (localSession?.userId) {
+                const { data: memStat, error: memErr } = await readSharedMembership(
+                  home.club.id,
+                  localSession.userId,
+                  () =>
+                    supabase
+                      .from('club_members')
+                      .select('role, status, chip_balance')
+                      .eq('club_id', home.club.id)
+                      .eq('user_id', localSession!.userId)
+                      .maybeSingle()
+                );
+                /* A FAILED READ IS NOT "NOT A MEMBER" (2026-08-28 audit).
+                   `error` was discarded here, and Supabase resolves
+                   `{ data: null, error }` on a query-level failure — so a
+                   timeout, a 500 or an RLS hiccup was indistinguishable from a
+                   stranger, and a paid-up member on a flaky connection was
+                   ejected from their own club onto the invite screen with no
+                   explanation. That is the exact anti-pattern this file's own
+                   doctrine forbids a hundred lines below ("the database has
+                   been timing statements out under load all day"), and which
+                   loadMyGameStates already handles correctly.
 
-                 Eviction now requires PROOF: a successful read that says the
-                 viewer is not active/approved. An unreadable answer leaves
-                 them where they are — the club's own RLS is the real gate,
-                 so a genuine non-member still sees nothing.
+                   Eviction now requires PROOF: a successful read that says the
+                   viewer is not active/approved. An unreadable answer leaves
+                   them where they are — the club's own RLS is the real gate,
+                   so a genuine non-member still sees nothing.
 
-                 The EVICTION ITSELF goes through `bounceToInvite` (in-tab
-                 lobby round 2): on the club's own route that is the same
-                 redirect as before, but embedded in a table tab it renders a
-                 panel instead of navigating, because a route change there
-                 collapses MultiTablePage and takes the action bar with it
-                 while the player's other tables are still dealing. */
-              if (memErr) {
-                reportError(memErr, 'ClubHomePage.fastPath.membership_unreadable', {
-                  clubId: home.club.id,
-                });
-              } else if (!memStat || !['active', 'approved'].includes(memStat.status)) {
+                   The EVICTION ITSELF goes through `bounceToInvite` (in-tab
+                   lobby round 2): on the club's own route that is the same
+                   redirect as before, but embedded in a table tab it renders a
+                   panel instead of navigating, because a route change there
+                   collapses MultiTablePage and takes the action bar with it
+                   while the player's other tables are still dealing. */
+                if (memErr) {
+                  reportError(memErr, 'ClubHomePage.fastPath.membership_unreadable', {
+                    clubId: home.club.id,
+                  });
+                } else if (!memStat || !['active', 'approved'].includes(memStat.status)) {
+                  bounceToInvite();
+                  return;
+                }
+              } else {
+                /* No local session AND the auth read did not produce a user. On
+                   the fast path that is genuinely "signed out" — `readLocalSession`
+                   is a synchronous localStorage read, so there is no timeout to
+                   confuse it with. */
                 bounceToInvite();
                 return;
               }
-            } else {
-              /* No local session AND the auth read did not produce a user. On
-                 the fast path that is genuinely "signed out" — `readLocalSession`
-                 is a synchronous localStorage read, so there is no timeout to
-                 confuse it with. */
-              bounceToInvite();
-              return;
-            }
 
-            if (home.membership) {
-              setUserRole((home.membership.role as ClubRole) || 'player');
-              const chipBal = Number((home.membership as { chip_balance?: unknown }).chip_balance);
-              if (Number.isFinite(chipBal)) setClubMemberBalance(chipBal);
+              if (home.membership) {
+                setUserRole((home.membership.role as ClubRole) || 'player');
+                const chipBal = Number(
+                  (home.membership as { chip_balance?: unknown }).chip_balance
+                );
+                if (Number.isFinite(chipBal)) setClubMemberBalance(chipBal);
+              }
+              const bal = Number(home.bbj?.main_balance);
+              if (Number.isFinite(bal)) setJackpotAmount(bal);
+              if (home.bbj?.id) setBbjPoolId(home.bbj.id);
+              hasDataRef.current = true;
+              setLoading(false);
+            } catch (e) {
+              reportError(e, 'ClubHomePage.fastPath');
             }
-            const bal = Number(home.bbj?.main_balance);
-            if (Number.isFinite(bal)) setJackpotAmount(bal);
-            if (home.bbj?.id) setBbjPoolId(home.bbj.id);
-            hasDataRef.current = true;
-            setLoading(false);
-          } catch (e) {
-            reportError(e, 'ClubHomePage.fastPath');
-          }
-        })
-        .catch(() => {
-          // Best effort only. The authoritative chain below is untouched, so a
-          // failure here costs the speed-up and nothing else.
-        });
+          })
+          .catch(() => {
+            // Best effort only. The authoritative chain below is untouched, so a
+            // failure here costs the speed-up and nothing else.
+          });
+      }
 
       // Use resolved UUID for all downstream FK queries
       const resolvedId = clubData.id;
@@ -3170,7 +3398,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          club had been set but BEFORE tables and tournaments were, so a
          perfectly healthy club rendered empty behind a "Failed To Load Club
          Data" toast. */
-      const authRes = await getAuthUser();
+      const authRes = await sharedAuthPromise;
       const authUser = authRes?.data?.user ?? null;
       if (!authUser) {
         if (getIsMounted && !getIsMounted()) return;
@@ -3211,12 +3439,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
            on their existing paths without a round trip. */
         const memberResult = automaticMembershipRef.current
           ? { data: null, error: null }
-          : await supabase
-              .from('club_members')
-              .select('role, status, chip_balance')
-              .eq('club_id', resolvedId)
-              .eq('user_id', authUser.id)
-              .maybeSingle();
+          : await readSharedMembership(resolvedId, authUser.id);
 
         /* Same rule as the fast path above: eviction requires PROOF, never a
            failed read. `memberResult.error` was discarded here, so any
@@ -3587,7 +3810,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
            a Diamond Spin's card can advertise its own table's top
            (withDiamondSpinCeilings below). */
           .select(
-            'format_contract, id, name, game_type, buy_in_amount, buy_in_fee, guaranteed_prize, start_time, status, current_players, max_players, starting_chips, club_id, tournament_type, satellite_target_id, satellite_target, variant, table_size, min_players, satellite_seats, late_reg_mins, late_reg_levels, rebuy_levels, prize_pool_finalized, started_at, current_level, blind_structure, level_started_at, spin_multiplier, prize_pool, is_bounty, bounty_amount, is_pko, is_mystery_bounty, is_pinned, is_vip_only, label_as_new, hide_club_name, is_rebuy, is_reentry, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, on_break, break_ends_at, synchronized_breaks, is_private, is_xmtt, union_id, blind_speed, ' +
+            'format_contract, id, name, game_type, free_buy, buy_in_amount, buy_in_fee, guaranteed_prize, start_time, status, current_players, max_players, starting_chips, club_id, tournament_type, satellite_target_id, satellite_target, variant, table_size, min_players, satellite_seats, late_reg_mins, late_reg_levels, rebuy_levels, prize_pool_finalized, started_at, current_level, blind_structure, level_started_at, spin_multiplier, prize_pool, is_bounty, bounty_amount, is_pko, is_mystery_bounty, is_pinned, is_vip_only, label_as_new, hide_club_name, is_rebuy, is_reentry, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, on_break, break_ends_at, synchronized_breaks, is_private, is_xmtt, union_id, blind_speed, ' +
               (includeArtwork ? 'mtt_artwork, ' : '') +
               TOURNAMENT_ARENA_EMBED,
             { count: 'exact' }
@@ -3716,6 +3939,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       reportSlowLoadIfNeeded('ClubHomePage.loadClubData', loadStartedAtMs, undefined, {
         clubId: resolvedId,
         isUnion: Boolean(clubData.is_union),
+        quiet: lobbyPainted,
       });
 
       // From here the authoritative data is in hand; the fast path above must
@@ -3824,7 +4048,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
         // The warm fast path cannot remove old rows. A confirmed empty read
         // may do so, but a failed or cache-only scope cannot prove absence.
-        listsPaintedRef.current = true;
         if (allTournaments.length > 0) {
           setTournaments(allTournaments);
           tournamentsRead = true;
@@ -3843,7 +4066,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         // first-paint RPC may still finish after this complete read.
       }
       // A failed or unconfirmed half is not a loaded list; the next load retries.
-      if (tablesRead && tournamentsRead) setGameListsLoaded(true);
+      if (tablesRead && tournamentsRead) {
+        listsPaintedRef.current = true;
+        setGameListsLoaded(true);
+      }
       // The tournament window is complete or failed; only cash retains a row cap.
       setCountsCapped(tableCapped);
 
@@ -3969,17 +4195,22 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
        later edit cannot accidentally filter the unstamped state. */
     const tables = boardTables;
 
-    /* Advanced Filters apply to the tab they were saved on. On ALL there is no
-       single tab to read, so they do not apply. Fixed-limit has its own explicit
-       Include Limit control and is off by default (owner November 3). */
-    const advType = gameType === 'ALL' ? null : (gameType as FilterGameType);
-    const advSpec = advType && advType !== 'ALL' ? FILTER_SPECS[advType] : undefined;
-    const advValue = advType ? advFilters[advType] : undefined;
+    /* Advanced Filters apply to the active cash tab, including ALL (Dan 2026-12-21).
+       Fixed-limit stays opt-in on ALL unless Include Limit is toggled or the player
+       explicitly selects a fixed-limit game chip in ALL filters. */
+    const advType = gameType as FilterGameType;
+    const advSpec = FILTER_SPECS[advType];
+    const advValue = advFilters[advType];
+    const explicitFixedLimit =
+      gameType === 'ALL' && Boolean(advValue?.games.some((key) => isFixedLimitVariant(key)));
 
     const rows = tables.filter((table) => {
       if (!cashBoardVisible(table as unknown as LobbyTableRow, showEmptyTables)) return false;
       if (gameType !== 'ALL' && cashKind(table) !== gameType) return false;
-      if (!cashVariantVisible(table.game_variant, gameType, includeFixedLimit)) return false;
+      if (
+        !cashVariantVisible(table.game_variant, gameType, includeFixedLimit || explicitFixedLimit)
+      )
+        return false;
 
       if (gameType === 'ALL' && cashStatusFilter === 'RUNNING') {
         const status = String(table.status).toUpperCase();
@@ -4056,7 +4287,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
    * same answer, so it is computed once here rather than twice in the markup.
    */
   const narrowing = useMemo(() => {
-    const fSpec = FILTER_SPECS[gameType as Exclude<FilterGameType, 'ALL'>];
+    const fSpec =
+      gameType === 'ALL' && !showsCash ? undefined : FILTER_SPECS[gameType as FilterGameType];
     const fVal = advFilters[gameType as FilterGameType];
     const allStatusFiltered = gameType === 'ALL' && allStatusFilter !== 'ALL';
     const filtered =
@@ -4069,7 +4301,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       tabbed: gameType !== 'ALL',
       any: filtered || gameType !== 'ALL' || favoritesOnly,
     };
-  }, [gameType, advFilters, favoritesOnly, allStatusFilter, notedFilter.active]);
+  }, [gameType, showsCash, advFilters, favoritesOnly, allStatusFilter, notedFilter.active]);
 
   /**
    * Clear EVERY narrowing at once.
@@ -5015,6 +5247,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           name: t.name,
           buy_in_amount: t.buy_in_amount,
           buy_in_fee: t.buy_in_fee,
+          free_buy: (t as { free_buy?: boolean | null }).free_buy ?? null,
+          tournament_type: (t as { tournament_type?: string | null }).tournament_type ?? null,
           /* 2026-08-25 audit: this payload carried only the two money fields,
              so the ONE shared Sign Up card was materially shorter here than on
              the details page — no Bounty row, no Start Time — for the same
@@ -6042,12 +6276,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     <button
       type="button"
       className={`game-bar__filter-btn ${(() => {
-        if (gameType === 'ALL') {
-          return sortKey !== 'recommended' || includeFixedLimit || showEmptyTables ? 'is-set' : '';
-        }
-        const fSpec = FILTER_SPECS[gameType as Exclude<FilterGameType, 'ALL'>];
+        const fSpec =
+          gameType === 'ALL' && !showsCash ? undefined : FILTER_SPECS[gameType as FilterGameType];
         const fVal = advFilters[gameType as FilterGameType];
-        const isFilt = fSpec && fVal && isFilterActive(fSpec, fVal);
+        const isFilt = Boolean(fSpec && fVal && isFilterActive(fSpec, fVal));
+        if (gameType === 'ALL') {
+          return isFilt || sortKey !== 'recommended' || includeFixedLimit || showEmptyTables
+            ? 'is-set'
+            : '';
+        }
         return isFilt || sortKey !== 'recommended' || (showsCash && showEmptyTables)
           ? 'is-set'
           : '';
@@ -6065,8 +6302,17 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   );
 
   return (
-    <div className="club-home club-home--unified-mobile">
+    <div className="club-home club-home--unified-mobile" ref={homeRef}>
       <GlobalUXIndicators wsConnected={wsConnected} />
+      {plainArrival &&
+        !clubIdOverride &&
+        isVisible &&
+        !isAutomaticArena &&
+        !panelOpen &&
+        !showShareSheet &&
+        !showOpeningWizard &&
+        !showAcademyFirstTwenty &&
+        matchesClubParam(club, clubId) && <PokerTutorial club />}
 
       {/* ── NO CLUB MESSAGE ENTRY POPUP (Dan 2026-12-12) ─────────────────────
           "when new players join the kings club, or any other club, they get hit
@@ -6089,13 +6335,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           on every device and broke the house no-emoji-in-source rule. All of
           them are inline SVG on currentColor now — see LobbyIcons.tsx.
       ═══════════════════════════════════════════════════════════════════ */}
-      <div className="club-lobby-frame">
-        <section className="club-mobile-welcome" aria-labelledby="club-mobile-welcome-title">
-          <span>Welcome To The</span>
-          <h1 id="club-mobile-welcome-title" title={club.name}>
-            {club.name}
-          </h1>
-        </section>
+      <ClubLobbyFrame club={club} automatic={isAutomaticArena}>
+        {isAutomaticArena && (
+          <section className="club-mobile-welcome" aria-labelledby="club-mobile-welcome-title">
+            <span>Welcome To The</span>
+            <h1 id="club-mobile-welcome-title" title={club.name}>
+              {club.name}
+            </h1>
+          </section>
+        )}
 
         {/* The retired phone strip with its own inline editor used to live
           here (removed 2026-09-03). The club message now lives in the single
@@ -6105,6 +6353,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           {/* ── Club identity + wallet ── */}
           <div className="lobby-top__main">
             <ClubIdentityCard
+              wallet={
+                !isAutomaticArena && (
+                  <LobbyPlayerWalletRow
+                    userId={currentUser?.id}
+                    clubId={clubId}
+                    clubBalance={clubMemberBalance}
+                  />
+                )
+              }
               className="lobby-top__identity"
               clubName={club.name}
               logoUrl={
@@ -6207,28 +6464,14 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                       : 'No Pool'
                 }`}
               >
-                <ClubBBJShell className="lobby-bbj__shell" />
+                {isAutomaticArena && <ClubBBJShell className="lobby-bbj__shell" />}
                 <span className="lobby-bbj__label">Bad Beat Jackpot</span>
                 {isAutomaticArena && diamondJackpot ? (
                   <DiamondJackpotReadout amount={diamondJackpot.main_balance} />
                 ) : (
-                  <strong className="lobby-bbj__amount">
-                    {jackpotAmount > 0
-                      ? jackpotAmount.toLocaleString('en-US', {
-                          minimumFractionDigits: isAutomaticArena ? 0 : 2,
-                          maximumFractionDigits: isAutomaticArena ? 0 : 2,
-                        })
-                      : '-'}
-                  </strong>
+                  <ClubJackpotAmount amount={jackpotAmount} />
                 )}
               </button>
-            )}
-            {!isAutomaticArena && (
-              <LobbyPlayerWalletRow
-                userId={currentUser?.id}
-                clubId={clubId}
-                clubBalance={clubMemberBalance}
-              />
             )}
             {/* THE CLUB MESSAGE, UNDER THE WALLET (Dan 2026-12-06): "Under the
               Player Wallet Balance should be a space for the Club Message, the
@@ -6243,6 +6486,23 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               message={club.lobby_message}
               canEdit={noticeEditable}
             />
+            {!isAutomaticArena && (
+              <KingsClubLobbyOfferStrip
+                clubId={club.id}
+                clubNumber={club.club_id}
+                userId={currentUser?.id}
+              />
+            )}
+            {!isAutomaticArena && <ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />}
+            {isOwner && !isAutomaticArena && (
+              <button
+                type="button"
+                className="club-membership-design"
+                onClick={() => navigate(`/clubs/${club.id}/settings#settings-lobby`)}
+              >
+                Edit Lobby Design
+              </button>
+            )}
           </div>
 
           {/* ── NO SEARCH BOX ────────────────────────────────────────────────
@@ -6289,6 +6549,23 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             counts and working Join buttons for a platform that is
             deliberately standing still. Renders nothing outside a break. */}
           <MaintenanceBreakBanner />
+          {/* LIGHTNING PRIME TIME (Dan 2026-12-17, 5 PM-11 PM Chicago): the
+            server names the running Lightning games and their live counts;
+            one tap opens the same door a Lightning card opens. Renders
+            nothing outside the window or when no game is running. */}
+          <TriviaLiveBanner signedIn={Boolean(currentUserId)} userId={currentUserId} />
+          {currentUserId && club?.id && (
+            <Suspense fallback={null}>
+              <LazyPromoExpiryBanner
+                clubId={club.id}
+                onPlayNow={() => {
+                  document
+                    .getElementById('lobby-game-section-controls')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+              />
+            </Suspense>
+          )}
           {showAcademyFirstTwenty && (
             <Suspense fallback={null}>
               <LazyAcademyFirstTwentyLobbyBanner
@@ -6725,7 +7002,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               initialType={gameType as FilterGameType}
               allowedTypes={
                 gameSection === 'cash'
-                  ? (CASH_TYPES as FilterGameType[])
+                  ? ([gameType] as FilterGameType[])
                   : (TOURNAMENT_TYPES as FilterGameType[])
               }
               onClose={() => {
@@ -6750,7 +7027,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                   ? SORT_OPTIONS.filter((option) => option.key !== 'starting_soon')
                   : SORT_OPTIONS
               }
-              sortOnly={gameType === 'ALL'}
+              sortOnly={gameType === 'ALL' && !showsCash}
               noteVisibility={
                 notedFilter.options.length > 0
                   ? {
@@ -7066,7 +7343,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               })()}
           </div>
         </section>
-      </div>
+      </ClubLobbyFrame>
 
       {/* ═══════════════════════════════════════════════════════════════════
           SELECTED GAME LOBBY — CasinoPlaque panel (renders ONLY for the

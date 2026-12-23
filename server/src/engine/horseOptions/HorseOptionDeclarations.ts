@@ -92,6 +92,10 @@ export interface HorseOptionDeclaration {
     | { readonly none: string };
   readonly league?: readonly DeclaredLeagueMatchup[];
   readonly referenceDecisionSources?: Readonly<Record<string, string>>;
+  /** Every measured table (a .json / .data.ts the option prices on) with its fit window and whose play it measures
+   *  (stale24 2026-12-20; checked in full by tests/a-measured-table-declares-its-fit-window.law.test.ts through
+   *  scripts/ops/horse-measured-tables-lib.mjs). */
+  readonly measuredTables?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly secondLookIsNotLive?: Readonly<
     Partial<Record<DeclaredSecondLookKind, Readonly<Record<string, readonly [number, string]>>>>
   >;
@@ -167,6 +171,7 @@ const OPTION_FIELDS = new Set([
   'actedReceipts',
   'league',
   'referenceDecisionSources',
+  'measuredTables',
   'secondLookIsNotLive',
 ]);
 /** What an amendment may add to an existing option: receipts and the lists keyed by receipt or file, never the
@@ -180,6 +185,7 @@ const AMENDMENT_FIELDS = new Set([
   'omahaReferenceRuleBasis',
   'league',
   'referenceDecisionSources',
+  'measuredTables',
   'secondLookIsNotLive',
 ]);
 
@@ -471,6 +477,28 @@ export function validateHorseOptionDeclaration(
           problems.push(`${at}: referenceDecisionSources.${p} gives a reason`);
       }
   }
+  // A MEASURED TABLE SAYS WHEN IT WAS FITTED AND WHOSE PLAY IT MEASURES (stale24, 2026-12-20): the shape here, every
+  // field in full in scripts/ops/horse-measured-tables-lib.mjs (measuredTableProblems), run by the law
+  // tests/a-measured-table-declares-its-fit-window.law.test.ts over every declaration.
+  if (value.measuredTables !== undefined) {
+    if (!isObj(value.measuredTables))
+      problems.push(
+        `${at}: measuredTables maps table paths to { options, whose, measures, fitWindow, ... }`
+      );
+    else
+      for (const [p, r] of Object.entries(value.measuredTables)) {
+        if (!SOURCE_PATH.test(p) || p.includes('..'))
+          problems.push(`${at}: measuredTables path ${p} is a server-relative src/ path`);
+        if (
+          !isObj(r) ||
+          !Array.isArray(r.options) ||
+          (r.notMeasured === undefined && !isObj(r.fitWindow))
+        )
+          problems.push(
+            `${at}: measuredTables.${p} gives options and a fitWindow ({ from, to, recorded } or { unknown }), or notMeasured`
+          );
+      }
+  }
   if (value.secondLookIsNotLive !== undefined) {
     const s = value.secondLookIsNotLive;
     if (!isObj(s))
@@ -557,6 +585,9 @@ export function validateHorseOptionDeclaration(
     ...(league !== undefined ? { league } : {}),
     ...(value.referenceDecisionSources !== undefined
       ? { referenceDecisionSources: value.referenceDecisionSources as Record<string, string> }
+      : {}),
+    ...(value.measuredTables !== undefined
+      ? { measuredTables: value.measuredTables as HorseOptionDeclaration['measuredTables'] }
       : {}),
     ...(value.secondLookIsNotLive !== undefined
       ? {

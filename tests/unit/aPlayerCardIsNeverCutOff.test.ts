@@ -13,6 +13,8 @@ import {
   rosterCardPitchFor,
 } from '../../src/lib/rosterCardPitch';
 
+import { rosterOffsets, rosterStart } from '../../src/hooks/useRosterWindow';
+
 const root = resolve(__dirname, '../..');
 const PAGE = readFileSync(resolve(root, 'src/pages/ClubMembersPage.tsx'), 'utf8');
 const SPEC = readFileSync(resolve(root, 'tests/e2e/css/club-members-containment.spec.ts'), 'utf8');
@@ -26,6 +28,31 @@ describe('a player card is never cut off', () => {
     // The spec checks the seated table line and the online status too: the
     // table name is the line that ran off the bottom of the card.
     expect(SPEC).toMatch(/\.member-online, \.member-seated,/);
+  });
+
+  it('uses the directory pitch for scrolling and the card, including the narrowest phones', () => {
+    expect(PAGE).toContain("rosterCardPitchFor(window.innerWidth, 'directory')");
+    expect(PAGE).toContain('itemHeight: rowHeight');
+    const widths = [320, 360, 361, 375, 393, 480, 481, 768, 1440];
+    const heights = widths.map((width) => rosterCardPitchFor(width, 'directory'));
+    expect(heights).toEqual([...heights].sort((a, b) => b - a));
+    expect(heights[0]).toBeGreaterThan(heights[4]);
+    expect(heights[4]).toBeGreaterThan(heights.at(-1)!);
+  });
+
+  it('reserves additional room only for a measured player, including after Live Now re-orders', () => {
+    const alice = { user_id: 'alice' };
+    const bob = { user_id: 'bob' };
+    const eve = { user_id: 'eve' };
+    const tall = new Map([['bob', 237]]);
+    const offsets = rosterOffsets([alice, bob, eve], tall, 138);
+    expect(offsets).toEqual([0, 138, 375, 513]);
+    expect(rosterStart(offsets, 0, 5)).toBe(0);
+    expect(rosterStart(offsets, 374, 0)).toBe(1);
+    expect(rosterStart(offsets, 375, 0)).toBe(2);
+    expect(rosterStart(offsets, 375, 1)).toBe(1);
+    expect(rosterOffsets([bob, eve, alice], tall, 138)).toEqual([0, 237, 375, 513]);
+    expect(rosterOffsets([eve, alice], tall, 138)).toEqual([0, 138, 276]);
   });
 
   it('gives the status line the full card width', () => {

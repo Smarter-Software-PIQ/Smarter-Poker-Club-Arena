@@ -5,9 +5,9 @@
  * Earn Diamonds, the Lightning entry and Flash Pool wear the arena workspace.
  * Each page's own sheet dresses only that page (every rule under its arena
  * root), so a game page or the lobby that loads the same chunk never picks it
- * up. The Diamond Spins tabs take an opt-in `arena` prop that only Earn
- * Diamonds passes; the wheel, the bonus games and Mines / Crossing / Plinko
- * keep their printed links. Each rule here is the shape of a regression that
+ * up. The Diamond Spins tabs take an opt-in `arena` prop for Earn Diamonds
+ * and the bonus game picker. The wheel and playable games keep their
+ * printed links. Each rule here is the shape of a regression that
  * would leak the arena onto another host or bring a painted frame back.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -62,11 +62,14 @@ describe('Earn Diamonds wears the arena workspace, scoped to its page', () => {
     ownsNoNewDress(css);
   });
 
-  it('only Earn Diamonds passes the tabs their arena dress', () => {
+  it('only Earn Diamonds and the bonus game picker opt in to the arena tabs', () => {
     const hosts = sources('src').filter((path) =>
       /<DiamondSpinsTabs\b[^>]*\barena\b/.test(read(path))
     );
-    expect(hosts).toEqual([join('src', 'pages', 'DiamondEarnPage.tsx')]);
+    expect(hosts.sort()).toEqual([
+      join('src', 'pages', 'DiamondEarnPage.tsx'),
+      join('src', 'pages', 'DiamondGamesPage.tsx'),
+    ]);
     const tabs = read('src/components/games/DiamondSpinsTabs.tsx');
     expect(tabs).toContain("arena ? 'arena-switch' : styles.spinsTabs");
   });

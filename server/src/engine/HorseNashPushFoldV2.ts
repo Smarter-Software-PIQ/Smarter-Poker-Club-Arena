@@ -170,6 +170,11 @@ export function nashV2JamProbability(args: {
   return upTo === null ? null : probabilityAt(upTo, args.depthBB);
 }
 
+/**
+ * PLAYERS BEHIND: none are priced. This is the equilibrium of the FIRST caller with the hand over when he calls; somebody behind
+ * him comes in 55 to 67% of the time when two or more can still act, and its marginal calls then lose
+ * (holdemTournamentColdCallPricesThePlayersBehind prices them; aHoldemTournamentColdCallPricesThePlayersBehind.law.test.ts).
+ */
 export function nashV2CallProbability(args: {
   hand: string | null;
   jammerBehind: number;
@@ -187,6 +192,54 @@ export function nashV2CallProbability(args: {
     args.bubble ?? 1
   );
   return upTo === null ? null : probabilityAt(upTo, args.depthBB);
+}
+
+/** The call thresholds of every class of one table cell, read once and kept (they are constants of the table). */
+const CALL_UP_TO_KEPT = new Map<string, Float64Array | null>();
+
+/**
+ * nashV2CallProbability of all 169 classes (DATA.classes order) at once: the same thresholds and the same arithmetic,
+ * with the thresholds of a (players behind, caller kind, ante, bubble) cell read once and kept. Null where a class has
+ * no threshold (nashV2CallProbability is null there). Read by holdemFirstCallerRangeKept
+ * (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole, default OFF) and by shortStackOpenJamPrize
+ * (holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost, default OFF), and by nothing else.
+ */
+export function nashV2CallProbabilities(args: {
+  jammerBehind: number;
+  callerKind: NashCallerKind;
+  depthBB: number;
+  anteBB: number;
+  bubble?: number;
+}): Float64Array | null {
+  if (!(args.depthBB > 0) || !(args.jammerBehind >= 1)) return null;
+  const bubble = args.bubble ?? 1;
+  const key = `${behindKey(args.jammerBehind)}|${args.callerKind}|${args.anteBB}|${bubble}`;
+  let upTo = CALL_UP_TO_KEPT.get(key);
+  if (upTo === undefined) {
+    const built = new Float64Array(169);
+    let ok = true;
+    for (let k = 0; k < 169; k++) {
+      const u = nashV2CallUpTo(
+        DATA.classes[k],
+        args.jammerBehind,
+        args.callerKind,
+        args.anteBB,
+        bubble
+      );
+      if (u === null) {
+        ok = false;
+        break;
+      }
+      built[k] = u;
+    }
+    upTo = ok ? built : null;
+    if (CALL_UP_TO_KEPT.size >= 512) CALL_UP_TO_KEPT.clear();
+    CALL_UP_TO_KEPT.set(key, upTo);
+  }
+  if (upTo === null) return null;
+  const out = new Float64Array(169);
+  for (let k = 0; k < 169; k++) out[k] = probabilityAt(upTo[k], args.depthBB);
+  return out;
 }
 
 /** Combo-weighted jam share (0..100), for tests and the audit. */

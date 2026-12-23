@@ -9,8 +9,8 @@ import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } f
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { supabaseServerHeaders } from './supabase-auth-headers.mjs';
-import { retryTransient } from './transient-retry.mjs';
-import { awaitPlatformThaw, describeThaw, freezeBudgetMs } from './platform-freeze-window.mjs';
+import { retryTransient, TRANSIENT_RETRY_DELAYS_MS } from './transient-retry.mjs';
+import { awaitMembershipWindow, awaitPlatformThaw, describeThaw, freezeBudgetMs } from './platform-freeze-window.mjs';
 
 const ACCOUNT_PREFIX = 'ca-customization-cert-postdeploy-';
 const ACCOUNT_SUFFIX = '@example.invalid';
@@ -599,6 +599,10 @@ export async function prepareProductionE2EStaffMembership({
     );
   }
 
+  await awaitMembershipWindow(
+    (path, signal) => serviceRequest(configuration, path, { signal }, fetchImpl),
+    wait
+  );
   // Membership creation itself must go through the public join contract. The
   // database correctly rejects even service-role inserts that bypass it.
   const authResponse = await fetchImpl(
@@ -613,18 +617,36 @@ export async function prepareProductionE2EStaffMembership({
   if (!authResponse.ok || !session?.access_token) {
     throw new Error(`Reserved staff authentication failed (${authResponse.status}).`);
   }
-  const joinResponse = await fetchImpl(`${configuration.supabaseUrl}/rest/v1/rpc/fn_join_club`, {
-    method: 'POST',
-    headers: {
-      apikey: anonKey,
-      Authorization: `Bearer ${session.access_token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ p_club_id: clubId }),
-  });
-  const joinResult = await responseBody(joinResponse);
-  if (!joinResponse.ok || joinResult?.error) {
-    throw new Error(`Reserved staff public join failed (${joinResponse.status}).`);
+  // A parallel fixture can hold the cashier hierarchy lock during fn_join_club.
+  // Repeat only an explicitly aborted transaction. Network failures and
+  // gateways can lose an acknowledgement after commit, so never replay those.
+  for (let attempt = 0; ; attempt++) {
+    const joinResponse = await fetchImpl(`${configuration.supabaseUrl}/rest/v1/rpc/fn_join_club`, {
+      method: 'POST',
+      headers: {
+        apikey: anonKey,
+        Authorization: `Bearer ${session.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ p_club_id: clubId }),
+    });
+    const joinResult = await responseBody(joinResponse);
+    if (joinResponse.ok && !joinResult?.error && joinResult?.success !== false) break;
+    const rolledBack =
+      !joinResponse.ok && ['55P03', '40P01', '40001', '57014'].includes(joinResult?.code);
+    if (!rolledBack || attempt >= TRANSIENT_RETRY_DELAYS_MS.length) {
+      throw new Error(`Reserved staff public join failed (${joinResponse.status}).`);
+    }
+    await wait(TRANSIENT_RETRY_DELAYS_MS[attempt]);
+    const current = await serviceRequest(
+      configuration,
+      `/rest/v1/club_members?${query.toString()}`,
+      {},
+      fetchImpl
+    );
+    if (!Array.isArray(current) || current.length !== 0) {
+      throw new Error('Cannot prove the reserved membership is still absent after join rollback.');
+    }
   }
 
   const joined = await serviceRequest(
@@ -2322,7 +2344,11 @@ export async function createProductionE2EAccount({
   const suffix = `${Date.now()}-${randomUUID()}`;
   const email = `${ACCOUNT_PREFIX}${suffix}${ACCOUNT_SUFFIX}`;
   const password = `Ca!${randomUUID()}aA7`;
-  const alias = `PostDeploy${suffix.slice(-8)}`;
+  // handle_new_user clips non-exact aliases to 15 characters, leaving
+  // just five hex digits after PostDeploy. Retired profiles can still own
+  // those names. Use the full 20-character exact signup contract so a
+  // conflict fails the insert atomically instead of stranding an auth user.
+  const alias = `PostDeploy${suffix.slice(-10)}`;
   let account;
 
   try {
@@ -2339,7 +2365,7 @@ export async function createProductionE2EAccount({
           user_metadata: {
             // First run exercises a sign-up without a chosen poker alias.
             // The database supplies its own unique handle and default avatar.
-            ...(!firstRun && { username: alias, poker_alias: alias }),
+            ...(!firstRun && { username: alias, poker_alias: alias, signup_exact_alias: true }),
             display_name: 'Post-Deploy Certification',
             full_name: 'Post-Deploy Certification',
           },

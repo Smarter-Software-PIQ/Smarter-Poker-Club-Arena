@@ -1,0 +1,3 @@
+# server/src/lightning/aConvertedPlayerWhoNeverOpensLightningKeepsTheFiveMinuteClock.law.test.ts
+
+Pins that a pool player connected only at their anchor table (their client never opened the Lightning room) is reported disconnected once the anchor-only grace has run, that the grace plus the default disconnect timeout equals DisconnectEngine.SITOUT_MAX_MS and matches the SQL default, that the clock, the registry rule and the parked-pass driver read no horse identity, that the driver runs on every parked pass with GameServer wiring the port, and that a horse seat, a quarantined seat, a conversion, a freeze, an unreadable pool and a seat on the sit-out clock are never stamped by it.
