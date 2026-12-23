@@ -16,6 +16,10 @@ import { resolveVipStatus, type VipStatus } from '../utils/vipStatus';
 import { retryAsync } from '../utils/retryAsync';
 import { reportError } from '../utils/errorReporter';
 import {
+  VIP_MONTHLY_ALLOWANCE_BY_FEATURE,
+  VIP_MONTHLY_TIME_BANKS,
+} from '../constants/vipMonthlyAllowances';
+import {
   clearSessionPurchaseRequestId,
   readOrCreateSessionPurchaseRequestId,
 } from '../utils/sessionPurchaseRequest';
@@ -141,19 +145,26 @@ const LIFETIME_INCLUDED_FEATURES = new Set<VIPFeature>([
  *                            that reports it. It is not a VIP benefit and the
  *                            number was not 3.
  *
- * What is left, and where each one is actually enforced:
+ * What is left, and where each one is actually enforced. THE NUMBERS ARE NOT
+ * WRITTEN HERE ANY MORE (2026-12-22): they come from
+ * src/constants/vipMonthlyAllowances.ts, the client's copy of the database
+ * function fn_vip_monthly_allowances(), which every function below reads.
  *
- *   rabbitHunts 100/mo   fn_consume_rabbit_hunt (v_vip_monthly_cap = 100),
- *                        server-authoritative, charges 5 diamonds from the
- *                        101st. Dan 2026-08-25.
- *   timeBankSeconds 120  fn_time_bank_allowance returns 120 minus the month's
- *                        use, and the engine seeds the bank from it.
- *   emojis 1200/mo       counted by fn_increment_vip_usage under 'emoji_pack'.
- *   tags 1000/mo         counted by fn_increment_vip_usage under 'tag_pack'.
- *   throwables 500/mo    fn_use_throwable counts this calendar month's rows in
- *                        `throw_usage` and only charges the 1-diamond price
- *                        from the 501st. RESTORED 2026-09-05: I removed this
- *                        line the same morning on the strength of
+ *   rabbitHunts          fn_consume_rabbit_hunt_v2, server-authoritative; a
+ *                        hunt past the allowance costs 5 diamonds. Raised
+ *                        from 100 to 500 by the owner on 2026-12-22.
+ *   timeBankSeconds      fn_time_bank_allowance_v2 returns the allowance minus
+ *                        the month's use, and the engine seeds the bank from
+ *                        it. Raised from 120 seconds to 200 time banks of 20
+ *                        seconds (4,000 seconds) on 2026-12-22. `timeBanks` is
+ *                        the same allowance counted in time banks, which is
+ *                        how it is shown to players.
+ *   emojis               counted by fn_increment_vip_usage under 'emoji_pack'.
+ *   tags                 counted by fn_increment_vip_usage under 'tag_pack'.
+ *   throwables           fn_use_throwable_v2 counts this calendar month's rows
+ *                        in `throw_usage` and only charges the 1-diamond price
+ *                        past the allowance. RESTORED 2026-09-05: I removed
+ *                        this line the same morning on the strength of
  *                        `feature_pricing.throwable.vip_tiers_included` being
  *                        empty. That column is read by NOTHING - the
  *                        enforcement is the function, and it was there all
@@ -166,11 +177,12 @@ const LIFETIME_INCLUDED_FEATURES = new Set<VIPFeature>([
  * any ordinary VIP cap.
  */
 export const VIP_MONTHLY_ALLOWANCES = {
-  rabbitHunts: 100,
-  timeBankSeconds: 120,
-  emojis: 1200,
-  tags: 1000,
-  throwables: 500,
+  rabbitHunts: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.rabbit_hunt,
+  timeBankSeconds: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.time_bank_seconds,
+  timeBanks: VIP_MONTHLY_TIME_BANKS,
+  emojis: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.emoji_pack,
+  tags: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.tag_pack,
+  throwables: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.throwable,
   showStackBB: true,
   offlineProtection: true,
   autoTimeBank: true,
