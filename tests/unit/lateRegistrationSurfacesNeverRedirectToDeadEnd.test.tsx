@@ -20,7 +20,14 @@ vi.mock('../../src/utils/errorReporter', () => ({
 }));
 
 import TournamentLobbyCard from '../../src/components/tournament/TournamentLobbyCard';
-import { tournamentLateRegAction } from '../../src/utils/tournamentEntryWindow';
+import {
+  TOURNAMENT_ENTRY_WINDOW_COLUMN_LIST,
+  tournamentLateRegAction,
+} from '../../src/utils/tournamentEntryWindow';
+import {
+  SATELLITE_COLUMNS,
+  mapSatelliteRowToCard,
+} from '../../src/components/tournament/details/useSatellites';
 
 const ROOT = resolve(__dirname, '../..');
 const readSrc = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
@@ -207,5 +214,79 @@ describe('Hardening law: every tournament lobby and detail surface honours open 
   it('LobbyTable labels late-reg action buttons Late Register', () => {
     const src = readSrc('src/components/lobby/LobbyTable.tsx');
     expect(src).toContain("e.status === 'late_reg' ? 'Late Register' : 'Register'");
+  });
+
+  it('useSatellites maps LATE_REG to running and carries add-on + free_buy columns', () => {
+    for (const col of [...TOURNAMENT_ENTRY_WINDOW_COLUMN_LIST, 'free_buy']) {
+      expect(SATELLITE_COLUMNS, `SATELLITE_COLUMNS missing ${col}`).toContain(col);
+    }
+    const card = mapSatelliteRowToCard({
+      id: 'sat-free-buy-1',
+      name: 'Free Buy Satellite',
+      status: 'LATE_REG',
+      format_contract: 'mtt-v2',
+      tournament_type: 'MTT',
+      free_buy: true,
+      buy_in_amount: 0,
+      buy_in_fee: 0,
+      current_players: 5,
+      max_players: null,
+      late_reg_levels: 11,
+      rebuy_levels: 11,
+      late_reg_mins: 60,
+      current_level: 10,
+      started_at: '2026-12-22T18:30:00Z',
+      prize_pool_finalized: false,
+      add_on_available: true,
+      addon_from_start: true,
+      addon_period_started_at: null,
+      addon_period_ends_at: null,
+    });
+    expect(card.status).toBe('running');
+    expect(card.add_on_available).toBe(true);
+    expect(card.addon_from_start).toBe(true);
+    expect(card.free_buy).toBe(true);
+  });
+
+  it('every late-reg-aware tournament surface selects all TOURNAMENT_ENTRY_WINDOW_COLUMN_LIST columns', () => {
+    const surfaces = [
+      'src/pages/ClubHomePage.tsx',
+      'src/services/TournamentService.ts',
+      'src/pages/tournament/TournamentLobbyPage.tsx',
+      'src/pages/UnionGamesPage.tsx',
+      'src/services/xmttLobbyReads.ts',
+      'src/components/tournament/details/useSatellites.ts',
+      'src/components/tournament/TournamentStartingTicker.tsx',
+      'src/components/lobby/ClubPromotions.tsx',
+      'src/components/tournament/TournamentInfoPanel.tsx',
+    ];
+    for (const rel of surfaces) {
+      const src = readSrc(rel);
+      for (const col of TOURNAMENT_ENTRY_WINDOW_COLUMN_LIST) {
+        expect(src, `${rel} is missing entry-window column ${col}`).toContain(col);
+      }
+    }
+  });
+
+  it('TournamentService.getTournaments includes LATE_REG and LATE_REGISTRATION statuses', () => {
+    const src = readSrc('src/services/TournamentService.ts');
+    expect(src).toContain(
+      ".in('status', ['REGISTERING', 'LATE_REG', 'LATE_REGISTRATION', 'RUNNING', 'BAGGED'])"
+    );
+  });
+
+  it('TournamentLobbyPage selects and forwards free_buy and tournament_type', () => {
+    const src = readSrc('src/pages/tournament/TournamentLobbyPage.tsx');
+    expect(src).toContain('free_buy: t.free_buy ?? null');
+    expect(src).toContain('tournament_type: t.tournamentType || null');
+  });
+
+  it('SearchPage never labels a running tournament lobby link as Watch', () => {
+    const src = readSrc('src/pages/SearchPage.tsx');
+    expect(src).toContain("? 'Late Register'");
+    expect(src).toContain("? 'Open Lobby'");
+    expect(src).not.toContain(
+      "tournament.status === 'RUNNING'\n                                ? 'Watch'"
+    );
   });
 });

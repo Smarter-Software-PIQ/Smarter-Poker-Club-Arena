@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
-import { summarize, profileTarget, failureReason, collectOwnedInspector } from '../../scripts/ci/profile-engine-main-thread.mjs';
+import { summarize, profileTarget, failureReason, collectOwnedInspector, isEngineProcess, health } from '../../scripts/ci/profile-engine-main-thread.mjs';
 
 async function target(t) {
   // Keep the fixture witness out of the timers' optimized/inlined frames.
@@ -53,6 +53,39 @@ test('missing or invalid samples are unknown, never a successful empty profile',
   const r=summarize({nodes:[{id:1,callFrame:{functionName:'witness',url:'https://private.invalid/token',lineNumber:0}}],samples:[1],timeDeltas:[50]});
   assert.equal(r.topSelf[0].file,'(runtime)');
   assert.equal(r.topSelf[0].percent,100);
+});
+
+test('the process gate admits exactly the start line of the engine image',()=>{
+  const line=readFileSync('server/Dockerfile','utf8').match(/^CMD (\[.*\])$/m)?.[1];
+  assert.ok(line,'server/Dockerfile must keep one exec-form CMD');
+  const cmd=JSON.parse(line);
+  assert.equal(isEngineProcess(cmd),true,'ENGINE_START_ARGS must be the Dockerfile CMD, or every production profile is refused');
+  assert.equal(isEngineProcess(['/usr/local/bin/node',...cmd.slice(1)]),true);
+  for(const other of [[],['node'],['node','dist/index.js'],['sh',...cmd.slice(1)],[...cmd,'--inspect'],['node','dist/other.js']])
+    assert.equal(isEngineProcess(other),false);
+});
+
+test('a late health answer is asked again, a wrong engine never is',async()=>{
+  const sha='a'.repeat(40);
+  const body={version:'aaaaaaaa',releaseSha:sha,status:'ok',instanceId:'i',uptime:9,maintenance:{active:false,phase:'idle'}};
+  let asked=0;
+  const late=n=>async()=>{ if(++asked<=n) throw new DOMException('late','TimeoutError'); return {ok:true,json:async()=>body}; };
+  assert.equal((await health(sha,{ask:late(2)})).instanceId,'i');
+  assert.equal(asked,3);
+  asked=0;
+  let error;try{await health(sha,{ask:late(9)});}catch(caught){error=caught;}
+  assert.equal(failureReason(error),'health_no_answer');assert.equal(asked,3);
+  asked=0;
+  await assert.rejects(health('b'.repeat(40),{ask:late(0)}),/engine_identity_refused/);
+  assert.equal(asked,1);
+});
+
+test('time under a function is counted once per sample, through recursion',()=>{
+  const at=(id,functionName,children)=>({id,children,callFrame:{functionName,url:'file:///app/dist/x.js',lineNumber:0}});
+  const r=summarize({nodes:[at(1,'root',[2]),at(2,'walk',[3]),at(3,'walk',[4]),at(4,'leaf')],samples:[4,3],timeDeltas:[30,10]});
+  const by=Object.fromEntries(r.topInclusive.map(x=>[x.functionName,x.inclusiveUs]));
+  assert.deepEqual(by,{root:40,walk:40,leaf:30});
+  assert.equal(r.topSelf.find(x=>x.functionName==='walk').selfUs,10);
 });
 
 test('a disconnected target never returns a successful profile',async t=>{

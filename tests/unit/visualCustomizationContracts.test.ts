@@ -85,6 +85,6 @@ describe('visual customization integration contracts', () => {
 
   it('mounts a real TablePage for every persistent multi-table slot', () => {
     expect((multi.match(/<TablePage/g) || []).length).toBeGreaterThanOrEqual(2);
-    expect(multi).toContain('embeddedTableId={table.id}');
+    expect(multi.match(/embeddedTableId=\{feltShown\(table, tables\)\}/g)).toHaveLength(2);
   });
 });
