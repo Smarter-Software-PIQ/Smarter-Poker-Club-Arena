@@ -33,6 +33,10 @@ const SIZES = [
   ['desktop', 1280, 900],
 ] as const;
 
+// A software WebGL page can take 30 s to draw its first frame, and tests here wait up to 60 s for
+// a game to end. The limit for a test is longer than any wait inside it.
+test.describe.configure({ timeout: 120_000 });
+
 async function open(page: Page, path: string, cfg: Record<string, unknown> = {}) {
   const { contract7Fixture } = await import('../helpers/diamond-spins-contract-7-fixture.mjs');
   const bundle = await contract7Fixture();
@@ -103,7 +107,6 @@ for (const [size, width, height] of SIZES) {
       test(`${g.play} is one press, held until it has been shown, and pays its receipt`, async ({
         page,
       }) => {
-        test.setTimeout(120_000);
         await open(page, `/clubs/fixture/${g.path}?wheelAward=${awardOf(g.play)}`, {
           play: g.play,
         });
@@ -135,7 +138,6 @@ for (const [size, width, height] of SIZES) {
 
     for (const play of ['plinko', 'plinko_typical', 'plinko_empty'])
       test(`${play} drops on its sealed board and pays at least 1.5x`, async ({ page }) => {
-        test.setTimeout(120_000);
         await open(page, `/clubs/fixture/plinko?wheelAward=${awardOf(play)}`, { play });
         await page
           .getByRole('button', { name: '10 Diamonds Per Drop, 10 Drops' })
@@ -154,7 +156,6 @@ for (const [size, width, height] of SIZES) {
     test('the wheel takes even entries, promises 50x only when it is true, and shows no odds', async ({
       page,
     }) => {
-      test.setTimeout(120_000);
       await open(page, '/clubs/fixture/wheel', { spin: 'spin_mines' });
       await expect(page.locator('[data-headline]')).toHaveText('Bonus Games Pay Up To 50x', {
         timeout: 30_000,
@@ -246,7 +247,6 @@ test.describe('when something fails', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('a start whose answer is lost twice is one round, and plays itself', async ({ page }) => {
-    test.setTimeout(90_000);
     await open(page, `/clubs/fixture/mines?wheelAward=${awardOf('mines')}`, {
       play: 'mines',
       loseStarts: 2,

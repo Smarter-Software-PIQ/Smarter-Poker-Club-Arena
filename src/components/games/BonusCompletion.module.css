@@ -51,7 +51,8 @@
   color: #fff;
   background: linear-gradient(#0a84ff, #0044ac 52%, #002b68);
   border: 9px solid transparent;
-  border-image: url('../lobby/console-art/chrome-active.webp') 11 / 9px stretch;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp') 11 / 9px
+    stretch;
   border-radius: 8px;
   box-shadow:
     0 10px 22px rgb(0 0 0 / 60%),
