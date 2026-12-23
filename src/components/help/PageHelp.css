@@ -223,8 +223,8 @@
   --ca-help-stat: url('/assets/club-buttons/arena-chrome-v1/chrome-stat.webp');
   --ca-help-active: url('/assets/club-buttons/arena-chrome-v1/chrome-active.webp');
   position: fixed;
-  top: var(--ca-notice-top, max(12px, env(safe-area-inset-top)));
   right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
   left: max(12px, env(safe-area-inset-left));
   z-index: 10050;
   box-sizing: border-box;

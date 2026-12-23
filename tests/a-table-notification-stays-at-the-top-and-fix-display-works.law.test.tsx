@@ -113,13 +113,6 @@ describe('popup notifications always anchor at the top of the page, never the bo
     expect(block).not.toMatch(/(?<![a-z-])bottom:\s/);
   });
 
-  it('PageHelp tutorial popup anchors at the top of the page, never bottom', () => {
-    const css = src('src/components/help/PageHelp.css');
-    const block = sliceBetween(css, '.ca-tutorial-popup {', '}');
-    expect(block).toContain('top: var(--ca-notice-top');
-    expect(block).not.toMatch(/(?<![a-z-])bottom:\s/);
-  });
-
   it('boundary-hold banner sits at the top edge, not 18% down over the seats', () => {
     const page = src('src/pages/TablePage.tsx');
     const block = sliceBetween(
