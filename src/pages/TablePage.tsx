@@ -18676,7 +18676,13 @@ function LiveTablePage({
                being priced against. One bounded read on a slow cadence keeps
                every badge true; a failed read keeps the map the table has. */
             const refreshBountyMap = async (attempt = 0): Promise<void> => {
-              if (!isMounted || document.hidden) return;
+              if (
+                !isMounted ||
+                document.hidden ||
+                (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+              ) {
+                return;
+              }
               const gen = bountyMapGenRef.current;
               const seatedIds = getSeatedBountyUserIds();
               let bountyQuery = supabase
@@ -18716,7 +18722,6 @@ function LiveTablePage({
               document.removeEventListener('visibilitychange', bountyMapVisibilityHandler);
             }
             bountyMapPollTimer = setInterval(() => {
-              if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
               // Every seat carries the engine's head: its own reads keep them
               // true, so this poll would only repeat them.
               if (!seatsNeedLedgerHeadsRef.current) return;

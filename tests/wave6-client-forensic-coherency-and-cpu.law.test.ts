@@ -951,9 +951,9 @@ describe('LAW: Wave 6 client forensic coherency & database CPU hardening (CA-C1.
     });
     expect(fx.dealReviewGetCalls).toBe(callsWhileVisible + 1);
 
-    // TablePage guards both bountyMapPollTimer and resolveTournamentLiveTable pollers while hidden + catches up on visibilitychange
+    // TablePage guards both bountyMapPollTimer (inside refreshBountyMap) and resolveTournamentLiveTable pollers while hidden + catches up on visibilitychange
     const tableSrc = readRepo('src/pages/TablePage.tsx');
-    const bountySlice = sliceEnclosingBlock(tableSrc, 'bountyMapPollTimer = setInterval(', 0, 2);
+    const bountySlice = sliceEnclosingBlock(tableSrc, 'bountyMapPollTimer = setInterval(', 0, 1);
     expect(bountySlice).toContain("document.visibilityState === 'hidden'");
     expect(bountySlice).toContain('visibilitychange');
 

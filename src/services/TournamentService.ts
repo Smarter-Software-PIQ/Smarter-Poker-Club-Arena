@@ -2221,10 +2221,6 @@ class TournamentService {
       announceDiamondRefund(result);
       invalidateTournamentStandingsCache(result.tournamentId);
       invalidateTournamentHudSummaryCache(result.tournamentId);
-      masterBus.emit('TOURNAMENT_UPDATED', {
-        tournamentId: result.tournamentId ?? tableId,
-        status: 'REGISTERING',
-      });
       return result;
     });
   }
@@ -2871,7 +2867,6 @@ class TournamentService {
     invalidateTournamentStandingsCache(tournamentId);
     invalidateTournamentHudSummaryCache(tournamentId);
     masterBus.emit('BALANCE_UPDATED', { source: 'tournament_rebuy', userId });
-    masterBus.emit('TOURNAMENT_UPDATED', { tournamentId, status: 'RUNNING' });
 
     /* The browser-side "broadcast rebuy event" that used to sit here was
        removed in the final sweep of 2026-09-08: /channels/tournament/:id/event
@@ -2978,7 +2973,6 @@ class TournamentService {
     invalidateTournamentStandingsCache(tournamentId);
     invalidateTournamentHudSummaryCache(tournamentId);
     masterBus.emit('BALANCE_UPDATED', { source: 'tournament_addon', userId });
-    masterBus.emit('TOURNAMENT_UPDATED', { tournamentId, status: 'RUNNING' });
 
     /* The browser-side add-on broadcast was removed with the rebuy one
        (final sweep 2026-09-08): an INTERNAL_API_KEY route called with a player
