@@ -55,6 +55,14 @@ The Diamond Vault and the top-up window show the server's number and a short lab
 `First Pack`). The bonus lines of both were gold and are now the pale blue of
 the Diamond Vault badge.
 
+The top-up cards had a fault of their own, on main as well: art and copy shared one row of the square
+shell, so "Diamonds" ran 28 to 31px past the black plate on a phone (48px on a desktop) and the bonus
+line was 9 to 11px type. The art now sits above the copy inside the plate, the name and price sit under
+the shell, and the bonus line is 12px. In the Diamond Vault the Popular and bonus badges shared a
+corner, which the new $25 bonus would have shown; Popular moves to the left.
+`tests/e2e/diamond-checkout-mobile.spec.ts` measures the text on the real components at 360, 390, 430
+and 1280px.
+
 ## Guards
 
 - `tests/a-diamond-pack-pays-one-bonus.law.test.ts`

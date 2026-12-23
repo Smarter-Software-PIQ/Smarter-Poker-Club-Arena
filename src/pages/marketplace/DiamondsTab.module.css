@@ -227,12 +227,19 @@
   text-transform: capitalize;
 }
 
+/* A popular pack can carry a bonus too, so the two badges take opposite corners. */
 .popularBadge {
-  color: #e4c575;
+  right: auto;
+  left: 8px;
+  color: #c4ecff;
 }
 
 .bonusBadge {
+  max-width: 50%;
   color: #c4ecff;
+  font-size: 12px;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 
 .cardInner {
