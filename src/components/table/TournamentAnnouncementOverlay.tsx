@@ -121,7 +121,8 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
         }, 500); // Wait for fade-out
       },
       // Dan 2026-08-23 / 2026-12-23: level changes and hand-for-hand notices
-      // are top-of-page banners that get out of the way during live hands.
+      // are short compact top-of-page banners; bounty announcements stay
+      // compact at the top for 4000ms.
       type === 'level_up'
         ? 2600
         : type === 'hand_for_hand'
@@ -265,10 +266,14 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
    * forming, a mystery bounty opening - keep the cinematic treatment, because
    * those happen once.
    */
-  // Dan 2026-08-23 & 2026-12-23: level changes AND hand-for-hand notices must
-  // NEVER cover or blur the live felt. Both ride in as a compact top-of-page
-  // banner with pointer-events: none.
-  const compact = type === 'level_up' || type === 'hand_for_hand';
+  // Dan 2026-08-23 & 2026-12-23: level changes, hand-for-hand, and frequent
+  // knockout/7-2 bounty notices must NEVER cover or blur the live felt. All
+  // four ride in as a compact top-of-page banner with pointer-events: none.
+  const compact =
+    type === 'level_up' ||
+    type === 'hand_for_hand' ||
+    type === 'bounty_collected' ||
+    type === 'seven_deuce_bounty';
 
   return (
     <div
