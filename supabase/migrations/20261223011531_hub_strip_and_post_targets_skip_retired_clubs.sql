@@ -167,6 +167,28 @@ AS $function$
   AND c.lifecycle_status = 'active' AND c.retired_at IS NULL
 $function$;
 
+-- The pilot's owner asks for his own lists. A copy of the schema with no rows
+-- still executes both bodies, for an account that belongs to nothing.
+-- @probe-for: public.fn_list_my_post_targets
+DO $probe$
+DECLARE
+  v_pilot constant uuid := 'e14bc9f7-736d-425f-8f2c-e78305ebac1d';
+  v_owner uuid := COALESCE((SELECT owner_id FROM public.clubs WHERE id = v_pilot),
+                           '00000000-0000-0000-0000-000000000000');
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM 1 FROM public.fn_list_my_post_targets() t WHERE t.target_id = v_pilot;
+  IF FOUND THEN
+    RAISE EXCEPTION 'probe failed: the retired pilot is still a page to post as';
+  END IF;
+  IF public.fn_my_club_welcome_messages() @> jsonb_build_array(jsonb_build_object('club_id', v_pilot)) THEN
+    RAISE EXCEPTION 'probe failed: the retired pilot still has welcome settings';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 DO $post$
 DECLARE
   v_pilot constant uuid := 'e14bc9f7-736d-425f-8f2c-e78305ebac1d';
