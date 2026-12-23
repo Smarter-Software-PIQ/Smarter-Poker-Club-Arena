@@ -209,5 +209,27 @@
       "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse)"],
       "fit": "holdem-tournament-opener-rejam-rate"
     }
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "priceHoldemTournamentPreflopAllInCall": [
+        1,
+        "receipt only: the option-off look of holdemTournamentOpenerCallsAReJamOnItsMeasuredRate (the fixed class table, no second Monte Carlo); nothing decides from it"
+      ],
+      "holdemPricedCall": [
+        1,
+        "receipt only: names the call action in the per-hand receipt of holdemTournamentOpenerCallsAReJamOnItsMeasuredRate; never alters the decision"
+      ]
+    },
+    "assigns": {
+      "holdemOpenerRejamRateNote": [
+        1,
+        "restores the note of what the price read after the receipt's option-off look (holdemTournamentOpenerCallsAReJamOnItsMeasuredRate); receipts only"
+      ],
+      "holdemRejamMeasuredNote": [
+        1,
+        "restores the measured re-jam note after the receipt's option-off look of holdemTournamentOpenerCallsAReJamOnItsMeasuredRate; receipts only"
+      ]
+    }
   }
 }

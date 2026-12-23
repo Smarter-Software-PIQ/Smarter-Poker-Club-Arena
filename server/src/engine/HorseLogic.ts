@@ -1567,10 +1567,7 @@ import {
 import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
 import { measuredRejamRangePrecomputed } from './HorseHoldemTournamentRejamRangePrecomputed.js';
 import { withBubbleFromPayout } from './TournamentBubbleFromPayout.js';
-import {
-  OPENER_REJAM_RATE_OPTION,
-  openerRejamWidth,
-} from './HorseHoldemTournamentOpenerRejamRate.js';
+import { openerRejamWidth } from './HorseHoldemTournamentOpenerRejamRate.js';
 import { hashSeed } from './equity/SeededRandom.js';
 import {
   callLargeRiverBoatWager,
@@ -26611,6 +26608,19 @@ function holdemPreflopAllInCallScenarios(
   const roleRange = (role: PreflopRole | undefined, p: SeatPlayer): HoldemClassRange => {
     const depth = depthOf(p);
     if (!role) return holdemTopRange(CALLER_WIDTH_CAP);
+    // holdemTournamentOpenerCallsAReJamOnItsMeasuredRate (default OFF; HorseHoldemTournamentOpenerRejamRate.ts): the
+    // Horse made the first raise after folds, this one opponent moved all in over it and nobody else is in the hand.
+    // His width is the measured all-in re-raise rate of the format, the players dealt and the depth (one error toward
+    // the engine's width; inside its error: nothing), scaled by his own re-raise record. It answers before the pick
+    // below only at that node and only where it has a width; everywhere else the pick is untouched.
+    if (
+      opts.holdemTournamentOpenerCallsAReJamOnItsMeasuredRate === true &&
+      role.kind === 'rejam' &&
+      role.raiseIndex === 2
+    ) {
+      const measuredWidth = openerRejamWidthHere(p);
+      if (measuredWidth !== null) return holdemTopRange(measuredWidth);
+    }
     switch (role.kind) {
       case 'open_jam':
         return holdemOpenJamRange(
@@ -26618,23 +26628,13 @@ function holdemPreflopAllInCallScenarios(
           depth,
           anteFor(p.seat)
         );
-      case 'rejam': {
-        // holdemTournamentOpenerCallsAReJamOnItsMeasuredRate (default OFF; HorseHoldemTournamentOpenerRejamRate.ts): the
-        // Horse made the first raise after folds, this one opponent moved all in over it and nobody else is in the hand.
-        // His width is the measured all-in re-raise rate of the format, the players dealt and the depth (one error
-        // toward the engine's width; inside its error: nothing), scaled by his own re-raise record. Owns the pick at
-        // this node where it has a width; elsewhere the pick below is untouched.
-        if (opts[OPENER_REJAM_RATE_OPTION] === true && role.raiseIndex === 2) {
-          const measuredWidth = openerRejamWidthHere(p);
-          if (measuredWidth !== null) return holdemTopRange(measuredWidth);
-        }
+      case 'rejam':
         return rejamCallRange({
           measuredOn: rejamMeasuredOn,
           measured: () => measuredJam(role.raiseIndex, p),
           solved: () => solvedJam(role.raiseIndex, p),
           widths: () => holdemTopRange(rejamWidth(depth)),
         });
-      }
       case 'jam_over_three_bet':
         return rejamCallRange({
           measuredOn: rejamMeasuredOn,
@@ -28004,7 +28004,7 @@ function holdemAllInCallReference(
         player,
         gs,
         vi,
-        { ...opts, [OPENER_REJAM_RATE_OPTION]: false },
+        { ...opts, holdemTournamentOpenerCallsAReJamOnItsMeasuredRate: false },
         undefined,
         true
       );
