@@ -1,3 +1,4 @@
+import { tournamentInPlay } from '../utils/tournamentEntryWindow';
 import { tournamentAddOnEntryBoundaryPassed } from '../utils/tournamentAddOnBoundary';
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
@@ -138,7 +139,8 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
               row.addon_period_started_at === null &&
               row.addon_period_ends_at === null));
         const eligible =
-          row?.status === 'RUNNING' &&
+          row != null &&
+          tournamentInPlay(row.status) &&
           entryClosed &&
           row.add_on_available === true &&
           row.addon_period_triggered === true &&

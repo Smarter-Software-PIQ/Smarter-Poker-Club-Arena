@@ -119,7 +119,15 @@ export const SATELLITE_COLUMNS = [
 export const SATELLITE_LIMIT = 200;
 
 // BAGGED: a multi-day satellite between days is still live.
-const LIVE_STATUSES = ['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'] as const;
+const LIVE_STATUSES = [
+  'ANNOUNCED',
+  'REGISTERING',
+  'LATE_REG',
+  'LATE_REGISTRATION',
+  'RUNNING',
+  'IN_PROGRESS',
+  'BAGGED',
+] as const;
 
 export interface SatelliteRow
   extends TournamentArenaEmbed, Pick<BookedBuyInContext, 'club_id' | 'union_id' | 'name'> {

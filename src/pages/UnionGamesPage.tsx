@@ -257,7 +257,9 @@ export default function UnionGamesPage() {
                       'ANNOUNCED',
                       'REGISTERING',
                       'LATE_REG',
+                      'LATE_REGISTRATION',
                       'RUNNING',
+                      'IN_PROGRESS',
                       'COMPLETING',
                       'BAGGED',
                     ])
@@ -424,7 +426,16 @@ export default function UnionGamesPage() {
   // Filtered tournaments
   const filteredTournaments = useMemo(() => {
     if (tournFilter === 'all') return tournaments;
-    return tournaments.filter((t) => t.status?.toLowerCase() === tournFilter);
+    return tournaments.filter((t) => {
+      const s = t.status?.toLowerCase();
+      if (tournFilter === 'running') {
+        return ['running', 'in_progress', 'late_reg', 'late_registration', 'bagged'].includes(s);
+      }
+      if (tournFilter === 'registering') {
+        return s === 'registering' || s === 'announced';
+      }
+      return s === tournFilter;
+    });
   }, [tournaments, tournFilter]);
 
   // Table grouping
@@ -537,7 +548,15 @@ export default function UnionGamesPage() {
             label: 'Active Events',
             value: fmt(
               tournaments.filter((t) =>
-                ['registering', 'running'].includes(t.status?.toLowerCase())
+                [
+                  'announced',
+                  'registering',
+                  'late_reg',
+                  'late_registration',
+                  'running',
+                  'in_progress',
+                  'bagged',
+                ].includes(t.status?.toLowerCase())
               ).length
             ),
             tone: 'live',

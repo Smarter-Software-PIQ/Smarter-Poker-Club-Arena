@@ -105,14 +105,26 @@ const UNION_TOURNAMENTS_SELECT =
   'id, club_id, union_id, name, status, hide_club_name, buy_in_amount, buy_in_fee, current_players, max_players, format_contract, start_time, game_type, tournament_type, guaranteed_prize, clubs(name)';
 const UNION_TOURNAMENTS_LIMIT = 200;
 const UNION_RECENT_CLOSED_TOURNAMENTS_LIMIT = 50;
-const UNION_ACTIVE_TOURNAMENT_STATUSES = ['REGISTERING', 'ANNOUNCED', 'RUNNING'] as const;
+const UNION_ACTIVE_TOURNAMENT_STATUSES = [
+  'REGISTERING',
+  'ANNOUNCED',
+  'LATE_REG',
+  'LATE_REGISTRATION',
+  'RUNNING',
+  'IN_PROGRESS',
+  'BAGGED',
+] as const;
 const UNION_CLOSED_TOURNAMENT_STATUSES = ['COMPLETED', 'CANCELLED'] as const;
 const UNION_TOURNAMENT_STATUS_ORDER: Record<string, number> = {
   REGISTERING: 0,
   ANNOUNCED: 1,
-  RUNNING: 2,
-  COMPLETED: 3,
-  CANCELLED: 4,
+  LATE_REG: 2,
+  LATE_REGISTRATION: 2,
+  RUNNING: 3,
+  IN_PROGRESS: 3,
+  BAGGED: 4,
+  COMPLETED: 5,
+  CANCELLED: 6,
 };
 
 function parseTournamentStartTimeMs(startTime: string | null | undefined): number | null {

@@ -164,8 +164,9 @@ describe('a scheduled satellite nobody entered, as the lobby shows it', () => {
     const page = read('src/pages/tournament/TournamentLobbyPage.tsx');
     expect(page).toMatch(/'TournamentLobbyPage:status',\s*'upcoming'/);
     expect(
-      page.split(".in('status', ['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'])")
-        .length
+      page.split(
+        ".in('status', [\n          'ANNOUNCED',\n          'REGISTERING',\n          'LATE_REG',\n          'LATE_REGISTRATION',\n          'RUNNING',\n          'IN_PROGRESS',\n          'BAGGED',\n        ])"
+      ).length
     ).toBe(3);
     expect(page).toContain(
       "const completed = statusFilter === 'upcoming' ? [] : completedRes.data || [];"
@@ -173,8 +174,8 @@ describe('a scheduled satellite nobody entered, as the lobby shows it', () => {
     expect(page).toContain('const LOBBY_REFRESH_MS = 20_000;');
 
     // A target event's Satellites tab.
-    expect(read('src/components/tournament/details/useSatellites.ts')).toContain(
-      "const LIVE_STATUSES = ['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'] as const;"
+    expect(read('src/components/tournament/details/useSatellites.ts')).toMatch(
+      /const LIVE_STATUSES = \[\s*'ANNOUNCED',\s*'REGISTERING',\s*'LATE_REG',\s*'LATE_REGISTRATION',\s*'RUNNING',\s*'IN_PROGRESS',\s*'BAGGED',\s*\] as const;/
     );
   });
 });

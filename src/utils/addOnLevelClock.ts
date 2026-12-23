@@ -31,7 +31,11 @@
  *            behind the deadline) the clock stays where it stopped, so it
  *            never dips and jumps back.
  */
-import { tournamentEntryClockDeadlineMs, tournamentEntryWindow } from './tournamentEntryWindow';
+import {
+  tournamentEntryClockDeadlineMs,
+  tournamentEntryWindow,
+  tournamentInPlay,
+} from './tournamentEntryWindow';
 
 export interface AddOnClockRow {
   id?: string | null;
@@ -87,7 +91,7 @@ export function addOnClockHold(
   nowMs: number
 ): AddOnClockHold {
   const none: AddOnClockHold = { phase: 'none' };
-  if (!row || String(row.status ?? '').toUpperCase() !== 'RUNNING') return none;
+  if (!row || !tournamentInPlay(row.status)) return none;
   const id = row.id ?? null;
   const anchor = row.level_started_at ?? null;
   const anchorMs = epoch(anchor);

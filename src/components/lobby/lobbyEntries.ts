@@ -1147,12 +1147,15 @@ export function tournamentStatus(
      to the default below, which would call it Registering. */
   if (isBaggedStatus(status)) return { key: 'running', label: DAY_COMPLETE_LABEL };
   if (!isKnownTournamentFormat(t)) {
-    return ['RUNNING', 'LATE_REG', 'LATE_REGISTRATION', 'COMPLETING'].includes(status)
+    return ['RUNNING', 'IN_PROGRESS', 'LATE_REG', 'LATE_REGISTRATION', 'COMPLETING'].includes(
+      status
+    )
       ? { key: 'running', label: status === 'COMPLETING' ? 'Finishing' : 'Running' }
       : { key: 'closed', label: 'Entry Unavailable' };
   }
   if (
     status === 'RUNNING' ||
+    status === 'IN_PROGRESS' ||
     (t.started_at && ['REGISTERING', 'ANNOUNCED', 'STARTING_SOON'].includes(status))
   ) {
     if (

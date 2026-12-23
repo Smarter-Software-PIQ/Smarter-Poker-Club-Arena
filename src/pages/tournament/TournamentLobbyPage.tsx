@@ -497,7 +497,15 @@ function TournamentLobbyBoard() {
         .from('tournaments')
         .select(fields)
         // BAGGED: a multi-day event between days stays on the board.
-        .in('status', ['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'])
+        .in('status', [
+          'ANNOUNCED',
+          'REGISTERING',
+          'LATE_REG',
+          'LATE_REGISTRATION',
+          'RUNNING',
+          'IN_PROGRESS',
+          'BAGGED',
+        ])
         .lte('start_time', seventyTwoHoursOut)
         .order('is_pinned', { ascending: false })
         .order('start_time', { ascending: true })
@@ -508,7 +516,15 @@ function TournamentLobbyBoard() {
         .from('tournaments')
         .select(fields)
         .eq('is_pinned', true)
-        .in('status', ['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'])
+        .in('status', [
+          'ANNOUNCED',
+          'REGISTERING',
+          'LATE_REG',
+          'LATE_REGISTRATION',
+          'RUNNING',
+          'IN_PROGRESS',
+          'BAGGED',
+        ])
         .gt('start_time', seventyTwoHoursOut)
         .order('start_time', { ascending: true })
         .limit(50);
@@ -608,7 +624,7 @@ function TournamentLobbyBoard() {
           playerWindow === 'results'
             ? ['COMPLETED']
             : playerWindow === 'live'
-              ? ['LATE_REG', 'RUNNING', 'BAGGED']
+              ? ['LATE_REG', 'LATE_REGISTRATION', 'RUNNING', 'IN_PROGRESS', 'BAGGED']
               : ['ANNOUNCED', 'REGISTERING'];
         const q = applyScope(
           supabase
@@ -671,7 +687,7 @@ function TournamentLobbyBoard() {
         let q = supabase
           .from('tournaments')
           .select(fields)
-          .in('status', ['LATE_REG', 'RUNNING'])
+          .in('status', ['LATE_REG', 'LATE_REGISTRATION', 'RUNNING', 'IN_PROGRESS'])
           .order('start_time', { ascending: true })
           .limit(50);
         q = applyScope(q).abortSignal(signal);

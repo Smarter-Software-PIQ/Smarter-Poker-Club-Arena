@@ -212,6 +212,8 @@ export function TournamentLobbyModal({
           <TournamentDetails
             tournamentIdOverride={tournamentId}
             suppressAutoOpenTable
+            isVisible={isOpen}
+            searchOverride=""
             onClose={onClose}
             currentTableId={currentTableId}
             followedPlayer={followedPlayer}

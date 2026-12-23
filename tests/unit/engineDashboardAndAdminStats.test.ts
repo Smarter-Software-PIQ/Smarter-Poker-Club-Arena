@@ -54,8 +54,16 @@ describe('AdminStatsService & EngineDashboard reliability hardening', () => {
     });
 
     const stats = await refreshTournamentStats();
-    expect(ACTIVE_TOURNAMENT_STATUSES).toEqual(['REGISTERING', 'RUNNING', 'BAGGED']);
-    expect(inCalls).toEqual([['status', ['REGISTERING', 'RUNNING', 'BAGGED']]]);
+    const expectedActive = [
+      'REGISTERING',
+      'LATE_REG',
+      'LATE_REGISTRATION',
+      'RUNNING',
+      'IN_PROGRESS',
+      'BAGGED',
+    ];
+    expect(ACTIVE_TOURNAMENT_STATUSES).toEqual(expectedActive);
+    expect(inCalls).toEqual([['status', expectedActive]]);
     expect(stats).toEqual({
       running: true,
       available: true,

@@ -49,10 +49,17 @@ vi.mock('../src/lib/supabase', () => ({
             error: null,
           }).then(resolve);
         }
-        const filter = call.methods.ilike?.[0][1];
-        let matches = filter
-          ? state.rows.filter((row) => row.status.toLowerCase() === filter)
-          : state.rows;
+        const ilikeFilter = call.methods.ilike?.[0][1];
+        const statusIn = (call.methods.in ?? []).find(
+          ([column]: [string, string[]]) => column === 'status'
+        )?.[1] as string[] | undefined;
+        let matches = ilikeFilter
+          ? state.rows.filter((row) => row.status.toLowerCase() === ilikeFilter)
+          : statusIn
+            ? state.rows.filter((row) =>
+                statusIn.some((s) => s.toLowerCase() === row.status.toLowerCase())
+              )
+            : state.rows;
         for (const [column, operator, value] of call.methods.not ?? []) {
           if (column !== 'id' || operator !== 'in') throw new Error('Unexpected exclusion');
           const excluded = new Set(value.slice(1, -1).split(','));
@@ -116,7 +123,7 @@ describe('bounded authoritative XMTT lobby reads', () => {
     expect(state.calls.filter((c) => c.methods.range)).toHaveLength(1);
     for (const c of state.calls) {
       expect(c.methods.or).toEqual([['club_id.in.(club,union)']]);
-      expect(c.methods.in).toEqual([['tournament_type', ['MTT', 'XMTT']]]);
+      expect(c.methods.in[0]).toEqual(['tournament_type', ['MTT', 'XMTT']]);
       if (c.methods.range) {
         expect(c.methods.select[0][1]).toBeUndefined();
       } else {
