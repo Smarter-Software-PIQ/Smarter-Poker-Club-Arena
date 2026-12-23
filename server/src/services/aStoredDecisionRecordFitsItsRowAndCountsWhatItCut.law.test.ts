@@ -7,10 +7,10 @@
  * sent the row whatever its size, so a hand whose records printed to more than 65,536 bytes was refused whole by the
  * database (every decision of the hand lost), and the hand's list (noteHorseDecisionRecord) and the row step both
  * dropped records past the 400th with no trace. With every field #13805 now stores, the largest entry the record
- * functions can build prints to 3,984 bytes (3,539 before `ov`, 2026-12-21; 3,621 before the branch
- * fields and `kh`, 2026-12-22): 16 such decisions fit, 17 do not (production 2026-12-20: largest entry 559 bytes,
- * largest hand 37 decisions in 373,362 stored hands; rare, not impossible: no-limit and pot-limit hands have no raise
- * cap).
+ * functions can build prints to 4,040 bytes (3,539 before `ov`, 2026-12-21; 3,621 before the branch fields `b`, `ba`,
+ * `in`, 3,761 before `om` and `kh`, 2026-12-22): 16 such decisions fit, 17 do not (production 2026-12-20: largest
+ * entry 559 bytes, largest hand 37 decisions in 373,362 stored hands; rare, not impossible: no-limit and pot-limit
+ * hands have no raise cap).
  *
  *   A  the byte count is the database's own: horseDecisionJsonbTextBytes equals Postgres's
  *      octet_length(x::jsonb::text) on values read from the production database on 2026-12-20 (exponents, escapes,
@@ -41,6 +41,7 @@ import {
   HORSE_DECISION_HUD_READ_INSTANTS_MAX,
   HORSE_DECISION_OPPONENT_RECORDS_MAX,
   HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX,
+  HORSE_DECISION_RECORD_VIEW_SERIAL_MAX,
   HORSE_DECISION_OPTION_RECEIPTS_MAX,
   HORSE_DECISION_RECORDS_PER_HAND_MAX,
   HORSE_DECISION_RECORDS_ROW_BYTES_MAX,
@@ -95,6 +96,7 @@ function largestCore(): Record<string, unknown> {
     ),
     gs: 0.99,
     sk: 1,
+    om: { v: HORSE_DECISION_RECORD_VIEW_SERIAL_MAX, d: 'cutoff_unavailable', n: 10, h: 4096 },
     // the branch that decided (2026-12-22): the longest declared code
     b: 'o.strong_danger_never_rolled_check',
     ba: 'all_in',
@@ -202,6 +204,7 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       // read on the same database 2026-12-22
       in: 73,
       o: 4,
+      om: 48,
       op: 640,
       or: 215,
       ov: 74,
@@ -214,7 +217,7 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     expect(Object.keys(e).sort()).toEqual([...HORSE_DECISION_RECORD_ENTRY_FIELDS].sort());
     for (const [k, bytes] of Object.entries(field))
       expect(horseDecisionJsonbTextBytes(e[k])).toBe(bytes);
-    expect(horseDecisionJsonbTextBytes(e)).toBe(3984);
+    expect(horseDecisionJsonbTextBytes(e)).toBe(4040);
   });
 
   it('B: 60 of the largest decisions: the row fits 65,536 bytes, keeps the first ones whole, and counts the rest', () => {

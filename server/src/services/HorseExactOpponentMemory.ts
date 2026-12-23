@@ -10,7 +10,7 @@ import {
   readExactHorseOpponentProfilesCoalesced,
 } from './horseExactOpponentProfilesCache.js';
 import { supabase } from './supabase.js';
-import { bindToProcessRoot } from './supabase/dataActorContext.js';
+import { bindToProcessRootPreservingBackgroundLane } from './supabase/dataActorContext.js';
 import {
   memoryVariant,
   validOpponentProfile,
@@ -50,7 +50,14 @@ export async function readExactHorseOpponentProfiles(
   signal?: AbortSignal
 ): Promise<DurableOpponentProfile[]> {
   if (!publicMemoryDomainIsValid(domain) || !memoryVariant(variant)) return [];
-  const ids = [...new Set(userIds)].sort();
+  const ids = [
+    ...new Set(
+      userIds
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim().toLowerCase())
+        .filter((id) => id.length > 0)
+    ),
+  ].sort();
   if (!ids.length || ids.length > 10) throw Error('invalid exact public memory roster');
 
   const startedAt = Date.now();
@@ -66,7 +73,7 @@ export async function readExactHorseOpponentProfiles(
       // 2026-11-24 (incident 1e532243): run this read-only, separately-admitted
       // SECURITY DEFINER query at process root (service actor) so it never takes
       // FOR KEY SHARE on engine_tournament_leases or consumes/trips EventDbBulkhead.
-      const executeAtRoot = bindToProcessRoot(async () => {
+      const executeAtRoot = bindToProcessRootPreservingBackgroundLane(async () => {
         const response = await supabase
           .rpc('fn_horse_exact_profiles_read', {
             p_user_ids: ids,

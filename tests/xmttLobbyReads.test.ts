@@ -112,12 +112,16 @@ describe('bounded authoritative XMTT lobby reads', () => {
     expect(value.rows).toHaveLength(50);
     expect(value.total).toBe(1201);
     expect(value.counts).toEqual({ registering: 601, running: 0, completed: 600 });
-    expect(state.calls).toHaveLength(4);
+    expect(state.calls).toHaveLength(5);
     expect(state.calls.filter((c) => c.methods.range)).toHaveLength(1);
     for (const c of state.calls) {
       expect(c.methods.or).toEqual([['club_id.in.(club,union)']]);
       expect(c.methods.in).toEqual([['tournament_type', ['MTT', 'XMTT']]]);
-      expect(c.methods.select[0][1].count).toBe('exact');
+      if (c.methods.range) {
+        expect(c.methods.select[0][1]).toBeUndefined();
+      } else {
+        expect(c.methods.select[0][1]).toEqual({ count: 'exact', head: true });
+      }
     }
     const page = state.calls.find((c) => c.methods.range);
     expect(page.methods.order).toEqual([

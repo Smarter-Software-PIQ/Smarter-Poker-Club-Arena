@@ -1602,3 +1602,5 @@ finally:
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-milestones.py')], check=True)
 # 2026-12-22: the Midway referral reward waits for the friend to join.
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-midway-referral-verdict.py')], check=True)
+# 2026-12-22: the Diamond referral reward waits for a verified member and is paid.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-reward-settlement.py')], check=True)

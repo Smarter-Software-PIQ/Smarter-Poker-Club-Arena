@@ -163,8 +163,16 @@ def main():
             ids=sorted(flagged)
             for offset in range(0,len(ids),200):
                 literals=','.join("('"+str(uuid.UUID(i))+"'::uuid)" for i in ids[offset:offset+200])
-                queries['enrichment-'+str(offset)]=(f"select h.id as hand_id,c.post_commit_payload->'accepted_hand_facts' as accepted_facts,r.roster,r.status as roster_status,"
-                    "(select jsonb_object_agg(f.user_id::text,f.hole_cards) from public.ca_hand_facts f where f.hand_id=h.id) as fact_cards "
+                queries['enrichment-'+str(offset)]=("select h.id as hand_id,"
+                    # A person's cards never leave the database: the study reads each Horse's own cards only.
+                    "case when jsonb_typeof(c.post_commit_payload#>'{accepted_hand_facts,stats_facts,facts}')='array' then "
+                    "jsonb_set(c.post_commit_payload->'accepted_hand_facts','{stats_facts,facts}',(select coalesce(jsonb_agg("
+                    "case when hp.is_horse is true then x.f else x.f - 'hole_cards' - 'hand_class' end order by x.o),'[]'::jsonb) "
+                    "from jsonb_array_elements(c.post_commit_payload#>'{accepted_hand_facts,stats_facts,facts}') with ordinality x(f,o) "
+                    "left join public.profiles hp on hp.id::text=x.f->>'user_id')) "
+                    "else c.post_commit_payload->'accepted_hand_facts' end as accepted_facts,r.roster,r.status as roster_status,"
+                    "(select jsonb_object_agg(f.user_id::text,f.hole_cards) from public.ca_hand_facts f join public.profiles hp on hp.id=f.user_id and hp.is_horse is true "
+                    "where f.hand_id=h.id) as fact_cards "
                     f"from (values {literals}) ids(id) join public.hand_history h using(id) "
                     "left join public.hand_atomic_commits c using(table_id,hand_number) "
                     "left join smarter_private.accepted_hand_rosters r using(table_id,hand_number)")

@@ -2037,6 +2037,10 @@ export class HorseSessionRotator {
             : askable;
 
       // One candidate per table per cycle, chosen by highest leave pressure.
+      // `p = Infinity` is reserved strictly for hard limits (person waiting,
+      // open-chair quota, stop-loss) — NEVER discretionary wantsTableChange
+      // (which uses p = 1: always fires Math.random() < 1 while keeping
+      // certainDeparture = false so Prime Time floor and 3-min hand-off spacing apply).
       let best: { seat: (typeof tableSeats)[number]; p: number } | null = null;
       for (const seat of order) {
         // Somebody is waiting: certain departure, one per cycle, no hazard
@@ -2088,7 +2092,9 @@ export class HorseSessionRotator {
           minutes >= MIN_SESSION_MINUTES / 2 &&
           wantsTableChange(seat.user_id, tableId, tableSeats.length, minutes)
         ) {
-          best = { seat, p: Number.POSITIVE_INFINITY };
+          // p = 1 guarantees Math.random() < 1 without marking certainDeparture = true,
+          // so Prime Time floor and 3-min hand-off spacing always apply.
+          best = { seat, p: 1 };
           break;
         }
 
@@ -2151,14 +2157,21 @@ export class HorseSessionRotator {
         if (holdsFull || shiftChangedHere) p = 0;
 
         /* LIGHTNING MARATHON CAP & ACTIVE 1-2 AM TAPER PACING (2026-12-21):
-           Keep p = 1 (not Infinity) so certainDeparture stays false and the
-           ordinary leave door below enforces owesHands, owesBigPotOrbit, AND
-           handoff.mayLeave (floor + 3-minute spacing) through the single
-           reviewed leaveTable() call site. */
+           Keep certain = false so the ordinary leave door below enforces
+           owesHands, owesBigPotOrbit, AND handoff.mayLeave (floor + 3-minute
+           spacing) through the single reviewed leaveTable() call site. When a
+           taper or marathon candidate still owes hands or a big-pot orbit, skip
+           boosting them so the next eligible horse in `order` can depart cleanly
+           instead of stalling the entire table behind order[0]. */
         const marathonLightning =
           isLightningTable && minutes >= LIGHTNING_MAX_SESSION_MINUTES && !shiftChangedHere;
         if (marathonLightning || (lightningTaperHere && !shiftChangedHere)) {
-          p = Math.max(p, 1);
+          if (
+            !this.owesHands(tableId, seat.user_id, engine) &&
+            !this.owesBigPotOrbit(seat.user_id, engine)
+          ) {
+            p = Math.max(p, 1);
+          }
         }
 
         if (!best || p > best.p) best = { seat, p };
