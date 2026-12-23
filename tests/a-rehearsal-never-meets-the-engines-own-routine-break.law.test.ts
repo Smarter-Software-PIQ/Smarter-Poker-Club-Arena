@@ -245,25 +245,51 @@ describe('a meeting with the routine break is rehearsed once more; nothing else 
     expect(collided(verdictLine(), '{"status":"fail"}')).toBe('no');
   });
 
-  const once = (line: string) =>
+  const once = (line: string, requested = 0, captured = 0) =>
     shell(`
       printf '%s' '${line}' > out
       log() { :; }
       certified_player_swap() { echo "swap $1 $2" >> calls; echo '{"trial":"swap","verdict":"pass"}'; }
       docker() { echo "docker $*" >> calls; }
       wait_clear_of_routine_break() { echo "wait $1" >> calls; ROUTINE_BREAK_WAITED=0; }
+      request_break() { echo "break" >> calls; return ${requested}; }
+      capture_frozen_seats() { echo "park $2" >> calls; return ${captured}; }
       rc=0; rehearse_once_more forward ${FROM} ${TO} out || rc=$?
       echo "rc=$rc"; cat calls 2>/dev/null || true`);
 
-  it('waits the break out, stops the serving rehearsal engine, and swaps once more', () => {
-    const r = once(verdictLine());
+  // Run 51256224468: stopped while dealing, the candidate missed its shutdown
+  // deadline and was refused for it after both directions had passed.
+  const seatLeft =
+    '{"trial":"swap","verdict":"fail","reason":"witness_seat_left","swapItself":"pass","reasons":""}';
+  it.each([
+    ['met the routine break', verdictLine()],
+    ['only lost its witness', seatLeft],
+  ])('one that %s parks every hand inside a break before the engine is stopped', (_n, line) => {
+    const r = once(line);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout.trim().split('\n')).toEqual([
       'rc=0',
       'wait 900',
+      'break',
+      'park drained',
       'docker stop -t 60 club-arena-engine-standby',
       `swap ${FROM} ${TO}`,
     ]);
+  });
+
+  it('a break that is refused or never parks still stops the engine, exactly as before', () => {
+    for (const [requested, captured, asked] of [
+      [1, 0, ['break']],
+      [0, 1, ['break', 'park drained']],
+    ] as const) {
+      expect(once(seatLeft, requested, captured).stdout.trim().split('\n')).toEqual([
+        'rc=0',
+        'wait 900',
+        ...asked,
+        'docker stop -t 60 club-arena-engine-standby',
+        `swap ${FROM} ${TO}`,
+      ]);
+    }
   });
 
   it('any other cause gets no extra attempt', () => {
