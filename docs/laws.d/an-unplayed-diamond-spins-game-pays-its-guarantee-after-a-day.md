@@ -1,0 +1,3 @@
+# tests/an-unplayed-diamond-spins-game-pays-its-guarantee-after-a-day.law.test.ts
+
+Owner rule 2026-12-22: 24 hours after it was won, a Diamond Spins bonus game nobody played ends by itself. An award never started pays its sealed 150% guarantee in chips through fn_diamond_game_pay_chips and becomes 'expired'; an award whose owner is no longer an active member of that club is voided with no payment; an open Donkey Cross or Mines round is finished through fn_choice_act (migration 20261223021500, job diamond-spins-unplayed-games-24h). The law pins the 24 hours, the audited doors, the lock order, the grants, the schedule, and that no later migration unschedules it.
