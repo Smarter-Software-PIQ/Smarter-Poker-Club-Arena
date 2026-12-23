@@ -323,7 +323,15 @@ export const liveEntryReadFloor = new HorseEntryReadFloor();
  * the live switches at every job, the boot peeks the switch through its own
  * holder. Disarming clears the floor; an arming after READY seeds then (decisions read today's values until seeded).
  */
-export class EntryReadFloorArming {
+export interface SeededFloor<Hand> {
+  seeding: boolean;
+  clear(): void;
+  learn(hand: Hand, seeded?: boolean): boolean;
+}
+export class EntryReadFloorArming<
+  Hand extends EntryReadFloorHand = EntryReadFloorHand,
+  Floor extends SeededFloor<Hand> = HorseEntryReadFloor,
+> {
   private on = false;
   private bootDone = false;
   private seedState: 'none' | 'running' | 'done' = 'none';
@@ -331,10 +339,9 @@ export class EntryReadFloorArming {
   private generation = 0;
 
   constructor(
-    readonly floor: HorseEntryReadFloor,
-    private readonly seed: (
-      learn: (hand: EntryReadFloorHand) => boolean
-    ) => Promise<unknown> = async () => undefined,
+    readonly floor: Floor,
+    private readonly seed: (learn: (hand: Hand) => boolean) => Promise<unknown> = async () =>
+      undefined,
     private readonly onArmedAfterReady: () => void = () => {}
   ) {}
 

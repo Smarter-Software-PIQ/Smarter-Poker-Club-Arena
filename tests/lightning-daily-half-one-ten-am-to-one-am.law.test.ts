@@ -103,7 +103,11 @@ describe('daily .50/1.00 Holdem and PLO4 Lightning (10:00-01:00 Chicago, 01:00-0
     expect(state.body).toContain('r.target_players - floor(r.target_players');
 
     const demand = newestBody('fn_cash_cluster_human_demand');
-    expect([NAME, HARDENED_CONFIG_NAME]).toContain(demand.name);
+    expect([
+      NAME,
+      HARDENED_CONFIG_NAME,
+      '20261222204500_lightning_wave4_audit_hardening.sql',
+    ]).toContain(demand.name);
     // Holds demand while taper_target > OFF threshold so pool does not shut down instantly at 01:00
     expect(demand.body).toContain('AS taper_hold');
     expect(demand.body).toContain("'demand', s.prime OR s.taper_hold OR s.present OR");
