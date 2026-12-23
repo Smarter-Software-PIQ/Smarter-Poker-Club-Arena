@@ -23,9 +23,9 @@
 --      every-minute (* * * * *) jobs, 8 odd-minute (1-59/2) jobs, 4 (1-59/5) jobs, and
 --      3 identical (1-56/5) jobs piled 28+ concurrent startups onto cron.max_running_jobs
 --      (32) while even minutes (0-58/2) carried only 2 two-minute jobs and (0-55/5)
---      carried 0 five-minute jobs. Rebalances 3 two-minute jobs to 0-58/2 and 4
---      five-minute jobs across 0-55/5, 2-57/5, and 3-58/5 via cron.alter_job without
---      changing active job count (207).
+--      carried 0 five-minute jobs. Rebalances 3 two-minute jobs to 0-58/2 and 3
+--      five-minute (1-56/5) jobs across 0-55/5, 2-57/5, and 3-58/5 via cron.alter_job
+--      without changing active job count (207).
 -- @live-proof: (strpos(pg_get_functiondef('public.fn_operational_alert_resolved_twin_closes_firing()'::regprocedure), 'engine_alert_episode_id') > 0 AND strpos(pg_get_triggerdef((SELECT oid FROM pg_trigger WHERE tgrelid = 'public.operational_alert_events'::regclass AND tgname = 'b_operational_alert_resolved_twin_closes_firing')), 'engine-alerts-backfill') > 0)
 -- @live-proof: (strpos(pg_get_functiondef('public.fn_operational_alert_mirror_classify()'::regprocedure), 'engine_alert_resolution_receipt_of_captured_firing') > 0 AND strpos(pg_get_triggerdef((SELECT oid FROM pg_trigger WHERE tgrelid = 'public.operational_alert_events'::regclass AND tgname = 'a0_operational_alert_mirror_classify')), 'engine-alerts-backfill') > 0)
 -- @live-proof: (strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), '''action_url'', v_action_url') > 0 AND strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), '''alert_source'', NEW.source') > 0 AND NOT has_function_privilege('anon', 'public.fn_ca_a_real_alert_reaches_the_owner()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_a_real_alert_reaches_the_owner()', 'EXECUTE'))
@@ -725,8 +725,7 @@ BEGIN
         ('reliability-controller-runbooks', '0-58/2 * * * *'),
         ('ca-hand-fact-projection-receipts-retention', '2-57/5 * * * *'),
         ('ca-union-treasury-log-5m', '3-58/5 * * * *'),
-        ('lightning-prime-time-check-5m', '0-55/5 * * * *'),
-        ('ca-engine-cutover-watch-5m', '0-55/5 * * * *')
+        ('lightning-prime-time-check-5m', '0-55/5 * * * *')
       ) AS t(jobname, new_schedule)
     LOOP
       SELECT j.jobid INTO v_job_id
@@ -840,7 +839,7 @@ BEGIN
 
   INSERT INTO public.operational_alert_events (source, event_key, alertname, status, severity, received_at, last_received_at, payload)
   VALUES (
-    'engine-alerts-updates',
+    'engine-alerts-backfill',
     '999999004',
     'ProbePhase5StatsLag',
     'resolved',

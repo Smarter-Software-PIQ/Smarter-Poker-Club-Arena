@@ -80,10 +80,6 @@
       "kind": "mirror",
       "via": "fn_operational_alert_mirror_classify"
     },
-    "engine-alerts-updates": {
-      "kind": "mirror",
-      "via": "a00_operational_source_intake on engine_alerts (b_operational_alert_resolved_twin_closes_firing)"
-    },
     "engine-crash-alarm": {
       "kind": "twin-event",
       "via": "fn_ca_engine_crash_watch_step / fn_ca_engine_crash_watch_selfcheck (:resolved twin with payload.resolves)",

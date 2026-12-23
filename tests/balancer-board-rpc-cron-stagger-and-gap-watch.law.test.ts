@@ -304,7 +304,7 @@ describe('Phase 2 database optimization, cron stagger, and alert attribution law
       expect(PHASE5_MIG).toContain(pinned);
     }
 
-    // DB-P5-3: Rebalances 3 two-minute and 4 five-minute jobs off the overloaded odd-minute pileup
+    // DB-P5-3: Rebalances 3 two-minute and 3 five-minute (1-56/5) jobs off the overloaded odd-minute pileup
     const balancedSchedules: Array<[string, string]> = [
       ['sp_prune_hand_state_snapshots_2m', '0-58/2 * * * *'],
       ['daily-missions-outbox-minute-s3', '0-58/2 * * * *'],
@@ -312,7 +312,6 @@ describe('Phase 2 database optimization, cron stagger, and alert attribution law
       ['ca-hand-fact-projection-receipts-retention', '2-57/5 * * * *'],
       ['ca-union-treasury-log-5m', '3-58/5 * * * *'],
       ['lightning-prime-time-check-5m', '0-55/5 * * * *'],
-      ['ca-engine-cutover-watch-5m', '0-55/5 * * * *'],
     ];
     for (const [jobName, sched] of balancedSchedules) {
       expect(PHASE5_MIG).toContain(`('${jobName}', '${sched}')`);

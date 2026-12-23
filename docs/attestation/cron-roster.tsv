@@ -360,7 +360,7 @@ ca-duel-pairing-daily	35 4 * * *
 ca-duplicate-structure-payout-hourly	37 * * * *
 ca-engine-crash-watch-15s	15 seconds
 ca-engine-crash-watch-selfcheck	* * * * *
-ca-engine-cutover-watch-5m	0-55/5 * * * *
+ca-engine-cutover-watch-5m	1-59/5 * * * *
 ca-engine-lifecycle-logs-prune-daily	45 5 * * *
 ca-engine-release-stall-check-hourly	23 * * * *
 ca-escalate-reconcile-criticals-hourly	52 * * * *
