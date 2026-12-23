@@ -5,7 +5,10 @@
 --               and a reviewer cannot change the moderation columns.
 --               fn_home_game_recap_prompt: the link it sends.
 -- IRREVERSIBLE: no.
--- @live-proof: (SELECT count(*) = 3 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'commander_home_game_reviews' AND column_name IN ('game_quality','host_rating','location_rating')) AND strpos(pg_get_functiondef('public.fn_home_game_recap_prompt()'::regprocedure), '?review=') > 0 AND strpos(pg_get_functiondef('public.fn_enforce_home_game_reviews_edit_integrity()'::regprocedure), 'NEW.location_rating') > 0 AND strpos(pg_get_functiondef('public.fn_enforce_home_game_reviews_edit_integrity()'::regprocedure), 'NEW.hidden_reason') > 0
+-- @live-proof: md5(pg_get_functiondef('public.fn_home_game_recap_prompt()'::regprocedure)) = '93de0f1e3b061941012be6e8b727382e'
+-- @live-proof: md5(pg_get_functiondef('public.fn_enforce_home_game_reviews_edit_integrity()'::regprocedure)) = '92a9680c60ec32ecaef90325b2e2ebe5'
+-- @live-proof: (SELECT count(*) = 3 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'commander_home_game_reviews' AND column_name IN ('game_quality','host_rating','location_rating'))
+-- @probe-exempt: public.fn_enforce_home_game_reviews_edit_integrity a trigger function cannot be called directly; World Hub's PostgreSQL test drives it by update.
 --
 -- WHY:
 -- 1. The review form asked for Game Quality, Host and Location stars that no
@@ -58,6 +61,12 @@ BEGIN
  EXECUTE replace(prompt,link_,
   $q$'/hub/commander/home-games/' || v_attendee.group_id::text || '?review=' || v_attendee.game_id::text$q$);
 END $migration$;
+DO $post$
+BEGIN
+ IF md5(pg_get_functiondef('public.fn_home_game_recap_prompt()'::regprocedure)) IS DISTINCT FROM '93de0f1e3b061941012be6e8b727382e'
+  OR md5(pg_get_functiondef('public.fn_enforce_home_game_reviews_edit_integrity()'::regprocedure)) IS DISTINCT FROM '92a9680c60ec32ecaef90325b2e2ebe5' THEN
+  RAISE EXCEPTION 'Post-image differs for a home game review function'; END IF;
+END $post$;
 
 -- @probe-for: public.fn_home_game_recap_prompt
 DO $probe$
