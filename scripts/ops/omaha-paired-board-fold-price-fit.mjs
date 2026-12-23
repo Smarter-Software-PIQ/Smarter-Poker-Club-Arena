@@ -7,7 +7,7 @@
  * one board, no bomb pot) that meets the paired-board fold's own conditions (below a full house, toCall / (pot +
  * toCall) >= 0.15, the bettor all in or the call at least a quarter of the stack; the PLO6 river is left out: the
  * option does not act there) and where EVERY live opponent is a Horse account, so every card is known from the Horses'
- * own dealt cards (smarter_private.horse_dealt_hole_cards through scripts/ops/horse-audit-own-cards.mjs: is_horse is
+ * own dealt cards (the Horse-only dealt-cards table, read only through scripts/ops/horse-audit-own-cards.mjs: is_horse is
  * re-joined in the database, a person's cards are never selected). For each: the exact share of unseen two-card
  * holdings that beat the Horse's hand (xBin), and the Horse's exact all-in equity against the actual cards of every
  * live opponent (every card to come enumerated; nothing is sampled). A cell is the mean equity, its error clustered
