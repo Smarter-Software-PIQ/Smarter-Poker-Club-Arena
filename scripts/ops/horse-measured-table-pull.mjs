@@ -191,6 +191,13 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 6,
     cards: 'horse-own',
   },
+  'nlh-tournament-big-blind-call': {
+    what: "NLH tournament hands, 3+ dealt, preflop folds then a first-in raise: every answered one where only folds stand between, 1 in 4 of the rest; compact public rows, per-seat facts and a Horse's own cards only (server/scripts/holdem-tournament-big-blind-call-fit/big-blind-call-export.sql; people's cards never selected)",
+    sql: (a, b) => bigBlindCallSql(a, b),
+    rows: unwrap('j'),
+    pageHours: 3,
+    cards: 'horse-own',
+  },
 });
 
 /** The re-raised opener's export (HorseHoldemTournamentReraisedOpenerAllIn.data.ts), like reshoveSql below. */
@@ -207,6 +214,14 @@ export function reshoveSql(from, to) {
   return sqlFile(
     'server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql'
   )
+    .replaceAll('__FROM__', from)
+    .replaceAll('__TO__', to)
+    .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));
+}
+
+/** The big-blind-call fit's export (HorseHoldemTournamentBigBlindCall.data.ts), filled in the same way. */
+export function bigBlindCallSql(from, to) {
+  return sqlFile('server/scripts/holdem-tournament-big-blind-call-fit/big-blind-call-export.sql')
     .replaceAll('__FROM__', from)
     .replaceAll('__TO__', to)
     .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));

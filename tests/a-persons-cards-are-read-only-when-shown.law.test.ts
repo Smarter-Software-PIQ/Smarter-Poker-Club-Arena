@@ -43,6 +43,7 @@ const HORSE_OWN = [
   'scripts/ops/horse-shown-hands-bias.py',
   'server/scripts/holdem-tournament-cold-call-behind-fit/first-in-all-in-export.sql',
   'server/scripts/holdem-tournament-reraised-opener-fit/reraise-all-in-export.sql',
+  'server/scripts/holdem-tournament-big-blind-call-fit/big-blind-call-export.sql',
   'server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql',
 ];
 const SHOWN = [

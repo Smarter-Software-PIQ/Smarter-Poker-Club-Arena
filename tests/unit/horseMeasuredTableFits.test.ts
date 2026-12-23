@@ -51,7 +51,13 @@ describe('the pulls are read-only and carry no unshown card', () => {
           'join public.profiles hp on hp.id = c.user_id and hp.is_horse is true'
         );
         // the two tournament pulls that also carry the facts row's cards, only behind is_horse (shortcalls, reraise25)
-        if (['nlh-tournament-reshove', 'nlh-tournament-reraise'].includes(kind)) {
+        if (
+          [
+            'nlh-tournament-reshove',
+            'nlh-tournament-reraise',
+            'nlh-tournament-big-blind-call',
+          ].includes(kind)
+        ) {
           expect(sql, kind).toMatch(/case when p\.is_horse then coalesce\(o\.own/);
           expect(sql.match(/\bhole_cards\b/g)?.length, kind).toBe(2);
         } else {
@@ -200,7 +206,8 @@ describe('the fits and the refit proposal', () => {
   it('every fit names its table, a pull kind, an existing generator and a dated or explained window', () => {
     // 17 fits (refit24, fitfix24) + the river who-continues table (omahabluff25) + the two all-in-call tables
     // + the re-raised opener's all in (reraise25) + the cash preflop all-in ranges (cashjam24)
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(22);
+    // + the big blind's answer to a first-in raise (bbcall24)
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(23);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();

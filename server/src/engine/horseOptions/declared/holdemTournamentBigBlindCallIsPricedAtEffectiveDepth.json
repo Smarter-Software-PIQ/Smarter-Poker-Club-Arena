@@ -1,0 +1,180 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentBigBlindCallIsPricedAtEffectiveDepth",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 PLO lead-24 worker bbcall24. Hold'em tournaments, preflop, three or more dealt: the big blind's FOLD to one non-all-in open of 2.5bb or less, nobody else in, 25bb effective or less, no satellite, not near the bubble. Why (lane blindval24, bbcall24/BARS.md hashed before this code): the preflop policy reads the Horse's own stack where the question is the effective one, so at 12bb or less of his own there is no call at all (replayed: the same 11.5bb effective pot calls 0.0% on 11.5bb of his own and 42.7% on 40bb of his own), and at 12-25bb the call bar carries a further 0.05; 14,979 folds a week held a hand worth +0.918 +/- 0.116bb called. Default off (read === true). The fold becomes a call worth 0.25bb or more at the lower of two realised shares, or, in place of such a call, an all in at 12bb effective or less where that beats it by 0.25bb on the opener's measured fold and on 0.15 fewer folds; losses weighted by the bubble factor. A call, raise or all in the engine chose is never changed. Tables measured before 2026-12-11, each player once. No random draw, no clock, no identity.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_big_blind_call_priced_seen",
+        "consumer": "HorseHoldemTournamentRaiseDefenceWiring.bigBlindCallAnswer (holdemTournamentBigBlindCallIsPricedAtEffectiveDepth)",
+        "note": "the big blind fold to one small open at 25bb effective or less was priced; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_big_blind_call_fold_kept_seen",
+        "consumer": "HorseHoldemTournamentRaiseDefenceWiring.bigBlindCallAnswer (holdemTournamentBigBlindCallIsPricedAtEffectiveDepth)",
+        "note": "the priced fold stands: neither the call nor the all in is worth the margin; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_big_blind_call_bubble_stand_down_seen",
+        "consumer": "HorseHoldemTournamentRaiseDefenceWiring.bigBlindCallAnswer (holdemTournamentBigBlindCallIsPricedAtEffectiveDepth)",
+        "note": "near the bubble the option stands down and the fold stands; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_big_blind_call_unpriced_seen",
+        "consumer": "HorseHoldemTournamentRaiseDefenceWiring.bigBlindCallAnswer (holdemTournamentBigBlindCallIsPricedAtEffectiveDepth)",
+        "note": "the raiser seat or the hand could not be priced and the option stood aside; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_big_blind_call_prize_zone_seen",
+        "consumer": "HorseHoldemTournamentRaiseDefenceWiring.bigBlindCallAnswer (holdemTournamentBigBlindCallIsPricedAtEffectiveDepth)",
+        "note": "the price read a bubble factor above 1; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_big_blind_call_call",
+        "consumer": "HorseHoldemTournamentRaiseDefenceWiring.bigBlindCallAnswer (holdemTournamentBigBlindCallIsPricedAtEffectiveDepth)",
+        "note": "a big blind fold became the call: worth 0.25bb or more over folding at both realised shares",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_big_blind_call_all_in",
+        "consumer": "HorseHoldemTournamentRaiseDefenceWiring.bigBlindCallAnswer (holdemTournamentBigBlindCallIsPricedAtEffectiveDepth)",
+        "note": "a big blind fold at 12bb effective or less became the all in: 0.25bb or more over the call on the measured fold and on 0.15 fewer folds",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_tournament_big_blind_call_call",
+      "holdem_tournament_big_blind_call_all_in"
+    ]
+  },
+  "costLaw": "engine/aHoldemTournamentBigBlindCallIsPricedAtEffectiveDepth.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_big_blind_call_is_priced_at_effective_depth_17bb",
+      "seats": 6,
+      "stackBB": 17,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentBigBlindCallIsPricedAtEffectiveDepth": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentBigBlindCall.ts": "the default-off big-blind call price (2026-12-22, holdemTournamentBigBlindCallIsPricedAtEffectiveDepth): the big blind's fold to one small open at 25bb effective or less becomes the call or, at 12bb or less, the all in where measured play puts it 0.25bb above folding; pure arithmetic, no clock, no random draw",
+    "src/engine/HorseHoldemTournamentBigBlindCall.data.ts": "the generated measured opening ranges, the opener's fold to a big blind all in and the realised share of a big-blind call (server/scripts/holdem-tournament-big-blind-call-fit: hands before 2026-12-11, each player once, Horse cards only) the default-off holdemTournamentBigBlindCallIsPricedAtEffectiveDepth reads"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemTournamentBigBlindCall.data.ts": {
+      "options": ["holdemTournamentBigBlindCallIsPricedAtEffectiveDepth"],
+      "whose": "mixed",
+      "measures": "no-limit hold'em tournament preflop: the hand classes of a first-in non-all-in raise by seat group and depth (Horse openers' cards only); the opener's fold to a big blind's all in over a raise of 2.5bb or less by seat group and chips to add (every opener, public actions); the realised share of the pot of a really played big-blind flat call of one such raise at 25bb effective or less (Horse callers); each player counted once, no own cell above a 0.30 one-player share",
+      "fitWindow": {
+        "from": "2026-12-04",
+        "to": "2026-12-10",
+        "recorded": "its generated header: created 2026-12-04T06:00 to 2026-12-11T06:00 UTC (Dec 4 00:00 to Dec 11 00:00 Chicago)"
+      },
+      "horseShare": 0.998,
+      "horseShareRecorded": "the fit counts in its generated header: 2 of 5,411 answers to an all in are of people; ranges and realised shares are Horse play only",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"],
+      "fit": "holdem-tournament-big-blind-call"
+    }
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "holdemRaiseDefenceOfLastDecision": [
+        1,
+        "holdemTournamentBigBlindCallIsPricedAtEffectiveDepth per-hand receipt: whether the decision just made is this option's (a read-only getter), read only to name the receipt; the decision is already set and is not touched"
+      ]
+    }
+  }
+}
