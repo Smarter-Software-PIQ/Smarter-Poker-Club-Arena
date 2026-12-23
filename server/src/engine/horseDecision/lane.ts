@@ -1,3 +1,4 @@
+import { detachPlain } from '../../lib/detachPlain.js';
 import {
   horseRequestAllowanceMetrics,
   type HorseRequestAllowanceMetrics,
@@ -860,7 +861,7 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     } catch (error) {
       return Promise.reject(error);
     }
-    const original = structuredClone(snapshot);
+    const original = detachPlain(snapshot);
     const shardIndex = horseDecisionShard(original.fence, this.clients.length);
     return this.clients[shardIndex]!.decideFastDetached(
       original,
@@ -1028,7 +1029,7 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
       let mirrorMetrics: HorseRequestAllowanceMetrics | null = null;
       try {
         mirrorMetrics = horseRequestAllowanceMetrics(mirrorBase);
-        detachedMirror = structuredClone(mirrorBase);
+        detachedMirror = detachPlain(mirrorBase);
       } catch {
         // Validation/clone failure falls back to per-client mirrorCompletedHand
         // so mirror unavailability telemetry fires identically without touching ack.
