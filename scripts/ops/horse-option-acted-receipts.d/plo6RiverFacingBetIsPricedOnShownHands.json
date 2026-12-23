@@ -1,18 +1,16 @@
 {
- "schema": "horse-option-acted-receipts-fragment/v1",
- "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of plo6RiverFacingBetIsPricedOnShownHands (do not edit by hand)",
- "option": "plo6RiverFacingBetIsPricedOnShownHands",
- "entry": {
-  "releaseDefault": "off",
-  "source": "declared",
-  "keys": [
-   "plo6_river_shown_priced_called",
-   "plo6_river_shown_priced_folded",
-   "plo6_river_shown_priced_paired_fold_not_run"
-  ],
-  "prefixes": [
-   "plo6_river_shown_priced_"
-  ],
-  "unlessOn": []
- }
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of plo6RiverFacingBetIsPricedOnShownHands (do not edit by hand)",
+  "option": "plo6RiverFacingBetIsPricedOnShownHands",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "plo6_river_shown_priced_called",
+      "plo6_river_shown_priced_folded",
+      "plo6_river_shown_priced_paired_fold_not_run"
+    ],
+    "prefixes": ["plo6_river_shown_priced_"],
+    "unlessOn": []
+  }
 }

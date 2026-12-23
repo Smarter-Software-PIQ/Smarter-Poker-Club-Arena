@@ -1,27 +1,25 @@
 {
- "schema": "horse-option-acted-receipts-fragment/v1",
- "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of horsePostflopIsPricedNeverRolled (do not edit by hand)",
- "option": "horsePostflopIsPricedNeverRolled",
- "entry": {
-  "releaseDefault": "off",
-  "source": "declared",
-  "keys": [
-   "horse_postflop_priced_never_rolled_bluff_bet",
-   "horse_postflop_priced_never_rolled_bluff_check",
-   "horse_postflop_priced_never_rolled_converged_equity",
-   "horse_postflop_priced_never_rolled_decided",
-   "horse_postflop_priced_never_rolled_plan",
-   "horse_postflop_priced_never_rolled_source_fallback_half_equity",
-   "horse_postflop_priced_never_rolled_source_measured_continuing_range",
-   "horse_postflop_priced_never_rolled_source_omaha_value_priced",
-   "horse_postflop_priced_never_rolled_v38_ev",
-   "horse_postflop_priced_never_rolled_v38_lower_variance",
-   "horse_postflop_priced_never_rolled_value_bet",
-   "horse_postflop_priced_never_rolled_value_check"
-  ],
-  "prefixes": [
-   "horse_postflop_priced_never_rolled_"
-  ],
-  "unlessOn": []
- }
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of horsePostflopIsPricedNeverRolled (do not edit by hand)",
+  "option": "horsePostflopIsPricedNeverRolled",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "horse_postflop_priced_never_rolled_bluff_bet",
+      "horse_postflop_priced_never_rolled_bluff_check",
+      "horse_postflop_priced_never_rolled_converged_equity",
+      "horse_postflop_priced_never_rolled_decided",
+      "horse_postflop_priced_never_rolled_plan",
+      "horse_postflop_priced_never_rolled_source_fallback_half_equity",
+      "horse_postflop_priced_never_rolled_source_measured_continuing_range",
+      "horse_postflop_priced_never_rolled_source_omaha_value_priced",
+      "horse_postflop_priced_never_rolled_v38_ev",
+      "horse_postflop_priced_never_rolled_v38_lower_variance",
+      "horse_postflop_priced_never_rolled_value_bet",
+      "horse_postflop_priced_never_rolled_value_check"
+    ],
+    "prefixes": ["horse_postflop_priced_never_rolled_"],
+    "unlessOn": []
+  }
 }

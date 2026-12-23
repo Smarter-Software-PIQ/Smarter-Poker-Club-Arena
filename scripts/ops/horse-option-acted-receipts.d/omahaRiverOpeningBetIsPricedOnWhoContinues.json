@@ -1,16 +1,12 @@
 {
- "schema": "horse-option-acted-receipts-fragment/v1",
- "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaRiverOpeningBetIsPricedOnWhoContinues (do not edit by hand)",
- "option": "omahaRiverOpeningBetIsPricedOnWhoContinues",
- "entry": {
-  "releaseDefault": "off",
-  "source": "declared",
-  "keys": [
-   "omaha_river_bet_priced_on_who_continues_checked"
-  ],
-  "prefixes": [
-   "omaha_river_bet_priced_on_who_continues_"
-  ],
-  "unlessOn": []
- }
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaRiverOpeningBetIsPricedOnWhoContinues (do not edit by hand)",
+  "option": "omahaRiverOpeningBetIsPricedOnWhoContinues",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": ["omaha_river_bet_priced_on_who_continues_checked"],
+    "prefixes": ["omaha_river_bet_priced_on_who_continues_"],
+    "unlessOn": []
+  }
 }
