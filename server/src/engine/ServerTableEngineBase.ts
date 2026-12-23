@@ -1,3 +1,5 @@
+import { detachPlain } from '../lib/detachPlain.js';
+import { SUPERSEDED } from '../lib/abortedWork.js';
 import type { HorseVpipDecisionInputs } from './HorsePublicActionNode.js';
 import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
 import {
@@ -488,12 +490,11 @@ export abstract class ServerTableEngineBase {
   }
 
   /**
-   * Clone a continuation field without invoking structuredClone on primitives
-   * (numbers, strings, booleans, null, undefined). Every object/array/Map/Set
-   * still receives a full detached structuredClone (incident 1e532243).
+   * A detached copy of one continuation field: primitives as they are, every
+   * object, array, Map and Set copied in full (lib/detachPlain.ts).
    */
   private static cloneContinuationValue(value: unknown): unknown {
-    return value !== null && typeof value === 'object' ? structuredClone(value) : value;
+    return detachPlain(value);
   }
 
   /**
@@ -13471,7 +13472,7 @@ export abstract class ServerTableEngineBase {
   /** Cancel every asynchronous unit owned by the current horse turn. */
   protected cancelHorseDecisionWork(): void {
     this.horseTurnToken += 1;
-    this.horseDecisionAbortController?.abort();
+    this.horseDecisionAbortController?.abort(SUPERSEDED);
     this.horseDecisionAbortController = null;
     if (this.horseSecondLookTimer) {
       this.clearHandTimeout(this.horseSecondLookTimer);

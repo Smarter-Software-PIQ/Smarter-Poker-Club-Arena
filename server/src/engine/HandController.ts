@@ -1,3 +1,4 @@
+import { detachPlain } from '../lib/detachPlain.js';
 import { WeeklyPauseClock } from './WeeklyPauseClock.js';
 import { CooperativeHandTimers } from './CooperativeHandTimers.js';
 /**
@@ -4095,7 +4096,7 @@ export class HandController {
           : state.communityCards3,
         pots: state.pots.map((p) => ({ ...p, eligiblePlayers: [...p.eligiblePlayers] })),
         actionHistory: state.actionHistory.map((a) =>
-          a.publicNode ? { ...a, publicNode: structuredClone(a.publicNode) } : { ...a }
+          a.publicNode ? { ...a, publicNode: detachPlain(a.publicNode) } : { ...a }
         ),
       } as GameState,
     };
