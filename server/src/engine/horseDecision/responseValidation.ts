@@ -147,7 +147,10 @@ import {
 } from '../HorsePlo6StrategyCalibration.js';
 import { plo6RiverLiveFoldTest } from '../HorsePlo6PricingPort.js';
 import { STYLE_SWITCH_POLL_MS } from '../HorseStyleSwitch.js';
-import { optionSwitchDecisionOpts, parseOptionSwitchConfig } from '../HorseOptionSwitch.js';
+import {
+  optionSwitchDecisionOpts,
+  parseOptionSwitchConfig as parseSwitchConfig,
+} from '../HorseOptionSwitch.js';
 
 const ACTIONS = ['fold', 'check', 'call', 'bet', 'raise', 'all_in'] as const;
 type RecordValue = Record<string, unknown>;
@@ -2323,8 +2326,8 @@ export function omahaStrategyInPlo6GateCandidates(
   const own = requestOpts?.omahaStrategyInPlo6 === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok ? optionSwitchDecisionOpts(parsed.states).omahaStrategyInPlo6 : undefined;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts.omahaStrategyInPlo6 : undefined;
     } catch {
       return undefined;
     }
@@ -2361,6 +2364,30 @@ export const DELIVERED_SWITCH_CONFIGS_NONE: DeliveredSwitchConfigs = Object.free
   previous: undefined,
   previousUntilMs: 0,
 });
+
+/**
+ * A delivered configuration, parsed once. One object is delivered per change
+ * (deliveredSwitchConfigsNote keeps it while the configuration is unchanged),
+ * yet every worker answer is checked under it by about ten gates, and each gate
+ * walked all registered options again on the main thread. A delivered
+ * configuration is never edited in place, so the object is the key; anything
+ * that is not an object is parsed as before.
+ */
+type SwitchedOpts =
+  | { readonly ok: true; readonly opts: Readonly<Record<string, boolean>> }
+  | { readonly ok: false };
+const switchedOptsByConfig = new WeakMap<object, SwitchedOpts>();
+function switchedOptsOf(config: unknown): SwitchedOpts {
+  const key = typeof config === 'object' && config !== null ? config : null;
+  const known = key ? switchedOptsByConfig.get(key) : undefined;
+  if (known) return known;
+  const parsed = parseSwitchConfig(config);
+  const answer: SwitchedOpts = parsed.ok
+    ? { ok: true, opts: Object.freeze(optionSwitchDecisionOpts(parsed.states)) }
+    : { ok: false };
+  if (key) switchedOptsByConfig.set(key, answer);
+  return answer;
+}
 
 const sameSwitchConfig = (a: unknown, b: unknown): boolean => {
   try {
@@ -2458,9 +2485,9 @@ export function omahaPricedRaiseGateCandidates(
   const own = omahaPricedRaiseGateOf(requestOpts);
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
+      const parsed = switchedOptsOf(config);
       if (!parsed.ok) return undefined;
-      const switched = optionSwitchDecisionOpts(parsed.states);
+      const switched = parsed.opts;
       if (OMAHA_PRICED_RAISE_GATE_OPTIONS.every((name) => switched[name] === undefined))
         return undefined;
       // A row names one option; the other keeps the request's own value.
@@ -2500,8 +2527,8 @@ export function omahaPricedInLightningGateCandidates(
   const own = requestOpts?.omahaPricedInLightning === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok ? optionSwitchDecisionOpts(parsed.states).omahaPricedInLightning : undefined;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts.omahaPricedInLightning : undefined;
     } catch {
       return undefined;
     }
@@ -2535,10 +2562,8 @@ export function omahaSlowplayMixInLightningGateCandidates(
   const own = requestOpts?.omahaSlowplayMixInLightning === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok
-        ? optionSwitchDecisionOpts(parsed.states).omahaSlowplayMixInLightning
-        : undefined;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts.omahaSlowplayMixInLightning : undefined;
     } catch {
       return undefined;
     }
@@ -2567,11 +2592,9 @@ export function omahaSlowplayMixInLightningGateCandidates(
  */
 export function ownPublicHistoryAsOfReadGate(switchConfig: unknown): boolean {
   try {
-    const parsed = parseOptionSwitchConfig(switchConfig);
+    const parsed = switchedOptsOf(switchConfig);
     return (
-      parsed.ok &&
-      (optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>)
-        .ownPublicHistoryIsAsOfItsRead === true
+      parsed.ok && (parsed.opts as Record<string, unknown>).ownPublicHistoryIsAsOfItsRead === true
     );
   } catch {
     return false;
@@ -2586,8 +2609,8 @@ export function omahaMathCoreGate(
   if (requestOpts?.omahaMathCore === true) return true;
   const on = (config: unknown): boolean => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok && optionSwitchDecisionOpts(parsed.states).omahaMathCore === true;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok && parsed.opts.omahaMathCore === true;
     } catch {
       return false;
     }
@@ -2610,9 +2633,9 @@ export function oopReraiseRangeHoldsGate(
   if (names.some((n) => requestOpts?.[n] === true)) return true;
   const on = (config: unknown): boolean => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
+      const parsed = switchedOptsOf(config);
       if (!parsed.ok) return false;
-      const opts = optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>;
+      const opts = parsed.opts as Record<string, unknown>;
       return names.some((n) => opts[n] === true);
     } catch {
       return false;
@@ -2636,11 +2659,10 @@ export function omahaNonNutRaiseInLightningGate(
   if (requestOpts?.omahaPricedRaiseNeverMakesNonNutRaise === true) return true;
   const on = (config: unknown): boolean => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
+      const parsed = switchedOptsOf(config);
       return (
         parsed.ok &&
-        (optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>)
-          .omahaPricedRaiseNeverMakesNonNutRaise === true
+        (parsed.opts as Record<string, unknown>).omahaPricedRaiseNeverMakesNonNutRaise === true
       );
     } catch {
       return false;
@@ -2671,8 +2693,8 @@ export function omahaMathCoreAdmissionGate(
 ): Record<(typeof OMAHA_MATH_CORE_ADMISSION_FLAGS)[number], boolean> {
   const fromConfig = (config: unknown): Readonly<Record<string, boolean>> => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok ? optionSwitchDecisionOpts(parsed.states) : {};
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts : {};
     } catch {
       return {};
     }
@@ -2699,10 +2721,8 @@ export function omahaBluffPricedAgainstTheTargetGateCandidates(
   const own = requestOpts?.omahaBluffIsPricedAgainstTheTarget === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok
-        ? optionSwitchDecisionOpts(parsed.states).omahaBluffIsPricedAgainstTheTarget
-        : undefined;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts.omahaBluffIsPricedAgainstTheTarget : undefined;
     } catch {
       return undefined;
     }
@@ -2731,9 +2751,9 @@ function decisionOptionGateCandidates(
   const own = requestOpts?.[option] === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
+      const parsed = switchedOptsOf(config);
       if (!parsed.ok) return undefined;
-      const v = (optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>)[option];
+      const v = (parsed.opts as Record<string, unknown>)[option];
       return v === undefined ? undefined : v === true;
     } catch {
       return undefined;
