@@ -131,6 +131,32 @@ describe('where and when it opens', () => {
     expect(card()).not.toBeNull();
   });
 
+  it('takes a turn with the other automatic sheets, and makes them wait for it', async () => {
+    vi.resetModules();
+    const lane = await import('../src/lib/promptLane');
+    const { default: Offer } = await import('../src/components/vip/VipWeekOffer');
+    function Push({ ready }: { ready: boolean }) {
+      return lane.usePromptTurn('push', ready).onScreen ? <p>Push Sheet</p> : null;
+    }
+    const page = (ready: boolean) => (
+      <MemoryRouter initialEntries={['/']}>
+        <Push ready={ready} />
+        <Offer />
+      </MemoryRouter>
+    );
+    const view = render(page(true));
+    await wait(20_000);
+    expect(asked, 'no showing is used up behind another sheet').not.toHaveBeenCalled();
+    view.rerender(page(false));
+    await wait(4_100);
+    expect(card()).not.toBeNull();
+    view.rerender(page(true));
+    expect(screen.queryByText('Push Sheet')).toBeNull();
+    fireEvent.click(screen.getByText('Not Now'));
+    expect(card()).toBeNull();
+    expect(screen.queryByText('Push Sheet')).not.toBeNull();
+  });
+
   it('an answer that arrives under a new dialog waits, and is not lost', async () => {
     let reply: (value: unknown) => void = () => undefined;
     asked.mockReturnValue(new Promise((done) => (reply = done)));
@@ -232,6 +258,8 @@ describe('what it says', () => {
     expect(document.querySelector('[data-vip-week-offer-cta]')!.getAttribute('href')).toMatch(
       /^\/hub\/vip-membership\/monthly/
     );
+    // Without this the shared popup sheet repaints the header and the close button flat grey.
+    expect(card()!.getAttribute('data-popup-chassis')).toBe('none');
   });
 
   it('an answer that is not whole is not shown', () => {

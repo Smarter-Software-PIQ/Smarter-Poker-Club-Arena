@@ -19,7 +19,7 @@
  *
  *   SOFT ASKS take turns, in SOFT_ASK_ORDER, and only while no gate holds:
  *   the daily bonus sheet, then the analytics question, then notifications,
- *   the staff two-factor enrolment prompt and the poker tutorial. One at a time. The ask on
+ *   the VIP card at the end of the free week, the staff two-factor enrolment prompt and the poker tutorial. One at a time. The ask on
  *   screen keeps its turn until it is answered - a later ask never pushes it
  *   off - and a gate that appears mid-way hides it until the gate is answered.
  *
@@ -41,6 +41,7 @@ export const SOFT_ASK_ORDER = [
   'daily-bonus',
   'analytics-consent',
   'push',
+  'vip-week',
   'staff-2fa',
   'poker-tutorial',
 ] as const;

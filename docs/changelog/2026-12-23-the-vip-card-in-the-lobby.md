@@ -8,8 +8,10 @@ Arena never saw it. The Arena home and a club's lobby now show the same card.
 - It opens after the lobby has been quiet for four seconds: nothing else open, nobody typing. An
   answer that arrives under another dialog waits for it to close. The database refuses while the
   player is in a seat or a Lightning pool.
+- It takes a turn in the prompt lane (`src/lib/promptLane.ts`), so it never shares the screen with another
+  automatic sheet.
 - Not in the store app, where the store sets the price.
-- Loaded by the two lobby pages when they are on screen. The first load is unchanged.
+- Loaded by the two lobby pages when they are on screen. The first load grows by about 10 bytes.
 - The words are the World Hub's, held to one fixture in both repositories.
 
 Guard: `tests/the-vip-week-offer-waits-for-a-quiet-lobby.law.test.tsx`.

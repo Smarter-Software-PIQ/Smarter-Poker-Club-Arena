@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { IS_NATIVE_BUILD } from '../../lib/appBase';
+import { usePromptTurn } from '../../lib/promptLane';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import {
   isVipWeekOfferLobby,
@@ -60,13 +61,17 @@ export default function VipWeekOffer() {
   const { pathname } = useLocation();
   const lobby = isVipWeekOfferLobby(pathname);
   const [offer, setOffer] = useState<Offer | null>(null);
+  // One automatic sheet at a time: this waits for the others, and they wait for this.
+  const { onScreen, clear } = usePromptTurn('vip-week', lobby && !!offer);
+  const myTurn = useRef(clear);
+  myTurn.current = clear;
 
   useEffect(() => {
     if (!lobby || !canAsk()) return undefined;
     let live = true;
     let busy = false;
     const timer = window.setInterval(() => {
-      if (busy || !lobbyIsQuiet()) return;
+      if (busy || !myTurn.current || !lobbyIsQuiet()) return;
       if (!held.offer && held.userId && Date.now() - held.askedAt < ASK_AGAIN_MS) return;
       busy = true;
       ask()
@@ -74,7 +79,7 @@ export default function VipWeekOffer() {
         .then(() => {
           busy = false;
           // Something may have opened while we were asking: then it waits for the next look.
-          if (!live || !held.offer || !lobbyIsQuiet()) return;
+          if (!live || !held.offer || !myTurn.current || !lobbyIsQuiet()) return;
           setOffer(held.offer);
           held.offer = null;
         });
@@ -85,7 +90,7 @@ export default function VipWeekOffer() {
     };
   }, [lobby]);
 
-  if (!offer || !lobby) return null;
+  if (!offer || !lobby || !onScreen) return null;
   return <VipWeekOfferDialog offer={offer} onClose={() => setOffer(null)} />;
 }
 
@@ -128,6 +133,7 @@ export function VipWeekOfferDialog({ offer, onClose }: { offer: Offer; onClose: 
         role="dialog"
         aria-modal="true"
         aria-labelledby="vip-week-offer-title"
+        data-popup-chassis="none"
         data-vip-week-offer={offer.moment}
         data-vip-week-price={offer.price}
       >
