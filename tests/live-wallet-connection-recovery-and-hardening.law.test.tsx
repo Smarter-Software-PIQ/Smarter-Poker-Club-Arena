@@ -223,7 +223,6 @@ import { postgresSyncHooks } from '../src/services/PostgresSyncHooks';
 import { masterBus } from '../src/core/MasterBus';
 import { resolveClubUUIDSync, resolveKnownClubUUIDSync } from '../src/utils/clubIdResolver';
 import { KINGS_CLUB_UUID } from '../src/lib/constants';
-import { fetchLightningPrimeTime, PRIME_TIME_CLOSED } from '../src/lightning/lightningPrimeTime';
 
 const ROOT = join(__dirname, '..');
 
@@ -442,16 +441,6 @@ describe('LAW: live wallet realtime channels self-recover, deduplicate degradati
     expect(resolveKnownClubUUIDSync('kings-club')).toBe(KINGS_CLUB_UUID);
     expect(resolveKnownClubUUIDSync('shark-club')).toBe(KINGS_CLUB_UUID);
     expect(resolveClubUUIDSync('shark-club')).toBeNull();
-
-    h.rpc.mockResolvedValue({ data: { in_window: false, games: [] }, error: null });
-    h.rpc.mockClear();
-    await fetchLightningPrimeTime('kings-club');
-    expect(h.rpc).toHaveBeenCalledWith('fn_lightning_prime_time_lobby', {
-      p_club_id: KINGS_CLUB_UUID,
-    });
-    h.rpc.mockClear();
-    expect(await fetchLightningPrimeTime('   ')).toEqual(PRIME_TIME_CLOSED);
-    expect(h.rpc).not.toHaveBeenCalled();
 
     const clubHome = readFileSync(join(ROOT, 'src/pages/ClubHomePage.tsx'), 'utf8');
     expect(clubHome).toContain('resolvedClubId && isUUID(resolvedClubId)');

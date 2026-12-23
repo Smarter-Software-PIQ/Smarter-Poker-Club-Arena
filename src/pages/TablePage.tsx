@@ -1,5 +1,4 @@
 import { setOwnTurnActive } from '../lib/actionLane';
-import { openNamedWindow } from '../lib/openExternal';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
 import { seatPaint, type SeatPaint, type SeatPaintEvent } from '../lib/sharedSeatPresentation';
@@ -606,9 +605,7 @@ import LightningStartTicker from '../components/table/LightningStartTicker';
 import LightningJoining from '../components/table/LightningJoining';
 import LightningEndedNotice from '../components/table/LightningEndedNotice';
 import { LightningInPoolHud } from '../components/lightning/LightningInPoolHud';
-import { useLightningMySessions } from '../components/lightning/LightningMySessions';
-import { lightningMultiTableLimit } from '../lightning/lightningCapabilities';
-import { lightningDeviceNow, markLightningRoom } from '../lightning/lightningDeviceReport';
+import { markLightningRoom } from '../lightning/lightningDeviceReport';
 import { engineSocketMux } from '../services/EngineSocketMux';
 import { lightningReturnPath, useLightningReversion } from '../lightning/lightningReversion';
 import { lightningSessionEndText, useLightningSessionEnd } from '../lightning/lightningReconnect';
@@ -32636,42 +32633,14 @@ function LiveTablePage({
     ]
   );
 
-  const lightningMySessions = useLightningMySessions(
-    lightningRoom?.clusterId ?? null,
-    Boolean(lightningRoom && !lightningRoomClosed)
-  );
-  const lightningCanAddAnotherTable = useMemo(() => {
-    const rows = lightningMySessions.rows;
-    if (!rows) return true;
-    const limit = lightningMultiTableLimit(lightningDeviceNow(), null);
-    return rows.length < limit;
-  }, [lightningMySessions.rows]);
-
-  const handleOpenSiblingLightningPool = useCallback(
-    (gameId: string) => {
-      const path = lightningJoinRoute(gameId);
-      const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
-      const opened = openNamedWindow(`${base}${path}`, '_blank', 'noopener,noreferrer');
-      if (!opened && !embeddedTableId) {
-        navigate(path);
-      }
-    },
-    [embeddedTableId, navigate]
-  );
-
   const hudUpperRight = useMemo(
     () => (
       <div className="hud-ur-column">
         {lightningRoom && !lightningRoomClosed && tableId ? (
           <LightningInPoolHud
-            clusterId={lightningRoom.clusterId}
             poolSessionId={tableId}
-            clubId={lightningRoom.meta?.clubId ?? null}
-            handCountRefreshKey={tableState.handNumber ?? 0}
             autoTopUpEnabled={isAutoRebuyEnabled}
             onToggleAutoTopUp={() => setIsAutoRebuyEnabled(!isAutoRebuyEnabled)}
-            onOpenSiblingPool={handleOpenSiblingLightningPool}
-            canAddAnotherTable={lightningCanAddAnotherTable}
           />
         ) : null}
         {!tableState.isTournament &&
@@ -32696,9 +32665,7 @@ function LiveTablePage({
       clusterRefreshKey,
       handleClusterGoToTable,
       handleOpenMustMoveLobby,
-      handleOpenSiblingLightningPool,
       isAutoRebuyEnabled,
-      lightningCanAddAnotherTable,
       lightningRoom,
       lightningRoomClosed,
       seatChangeEnabled,

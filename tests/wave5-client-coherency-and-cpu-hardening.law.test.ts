@@ -13,7 +13,7 @@
  *     `xmttLobbyReads`)
  *  8. Scoped `postgres_changes` filters (`AgentCashoutPanel`, `FlashPoolPage`) & dead `table_seats`
  *     WAL binding removal (`GlobalWaitlistListener`)
- *  9. Hidden-tab background poller guards (`LightningPrimeTimeBanner`, `TournamentPage`)
+ *  9. Hidden-tab background poller guards (`TournamentPage`)
  */
 import React from 'react';
 import { readFileSync } from 'node:fs';
@@ -334,10 +334,6 @@ vi.mock('../src/lib/supabase', () => ({
         fx.jackpotRpcCalls += 1;
         return fx.jackpotResponder();
       }
-      if (name === 'fn_lightning_prime_time_lobby') {
-        fx.primeTimeRpcCalls += 1;
-        return fx.primeTimeResponder();
-      }
       return fx.rpcResponder(name, args);
     }),
   },
@@ -380,7 +376,6 @@ import {
 import { subscribeDiamondJackpot } from '../src/lib/diamondJackpotFeed';
 import { readLibraryPage } from '../src/services/notes/playerNotesLibrary';
 import { readXmttLobby } from '../src/services/xmttLobbyReads';
-import LightningPrimeTimeBanner from '../src/components/lobby/LightningPrimeTimeBanner';
 
 const USER_A = '11111111-1111-4111-8111-111111111111';
 const USER_B = '22222222-2222-4222-8222-222222222222';
@@ -1089,41 +1084,7 @@ describe('LAW: Wave 5 client coherency & database CPU hardening', () => {
     expect(waitlistSrc.match(/table:\s*'table_waitlist'/g)?.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('9. Pauses background polling while document.visibilityState === "hidden" and refreshes immediately on visibilitychange in LightningPrimeTimeBanner and TournamentPage', async () => {
-    vi.useFakeTimers();
-
-    // Start hidden -> LightningPrimeTimeBanner issues 0 RPCs while hidden!
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-    const view = render(
-      React.createElement(LightningPrimeTimeBanner, {
-        clubId: CLUB_UUID,
-        onJoin: () => {},
-      })
-    );
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(120_000);
-      await flushMicrotasks();
-    });
-    expect(fx.primeTimeRpcCalls).toBe(0);
-
-    // Tab becomes visible -> immediately refreshes once!
-    await act(async () => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
-      document.dispatchEvent(new Event('visibilitychange'));
-      await flushMicrotasks();
-    });
-    expect(fx.primeTimeRpcCalls).toBe(1);
-
-    // Hide tab again -> 60s poll timer is cleared and never polls in background
-    await act(async () => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-      document.dispatchEvent(new Event('visibilitychange'));
-      await vi.advanceTimersByTimeAsync(180_000);
-      await flushMicrotasks();
-    });
-    expect(fx.primeTimeRpcCalls).toBe(1);
-    view.unmount();
-
+  it('9. Pauses background polling while document.visibilityState === "hidden" in TournamentPage', () => {
     // TournamentPage 15s & 20s pollers gate on !isHidden(), guard pull() with pulling, and listen to visibilitychange
     const tournSrc = readRepo('src/pages/TournamentPage.tsx');
     expect(tournSrc).toContain('if (!alive || pulling) return;');
