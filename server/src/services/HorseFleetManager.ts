@@ -1306,32 +1306,34 @@ export class HorseFleetManager {
    * `bootIso` keeps this process's own beats out, whenever the read lands.
    */
   private async readBeatBeforeBoot(bootIso: string): Promise<BeatBeforeBoot | null> {
-    try {
-      const { data, error } = await supabase
-        .from('ca_horse_fleet_heartbeat')
-        .select('beat_at, detail')
-        .lt('beat_at', bootIso)
-        .order('beat_at', { ascending: false })
-        .limit(1);
-      if (error || !Array.isArray(data) || data.length === 0) return null;
-      const row = data[0] as { beat_at?: unknown; detail?: unknown };
-      const detail = row.detail as
-        | {
-            variety_owed_since?: unknown;
-            variety_start_marks?: unknown;
-            variety_cannot_start?: unknown;
-          }
-        | null
-        | undefined;
-      return {
-        beatAt: row.beat_at,
-        owedSince: detail?.variety_owed_since ?? null,
-        marks: detail?.variety_start_marks ?? null,
-        cannotStart: detail?.variety_cannot_start ?? null,
-      };
-    } catch {
-      return null;
-    }
+    return runInBackgroundDbLane('HorseFleetManager', async () => {
+      try {
+        const { data, error } = await supabase
+          .from('ca_horse_fleet_heartbeat')
+          .select('beat_at, detail')
+          .lt('beat_at', bootIso)
+          .order('beat_at', { ascending: false })
+          .limit(1);
+        if (error || !Array.isArray(data) || data.length === 0) return null;
+        const row = data[0] as { beat_at?: unknown; detail?: unknown };
+        const detail = row.detail as
+          | {
+              variety_owed_since?: unknown;
+              variety_start_marks?: unknown;
+              variety_cannot_start?: unknown;
+            }
+          | null
+          | undefined;
+        return {
+          beatAt: row.beat_at,
+          owedSince: detail?.variety_owed_since ?? null,
+          marks: detail?.variety_start_marks ?? null,
+          cannotStart: detail?.variety_cannot_start ?? null,
+        };
+      } catch {
+        return null;
+      }
+    });
   }
 
   /** Takes the boot read: the first caller gets its times and its marks,
@@ -2440,33 +2442,35 @@ export class HorseFleetManager {
   }
 
   private async ensureAllTablesExist(): Promise<void> {
-    console.log(`[HorseFleet] Ensuring ${DEFAULT_TABLES.length} cash tables exist...`);
+    return runInBackgroundDbLane('HorseFleetManager', async () => {
+      console.log(`[HorseFleet] Ensuring ${DEFAULT_TABLES.length} cash tables exist...`);
 
-    // Clamping alone would hide a wrong config forever — the table would just
-    // quietly be one seat smaller than the array says. Say so instead. This is
-    // how PLO5-at-8 and PLO6-at-7 survived: nothing ever disagreed out loud.
-    for (const config of DEFAULT_TABLES) {
-      const legal = maxSeatsForVariant(config.gameVariant);
-      if (config.maxPlayers > legal) {
-        reportError(
-          new Error(
-            `HorseFleet config "${config.name}" asks for ${config.maxPlayers} seats; ` +
-              `${config.gameVariant} is ${legal}-max. Seating ${legal}.`
-          ),
-          'HorseFleet.seat_law_override'
-        );
+      // Clamping alone would hide a wrong config forever — the table would just
+      // quietly be one seat smaller than the array says. Say so instead. This is
+      // how PLO5-at-8 and PLO6-at-7 survived: nothing ever disagreed out loud.
+      for (const config of DEFAULT_TABLES) {
+        const legal = maxSeatsForVariant(config.gameVariant);
+        if (config.maxPlayers > legal) {
+          reportError(
+            new Error(
+              `HorseFleet config "${config.name}" asks for ${config.maxPlayers} seats; ` +
+                `${config.gameVariant} is ${legal}-max. Seating ${legal}.`
+            ),
+            'HorseFleet.seat_law_override'
+          );
+        }
       }
-    }
 
-    /* GATE 7 (2026-09-05): this method no longer inserts or reactivates a
-       table. Every DEFAULT_TABLES key is a `cash_games` row now (the union
-       ladder), the ClusterController keeps each game's Main 1 open (R3) and
-       reopens a closed one every tick (RECONCILE), and the database refuses
-       a cash table with no game behind it (tables_cash_needs_a_game). The
-       seat-law check above stays: a wrong config still says so out loud. */
-    console.log(
-      `[HorseFleet] ${DEFAULT_TABLES.length} default keys are cash_games rows; the controller keeps them open`
-    );
+      /* GATE 7 (2026-09-05): this method no longer inserts or reactivates a
+         table. Every DEFAULT_TABLES key is a `cash_games` row now (the union
+         ladder), the ClusterController keeps each game's Main 1 open (R3) and
+         reopens a closed one every tick (RECONCILE), and the database refuses
+         a cash table with no game behind it (tables_cash_needs_a_game). The
+         seat-law check above stays: a wrong config still says so out loud. */
+      console.log(
+        `[HorseFleet] ${DEFAULT_TABLES.length} default keys are cash_games rows; the controller keeps them open`
+      );
+    });
   }
 
   // ─────────────────────────────────────────────────────────────────────

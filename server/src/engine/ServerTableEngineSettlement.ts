@@ -68,9 +68,13 @@ import {
   persistTimeBanks,
   reconcileTableSeatCount,
   autoRebuyHorse,
+  canSkipCachedHorseTopUpBatch,
+  primePrefetchedLeavePendingSeats,
   readHorseTopUpBatch,
+  readLeavePendingSeats,
   readSeatWalletBalances,
   processLeavePending,
+  SUPPORTS_PREFETCHED_LEAVE_PENDING,
   logBBJCollection,
   logInsuranceSettlement,
   logHandHistory,
@@ -81,6 +85,7 @@ import {
   resolveJackpotSiblingClubIds,
   supabase,
   type LeavePendingTrailingArgs,
+  type PendingLeaveSeat,
 } from '../services/supabase.js';
 import type { HandEvent, SeatedPlayer } from '../types.js';
 import * as EngineMetrics from '../observability/engineInstruments.js';
@@ -199,9 +204,15 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     gameGen: number;
     planGen: number;
   } | null = null;
+  /** In-flight read-only leave_pending enumeration overlapped with chip_continuity (CA-P5-3). */
+  private prefetchedLeavePendingSeatsRead: {
+    promise: Promise<PendingLeaveSeat[]>;
+    leaveGen: number;
+  } | null = null;
 
   override stop(): Promise<void> {
     this.prefetchedPendingMovesRead = null;
+    this.prefetchedLeavePendingSeatsRead = null;
     return super.stop();
   }
 
@@ -1916,6 +1927,21 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         (Number(this.tableInfo?.big_blind) || 0) * 200
       );
     if (!Number.isFinite(maxBuyIn) || !(maxBuyIn > 0)) return;
+    if (
+      canSkipCachedHorseTopUpBatch({
+        tableId: this.tableId,
+        clusterId: this.tableInfo?.cluster_id,
+        maximumCash,
+        variant,
+        maxBuyIn,
+        smallBlind: this.tableInfo?.small_blind,
+        bigBlind: this.tableInfo?.big_blind,
+        players,
+        horsesReloadedThisHand,
+      })
+    ) {
+      return;
+    }
     const batch = await readHorseTopUpBatch(
       this.tableId,
       () => this.lifecycleCanMutate() && !isMaintenanceFrozen(),
@@ -4579,6 +4605,22 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         } else {
           this.prefetchedPendingMovesRead = null;
         }
+        const leaveHandlerSupportsPrefetch =
+          (
+            processLeavePending as unknown as {
+              [SUPPORTS_PREFETCHED_LEAVE_PENDING]?: boolean;
+            }
+          )?.[SUPPORTS_PREFETCHED_LEAVE_PENDING] === true;
+        if (this.lifecycleCanMutate() && leaveHandlerSupportsPrefetch) {
+          const leaveGen = this.leaveSignalGeneration;
+          const leavePromise = runWithEventDbPriority('high', () =>
+            readLeavePendingSeats(this.tableId)
+          );
+          leavePromise.catch(() => undefined);
+          this.prefetchedLeavePendingSeatsRead = { promise: leavePromise, leaveGen };
+        } else {
+          this.prefetchedLeavePendingSeatsRead = null;
+        }
         // HIT AND RUN (owner 2026-11-06): every player dealt into this hand
         // carries its id, and the database advances their ten-hand count once
         // for it (blinded-off seats included: they were dealt in).
@@ -4594,6 +4636,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         );
         if (!this.lifecycleCanMutate()) {
           this.prefetchedPendingMovesRead = null;
+          this.prefetchedLeavePendingSeatsRead = null;
           return;
         }
       }
@@ -4708,6 +4751,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             this.noteHeldDeparture(horse.user_id, horse.occupancy_id);
             continue;
           }
+          this.prefetchedLeavePendingSeatsRead = null;
           const outcome = await this.bankTheWinExit(horse);
           if (outcome === 'stop') return;
           if (outcome === 'left') this.wakeClusterGame('seat_left');
@@ -5050,28 +5094,47 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
    */
   protected override async runDeferredBankTheWinExits(): Promise<void> {
     if (!this.deferredBankTheWin?.size) return;
+    this.setLoopPhase('leave_pending');
     const due = [...this.deferredBankTheWin.values()];
     this.deferredBankTheWin.clear();
     try {
-      for (const horse of due) {
-        if (!this.lifecycleCanMutate()) return;
-        const current = this.seatedPlayers.find((p) => p.user_id === horse.user_id);
-        if (!current || current.occupancy_id !== horse.occupancy_id) continue;
-        let outcome: 'stop' | 'left' | void;
-        try {
-          outcome = await this.bankTheWinExit(current);
-        } catch (err) {
+      if (!this.lifecycleCanMutate()) return;
+      const eligible = due
+        .map((horse) => {
+          const current = this.seatedPlayers.find((p) => p.user_id === horse.user_id);
+          return current && current.occupancy_id === horse.occupancy_id ? { horse, current } : null;
+        })
+        .filter((entry): entry is { horse: SeatedPlayer; current: SeatedPlayer } => entry !== null);
+      if (eligible.length === 0) return;
+      const outcomes = await Promise.allSettled(
+        eligible.map(({ current }) => this.bankTheWinExit(current))
+      );
+      const departed: Array<{ userId: string; occupancyId: string }> = [];
+      let sawStop = false;
+      for (let i = 0; i < outcomes.length; i++) {
+        const res = outcomes[i]!;
+        const { horse } = eligible[i]!;
+        if (res.status === 'rejected') {
           // Non-critical, as the settlement step it came from: the horse stays
           // seated and decides again next orbit. Never breaks the next deal.
-          reportError(err, 'ServerTableEngine.' + this.tableId + '.deferred_bank_the_win_failed');
+          reportError(
+            res.reason,
+            'ServerTableEngine.' + this.tableId + '.deferred_bank_the_win_failed'
+          );
           continue;
         }
-        if (outcome === 'left' && horse.occupancy_id) {
-          // Out of this boundary's roster, seat_left announced, move block lifted.
-          this.releaseDepartedSeats([{ userId: horse.user_id, occupancyId: horse.occupancy_id }]);
+        if (res.value === 'left' && horse.occupancy_id) {
+          departed.push({ userId: horse.user_id, occupancyId: horse.occupancy_id });
         }
-        if (outcome === 'stop') return;
+        if (res.value === 'stop') {
+          sawStop = true;
+        }
       }
+      if (departed.length > 0) {
+        // Out of this boundary's roster, seat_left announced, move block lifted.
+        this.releaseDepartedSeats(departed);
+      }
+      if (sawStop) return;
     } finally {
       // Whatever happened, no deferred exit leaves a seat-move block behind.
       for (const horse of due) {
@@ -5101,6 +5164,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
   }> {
     const prefetched = this.prefetchedPendingMovesRead;
     this.prefetchedPendingMovesRead = null;
+    const prefetchedLeaves = this.prefetchedLeavePendingSeatsRead;
+    this.prefetchedLeavePendingSeatsRead = null;
+    const prefetchedLeaveSeatsPromise =
+      prefetchedLeaves && this.leaveSignalGeneration === prefetchedLeaves.leaveGen
+        ? prefetchedLeaves.promise
+        : null;
     const currentClusterId = this.tableInfo?.cluster_id ?? null;
     const prefetchedPendingMovesPromise =
       prefetched &&
@@ -5127,6 +5196,13 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         this.wakeClusterGame('seat_left');
       }
     );
+    if (prefetchedLeaveSeatsPromise) {
+      if (dealWait) {
+        dealWait.prefetchedPendingSeats = prefetchedLeaveSeatsPromise;
+      } else {
+        primePrefetchedLeavePendingSeats(this.tableId, prefetchedLeaveSeatsPromise);
+      }
+    }
     diagnostic?.departures.phase('departure_sweep');
     if (prefetchedPendingMovesPromise) diagnostic?.move_read.phase('move_enumeration_rpc');
     const [leaves, moves] = await runWithEventDbPriority('high', () =>

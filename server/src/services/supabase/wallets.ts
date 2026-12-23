@@ -15,6 +15,7 @@ import {
   MAXIMUM_CASH_AUTO_TOP_UP_SHARE,
   PLO5_AUTO_TOP_UP_SHARE,
   balancedHorseAutoTopUps,
+  horseAutoTopUpWanted,
   isPlo5Variant,
 } from '../HorseTopUpStyle.js';
 import { supabase } from './client.js';
@@ -336,6 +337,96 @@ export function invalidateHorseTopUpClusterCache(clusterId?: string | null): voi
   clusterTopUpPlanCache.delete(`table:${clusterId}:max`);
   inFlightClusterTopUpScans.delete(`${clusterId}:plo5`);
   inFlightClusterTopUpScans.delete(`${clusterId}:max`);
+}
+
+export interface CachedHorseTopUpSkipPlayer {
+  readonly user_id: string;
+  readonly is_horse?: boolean;
+  readonly stack: number;
+  readonly is_sitting_out?: boolean;
+  readonly leave_pending?: boolean;
+  readonly auto_rebuy?: boolean | null;
+}
+
+/**
+ * Zero-query warm-cache skip check for `topUpPlo5Horses` (`CA-P5-3`):
+ * returns `true` when `clusterTopUpPlanCache` is warm (within 60s TTL),
+ * `!cachedPlan.tablesWithPendingWrites.has(tableId)`, every seated horse in
+ * `players` is already in `cachedPlan.knownUserIds` (with no `auto_rebuy`
+ * flag mismatch), and zero `cachedPlan.chosen` horses in `players` (with
+ * `stack > 0`, not leaving/sitting out, not reloaded this hand) want a
+ * non-sliver reload (`>= bigBlind` on PLO5, or `> 0` on 1/2 maximum cash).
+ */
+export function canSkipCachedHorseTopUpBatch(params: {
+  tableId: string;
+  clusterId?: string | null;
+  maximumCash?: boolean;
+  variant: unknown;
+  maxBuyIn: number;
+  smallBlind?: unknown;
+  bigBlind?: unknown;
+  players: readonly CachedHorseTopUpSkipPlayer[];
+  horsesReloadedThisHand?: ReadonlySet<string>;
+  nowMs?: number;
+}): boolean {
+  const {
+    tableId,
+    clusterId,
+    maximumCash = false,
+    variant,
+    maxBuyIn,
+    smallBlind,
+    bigBlind,
+    players,
+    horsesReloadedThisHand,
+    nowMs = Date.now(),
+  } = params;
+  if (!tableId || !Number.isFinite(maxBuyIn) || !(maxBuyIn > 0) || isMaintenanceFrozen()) {
+    return false;
+  }
+  const clusterKey = clusterId ? `${clusterId}:${maximumCash ? 'max' : 'plo5'}` : null;
+  const planKey = clusterKey ?? `table:${tableId}:${maximumCash ? 'max' : 'plo5'}`;
+  const cachedPlan = clusterTopUpPlanCache.get(planKey) ?? null;
+  if (!cachedPlan || nowMs >= cachedPlan.expiresAtMs) {
+    return false;
+  }
+  if (cachedPlan.tablesWithPendingWrites.has(tableId)) {
+    return false;
+  }
+  const bb = Number(bigBlind);
+  const minWanted = maximumCash
+    ? Number.EPSILON
+    : Number.isFinite(bb) && bb > 0
+      ? bb
+      : Number.EPSILON;
+  for (const player of players) {
+    if (!player.is_horse) continue;
+    if (!cachedPlan.knownUserIds.has(player.user_id)) {
+      return false;
+    }
+    const isChosen = cachedPlan.chosen.has(player.user_id);
+    if (typeof player.auto_rebuy === 'boolean' && player.auto_rebuy !== isChosen) {
+      return false;
+    }
+    if (!isChosen) continue;
+    if (horsesReloadedThisHand?.has(player.user_id)) continue;
+    if (player.is_sitting_out === true || player.leave_pending === true) continue;
+    const stack = Number(player.stack);
+    if (!Number.isFinite(stack) || stack <= 0) continue;
+    const wanted = horseAutoTopUpWanted({
+      userId: player.user_id,
+      variant,
+      stack,
+      maxBuyIn,
+      autoTopUp: true,
+      smallBlind,
+      bigBlind,
+    });
+    if (wanted >= minWanted) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function scanClusterHorseTopUp(
