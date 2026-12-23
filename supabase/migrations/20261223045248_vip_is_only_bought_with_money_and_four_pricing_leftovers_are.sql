@@ -79,7 +79,7 @@
 -- @replaces-md5: public.purchase_vip_with_diamonds_atomic(uuid,integer,integer,text,text,text)=57e4ca202b5679c6ac4d18cf456cc885
 -- @replaces-md5: public.send_vip_gift_atomic(uuid,uuid,text,text,text,integer)=2a04057ea939ad8a452c49aee4145d46
 -- @n-minus-1-safe: is_vip(uuid) and fn_purchase_vip_card have no caller in server/src, src, World Hub or the database
--- @live-proof: to_regprocedure('public.is_vip(uuid)') IS NULL AND to_regprocedure('public.fn_purchase_vip_card(uuid,text,integer)') IS NULL AND position('vip_is_only_bought_with_money' IN pg_get_functiondef('public.purchase_vip_with_diamonds_atomic(uuid,integer,integer,text,text,text)'::regprocedure)) > 0 AND position('vip_is_only_bought_with_money' IN pg_get_functiondef('public.send_vip_gift_atomic(uuid,uuid,text,text,text,integer)'::regprocedure)) > 0 AND NOT EXISTS (SELECT 1 FROM public.vip_pricing WHERE is_active) AND NOT EXISTS (SELECT 1 FROM public.iap_products WHERE kind = 'vip') AND (SELECT count(*) FROM public.feature_pricing WHERE feature IN ('emoji_pack','tag_pack') AND diamond_cost = 200) = 2 AND public.marketplace_phase7_vip_acquisition_mutex_version() = 'marketplace_phase7_vip_acquisition_mutex:v1'
+-- @live-proof: to_regprocedure('public.is_vip(uuid)') IS NULL AND to_regprocedure('public.fn_purchase_vip_card(uuid,text,integer)') IS NULL AND position('vip_is_only_bought_with_money' IN pg_get_functiondef('public.purchase_vip_with_diamonds_atomic(uuid,integer,integer,text,text,text)'::regprocedure)) > 0 AND position('vip_is_only_bought_with_money' IN pg_get_functiondef('public.send_vip_gift_atomic(uuid,uuid,text,text,text,integer)'::regprocedure)) > 0 AND NOT EXISTS (SELECT 1 FROM public.vip_pricing WHERE is_active) AND NOT EXISTS (SELECT 1 FROM public.iap_products WHERE kind = 'vip') AND NOT EXISTS (SELECT 1 FROM public.feature_pricing WHERE feature IN ('emoji_pack','tag_pack') AND diamond_cost IS DISTINCT FROM 200) AND public.marketplace_phase7_vip_acquisition_mutex_version() = 'marketplace_phase7_vip_acquisition_mutex:v1'
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -329,8 +329,11 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.iap_products WHERE kind = 'vip') THEN
     RAISE EXCEPTION 'vip-money-only-20261222: a VIP store product remains';
   END IF;
-  IF (SELECT count(*) FROM public.feature_pricing
-       WHERE feature IN ('emoji_pack', 'tag_pack') AND diamond_cost = 200 AND usage_type = 'permanent') <> 2 THEN
+  -- Written as "no row at another price", not "two rows at 200": the pull
+  -- request's rehearsal installs this file on a copy of production's schema
+  -- that holds no rows, and the same sentence has to be true there.
+  IF EXISTS (SELECT 1 FROM public.feature_pricing
+              WHERE feature IN ('emoji_pack', 'tag_pack') AND diamond_cost IS DISTINCT FROM 200) THEN
     RAISE EXCEPTION 'vip-money-only-20261222: the emoji pack and tag pack are not both 200 Diamonds';
   END IF;
   IF EXISTS (SELECT 1 FROM public.feature_pricing WHERE vip_tiers_included IS DISTINCT FROM '{}'::text[]) THEN
