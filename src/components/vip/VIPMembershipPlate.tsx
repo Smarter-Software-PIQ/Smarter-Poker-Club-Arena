@@ -19,7 +19,8 @@
  * server-enforced is none of them: every allowance below is metered by a
  * function named in the comment beside it.
  *
- * Membership is purchased with Diamonds. It never earns or spends points.
+ * Membership is bought with money only, never with Diamonds (Dan,
+ * 2026-12-22). It never earns or spends points.
  * The page shows benefits once beside the membership card; this summary owns
  * membership status and the ordinary VIP monthly allowances only.
  */

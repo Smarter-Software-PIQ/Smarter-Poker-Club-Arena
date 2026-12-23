@@ -258,6 +258,8 @@ export const HORSE_DECISION_RECORD_VIEW_DISPOSITIONS: Readonly<Record<string, st
     unknown_hand: 'uh',
     cutoff_unavailable: 'cu',
     capacity_reset: 'cr',
+    cutoff_carried: 'cc',
+    one_memory: 'one',
     history_unavailable: 'hu',
   });
 const VIEW_CODES = new Set(Object.values(HORSE_DECISION_RECORD_VIEW_DISPOSITIONS));

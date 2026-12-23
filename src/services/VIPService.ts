@@ -289,13 +289,15 @@ export const FEATURE_PRICING: Record<VIPFeature, FeaturePrice> = {
     usageType: 'permanent',
     description: 'Create Club',
   },
+  /* 200 each since 2026-12-22 (migration 20261223045248). Both were 1 Diamond,
+     the January seed price, for a permanent unlock. */
   emoji_pack: {
-    cost: 1,
-    costWithoutVip: 1,
+    cost: 200,
+    costWithoutVip: 200,
     usageType: 'permanent',
     description: 'Unlock 50 Emojis',
   },
-  tag_pack: { cost: 1, costWithoutVip: 1, usageType: 'permanent', description: 'Player Tag' },
+  tag_pack: { cost: 200, costWithoutVip: 200, usageType: 'permanent', description: 'Player Tag' },
 };
 
 /** The price this viewer is charged: the member price for a VIP, the other for everyone else. */

@@ -16,11 +16,12 @@ export function arenaGameCardActionsForEntry(
   if (entry.kind === 'cash') {
     const viewDisabled = Boolean(ctx.actionBusy || !ctx.onViewTable);
     if (mine === 'seated') {
+      const lightningReturn = Boolean(entry.game?.lightning && ctx.onJoinTable);
       return {
         primaryLabel: 'Return To Game',
-        primaryDisabled: viewDisabled,
+        primaryDisabled: lightningReturn ? Boolean(ctx.actionBusy) : viewDisabled,
         primaryTone: 'green',
-        onPrimary: () => ctx.onViewTable?.(entry),
+        onPrimary: () => (lightningReturn ? ctx.onJoinTable?.(entry) : ctx.onViewTable?.(entry)),
         secondaryLabel: 'Details',
         onSecondary: () => ctx.onViewTable?.(entry),
         secondaryDisabled: viewDisabled,
