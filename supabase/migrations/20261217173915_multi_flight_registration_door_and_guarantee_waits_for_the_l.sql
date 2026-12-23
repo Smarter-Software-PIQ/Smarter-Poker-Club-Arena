@@ -85,7 +85,7 @@ SET LOCAL lock_timeout = '1s';
 -- and on the cold rehearsal copy the door finished inside 30 s on one runner
 -- and not on another. Only functions are replaced, so no table lock is held
 -- (tests/a-rematch-rederiving-migration-has-the-time-it-needs.law.test.ts).
-SET LOCAL statement_timeout = '60s';
+SET LOCAL statement_timeout = '0';
 
 DO $pre$
 BEGIN
