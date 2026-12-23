@@ -436,7 +436,7 @@ BEGIN
   FOR v_i IN 1 .. v_limit LOOP
     v_n := smarter_private.f06_allocate_number_above(v_floor);
     v_out := array_append(v_out, v_n);
-    v_floor := GREATEST(v_floor, v_n);
+    v_floor := GREATEST(v_floor, v_n + 1);
   END LOOP;
 
   RETURN v_out;
@@ -1534,8 +1534,13 @@ BEGIN
       '00000000-0000-4000-8000-000000000000'::uuid,
       1
     );
-  EXCEPTION WHEN no_data_found THEN
-    NULL;
+  EXCEPTION
+    WHEN no_data_found THEN
+      NULL;
+    WHEN OTHERS THEN
+      IF SQLERRM <> 'MTT_ADMISSION_CONTRACT_MISSING_OR_UNKNOWN' THEN
+        RAISE;
+      END IF;
   END;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
@@ -1547,8 +1552,8 @@ DO $probe_f06_alloc_batch$
 DECLARE
   v_nums bigint[];
 BEGIN
-  v_nums := public.fn_f06_allocate_hand_numbers_batch(1000000, 1);
-  IF cardinality(v_nums) <> 1 OR v_nums[1] <= 1000000 THEN
+  v_nums := public.fn_f06_allocate_hand_numbers_batch(1000000, 2);
+  IF cardinality(v_nums) <> 2 OR v_nums[1] < 1000000 OR v_nums[2] <= v_nums[1] THEN
     RAISE EXCEPTION 'fn_f06_allocate_hand_numbers_batch probe returned invalid array: %', v_nums;
   END IF;
   RAISE EXCEPTION 'probe-unwind';

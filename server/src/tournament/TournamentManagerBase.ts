@@ -1133,19 +1133,21 @@ export abstract class TournamentManagerBase {
   }
 
   private async allocatePooledF06HandNumberAbove(floor: bigint): Promise<bigint | null> {
-    const minFloor = floor < 1_000_000n ? 1_000_000n : floor;
-    const discardBelowOrEqual = () => {
-      while (this.f06HandNumberPool.length > 0 && this.f06HandNumberPool[0]! <= minFloor) {
+    // smarter_private.f06_allocate_number_above(p_floor) returns n >= p_floor (inclusive),
+    // so pass GREATEST(1_000_000, floor + 1) to match fn_f06_allocate_hand_number.
+    const minCandidate = floor + 1n < 1_000_000n ? 1_000_000n : floor + 1n;
+    const discardBelowMinCandidate = () => {
+      while (this.f06HandNumberPool.length > 0 && this.f06HandNumberPool[0]! < minCandidate) {
         this.f06HandNumberPool.shift();
       }
     };
-    discardBelowOrEqual();
+    discardBelowMinCandidate();
     if (this.f06HandNumberPool.length > 0) {
       return this.f06HandNumberPool.shift()!;
     }
     if (this.f06HandNumberPoolInFlight) {
       await this.f06HandNumberPoolInFlight;
-      discardBelowOrEqual();
+      discardBelowMinCandidate();
       if (this.f06HandNumberPool.length > 0) {
         return this.f06HandNumberPool.shift()!;
       }
@@ -1154,7 +1156,7 @@ export abstract class TournamentManagerBase {
     let refillError: unknown = null;
     const refill = (async () => {
       const { data, error } = await supabase.rpc('fn_f06_allocate_hand_numbers_batch', {
-        p_floor: minFloor.toString(),
+        p_floor: minCandidate.toString(),
         p_count: TournamentManagerBase.F06_HAND_NUMBER_BATCH_SIZE,
       });
       if (error) {
@@ -1170,7 +1172,7 @@ export abstract class TournamentManagerBase {
         return;
       }
       const parsed: bigint[] = [];
-      let prev = minFloor;
+      let prev = minCandidate - 1n;
       for (const item of data) {
         const str = typeof item === 'bigint' ? item.toString() : String(item ?? '');
         if (!/^[1-9][0-9]{0,18}$/.test(str)) {
@@ -1198,7 +1200,7 @@ export abstract class TournamentManagerBase {
     }
     if (this.f06BatchAllocatorRpcUnavailable) return null;
     if (refillError) throw new Error('f06_allocation_unproven');
-    discardBelowOrEqual();
+    discardBelowMinCandidate();
     if (this.f06HandNumberPool.length === 0) throw new Error('f06_allocation_unproven');
     return this.f06HandNumberPool.shift()!;
   }

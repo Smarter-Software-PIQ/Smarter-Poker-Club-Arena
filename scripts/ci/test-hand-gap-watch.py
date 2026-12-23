@@ -979,14 +979,24 @@ try:
       CREATE TABLE IF NOT EXISTS smarter_private.horse_adaptive_disposal_certificates(
         table_id uuid, hand_number bigint
       );
+      CREATE SEQUENCE IF NOT EXISTS smarter_private.test_f06_seq START WITH 1;
       CREATE FUNCTION smarter_private.horse_snapshot_disposable(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
-      CREATE FUNCTION smarter_private.f06_allocate_number_above(p_floor bigint) RETURNS bigint LANGUAGE sql AS $$ SELECT p_floor + 1 $$;
+      CREATE FUNCTION smarter_private.f06_allocate_number_above(p_floor bigint) RETURNS bigint LANGUAGE plpgsql AS $$
+        DECLARE v_n bigint;
+        BEGIN
+          v_n := nextval('smarter_private.test_f06_seq');
+          IF v_n < p_floor THEN
+            PERFORM setval('smarter_private.test_f06_seq', p_floor, true);
+            v_n := p_floor;
+          END IF;
+          RETURN v_n;
+        END $$;
       CREATE FUNCTION smarter_private.lock_hand_continuation_maintenance_lane() RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
       CREATE FUNCTION public.fn_ca_f06_share_table_lane(uuid, uuid, uuid) RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
       CREATE FUNCTION public.fn_f06_begin_hand(uuid, uuid, uuid, bigint, uuid, bigint, uuid) RETURNS jsonb LANGUAGE sql AS $$
         SELECT jsonb_build_object('ok', false, 'reason', 'source_excluded') $$;
       CREATE FUNCTION public.fn_ensure_late_registration_capacity(uuid, integer) RETURNS jsonb LANGUAGE plpgsql AS $$
-        BEGIN RAISE EXCEPTION 'Tournament not found' USING ERRCODE = 'P0002'; END $$;
+        BEGIN RAISE EXCEPTION 'MTT_ADMISSION_CONTRACT_MISSING_OR_UNKNOWN' USING ERRCODE = '55000'; END $$;
       CREATE TABLE IF NOT EXISTS public.audit_trail(id uuid PRIMARY KEY DEFAULT gen_random_uuid());
       CREATE TABLE IF NOT EXISTS public.unions(id uuid PRIMARY KEY DEFAULT gen_random_uuid());
       CREATE PUBLICATION supabase_realtime FOR TABLE public.audit_trail, public.unions;

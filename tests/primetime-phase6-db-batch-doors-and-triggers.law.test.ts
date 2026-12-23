@@ -205,6 +205,16 @@ describe('Prime-Time Phase 6 additive batch & fused F06 SQL doors and bulkhead r
     const [updateBranch, insertBranch] = retainBlock.split('\n  ELSE\n');
     expect(updateBranch).not.toContain('count(DISTINCT');
     expect(insertBranch).toContain("count(DISTINCT x->>'user_id')");
+
+    expect(MIG_SQL).toContain('MTT_ADMISSION_CONTRACT_MISSING_OR_UNKNOWN');
+    expect(MIG_SQL).toContain('public.fn_f06_allocate_hand_numbers_batch(1000000, 2)');
+    const tmbSrc = readFileSync(
+      join(ROOT, 'server/src/tournament/TournamentManagerBase.ts'),
+      'utf8'
+    );
+    expect(tmbSrc).toContain(
+      'const minCandidate = floor + 1n < 1_000_000n ? 1_000_000n : floor + 1n;'
+    );
   });
 
   it('registers the new batch/fused RPCs in the exact eventDatabaseBulkhead sets', () => {
