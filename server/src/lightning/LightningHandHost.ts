@@ -111,7 +111,11 @@ import {
   horseUpgradeEvidenceArmed,
   noteHorseUpgradeEvent,
 } from '../engine/HorseUpgradeEvidence.js';
-import { TimeBankEngine, type TimeBankEvent } from '../engine/TimeBankEngine.js';
+import {
+  TimeBankEngine,
+  VIP_MONTHLY_TIME_BANKS,
+  type TimeBankEvent,
+} from '../engine/TimeBankEngine.js';
 import { DisconnectEngine } from '../engine/DisconnectEngine.js';
 import { playerActionContext } from '../engine/PlayerActionContext.js';
 import { PreActionEngine, type PreActionType } from '../engine/PreActionEngine.js';
@@ -1238,8 +1242,8 @@ export class LightningHandHost {
 
   private configureClocks(rules: LightningHostRules): void {
     this.timeBank.configure(this.timerKey, {
-      totalBankSeconds: (rules.time_bank_max_uses ?? 120) * 20,
-      maxUses: rules.time_bank_max_uses ?? 120,
+      totalBankSeconds: (rules.time_bank_max_uses ?? VIP_MONTHLY_TIME_BANKS) * 20,
+      maxUses: rules.time_bank_max_uses ?? VIP_MONTHLY_TIME_BANKS,
       secondsPerUse: 20,
       autoActivate: rules.time_bank_enabled ?? true,
     });
