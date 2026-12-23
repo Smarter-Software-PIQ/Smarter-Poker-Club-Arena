@@ -827,12 +827,17 @@ BEGIN
     OR (smarter_private.diamond_activity_terms_on(today)).easter_egg_max<>100
     OR (smarter_private.diamond_activity_terms_on(today-1)).version IS NOT NULL THEN
   RAISE EXCEPTION 'The social limit, the egg limit or the opening date is wrong'; END IF;
- IF smarter_private.diamond_activity_kind('reaction','x',NULL) IS DISTINCT FROM 'social'
+ -- These three are read from catalog rows, which a copy of the schema without its data does not have.
+ IF EXISTS (SELECT FROM public.diamond_reward_catalog) AND (
+    smarter_private.diamond_activity_kind('reaction','x',NULL) IS DISTINCT FROM 'social'
     OR smarter_private.diamond_activity_kind('video_watch','x',NULL) IS DISTINCT FROM 'social'
-    OR smarter_private.diamond_activity_kind('daily_challenge_claim','x',NULL) IS DISTINCT FROM 'challenge'
+    OR smarter_private.diamond_activity_kind('easter_egg','x',NULL) IS NULL
+    OR public.award_diamonds_v2(nobody,'easter_egg','activity-probe',NULL,'{"egg_diamonds":500}'::jsonb)->>'reason' IS DISTINCT FROM 'user_not_found') THEN
+  RAISE EXCEPTION 'A catalog reward is on the wrong side of the activity cap'; END IF;
+ PERFORM public.award_diamonds_v2(nobody,'easter_egg','activity-probe-2',NULL,'{"egg_diamonds":500}'::jsonb);
+ IF smarter_private.diamond_activity_kind('daily_challenge_claim','x',NULL) IS DISTINCT FROM 'challenge'
     OR smarter_private.diamond_activity_kind('trivia_run','trivia_session_x',NULL) IS DISTINCT FROM 'trivia'
     OR smarter_private.diamond_activity_kind('trivia_daily_bonus','trivia_streak_milestone:x',NULL) IS NOT NULL
-    OR smarter_private.diamond_activity_kind('easter_egg','x',NULL) IS NULL
     OR smarter_private.diamond_activity_kind('phone_verified','x',NULL) IS NOT NULL
     OR smarter_private.diamond_activity_kind('referral_qualified','x',NULL) IS NOT NULL
     OR smarter_private.diamond_activity_kind('purchase','x',NULL) IS NOT NULL
@@ -856,8 +861,7 @@ BEGIN
  IF (result->>'daily_cap',result->>'daily_used',result->>'daily_remaining',result->>'monthly_cap') IS DISTINCT FROM ('300','300','0','3000') THEN
   RAISE EXCEPTION 'The bonus readout does not show the combined cap'; END IF;
  -- The edited money paths, each up to its first refusal. The PostgreSQL contract pays through them.
- IF public.award_diamonds_v2(nobody,'easter_egg','activity-probe',NULL,'{"egg_diamonds":500}'::jsonb)->>'reason' IS DISTINCT FROM 'user_not_found'
-    OR public.add_diamonds_to_balance(nobody,5::bigint,'trivia_run','probe','trivia_session_probe')->>'error' IS DISTINCT FROM 'profile_not_found'
+ IF public.add_diamonds_to_balance(nobody,5::bigint,'trivia_run','probe','trivia_session_probe')->>'error' IS DISTINCT FROM 'profile_not_found'
     OR public.award_trivia_run_before_phase9_v4(nobody,0,0,0,0,0,0,0,nobody)->>'error' IS DISTINCT FROM 'session_not_found'
     OR public.settle_diamond_card_purchase_atomic(nobody,'probe','probe')->>'error' IS DISTINCT FROM 'purchase_not_found' THEN
   RAISE EXCEPTION 'An edited award path did not refuse an account that does not exist'; END IF;
