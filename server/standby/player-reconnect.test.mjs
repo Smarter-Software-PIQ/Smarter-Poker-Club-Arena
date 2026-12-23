@@ -12,6 +12,8 @@ import {
   FIRST_SEAT_BUDGET_MS,
 } from './player-reconnect.mjs';
 
+const from = (ms) => Date.now() + ms;
+
 test('the same bearer loses its old transport and observes its seat in a later successor hand', async () => {
   // Node 20 CI and the Node 22 Backup image both exercise a real TCP socket.
   globalThis.WebSocket ??= WebSocket;
@@ -22,7 +24,7 @@ test('the same bearer loses its old transport and observes its seat in a later s
     user: 'player',
     seat: 3,
     token: 'fixture-session',
-    deadline: Date.now() + 5000,
+    deadline: from(5000),
     url: 'ws://127.0.0.1:' + server.address().port,
   };
   let connections = 0;
@@ -131,7 +133,7 @@ async function deadlineOf({ predecessor = false, frames }) {
       token: 'fixture-session',
       predecessor,
       connected: () => {},
-      deadline: Date.now() + 400,
+      deadline: from(400),
       url: 'ws://127.0.0.1:' + server.address().port,
     });
     return null;
@@ -247,9 +249,9 @@ async function firstLook({ later, budgetMs }) {
       predecessor: true,
       connected: () => {
         connected++;
-        setTimeout(() => server.clients.forEach((client) => client.terminate()), 60);
+        for (const client of server.clients) client.terminate();
       },
-      deadline: Date.now() + 5000,
+      deadline: from(5000),
       firstSeatBudgetMs: budgetMs,
       firstSeatResyncMs: 20,
       url: 'ws://127.0.0.1:' + server.address().port,
