@@ -1,0 +1,8 @@
+{
+  "branch": "agent/claude/two-checks-that-could-not-see",
+  "feature": "trial refusal list and native fault start line",
+  "holder": "claude-cloud-mtt-balance-takeover-20261222",
+  "claimedAt": "2026-12-23T06:55:20.282Z",
+  "renewedAt": "2026-12-23T06:55:20.282Z",
+  "expiresAt": "2026-12-23T10:55:20.282Z"
+}
