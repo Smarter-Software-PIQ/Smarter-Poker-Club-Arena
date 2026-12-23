@@ -69,8 +69,8 @@ BEGIN
      IS DISTINCT FROM $c$CHECK ((status = ANY (ARRAY['pending'::text, 'starting'::text, 'redeemed'::text])))$c$ THEN
     RAISE EXCEPTION 'Unplayed Games Preimage Changed: the award status vocabulary moved';
   END IF;
-  -- The doors this rule walks through, and the two bodies it must not weaken or
-  -- silently replace, are the ones read on production on 2026-12-23.
+  -- The two bodies this migration must not weaken or silently replace are the
+  -- ones read on production on 2026-12-23.
   IF (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = 'public.fn_choice_immutable()'::regprocedure)
      IS DISTINCT FROM '79d92490b9c8c48f0c64bf4a93745ad1' THEN
     RAISE EXCEPTION 'Unplayed Games Preimage Changed: fn_choice_immutable moved; re-read it first';
@@ -79,13 +79,21 @@ BEGIN
      IS DISTINCT FROM '7304cccb250272b9b31ad4c56042ba48' THEN
     RAISE EXCEPTION 'Unplayed Games Preimage Changed: fn_ca_horse_club_split_preflight moved; re-read it first';
   END IF;
-  IF (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = 'public.fn_choice_act(uuid,text,integer,integer)'::regprocedure)
-     IS DISTINCT FROM '3d739d6f9d480b0a6b207bb45113025c'
-     OR (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = 'public.fn_wheel_plinko_release(uuid,uuid,boolean)'::regprocedure)
-     IS DISTINCT FROM '93ca101f7a4a739e8c231066b49e3f3c'
-     OR (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = 'public.fn_wheel_diamond_cards_pick(uuid,smallint)'::regprocedure)
-     IS DISTINCT FROM 'b38a956d2d6be20f24e438410265dbf1' THEN
-    RAISE EXCEPTION 'Unplayed Games Preimage Changed: a game door moved; re-read it first';
+  -- The three doors this rule only CALLS are held to their contract, not to a
+  -- body. Another lane may change what a door does inside without changing
+  -- what the rule asks of it (20261223012628 added a promo notice to
+  -- fn_wheel_plinko_release while this was written), and a body pin here would
+  -- refuse this install for it. The isolated test runs the rule through the
+  -- doors' real bodies.
+  IF to_regprocedure('public.fn_choice_act(uuid,text,integer,integer)') IS NULL
+     OR to_regprocedure('public.fn_wheel_plinko_release(uuid,uuid,boolean)') IS NULL
+     OR to_regprocedure('public.fn_wheel_diamond_cards_pick(uuid,smallint)') IS NULL
+     OR EXISTS (SELECT 1 FROM pg_proc p
+                 WHERE p.oid IN (to_regprocedure('public.fn_choice_act(uuid,text,integer,integer)'),
+                                 to_regprocedure('public.fn_wheel_plinko_release(uuid,uuid,boolean)'),
+                                 to_regprocedure('public.fn_wheel_diamond_cards_pick(uuid,smallint)'))
+                   AND p.prorettype <> 'jsonb'::regtype) THEN
+    RAISE EXCEPTION 'Unplayed Games Preimage Changed: a game door is missing or no longer answers jsonb';
   END IF;
 END
 $pre$;

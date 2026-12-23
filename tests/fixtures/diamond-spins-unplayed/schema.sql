@@ -141,6 +141,10 @@ CREATE FUNCTION public.fn_choice_board_v4(p_server text, p_client text, p_nonce 
 CREATE FUNCTION public.fn_wheel_plinko_progress(p_award_id uuid DEFAULT NULL, p_club_id uuid DEFAULT NULL) RETURNS jsonb LANGUAGE sql STABLE AS
   $$ SELECT jsonb_build_object('ok', true, 'released_count', s.released_count, 'released_chips', s.released_chips, 'complete', s.complete)
        FROM public.wheel_plinko_sessions s WHERE s.award_id = p_award_id $$;
+-- The promo notice fn_wheel_plinko_release sends when the last ball drops (20261223012628): recorded, not sent.
+CREATE TABLE public.test_plinko_notices (award_id uuid, milestone text);
+CREATE FUNCTION public.fn_ca_promo_plinko_notice(p_award uuid, p_milestone text) RETURNS boolean LANGUAGE sql AS
+  $$ INSERT INTO public.test_plinko_notices VALUES (p_award, p_milestone) RETURNING true $$;
 CREATE FUNCTION public.fn_ca_bridge_rate() RETURNS integer LANGUAGE sql IMMUTABLE AS $$ SELECT 100 $$;
 CREATE FUNCTION public.fn_wheel_finance_prize(a public.wheel_card_awards, p_prize bigint) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN

@@ -19,8 +19,8 @@ import { resolve } from 'node:path';
  * reads the migration's text. This file RUNS it: migration 20261223021500 is
  * applied byte for byte to a scratch server that holds the Diamond Spins
  * tables and the doors production holds (tests/fixtures/diamond-spins-unplayed/live-doors.sql,
- * captured with pg_get_functiondef; the migration's own md5 pins refuse a
- * stale copy), and every outcome of the rule is read back from the rows.
+ * each checked against the md5 of production's pg_get_functiondef when it was
+ * captured), and every outcome of the rule is read back from the rows.
  *
  * What is real: fn_diamond_spins_expire_unplayed, the last-move trigger,
  * fn_choice_act, fn_choice_immutable, fn_wheel_plinko_release,
@@ -236,7 +236,8 @@ describe('an unplayed Diamond Spins game settles after a day (real PostgreSQL)',
         public.diamond_choice_round_moves, public.diamond_choice_rounds, public.wheel_card_awards,
         public.wheel_midway_prize_claims, public.diamond_spins_unplayed_settlements, public.diamond_game_pools,
         public.diamond_game_configs, public.club_members, public.profiles, public.test_switch,
-        public.test_chip_payments, public.test_diamond_payments, public.test_incidents, public.wheel_pools,
+        public.test_chip_payments, public.test_diamond_payments, public.test_incidents, public.test_plinko_notices,
+        public.wheel_pools,
         public.ca_horse_club_assignments;
       COMMIT;
       INSERT INTO public.profiles (id, is_horse) VALUES ('${MEMBER}', false), ('${LEFT}', false), ('${HORSE}', true), ('${OWNER}', false);
@@ -474,6 +475,10 @@ describe('an unplayed Diamond Spins game settles after a day (real PostgreSQL)',
     ]);
     expect(payments()).toEqual([
       { prize_key: `plinko-drop:${id(1)}:3`, amount: 1.5, player: MEMBER },
+    ]);
+    // The door's own end-of-game promo notice (20261223012628) is sent once, for the finished batch.
+    expect(all('SELECT award_id, milestone FROM public.test_plinko_notices')).toEqual([
+      { award_id: id(1), milestone: 'received' },
     ]);
     // 3.00 reserved for the two batches; the finished batch's 1.50 is released.
     expect(pool('plinko')).toEqual({ reserved_chips: 1.5, chips_paid: 1.5 });

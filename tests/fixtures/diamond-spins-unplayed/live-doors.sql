@@ -1,14 +1,16 @@
 -- LIVE DOORS OF DIAMOND SPINS, AS PRODUCTION HOLDS THEM.
 --
--- pg_get_functiondef of each function below, as production (PostgreSQL 17.6)
--- held it on 2026-12-23. Every definition here was checked against the md5 of
--- production's own pg_get_functiondef before this file was written, for
--- tests/unit/anUnplayedDiamondSpinsGameSettlesAfterADay.pg.test.ts. These are
--- the real bodies the 24 hour rule (migration 20261223021500) walks through;
--- the test stubs only what lies behind them (schema.sql). The migration pins
--- md5(prosrc) of fn_choice_immutable, fn_choice_act, fn_wheel_plinko_release,
--- fn_wheel_diamond_cards_pick and fn_ca_horse_club_split_preflight, so a stale
--- copy here fails the test. Do not edit a body: capture it again.
+-- pg_get_functiondef of each function below. Every definition was checked
+-- against the md5 of production's own pg_get_functiondef (PostgreSQL 17.6) on
+-- 2026-12-23 before this file was written, except fn_wheel_plinko_release,
+-- which is the body migration 20261223012628 installs (md5 of its definition
+-- 275fcca05f8fb601e30df632b094f97b, that migration's own postimage pin).
+-- For tests/unit/anUnplayedDiamondSpinsGameSettlesAfterADay.pg.test.ts: these
+-- are the real bodies the 24 hour rule (migration 20261223021500) walks
+-- through; the test stubs only what lies behind them (schema.sql). The
+-- migration pins md5(prosrc) of fn_choice_immutable and
+-- fn_ca_horse_club_split_preflight, so a stale copy of either fails the test.
+-- Do not edit a body: capture it again.
 
 CREATE OR REPLACE FUNCTION public.fn_caller_is_engine()
  RETURNS boolean
@@ -311,6 +313,8 @@ BEGIN
   UPDATE public.diamond_game_pools SET chips_paid=chips_paid+amount,reserved_chips=reserved_chips-amount,updated_at=now() WHERE host_id=a.host_id AND game='plinko';
  END IF;
  UPDATE public.wheel_plinko_sessions SET released_count=target,released_chips=released_chips+amount,complete=(target=total) WHERE award_id=p_award_id;
+ -- PLINKO_ONE_NOTICE_20261223: the last ball ends the game, however it was dropped.
+ IF target=total THEN PERFORM public.fn_ca_promo_plinko_notice(p_award_id,'received'); END IF;
  result:=public.fn_wheel_plinko_progress(p_award_id,s.club_id)||jsonb_build_object('operation_chips',amount);
  INSERT INTO public.wheel_plinko_releases VALUES(p_award_id,p_request_id,p_all,result);
  IF pending.prize_key IS NOT NULL AND (pending.decision->>'request')::uuid<>p_request_id THEN

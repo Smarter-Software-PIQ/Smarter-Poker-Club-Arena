@@ -93,6 +93,21 @@ describe('an unplayed Diamond Spins game pays its guarantee after a day', () => 
     expect(body).not.toContain('UPDATE public.diamond_choice_rounds');
   });
 
+  it('holds the doors it only calls to their contract, not to a body another lane may change', () => {
+    for (const door of [
+      'public.fn_choice_act(uuid,text,integer,integer)',
+      'public.fn_wheel_plinko_release(uuid,uuid,boolean)',
+      'public.fn_wheel_diamond_cards_pick(uuid,smallint)',
+    ]) {
+      expect(sql).toContain(`to_regprocedure('${door}') IS NULL`);
+    }
+    expect(sql).toContain("AND p.prorettype <> 'jsonb'::regtype) THEN");
+    // Exactly two bodies are pinned: the guard it must not weaken and the check it redefines.
+    expect([...sql.matchAll(/IS DISTINCT FROM '([0-9a-f]{32})'/g)].map((m) => m[1]).sort()).toEqual(
+      [IMMUTABLE_MD5, IMMUTABLE_MD5, PREFLIGHT_MD5].sort()
+    );
+  });
+
   it('picks an unpicked Diamonds card through its own door', () => {
     expect(body).toContain('v_res := public.fn_wheel_diamond_cards_pick(v_id, 1::smallint);');
     expect(body).not.toContain('UPDATE public.wheel_card_awards');

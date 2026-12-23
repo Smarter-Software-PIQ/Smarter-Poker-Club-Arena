@@ -24,6 +24,8 @@ Migration `20261223021500`, job `diamond-spins-unplayed-games-24h` (every ten mi
 - An open Donkey Cross or Mines round is finished through `fn_choice_act` as the player: one step if none was taken, then cash out. That door already pays at least the guarantee.
 - A Diamonds card never picked is picked through `fn_wheel_diamond_cards_pick` (card one; the sealed permutation is uniform, so this is a blind pick). That door requires a live session and a schedule has none, so the rule enters as `service_role` acting for the card's owner.
 
+The three doors the rule only calls are held to their contract (they exist and answer jsonb), not to a body: another lane may change what a door does inside, as `20261223012628` did when it added the end-of-game promo notice to `fn_wheel_plinko_release`. The rule runs at minutes 2, 12, 22, 32, 42 and 52.
+
 Each settlement is one row in `diamond_spins_unplayed_settlements`. No payout arithmetic is added. The schedule is the owner's rule itself, not a repair loop.
 
 ## The Day Of An Open Round Runs From The Last Move
