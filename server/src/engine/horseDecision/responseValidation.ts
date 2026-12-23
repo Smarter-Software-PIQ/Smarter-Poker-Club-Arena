@@ -2592,9 +2592,11 @@ export function omahaSlowplayMixInLightningGateCandidates(
  */
 export function ownPublicHistoryAsOfReadGate(switchConfig: unknown): boolean {
   try {
-    const parsed = switchedOptsOf(switchConfig);
+    const parsed = parseSwitchConfig(switchConfig);
     return (
-      parsed.ok && (parsed.opts as Record<string, unknown>).ownPublicHistoryIsAsOfItsRead === true
+      parsed.ok &&
+      (optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>)
+        .ownPublicHistoryIsAsOfItsRead === true
     );
   } catch {
     return false;

@@ -29,3 +29,11 @@ thread is measured on the next peak, from `poker_event_loop_delay_recent_p95_ms`
 and `ca_hand_gap_watch_history`.
 
 Law: `server/src/theMainThreadDoesNoDiscardedWork.law.test.ts`.
+
+**Found on the way, not changed here.** `ownPublicHistoryIsAsOfItsRead` is read
+on the main thread (`ownPublicHistoryAsOfReadGate`) but is missing from
+`OPTION_TRIAL_REFUSED` and from `fn_ca_horse_option_trial_refused()`. The law
+that should name it, `aTrialArmAndShareAreFixedAndCapped`, does not see it
+because a line break sits between the closing bracket and the name. That gate
+runs once per delivery, so it keeps its original text here. The Horse option
+lane owns the fix: both lists, and the law's pattern.
