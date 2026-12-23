@@ -17,8 +17,11 @@ import { resolveMaintenanceClientTimeoutMs } from '../maintenanceClientTimeout.j
 import { resolveClientTimeoutMs } from '../cashAccountingBatchBudget.js';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { reportError } from '../errorReporter.js';
-import { stampOwnedDataActorHeaders } from './dataActorContext.js';
-import { currentTournamentIdOrNull } from './dataActorContext.js';
+import {
+  bindToProcessRoot,
+  currentTournamentIdOrNull,
+  stampOwnedDataActorHeaders,
+} from './dataActorContext.js';
 import { bindRealtimeCallbacksToRegistration } from './realtimeCallbackContext.js';
 import { observeFenceInResponse } from './tournamentManagerFence.js';
 import { measureLightningFoldFetch } from '../../lightning/LightningFoldTiming.js';
@@ -838,10 +841,22 @@ export { SEEDING_DB_TIMEOUT_MS };
 // the game-state transport — engine WebSocket at /ws/table/:tableId is the
 // sole path, served by TableStateHub in server/src/transport/.
 
-/** Fixed read-only private-topic ACL, evaluated with the socket JWT/auth.uid().
- *  Executes a zero-client-allocation bounded PostgREST fetch with the publishable key
- *  and shared keep-alive dispatcher so broadcast bursts never instantiate SupabaseClients. */
-export async function privateRecordTopicAllowed(token: string, topic: string): Promise<boolean> {
+const PRIVATE_RECORD_TOPIC_PREFIX_RE = /^(member-record|club-roster):/;
+const inFlightPrivateRecordAclByFetch = new WeakMap<object, Map<string, Promise<boolean>>>();
+
+function getPrivateRecordInFlightMap(fetchFn: unknown): Map<string, Promise<boolean>> | null {
+  if (typeof fetchFn !== 'function' && (typeof fetchFn !== 'object' || fetchFn === null)) {
+    return null;
+  }
+  let map = inFlightPrivateRecordAclByFetch.get(fetchFn);
+  if (!map) {
+    map = new Map<string, Promise<boolean>>();
+    inFlightPrivateRecordAclByFetch.set(fetchFn, map);
+  }
+  return map;
+}
+
+async function executePrivateRecordTopicAllowed(token: string, topic: string): Promise<boolean> {
   const fn = topic.startsWith('member-record:')
     ? 'ca_member_record_can_subscribe'
     : 'ca_club_roster_can_subscribe';
@@ -974,4 +989,33 @@ export async function privateRecordTopicAllowed(token: string, topic: string): P
     }
     return parsed === true;
   }
+}
+
+/** Fixed read-only private-topic ACL, evaluated with the socket JWT/auth.uid().
+ *  Executes a zero-client-allocation bounded PostgREST fetch at process root with the
+ *  publishable key and shared keep-alive dispatcher, coalescing concurrent identical
+ *  `(globalThis.fetch, token, topic)` checks with a strict 0ms TTL so sequential calls
+ *  always re-evaluate live authorization. */
+export async function privateRecordTopicAllowed(token: string, topic: string): Promise<boolean> {
+  if (typeof token !== 'string' || token.trim().length === 0) {
+    return false;
+  }
+  if (typeof topic !== 'string' || !PRIVATE_RECORD_TOPIC_PREFIX_RE.test(topic)) {
+    return false;
+  }
+  const currentFetch = globalThis.fetch;
+  const inFlightMap = getPrivateRecordInFlightMap(currentFetch);
+  const coalesceKey = `${token}\u0000${topic}`;
+  if (inFlightMap) {
+    const existing = inFlightMap.get(coalesceKey);
+    if (existing) return existing;
+  }
+  const runAtRoot = bindToProcessRoot(() => executePrivateRecordTopicAllowed(token, topic));
+  const tracked = runAtRoot().finally(() => {
+    if (inFlightMap?.get(coalesceKey) === tracked) {
+      inFlightMap.delete(coalesceKey);
+    }
+  });
+  inFlightMap?.set(coalesceKey, tracked);
+  return tracked;
 }
