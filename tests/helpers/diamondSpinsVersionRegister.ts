@@ -154,3 +154,16 @@ export function newestNaming(fns: readonly string[]): string {
   for (let i = era.length - 1; i >= 0; i -= 1) if (any.test(era[i].sql)) return era[i].name;
   throw new Error('no migration names a registered Diamond Spins object');
 }
+
+/**
+ * Objects that nothing calls and whose version holds no stored round, and that
+ * no migration dropped yet: the dead versions. A new contract version beside a
+ * prior one is allowed for as long as the prior one has a caller or a round.
+ */
+export function deadObjects(r: Pick<Register, 'games' | 'objects'>): string[] {
+  return Object.entries(r.objects)
+    .filter(([, o]) => o.status !== 'dropped')
+    .filter(([, o]) => o.called_by.length === 0 && o.client.length === 0)
+    .filter(([, o]) => !(r.games[o.game]?.stored_versions[o.version] > 0))
+    .map(([fn]) => fn);
+}
