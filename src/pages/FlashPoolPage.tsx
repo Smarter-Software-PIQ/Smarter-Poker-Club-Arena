@@ -162,42 +162,62 @@ export default function FlashPoolPage() {
 
   // ── Supabase real-time for live pool stats ──
   useEffect(() => {
-    const channelKey = 'flash-pools-live';
-    const channel = masterBus.getOrCreateChannel(channelKey);
-    channel
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'flash_pools' },
-        (payload: any) => {
-          const row = payload.new;
-          if (!row) return;
-          setPools((prev) =>
-            prev.map((p) =>
-              p.poolId === row.id
-                ? {
-                    ...p,
-                    activePlayers: row.active_players ?? p.activePlayers,
-                    tablesRunning: row.tables_running ?? p.tablesRunning,
-                    status: row.status ?? p.status,
-                  }
-                : p
-            )
-          );
-        }
-      )
-      .subscribe((status: string, err?: Error) => {
-        if (status === 'CHANNEL_ERROR') {
-          if (err) reportError(err?.message || err, 'FlashPoolPage._Realtime_channel_error');
-        }
-        if (status === 'TIMED_OUT') {
-          console.warn('[FlashPoolPage] Realtime channel timed out');
-        }
+    let cancelled = false;
+    let acquiredChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
+    let channelKey = 'flash-pools-live';
+
+    void (async () => {
+      const resolvedClubId = await resolvePageClubId({
+        search: location.search,
+        userId: user?.id ?? null,
       });
+      if (cancelled || !isMounted.current) return;
+      channelKey = resolvedClubId ? `flash-pools-live-${resolvedClubId}` : 'flash-pools-live';
+      const channel = masterBus.getOrCreateChannel(channelKey);
+      acquiredChannel = channel;
+      channel
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'flash_pools',
+            ...(resolvedClubId ? { filter: `club_id=eq.${resolvedClubId}` } : {}),
+          },
+          (payload: any) => {
+            const row = payload.new;
+            if (!row) return;
+            setPools((prev) =>
+              prev.map((p) =>
+                p.poolId === row.id
+                  ? {
+                      ...p,
+                      activePlayers: row.active_players ?? p.activePlayers,
+                      tablesRunning: row.tables_running ?? p.tablesRunning,
+                      status: row.status ?? p.status,
+                    }
+                  : p
+              )
+            );
+          }
+        )
+        .subscribe((status: string, err?: Error) => {
+          if (status === 'CHANNEL_ERROR') {
+            if (err) reportError(err?.message || err, 'FlashPoolPage._Realtime_channel_error');
+          }
+          if (status === 'TIMED_OUT') {
+            console.warn('[FlashPoolPage] Realtime channel timed out');
+          }
+        });
+    })();
 
     return () => {
-      masterBus.removeRegisteredChannel(channelKey, channel);
+      cancelled = true;
+      if (acquiredChannel) {
+        masterBus.removeRegisteredChannel(channelKey, acquiredChannel);
+      }
     };
-  }, []);
+  }, [location.search, user?.id, isMounted]);
 
   /* Dan's ruling (2026-10-16/17): fast-fold play is Lightning only. This page
      is parked, and the join it used to call took the buy-in without ever
