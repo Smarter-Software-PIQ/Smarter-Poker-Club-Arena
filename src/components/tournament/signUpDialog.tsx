@@ -84,6 +84,8 @@ import { SpadeConsole } from '../console/SpadeConsole';
 import { formatBuyIn, money, moneyExact, totalBuyIn } from '../../utils/buyIn';
 import { reportError } from '../../utils/errorReporter';
 import { freeBuyTicketCardValue, type FreeBuyTicketBook } from '../../utils/freeBuyTickets';
+import { useEntryFreeze } from '../../hooks/useEntryFreeze';
+import { formatClock } from '../../utils/entryFreeze';
 import { formatPrizeAtUnit, moneyWordAtUnit } from '../../utils/format';
 import { CHIP_UNIT_CENTS, DIAMOND_UNIT_CENTS } from '../../../server/src/tournament/tournamentUnit';
 import {
@@ -456,6 +458,44 @@ export function SignUpHost() {
 
   if (!current) return null;
 
+  return (
+    <SignUpDialogCard
+      current={current}
+      wallet={wallet}
+      unitCents={unitCents}
+      cardRef={cardRef}
+      settle={settle}
+      clubId={clubId}
+      usesTournamentTicket={usesTournamentTicket}
+      pricedInDiamonds={pricedInDiamonds}
+      pricedInChips={pricedInChips}
+    />
+  );
+}
+
+function SignUpDialogCard({
+  current,
+  wallet,
+  unitCents,
+  cardRef,
+  settle,
+  clubId,
+  usesTournamentTicket,
+  pricedInDiamonds,
+  pricedInChips,
+}: {
+  current: SignUpRequest;
+  wallet: { id: number; balance: number | null } | null;
+  unitCents: number | null;
+  cardRef: React.RefObject<HTMLDivElement | null>;
+  settle: (id: number, result: boolean) => void;
+  clubId: string | null;
+  usesTournamentTicket: boolean;
+  pricedInDiamonds: boolean;
+  pricedInChips: boolean;
+}) {
+  const entryFreeze = useEntryFreeze();
+  const isMaintenanceFrozen = entryFreeze.freeze.frozen;
   const o = current.opts;
   const id = current.id;
   const balance = wallet?.id === id ? wallet.balance : null;
@@ -531,11 +571,11 @@ export function SignUpHost() {
               'aria-label': 'Cancel Sign Up',
             },
             primary: {
-              label: 'Confirm',
+              label: isMaintenanceFrozen ? (entryFreeze.label ?? 'Opening Shortly') : 'Confirm',
               ink: 'white' as const,
               className: 'btn-confirm',
               onClick: () => settle(id, true),
-              disabled: short || missingCurrency,
+              disabled: short || missingCurrency || isMaintenanceFrozen,
             },
           }}
         >
@@ -628,6 +668,17 @@ export function SignUpHost() {
             </div>
           )}
 
+          {isMaintenanceFrozen && (
+            <p
+              className="signup-note signup-note--error"
+              role="alert"
+              data-testid="signup-maintenance-break-notice"
+            >
+              {entryFreeze.secondsLeft !== null
+                ? `We Are On A 5-Minute Maintenance Break. You Can Register In ${formatClock(entryFreeze.secondsLeft)}.`
+                : 'We Are On A Short Maintenance Break. Registration Will Reopen Shortly.'}
+            </p>
+          )}
           {missingCurrency && (
             <p className="signup-note signup-note--error" role="alert">
               Entry Currency Unavailable. Cancel And Reopen Registration To Check Again.
