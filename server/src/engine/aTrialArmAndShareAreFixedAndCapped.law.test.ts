@@ -147,8 +147,13 @@ describe('the options a trial can never take', () => {
     const named = new Set<string>();
     for (const text of [...sources, readView])
       for (const name of OPTION_SWITCH_PLAIN_NAMES)
-        // read as an option value: a quoted name, `<...>opts?.<name>`, or `optionSwitchDecisionOpts(...).<name>`
-        if (new RegExp(`['"]${name}['"]|[Oo]pts\\??\\.${name}\\b|\\)\\.${name}\\b`).test(text))
+        // read as an option value: a quoted name, `<...>opts?.<name>`, or `optionSwitchDecisionOpts(...).<name>`,
+        // on one line or broken before the dot (ownPublicHistoryIsAsOfItsRead was missed that way until 2026-12-23)
+        if (
+          new RegExp(`['"]${name}['"]|[Oo]pts\\s*\\??\\.${name}\\b|\\)\\s*\\??\\.${name}\\b`).test(
+            text
+          )
+        )
           named.add(name);
     const missing = [...named].filter((n) => !OPTION_TRIAL_REFUSED.includes(n));
     expect(missing).toEqual([]);
