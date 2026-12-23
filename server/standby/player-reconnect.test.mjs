@@ -9,6 +9,7 @@ import {
   fixtureAuthRequest,
   FIXTURE_AUTH_BUDGET_MS,
   FIXTURE_AUTH_RETRY_MS,
+  FIRST_SEAT_BUDGET_MS,
 } from './player-reconnect.mjs';
 
 test('the same bearer loses its old transport and observes its seat in a later successor hand', async () => {
@@ -105,8 +106,9 @@ test('an auth service that never warms is given up on inside the witness wait', 
   assert.equal(response.ok, false);
   assert.ok(state.clock < FIXTURE_AUTH_BUDGET_MS);
   assert.equal(state.calls, Math.floor(FIXTURE_AUTH_BUDGET_MS / FIXTURE_AUTH_RETRY_MS));
-  // start_player_witness (standby-trials.sh) waits 45 seconds for the witness to connect.
-  assert.ok(FIXTURE_AUTH_BUDGET_MS < 45000);
+  // start_player_witness (standby-trials.sh) waits 75 seconds for the witness to connect:
+  // the sign-in and the first look at the seat both fit inside it.
+  assert.ok(FIXTURE_AUTH_BUDGET_MS + FIRST_SEAT_BUDGET_MS < 75000);
   const dropped = fakeAuth(['drop']);
   const none = await fixtureAuthRequest('http://auth/x', { method: 'PUT' }, dropped.options);
   assert.deepEqual(none, { ok: false, status: 0 });
@@ -217,4 +219,63 @@ test('only a named failure leaves the witness; anything else is reduced to its c
   assert.equal(namedFailure(parse), 'unexpected SyntaxError');
   assert.equal(namedFailure(Error('token eyJhbGciOi.secret')), 'unexpected Error');
   assert.equal(namedFailure(undefined), 'unexpected Error');
+});
+
+// 2026-12-23: the engine sends one snapshot on connecting. A player missing from
+// that one frame was never looked for again and the build was refused.
+async function firstLook({ later, budgetMs }) {
+  globalThis.WebSocket ??= WebSocket;
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  let asked = 0;
+  let connected = 0;
+  server.on('connection', (socket) => {
+    socket.send(JSON.stringify(frame(12, [other])));
+    socket.on('message', (data) => {
+      if (JSON.parse(data).type !== 'RESYNC') return;
+      asked++;
+      socket.send(JSON.stringify(frame(12, later)));
+    });
+  });
+  let message = null;
+  try {
+    await observe({
+      table: 'table-secret-id',
+      user: 'user-secret-id',
+      seat: 3,
+      token: 'fixture-session',
+      predecessor: true,
+      connected: () => {
+        connected++;
+        setTimeout(() => server.clients.forEach((client) => client.terminate()), 60);
+      },
+      deadline: Date.now() + 5000,
+      firstSeatBudgetMs: budgetMs,
+      firstSeatResyncMs: 20,
+      url: 'ws://127.0.0.1:' + server.address().port,
+    });
+  } catch (error) {
+    message = error.message;
+  } finally {
+    for (const client of server.clients) client.terminate();
+    await new Promise((resolve) => server.close(resolve));
+  }
+  return { asked, connected, message };
+}
+
+test('the first look is asked for again until the seat is seen, then left alone', async () => {
+  const seen = await firstLook({ later: [me], budgetMs: 2000 });
+  assert.equal(seen.message, null);
+  assert.equal(seen.connected, 1);
+  assert.equal(seen.asked, 1);
+});
+
+test('a seat never seen ends at its own limit and says so', async () => {
+  const never = await firstLook({ later: [other], budgetMs: 200 });
+  assert.equal(never.connected, 0);
+  assert.ok(never.asked >= 2);
+  assert.match(
+    never.message,
+    /^player snapshot deadline: the player was not at the seat on the predecessor \(0 of \d+ snapshots\)$/
+  );
 });
