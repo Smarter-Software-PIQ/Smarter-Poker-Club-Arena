@@ -24,6 +24,7 @@ import {
   type HorseGameStateV2,
 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
+import { measureRelativeCost } from '../testing/relativeCost.js';
 import { seedFastRandom } from './HorseEval.js';
 import { disarmBrainTelemetryForTest, drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
 import { rejamWidth } from './HorseHoldemTournamentAllInCall.js';
@@ -389,26 +390,20 @@ describe('the decision', () => {
     }
   });
 
-  it('cost: the decision with the option on is at most 1.5 times the decision without it', () => {
+  it('holdemTournamentOpenerCallsAReJamOnItsMeasuredRate on costs at most 1.5 times the same decisions off (relative cost)', () => {
     const spots = [
       spot('spin', 2, 'Ad7c', 12),
       spot('spin', 2, 'Td9d', 17),
       spot('hu_sng', 2, 'Ad7c', 17),
     ];
-    const time = (arm: Arm): number => {
-      const t0 = performance.now();
-      for (let i = 0; i < 4; i++) for (const s of spots) ask(s, arm, 1);
-      return performance.now() - t0;
-    };
-    // the best of several interleaved rounds on each arm: a loaded machine slows a round, it never speeds one up
-    time('absent');
-    time(true);
-    let on = Infinity;
-    let off = Infinity;
-    for (let round = 0; round < 9; round++) {
-      off = Math.min(off, time('absent'));
-      on = Math.min(on, time(true));
-    }
-    expect(on / Math.max(1e-6, off)).toBeLessThan(1.5);
-  });
+    const cost = measureRelativeCost(
+      () => spots.forEach((s) => ask(s, true, 1)),
+      () => spots.forEach((s) => ask(s, 'absent', 1)),
+      { warmupRounds: 2, rounds: 9 }
+    );
+    console.info(
+      `[holdemTournamentOpenerCallsAReJamOnItsMeasuredRate on / off] ratio ${cost.ratio.toFixed(2)}`
+    );
+    expect(cost.ratio).toBeLessThan(1.5);
+  }, 300_000);
 });

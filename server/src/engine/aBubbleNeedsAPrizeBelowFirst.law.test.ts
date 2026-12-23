@@ -27,6 +27,7 @@ import { SPIN_TIERS } from '../config/spinSpec.js';
 import { spinPayoutStructure } from '../tournament/payoutStructure.js';
 import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
+import { measureRelativeCost } from '../testing/relativeCost.js';
 import { seedFastRandom } from './HorseEval.js';
 import { disarmBrainTelemetryForTest, drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
 import {
@@ -350,22 +351,15 @@ describe('the decision reads the bubble the payout has', () => {
     }
   });
 
-  it('costs nothing beyond the decision it frames', () => {
-    const spot = turnSpot('Kd9c', 'Kh8h7s6c', 1, 2, false);
-    const time = (arm: Arm): number => {
-      const t0 = performance.now();
-      for (let i = 0; i < 6; i++) answers(spot, arm);
-      return performance.now() - t0;
-    };
-    // the best of several interleaved rounds on each arm: a loaded machine slows a round, it never speeds one up
-    time('absent');
-    time(true);
-    let on = Infinity;
-    let off = Infinity;
-    for (let round = 0; round < 7; round++) {
-      off = Math.min(off, time('absent'));
-      on = Math.min(on, time(true));
-    }
-    expect(on / Math.max(1e-6, off)).toBeLessThan(1.5);
-  });
+  it('tournamentBubbleNeedsAPrizeBelowFirst on costs at most 1.5 times the same decisions off (relative cost)', () => {
+    // the frame adds one object copy; the decision it frames is the engine's ordinary one without the flag
+    const spots = ONE_PAIR_WET_TURNS.map(([cards, board]) => turnSpot(cards, board, 1, 2, true));
+    const cost = measureRelativeCost(
+      () => spots.forEach((s) => answers(s, true)),
+      () => spots.forEach((s) => answers(s, 'absent')),
+      { warmupRounds: 2, rounds: 9 }
+    );
+    console.info(`[tournamentBubbleNeedsAPrizeBelowFirst on / off] ratio ${cost.ratio.toFixed(2)}`);
+    expect(cost.ratio).toBeLessThan(1.5);
+  }, 300_000);
 });
