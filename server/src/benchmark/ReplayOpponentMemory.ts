@@ -38,7 +38,12 @@ import {
 } from '../engine/HorseMind.js';
 import { seedFastRandom } from '../engine/HorseEval.js';
 import { harnessStreamSeedFor } from '../engine/harnessStreamSeed.js';
-import { drainFires, enableBrainTelemetry } from '../engine/BrainTelemetry.js';
+import {
+  drainFires,
+  enableBrainTelemetry,
+  withDecisionFireScope,
+} from '../engine/BrainTelemetry.js';
+import { handOptionReceiptText, handOptionReceiptsOf } from '../engine/HorseHandOptionReceipts.js';
 import { horseMindHandFromHistory } from '../engine/HorseMindHandIdentity.js';
 import { completedHandActionsForMind } from '../engine/horseDecision/completedHandActions.js';
 import { bigBlindFromForcedPosts, type ExploitHandAction } from '../engine/HorseOpponentExploit.js';
@@ -413,21 +418,29 @@ export function replayAtWithMemory(
   for (const seed of seeds) {
     seedFastRandom(harnessStreamSeedFor(seeds, nodeKey, seed));
     drainFires();
-    const captured = HorseMind.runInSandbox(memory.sandbox, () =>
-      HorseMind.captureDecisionEffects(() =>
-        HorseLogic.decide(
-          st.hero,
-          st.gs,
-          profile.style,
-          profile.mods as HorseProfileMods,
-          {
-            telemetry: true,
-            ...opts,
-            mind: true,
-            observeMind: false,
-          } as never
+    const scoped = withDecisionFireScope(() =>
+      HorseMind.runInSandbox(memory.sandbox, () =>
+        HorseMind.captureDecisionEffects(() =>
+          HorseLogic.decide(
+            st.hero,
+            st.gs,
+            profile.style,
+            profile.mods as HorseProfileMods,
+            {
+              telemetry: true,
+              ...opts,
+              mind: true,
+              observeMind: false,
+            } as never
+          )
         )
       )
+    );
+    const captured = scoped.value;
+    (out.handReceipts ??= []).push(
+      [
+        ...new Set((handOptionReceiptsOf(scoped.ruleReceipts) ?? []).map(handOptionReceiptText)),
+      ].filter((x): x is string => x !== null)
     );
     const d = captured.value;
     onEffects?.(captured.effects);

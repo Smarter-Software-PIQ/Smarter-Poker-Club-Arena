@@ -87,10 +87,13 @@ import {
 } from '../src/benchmark/ReplayObserverMemory.js';
 import { replayMemoryArmFor, replayMemoryArmStatement } from '../src/benchmark/ReplayMemoryArm.js';
 import {
+  installReplayPushFoldCharts,
   installReplaySolverStore,
   replayPhaseModeOpts,
+  replayPushFoldChartsFor,
   replaySolverStoreFor,
 } from '../src/benchmark/ReplayLiveDecisionInputs.js';
+import type { GtoChartRow } from '../src/engine/GtoCharts.js';
 import type { GtoPostflopRow } from '../src/engine/GtoPostflop.js';
 
 const args = process.argv.slice(2);
@@ -224,6 +227,24 @@ if (solverFile) {
 }
 console.error(`solver open-node store: ${solverStore}`);
 
+// --push-fold-charts: the no-ante charts a short Hold'em stack answers from before the flop; the same rule by name
+const chartsFile = opt('push-fold-charts');
+const pushFoldCharts = replayPushFoldChartsFor({
+  given: chartsFile !== undefined,
+  holdem: job.hands.some((x) => x.hand.variant === 'nlh'),
+  memoryOn: memory !== null,
+  without: args.includes('--no-push-fold-charts'),
+});
+if (chartsFile) {
+  const bytes = readFileSync(chartsFile);
+  installReplayPushFoldCharts(
+    JSON.parse(
+      (chartsFile.endsWith('.gz') ? gunzipSync(bytes) : bytes).toString('utf8')
+    ) as GtoChartRow[]
+  );
+}
+console.error(`push/fold charts: ${pushFoldCharts}`);
+
 const brainOpts = (set: Record<string, 'on' | 'off'>, horseId: string) => ({
   ...styleSwitchBrainOpts(
     styleSwitchDecisionOpts(style as unknown as StyleSwitchStates, horseId, false)
@@ -260,6 +281,7 @@ out.write(
       bounty: opt('bounty-asof') ? 'asof' : 'recorded-only',
       runtimeSettings: settingsFile ? 'published' : 'compiled',
       solverStore,
+      pushFoldCharts,
     },
   }) + '\n'
 );
