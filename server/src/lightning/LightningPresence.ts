@@ -214,7 +214,8 @@ export class LightningPresence {
     let anchorTables = 0;
     for (const report of this.source()) {
       if (!report) continue;
-      for (const { userId, platform } of report.players) {
+      for (const { userId, platform, presence } of report.players) {
+        if (presence !== 'connected') continue;
         if (!userId || !platform || !(platform in PLATFORM_RANK)) continue;
         const prior = platforms.get(userId);
         if (!prior || PLATFORM_RANK[platform] < PLATFORM_RANK[prior])
