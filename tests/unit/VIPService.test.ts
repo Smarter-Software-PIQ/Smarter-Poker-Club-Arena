@@ -59,12 +59,14 @@ describe('VIPService', () => {
   // ─────────────────────────────────────────────────────────────────────────
 
   describe('VIP_MONTHLY_ALLOWANCES', () => {
-    it('gives VIP 100 free rabbit hunts a month, not unlimited', () => {
+    it('gives VIP 500 free rabbit hunts a month, not unlimited', () => {
       // Dan 2026-08-25, verbatim: "vip members get 100 rabbit hunts a month for
       // free, and they cost 5 diamonds each after that." This asserted Infinity
       // until that day, so the UI promised unlimited free hunts while the
       // server's fn_consume_rabbit_hunt starts charging at the 101st.
-      expect(VIP_MONTHLY_ALLOWANCES.rabbitHunts).toBe(100);
+      // Owner ruling 2026-12-22: the allowance is 500, still finite.
+      expect(VIP_MONTHLY_ALLOWANCES.rabbitHunts).toBe(500);
+      expect(Number.isFinite(VIP_MONTHLY_ALLOWANCES.rabbitHunts)).toBe(true);
     });
 
     it('should enable showStackBB, offlineProtection, autoTimeBank', () => {
@@ -73,8 +75,10 @@ describe('VIPService', () => {
       expect(VIP_MONTHLY_ALLOWANCES.autoTimeBank).toBe(true);
     });
 
-    it('should have 120 time bank seconds', () => {
-      expect(VIP_MONTHLY_ALLOWANCES.timeBankSeconds).toBe(120);
+    it('gives VIP 200 time banks a month, which is 4000 seconds', () => {
+      // Owner ruling 2026-12-22: 200 uses of 20 seconds. It was 120 seconds.
+      expect(VIP_MONTHLY_ALLOWANCES.timeBanks).toBe(200);
+      expect(VIP_MONTHLY_ALLOWANCES.timeBankSeconds).toBe(4000);
     });
 
     it('should have 1200 emojis and 1000 tags', () => {

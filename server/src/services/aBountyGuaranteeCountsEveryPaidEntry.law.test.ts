@@ -48,12 +48,15 @@ vi.mock('./supabase/client.js', () => {
           late: number;
           live: number;
           all: number;
+          addOn?: number;
         };
         const count = filters.includes('gt:registered_at')
           ? counts.late
           : filters.includes('in:status')
             ? counts.live
-            : counts.all;
+            : filters.includes('eq:add_on')
+              ? (counts.addOn ?? 0)
+              : counts.all;
         return Promise.resolve({ count, error: null }).then(resolve);
       }
       return Promise.resolve({ data: h.tables.get(table) ?? [], error: null }).then(resolve);
@@ -82,7 +85,9 @@ import {
   bountyGuaranteeArrivals,
   isGuaranteedBountyMtt,
   paidGuaranteeEntries,
+  projectedMissingEntrants,
 } from './bountyFieldCountsEveryPaidEntry.js';
+import { guaranteeShortNow, resetOverlayCalls } from './horseOverlayCover.js';
 import { mttPlannedField } from './mttHorseArrivalPlan.js';
 
 const START = Date.parse('2026-12-23T03:00:00Z');
@@ -220,7 +225,7 @@ describe('the 2026-12-22 Mystery Bounty, replayed', () => {
     let lastArrivalMinute = 0;
     const paid = (minute: number) => {
       const roster = 203 + late;
-      // 0.78 rebuys an entrant by the end of the rebuy levels, as measured.
+      // A cautious 0.6 rebuys an entrant by the close (measured: 0.78).
       return roster + Math.floor(roster * 0.6 * Math.min(1, minute / 81));
     };
     for (let minute = 0; minute < 81; minute += 2) {
@@ -331,7 +336,7 @@ describe('the guard applies the rule at the registration decision', () => {
     const guard = readFileSync(join(__dirname, 'HorseOverlayGuard.ts'), 'utf8');
     const late = guard.slice(guard.indexOf('export async function lateRegisterHorsesOnce'));
     expect(late).toMatch(
-      /satellite_target, variant, tournament_type, is_bounty, is_pko, is_mystery_bounty'/
+      /satellite_target, variant, tournament_type, is_bounty, is_pko, is_mystery_bounty, is_rebuy'/
     );
     const rule = late.indexOf('want = bountyGuaranteeArrivals({');
     expect(rule).toBeGreaterThan(0);
@@ -341,5 +346,106 @@ describe('the guard applies the rule at the registration decision', () => {
       .filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line))
       .join('\n');
     expect(pure).not.toMatch(/supabase|\.rpc\(|payout|prize_pool|chip_ledger/i);
+  });
+});
+
+describe('expected rebuys and add-ons count before they are bought (owner 2026-12-23)', () => {
+  const at = {
+    missingEntries: 242,
+    entrants: 203,
+    live: 203,
+    progress: 0,
+    rebuys: true,
+    addOnAhead: true,
+    addOnsTaken: 0,
+  };
+
+  it('a field whose rebuys and add-ons will cover the guarantee needs nobody else', () => {
+    expect(projectedMissingEntrants(at)).toBe(0);
+  });
+
+  it('a freezeout with no add-on is still short by every missing entry', () => {
+    expect(projectedMissingEntrants({ ...at, rebuys: false, addOnAhead: false })).toBe(242);
+  });
+
+  it('expects no more rebuys at the close, and no add-on twice', () => {
+    const close = { ...at, progress: 1, live: 130, missingEntries: 150 };
+    expect(projectedMissingEntrants({ ...close, addOnAhead: false })).toBe(150);
+    expect(projectedMissingEntrants(close)).toBe(Math.ceil((150 - 104) / 1.55));
+    expect(projectedMissingEntrants({ ...close, addOnsTaken: 104 })).toBe(Math.ceil(150 / 1.55));
+  });
+
+  it('could not tell is null, and it never exceeds the plain shortfall', () => {
+    for (const bad of [
+      { entrants: null },
+      { live: null },
+      { addOnsTaken: null },
+      { progress: null },
+    ])
+      expect(projectedMissingEntrants({ ...at, ...bad })).toBeNull();
+    for (const entrants of [0, 1, 50, 500])
+      expect(projectedMissingEntrants({ ...at, entrants, live: entrants })).toBeLessThanOrEqual(
+        242
+      );
+  });
+
+  /** The real guard, every two minutes, with every horse it asks for admitted. */
+  async function night(startField: number, rebuyRate: number, addOnRate: number) {
+    resetOverlayCalls();
+    let entrants = startField;
+    let everShort = false;
+    const event = { ...mystery, is_rebuy: true, add_on_available: true, current_level: 0 };
+    h.tables.set('clubs', [{ id: MIDWAY_UNION_ID }]);
+    h.tables.set('tournaments', [event]);
+    const rebuys = (p: number) => Math.floor(entrants * rebuyRate * p * p);
+    for (let minute = 0; minute < 81; minute += 2) {
+      const p = minute / 81;
+      const live = Math.floor(entrants * (1 - (1 - addOnRate) * p));
+      h.tables.set('tournament_players', { late: entrants - startField, live, all: entrants });
+      h.rpc.mockImplementation(async (name: string) => ({
+        data:
+          name === 'fn_ca_guarantee_funding'
+            ? { guarantee: 40000, net_coverage: (entrants + rebuys(p)) * 90, house_posted: 0 }
+            : true,
+        error: null,
+      }));
+      h.topUp.mockImplementation(async (_id: string, target: number) => {
+        entrants += target - live;
+        return target - live;
+      });
+      await lateRegisterHorsesOnce(MIDWAY_UNION_ID, () => true, START + minute * MIN);
+      everShort ||= guaranteeShortNow(ID, START + minute * MIN);
+    }
+    h.topUp.mockImplementation(async () => 0);
+    const addOns = Math.floor(entrants * addOnRate);
+    return { entrants, everShort, net: (entrants + rebuys(1) + addOns) * 90 };
+  }
+
+  it('the 2026-12-22 field ends covered and under 55,000, and is never called short', async () => {
+    const r = await night(203, 0.777, 0.625);
+    expect(r.net).toBeGreaterThanOrEqual(40000);
+    expect(r.net).toBeLessThan(55000);
+    expect(r.everShort).toBe(false);
+  });
+
+  it('holds from a small or a large opening field, at every rate measured on this event', async () => {
+    for (const startField of [54, 120, 179, 203, 225])
+      for (const [rebuyRate, addOnRate] of [
+        [0.763, 0.673],
+        [0.777, 0.625],
+        [0.797, 0.721],
+        [0.836, 0.667],
+      ]) {
+        const r = await night(startField, rebuyRate, addOnRate);
+        expect(r.net, `${startField}/${rebuyRate}/${addOnRate}`).toBeGreaterThanOrEqual(40000);
+        expect(r.net, `${startField}/${rebuyRate}/${addOnRate}`).toBeLessThan(55000);
+      }
+  });
+
+  it('still covers the guarantee when far fewer rebuys and add-ons come than expected', async () => {
+    for (const startField of [54, 203]) {
+      expect((await night(startField, 0.4, 0.5)).net).toBeGreaterThanOrEqual(40000);
+      expect((await night(startField, 0.2, 0.35)).net).toBeGreaterThanOrEqual(40000);
+    }
   });
 });

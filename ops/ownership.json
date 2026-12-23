@@ -376,6 +376,11 @@
       "functions": ["fn_ca_horse_*", "fn_horse_*", "horse_*", "fn_gto_*", "fn_training_*"]
     },
     {
+      "lane": "diamond",
+      "paths": ["tests/fixtures/diamond-spins-unplayed/**"],
+      "functions": ["fn_choice_round_moved"]
+    },
+    {
       "lane": "lightning",
       "paths": [
         "server/src/lightning/**",

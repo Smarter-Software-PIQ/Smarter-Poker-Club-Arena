@@ -112,8 +112,9 @@ it('shows the actual outside-source seal, answers the remaining objective and re
   expect(await screen.findByText('Daily Mission Payout Recorded · 4 Diamonds')).toBeTruthy();
   expect(m.balance).toHaveBeenCalledWith('native-test', { force: true });
   expect(m.emit).toHaveBeenCalledTimes(1);
-  expect(screen.getByText('8 Of 12 Left')).toBeTruthy();
-  expect(screen.getByText('44 Of 48 Left')).toBeTruthy();
+  // This response predates the reward terms: the client shows what the server sent and invents no limit.
+  expect(screen.getByText('8 Left')).toBeTruthy();
+  expect(screen.getByText('44 Left')).toBeTruthy();
   expect(m.respond.mock.calls[0][1]).toMatchObject({ p_action: 'sync' });
   expect(m.respond.mock.calls[1][1]).toMatchObject({
     p_action: 'answer',
@@ -219,4 +220,62 @@ it('shows yesterday’s pending receipt in history without offering a claim for 
   fireEvent.click(await screen.findByRole('button', { name: 'Receipts' }));
   expect(await screen.findByText('Mission Progress Saved · Diamond Payout Pending')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Retry Diamond Payout' })).toBeNull();
+});
+// Reward terms (migration 20261223045500): every amount and limit on these surfaces is the server's.
+it('shows the weekly check-in day and its amount, then the recorded check-in Diamonds', async () => {
+  m.respond
+    .mockReturnValueOnce(fixture.termsArenaOffer)
+    .mockReturnValueOnce(fixture.termsArenaClaim);
+  mount('arena');
+  expect(await screen.findByText('Day 7 Of 7 · Check-In Pays 40 Diamonds')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /^Claim / }));
+  expect(await screen.findByText('Check-In Diamonds Recorded · 40 Diamonds')).toBeTruthy();
+  expect(m.respond.mock.calls[1][1]).toMatchObject({ p_lane: 'arena', p_action: 'claim' });
+  expect(m.balance).toHaveBeenCalledWith('native-test', { force: true });
+});
+it('shows the mission amount and the member limits the terms carry', async () => {
+  m.respond.mockReturnValueOnce(fixture.termsMissionOffer);
+  mount('missions');
+  expect(await screen.findByText('Eligible Mission Payout · 5 Diamonds')).toBeTruthy();
+  const limits = within(screen.getByLabelText('Mission Funding Limits'));
+  expect(limits.getByText('Today')).toBeTruthy();
+  expect(limits.getByText('20 Of 60 Left')).toBeTruthy();
+  expect(limits.getByText('Rolling 30 Days')).toBeTruthy();
+  expect(limits.getByText('560 Of 600 Left')).toBeTruthy();
+  expect(limits.queryByText('Rolling 7 Days')).toBeNull();
+});
+it('records the mission payout at the amount the server paid', async () => {
+  m.respond.mockReturnValueOnce(fixture.termsMissionSettlement);
+  mount('missions');
+  expect(await screen.findByText('Daily Mission Payout Recorded · 5 Diamonds')).toBeTruthy();
+  expect(screen.getByText('15 Of 60 Left')).toBeTruthy();
+  expect(screen.getByText('555 Of 600 Left')).toBeTruthy();
+});
+it('renders a VIP member from the same fields, with no amount of its own', async () => {
+  const vip = structuredClone(fixture.termsMissionOffer);
+  vip.terms = {
+    ...vip.terms,
+    vip: true,
+    mission: 10,
+    offer: 10,
+    dailyLimit: 120,
+    window30Limit: 1200,
+    remainingToday: 40,
+  };
+  vip.remaining30 = 1120;
+  m.respond.mockReturnValueOnce(vip);
+  mount('missions');
+  expect(await screen.findByText('Eligible Mission Payout · 10 Diamonds')).toBeTruthy();
+  expect(screen.getByText('40 Of 120 Left')).toBeTruthy();
+  expect(screen.getByText('1,120 Of 1,200 Left')).toBeTruthy();
+});
+it('spells no reward amount or limit in the client source', () => {
+  for (const file of ['MemberRewardCard.tsx', 'memberRewards.ts', 'RewardGateway.tsx']) {
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/components/member-rewards', file),
+      'utf8'
+    );
+    expect(source, file).not.toMatch(/\b\d+ Diamonds?\b|Of \d+ Left/);
+  }
+  expect(JSON.stringify(catalog)).not.toMatch(/4 Diamonds|4 \/ 12 \/ 48/);
 });
