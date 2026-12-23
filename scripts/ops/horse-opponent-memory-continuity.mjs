@@ -12,6 +12,8 @@
  *                   the hands the Horse and that opponent were both dealt, same game, format and dealt count, since
  *                   the boot, plus 2. One such read means a decision record carried a memory that is not the
  *                   Horse's own view (a shared or process store). Any -> ACT.
+ *                   A decision that read the one memory (`om.d` = one, option horseHoldsOneMemoryOfAnOpponent) holds
+ *                   every hand of 24 h and more, so its bound is ONE_MEMORY_MAX_PLAUSIBLE_HANDS.
  *   C2 FALL IN VIEW the count of one opponent fell between two decisions that read the SAME view (same worker and
  *                   view serial). A view only learns; an emptied view gets a new serial. ZERO TOLERANCE (owner
  *                   order 2026-12-22): any -> ACT.
@@ -22,7 +24,9 @@
  *   C5 FELL         a count below the same Horse's previous read of the same opponent in the same game, whatever the
  *                   view (the owner's rule: a Horse never decides on less than it held). Until the one-memory fix is
  *                   live this is the measured defect (11.7% of reads Dec 20-22) and reads WATCH; pass --zero-falls
- *                   once it is switched on and ANY fall is ACT.
+ *                   once horseHoldsOneMemoryOfAnOpponent is on: ANY fall on one worker is ACT, and so is one of
+ *                   more than CROSS_WORKER_LAG_HANDS between two workers (a hand that ended a moment ago may still
+ *                   be on its way to the other worker).
  * A build without `om` (before this script's release) can be judged on C1 only: C2 to C4 say NOT READ (exit 12).
  *
  * Usage: node scripts/ops/horse-opponent-memory-continuity.mjs --since <boot ISO> [--until ISO] [--min 2000] [--json]
@@ -53,11 +57,16 @@ export const MAX_HOURS = 6;
 export const OWN_HISTORY_WINDOW_HANDS = 64;
 export const IMPLAUSIBLE_SLACK_HANDS = 2;
 export const EMPTY_VIEW_WATCH_RATE = 0.02;
+/** More hands with one opponent than a Horse can have been dealt in the store's window: not a one-memory count. */
+export const ONE_MEMORY_MAX_PLAUSIBLE_HANDS = 5000;
+/** Hands a mirrored completion may still be missing on another worker. */
+export const CROSS_WORKER_LAG_HANDS = 3;
 
 export function buildSql(sinceMs, untilMs) {
   const s = new Date(sinceMs).toISOString();
   const u = new Date(untilMs).toISOString();
   const bound = OWN_HISTORY_WINDOW_HANDS + IMPLAUSIBLE_SLACK_HANDS;
+  const over = `(CASE WHEN rd.om->>'d' = 'one' THEN rd.n > ${ONE_MEMORY_MAX_PLAUSIBLE_HANDS} ELSE rd.n > ${bound} + coalesce(co.c, 0) END)`;
   return `WITH r AS MATERIALIZED (SELECT d.hand_id, d.played_at, d.game_variant gv, d.tournament trn, d.decisions, h.players FROM public.ca_horse_decision_records d JOIN public.hand_history h ON h.id = d.hand_id WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz),
 pl AS MATERIALIZED (SELECT r.hand_id, (p->>'seat')::int seat, p->>'userId' uid FROM r, jsonb_array_elements(r.players) p WHERE p->>'seat' ~ '^[0-9]+$'),
 hd AS MATERIALIZED (SELECT hand_id, count(*)::int dealt FROM pl GROUP BY 1),
@@ -65,15 +74,15 @@ e AS MATERIALIZED (SELECT r.hand_id, r.played_at, r.gv, r.trn, hd.dealt, (x->>'o
 rd AS MATERIALIZED (SELECT e.hand_id, e.played_at, e.gv, e.trn, e.dealt, e.o, e.s, e.w, e.om, a.uid hid, b.uid oid, (q->>1)::bigint n FROM e JOIN pl a ON a.hand_id = e.hand_id AND a.seat = e.s CROSS JOIN LATERAL jsonb_array_elements(e.orr) q JOIN pl b ON b.hand_id = e.hand_id AND b.seat = (q->>0)::int),
 pairs AS (SELECT DISTINCT hid, oid FROM rd),
 co AS MATERIALIZED (SELECT a.uid hid, b.uid oid, r.gv, r.trn, hd.dealt, count(*)::int c FROM r JOIN hd USING (hand_id) JOIN pl a USING (hand_id) JOIN pl b ON b.hand_id = a.hand_id AND b.uid <> a.uid JOIN pairs k ON k.hid = a.uid AND k.oid = b.uid GROUP BY 1, 2, 3, 4, 5),
-c1 AS (SELECT count(*) reads, count(*) FILTER (WHERE rd.n > ${bound} + coalesce(co.c, 0)) implausible, count(DISTINCT (rd.hand_id, rd.o)) FILTER (WHERE rd.n > ${bound} + coalesce(co.c, 0)) implausible_decisions, coalesce(max(rd.n), 0) max_count FROM rd LEFT JOIN co ON co.hid = rd.hid AND co.oid = rd.oid AND co.gv = rd.gv AND co.trn = rd.trn AND co.dealt = rd.dealt),
+c1 AS (SELECT count(*) reads, count(*) FILTER (WHERE ${over}) implausible, count(DISTINCT (rd.hand_id, rd.o)) FILTER (WHERE ${over}) implausible_decisions, coalesce(max(rd.n), 0) max_count FROM rd LEFT JOIN co ON co.hid = rd.hid AND co.oid = rd.oid AND co.gv = rd.gv AND co.trn = rd.trn AND co.dealt = rd.dealt),
 v AS (SELECT rd.*, (om->>'v')::bigint vs, lag(n) OVER (PARTITION BY w, (om->>'v'), hid, oid ORDER BY played_at, o) pn FROM rd WHERE om ? 'v' AND (om->>'v')::bigint > 0),
 c2 AS (SELECT count(*) FILTER (WHERE pn IS NOT NULL) same_view_reads, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn) falls, count(*) FILTER (WHERE pn IS NOT NULL AND n * 2 < pn) falls_under_half FROM v),
 hv AS (SELECT hand_id, s, count(DISTINCT om->>'v') nv FROM e WHERE om ? 'v' GROUP BY 1, 2),
 c3 AS (SELECT count(*) horse_hands, count(*) FILTER (WHERE nv > 1) many_views FROM hv),
-nx AS (SELECT rd.n, rd.dealt, rd.om, lag(n) OVER w1 pn, lag(dealt) OVER w1 pd, lag(om->>'v') OVER w1 pv FROM rd WINDOW w1 AS (PARTITION BY hid, oid, gv, trn ORDER BY played_at, o)),
-c4 AS (SELECT count(*) FILTER (WHERE pn IS NOT NULL AND n < pn) falls_all, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn AND dealt <> pd) falls_at_dealt_change, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn AND dealt <> pd AND (CASE WHEN dealt <= 2 THEN 0 WHEN dealt <= 5 THEN 1 ELSE 2 END) = (CASE WHEN pd <= 2 THEN 0 WHEN pd <= 5 THEN 1 ELSE 2 END)) falls_same_class, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn AND om ? 'v' AND (om->>'v') IS DISTINCT FROM pv) falls_at_new_view FROM nx),
+nx AS (SELECT rd.n, rd.dealt, rd.om, lag(n) OVER w1 pn, lag(dealt) OVER w1 pd, rd.w, lag(rd.w) OVER w1 pw, lag(om->>'v') OVER w1 pv FROM rd WINDOW w1 AS (PARTITION BY hid, oid, gv, trn ORDER BY played_at, o)),
+c4 AS (SELECT count(*) FILTER (WHERE pn IS NOT NULL AND n < pn) falls_all, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn AND (w = pw OR pn - n > ${CROSS_WORKER_LAG_HANDS})) falls_beyond_lag, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn AND dealt <> pd) falls_at_dealt_change, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn AND dealt <> pd AND (CASE WHEN dealt <= 2 THEN 0 WHEN dealt <= 5 THEN 1 ELSE 2 END) = (CASE WHEN pd <= 2 THEN 0 WHEN pd <= 5 THEN 1 ELSE 2 END)) falls_same_class, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn AND om ? 'v' AND (om->>'v') IS DISTINCT FROM pv) falls_at_new_view FROM nx),
 ds AS (SELECT coalesce(jsonb_object_agg(d, c), '{}'::jsonb) by_disposition FROM (SELECT coalesce(om->>'d', 'none') d, count(*) c FROM e GROUP BY 1) t)
-SELECT jsonb_build_object('hands', (SELECT count(*) FROM r), 'decisions', (SELECT count(*) FROM e), 'with_om', (SELECT count(*) FROM e WHERE om ? 'v'), 'reads', c1.reads, 'implausible', c1.implausible, 'implausible_decisions', c1.implausible_decisions, 'max_count', c1.max_count, 'same_view_reads', c2.same_view_reads, 'falls_in_view', c2.falls, 'falls_in_view_under_half', c2.falls_under_half, 'horse_hands', c3.horse_hands, 'many_views', c3.many_views, 'falls_all', c4.falls_all, 'falls_at_dealt_change', c4.falls_at_dealt_change, 'falls_same_class', c4.falls_same_class, 'falls_at_new_view', c4.falls_at_new_view, 'by_disposition', ds.by_disposition) AS continuity FROM c1, c2, c3, c4, ds`;
+SELECT jsonb_build_object('hands', (SELECT count(*) FROM r), 'decisions', (SELECT count(*) FROM e), 'with_om', (SELECT count(*) FROM e WHERE om ? 'v'), 'reads', c1.reads, 'implausible', c1.implausible, 'implausible_decisions', c1.implausible_decisions, 'max_count', c1.max_count, 'same_view_reads', c2.same_view_reads, 'falls_in_view', c2.falls, 'falls_in_view_under_half', c2.falls_under_half, 'horse_hands', c3.horse_hands, 'many_views', c3.many_views, 'falls_all', c4.falls_all, 'falls_beyond_lag', c4.falls_beyond_lag, 'falls_at_dealt_change', c4.falls_at_dealt_change, 'falls_same_class', c4.falls_same_class, 'falls_at_new_view', c4.falls_at_new_view, 'by_disposition', ds.by_disposition) AS continuity FROM c1, c2, c3, c4, ds`;
 }
 
 const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
@@ -94,6 +103,7 @@ export function judge(counts, { min = 2000, zeroFalls = false } = {}) {
     horseHands: num(counts?.horse_hands),
     manyViews: num(counts?.many_views),
     fallsAll: num(counts?.falls_all),
+    fallsBeyondLag: num(counts?.falls_beyond_lag ?? counts?.falls_all),
     fallsAtDealtChange: num(counts?.falls_at_dealt_change),
     fallsSameClass: num(counts?.falls_same_class),
     fallsAtNewView: num(counts?.falls_at_new_view),
@@ -137,9 +147,15 @@ export function judge(counts, { min = 2000, zeroFalls = false } = {}) {
     {
       id: 'C5',
       name: 'a count that fell below the same Horse`s previous read of that opponent (any view)',
-      n: c.fallsAll,
+      n: zeroFalls ? c.fallsBeyondLag : c.fallsAll,
       of: c.reads,
-      state: c.fallsAll > 0 ? (zeroFalls ? 'ACT' : 'WATCH') : 'PASS',
+      state: zeroFalls
+        ? c.fallsBeyondLag > 0
+          ? 'ACT'
+          : 'PASS'
+        : c.fallsAll > 0
+          ? 'WATCH'
+          : 'PASS',
     },
   ];
   let verdict = 'PASS';
