@@ -57,26 +57,7 @@ BEGIN
     FROM pg_proc p
    WHERE p.oid = 'smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)'::regprocedure;
 
-  v_old := $old$    body:=smarter_private.arena_copy(job.kind,lang,job.variant,actor.screen_name,phone,spin,club);
-    INSERT INTO public.social_messages(conversation_id,sender_id,content,message_type,media_metadata)
-     VALUES(thread,sender,body,'text',jsonb_strip_nulls(jsonb_build_object('kind',job.kind,'variant',job.variant,
-      'locale',lang,'club_id',club,'free_spin',spin,'login_number',CASE WHEN offer THEN 2 WHEN phone THEN 3 END)))
-      RETURNING id INTO STRICT msg;
-    IF reminder AND actor.push_ok THEN
-      INSERT INTO public.push_outbox(recipient_user_id,title,body,url,tag,event,status,related_entity_id)
-        VALUES(player,(ARRAY['Message from ','Mensaje de ','Mensagem de ','Message de '])
-          [array_position(ARRAY['en','es','pt','fr'],lang)]||sender_name,body,
-          '/hub/messenger?c='||thread,'msg-'||thread,'new_message','pending',msg)
-        RETURNING id,status INTO push_id,push_state;
-    END IF;
-    IF welcome THEN
-      PERFORM smarter_private.enqueue_arena_message(player,'arena_spin_reminder',
-        job.created_at+interval '24 hours');
-      PERFORM smarter_private.enqueue_arena_message(player,'arena_welcome_back',job.created_at+CASE WHEN job.variant='A' THEN interval '7 days' ELSE interval '169 hours' END);
-    ELSIF phone AND spin THEN
-      UPDATE public.arena_onboarding_deliveries SET status='skipped',reason='combined',decided_at=now()
-        WHERE user_id=player AND kind='arena_spin_reminder' AND status='pending';
-    END IF;$old$;
+  v_old := $old$    body:=smarter_private.arena_copy(job.kind,lang,job.variant,actor.screen_name,phone,spin,club);$old$;
 
   v_new := $new$    body:=smarter_private.arena_copy(job.kind,lang,job.variant,actor.screen_name,phone,spin,club);
     -- NEVER_DOUBLE_SEND_SAME_MESSAGE_20261223: never send the exact same message
@@ -89,26 +70,10 @@ BEGIN
     ) THEN
       refusal:='already_sent_same_message';
       outcome:='skipped';
-    ELSE
-      INSERT INTO public.social_messages(conversation_id,sender_id,content,message_type,media_metadata)
-       VALUES(thread,sender,body,'text',jsonb_strip_nulls(jsonb_build_object('kind',job.kind,'variant',job.variant,
-        'locale',lang,'club_id',club,'free_spin',spin,'login_number',CASE WHEN offer THEN 2 WHEN phone THEN 3 END)))
-        RETURNING id INTO STRICT msg;
-      IF reminder AND actor.push_ok THEN
-        INSERT INTO public.push_outbox(recipient_user_id,title,body,url,tag,event,status,related_entity_id)
-          VALUES(player,(ARRAY['Message from ','Mensaje de ','Mensagem de ','Message de '])
-            [array_position(ARRAY['en','es','pt','fr'],lang)]||sender_name,body,
-            '/hub/messenger?c='||thread,'msg-'||thread,'new_message','pending',msg)
-          RETURNING id,status INTO push_id,push_state;
-      END IF;
-      IF welcome THEN
-        PERFORM smarter_private.enqueue_arena_message(player,'arena_spin_reminder',
-          job.created_at+interval '24 hours');
-        PERFORM smarter_private.enqueue_arena_message(player,'arena_welcome_back',job.created_at+CASE WHEN job.variant='A' THEN interval '7 days' ELSE interval '169 hours' END);
-      ELSIF phone AND spin THEN
-        UPDATE public.arena_onboarding_deliveries SET status='skipped',reason='combined',decided_at=now()
-          WHERE user_id=player AND kind='arena_spin_reminder' AND status='pending';
-      END IF;
+      UPDATE public.arena_onboarding_deliveries
+        SET status=outcome,reason=refusal,message_id=NULL,decided_at=now(),attempts=attempts+1
+        WHERE user_id=player AND kind=job.kind;
+      RETURN outcome;
     END IF;$new$;
 
   IF strpos(v_def, v_old) = 0 THEN
@@ -166,7 +131,7 @@ DO $postimage$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)', 'c69f383b1f829faeb39e0ac622755017')
+    ('smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)', 'ae01c90014ffd4cbdc94a1ee3a3093ca')
   ) AS installed(signature, pin) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pin THEN
       RAISE EXCEPTION 'never-double-send-20261223: post-image mismatch on %: got %',

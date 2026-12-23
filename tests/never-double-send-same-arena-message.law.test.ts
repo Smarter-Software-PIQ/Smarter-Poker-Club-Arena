@@ -15,7 +15,7 @@ describe('Law: arena onboarding messages never double-send the same message body
       "('smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)', '3a2155d79a08ca2d9d585e5a2e18f37b')"
     );
     expect(sql).toContain(
-      "('smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)', 'c69f383b1f829faeb39e0ac622755017')"
+      "('smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)', 'ae01c90014ffd4cbdc94a1ee3a3093ca')"
     );
   });
 
