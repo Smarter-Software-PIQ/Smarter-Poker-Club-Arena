@@ -433,8 +433,18 @@ BEGIN
      OR strpos(v_m, 'max_degraded_run') = 0 THEN
     RAISE EXCEPTION 'fn_sp_daily_metrics_compute missing expected VIP/revenue hardening keys or max_degraded_run';
   END IF;
-  IF v_d IS NULL OR strpos(v_d, '''vip_renewals_count''') = 0 THEN
-    RAISE EXCEPTION 'fn_sp_daily_digest missing vip_renewals_count rollups';
+  IF v_d IS NULL
+     OR strpos(v_d, '''vip_renewals_count''') = 0
+     OR strpos(v_d, $i$jsonb_set(v_row.metrics, '{health,deploys}'$i$) = 0
+     OR strpos(v_d, 'public.ca_engine_release_containment c') = 0
+     OR strpos(v_d, $i$WHEN it->>'rule' = 'deploy_failed'
+                            AND v_deploys_attempted > 0 AND v_deploys_shipped >= v_deploys_attempted THEN 'fixed'$i$) = 0
+     OR strpos(v_d, $i$WHEN it->>'rule' = 'critical_alert_rising' THEN$i$) = 0
+     OR strpos(v_d, $i$WHEN it->>'rule' = 'drift_past_deadline' THEN$i$) = 0
+     OR strpos(v_d, $i$WHEN it->>'rule' = 'production_check_failed' THEN$i$) = 0
+     OR strpos(v_d, $i$WHEN check_group.passed_after = check_group.check_count THEN 'recovered'$i$) = 0
+     OR strpos(v_d, 'FROM public.ca_production_check_outcomes oc') = 0 THEN
+    RAISE EXCEPTION 'fn_sp_daily_digest missing vip_renewals_count rollups or preserved alert/deploy invariants';
   END IF;
 END $verify$;
 
