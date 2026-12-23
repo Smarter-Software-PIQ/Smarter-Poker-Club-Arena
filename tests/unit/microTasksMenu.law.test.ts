@@ -120,8 +120,9 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(startPathFn).not.toContain('EARN_DIAMONDS_PAGE_PATH');
     expect(startPathFn).not.toContain('/hub/smarter-rewards');
 
-    // No random shuffling in feed
+    // No random shuffling or Math.random in feed or menu render surface
     expect(feedSrc).not.toContain('Math.random');
+    expect(menuSrc).not.toContain('Math.random');
 
     // Responsive @600.webp srcSet present on MicroTaskCard
     expect(cardSrc).toContain('microTaskImageSrcSet');

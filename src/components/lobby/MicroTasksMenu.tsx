@@ -50,6 +50,8 @@ type ModalState = {
   inProgressItem: EarnInProgressOffer | null;
 };
 
+let microTasksChannelSeq = 0;
+
 export default function MicroTasksMenu({
   userId,
   feed,
@@ -116,9 +118,9 @@ export default function MicroTasksMenu({
   useEffect(() => {
     if (!userId || typeof supabase.channel !== 'function') return;
     let alive = true;
-    const suffix = Math.random().toString(36).slice(2, 9);
+    microTasksChannelSeq += 1;
     const channel = supabase
-      .channel(`kings-micro-tasks-credits-${userId}-${suffix}`)
+      .channel(`kings-micro-tasks-credits-${userId}-${microTasksChannelSeq}`)
       .on(
         'postgres_changes',
         {
