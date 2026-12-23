@@ -2,27 +2,36 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   campaignAction,
+  campaignDetails,
   campaignIsAhead,
   campaignLine,
   campaignName,
   campaignPath,
+  depositTextHref,
   type PromoCampaign,
 } from '../../lib/promoCampaigns';
 import PromoArt from './PromoArt';
 import './ClubPromotions.css';
 
-/** One promo engine offer as a card. The server's verdict decides the action. */
+/** One promo engine offer as a card. The server's verdict decides the action,
+ *  and a press anywhere on the card always opens something (Dan, 2026-12-22):
+ *  the claim, the text to deposit, the task, the host's switch, or its terms. */
 export default function PromoCampaignCard({
   campaign: c,
   clubId,
   busy,
   onClaim,
+  onSetup,
+  playerNumber,
 }: {
   campaign: PromoCampaign;
   clubId: string;
   busy: boolean;
   /** Resolves true when the claim was taken, so the task form can close. */
   onClaim: (c: PromoCampaign, proof?: string) => Promise<boolean>;
+  /** Takes the owner or agent to the switch that turns the deposit bonus on. */
+  onSetup?: () => void;
+  playerNumber?: string | null;
 }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -46,6 +55,14 @@ export default function PromoCampaignCard({
       </a>
     );
   }
+  const text = depositTextHref(c, playerNumber);
+  if (text) {
+    return (
+      <a className="promo-card" data-action={campaignAction(c)} href={text}>
+        {face}
+      </a>
+    );
+  }
   const to =
     c.state === 'deposit'
       ? campaignPath('cashier', clubId)
@@ -53,23 +70,34 @@ export default function PromoCampaignCard({
         ? campaignPath(c.destination, clubId)
         : null;
   const task = c.kind === 'micro_task' && c.state === 'open';
+  const setup = c.reason === 'setup' && onSetup;
+  const claim = c.state === 'open' && !task;
   const card = (
     <button
       type="button"
       className={campaignIsAhead(c) ? 'promo-card promo-card--ahead' : 'promo-card'}
       data-action={campaignAction(c)}
-      aria-expanded={task ? open : undefined}
-      disabled={busy || (!to && c.state !== 'open')}
-      onClick={() => (to ? navigate(to) : task ? setOpen(!open) : void onClaim(c))}
+      aria-expanded={to || claim || setup ? undefined : open}
+      disabled={busy && claim}
+      onClick={() =>
+        to ? navigate(to) : setup ? setup() : claim ? void onClaim(c) : setOpen(!open)
+      }
     >
       {face}
     </button>
   );
-  if (!task) return card;
+  if (to || claim || setup) return card;
   return (
     <div className="promo-task">
       {card}
-      {open && (
+      {open && !task && (
+        <ul className="promo-card__details" aria-label={campaignName(c) + ' Details'}>
+          {campaignDetails(c).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+      {open && task && (
         <form
           onSubmit={(e) => {
             e.preventDefault();

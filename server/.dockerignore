@@ -81,6 +81,7 @@ src/benchmark/ReplayLiveDecisionInputs.ts
 src/benchmark/ReplayOpponentMemory.ts
 src/benchmark/ReplayStyleEvidenceArms.ts
 src/benchmark/ReplayEntryReadFloor.ts
+src/benchmark/ReplayOneOpponentMemory.ts
 src/benchmark/RiverBluffLiveReport.ts
 src/benchmark/RiverValueDefenseLeague.ts
 src/benchmark/StyleReadLeagueField.ts

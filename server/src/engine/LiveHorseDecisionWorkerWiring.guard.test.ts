@@ -101,7 +101,7 @@ describe('live horse decisions stay outside the table event loop', () => {
     const clearTurn = sliceMethod(turns, '  protected clearTurnTimer()');
 
     expect(cancel).toContain('this.horseTurnToken += 1');
-    expect(cancel).toContain('this.horseDecisionAbortController?.abort()');
+    expect(cancel).toContain('this.horseDecisionAbortController?.abort(SUPERSEDED)');
     expect(cancel).toContain('this.clearHandTimeout(this.horseSecondLookTimer)');
     expect(cancel).toContain('this.clearHandTimeout(this.horseActionTimer)');
     expect(sliceMethod(base, '  protected clearHandTimeout(')).toContain(

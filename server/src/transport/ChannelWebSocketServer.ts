@@ -73,6 +73,8 @@ import { supabase } from '../services/supabase.js';
 import {
   extractBearerToken,
   verifySupabaseToken,
+  invalidateTokenCacheForUser,
+  invalidateCachedSupabaseToken,
   authRejectionReason,
   tokenDenial,
   recordWsAuthRefusal,
@@ -86,6 +88,7 @@ import {
   WS_PER_MESSAGE_DEFLATE,
   type TokenVerdict,
 } from './wsHelpers.js';
+import { invalidateHttpAuthCacheForUser } from '../http/auth.js';
 import { channelHub } from '../hub/ChannelHub.js';
 // One definition of the protocol gate for every socket on this engine. A
 // second copy of the number is how two sockets end up disagreeing about which
@@ -233,10 +236,21 @@ type InboundMessage =
 // 2026-09-04: the verdict says WHY (see wsHelpers) so a revoked session can
 // be refused with a close code the browser can read, and an auth outage can
 // be told apart from it.
-async function verifyToken(token: string): Promise<TokenVerdict> {
-  const verdict = await verifySupabaseToken(supabase.auth, token);
+async function verifyToken(
+  token: string,
+  options?: { bypassCache?: boolean }
+): Promise<TokenVerdict> {
+  const verdict = await verifySupabaseToken(supabase.auth, token, {
+    ...options,
+    onInvalidatedPreviousUser: (previousUserId) => {
+      evictSessionVerdictCache(previousUserId);
+    },
+  });
   if (!verdict.userId) return verdict;
   const session = await playerSessionVerdict(verdict.userId, token);
+  if (session === 'revoked') {
+    invalidateCachedSupabaseToken(supabase.auth, token);
+  }
   return session === 'alive'
     ? verdict
     : {
@@ -262,11 +276,14 @@ export class ChannelWebSocketServer {
   );
   /** Close only the target's definitively revoked sessions; active hands retain normal disconnect handling. */
   public async revokePlayerSessions(userId: string, isCurrent = () => true): Promise<void> {
+    const normalizedUserId = typeof userId === 'string' ? userId.trim().toLowerCase() : '';
+    if (!normalizedUserId) return;
+    invalidateTokenCacheForUser(normalizedUserId);
     for (const [ws, connection] of Array.from(this.connections)) {
       if (this.closing || !isCurrent()) return;
-      if (connection.userId !== userId) continue;
+      if (connection.userId.trim().toLowerCase() !== normalizedUserId) continue;
       const token = connection.token;
-      if ((await playerSessionVerdict(userId, token)) !== 'revoked') continue;
+      if ((await playerSessionVerdict(connection.userId, token)) !== 'revoked') continue;
       if (
         this.closing ||
         !isCurrent() ||
@@ -300,27 +317,36 @@ export class ChannelWebSocketServer {
    * stale 60s grant, cancels pending club joins, and leaves the active room.
    */
   public revokeClubAccess(userId: string, clubId?: string | null): number {
+    const normalizedUserId = typeof userId === 'string' ? userId.trim().toLowerCase() : '';
+    if (!normalizedUserId) return 0;
+    invalidateTokenCacheForUser(normalizedUserId);
+    invalidateHttpAuthCacheForUser(normalizedUserId);
+    const trimmedClubId = typeof clubId === 'string' ? clubId.trim() : '';
     const normalizedClubId =
-      typeof clubId === 'string' && UUID_RE.test(clubId) ? clubId.toLowerCase() : null;
-    const prefix = `${userId}|`;
+      trimmedClubId.length > 0 && UUID_RE.test(trimmedClubId) ? trimmedClubId.toLowerCase() : null;
+    const prefix = `${normalizedUserId}|`;
     if (normalizedClubId) {
-      this.clubMembershipCache.delete(`${userId}|${normalizedClubId}`);
+      const targetKey = `${normalizedUserId}|${normalizedClubId}`;
+      this.clubMembershipCache.delete(targetKey);
+      for (const key of Array.from(this.clubMembershipCache.keys())) {
+        if (key.toLowerCase() === targetKey) this.clubMembershipCache.delete(key);
+      }
     } else {
       for (const key of Array.from(this.clubMembershipCache.keys())) {
-        if (key.startsWith(prefix)) this.clubMembershipCache.delete(key);
+        if (key.toLowerCase().startsWith(prefix)) this.clubMembershipCache.delete(key);
       }
     }
     // Club membership loss also invalidates cached club tournament access verdicts.
     for (const key of Array.from(this.tournamentAccessCache.keys())) {
-      if (key.startsWith(prefix)) this.tournamentAccessCache.delete(key);
+      if (key.toLowerCase().startsWith(prefix)) this.tournamentAccessCache.delete(key);
     }
     let evicted = 0;
     for (const [ws, conn] of Array.from(this.connections)) {
-      if (conn.userId !== userId) continue;
+      if (conn.userId.trim().toLowerCase() !== normalizedUserId) continue;
       if (normalizedClubId) {
         this.cancelClubJoin(conn, normalizedClubId);
-        if (channelHub.isInClub(userId, normalizedClubId)) {
-          channelHub.leaveClub(userId, normalizedClubId);
+        if (channelHub.isInClub(conn.userId, normalizedClubId)) {
+          channelHub.leaveClub(conn.userId, normalizedClubId);
           evicted++;
           if (ws.readyState === WebSocket.OPEN) {
             channelHub.sendWs(ws, {
@@ -478,6 +504,7 @@ export class ChannelWebSocketServer {
             return;
           }
           if (!upgradeSocketOpen(socket)) {
+            invalidateCachedSupabaseToken(supabase.auth, token);
             socket.destroy();
             return;
           }
@@ -1372,10 +1399,14 @@ export class ChannelWebSocketServer {
       now,
       connections: this.connections,
       path: () => 'channel' as const,
-      verify: (t) => verifyToken(t),
+      verify: (t) => verifyToken(t, { bypassCache: true }),
       close: (ws, code, reason) => {
         const conn = this.connections.get(ws);
-        if (conn?.userId) evictSessionVerdictCache(conn.userId);
+        if (conn?.userId) {
+          invalidateTokenCacheForUser(conn.userId);
+          invalidateHttpAuthCacheForUser(conn.userId);
+          evictSessionVerdictCache(conn.userId);
+        }
         try {
           ws.close(code, reason);
         } catch {

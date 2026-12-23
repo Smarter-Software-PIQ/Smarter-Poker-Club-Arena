@@ -63,6 +63,7 @@ import PlayerInviteModal from '@/components/agent/PlayerInviteModal';
 import AgentCommissionDashboard from '@/components/agent/AgentCommissionDashboard';
 import { useToast } from '@/components/common/Toast';
 import AgentAssignmentPanel from '@/components/agent/AgentAssignmentPanel';
+import { ReferralOwnerPanel } from '../components/social/ReferralOwnerPanel';
 import AgentCashoutPanel from '@/components/agent/AgentCashoutPanel';
 import { PlayerSearch } from '@/components/admin/PlayerSearch';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
@@ -222,6 +223,7 @@ export default function AgentManagementPage() {
   const [transferAgentId, setTransferAgentId] = useState<string | null>(null);
   const [showCommissionModal, setShowCommissionModal] = useState(false);
   const [commissionAgentId, setCommissionAgentId] = useState<string | null>(null);
+  const [showReferralAgentQueue, setShowReferralAgentQueue] = useState(false);
   const [commissionAgentName, setCommissionAgentName] = useState<string>('');
   const [showPlayerInviteModal, setShowPlayerInviteModal] = useState(false);
   // The agent's USER id, not the agents-table primary key. It used to hold
@@ -1211,6 +1213,23 @@ export default function AgentManagementPage() {
         {/* ═══════════════════════════════════════════════════════════════════════════════ */}
         {activeTab === 'agents' && (
           <section className="arena-case arena-ops-case" aria-label="Agents">
+            {clubId && (
+              <div className="arena-switch arena-ops-keys">
+                <button type="button" onClick={() => setShowReferralAgentQueue((prev) => !prev)}>
+                  {showReferralAgentQueue
+                    ? 'Hide 40% Referral Agent Queue'
+                    : '40% Referral Agent Queue & Monday Dry-Run'}
+                </button>
+              </div>
+            )}
+            {clubId && showReferralAgentQueue && (
+              <ReferralOwnerPanel
+                clubId={clubId}
+                onApproved={() => {
+                  masterBus.emit('CLUB_UPDATED', { clubId });
+                }}
+              />
+            )}
             <h2 className="arena-section-title">
               Agents<small>{agents.length === 0 ? 'Empty' : compactChips(agents.length)}</small>
             </h2>

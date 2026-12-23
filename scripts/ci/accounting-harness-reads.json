@@ -213,6 +213,7 @@
     "scripts/ci/fixtures/lightning-original-pnl-preimages.json",
     "scripts/ci/fixtures/maintenance-promise/old-client.mjs",
     "scripts/ci/fixtures/member-daily-rewards/issuers.sql",
+    "scripts/ci/fixtures/member-daily-rewards/live-20261222.sql",
     "scripts/ci/fixtures/member-daily-rewards/schema.sql",
     "scripts/ci/fixtures/member-stats-chicago/bootstrap.sql",
     "scripts/ci/fixtures/member-stats-chicago/functions-before.json",

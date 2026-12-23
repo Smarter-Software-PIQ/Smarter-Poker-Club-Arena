@@ -1,3 +1,4 @@
+import { detachPlain } from '../lib/detachPlain.js';
 import type { HandEvent } from '../types.js';
 import type { TimeBankEvent } from './TimeBankEngine.js';
 import { carryHorseTurnClock } from './HorseTurnClockReceipt.js';
@@ -7,7 +8,7 @@ export type ContinuationEvent =
   | { type: 'CONTINUATION_TIME_BANK'; event: TimeBankEvent };
 
 function cloneContinuationEvent(event: ContinuationEvent): ContinuationEvent {
-  const copy = structuredClone(event);
+  const copy = detachPlain(event);
   // Retention and dispatch each detach the public event. Carry live private
   // metadata by identity without adding it to the durable or public payload.
   // A deserialized original has no receipt and deliberately stays unknown.
@@ -185,9 +186,7 @@ export class HandContinuationLane {
       const controller = this.captureController();
       const controllerMeta = this.options?.captureControllerMetadata?.();
       const rawControl = this.captureEngine();
-      const control = this.options?.engineCaptureDetached
-        ? rawControl
-        : structuredClone(rawControl);
+      const control = this.options?.engineCaptureDetached ? rawControl : detachPlain(rawControl);
       const events = this.pending;
       this.pending = [];
       this.controlDirty = false;
@@ -216,13 +215,13 @@ export class HandContinuationLane {
             events,
             engine: {
               ...control,
-              fields: detached ? accounting.fields : structuredClone(accounting.fields),
+              fields: detached ? accounting.fields : detachPlain(accounting.fields),
               timeBankMeta: detached
                 ? accounting.timeBankMeta
-                : structuredClone(accounting.timeBankMeta),
+                : detachPlain(accounting.timeBankMeta),
               timeBankDebits: detached
                 ? accounting.timeBankDebits
-                : structuredClone(accounting.timeBankDebits),
+                : detachPlain(accounting.timeBankDebits),
             },
           };
           await this.persist(batch, controllerMeta);

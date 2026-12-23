@@ -1,21 +1,21 @@
 /**
- * THE SETUP'S OWN EXITS WORK WHENEVER NOTHING IS IN FLIGHT (review 2026-09-22).
+ * A WON GAME IS PLAYED BEFORE THE PLAYER LEAVES (owner ruling 2026-12-22).
  *
- * The exit guard holds a Donkey Cross or Diamond Mines page while a won game
- * could start, so the game can start itself. It also swallowed the setup's own
- * exits: Buy More and Earn Diamonds under the award answered "Finish Your Bonus
- * Game Before Leaving." and went nowhere. Each exit now lets go of the hold and
- * leaves. (The Double Your Diamonds offer and its own Buy More are retired,
- * Dan 2026-10-16: a won game opens straight on its setup.)
+ * Dan, verbatim: "just don't give them the option to not play, they have to
+ * play the game in order to leave the page". On Donkey Cross and Diamond Mines
+ * the setup's own exits (Buy More, Earn Diamonds, Spin The Wheel) used to let
+ * go of the hold and leave with the won game unplayed (review 2026-09-22).
  *
- * It can only do that when no money is in flight: the setup is disabled while a
- * start is out, while a saved wager settles and while a refused ticket is
- * re-sent, and it is not on screen while a round is open. Those cases are
- * pinned below too. The guard and the router are real here; the clock is fake.
+ * Now a page that owes a game prints no exit at all, and holds every other way
+ * out, from the moment the award is read: with nothing started, with a start
+ * out, with a saved wager settling and with a round open. The one release is a
+ * game that cannot be played right now, which the page says plainly. Plinko
+ * and Crash are pinned in BonusSetupExits.test.tsx. The guard and the router
+ * are real here; the clock is fake.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import DiamondChoicePage from '../../src/pages/DiamondChoicePage';
 import { CHOICE_MODE } from '../../src/utils/diamondChoiceMath';
 import fixtures from '../fixtures/diamond-spins/local-postgres-receipts.json';
@@ -69,7 +69,20 @@ vi.mock('../../src/components/games/DiamondSpinsTabs', () => ({ default: () => n
 
 type Game = 'crossing' | 'mines';
 const CLUB = '00000000-0000-0000-0000-000000000003';
-const BLOCKED = 'Finish Your Bonus Game Before Leaving.';
+const BLOCKED = 'Play Your Bonus Game To Continue.';
+/** A way out that is not the page's own: the footer, the header, a deep link. */
+function OutsideExit() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate('/marketplace')}>Outside Exit</button>;
+}
+const OWN_EXITS = ['Buy More', 'Earn Diamonds', 'Spin The Wheel', '‹ Diamond Spins'];
+const heldAt = async () => {
+  for (const exit of OWN_EXITS) expect(screen.queryByRole('button', { name: exit })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Outside Exit' }));
+  await settle();
+  expect(screen.getByText(BLOCKED)).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Marketplace Page' })).toBeNull();
+};
 const state = (game: Game, diamonds: number) => ({
   ok: true,
   available: true,
@@ -128,6 +141,7 @@ const advance = async (ms: number) => {
 const mount = async (game: Game) => {
   render(
     <MemoryRouter initialEntries={[`/clubs/${CLUB}/${game}`]}>
+      <OutsideExit />
       <Routes>
         <Route path={`/clubs/:clubId/${game}`} element={<DiamondChoicePage game={game} />} />
         <Route path="/marketplace" element={<h1>Marketplace Page</h1>} />
@@ -172,51 +186,48 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe.each(['mines', 'crossing'] as const)(
-  '%s: the setup exits while a won game could start',
-  (game) => {
-    it('never asks a player with few diamonds to add more, and Buy More still leaves', async () => {
-      won(game, 40);
-      await mount(game);
-      noOffer();
+describe.each(['mines', 'crossing'] as const)('%s: a won game holds every exit', (game) => {
+  it('prints no exit and holds the player while the won award waits, whatever their wallet', async () => {
+    won(game, 40);
+    await mount(game);
+    noOffer();
+    // The award is funded, so a short wallet changes nothing about starting it.
+    expect(screen.queryByText(/More Diamonds/)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: game === 'mines' ? 'Pick Tile' : 'Start Round' })
+    ).toBeEnabled();
+    await heldAt();
+    // Holding the page never starts the game for the player (R1).
+    await advance(10000);
+    expect(backend.start).not.toHaveBeenCalled();
+  });
 
-      // The award is funded, so a short wallet changes nothing about starting it.
-      expect(screen.queryByText(/More Diamonds/)).toBeNull();
-      expect(
-        screen.getByRole('button', { name: game === 'mines' ? 'Pick Tile' : 'Start Round' })
-      ).toBeEnabled();
-      fireEvent.click(screen.getByRole('button', { name: 'Buy More' }));
-      await settle();
-      expect(screen.getByRole('heading', { name: 'Marketplace Page' })).toBeInTheDocument();
-      expect(screen.queryByText(BLOCKED)).toBeNull();
-      expect(backend.start).not.toHaveBeenCalled();
+  it('says plainly when the game cannot be played, and lets the player go', async () => {
+    const paused = { ...state(game, 10000), frozen: true };
+    backend.awardState.mockResolvedValue({
+      enabled: true,
+      award: award(game),
+      gameState: paused,
+      quote: {
+        guarantee: 'standard',
+        minimumPayoutChips: 0.1,
+        mode: CHOICE_MODE[game],
+        plinkoTable: 5,
+      },
     });
-
-    it.each([
-      ['Buy More', 'Marketplace Page'],
-      ['Earn Diamonds', 'Earn Diamonds Page'],
-    ])('leaves by %s while the won award waits on its plate', async (exit, page) => {
-      won(game, 10000);
-      await mount(game);
-      noOffer();
-
-      await advance(1000);
-      // The hold is armed and Start is the player's.
-      expect(
-        screen.getByRole('button', { name: game === 'mines' ? 'Pick Tile' : 'Start Round' })
-      ).toBeEnabled();
-      fireEvent.click(screen.getByRole('button', { name: exit }));
-      await settle();
-      expect(screen.getByRole('heading', { name: page })).toBeInTheDocument();
-      // Gone without pressing Start: nothing ran behind the player.
-      await advance(10000);
-      expect(backend.start).not.toHaveBeenCalled();
-    });
-  }
-);
+    backend.state.mockResolvedValue(paused);
+    await mount(game);
+    expect(screen.getByText('Paused For The Maintenance Break')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '‹ Diamond Spins' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Outside Exit' }));
+    await settle();
+    expect(screen.getByRole('heading', { name: 'Marketplace Page' })).toBeInTheDocument();
+    expect(backend.start).not.toHaveBeenCalled();
+  });
+});
 
 describe('money in flight keeps the exits shut', () => {
-  it('while a start is out, every exit is disabled and the page holds the player', async () => {
+  it('while a start is out, no exit is on screen and the page holds the player', async () => {
     won('mines', 10000);
     await mount('mines');
     noOffer();
@@ -224,17 +235,12 @@ describe('money in flight keeps the exits shut', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pick Tile' }));
     await settle();
     expect(backend.start).toHaveBeenCalledTimes(1);
-    for (const exit of ['Buy More', 'Earn Diamonds'])
-      expect(screen.getByRole('button', { name: exit })).toBeDisabled();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(screen.getByRole('dialog')).toHaveAttribute('data-page-help');
-    fireEvent.click(screen.getByRole('button', { name: /Diamond Spins/ }));
-    await settle();
-    expect(screen.getByText(BLOCKED)).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Diamond Spins Page' })).toBeNull();
+    await heldAt();
   });
 
-  it('while a saved wager settles, every exit is disabled and the page holds the player', async () => {
+  it('while a saved wager settles, no exit is on screen and the page holds the player', async () => {
     won('crossing', 10000);
     sessionStorage.setItem(
       `diamond-spins-pending:player-a:${CLUB}:crossing`,
@@ -257,14 +263,11 @@ describe('money in flight keeps the exits shut', () => {
     await mount('crossing');
     expect(backend.start).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Settling')).toBeInTheDocument();
-    for (const exit of ['Buy More', 'Earn Diamonds'])
-      expect(screen.getByRole('button', { name: exit })).toBeDisabled();
+    // The page says it is looking after the round by itself.
+    expect(screen.getByText('Resuming Your Game')).toBeInTheDocument();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(screen.getByRole('dialog')).toHaveAttribute('data-page-help');
-    fireEvent.click(screen.getByRole('button', { name: /Diamond Spins/ }));
-    await settle();
-    expect(screen.getByText(BLOCKED)).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Diamond Spins Page' })).toBeNull();
+    await heldAt();
   });
 
   it('while a round is open, the setup and its exits are not on screen at all', async () => {
@@ -286,10 +289,6 @@ describe('money in flight keeps the exits shut', () => {
     });
     await mount('mines');
     expect(screen.getByRole('region', { name: 'Scene open' })).toBeInTheDocument();
-    for (const exit of ['Buy More', 'Earn Diamonds', 'Spin The Wheel'])
-      expect(screen.queryByRole('button', { name: exit })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Diamond Spins/ }));
-    await settle();
-    expect(screen.getByText(BLOCKED)).toBeInTheDocument();
+    await heldAt();
   });
 });
