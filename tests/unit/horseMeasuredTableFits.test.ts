@@ -50,8 +50,13 @@ describe('the pulls are read-only and carry no unshown card', () => {
         expect(sql, kind).toContain(
           'join public.profiles hp on hp.id = c.user_id and hp.is_horse is true'
         );
-        expect(sql, kind).toMatch(/case when p\.is_horse then coalesce\(o\.own/);
-        expect(sql.match(/\bhole_cards\b/g)?.length, kind).toBe(2);
+        // exactly one read of the Horse-only dealt-cards table (the join above); a kind may also read the facts
+        // row's cards, at most once and only behind is_horse; no other hole_cards read exists in the statement
+        const factsReads = sql.match(/\bf\.hole_cards\b/g)?.length ?? 0;
+        expect(factsReads, kind).toBeLessThanOrEqual(1);
+        if (factsReads) expect(sql, kind).toMatch(/case when p\.is_horse then coalesce\(o\.own/);
+        expect(sql.match(/\bc\.hole_cards\b/g)?.length, kind).toBe(1);
+        expect(sql.match(/\bhole_cards\b/g)?.length, kind).toBe(1 + factsReads);
       } else {
         expect(k.cards, kind).toBe('shown');
         // every hole_cards read sits beside a mucked filter on the showdown entry
@@ -185,7 +190,7 @@ describe('cells and their errors', () => {
 
 describe('the fits and the refit proposal', () => {
   it('every fit names its table, a pull kind, an existing generator and a dated or explained window', () => {
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(17);
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(18);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();
