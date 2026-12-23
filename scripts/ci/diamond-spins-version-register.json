@@ -11,16 +11,16 @@
     "wheel": {
       "version_column": "wheel_spins.receipt_v2->>'contract_version', else wheel_spins.segment_version",
       "family": "fn_wheel(?:_spin|_state)?_v(\\d+)",
-      "reviewed_through": 6,
+      "reviewed_through": 7,
       "replay_door": "fn_wheel_spin_result",
       "replay_needs": [],
       "replay_tables": ["wheel_spins", "wheel_segments"],
       "stored_versions": {
         "1": 9,
         "3": 66,
-        "4": 3319,
+        "4": 3331,
         "5": 1052,
-        "6": 929
+        "6": 1007
       }
     },
     "crash": {
@@ -35,7 +35,7 @@
         "4": 3,
         "5": 389,
         "6": 67,
-        "7": 78
+        "7": 83
       }
     },
     "choice": {
@@ -51,8 +51,8 @@
         "5": 406,
         "6": 3,
         "7": 347,
-        "8": 156,
-        "9": 145
+        "8": 162,
+        "9": 154
       }
     },
     "plinko": {
@@ -77,7 +77,8 @@
   "derived_from": {
     "$comment": "Bodies built from another function by pg_get_functiondef + replace() + EXECUTE. They inherit the calls of the body they were built from, so no migration names them next to what they call.",
     "fn_wheel_spin_v5_core": "fn_wheel_spin_v2",
-    "fn_wheel_spin_v6_core": "fn_wheel_spin_v5_core"
+    "fn_wheel_spin_v6_core": "fn_wheel_spin_v5_core",
+    "fn_wheel_spin_v7_core": "fn_wheel_spin_v6_core"
   },
   "objects": {
     "fn_wheel_v2_model": {
@@ -102,7 +103,7 @@
       "game": "wheel",
       "version": "release",
       "status": "live",
-      "called_by": ["fn_wheel_state_v2", "fn_wheel_spin_v6_core"],
+      "called_by": ["fn_wheel_state_v2", "fn_wheel_spin_v6_core", "fn_wheel_spin_v7_core"],
       "client": [],
       "note": "the release switch, named for the second wheel release; not a contract-2 object"
     },
@@ -128,7 +129,7 @@
       "status": "live",
       "called_by": [],
       "client": ["src/services/DiamondWheelService.ts"],
-      "note": "the door of welcome and daily spins, and the replay of a saved pre-5 spin"
+      "note": "the door of welcome and daily spins under contract 6, and the replay of a saved pre-5 spin; deals nothing new once contract 7 is live"
     },
     "fn_wheel_spin_v5": {
       "game": "wheel",
@@ -144,7 +145,7 @@
       "status": "live",
       "called_by": ["fn_wheel_spin_v2", "fn_wheel_spin_v5"],
       "client": [],
-      "note": "still draws welcome and daily spins through fn_wheel_spin_v2"
+      "note": "still draws welcome and daily spins through fn_wheel_spin_v2 until contract 7 is live"
     },
     "fn_wheel_spin_v6": {
       "game": "wheel",
@@ -158,6 +159,21 @@
       "version": "6",
       "status": "live",
       "called_by": ["fn_wheel_spin_v6"],
+      "client": []
+    },
+    "fn_wheel_spin_v7": {
+      "game": "wheel",
+      "version": "7",
+      "status": "live",
+      "called_by": ["fn_horse_diamond_spins"],
+      "client": ["src/services/DiamondWheelService.ts"],
+      "note": "every spin of contract 7, paid or free; deals nothing until the release reads 7"
+    },
+    "fn_wheel_spin_v7_core": {
+      "game": "wheel",
+      "version": "7",
+      "status": "live",
+      "called_by": ["fn_wheel_spin_v7"],
       "client": []
     },
     "fn_wheel_v3_model": {
@@ -180,7 +196,7 @@
       "game": "wheel",
       "version": "3",
       "status": "live",
-      "called_by": ["fn_wheel_v4_segments", "fn_wheel_spin_v6_core"],
+      "called_by": ["fn_wheel_v4_segments", "fn_wheel_spin_v6_core", "fn_wheel_spin_v7_core"],
       "client": []
     },
     "fn_wheel_v4_follow_model": {
@@ -208,7 +224,7 @@
       "game": "wheel",
       "version": "4",
       "status": "live",
-      "called_by": ["fn_wheel_spin_v6_core"],
+      "called_by": ["fn_wheel_spin_v6_core", "fn_wheel_spin_v7_core"],
       "client": []
     },
     "fn_wheel_v4_weights": {
@@ -236,14 +252,14 @@
       "game": "wheel",
       "version": "6",
       "status": "live",
-      "called_by": ["fn_wheel_spin_v6_core", "fn_wheel_state_v2"],
+      "called_by": ["fn_wheel_spin_v6_core", "fn_wheel_state_v2", "fn_wheel_spin_v7_core"],
       "client": []
     },
     "fn_wheel_v6_weights": {
       "game": "wheel",
       "version": "6",
       "status": "live",
-      "called_by": ["fn_wheel_spin_v6_core", "fn_wheel_v6_segments"],
+      "called_by": ["fn_wheel_spin_v6_core", "fn_wheel_v6_segments", "fn_wheel_spin_v7_core"],
       "client": []
     },
     "fn_crash_point_cents_v5": {
