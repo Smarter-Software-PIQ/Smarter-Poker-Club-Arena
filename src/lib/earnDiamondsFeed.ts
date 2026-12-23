@@ -5,8 +5,11 @@
  * Authorization Bearer JWT (World Hub pages/api/offerwall/feed.js). Identity
  * is never taken from a query id. The same-origin fetch also sends cookies.
  *
- * Starting an offer stays on smarter.poker: an internal path the feed names,
- * or /api/offerwall/out for an app-store install. Partner pages never open.
+ * Starting an offer stays inside Kings Club on smarter.poker:
+ * - First-party paths (/hub/player-survey) navigate internally,
+ * - App Store / Play Store installs hand off cleanly through /api/offerwall/launch -> /api/offerwall/out
+ *   while keeping the Kings Club In-Progress checklist modal open underneath,
+ * - Web & survey partner tasks open inside Kings Club's sandboxed in-place modal drawer.
  */
 
 import { supabase } from './supabase';
@@ -14,23 +17,143 @@ import { reportError } from '../utils/errorReporter';
 
 export const EARN_DIAMONDS_FEED_PATH = '/api/offerwall/feed';
 export const OFFERWALL_OUT_PATH = '/api/offerwall/out';
+export const OFFERWALL_LAUNCH_PATH = '/api/offerwall/launch';
+export const OFFERWALL_MISSING_CLAIM_PATH = '/api/offerwall/missing-claim';
 export const OFFERWALL_ACTIVITY_PATH = '/api/offerwall/activity';
 export const PLAYER_SURVEY_PATH = '/hub/player-survey';
 export const EARN_DIAMONDS_PAGE_PATH = '/hub/smarter-rewards';
+export const MICRO_TASK_PAGE_SIZE = 48;
 
 const STORE_HTTPS_HOSTS = new Set(['apps.apple.com', 'itunes.apple.com', 'play.google.com']);
 const APPLE_STORE_HOSTS = new Set(['apps.apple.com', 'itunes.apple.com']);
 const INTERNAL_HOSTS = new Set(['smarter.poker', 'www.smarter.poker']);
 const FEATURED_SURVEY_TITLE = /smarter\.?poker\s+player\s+survey/i;
+const LOCAL_STARTED_STORAGE_PREFIX = 'smarter_kings_started_micro_tasks:';
+const MISSING_CLAIM_WAIT_MS = 24 * 60 * 60 * 1000;
+
+export type MicroTaskCategoryId =
+  | 'all'
+  | 'surveys'
+  | 'games'
+  | 'app-installs'
+  | 'videos'
+  | 'signups'
+  | 'quizzes'
+  | 'other';
+
+export type MicroTaskOfferCategory = Exclude<MicroTaskCategoryId, 'all'>;
+
+export type MicroTaskSortId =
+  | 'reward_desc'
+  | 'reward_asc'
+  | 'time_asc'
+  | 'time_desc'
+  | 'rate'
+  | 'likelihood'
+  | 'recommended';
+
+export type MicroTaskDeviceFilterId = 'all' | 'my_device' | 'ios' | 'android' | 'desktop';
+
+export type MicroTaskTimeFilterId = 'any' | 'under_5' | '5_15' | '15_30' | '30_plus';
+
+export type MicroTaskStatusTab = 'available' | 'in_progress' | 'completed';
+
+export type MicroTaskViewMode = 'cards' | 'compact';
+
+export const CATEGORY_FALLBACK_MINUTES: Record<MicroTaskOfferCategory, number> = {
+  videos: 2,
+  'app-installs': 3,
+  quizzes: 4,
+  signups: 5,
+  surveys: 8,
+  games: 12,
+  other: 5,
+};
+
+const CATEGORY_LIKELIHOOD_BASELINE: Record<MicroTaskOfferCategory, number> = {
+  videos: 0.9,
+  quizzes: 0.85,
+  'app-installs': 0.82,
+  signups: 0.78,
+  surveys: 0.75,
+  other: 0.72,
+  games: 0.7,
+};
+
 const CATEGORY_LABELS: Record<string, string> = {
   surveys: 'Surveys',
   games: 'Games',
   'app-installs': 'App Installs',
   videos: 'Videos',
-  signups: 'Sign-ups/Trials',
+  signups: 'Sign-Ups',
   shopping: 'Shopping/Cashback',
   quizzes: 'Quizzes',
   other: 'Other',
+};
+
+const PARTNER_LABELS: Record<string, string> = {
+  smarterpoker: 'Smarter.Poker',
+  smarter: 'Smarter.Poker',
+  offerwallgg: 'Offerwall.GG',
+  admantum: 'AdMantum',
+  offery: 'Offery',
+  ogads: 'OGAds',
+  gemiad: 'GemiAd',
+  mylead: 'MyLead',
+  rewardtym: 'RewardTym',
+  rapidoreach: 'RapidoReach',
+  bitlabs: 'BitLabs',
+  cpx: 'CPX Research',
+  inbrain: 'InBrain',
+};
+
+export const MICRO_TASK_SORT_OPTIONS: readonly { id: MicroTaskSortId; label: string }[] = [
+  { id: 'reward_desc', label: 'Earn: High To Low' },
+  { id: 'reward_asc', label: 'Earn: Low To High' },
+  { id: 'time_asc', label: 'Time Needed: Low To High' },
+  { id: 'time_desc', label: 'Time Needed: High To Low' },
+  { id: 'rate', label: 'Best Diamonds / Min' },
+  { id: 'likelihood', label: 'Highest Success Rate' },
+  { id: 'recommended', label: 'Matched For You' },
+] as const;
+
+export const MICRO_TASK_CATEGORIES: readonly { id: MicroTaskCategoryId; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'surveys', label: 'Surveys' },
+  { id: 'games', label: 'Games' },
+  { id: 'app-installs', label: 'App Installs' },
+  { id: 'videos', label: 'Videos' },
+  { id: 'signups', label: 'Sign-Ups' },
+  { id: 'quizzes', label: 'Quizzes' },
+  { id: 'other', label: 'Other' },
+] as const;
+
+export const MICRO_TASK_DEVICE_OPTIONS: readonly {
+  id: MicroTaskDeviceFilterId;
+  label: string;
+}[] = [
+  { id: 'all', label: 'All Devices' },
+  { id: 'my_device', label: 'My Device' },
+  { id: 'ios', label: 'IOS' },
+  { id: 'android', label: 'Android' },
+  { id: 'desktop', label: 'Desktop' },
+] as const;
+
+export const MICRO_TASK_TIME_OPTIONS: readonly {
+  id: MicroTaskTimeFilterId;
+  label: string;
+}[] = [
+  { id: 'any', label: 'Any Time' },
+  { id: 'under_5', label: 'Under 5 Min' },
+  { id: '5_15', label: '5-15 Min' },
+  { id: '15_30', label: '15-30 Min' },
+  { id: '30_plus', label: '30+ Min' },
+] as const;
+
+export type EarnMilestone = {
+  id?: string;
+  title: string;
+  payoutDiamonds: number;
 };
 
 export type EarnOffer = {
@@ -39,10 +162,16 @@ export type EarnOffer = {
   title: string;
   description: string;
   image: string;
-  category: string;
+  partnerImage?: string;
+  category: MicroTaskOfferCategory;
   categoryLabel: string;
   payoutDiamonds: number;
-  estimatedMinutes: number | null;
+  estimatedMinutes: number;
+  devices: string[];
+  rating: number | null;
+  conversion: number | null;
+  recommended: boolean;
+  milestones: EarnMilestone[];
   clickUrl: string;
   startUrl: string;
   kind: 'offer' | 'wall';
@@ -52,15 +181,65 @@ export type EarnOffer = {
   blocked: boolean;
 };
 
+export type EarnCompletedOffer = {
+  id: string;
+  provider: string;
+  title: string;
+  payoutDiamonds: number;
+  completedAt: string;
+  status: string;
+  category: MicroTaskOfferCategory;
+  categoryLabel: string;
+  image: string;
+};
+
+export type EarnInProgressOffer = {
+  id: string;
+  offerId: string;
+  provider: string;
+  title: string;
+  payoutDiamonds: number;
+  estimatedMinutes: number;
+  category: MicroTaskOfferCategory;
+  categoryLabel: string;
+  startedAt: string;
+  canClaimMissing: boolean;
+  claimSubmitted: boolean;
+  image: string;
+  clickUrl: string;
+  startUrl: string;
+  milestones: EarnMilestone[];
+};
+
 export type EarnFeedStatus = 'loading' | 'ready' | 'empty' | 'signed_out' | 'error';
 
 export type EarnFeedState = {
   status: EarnFeedStatus;
   offers: EarnOffer[];
+  inProgressOffers: EarnInProgressOffer[];
+  completedOffers: EarnCompletedOffer[];
   error: string;
 };
 
+export type MicroTaskFilter = {
+  sortBy?: MicroTaskSortId | 'reward' | 'fastest' | 'success' | string;
+  category?: MicroTaskCategoryId | string;
+  device?: MicroTaskDeviceFilterId | string;
+  timeBucket?: MicroTaskTimeFilterId | string;
+  partner?: string;
+  query?: string;
+  userAgent?: string;
+};
+
+export type PartnerLaunchOutcome =
+  | { mode: 'internal'; path: string }
+  | { mode: 'store'; storeOutPath: string; storeUrl: string }
+  | { mode: 'frame'; frameUrl: string }
+  | { mode: 'blocked'; fallbackPath: string }
+  | { mode: 'refused'; error: string };
+
 function finiteNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
   const amount = Number(value);
   return Number.isFinite(amount) ? amount : null;
 }
@@ -73,12 +252,76 @@ function text(value: unknown): string {
   return String(value ?? '').trim();
 }
 
+export function normalizeMicroTaskCategory(rawCategory: unknown): MicroTaskOfferCategory {
+  const key = text(rawCategory)
+    .toLowerCase()
+    .replace(/[_\s]+/g, '-');
+  if (key === 'survey' || key === 'surveys') return 'surveys';
+  if (key === 'game' || key === 'games') return 'games';
+  if (
+    key === 'app-install' ||
+    key === 'app-installs' ||
+    key === 'install' ||
+    key === 'installs' ||
+    key === 'app' ||
+    key === 'apps'
+  ) {
+    return 'app-installs';
+  }
+  if (key === 'video' || key === 'videos') return 'videos';
+  if (
+    key === 'signup' ||
+    key === 'signups' ||
+    key === 'sign-up' ||
+    key === 'sign-ups' ||
+    key === 'trial' ||
+    key === 'trials'
+  ) {
+    return 'signups';
+  }
+  if (key === 'quiz' || key === 'quizzes') return 'quizzes';
+  return 'other';
+}
+
 export function categoryLabel(category: string): string {
-  return (
-    CATEGORY_LABELS[category] ||
-    category.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) ||
-    'Other'
+  const rawKey = text(category).toLowerCase();
+  if (CATEGORY_LABELS[rawKey]) return CATEGORY_LABELS[rawKey];
+  const canonical = normalizeMicroTaskCategory(category);
+  return CATEGORY_LABELS[canonical] || 'Other';
+}
+
+export function partnerLabel(provider: string): string {
+  const key = text(provider).toLowerCase();
+  if (!key) return 'Partner';
+  if (PARTNER_LABELS[key]) return PARTNER_LABELS[key];
+  return key.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function estimateMicroTaskMinutes(
+  categoryInput: unknown,
+  explicitMinutes?: unknown
+): number {
+  const parsed = finiteNumber(explicitMinutes);
+  if (parsed !== null && parsed > 0) {
+    return Math.max(1, Math.round(parsed));
+  }
+  const canonical = normalizeMicroTaskCategory(categoryInput);
+  return CATEGORY_FALLBACK_MINUTES[canonical] ?? 5;
+}
+
+/**
+ * Derive responsive 600w/1200w WebP srcSet for first-party micro-task art.
+ */
+export function microTaskImageSrcSet(imageUrl: string): string | undefined {
+  const value = text(imageUrl);
+  if (!value) return undefined;
+  const match = value.match(
+    /^((?:https?:\/\/(?:www\.)?smarter\.poker)?\/images\/micro-tasks\/[^/?#@]+?)(?:@600)?\.webp(\?[^#]*)?$/i
   );
+  if (!match) return undefined;
+  const base = match[1];
+  const query = match[2] ?? '';
+  return `${base}@600.webp${query} 600w, ${base}.webp${query} 1200w`;
 }
 
 export function isFeaturedPlayerSurvey(offer: {
@@ -113,7 +356,7 @@ export function offerIsCompleted(raw: Record<string, unknown>): boolean {
   return status === 'completed' || status === 'credited' || status === 'complete';
 }
 
-function allowedStoreUrl(raw: string): string | null {
+export function allowedStoreUrl(raw: string): string | null {
   if (!raw || raw.length > 2048) return null;
   let url: URL;
   try {
@@ -150,7 +393,12 @@ function sameOriginPath(raw: string): string | null {
   }
 }
 
-/** Internal start path, or the app-store outbound handler. Never a partner URL. */
+/**
+ * Direct navigation path ONLY for internal Smarter.Poker tasks (like /hub/player-survey)
+ * or direct App Store / Play Store links (/api/offerwall/out).
+ * Partner web/survey offers return null so Kings Club opens them in-place inside its
+ * own modal drawer instead of bouncing the player away to /hub/smarter-rewards.
+ */
 export function microTaskStartPath(
   offer: Pick<EarnOffer, 'clickUrl' | 'startUrl' | 'featured' | 'title' | 'provider'>
 ): string | null {
@@ -164,15 +412,109 @@ export function microTaskStartPath(
     const store = allowedStoreUrl(candidate);
     if (store) return `${OFFERWALL_OUT_PATH}?u=${encodeURIComponent(store)}`;
   }
-  // Partner click URLs stay inside Smarter.Poker: Earn Diamonds frames them.
-  if (candidates.some((candidate) => /^https:\/\//i.test(candidate))) {
-    return EARN_DIAMONDS_PAGE_PATH;
-  }
   return null;
+}
+
+export function buildOfferLaunchPath(
+  offer: Pick<EarnOffer, 'id' | 'provider' | 'clickUrl' | 'startUrl'>
+): string {
+  const target = text(offer.clickUrl || offer.startUrl);
+  const params = new URLSearchParams({
+    provider: text(offer.provider),
+    offerId: text(offer.id),
+    u: target,
+    mode: 'json',
+  });
+  return `${OFFERWALL_LAUNCH_PATH}?${params.toString()}`;
+}
+
+export function buildFrameBlockedFallbackPath(offer: Pick<EarnOffer, 'id'>): string {
+  return `${EARN_DIAMONDS_PAGE_PATH}?offer=${encodeURIComponent(text(offer.id))}`;
 }
 
 function readStartUrl(raw: Record<string, unknown>): string {
   return text(raw.startUrl || raw.start_url || raw.href || raw.path || raw.route || raw.clickUrl);
+}
+
+function normalizeDevices(raw: Record<string, unknown>): string[] {
+  const values: string[] = [];
+  const sources = [raw.devices, raw.device, raw.platforms, raw.platform, raw.os];
+  for (const src of sources) {
+    if (Array.isArray(src)) {
+      for (const item of src) {
+        const token = text(item).toLowerCase();
+        if (token) values.push(token);
+      }
+    } else if (typeof src === 'string') {
+      for (const part of src.split(/[,|/\s]+/)) {
+        const token = part.trim().toLowerCase();
+        if (token) values.push(token);
+      }
+    }
+  }
+  const normalized = new Set<string>();
+  for (const item of values) {
+    if (item === 'all' || item === 'any' || item === 'web') continue;
+    if (
+      item === 'ios' ||
+      item === 'iphone' ||
+      item === 'ipad' ||
+      item === 'ipod' ||
+      item === 'apple'
+    ) {
+      normalized.add('ios');
+    } else if (item === 'android' || item === 'apk') {
+      normalized.add('android');
+    } else if (
+      item === 'desktop' ||
+      item === 'pc' ||
+      item === 'mac' ||
+      item === 'macos' ||
+      item === 'windows' ||
+      item === 'linux'
+    ) {
+      normalized.add('desktop');
+    } else {
+      normalized.add(item);
+    }
+  }
+  return [...normalized];
+}
+
+function normalizeConversion(value: unknown): number | null {
+  const num = finiteNumber(value);
+  if (num === null || num < 0) return null;
+  if (num > 1 && num <= 100) return num / 100;
+  if (num <= 1) return num;
+  return null;
+}
+
+function normalizeRating(value: unknown): number | null {
+  const num = finiteNumber(value);
+  if (num === null || num <= 0 || num > 5) return null;
+  return Math.round(num * 100) / 100;
+}
+
+function normalizeMilestones(raw: Record<string, unknown>): EarnMilestone[] {
+  const source = raw.milestones ?? raw.events ?? raw.goals ?? raw.steps;
+  const out: EarnMilestone[] = [];
+  for (const entry of asList(source)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Record<string, unknown>;
+    const title = text(item.title || item.name || item.label || item.description);
+    if (!title) continue;
+    const diamonds = finiteNumber(
+      item.payoutDiamonds ?? item.diamonds ?? item.reward ?? item.points
+    );
+    const payoutDiamonds = diamonds === null ? 0 : Math.max(0, Math.floor(diamonds));
+    const id = text(item.id || item.eventId || item.event_id);
+    out.push({
+      ...(id ? { id } : {}),
+      title,
+      payoutDiamonds,
+    });
+  }
+  return out;
 }
 
 export function normalizeEarnOffer(input: unknown): EarnOffer | null {
@@ -184,20 +526,31 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
   if (!id || !title) return null;
   const diamonds = finiteNumber(raw.payoutDiamonds ?? raw.diamonds);
   const payoutDiamonds = diamonds === null ? 0 : Math.max(0, Math.floor(diamonds));
-  if (payoutDiamonds <= 0 && !isFeaturedPlayerSurvey(raw)) return null;
-  const minutes = finiteNumber(raw.estimatedMinutes ?? raw.estimated_minutes);
-  const category = text(raw.category) || 'other';
   const featured = isFeaturedPlayerSurvey(raw);
+  if (payoutDiamonds <= 0 && !featured) return null;
+  const rawCategory = text(raw.category) || (featured ? 'surveys' : 'other');
+  const category = normalizeMicroTaskCategory(rawCategory);
+  const estimatedMinutes = estimateMicroTaskMinutes(
+    rawCategory,
+    raw.estimatedMinutes ?? raw.estimated_minutes ?? raw.lengthMinutes ?? raw.loi
+  );
+  const partnerImg = text(raw.partnerImage || raw.partner_image || raw.iconUrl || raw.icon_url);
   return {
     id,
-    provider: text(raw.provider),
+    provider: text(raw.provider) || (featured ? 'smarterpoker' : ''),
     title,
     description: text(raw.description),
     image: text(raw.image || raw.imageUrl || raw.image_url),
+    ...(partnerImg ? { partnerImage: partnerImg } : {}),
     category,
-    categoryLabel: categoryLabel(category),
+    categoryLabel: categoryLabel(rawCategory),
     payoutDiamonds: featured && payoutDiamonds <= 0 ? 1000 : payoutDiamonds,
-    estimatedMinutes: minutes !== null && minutes > 0 ? minutes : null,
+    estimatedMinutes,
+    devices: normalizeDevices(raw),
+    rating: normalizeRating(raw.rating ?? raw.stars),
+    conversion: normalizeConversion(raw.conversion ?? raw.cvr ?? raw.successRate ?? raw.likelihood),
+    recommended: Boolean(raw.recommended || raw.matched || text(raw.matchReason)),
+    milestones: normalizeMilestones(raw),
     clickUrl: text(raw.clickUrl || raw.click_url),
     startUrl: readStartUrl(raw),
     kind: raw.kind === 'wall' ? 'wall' : 'offer',
@@ -208,15 +561,299 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
   };
 }
 
+function normalizeCompletedOffer(input: unknown): EarnCompletedOffer | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Record<string, unknown>;
+  const id = text(raw.id || raw.offerId || raw.offer_id);
+  if (!id) return null;
+  const provider = text(raw.provider);
+  const title = text(raw.title) || id;
+  const diamonds = finiteNumber(raw.payoutDiamonds ?? raw.diamonds ?? raw.amount);
+  const rawCategory = text(raw.category) || 'other';
+  const category = normalizeMicroTaskCategory(rawCategory);
+  return {
+    id,
+    provider,
+    title,
+    payoutDiamonds: diamonds === null ? 0 : Math.max(0, Math.floor(diamonds)),
+    completedAt: text(raw.completedAt || raw.completed_at || raw.createdAt || raw.created_at),
+    status: text(raw.status) || 'credited',
+    category,
+    categoryLabel: categoryLabel(rawCategory),
+    image: text(raw.image || raw.imageUrl || raw.image_url),
+  };
+}
+
+function computeCanClaimMissing(raw: Record<string, unknown>, startedAt: string): boolean {
+  if (raw.claimSubmitted === true || raw.claim_submitted === true) return false;
+  if (raw.canClaimMissing === true || raw.can_claim_missing === true) return true;
+  if (!startedAt) return false;
+  const ts = Date.parse(startedAt);
+  if (!Number.isFinite(ts)) return false;
+  return Date.now() - ts >= MISSING_CLAIM_WAIT_MS;
+}
+
+function normalizeInProgressOffer(
+  input: unknown,
+  offerLookup: Map<string, EarnOffer>
+): EarnInProgressOffer | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Record<string, unknown>;
+  const rawOfferId = text(raw.offerId || raw.offer_id || raw.id);
+  const provider = text(raw.provider);
+  if (!rawOfferId) return null;
+  const compositeId =
+    provider && !rawOfferId.startsWith(`${provider}:`) ? `${provider}:${rawOfferId}` : rawOfferId;
+  const matched = offerLookup.get(rawOfferId) ?? offerLookup.get(compositeId);
+  const rawCategory = text(raw.category) || matched?.category || 'other';
+  const category = normalizeMicroTaskCategory(rawCategory);
+  const startedAt = text(raw.startedAt || raw.started_at || raw.createdAt || raw.created_at);
+  const diamonds = finiteNumber(
+    raw.payoutDiamonds ?? raw.listedDiamonds ?? raw.listed_diamonds ?? raw.diamonds
+  );
+  const claimSubmitted = Boolean(raw.claimSubmitted || raw.claim_submitted);
+  return {
+    id: matched?.id || compositeId,
+    offerId: rawOfferId,
+    provider: provider || matched?.provider || '',
+    title: text(raw.title) || matched?.title || rawOfferId,
+    payoutDiamonds:
+      diamonds !== null && diamonds > 0 ? Math.floor(diamonds) : (matched?.payoutDiamonds ?? 0),
+    estimatedMinutes: estimateMicroTaskMinutes(
+      rawCategory,
+      raw.estimatedMinutes ?? raw.claimedMinutes ?? raw.claimed_minutes ?? matched?.estimatedMinutes
+    ),
+    category,
+    categoryLabel: categoryLabel(rawCategory),
+    startedAt,
+    canClaimMissing: computeCanClaimMissing(raw, startedAt),
+    claimSubmitted,
+    image: text(raw.image) || matched?.image || '',
+    clickUrl: text(raw.clickUrl) || matched?.clickUrl || '',
+    startUrl: text(raw.startUrl) || matched?.startUrl || '',
+    milestones:
+      normalizeMilestones(raw).length > 0 ? normalizeMilestones(raw) : (matched?.milestones ?? []),
+  };
+}
+
+function localStartedStorageKey(userId?: string): string {
+  return `${LOCAL_STARTED_STORAGE_PREFIX}${text(userId) || 'current'}`;
+}
+
+export function readLocalStartedMicroTasks(userId?: string): EarnInProgressOffer[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(localStartedStorageKey(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const emptyMap = new Map<string, EarnOffer>();
+    return parsed
+      .map((entry) => normalizeInProgressOffer(entry, emptyMap))
+      .filter((item): item is EarnInProgressOffer => item !== null);
+  } catch {
+    return [];
+  }
+}
+
+export function rememberStartedMicroTask(
+  offer: EarnOffer,
+  userId?: string,
+  startedAt: string = new Date().toISOString()
+): EarnInProgressOffer {
+  const entry: EarnInProgressOffer = {
+    id: offer.id,
+    offerId: offer.id,
+    provider: offer.provider,
+    title: offer.title,
+    payoutDiamonds: offer.payoutDiamonds,
+    estimatedMinutes: offer.estimatedMinutes,
+    category: offer.category,
+    categoryLabel: offer.categoryLabel,
+    startedAt,
+    canClaimMissing: computeCanClaimMissing({}, startedAt),
+    claimSubmitted: false,
+    image: offer.image,
+    clickUrl: offer.clickUrl,
+    startUrl: offer.startUrl,
+    milestones: offer.milestones,
+  };
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const existing = readLocalStartedMicroTasks(userId).filter((row) => row.id !== entry.id);
+      const next = [entry, ...existing].slice(0, 100);
+      window.localStorage.setItem(localStartedStorageKey(userId), JSON.stringify(next));
+    } catch {
+      // Storage quota restrictions must never block offer launch.
+    }
+  }
+  return entry;
+}
+
 function completedIds(payload: Record<string, unknown>): Set<string> {
   const ids = new Set<string>();
   for (const row of asList(payload.completed)) {
     if (!row || typeof row !== 'object') continue;
     const item = row as Record<string, unknown>;
     const id = text(item.id || item.offerId || item.offer_id);
-    if (id) ids.add(id);
+    const provider = text(item.provider);
+    if (id) {
+      ids.add(id);
+      if (provider && !id.startsWith(`${provider}:`)) {
+        ids.add(`${provider}:${id}`);
+      }
+    }
   }
   return ids;
+}
+
+export function detectCurrentDevice(userAgent?: string): 'ios' | 'android' | 'desktop' {
+  const ua = (
+    userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '')
+  ).toLowerCase();
+  if (/iphone|ipad|ipod/.test(ua)) return 'ios';
+  if (/android/.test(ua)) return 'android';
+  return 'desktop';
+}
+
+function normalizeSortId(raw?: string): MicroTaskSortId {
+  const key = text(raw).toLowerCase();
+  if (key === 'reward' || key === 'reward_desc' || key === '') return 'reward_desc';
+  if (key === 'reward_asc') return 'reward_asc';
+  if (key === 'fastest' || key === 'time_asc') return 'time_asc';
+  if (key === 'time_desc') return 'time_desc';
+  if (key === 'rate') return 'rate';
+  if (key === 'likelihood' || key === 'success') return 'likelihood';
+  if (key === 'recommended') return 'recommended';
+  return 'reward_desc';
+}
+
+function offerLikelihoodScore(offer: EarnOffer): number {
+  if (offer.featured && !offer.completed) return 1.01;
+  if (offer.conversion !== null) return offer.conversion;
+  if (offer.rating !== null) return offer.rating / 5;
+  return CATEGORY_LIKELIHOOD_BASELINE[offer.category] ?? 0.72;
+}
+
+function offerDiamondsPerMinute(offer: EarnOffer): number {
+  return offer.payoutDiamonds / Math.max(1, offer.estimatedMinutes);
+}
+
+function matchesDeviceFilter(offer: EarnOffer, deviceFilter: string, userAgent?: string): boolean {
+  const key = text(deviceFilter).toLowerCase();
+  if (!key || key === 'all') return true;
+  if (offer.devices.length === 0) return true;
+  const target = key === 'my_device' ? detectCurrentDevice(userAgent) : key;
+  return offer.devices.includes(target);
+}
+
+function matchesTimeBucket(offer: EarnOffer, timeBucket: string): boolean {
+  const key = text(timeBucket).toLowerCase();
+  if (!key || key === 'any') return true;
+  const mins = offer.estimatedMinutes;
+  if (key === 'under_5') return mins < 5;
+  if (key === '5_15') return mins >= 5 && mins <= 15;
+  if (key === '15_30') return mins > 15 && mins <= 30;
+  if (key === '30_plus') return mins > 30;
+  return true;
+}
+
+function matchesSearchQuery(offer: EarnOffer, query: string): boolean {
+  const q = text(query).toLowerCase();
+  if (!q) return true;
+  if (offer.title.toLowerCase().includes(q)) return true;
+  if (offer.description.toLowerCase().includes(q)) return true;
+  if (offer.categoryLabel.toLowerCase().includes(q)) return true;
+  if (offer.provider.toLowerCase().includes(q)) return true;
+  if (partnerLabel(offer.provider).toLowerCase().includes(q)) return true;
+  return offer.milestones.some((m) => m.title.toLowerCase().includes(q));
+}
+
+export function sortAndFilterMicroTasks(
+  offers: readonly EarnOffer[],
+  filter: MicroTaskFilter = {}
+): EarnOffer[] {
+  const category = text(filter.category).toLowerCase();
+  const partner = text(filter.partner).toLowerCase();
+  const device = text(filter.device) || 'all';
+  const timeBucket = text(filter.timeBucket) || 'any';
+  const query = text(filter.query);
+  const sortBy = normalizeSortId(filter.sortBy);
+
+  const filtered = offers.filter((offer) => {
+    if (category && category !== 'all' && offer.category !== category) return false;
+    if (partner && partner !== 'all' && offer.provider.toLowerCase() !== partner) return false;
+    if (!matchesDeviceFilter(offer, device, filter.userAgent)) return false;
+    if (!matchesTimeBucket(offer, timeBucket)) return false;
+    if (!matchesSearchQuery(offer, query)) return false;
+    return true;
+  });
+
+  const sorted = [...filtered];
+  sorted.sort((a, b) => {
+    const aPinned = a.featured && !a.completed;
+    const bPinned = b.featured && !b.completed;
+
+    if (
+      sortBy === 'reward_desc' ||
+      sortBy === 'reward_asc' ||
+      sortBy === 'recommended' ||
+      sortBy === 'likelihood'
+    ) {
+      if (aPinned !== bPinned) return aPinned ? -1 : 1;
+    }
+
+    switch (sortBy) {
+      case 'reward_desc': {
+        if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
+        if (a.estimatedMinutes !== b.estimatedMinutes)
+          return a.estimatedMinutes - b.estimatedMinutes;
+        return a.id.localeCompare(b.id);
+      }
+      case 'reward_asc': {
+        if (a.payoutDiamonds !== b.payoutDiamonds) return a.payoutDiamonds - b.payoutDiamonds;
+        if (a.estimatedMinutes !== b.estimatedMinutes)
+          return a.estimatedMinutes - b.estimatedMinutes;
+        return a.id.localeCompare(b.id);
+      }
+      case 'time_asc': {
+        if (a.estimatedMinutes !== b.estimatedMinutes)
+          return a.estimatedMinutes - b.estimatedMinutes;
+        if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
+        return a.id.localeCompare(b.id);
+      }
+      case 'time_desc': {
+        if (b.estimatedMinutes !== a.estimatedMinutes)
+          return b.estimatedMinutes - a.estimatedMinutes;
+        if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
+        return a.id.localeCompare(b.id);
+      }
+      case 'rate': {
+        const diff = offerDiamondsPerMinute(b) - offerDiamondsPerMinute(a);
+        if (Math.abs(diff) > 1e-9) return diff;
+        if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
+        if (a.estimatedMinutes !== b.estimatedMinutes)
+          return a.estimatedMinutes - b.estimatedMinutes;
+        return a.id.localeCompare(b.id);
+      }
+      case 'likelihood': {
+        const diff = offerLikelihoodScore(b) - offerLikelihoodScore(a);
+        if (Math.abs(diff) > 1e-9) return diff;
+        if (a.estimatedMinutes !== b.estimatedMinutes)
+          return a.estimatedMinutes - b.estimatedMinutes;
+        if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
+        return a.id.localeCompare(b.id);
+      }
+      case 'recommended': {
+        if (a.recommended !== b.recommended) return a.recommended ? -1 : 1;
+        if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
+        if (a.estimatedMinutes !== b.estimatedMinutes)
+          return a.estimatedMinutes - b.estimatedMinutes;
+        return a.id.localeCompare(b.id);
+      }
+    }
+  });
+  return sorted;
 }
 
 export function pinFeaturedSurvey(offers: EarnOffer[]): EarnOffer[] {
@@ -229,11 +866,18 @@ export function pinFeaturedSurvey(offers: EarnOffer[]): EarnOffer[] {
   return [...featured, ...rest];
 }
 
-export function readEarnFeedPayload(payload: unknown): EarnOffer[] {
+export function readEarnFeedBundle(
+  payload: unknown,
+  opts: { userId?: string } = {}
+): {
+  offers: EarnOffer[];
+  inProgressOffers: EarnInProgressOffer[];
+  completedOffers: EarnCompletedOffer[];
+} {
   const source = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
   const done = completedIds(source);
   const seen = new Set<string>();
-  const offers: EarnOffer[] = [];
+  const rawOffers: EarnOffer[] = [];
   const featuredRow = source.featured ? normalizeEarnOffer(source.featured) : null;
   const rows = [
     ...(featuredRow ? [featuredRow] : []),
@@ -243,9 +887,42 @@ export function readEarnFeedPayload(payload: unknown): EarnOffer[] {
     if (!offer || seen.has(offer.id)) continue;
     if (offer.completed || done.has(offer.id)) continue;
     seen.add(offer.id);
-    offers.push(offer);
+    rawOffers.push(offer);
   }
-  return pinFeaturedSurvey(offers);
+
+  const offers = sortAndFilterMicroTasks(rawOffers, { sortBy: 'reward_desc' });
+  const offerLookup = new Map<string, EarnOffer>();
+  for (const offer of offers) {
+    offerLookup.set(offer.id, offer);
+  }
+
+  const completedOffers: EarnCompletedOffer[] = [];
+  const seenCompleted = new Set<string>();
+  for (const entry of asList(source.completed)) {
+    const normalized = normalizeCompletedOffer(entry);
+    if (!normalized || seenCompleted.has(normalized.id)) continue;
+    seenCompleted.add(normalized.id);
+    completedOffers.push(normalized);
+  }
+
+  const inProgressOffers: EarnInProgressOffer[] = [];
+  const seenInProgress = new Set<string>();
+  const serverInProgress = asList(source.inProgress ?? source.in_progress);
+  const localStarted = readLocalStartedMicroTasks(opts.userId);
+  for (const entry of [...serverInProgress, ...localStarted]) {
+    const normalized = normalizeInProgressOffer(entry, offerLookup);
+    if (!normalized) continue;
+    if (done.has(normalized.id) || done.has(normalized.offerId)) continue;
+    if (seenInProgress.has(normalized.id)) continue;
+    seenInProgress.add(normalized.id);
+    inProgressOffers.push(normalized);
+  }
+
+  return { offers, inProgressOffers, completedOffers };
+}
+
+export function readEarnFeedPayload(payload: unknown): EarnOffer[] {
+  return readEarnFeedBundle(payload).offers;
 }
 
 export async function readEarnDiamondsFeed(
@@ -264,15 +941,27 @@ export async function readEarnDiamondsFeed(
     return {
       status: 'error',
       offers: [],
+      inProgressOffers: [],
+      completedOffers: [],
       error: 'Micro Tasks Could Not Read This Sign-In. Try Again.',
     };
   }
   const token = session?.access_token;
-  if (!token) return { status: 'signed_out', offers: [], error: '' };
+  if (!token) {
+    return {
+      status: 'signed_out',
+      offers: [],
+      inProgressOffers: [],
+      completedOffers: [],
+      error: '',
+    };
+  }
   if (opts.expectedUserId && session?.user?.id && session.user.id !== opts.expectedUserId) {
     return {
       status: 'error',
       offers: [],
+      inProgressOffers: [],
+      completedOffers: [],
       error: 'The Signed-In Player Changed Before Micro Tasks Loaded.',
     };
   }
@@ -284,7 +973,15 @@ export async function readEarnDiamondsFeed(
     headers: { Authorization: `Bearer ${token}` },
     signal: opts.signal,
   });
-  if (response.status === 401) return { status: 'signed_out', offers: [], error: '' };
+  if (response.status === 401) {
+    return {
+      status: 'signed_out',
+      offers: [],
+      inProgressOffers: [],
+      completedOffers: [],
+      error: '',
+    };
+  }
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message =
@@ -294,11 +991,23 @@ export async function readEarnDiamondsFeed(
     return {
       status: 'error',
       offers: [],
+      inProgressOffers: [],
+      completedOffers: [],
       error: message || 'Micro Tasks Could Not Be Loaded',
     };
   }
-  const offers = readEarnFeedPayload(payload);
-  return { status: offers.length === 0 ? 'empty' : 'ready', offers, error: '' };
+  const bundle = readEarnFeedBundle(payload, {
+    userId: opts.expectedUserId ?? session?.user?.id,
+  });
+  const totalItems =
+    bundle.offers.length + bundle.inProgressOffers.length + bundle.completedOffers.length;
+  return {
+    status: totalItems === 0 ? 'empty' : 'ready',
+    offers: bundle.offers,
+    inProgressOffers: bundle.inProgressOffers,
+    completedOffers: bundle.completedOffers,
+    error: '',
+  };
 }
 
 export async function recordMicroTaskStart(
@@ -319,6 +1028,9 @@ export async function recordMicroTaskStart(
         offerId: offer.id,
         event: 'start',
         title: offer.title,
+        category: offer.category,
+        claimedMinutes: offer.estimatedMinutes,
+        listedDiamonds: offer.payoutDiamonds,
         repeatable: offer.repeatable,
       }),
     });
@@ -327,12 +1039,156 @@ export async function recordMicroTaskStart(
   }
 }
 
+export async function launchPartnerMicroTask(
+  offer: EarnOffer,
+  opts: {
+    userId?: string;
+    signal?: AbortSignal;
+    fetchImpl?: typeof fetch;
+  } = {}
+): Promise<PartnerLaunchOutcome> {
+  const directPath = microTaskStartPath(offer);
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
+  if (sessionError) {
+    reportError(sessionError, 'earnDiamondsFeed.launchPartner_session');
+  }
+  const token = sessionError ? undefined : session?.access_token;
+  const resolvedUserId = opts.userId ?? session?.user?.id;
+  const fetchImpl = opts.fetchImpl ?? fetch;
+
+  if (token) {
+    await recordMicroTaskStart(offer, token, fetchImpl);
+  }
+  if (!offer.featured) {
+    rememberStartedMicroTask(offer, resolvedUserId);
+  }
+
+  if (directPath) {
+    if (directPath.startsWith(`${OFFERWALL_OUT_PATH}?`)) {
+      const storeUrl =
+        allowedStoreUrl(offer.startUrl) ?? allowedStoreUrl(offer.clickUrl) ?? offer.clickUrl;
+      return { mode: 'store', storeOutPath: directPath, storeUrl };
+    }
+    return { mode: 'internal', path: directPath };
+  }
+
+  const targetUrl = text(offer.clickUrl || offer.startUrl);
+  if (!targetUrl) {
+    return {
+      mode: 'refused',
+      error: 'This Micro Task Has No Launch Destination Right Now.',
+    };
+  }
+
+  try {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetchImpl(buildOfferLaunchPath(offer), {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers,
+      signal: opts.signal,
+    });
+
+    if (response.status === 403) {
+      const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+      return {
+        mode: 'refused',
+        error: text(body.error) || 'This Micro Task Is Unavailable For Your Account.',
+      };
+    }
+
+    if (response.ok) {
+      const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+      if (body.mode === 'store') {
+        const store = allowedStoreUrl(text(body.storeUrl));
+        if (store) {
+          return {
+            mode: 'store',
+            storeOutPath: `${OFFERWALL_OUT_PATH}?u=${encodeURIComponent(store)}`,
+            storeUrl: store,
+          };
+        }
+      }
+      if (body.frameBlocked === true) {
+        return {
+          mode: 'blocked',
+          fallbackPath: buildFrameBlockedFallbackPath(offer),
+        };
+      }
+      const frameUrl = text(body.frameUrl) || targetUrl;
+      return { mode: 'frame', frameUrl };
+    }
+  } catch {
+    // Graceful fallback while /api/offerwall/launch rolls out or if transient probe times out.
+  }
+
+  return { mode: 'frame', frameUrl: targetUrl };
+}
+
+export async function submitMissingDiamondsClaim(
+  item: Pick<EarnInProgressOffer, 'id' | 'offerId' | 'provider' | 'title'>,
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<{ ok: boolean; error: string }> {
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
+  if (sessionError) {
+    reportError(sessionError, 'earnDiamondsFeed.missingClaim_session');
+    return { ok: false, error: 'Could Not Verify Sign-In For Missing Diamonds Claim.' };
+  }
+  const token = session?.access_token;
+  if (!token) {
+    return { ok: false, error: 'Sign In Required To Report Missing Diamonds.' };
+  }
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  try {
+    const response = await fetchImpl(OFFERWALL_MISSING_CLAIM_PATH, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        provider: item.provider,
+        offerId: item.offerId || item.id,
+        title: item.title,
+      }),
+    });
+    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: text(payload.error) || 'Could Not Submit Missing Diamonds Claim.',
+      };
+    }
+    return { ok: true, error: '' };
+  } catch {
+    return { ok: false, error: 'Network Error Submitting Missing Diamonds Claim.' };
+  }
+}
+
 export async function startMicroTask(
   offer: EarnOffer,
-  opts: { assign?: (href: string) => void; fetchImpl?: typeof fetch } = {}
+  opts: {
+    assign?: (href: string) => void;
+    onOpenInPlace?: (offer: EarnOffer) => void;
+    fetchImpl?: typeof fetch;
+  } = {}
 ): Promise<boolean> {
   const path = microTaskStartPath(offer);
-  if (!path) return false;
+  if (!path) {
+    if (opts.onOpenInPlace) {
+      opts.onOpenInPlace(offer);
+      return true;
+    }
+    return false;
+  }
   const {
     data: { session },
     error: sessionError,

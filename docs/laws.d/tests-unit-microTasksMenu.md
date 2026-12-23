@@ -1,0 +1,3 @@
+# tests/unit/microTasksMenu.law.test.ts
+
+Kings Club Micro Tasks opens a full deterministic sortable and filterable menu (`Earn: High To Low`, `Earn: Low To High`, `Time Needed: Low To High`, `Time Needed: High To Low`, `Best Diamonds / Min`, `Highest Success Rate`, `Matched For You`), category tabs, device/time/partner/search filters, `Available` / `In Progress` / `Completed` tabs, `Cards` / `Compact` toggle, 48-card windowing, `@600.webp` responsive `srcSet`, realtime `diamond_transactions` credit toast, and in-place modal drawer + `/api/offerwall/launch` store handoff without bouncing partner tasks straight out to `/hub/smarter-rewards`.
