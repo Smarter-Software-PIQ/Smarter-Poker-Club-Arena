@@ -3946,6 +3946,10 @@ export class TournamentManager extends TournamentManagerEliminations {
       return null;
     }
 
+    const finalTableHold = this.tableEngines.size > 1 && this.isFinalTableConsolidationPending;
+    managerEngine.setTournamentRuleHoldKind?.(
+      finalTableHold ? 'final_table_redraw' : 'balance_park'
+    );
     const parked = await managerEngine.parkForTournamentMove(
       this.tournamentMoveBoundaryOwner,
       TournamentManager.MOVE_BOUNDARY_PROBE_MS
@@ -4697,6 +4701,12 @@ export class TournamentManager extends TournamentManagerEliminations {
               }
             }
           } else if (liveTables !== null && liveTables > 1) {
+            this.isFinalTableConsolidationPending = true;
+            for (const engine of this.tableEngines.values()) {
+              if (!this.isOnBreak() && !this.handForHandActive) {
+                engine.setTournamentRuleHoldKind?.('final_table_redraw');
+              }
+            }
             console.log(
               `[Tournament:${this.tournamentId.slice(0, 8)}] ${remainingPlayers} players left but still spread over ${liveTables} tables - NOT the final table until the balancer consolidates`
             );
@@ -6892,6 +6902,21 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
   }
 
+  private isFinalTableConsolidationPending = false;
+  private capacityExpansionObservedCleanPostClose = false;
+  private lastCapacityExpansionWakeCount = -1;
+
+  protected override useTournamentLaneCoordinator(): boolean {
+    return true;
+  }
+
+  public canAcceptLateRegistrationCapacityWake(): boolean {
+    if ([...this.pendingManagerWakes.values()].includes('late_registration')) return true;
+    if (!this.isLateRegClosed()) return true;
+    if (!this.tournamentEntryWindowClosed && !this.prizePoolFinalized) return true;
+    return !this.capacityExpansionObservedCleanPostClose;
+  }
+
   protected async checkDynamicTableExpansion(): Promise<boolean> {
     if (!this.eliminationMutationAllowed()) return false;
     // Skip expansion in the same scheduler pass as a break - gives
@@ -6899,6 +6924,24 @@ export class TournamentManager extends TournamentManagerEliminations {
     // before we evaluate "are we over capacity?"
     if (this.breakOccurredThisCycle) {
       this.breakOccurredThisCycle = false;
+      return true;
+    }
+
+    const hasPendingLateRegWake = [...this.pendingManagerWakes.values()].includes(
+      'late_registration'
+    );
+    if (hasPendingLateRegWake) {
+      this.capacityExpansionObservedCleanPostClose = false;
+    }
+    const postCloseSteady =
+      this.isLateRegClosed() &&
+      (this.tournamentEntryWindowClosed || this.prizePoolFinalized) &&
+      !hasPendingLateRegWake;
+    if (
+      postCloseSteady &&
+      this.capacityExpansionObservedCleanPostClose &&
+      this.lastCapacityExpansionWakeCount === this.pendingManagerWakes.size
+    ) {
       return true;
     }
 
@@ -7029,7 +7072,21 @@ export class TournamentManager extends TournamentManagerEliminations {
       // A sufficient-capacity result is a successful no-op after all durable
       // table hand-offs have been admitted. A created table loops once more so
       // the locked authority, not this process, decides whether another is due.
-      if (!result.created) break;
+      if (!result.created) {
+        if (
+          postCloseSteady &&
+          !admittedCapacity &&
+          pendingTableIds.length === 0 &&
+          pendingTableCount === 0 &&
+          remainingDeficit === 0
+        ) {
+          this.capacityExpansionObservedCleanPostClose = true;
+          this.lastCapacityExpansionWakeCount = this.pendingManagerWakes.size;
+        } else {
+          this.capacityExpansionObservedCleanPostClose = false;
+        }
+        break;
+      }
     }
 
     if (!admittedCapacity) return true;

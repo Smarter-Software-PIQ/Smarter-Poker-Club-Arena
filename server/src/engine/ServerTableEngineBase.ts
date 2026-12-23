@@ -39,6 +39,7 @@ import { SETTLEMENT_BLOCKED_MS } from '../observability/SettlementHealth.js';
  */
 
 import { HandController } from './HandController.js';
+import type { HandRuleHoldKind } from './handCadenceSpec.js';
 import {
   HandContinuationLane,
   type HandContinuationControllerMetadata,
@@ -497,6 +498,67 @@ export abstract class ServerTableEngineBase {
     return detachPlain(value);
   }
 
+  private cachedCurrentHandKeys: string[] | null = null;
+  private cachedDetachedCurrentHandActions: Array<{
+    readonly source: unknown;
+    readonly cloned: unknown;
+  }> = [];
+  protected chipContinuityInFlight: Promise<void> | null = null;
+  protected chipContinuityBackgroundFailed = false;
+  protected activeTournamentRuleHoldKind: HandRuleHoldKind | null = null;
+  protected pendingRuleHoldMs = 0;
+  protected pendingRuleHoldKind: HandRuleHoldKind | null = null;
+  private pendingRuleHoldMaxSliceMs = 0;
+
+  public setTournamentRuleHoldKind(kind: HandRuleHoldKind | null): void {
+    this.activeTournamentRuleHoldKind = kind;
+  }
+
+  protected recordObservedRuleHold(kind: HandRuleHoldKind, waitedMs: number): void {
+    if (!(waitedMs > 0)) return;
+    this.pendingRuleHoldMs += waitedMs;
+    if (waitedMs >= this.pendingRuleHoldMaxSliceMs || this.pendingRuleHoldKind === null) {
+      this.pendingRuleHoldMaxSliceMs = waitedMs;
+      this.pendingRuleHoldKind = kind;
+    }
+  }
+
+  protected resolveCurrentRuleHoldKind(): HandRuleHoldKind {
+    if (this.activeTournamentRuleHoldKind !== null) {
+      return this.activeTournamentRuleHoldKind;
+    }
+    if (this.tournamentHoldPresentation === 'mystery_bounty_hold') {
+      return 'mystery_bounty_hold';
+    }
+    if (this.maintenancePaused || this.weeklyPayoutPauseOwners.size > 0) {
+      return 'maintenance_break';
+    }
+    if (this.finalTableDealPaused) {
+      return 'final_table_redraw';
+    }
+    if (this.tournamentMovePauseOwners.size > 0) {
+      return 'balance_park';
+    }
+    if (this.handForHandPaused && !this.pauseRequiresExplicitResume && !this.holdBeforeNextHand) {
+      return 'hand_for_hand';
+    }
+    return 'scheduled_break';
+  }
+
+  protected clearConsumedRuleHold(): void {
+    this.pendingRuleHoldMs = 0;
+    this.pendingRuleHoldKind = null;
+    this.pendingRuleHoldMaxSliceMs = 0;
+  }
+
+  protected async awaitInFlightChipContinuity(): Promise<void> {
+    while (this.chipContinuityInFlight) {
+      const pending = this.chipContinuityInFlight;
+      await pending;
+      if (this.chipContinuityInFlight === pending) break;
+    }
+  }
+
   /**
    * Capture only the three post-dispatch accounting fields needed by
    * HandContinuationLane's second snapshot, avoiding redundant
@@ -509,11 +571,45 @@ export abstract class ServerTableEngineBase {
     timeBankDebits: unknown;
   } {
     const self = this as unknown as Record<string, unknown>;
+    let keys = this.cachedCurrentHandKeys;
+    if (keys === null) {
+      keys = Object.keys(self).filter((k) => k.startsWith('currentHand'));
+      this.cachedCurrentHandKeys = keys;
+    }
     const fields: Record<string, unknown> = {};
-    for (const k of Object.keys(self)) {
-      if (k.startsWith('currentHand')) {
-        fields[k] = ServerTableEngineBase.cloneContinuationValue(self[k]);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]!;
+      if (!(k in self)) continue;
+      const val = self[k];
+      if (k === 'currentHandActions' && Array.isArray(val)) {
+        const cache = this.cachedDetachedCurrentHandActions;
+        if (cache.length > val.length) cache.length = val.length;
+        const out = new Array(val.length);
+        for (let j = 0; j < val.length; j++) {
+          const item = val[j];
+          const hit = cache[j];
+          if (hit && hit.source === item) {
+            out[j] =
+              typeof hit.cloned === 'object' && hit.cloned !== null && !Array.isArray(hit.cloned)
+                ? { ...(hit.cloned as Record<string, unknown>) }
+                : hit.cloned;
+          } else {
+            const detached = ServerTableEngineBase.cloneContinuationValue(item);
+            const frozen =
+              typeof detached === 'object' && detached !== null
+                ? Object.freeze(detached)
+                : detached;
+            cache[j] = { source: item, cloned: frozen };
+            out[j] =
+              typeof frozen === 'object' && frozen !== null && !Array.isArray(frozen)
+                ? { ...(frozen as Record<string, unknown>) }
+                : frozen;
+          }
+        }
+        fields[k] = out;
+        continue;
       }
+      fields[k] = ServerTableEngineBase.cloneContinuationValue(val);
     }
     return {
       fields,
@@ -1495,6 +1591,17 @@ export abstract class ServerTableEngineBase {
    * underneath a spinning wheel.
    */
   protected dealHoldUntilMs: number = 0;
+  private baseDealHoldUntilMs: number = 0;
+  protected firstDealMicroStaggerMs: number = 0;
+
+  public setFirstDealMicroStaggerMs(ms: number): void {
+    const next = Number.isFinite(ms) && ms > 0 ? Math.floor(ms) : 0;
+    this.firstDealMicroStaggerMs = next;
+    if (this.handCount === 0 && this.handsDealtThisSession === 0 && this.baseDealHoldUntilMs > 0) {
+      const staggered = this.baseDealHoldUntilMs + next;
+      if (staggered > this.dealHoldUntilMs) this.dealHoldUntilMs = staggered;
+    }
+  }
 
   /** Hold dealing until `atMs`. Only ever extends the hold, never shortens it. */
   /**
@@ -1522,7 +1629,12 @@ export abstract class ServerTableEngineBase {
   }
 
   public holdDealingUntil(atMs: number): void {
-    if (atMs > this.dealHoldUntilMs) this.dealHoldUntilMs = atMs;
+    if (atMs > this.baseDealHoldUntilMs) this.baseDealHoldUntilMs = atMs;
+    const effectiveAtMs =
+      this.handCount === 0 && this.handsDealtThisSession === 0 && this.firstDealMicroStaggerMs > 0
+        ? atMs + this.firstDealMicroStaggerMs
+        : atMs;
+    if (effectiveAtMs > this.dealHoldUntilMs) this.dealHoldUntilMs = effectiveAtMs;
   }
 
   /**
@@ -1536,7 +1648,10 @@ export abstract class ServerTableEngineBase {
    * authority is never shortened.
    */
   public releaseDealingHold(atMs: number): void {
-    if (atMs > 0 && this.dealHoldUntilMs === atMs) this.dealHoldUntilMs = 0;
+    if (atMs > 0 && (this.dealHoldUntilMs === atMs || this.baseDealHoldUntilMs === atMs)) {
+      this.dealHoldUntilMs = 0;
+      this.baseDealHoldUntilMs = 0;
+    }
   }
 
   /**
@@ -6646,6 +6761,7 @@ export abstract class ServerTableEngineBase {
         await pending;
         if (this.postHandTasksPromise === pending) break;
       }
+      await this.awaitInFlightChipContinuity();
       // A LIGHTNING ANCHOR'S COUNT MOVES WHERE THIS ENGINE CANNOT SEE IT
       // (2026-11-09, BUG-7C1347FF). The owed hands of a held leave are played
       // in the pool and counted by the Lightning settlement trigger, and a
@@ -12513,6 +12629,8 @@ export abstract class ServerTableEngineBase {
     console.log(
       `[ServerTableEngine:${this.tableId}] Parked between hands - waiting for the pause to lift...`
     );
+    const pauseKindAtEntry = this.resolveCurrentRuleHoldKind();
+    const pauseGateEnteredAtMs = Date.now();
     await new Promise<void>((resolve) => {
       this.handForHandResolve = resolve;
       if (this.parkedBetweenHandsSinceMs === 0) this.parkedBetweenHandsSinceMs = Date.now();
@@ -12624,6 +12742,11 @@ export abstract class ServerTableEngineBase {
         });
       }
     });
+    const waitedPauseMs = Math.max(0, Date.now() - pauseGateEnteredAtMs);
+    this.recordObservedRuleHold(
+      this.activeTournamentRuleHoldKind ?? pauseKindAtEntry,
+      waitedPauseMs
+    );
     /**
      * THE CLOCK STARTS WHEN THE PARK ENDS, WHOEVER ENDED IT (2026-10-19).
      *
@@ -12881,6 +13004,11 @@ export abstract class ServerTableEngineBase {
    * only; republishes the idle snapshot so a parked table shows it at once.
    */
   setTournamentHoldPresentation(hold: 'mystery_bounty_hold' | null): void {
+    if (hold === 'mystery_bounty_hold') {
+      this.activeTournamentRuleHoldKind = 'mystery_bounty_hold';
+    } else if (this.activeTournamentRuleHoldKind === 'mystery_bounty_hold') {
+      this.activeTournamentRuleHoldKind = null;
+    }
     if (this.tournamentHoldPresentation === hold) return;
     this.tournamentHoldPresentation = hold;
     this.notifyPauseOwnersSnapshot();

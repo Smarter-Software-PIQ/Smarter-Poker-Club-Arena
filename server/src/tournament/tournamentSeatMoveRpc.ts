@@ -1,4 +1,5 @@
 import { supabase } from '../services/supabase.js';
+import { tournamentLaneCoordinator } from '../services/supabase/tournamentLaneCoordinator.js';
 import { UUID_SHAPE as UUID } from '../lib/uuidShape.js';
 import { isLaneContention, isRolledBackStatementError } from './settlementRefusal.js';
 
@@ -216,7 +217,9 @@ export async function moveTournamentPlayerAtomically(
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const { data, error } = await supabase.rpc('fn_move_tournament_player', request);
+      const { data, error } = await tournamentLaneCoordinator.run(input.tournamentId, 0, () =>
+        supabase.rpc('fn_move_tournament_player', request)
+      );
       if (!error) {
         const receipt = verifyTournamentSeatMoveReceipt(data, input);
         if (receipt) return receipt;

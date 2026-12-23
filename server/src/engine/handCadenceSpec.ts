@@ -10,6 +10,26 @@ export const RIT_REVEAL_MAX_MS = ritRevealTimelineMs({
   speed: 1,
 }).doneAt;
 
+/** Maximum bounded rule-hold duration credited by hand-gap grading (60s). */
+export const RULE_HOLD_MAX_MS = 60000;
+
+/** Rule-hold causes owed inside the watch's 60s between-hands window. */
+export const WATCH_GRADED_RULE_HOLD_KINDS = [
+  'addon_break',
+  'scheduled_break',
+  'hand_for_hand',
+  'final_table_redraw',
+] as const;
+
+export type HandRuleHoldKind =
+  | 'addon_break'
+  | 'scheduled_break'
+  | 'hand_for_hand'
+  | 'final_table_redraw'
+  | 'mystery_bounty_hold'
+  | 'maintenance_break'
+  | 'balance_park';
+
 /**
  * Actual between-hand pause times and bounded boolean shape facts recorded on
  * the NEXT hand's `hand_history.cadence` jsonb column so
@@ -40,4 +60,8 @@ export interface HandCadenceRecord {
   top_phase?: string;
   /** Duration in ms of `top_phase` during the preceding between-hands gap. */
   top_phase_ms?: number;
+  /** Explicit tournament/platform rule-hold cause observed before this deal, if any. */
+  rule_hold_kind?: HandRuleHoldKind;
+  /** Actual ms spent parked in `rule_hold_kind` before this deal. */
+  rule_hold_ms?: number;
 }
