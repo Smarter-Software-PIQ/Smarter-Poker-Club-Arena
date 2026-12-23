@@ -220,7 +220,7 @@ export function getClubArenaNavigation({
               {
                 label: 'Promo Chip Rules',
                 path: '/legal/promo-chips',
-                description: 'How The 2× And 4× Rules Unlock Your Chips',
+                description: 'How Free Chips Become Chips You Can Cash Out',
               },
             ]
           : []),

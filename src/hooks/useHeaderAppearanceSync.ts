@@ -32,8 +32,8 @@ export function HeaderAppearanceSync() {
   const refresh = () => {
     const store = useHeaderDataStore.getState();
     if (userId && store._userId === userId) {
-      void store.refreshAppearance();
       masterBus.emit('PROFILE_UPDATED', { userId, updates: {}, source: 'appearance-signal' });
+      void store.refreshAppearance();
     }
   };
   useMasterBusBroadcastChannel({

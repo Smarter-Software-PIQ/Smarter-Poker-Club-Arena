@@ -38,7 +38,11 @@ import {
 } from '../../lib/notificationTypeMute';
 import {
   categoriseNotification,
+  CLUB_ARENA_BASE_PATH,
   formatNotificationDisplayText,
+  isInAppClubArenaRoute,
+  resolveOperationalResolutionStatus,
+  stripClubArenaBasePrefix,
 } from '../../lib/notificationDisplay';
 
 interface Notification {
@@ -47,6 +51,7 @@ interface Notification {
   title: string;
   message: string;
   data?: Record<string, any>;
+  operational_resolution?: { status?: string | null } | null;
   isRead: boolean;
   createdAt: string;
   /**
@@ -344,9 +349,11 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                 title: n.title,
                 message: n.message,
                 data: n.data,
+                operational_resolution:
+                  n.operational_resolution ?? n.data?.operational_resolution ?? null,
                 isRead: !!(n.read || n.is_read),
                 createdAt: n.created_at,
-                link: n.link || null,
+                link: n.link || n.action_url || null,
               }));
           }
         }
@@ -384,6 +391,8 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
             title: n.title,
             message: n.message,
             data: n.data,
+            operational_resolution:
+              n.operational_resolution ?? n.data?.operational_resolution ?? null,
             isRead: !!(n.read || n.is_read),
             createdAt: n.created_at,
             link: n.link || n.action_url || null,
@@ -427,6 +436,8 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
           title: n.title,
           message: n.message,
           data: n.data,
+          operational_resolution:
+            n.operational_resolution ?? n.data?.operational_resolution ?? null,
           isRead: false,
           createdAt: n.created_at,
           link: n.link || n.action_url || null,
@@ -703,22 +714,13 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
       }
       // Club Arena paths route in-SPA; anything else is a real navigation
       // out of the SPA and onNavigate (react-router) cannot serve it.
-      if (
-        path === '/hub/club-arena' ||
-        path.startsWith('/hub/club-arena/') ||
-        path.startsWith('/hub/club-arena?') ||
-        path.startsWith('/hub/club-arena#')
-      ) {
-        const inner = path.slice('/hub/club-arena'.length) || '/';
-        if (onNavigate) onNavigate(inner);
+      const strippedArenaPath = stripClubArenaBasePrefix(path);
+      if (strippedArenaPath !== null) {
+        if (onNavigate) onNavigate(strippedArenaPath);
         else leaveForHub(path);
-      } else if (
-        /^\/(table|lightning|tournaments?|clubs|wallet|settings|profile|bonuses|achievements|unions|waitlist|notifications)(\/|\?|#|$)/.test(
-          path
-        )
-      ) {
+      } else if (isInAppClubArenaRoute(path)) {
         if (onNavigate) onNavigate(path);
-        else leaveForHub(`/hub/club-arena${path}`);
+        else leaveForHub(`${CLUB_ARENA_BASE_PATH}${path}`);
       } else {
         leaveForHub(path);
       }
@@ -854,6 +856,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                 const muteTarget = resolveNotificationMuteTarget(n);
                 const isMuted = muteTarget ? mutedTypeKeys.has(muteTarget.key) : false;
                 const menuOpen = menuNotifId === n.id;
+                const resolutionStatus = resolveOperationalResolutionStatus(n);
                 return (
                   <div
                     key={n.id}
@@ -941,6 +944,18 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                       </div>
                       <div className={styles.meta}>
                         <span className={styles.time}>{formatTime(n.createdAt)}</span>
+                        {resolutionStatus && (
+                          <span
+                            className={`${styles.statusPill} ${
+                              resolutionStatus === 'resolved'
+                                ? styles.statusPillResolved
+                                : styles.statusPillOpen
+                            }`}
+                            data-testid={`ca-dropdown-resolution-${resolutionStatus}`}
+                          >
+                            {resolutionStatus === 'resolved' ? 'Resolved' : 'Active'}
+                          </span>
+                        )}
                         <div className={styles.metaActions}>
                           {muteTarget && (
                             <button

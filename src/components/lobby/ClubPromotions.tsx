@@ -29,6 +29,8 @@ import ReferralOwnerControls from './ReferralOwnerControls';
 import ReferralProgress from './ReferralProgress';
 import VerifyEmailOffer from './VerifyEmailOffer';
 import { checkClubReferralUnverified } from '../../services/ClubReferralRakeService';
+import PromoArt from './PromoArt';
+import { freeBuyBanner } from '../../lib/promoArt';
 import './ClubPromotions.css';
 
 interface Props {
@@ -38,7 +40,13 @@ interface Props {
   onInvite: () => void;
   tracked: boolean;
   onTournament: (id: string) => void;
+  /** What this player can take now and the free events still to start. */
+  onSummary?: (summary: { ready: number; events: number }) => void;
+  /** Which pill the page has lit: what can be taken now, the free events still
+   *  to start, the micro tasks, or everything. */
+  view?: PromoView;
 }
+export type PromoView = 'active' | 'upcoming' | 'micro' | 'all';
 /** The next few are the offer; the tournament lobby is the full schedule. */
 const FREEROLLS_SHOWN = 5;
 const FREEROLL_READ = 40;
@@ -80,6 +88,8 @@ export default function ClubPromotions({
   triviaHref,
   tracked,
   onTournament,
+  onSummary,
+  view = 'all',
 }: Props) {
   const navigate = useNavigate();
   const { offer, localVip } = useVipMenuOffer(userId, true);
@@ -162,10 +172,17 @@ export default function ClubPromotions({
   const waiting = ready ? readyOffers(ready, IS_NATIVE_BUILD) : [];
   const count = ready ? readyRewardCount(ready, IS_NATIVE_BUILD) : 0;
   const amount = chips(referral?.amount ?? 0);
+  const eventCount = data?.events.length ?? 0;
+  const showNow = view === 'all' || view === 'active';
+  const showEvents = view === 'all' || view === 'upcoming';
+  useEffect(() => {
+    if (data) onSummary?.({ ready: count, events: eventCount });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, count, eventCount]);
 
   return (
     <>
-      {(notice || !data || waiting.length > 0) && (
+      {showNow && (notice || !data || waiting.length > 0) && (
         <section
           className="arena-case arena-ops-case club-offers-list"
           aria-label="Ready For You"
@@ -179,31 +196,53 @@ export default function ClubPromotions({
           {referral?.claim && (
             <button
               type="button"
+              className="promo-card"
+              data-action="Claim"
               disabled={claiming}
               onClick={() => referral.claim && void claim(referral.claim)}
             >
-              Claim {amount} Chips<small>Verified Friend Referral</small>
+              <PromoArt banner="refer-a-friend" icon="claim-reward" />
+              <span className="promo-card__name">Claim {amount} Chips</span>
+              <small>Verified Friend Referral</small>
             </button>
           )}
           {waiting.includes('welcome_spin') && (
-            <button type="button" onClick={go('welcome_spin', path + '/wheel')}>
-              Free Diamond Spin<small>Use Your One-Time Welcome Spin</small>
+            <button
+              type="button"
+              className="promo-card"
+              data-action="Spin"
+              onClick={go('welcome_spin', path + '/wheel')}
+            >
+              <PromoArt banner="welcome-back" icon="welcome-back" />
+              <span className="promo-card__name">Free Diamond Spin</span>
+              <small>Use Your One-Time Welcome Spin</small>
             </button>
           )}
           {waiting.includes('bonus_spin') && (
-            <button type="button" onClick={go('bonus_spin', path + '/wheel?spin=daily-bonus')}>
-              Free Bonus Spin<small>Use Your Daily Bonus Ticket</small>
+            <button
+              type="button"
+              className="promo-card promo-card--strip"
+              data-action="Spin"
+              onClick={go('bonus_spin', path + '/wheel?spin=daily-bonus')}
+            >
+              <PromoArt banner="fallback" icon="welcome-back" />
+              <span className="promo-card__name">Free Bonus Spin</span>
+              <small>Use Your Daily Bonus Ticket</small>
             </button>
           )}
           {waiting.includes('verify_phone') && (
             <a
+              className="promo-card promo-card--strip"
+              data-action="Verify"
               href={
                 '/hub/verify-phone?next=' +
                 encodeURIComponent(window.location.pathname + window.location.search)
               }
               onClick={() => recordOfferTap(clubId, 'verify_phone')}
             >
-              Verify Your Phone<small>Get 500 Diamonds</small>
+              <PromoArt banner="fallback" icon="claim-reward" />
+              <span className="promo-card__name">Verify Your Phone</span>
+              <small>Get 500 Diamonds</small>
             </a>
           )}
           {waiting.includes('verify_email') && (
@@ -212,102 +251,183 @@ export default function ClubPromotions({
         </section>
       )}
 
-      <section
-        className="arena-case arena-ops-case club-offers-list"
-        aria-label="More Ways To Earn"
-      >
-        <h2 className="arena-section-title">More Ways To Earn</h2>
-        {copy && offer && offer.state !== 'update_card' && (
-          <button type="button" onClick={go('vip', VIP_MEMBERSHIP_PURCHASE_PATH)}>
-            {copy.label}
-            <small>
-              {offer.state === 'intro' && !native
-                ? VIP_INTRO_PRICE_LINE
-                : [copy.pill, copy.line].filter(Boolean).join(' · ')}
-            </small>
-          </button>
-        )}
-        {tracked && referral?.offered && (
-          <button
-            type="button"
-            onClick={() => {
-              recordOfferTap(clubId, 'refer');
-              onInvite();
-            }}
-          >
-            Refer A Friend
-            <small>{referLine(referral)}</small>
-          </button>
-        )}
-        {referral && <ReferralProgress referral={referral} />}
-        {data?.events.map((t) => (
-          <button
-            type="button"
-            key={t.id}
-            onClick={() => {
-              recordOfferTap(clubId, 'freeroll');
-              onTournament(t.id);
-            }}
-          >
-            {titleCase(t.name)}
-            <small>{freerollLine(t)}</small>
-          </button>
-        ))}
-        {triviaHref && (
-          <a href={triviaHref} onClick={() => recordOfferTap(clubId, 'trivia')}>
-            Club Trivia Freerolls<small>Private 5-Minute Games</small>
-          </a>
-        )}
-        <button type="button" onClick={go('daily_bonus', withClubContext('/bonuses', clubId))}>
-          Daily Bonus
-          <small>Claim Your Daily Streak Reward, Milestone Chests And 10-Day Bonus Spin</small>
-        </button>
-        <button type="button" onClick={go('challenges', withClubContext('/challenges', clubId))}>
-          Daily Challenges
-          <small>Complete Daily, Weekly And Monthly Missions For Rewards</small>
-        </button>
-        {ready?.bankrollChallenge && (
-          <button
-            type="button"
-            onClick={go('bankroll_challenge', withClubContext('/bankroll-challenge', clubId))}
-          >
-            {BANKROLL_CHALLENGE.startAmount} To 1K Bankroll Challenge
-            <small>
-              Turn {BANKROLL_CHALLENGE.startAmount} Signup Chips Into{' '}
-              {BANKROLL_CHALLENGE.targetAmount.toLocaleString()} Within{' '}
-              {BANKROLL_CHALLENGE.timeLimitDays} Days For A{' '}
-              {BANKROLL_CHALLENGE.bonusAmount.toLocaleString()} Chip Bonus
-            </small>
-          </button>
-        )}
-        <button type="button" onClick={go('jackpot', path + '/jackpot')}>
-          Bad Beat Jackpot
-          <small>View Live Jackpot Pool, Qualifying Hands And Recent Winners</small>
-        </button>
-        <button type="button" onClick={go('rakeback', withClubContext('/rakeback', clubId))}>
-          Weekly Rakeback
-          <small>Track And Claim Your Weekly Rakeback Rewards</small>
-        </button>
-        <button
-          type="button"
-          onClick={go('achievements', withClubContext('/achievements', clubId))}
+      {view !== 'micro' && (
+        <section
+          className="arena-case arena-ops-case club-offers-list"
+          aria-label="More Ways To Earn"
         >
-          Achievements &amp; Badges
-          <small>Unlock Milestone Badges, Streaks And Rewards</small>
-        </button>
-        <button type="button" onClick={go('leaderboards', withClubContext('/leaderboard', clubId))}>
-          Leaderboards
-          <small>Compete In Club And Arena Rankings</small>
-        </button>
-        {(data?.partial || ownerUnread) && (
-          <div className="club-offers-retry">
-            Some Offers Could Not Be Checked
-            <button type="button" onClick={() => void reload()}>
-              Try Again
-            </button>
+          <h2 className="arena-section-title">More Ways To Earn</h2>
+          <div className="promo-grid">
+            {showNow && (
+              <>
+                {copy && offer && offer.state !== 'update_card' && (
+                  <button
+                    type="button"
+                    className="promo-card"
+                    data-action="View"
+                    onClick={go('vip', VIP_MEMBERSHIP_PURCHASE_PATH)}
+                  >
+                    <PromoArt banner="header" icon="claim-reward" />
+                    <span className="promo-card__name">{copy.label}</span>
+                    <small>
+                      {offer.state === 'intro' && !native
+                        ? VIP_INTRO_PRICE_LINE
+                        : [copy.pill, copy.line].filter(Boolean).join(' · ')}
+                    </small>
+                  </button>
+                )}
+                {tracked && referral?.offered && (
+                  <button
+                    type="button"
+                    className="promo-card"
+                    data-action="Invite"
+                    onClick={() => {
+                      recordOfferTap(clubId, 'refer');
+                      onInvite();
+                    }}
+                  >
+                    <PromoArt banner="refer-a-friend" icon="refer-a-friend" />
+                    <span className="promo-card__name">Refer A Friend</span>
+                    <small>{referLine(referral)}</small>
+                  </button>
+                )}
+              </>
+            )}
+            {showEvents &&
+              data?.events.map((t) => (
+                <button
+                  type="button"
+                  key={t.id}
+                  className="promo-card"
+                  data-action="Register"
+                  onClick={() => {
+                    recordOfferTap(clubId, 'freeroll');
+                    onTournament(t.id);
+                  }}
+                >
+                  <PromoArt banner={freeBuyBanner(t.name)} icon="free-buy-ticket" />
+                  <span className="promo-card__name">{titleCase(t.name)}</span>
+                  <small>{freerollLine(t)}</small>
+                </button>
+              ))}
+            {showNow && (
+              <>
+                {triviaHref && (
+                  <a
+                    className="promo-card"
+                    data-action="Play"
+                    href={triviaHref}
+                    onClick={() => recordOfferTap(clubId, 'trivia')}
+                  >
+                    <PromoArt banner="fallback" icon="free-buy-ticket" />
+                    <span className="promo-card__name">Club Trivia Freerolls</span>
+                    <small>Private 5-Minute Games</small>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="promo-card"
+                  data-action="Claim"
+                  onClick={go('daily_bonus', withClubContext('/bonuses', clubId))}
+                >
+                  <PromoArt banner="daily-bonus" icon="daily-bonus" />
+                  <span className="promo-card__name">Daily Bonus</span>
+                  <small>
+                    Claim Your Daily Streak Reward, Milestone Chests And 10-Day Bonus Spin
+                  </small>
+                </button>
+                <button
+                  type="button"
+                  className="promo-card"
+                  data-action="Open"
+                  onClick={go('challenges', withClubContext('/challenges', clubId))}
+                >
+                  <PromoArt banner="free-buy-tickets" icon="claim-reward" />
+                  <span className="promo-card__name">Daily Challenges</span>
+                  <small>Complete Daily, Weekly And Monthly Missions For Rewards</small>
+                </button>
+                {ready?.bankrollChallenge && (
+                  <button
+                    type="button"
+                    className="promo-card"
+                    data-action="Open"
+                    onClick={go(
+                      'bankroll_challenge',
+                      withClubContext('/bankroll-challenge', clubId)
+                    )}
+                  >
+                    <PromoArt banner="fallback" icon="claim-reward" />
+                    <span className="promo-card__name">
+                      {BANKROLL_CHALLENGE.startAmount} To 1K Bankroll Challenge
+                    </span>
+                    <small>
+                      Turn {BANKROLL_CHALLENGE.startAmount} Signup Chips Into{' '}
+                      {BANKROLL_CHALLENGE.targetAmount.toLocaleString()} Within{' '}
+                      {BANKROLL_CHALLENGE.timeLimitDays} Days For A{' '}
+                      {BANKROLL_CHALLENGE.bonusAmount.toLocaleString()} Chip Bonus
+                    </small>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="promo-card"
+                  data-action="View"
+                  onClick={go('jackpot', path + '/jackpot')}
+                >
+                  <PromoArt banner="bad-beat-jackpot" icon="bad-beat-jackpot" />
+                  <span className="promo-card__name">Bad Beat Jackpot</span>
+                  <small>View Live Jackpot Pool, Qualifying Hands And Recent Winners</small>
+                </button>
+                <button
+                  type="button"
+                  className="promo-card"
+                  data-action="Open"
+                  onClick={go('rakeback', withClubContext('/rakeback', clubId))}
+                >
+                  <PromoArt banner="weekly-rakeback" icon="rakeback" />
+                  <span className="promo-card__name">Weekly Rakeback</span>
+                  <small>Track And Claim Your Weekly Rakeback Rewards</small>
+                </button>
+                <button
+                  type="button"
+                  className="promo-card"
+                  data-action="Open"
+                  onClick={go('achievements', withClubContext('/achievements', clubId))}
+                >
+                  <PromoArt banner="fallback" icon="claim-reward" />
+                  <span className="promo-card__name">Achievements &amp; Badges</span>
+                  <small>Unlock Milestone Badges, Streaks And Rewards</small>
+                </button>
+                <button
+                  type="button"
+                  className="promo-card"
+                  data-action="Open"
+                  onClick={go('leaderboards', withClubContext('/leaderboard', clubId))}
+                >
+                  <PromoArt banner="fallback" icon="bad-beat-jackpot" />
+                  <span className="promo-card__name">Leaderboards</span>
+                  <small>Compete In Club And Arena Rankings</small>
+                </button>
+              </>
+            )}
           </div>
-        )}
-      </section>
+          {showNow && referral && <ReferralProgress referral={referral} />}
+          {(data?.partial || ownerUnread) && (
+            <div className="club-offers-retry">
+              Some Offers Could Not Be Checked
+              <button type="button" onClick={() => void reload()}>
+                Try Again
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+      {view === 'micro' && (
+        <section className="arena-case arena-ops-case club-offers-list" aria-label="Micro Tasks">
+          <h2 className="arena-section-title">Micro Tasks</h2>
+          <div role="status">No Micro Tasks Available Yet</div>
+        </section>
+      )}
       <ReferralOwnerControls round={round} onRead={setOwnerUnread} onSaved={() => void reload()} />
     </>
   );

@@ -31,7 +31,34 @@
  * owner edits their own row with `.update(...).eq('id', id)` as before.
  */
 import { masterBus } from '../core/MasterBus';
+import * as authUtilsMod from './authUtils';
 import { supabase } from './supabase';
+
+let storeUserIdReader: (() => string | null) | null = null;
+
+export function registerOwnProfileStoreUserIdReader(reader: () => string | null): void {
+  storeUserIdReader = reader;
+}
+
+/**
+ * True when `userId` matches the signed-in account in `useUserStore` (when
+ * registered) or the local auth session in `authUtils`. Fails closed (`false`)
+ * for guests, strangers, or signed-out sessions without statically importing
+ * Zustand stores into `ownProfile.ts`.
+ */
+export function isOwnAuthenticatedUser(userId: string | null | undefined): boolean {
+  if (!userId || userId === 'guest') return false;
+  const globalReader = (
+    globalThis as { __caOwnProfileUserIdReader?: (() => string | null) | undefined }
+  ).__caOwnProfileUserIdReader;
+  const activeReader = storeUserIdReader ?? globalReader ?? null;
+  const storeUid = typeof activeReader === 'function' ? activeReader() : null;
+  if (storeUid) return storeUid === userId;
+  const readSessionFn =
+    'readLocalSession' in authUtilsMod ? authUtilsMod.readLocalSession : undefined;
+  const sessionUid = typeof readSessionFn === 'function' ? (readSessionFn()?.userId ?? null) : null;
+  return Boolean(sessionUid && sessionUid === userId);
+}
 
 /** The columns of public.profiles only their owner and platform staff read. */
 export const PRIVATE_PROFILE_COLUMNS = [
@@ -55,6 +82,7 @@ export const PRIVATE_PROFILE_COLUMNS = [
 ] as const;
 
 export const OWN_PROFILE_CACHE_TTL_MS = 2_000;
+export const OWN_PROFILE_FRESH_COALESCE_MS = 50;
 const OWN_PROFILE_CACHE_MAX_USERS = 16;
 
 export interface OwnProfileOptions {
@@ -85,9 +113,20 @@ const CANONICAL_SOURCE_COLUMNS = [
   'player_number',
   'diamonds',
   'login_streak',
+  'streak_days',
+  'level',
+  'total_hands_played',
   'bio',
   'player_tags',
   'settings',
+  'role',
+  'is_admin',
+  'phone_verified',
+  'sounds_enabled',
+  'vibrations_enabled',
+  'club_arena_tos_accepted_at',
+  'club_arena_tos_revision',
+  'status',
 ] as const;
 
 const CANONICAL_SOURCE_COLUMN_SET = new Set<string>(CANONICAL_SOURCE_COLUMNS);
@@ -115,6 +154,9 @@ interface InFlightOwnProfileEntry {
   promise: Promise<{ data: Record<string, unknown> | null; error: unknown }>;
   controller: AbortController;
   waiters: Set<symbol>;
+  startedAt: number;
+  isFresh: boolean;
+  generation: number;
 }
 
 interface RpcScopeState {
@@ -285,36 +327,78 @@ function nativeOwnProfileDoor(userId: string) {
   return supabase.rpc('get_my_full_profile').eq('id', userId);
 }
 
-function rawOwnProfileDoor(userId: string): ReturnType<typeof nativeOwnProfileDoor> {
-  if (typeof (supabase as unknown as { rpc?: unknown })?.rpc !== 'function') {
-    const fromFn = (supabase as unknown as { from?: (table: string) => unknown })?.from;
-    if (typeof fromFn === 'function') {
-      return (fromFn('profiles') as ReturnType<typeof nativeOwnProfileDoor>).eq('id', userId);
-    }
+function fromProfilesDoor(userId: string): ReturnType<typeof nativeOwnProfileDoor> {
+  const fromFn = (supabase as unknown as { from?: (table: string) => any })?.from;
+  if (typeof fromFn !== 'function') {
+    return nativeOwnProfileDoor(userId);
   }
-  return nativeOwnProfileDoor(userId);
+  const table = fromFn.call(supabase, 'profiles');
+  if (table && typeof table.eq === 'function') {
+    return table.eq('id', userId);
+  }
+  return {
+    select(columns?: string) {
+      const selected = table.select(columns);
+      return selected && typeof selected.eq === 'function' ? selected.eq('id', userId) : selected;
+    },
+  } as unknown as ReturnType<typeof nativeOwnProfileDoor>;
+}
+
+function rawOwnProfileDoor(userId: string): ReturnType<typeof nativeOwnProfileDoor> {
+  const rpcFn = (supabase as unknown as { rpc?: (fn: string) => any })?.rpc;
+  const fromFn = (supabase as unknown as { from?: (table: string) => any })?.from;
+  if (typeof rpcFn !== 'function') {
+    if (typeof fromFn === 'function') {
+      return fromProfilesDoor(userId);
+    }
+    return nativeOwnProfileDoor(userId);
+  }
+  const rpcResult = rpcFn.call(supabase, 'get_my_full_profile');
+  if (rpcResult && typeof rpcResult.eq === 'function') {
+    return rpcResult.eq('id', userId);
+  }
+  if (typeof fromFn === 'function') {
+    return fromProfilesDoor(userId);
+  }
+  return rpcResult as ReturnType<typeof nativeOwnProfileDoor>;
 }
 
 function executeCoalescedOwnProfileRead(
   scope: RpcScopeState,
   userId: string,
   specs: readonly SelectSpec[],
-  callerSignal: AbortSignal | null
+  callerSignal: AbortSignal | null,
+  isFresh = false
 ): Promise<{ data: Record<string, unknown> | null; error: unknown }> {
   if (callerSignal?.aborted) {
     return Promise.reject(abortReasonOf(callerSignal));
   }
 
   const now = Date.now();
-  const cached = scope.cache.get(userId);
-  if (cached && now >= cached.fetchedAt && now - cached.fetchedAt < OWN_PROFILE_CACHE_TTL_MS) {
-    return Promise.resolve({
-      data: projectOwnProfileRow(cached.row, specs),
-      error: null,
-    });
+  if (isFresh) {
+    scope.cache.delete(userId);
+  } else {
+    const cached = scope.cache.get(userId);
+    if (cached && now >= cached.fetchedAt && now - cached.fetchedAt < OWN_PROFILE_CACHE_TTL_MS) {
+      return Promise.resolve({
+        data: projectOwnProfileRow(cached.row, specs),
+        error: null,
+      });
+    }
   }
 
   let entry = scope.inFlight.get(userId);
+  if (entry && isFresh) {
+    const reusableFresh =
+      entry.isFresh &&
+      entry.generation === scope.generation &&
+      now >= entry.startedAt &&
+      now - entry.startedAt <= OWN_PROFILE_FRESH_COALESCE_MS;
+    if (!reusableFresh) {
+      scope.inFlight.delete(userId);
+      entry = undefined;
+    }
+  }
   if (!entry) {
     const controller = new AbortController();
     const generationAtStart = scope.generation;
@@ -341,7 +425,14 @@ function executeCoalescedOwnProfileRead(
       return { data, error };
     });
 
-    const created: InFlightOwnProfileEntry = { promise, controller, waiters };
+    const created: InFlightOwnProfileEntry = {
+      promise,
+      controller,
+      waiters,
+      startedAt: now,
+      isFresh,
+      generation: generationAtStart,
+    };
     entry = created;
     scope.inFlight.set(userId, created);
 
@@ -405,6 +496,79 @@ function executeCoalescedOwnProfileRead(
   });
 }
 
+/**
+ * Serve a public-column self-read from the `2,000 ms` `ownProfile` L1 cache or
+ * coalesce onto an already in-flight `get_my_full_profile` RPC when `userId` is
+ * the signed-in owner. Returns `null` when cold, for other users, or when an
+ * isolated browser fixture does not mock `get_my_full_profile` (returning null
+ * or an error), allowing callers to fall through cleanly to their standard
+ * `supabase.from('profiles')` table query.
+ */
+export function readCachedOrInFlightOwnProfile<T = Record<string, unknown>>(
+  userId: string,
+  columns: string,
+  callerSignal?: AbortSignal | null
+): Promise<{ data: T; error: null } | null> {
+  if (callerSignal?.aborted) {
+    return Promise.reject(abortReasonOf(callerSignal));
+  }
+  if (!userId || !isOwnAuthenticatedUser(userId)) {
+    return Promise.resolve(null);
+  }
+  const specs = parseSelectSpecs(columns);
+  if (!specs) return Promise.resolve(null);
+  const rpcFn = (supabase as unknown as { rpc?: unknown })?.rpc;
+  const scope = hasLiveMasterBusInvalidation() ? getRpcScope(rpcFn) : null;
+  if (!scope) return Promise.resolve(null);
+
+  const now = Date.now();
+  const cached = scope.cache.get(userId);
+  if (cached && now >= cached.fetchedAt && now - cached.fetchedAt < OWN_PROFILE_CACHE_TTL_MS) {
+    return Promise.resolve({
+      data: projectOwnProfileRow(cached.row, specs) as T,
+      error: null,
+    });
+  }
+
+  const activeEntry = scope.inFlight.get(userId);
+  if (!activeEntry) {
+    return Promise.resolve(null);
+  }
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onCallerAbort = () => {
+      if (settled) return;
+      settled = true;
+      reject(abortReasonOf(callerSignal!));
+    };
+    if (callerSignal) {
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+    activeEntry.promise.then(
+      (res) => {
+        if (callerSignal) callerSignal.removeEventListener('abort', onCallerAbort);
+        if (settled) return;
+        settled = true;
+        if (res.error || !res.data) {
+          resolve(null);
+          return;
+        }
+        resolve({
+          data: projectOwnProfileRow(res.data, specs) as T,
+          error: null,
+        });
+      },
+      () => {
+        if (callerSignal) callerSignal.removeEventListener('abort', onCallerAbort);
+        if (settled) return;
+        settled = true;
+        resolve(null);
+      }
+    );
+  });
+}
+
 /** The owner door: the signed-in player's own profile row, filtered by id. */
 export function ownProfile(
   userId: string,
@@ -413,14 +577,27 @@ export function ownProfile(
   if (!userId) {
     return rawOwnProfileDoor(userId);
   }
-  if (options?.fresh) {
-    invalidateOwnProfileCache(userId);
-    return rawOwnProfileDoor(userId);
-  }
+  const isFresh = options?.fresh === true;
   const rpcFn = (supabase as unknown as { rpc?: unknown })?.rpc;
   const scope = hasLiveMasterBusInvalidation() ? getRpcScope(rpcFn) : null;
   if (!scope) {
+    if (isFresh) invalidateOwnProfileCache(userId);
     return rawOwnProfileDoor(userId);
+  }
+  if (isFresh) {
+    scope.cache.delete(userId);
+    const existing = scope.inFlight.get(userId);
+    if (existing) {
+      const now = Date.now();
+      const reusableFresh =
+        existing.isFresh &&
+        existing.generation === scope.generation &&
+        now >= existing.startedAt &&
+        now - existing.startedAt <= OWN_PROFILE_FRESH_COALESCE_MS;
+      if (!reusableFresh) {
+        scope.inFlight.delete(userId);
+      }
+    }
   }
 
   const buildChain = (columns: string | undefined, signal: AbortSignal | null): any => {
@@ -440,7 +617,7 @@ export function ownProfile(
       },
       maybeSingle() {
         if (!specs) return fallback().maybeSingle();
-        return executeCoalescedOwnProfileRead(scope, userId, specs, signal);
+        return executeCoalescedOwnProfileRead(scope, userId, specs, signal, isFresh);
       },
       single() {
         return fallback().single(); // single-allow: delegates caller's explicit .single() builder method unchanged

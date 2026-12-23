@@ -178,7 +178,8 @@ it('hides offers the player has used or cannot get', async () => {
 it('states the amount, the play through, the limit and that payment is automatic', async () => {
   const invite = vi.fn();
   page(invite);
-  const row = await screen.findByText('Refer A Friend');
+  /* The title sits on the card's banner; the card itself is the button. */
+  const row = (await screen.findByText('Refer A Friend')).closest('button') as HTMLButtonElement;
   for (const words of [
     '10 Chips When They Join',
     'Paid Automatically',
@@ -242,6 +243,7 @@ it('tells the inviter where each friend stands and why one did not count', () =>
     ({ id: 'x', name: 'Ann', state, reason }) as Parameters<typeof friendLine>[0];
   expect(friendLine(f('waiting_email'), null)).toBe('Waiting On Email');
   expect(friendLine(f('waiting_phone'), null)).toBe('Waiting On Phone');
+  expect(friendLine(f('waiting_join'), null)).toBe('Waiting For Them To Join The Club');
   expect(friendLine(f('not_counted', 'shared_device'), null)).toContain('Same Device');
   expect(friendLine(f('earned'), 'weekly_budget')).toContain("This Week's Rewards Are Used Up");
   expect(friendLine(f('earned'), null)).toContain('Ready To Claim');

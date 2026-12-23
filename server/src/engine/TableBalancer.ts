@@ -1,3 +1,4 @@
+import { deadButtonPositions, type LastBlindSeats } from './deadButton.js';
 import { reportError } from '../services/errorReporter.js';
 
 /**
@@ -44,12 +45,26 @@ export interface BalancerTable {
    * chair removes a candidate without distorting anybody's hops-to-big-blind.
    */
   reservedSeats?: number[];
+  /**
+   * 2026-12-22: the small and big blind seats of the last hand this table
+   * dealt. The table deals by the dead-button rule (deadButton.ts), so a chair
+   * is judged by the same function the deal uses, not by walking the button.
+   */
+  blindAnchors?: LastBlindSeats | null;
+  /**
+   * 2026-12-22: how long the hand in progress has run, null between hands,
+   * undefined when unknown. Breaks a tie between equally full destinations:
+   * the table whose next deal comes soonest takes the player.
+   */
+  handAgeMs?: number | null;
 }
 
 export interface BalancerPlayer {
   userId: string;
   stack: number;
   seat: number;
+  /** 2026-12-22: moved here and not dealt a hand yet; moved again only last. */
+  notDealtYet?: boolean;
 }
 
 export interface CalculateMovesOptions {
@@ -96,6 +111,8 @@ export interface SeatChoice {
   seat: number;
   /** Hops-to-big-blind of the chosen seat, or null when the blind order is unknown. */
   hops: number | null;
+  /** 2026-12-22: every free chair here would sit the next hand out. */
+  waits?: boolean;
 }
 
 export interface BalanceScore {
@@ -273,6 +290,37 @@ function readyBreakSource(table: BalancerTable): boolean {
 }
 
 /**
+ * True when a player arriving in `seat` would sit out the next hand.
+ *
+ * Owner ruling 2026-11-11: a tournament arrival is dealt in at once unless the
+ * button is about to land on that very chair, and then plays as soon as it has
+ * passed. The engine reads that chair from deadButtonPositions
+ * (ServerTableEngineBase.admitMovedSeats). The balancer used to work it out by
+ * walking the button over occupied seats, which is a different rule whenever a
+ * blind has just busted or an empty chair lies between the blinds, and so it
+ * seated players exactly where the deal would hold them: 48 of 862 moves in
+ * Nightly 35K on 2026-12-22. Same function, same answer.
+ */
+export function arrivalWaitsForButton(table: BalancerTable, seat: number): boolean {
+  if (!table.blindAnchors) return false;
+  const ring = [...table.players.map((p) => p.seat), seat];
+  const next = deadButtonPositions(ring, table.blindAnchors);
+  return next !== null && next.button === seat && next.button !== next.smallBlindSeat;
+}
+
+/** Larger is sooner: between hands first, then the longest running hand. */
+function dealsSoonest(table: BalancerTable): number {
+  if (table.handAgeMs === undefined) return -1;
+  return table.handAgeMs === null ? Number.MAX_SAFE_INTEGER : table.handAgeMs;
+}
+
+/** Players who have not played a hand at this table yet are moved last. */
+function unplayedLast(players: BalancerPlayer[]): BalancerPlayer[] {
+  if (!players.some((p) => p.notDealtYet)) return players;
+  return [...players.filter((p) => !p.notDealtYet), ...players.filter((p) => p.notDealtYet)];
+}
+
+/**
  * The chair a moving player takes at `table`, by blind position (see
  * TableBalancer.findOpenSeat for the rule). A pure function of the table, so
  * the planner and the move itself choose by exactly the same rule.
@@ -291,6 +339,10 @@ export function chooseOpenSeat(
     if (!occupiedSeats.has(seat)) free.push(seat);
   }
   if (free.length === 0) return { seat: -1, hops: null };
+  // A chair that would sit the next hand out is used only when no other is free.
+  const dealtAtOnce = free.filter((seat) => !arrivalWaitsForButton(table, seat));
+  const waits = dealtAtOnce.length === 0 ? { waits: true } : {};
+  if (dealtAtOnce.length > 0) free.splice(0, free.length, ...dealtAtOnce);
 
   const ring = table.players.map((p) => p.seat);
   // The big blind of the hand the destination has just DEALT. Passed in by
@@ -298,7 +350,7 @@ export function chooseOpenSeat(
   // drift as this method fills seats with the players being moved in.
   const bbSeat =
     opts?.bbSeat !== undefined ? opts.bbSeat : currentBigBlindSeat(ring, table.buttonSeat);
-  if (bbSeat === null || !occupiedSeats.has(bbSeat)) return { seat: free[0], hops: null };
+  if (bbSeat === null || !occupiedSeats.has(bbSeat)) return { seat: free[0], hops: null, ...waits };
 
   const scored = free
     .map((seat) => ({ seat, hops: hopsToBigBlind(ring, bbSeat, seat) }))
@@ -315,9 +367,9 @@ export function chooseOpenSeat(
 
   if (sourceHops != null) {
     const sameOrEarlier = pool.filter((c) => c.hops <= sourceHops);
-    if (sameOrEarlier.length > 0) return sameOrEarlier[sameOrEarlier.length - 1];
+    if (sameOrEarlier.length > 0) return { ...sameOrEarlier[sameOrEarlier.length - 1], ...waits };
   }
-  return pool[0];
+  return { ...pool[0], ...waits };
 }
 
 export class TableBalancer {
@@ -427,7 +479,14 @@ export class TableBalancer {
         (a, b) =>
           b.playerCount - a.playerCount || sourcePreference(b.tableId) - sourcePreference(a.tableId)
       );
-    const underSeated = sortedByCount.filter((t) => t.playerCount < t.target);
+    // Among equally short destinations: one that can deal the arrival in at
+    // once, then the one whose next deal comes soonest (2026-12-22).
+    const soonerDestination = (a: BalancerTable, b: BalancerTable): number =>
+      (chooseOpenSeat(a).waits ? 1 : 0) - (chooseOpenSeat(b).waits ? 1 : 0) ||
+      dealsSoonest(b) - dealsSoonest(a);
+    const underSeated = sortedByCount
+      .filter((t) => t.playerCount < t.target)
+      .sort((a, b) => b.playerCount - a.playerCount || soonerDestination(a, b));
 
     const moves: MoveInstruction[] = [];
 
@@ -453,9 +512,12 @@ export class TableBalancer {
       // rule — fair because they pay exactly one BB, at the destination). Falls
       // back to smallest-stack ("least disruptive") when the button seat is
       // unknown or the table is too small for a meaningful blind order.
-      const movablePlayers =
+      // A player who has not played a hand here yet is moved again only when
+      // nobody else can go (2026-12-22).
+      const movablePlayers = unplayedLast(
         orderPlayersForMove(over.players, over.buttonSeat) ??
-        [...over.players].sort((a, b) => a.stack - b.stack);
+          [...over.players].sort((a, b) => a.stack - b.stack)
+      );
 
       // B2: snapshot the SOURCE blind cycle before anything is moved, so each
       // player can be re-seated at the same point in the destination's cycle.
@@ -672,6 +734,7 @@ export class TableBalancer {
         (a, b) =>
           (a.playerCount === 0 ? 1 : 0) - (b.playerCount === 0 ? 1 : 0) ||
           (shortSource ? b.playerCount - a.playerCount : a.playerCount - b.playerCount) ||
+          (shortSource ? 0 : dealsSoonest(b) - dealsSoonest(a)) ||
           (shortSource ? a.tableId.localeCompare(b.tableId) : 0)
       );
       const sourceHops =
@@ -680,16 +743,19 @@ export class TableBalancer {
       let toSeat = -1;
       for (const candidate of targets) {
         if (!(candidate.playerCount > 0 && candidate.playerCount < candidate.maxSeats)) continue;
+        // Only an equally full table may stand in for one whose every free
+        // chair would sit the player out; fullness is never traded for it.
+        if (target && candidate.playerCount !== target.playerCount) break;
         const choice = this.findOpenSeat(candidate, {
           bbSeat: destinationBB.get(candidate.tableId) ?? null,
           sourceHops,
         });
         // Roster reservations can occupy every otherwise empty chair. Try
         // the next destination before advancing to another source player.
-        if (choice.seat === -1) continue;
+        if (choice.seat === -1 || (target && choice.waits)) continue;
         target = candidate;
         toSeat = choice.seat;
-        break;
+        if (!choice.waits) break;
       }
       if (!target) break;
 

@@ -99,6 +99,10 @@ function fullEntry(): HorseDecisionRecordEntry {
       cs: ['phase13:operation_budget'],
       gs: 0.5,
       sk: 1,
+      // the branch that decided (branchrec24, 2026-12-22)
+      b: 'f.ev_call',
+      ba: 'call',
+      in: { s: 'mc_reads', e: 0.4123, q: 0.3871, p: 0.25, n: 0.28 },
     },
     {
       seat: 2,
@@ -139,7 +143,7 @@ describe('a stored decision record keeps every entry field', () => {
     expect(new Set(HORSE_DECISION_RECORD_ENTRY_FIELDS).size).toBe(
       HORSE_DECISION_RECORD_ENTRY_FIELDS.length
     );
-    for (const f of ['or', 'cs', 'gs', 'sk', 'w', 'hi', 'ov'])
+    for (const f of ['or', 'cs', 'gs', 'sk', 'w', 'hi', 'ov', 'b', 'ba', 'in'])
       expect(HORSE_DECISION_RECORD_ENTRY_FIELDS).toContain(f);
     expect(sorted(Object.keys(fullEntry()))).toEqual(sorted(HORSE_DECISION_RECORD_ENTRY_FIELDS));
   });
