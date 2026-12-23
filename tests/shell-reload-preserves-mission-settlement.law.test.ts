@@ -28,6 +28,7 @@ const challenge = { id: 'mission', tier: 'daily', challenge: { name: 'Mission' }
 const paid = {
   claimedIds: ['mission'],
   alreadyClaimedIds: [],
+  limitedIds: [],
   diamondsCredited: 2,
   challengeDiamonds: 2,
   milestoneDiamonds: 0,

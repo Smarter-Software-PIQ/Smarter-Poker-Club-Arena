@@ -178,6 +178,11 @@ export interface ClaimBatchResult {
   retired?: boolean;
   claimedIds: string[];
   alreadyClaimedIds: string[];
+  /**
+   * Rewards the combined activity cap held back. They are still in the vault and can be claimed on
+   * a later date; a large one may have been paid in part by this claim.
+   */
+  limitedIds: string[];
   /** @deprecated Compatibility alias for challengeDiamonds. */
   diamonds: number;
   /** Diamonds earned by the mission contracts in this claim. */
@@ -952,6 +957,7 @@ class DailyChallengeServiceClass {
       retired: true,
       claimedIds: [],
       alreadyClaimedIds: ids,
+      limitedIds: [],
       diamonds: 0,
       challengeDiamonds: 0,
       milestoneDiamonds: 0,
@@ -1658,11 +1664,17 @@ class DailyChallengeServiceClass {
       paid.alreadyClaimedIds,
       'previously claimed challenge'
     );
-    if (claimedIds.some((id) => alreadyClaimedIds.includes(id))) {
+    // Receipts written before the activity cap have no limitedIds: nothing was held back.
+    const limitedIds =
+      paid.limitedIds === undefined
+        ? []
+        : normalizeReceiptIds(paid.limitedIds, 'limited challenge');
+    const settledIds = new Set([...claimedIds, ...alreadyClaimedIds]);
+    const answeredIds = new Set([...settledIds, ...limitedIds]);
+    if (answeredIds.size !== claimedIds.length + alreadyClaimedIds.length + limitedIds.length) {
       return invalidDailyMissionReceipt(context, 'overlapping claim');
     }
-    const settledIds = new Set([...claimedIds, ...alreadyClaimedIds]);
-    if (settledIds.size !== ids.length || ids.some((id) => !settledIds.has(id))) {
+    if (answeredIds.size !== ids.length || ids.some((id) => !answeredIds.has(id))) {
       return invalidDailyMissionReceipt(context, 'incomplete claim coverage');
     }
     const replayed = readReceiptBoolean(paid.replayed, context, 'claim replay state');
@@ -1724,7 +1736,7 @@ class DailyChallengeServiceClass {
     if (
       diamonds !== challengeDiamonds ||
       diamondsCredited !== challengeDiamonds + milestoneDiamonds ||
-      (claimedIds.length === 0 && diamondsCredited !== 0) ||
+      (claimedIds.length === 0 && limitedIds.length === 0 && diamondsCredited !== 0) ||
       settlementDiamondBalance < diamondsCredited ||
       receiptTotalClaimed < settledIds.size ||
       receiptTotalDiamondsEarned < diamondsCredited
@@ -1760,7 +1772,7 @@ class DailyChallengeServiceClass {
     const totalDiamondsEarned = dashboard?.stats.totalDiamondsEarned ?? receiptTotalDiamondsEarned;
     const vault = dashboard?.vault ?? receiptVault;
 
-    if (claimedIds.length > 0) {
+    if (claimedIds.length > 0 || diamondsCredited > 0) {
       masterBus.emit('BALANCE_UPDATED', { source: 'daily_challenge_claim', userId });
       if (diamondsCredited > 0) {
         masterBus.emit('DIAMOND_BALANCE_CHANGED', {
@@ -1776,6 +1788,7 @@ class DailyChallengeServiceClass {
       replayed,
       claimedIds,
       alreadyClaimedIds,
+      limitedIds,
       diamonds,
       challengeDiamonds,
       milestoneDiamonds,
