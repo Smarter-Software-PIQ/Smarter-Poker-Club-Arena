@@ -100,6 +100,8 @@ function PromotionsAccount({
   const [guide, setGuide] = useState<InstallPlatform>();
   useEffect(() => setGuide(undefined), [location.key]);
   const [visiblePromoCards, setVisiblePromoCards] = useState(new Set<number>());
+  /* A press anywhere on an offer opens it (Dan, 2026-12-22). */
+  const [openPromo, setOpenPromo] = useState<string | null>(null);
   const loadPromotionsRef = useRef(async () => {});
   const isMounted = useIsMounted();
   const accountEpoch = accountScope.current.epoch;
@@ -481,6 +483,7 @@ function PromotionsAccount({
           onTournament={(id) => navigate(withClubContext('/tournaments/' + id, offerClub.id))}
           onSummary={setMemberOffers}
           view={view}
+          playerNumber={profileOwner === user.id ? playerNumber : null}
         />
       )}
       {user?.id && canWatchTutorial(location.pathname) && (
@@ -557,6 +560,13 @@ function PromotionsAccount({
                     className={`promo-row arena-ledger-row${visiblePromoCards.has(index) ? ' promo-row--shown' : ''}`}
                     data-type={promo.type}
                   >
+                    <button
+                      type="button"
+                      className="promo-row__open"
+                      aria-expanded={openPromo === promo.id}
+                      aria-label={`${promo.title} Details`}
+                      onClick={() => setOpenPromo(openPromo === promo.id ? null : promo.id)}
+                    />
                     <span className="promo-row__render" aria-hidden="true">
                       <ThrowableImage
                         throwableId={getTypeRender(promo.type)}
@@ -597,6 +607,18 @@ function PromotionsAccount({
                           </span>
                         )}
                       </span>
+                      {openPromo === promo.id && (
+                        <span className="promo-row__details">
+                          <span>
+                            {running
+                              ? 'Running Now'
+                              : new Date(promo.start_date) > now
+                                ? `Starts ${formatDate(promo.start_date)}`
+                                : `Ended ${formatDate(promo.end_date)}`}
+                          </span>
+                          <span>{promo.requirements || 'Open To Every Member Of This Club.'}</span>
+                        </span>
+                      )}
                       {/* Leaderboard promotions carry their standings in the same row. */}
                       {promo.type === 'leaderboard' && (
                         <span className="promo-row__board">

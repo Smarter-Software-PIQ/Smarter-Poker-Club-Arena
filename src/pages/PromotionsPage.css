@@ -49,6 +49,41 @@
   opacity: 1;
   transform: translateY(0);
 }
+/* The whole row is the press that opens it; the standings stay pressable. */
+.promo-row {
+  position: relative;
+}
+.promo-row__open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.promo-row__open:focus-visible {
+  outline: 2px solid #8adcff;
+  outline-offset: -2px;
+}
+.promo-row__open:active {
+  background: rgb(138 220 255 / 0.08);
+}
+.promo-row__board {
+  position: relative;
+  z-index: 2;
+}
+.promo-row__details {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #335478;
+  color: #dce5ef;
+  font:
+    500 14px/1.4 Inter,
+    sans-serif;
+}
 
 .promo-row__render {
   flex: 0 0 auto;

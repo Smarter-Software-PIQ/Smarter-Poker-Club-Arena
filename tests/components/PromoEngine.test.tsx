@@ -129,10 +129,81 @@ it('an offer still to open, or an owner looking at one, is not greyed out', asyn
   const ahead = (await screen.findByText('Midnight Drop')).closest('button') as HTMLButtonElement;
   const mine = screen.getByText('25% First Deposit Bonus').closest('button') as HTMLButtonElement;
   for (const card of [ahead, mine]) {
-    expect(card.disabled).toBe(true);
     expect(card.className).toContain('promo-card--ahead');
+    // A press anywhere on a promo opens it (Dan, 2026-12-22).
+    expect(card.disabled).toBe(false);
+    expect(card.getAttribute('aria-expanded')).toBe('false');
   }
   expect(mine.dataset.action).toBe('Preview');
+  fireEvent.click(ahead);
+  expect(ahead.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole('list', { name: 'Midnight Drop Details' }).textContent).toContain(
+    '5 Promo Chips'
+  );
+});
+
+it('a first deposit is a text to the host, already written', async () => {
+  campaigns = [{ ...deposit, state: 'deposit', amount: 0, contact_phone: '+17085550100' }];
+  page();
+  const card = (await screen.findByText('25% First Deposit Bonus')).closest('a')!;
+  expect(card.dataset.action).toBe('Text To Deposit');
+  expect(card.textContent).toContain('Text 708-555-0100 To Make Your First Deposit');
+  const href = decodeURIComponent(card.getAttribute('href')!);
+  expect(href.startsWith('sms:+17085550100?&body=Hi, I Would Like To Make My First Deposit')).toBe(
+    true
+  );
+  expect(href).toContain('25% First Deposit Bonus');
+});
+
+it('tells a host the bonus is off, and turns it on only with a number', async () => {
+  campaigns = [{ ...deposit, state: 'blocked', reason: 'setup', amount: 0 }];
+  const host = {
+    allowed: true,
+    scope: 'agent',
+    title: 'First Deposit Bonus',
+    match_percent: 25,
+    ceiling: 250,
+    enabled: false,
+    phone: null,
+    max_bonus: 250,
+    club_on: true,
+  };
+  const saved: unknown[] = [];
+  mock.rpc.mockImplementation(async (name: string, args: { p_payload?: unknown }) => {
+    if (name === 'fn_club_promo_ready') return { data: { campaigns, failed: [] } };
+    if (name === 'fn_club_promo_deposit_host') {
+      if (!args.p_payload) return { data: host };
+      saved.push(args.p_payload);
+      return { data: { ...host, enabled: true, phone: '+13125550199', max_bonus: 40 } };
+    }
+    return { data: null };
+  });
+  page();
+  const panel = await screen.findByRole('region', { name: 'First Deposit Bonus Switch' });
+  const card = screen
+    .getAllByText('25% First Deposit Bonus')
+    .map((el) => el.closest('button'))
+    .find(Boolean)!;
+  expect(card.dataset.action).toBe('Turn On');
+  expect(card.textContent).toContain('Turn It On And Link Your Mobile Number');
+  expect(panel.textContent).toContain('Your Downline Do Not See This Bonus Until You Turn It On');
+  fireEvent.click(screen.getByRole('button', { name: 'Turn On' }));
+  expect(await screen.findByText('Enter Your Mobile Number With Its Area Code First')).toBeTruthy();
+  expect(saved).toHaveLength(0);
+  fireEvent.change(screen.getByLabelText('Your Mobile Number'), {
+    target: { value: '(312) 555-0199' },
+  });
+  fireEvent.change(screen.getByLabelText('Most Bonus For One Player'), {
+    target: { value: '400' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Turn On' }));
+  expect(await screen.findByText('Set The Most Bonus From 1 To 250 Chips')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Most Bonus For One Player'), { target: { value: '40' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Turn On' }));
+  expect(
+    await screen.findByText('The Bonus Is On. Your Downline Can Text You To Deposit')
+  ).toBeTruthy();
+  expect(saved).toEqual([{ enabled: true, phone: '+13125550199', max_bonus: 40 }]);
 });
 
 it('a micro task opens its steps and link, then sends what the player did', async () => {
