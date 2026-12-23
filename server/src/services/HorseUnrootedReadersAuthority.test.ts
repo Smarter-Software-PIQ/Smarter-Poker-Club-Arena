@@ -364,7 +364,7 @@ describe('observe-only horse readers bind to process root outside tournament dat
       'utf8'
     );
     expect(settlementSrc).toMatch(
-      /bindToProcessRoot\(async \(\) => \{\s*try \{\s*const \{ error: offerPersistError \} = await supabase\s*\.from\('rabbit_hunt_offers'\)\s*\.upsert\(/
+      /bindToProcessRoot\(async \(\) => \{\s*await runInBackgroundDbLane\('rabbit_hunt_offers', async \(\) => \{\s*try \{\s*const \{ error: offerPersistError \} = await supabase\s*\.from\('rabbit_hunt_offers'\)\s*\.upsert\(/
     );
   });
 

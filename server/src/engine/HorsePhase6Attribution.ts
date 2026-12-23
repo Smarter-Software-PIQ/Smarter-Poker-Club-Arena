@@ -39,6 +39,12 @@ import { horsePolicyDealtPlayers } from './multiway/DealtSeatCensus.js';
 import { holeCardCount, isOmahaVariant, isShortDeckVariant } from './VariantRules.js';
 import { isFixedLimitVariant, isPotLimitVariant } from './BettingStructure.js';
 import { NASH_V2_CALL_MAX_BB } from './HorseNashPushFoldV2.js';
+import {
+  deadSmallBlindRing,
+  seatRing,
+  seatRolesReadThePosts,
+  type PostedBlindSeats,
+} from './HorseSeatRoles.js';
 
 export type Phase6ReferenceRoute =
   | 'legacy_preflop'
@@ -404,6 +410,11 @@ function sourceVariantFacts(s: HorseGameStateV2) {
 /** Source classifier's public-census path. Null is a legacy cash ring whose
  * old classifier may depend on private card presence; do not read or infer it.
  * This duplicates routing, not strategy thresholds or atlas shift arithmetic. */
+/** The posts the recorded decision read its seat roles from: its own opts say whether the option was on. */
+const snapshotPosts = (snapshot: Phase6Snapshot): PostedBlindSeats | undefined =>
+  seatRolesReadThePosts(snapshot.opts) && snapshot.gameState.blindSeats?.smallBlind === null
+    ? snapshot.gameState.blindSeats
+    : undefined;
 function publicReferencePosition(heroSeat: number, snapshot: Phase6Snapshot) {
   const s = snapshot.gameState,
     v13 = snapshot.opts?.v13 !== false;
@@ -418,14 +429,7 @@ function publicReferencePosition(heroSeat: number, snapshot: Phase6Snapshot) {
     .map((p) => p.seat)
     .sort((a, b) => a - b);
   if (s.dealerSeat === undefined || inHand.length < 2) return 'middle';
-  const order: number[] = [];
-  let cursor = s.dealerSeat;
-  for (let i = 0; i < inHand.length; i++) {
-    const next = inHand.find((seat) => seat > cursor) ?? inHand[0];
-    order.push(next);
-    cursor = next;
-    if (order.length > 1 && next === order[0]) break;
-  }
+  const order = seatRing(s.dealerSeat, inHand, snapshotPosts(snapshot));
   const index = order.indexOf(heroSeat),
     n = order.length;
   if (index === -1) return 'middle';
@@ -986,9 +990,10 @@ export function horsePhase6AttributionMismatch(
         s.currentBet <= bb * 2.2;
       if (!straddle && history.length === 0 && s.currentBet > bb * 1.05)
         raises = s.currentBet > bb * 4.5 ? 2 : 1;
-      const heroPosition = tournamentPositionForSeat(hero.seat, s.dealerSeat, seats);
+      const posted = snapshotPosts(snapshot);
+      const heroPosition = tournamentPositionForSeat(hero.seat, s.dealerSeat, seats, posted);
       const raiserPosition =
-        last >= 0 ? tournamentPositionForSeat(last, s.dealerSeat, seats) : null;
+        last >= 0 ? tournamentPositionForSeat(last, s.dealerSeat, seats, posted) : null;
       const opponent =
         last >= 0
           ? s.players.find(
@@ -1043,7 +1048,10 @@ export function horsePhase6AttributionMismatch(
       const anteType =
         s.tournament.anteType ??
         (s.bigBlindAnte === true ? 'big_blind' : (s.ante ?? 0) > 0 ? 'per_player' : 'none');
-      if (c.tableSize !== (s.tournament.playersAtTable ?? seats.length))
+      if (
+        c.tableSize !==
+        (deadSmallBlindRing(posted, seats)?.length ?? s.tournament.playersAtTable ?? seats.length)
+      )
         return 'coordinate_table_size';
       if (c.heroPosition !== heroPosition) return 'coordinate_hero_position';
       if (c.raiserPosition !== raiserPosition) return 'coordinate_raiser_position';

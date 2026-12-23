@@ -2507,6 +2507,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           await this.sleep(remaining - lead);
         }
       }
+      this.setLoopPhase?.('dealing');
       return;
     }
     const startBlindRead = (): void => this.startRestBlindRead();
@@ -2857,7 +2858,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       if (this.finalTableDealPaused) return 'final_table_deal';
       if (this.tournamentMovePauseOwners.size > 0) return 'balance_park';
       if (this.weeklyPayoutPauseOwners.size > 0) return 'weekly_payout_pause';
-      if (this.handForHandPaused)
+      if (this.handForHandPaused || this.isHandForHandReleaseBlocked())
         return this.pauseRequiresExplicitResume || this.holdBeforeNextHand
           ? 'tournament_break'
           : 'hand_for_hand';
@@ -3227,6 +3228,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
   protected ensurePreparedHandNumber(): void {
     if (this.preparedHandNumber !== null) return;
+    if (
+      this.preparedHandNumberValue !== null &&
+      Date.now() - this.preparedHandNumberValue.at <=
+        ServerTableEngineDealing.PREPARED_HAND_NUMBER_MAX_AGE_MS &&
+      this.preparedAllocationIsCurrent(this.preparedHandNumberValue.epoch)
+    ) {
+      return;
+    }
     const issuerEpoch = this.allocatorMeasurement?.capture();
     const prepare = () => runWithEventDbPriority('high', () => this.allocateGlobalHandNumber());
     const allocation = this.allocatorMeasurement
@@ -3825,7 +3834,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     return { permitId: String(binding.permit_id), handNumber: String(binding.hand_number) };
   }
 
-  private static readonly SHOWDOWN_LOAD_SEATS_MIN_HOLD_MS = 3_000;
+  private static readonly SHOWDOWN_LOAD_SEATS_MIN_HOLD_MS = 2_000;
   private static readonly SHOWDOWN_LOAD_SEATS_LEAD_MS = 650;
   private static readonly PREPARED_LOAD_SEATS_MAX_AGE_MS = 1_500;
   private preparedLoadSeats: {
@@ -3834,16 +3843,17 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     promise: ReturnType<typeof loadSeatedPlayers>;
   } | null = null;
 
-  protected clearPreparedLoadSeats(): void {
+  protected override clearPreparedLoadSeats(): void {
     this.preparedLoadSeats = null;
   }
 
   /**
-   * On tournament showdowns and all-in showdowns (`resultDisplayMs >= 3000 ms`),
-   * settlement typically finishes 3+ seconds before the hold ends. Launch one
-   * read-only high-priority `loadSeatedPlayers` pre-warm at the tail of the
-   * hold once settlement has already finished and no pause/move/halt stands,
-   * pulling `load_seats` out of the 1,500 ms rest window.
+   * On tournament completion holds (`remainingHoldMs >= 2000 ms`), settlement
+   * typically finishes well before the hold ends. Launch read-only high-priority
+   * `loadSeatedPlayers`, hand-number allocation, and F06 state pre-warm at the
+   * tail of the hold (`650 ms` before `holdDeadlineMs`) once settlement has
+   * already finished and no pause/move/halt stands, pulling those round trips
+   * out of the 1,500 ms rest window.
    */
   protected scheduleShowdownLoadSeatsPrewarm(resultDisplayMs: number): () => void {
     this.clearPreparedLoadSeats();
@@ -3870,6 +3880,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           this.postHandTasksPromise !== null ||
           this.dealingHaltLock ||
           this.isNextHandPaused() ||
+          this.isHandForHandReleaseBlocked() ||
           this.terminalCloseoutPaused ||
           this.tournamentMovePauseOwners.size > 0
         ) {
@@ -3879,6 +3890,17 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         const promise = runWithEventDbPriority('high', () => loadSeatedPlayers(this.tableId));
         promise.catch(() => {});
         this.preparedLoadSeats = { at: Date.now(), arrivalGeneration, promise };
+        if (this.f06CurrentPermit === null) {
+          if (
+            this.hasF06Allocator() ||
+            this.hasF06HandAdmission() ||
+            Object.prototype.hasOwnProperty.call(this, 'allocateGlobalHandNumber') ||
+            Object.prototype.hasOwnProperty.call(this, 'ensurePreparedHandNumber')
+          ) {
+            this.ensurePreparedHandNumber();
+          }
+          this.prefetchF06HandState();
+        }
       },
       delayMs
     );
@@ -4222,10 +4244,17 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         return;
       }
       if (!this.isTournamentTable()) this.retireHandNumberWithForeignManifest(players);
+      this.setLoopPhase?.('deal_allocate');
       this.cashBreachSpan?.enter('deal_allocate');
-      this.handCount = this.takePreparedHandNumber() ?? (await this.allocateGlobalHandNumber());
-      await this.reserveF06Hand(this.handCount);
-      this.cashBreachSpan?.enter('dealing');
+      try {
+        this.handCount = this.takePreparedHandNumber() ?? (await this.allocateGlobalHandNumber());
+        await this.reserveF06Hand(this.handCount);
+      } finally {
+        if (this.loopPhase === 'deal_allocate') {
+          this.setLoopPhase?.('dealing');
+          this.cashBreachSpan?.enter('dealing');
+        }
+      }
       if (this.discardPreparedHandForPause()) return;
       // THE REST GOES ON for a permit reserved under it (hand delay
       // 2026-11-18, F06_RESERVE_LEAD_MS; 2026-11-19, the save moved under it
@@ -5340,12 +5369,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               is_horse: original.is_horse === true,
             };
           });
+          this.setLoopPhase?.('deal_manifest');
           this.cashBreachSpan?.enter('deal_manifest');
           const manifestId = await this.takePreparedCashHandManifest(
             handNumber,
             originalParticipants,
             fundingLease.generation
           );
+          this.setLoopPhase?.('dealing');
           this.cashBreachSpan?.enter('dealing');
           this.currentHandSeatGenerations = bindCashHandManifest(
             this.currentHandSeatGenerations,
@@ -5353,6 +5384,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             originalParticipants
           );
         } catch (error) {
+          if (this.loopPhase === 'deal_manifest') {
+            this.setLoopPhase?.('dealing');
+            this.cashBreachSpan?.enter('dealing');
+          }
           reportError(error, 'Accounting.original_cash_manifest');
         }
         if (!this.running || !this.isCurrentEngine() || this.discardPreparedHandForPause()) return;
@@ -5550,6 +5585,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const preferenceIds = hcPlayers
         .filter((p) => !this.timeBankEngine.hasAutoActivatePreference(this.tableId, p.user_id))
         .map((p) => p.user_id);
+      this.setLoopPhase?.('deal_time_bank_reads');
       this.cashBreachSpan?.enter('deal_time_bank_reads');
       const [tbExtras, autoPreferences] = await Promise.all([
         this.takePreparedTimeBankExtras
@@ -5563,8 +5599,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               // next foreground heartbeat supplies the actual choice.
               return new Map(preferenceIds.map((id) => [id, false]));
             }),
-      ]);
-      this.cashBreachSpan?.enter('dealing');
+      ]).finally(() => {
+        if (this.loopPhase === 'deal_time_bank_reads') {
+          this.setLoopPhase?.('dealing');
+          this.cashBreachSpan?.enter('dealing');
+        }
+      });
       /**
        * THE ENGINE MAY HAVE BEEN TORN DOWN DURING THAT AWAIT (2026-09-06).
        *
@@ -6093,6 +6133,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           ...(attempt.preparedPositions && { preparedPositions: attempt.preparedPositions }),
         },
       };
+      this.setLoopPhase?.('deal_retain_original');
       this.cashBreachSpan?.enter('deal_retain_original');
       try {
         await this.retainOriginalBatch(
@@ -6131,6 +6172,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           this.running &&
           this.isCurrentEngine()
         ) {
+          if (this.abandonRefusedPreparedOriginal(preparedController, refusal)) {
+            // dealHand's finally releases it; the loop reads the seats again.
+            attempt.cause = 'prepared_original_refused';
+            this.dealAbandonedAtRestEnd = true;
+            this.recordRecoveryEvent('prepared_hand_refused_and_redealt', refusal);
+            return;
+          }
           attempt.cause = 'prepared_original_retention_unproven';
           reportError(error, `ServerTableEngine.${this.tableId}.hand_continuation_unproven`);
           this.killForRestart(
@@ -6142,6 +6190,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           return;
         }
         throw error;
+      } finally {
+        if (this.loopPhase === 'deal_retain_original') {
+          this.setLoopPhase?.('dealing');
+          this.cashBreachSpan?.enter('dealing');
+        }
       }
       if (
         this.handController !== preparedController ||
@@ -6150,7 +6203,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         !this.lifecycleCanMutate()
       )
         return;
-      this.cashBreachSpan?.enter('dealing');
+      this.refusedOriginalsInARow = 0;
       this.markRetainedPreparedOriginal(preparedController, original, preparedBatch);
     }
     // THE REST ENDS HERE when the hand was prepared and saved under it (hand
@@ -6240,7 +6293,19 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                 'persistPresenceForRestart',
                 this.persistPresenceForRestart('parked')
               );
-            await this.awaitPauseGate();
+            this.gapSawIdle = true;
+            if (this.cashBreachSpan) {
+              const exclusion =
+                this.nextHandBreachExclusion?.(this.cashBreachSpan.mode, 'parked_for_pause') ??
+                'hand_for_hand';
+              this.cashBreachSpan.exclude(exclusion);
+            }
+            this.setLoopPhase?.('parked_for_pause');
+            try {
+              await this.awaitPauseGate();
+            } finally {
+              this.setLoopPhase?.('dealing');
+            }
             if (!this.running || !this.isCurrentEngine() || !this.lifecycleCanMutate()) return;
             continue;
           }
@@ -6501,11 +6566,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             () => controllerForHand.serializeRecoveryState(),
             () => this.captureContinuationEngine(splitCapture ? 'control' : 'full'),
             (batch, controllerMeta) => {
-              if (!recovered && batch.sequence === 1)
+              const trackRetainStart = !recovered && batch.sequence === 1;
+              if (trackRetainStart) {
+                this.setLoopPhase?.('deal_retain_start');
                 this.cashBreachSpan?.enter('deal_retain_start');
+              }
               const persistStartMs = performance.now();
               return this.retainOriginalBatch(original, seats, batch, controllerMeta).finally(
                 () => {
+                  if (trackRetainStart && this.loopPhase === 'deal_retain_start') {
+                    this.setLoopPhase?.('dealing');
+                    this.cashBreachSpan?.enter('dealing');
+                  }
                   const persistDurationMs = Math.max(
                     0,
                     Math.round(performance.now() - persistStartMs)
@@ -6571,6 +6643,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             finishRestBeforeFirstDispatch
               ? async () => {
                   await this.awaitNextHandRest();
+                  this.setLoopPhase?.('dealing');
                   this.handPreparedUnderTheRest = false;
                   if (!this.handContinuation) {
                     this.snapshotDirty = true;

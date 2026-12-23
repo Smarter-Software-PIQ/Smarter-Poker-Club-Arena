@@ -11,6 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 MIG = ROOT / 'supabase/migrations'
 BEFORE = MIG / '20261222012853_referral_reward_pays_itself_on_verification.sql'
 AFTER = MIG / '20261222164106_a_referral_reward_waits_for_the_friend_to_join_the_club.sql'
+PLAYERS = MIG / '20261222204245_the_ten_chip_referral_reward_is_for_players_only.sql'
 PG = pathlib.Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin'))
 work = pathlib.Path(tempfile.mkdtemp(prefix='mw-ref-'))
 owner = []
@@ -86,6 +87,7 @@ CREATE TABLE anti_cheat_device_sightings(user_id uuid, device_id text);
 CREATE TABLE club_invite_attributions(id uuid PRIMARY KEY, club_id uuid, user_id uuid, inviter_id uuid,
   fresh_signup boolean, status text, block_reason text, claimed_at timestamptz);
 CREATE TABLE union_clubs(union_id uuid, club_id uuid);
+CREATE TABLE unions(id uuid, owner_id uuid);
 CREATE TABLE club_members(club_id uuid, user_id uuid, status text, role text);
 CREATE TABLE smarter_private.midway_referral_campaign(singleton boolean PRIMARY KEY, launched_at timestamptz);
 CREATE TABLE smarter_private.midway_referral_receipts(referee_id uuid PRIMARY KEY, attribution_id uuid, phone_hash text);
@@ -132,6 +134,29 @@ try:
     check('a paid reward stays paid', state(a) == 'paid')
     check('browser roles cannot read the verdict', q(
         "SELECT has_function_privilege('authenticated','smarter_private.midway_referral_verdict(uuid)','EXECUTE')") == 'f')
+
+    # Owner rule, 2026-12-22: "a player only promo".
+    ready, paid_before = friend()[0], a
+    agent = "UPDATE club_members SET role='{}' WHERE user_id='" + INVITER + "'"
+    q(agent.format('agent'))
+    check('BEFORE: an agent earns the player reward', state(ready) == 'earned')
+    helper = re.search(r'CREATE FUNCTION smarter_private\.midway_referral_is_player\([\s\S]*?\$fn\$;', PLAYERS.read_text()).group(0)
+    q(helper + verdict_source(PLAYERS))
+    for role in ('agent', 'super_agent', 'sub_agent', 'owner', 'co_owner'):
+        q(agent.format(role))
+        check(f'an invite from a {role} is players only', state(ready) == 'not_counted:players_only', state(ready))
+    check('a reward already paid stays paid', state(paid_before) == 'paid')
+    q(agent.format('player'))
+    check('the same invite from a player is earned', state(ready) == 'earned')
+    second = 'a41434bb-8d0c-400a-8f0d-000000000002'
+    q(f"INSERT INTO union_clubs VALUES('{MIDWAY}','{second}'); INSERT INTO club_members VALUES('{second}','{INVITER}','active','agent')")
+    check('an agent of another Midway club is not a player here', state(ready) == 'not_counted:players_only')
+    q(f"UPDATE club_members SET status='left' WHERE club_id='{second}'")
+    check('a role in a club they have left does not count', state(ready) == 'earned')
+    q(f"INSERT INTO club_members VALUES(gen_random_uuid(),'{INVITER}','active','agent')")
+    check('nor does a role in a club outside Midway', state(ready) == 'earned')
+    q(f"INSERT INTO unions VALUES('{MIDWAY}','{INVITER}')")
+    check('the union owner is not a player', state(ready) == 'not_counted:players_only')
     print(f'midway referral verdict: {passed} checks passed')
 finally:
     run(owner + [PG / 'pg_ctl', '-D', work / 'd', '-m', 'immediate', 'stop'])
