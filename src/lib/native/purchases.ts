@@ -23,7 +23,7 @@
  */
 
 import { nativePlatform } from '../appBase';
-import { diamondProductId, vipProductId } from '../iapProducts';
+import { diamondProductId } from '../iapProducts';
 
 let configuredFor: string | null = null;
 let configuringFor: string | null = null;
@@ -88,9 +88,11 @@ export async function configurePurchases(userId: string): Promise<boolean> {
   }
 }
 
-export type NativePurchaseRequest =
-  | { kind: 'diamonds'; packageKey: string }
-  | { kind: 'vip'; tier: 'monthly' | 'yearly' | 'annual' };
+/* Diamonds only. VIP is not a store product (2026-12-22): its rows were
+   removed from public.iap_products because they were priced at $9.99 / $99.99
+   against the $1 then $20 ruling, and a store charge for a product the
+   settlement does not know would take the player's money and grant nothing. */
+export type NativePurchaseRequest = { kind: 'diamonds'; packageKey: string };
 
 export interface NativePurchaseResult {
   ok: boolean;
@@ -108,14 +110,13 @@ export async function purchaseNative(
 ): Promise<NativePurchaseResult> {
   const configured = await configurePurchases(userId);
   if (!configured) return { ok: false, error: 'store_not_configured' };
-  const productId =
-    req.kind === 'diamonds' ? diamondProductId(req.packageKey) : vipProductId(req.tier);
+  if (req.kind !== 'diamonds') return { ok: false, error: 'vip_is_not_a_store_product' };
+  const productId = diamondProductId(req.packageKey);
   const { Purchases, PRODUCT_CATEGORY } = await sdk();
   try {
     const { products } = await Purchases.getProducts({
       productIdentifiers: [productId],
-      type:
-        req.kind === 'diamonds' ? PRODUCT_CATEGORY.NON_SUBSCRIPTION : PRODUCT_CATEGORY.SUBSCRIPTION,
+      type: PRODUCT_CATEGORY.NON_SUBSCRIPTION,
     });
     const product = products.find((p) => p.identifier === productId);
     if (!product) return { ok: false, productId, error: 'product_not_in_store' };

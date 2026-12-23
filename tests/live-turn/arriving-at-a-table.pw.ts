@@ -143,6 +143,10 @@ for (const [width, height] of [
     // The player's own screen is never switched for them.
     expect(frames.filter((f) => f.felt !== 'old' || f.players !== 9)).toEqual([]);
     expect(page.url()).toContain(FROM);
+    // Nothing is laid over or above the felt for it (Dan 2026-12-22: no Action
+    // Queue), so the table being played never moves or shrinks.
+    expect(new Set(frames.map((f) => f.box)).size, 'the felt never changes size').toBe(1);
+    await expect(page.getByText(/Action Queue/i)).toHaveCount(0);
   });
 
 test('a reload in the middle of their own turn is not spent under the loading cover', async ({

@@ -25,12 +25,6 @@
   line-height: 1.2;
 }
 
-.lightning-hud__stat {
-  white-space: nowrap;
-  font-weight: 600;
-  color: #cbd5e1;
-}
-
 .lightning-hud__btn {
   appearance: none;
   display: inline-flex;

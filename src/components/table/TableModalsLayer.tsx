@@ -1652,7 +1652,11 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
                   }
                 : undefined
             }
-            breakTimeRemaining={addOnBreakNotice ? 60 : tournamentBreak.timeRemaining}
+            breakTimeRemaining={
+              addOnBreakNotice
+                ? (addOnBreakNotice.totalSeconds ?? 60)
+                : tournamentBreak.timeRemaining
+            }
             /* THE CLOCK DOES NOT RUN UNTIL THIS TOURNAMENT'S LAST HAND IS DONE
                  (Dan 2026-10-25). The phase and the server's end time were set on
                  the page and never handed over, so the screen fell back to its

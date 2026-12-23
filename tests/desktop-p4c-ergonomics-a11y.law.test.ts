@@ -45,13 +45,11 @@ describe('desktop Phase 4C ergonomics, preferred seat, multi-table layout & WCAG
     );
   });
 
-  it('wires explicit multi-table layout switcher in hamburger View menu, advisory #1/#2/#3 badges, mouse side buttons, and WCAG focus/live regions', () => {
+  it('wires explicit multi-table layout switcher in hamburger View menu, mouse side buttons, and WCAG focus/live regions', () => {
     expect(TABBAR_TSX).toContain("id: 'desktop-grid-layout'");
     expect(MTP_TSX).toContain('handleCycleDesktopLayoutMode');
-    expect(MTP_TSX).toContain('data-testid="pane-urgent-rank"');
     expect(MTP_TSX).toContain('mouseSideButtonSwitch');
     expect(MTP_TSX).toContain('isInteractiveTabFocusTarget');
-    expect(MTP_TSX).toContain('data-testid="multitable-urgent-announcer"');
     expect(TABLE_TSX).toContain('data-testid="table-turn-announcer"');
     expect(SHEET_TSX).toContain('role="tabpanel"');
     expect(SHEET_TSX).toContain('previouslyFocusedRef');

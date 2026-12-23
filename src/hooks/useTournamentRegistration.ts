@@ -18,6 +18,7 @@ import { masterBus } from '../core/MasterBus';
 import { signUpDialog } from '../components/tournament/signUpDialog';
 import { useToast } from '../components/common/Toast';
 import { reportError } from '../utils/errorReporter';
+import { freezeRefusalText } from './useEntryFreeze';
 import {
   markTournamentEntered,
   rememberTournamentLobby,
@@ -177,11 +178,14 @@ export function useTournamentRegistration(onHold?: () => void) {
         reportError(e, 'useTournamentRegistration.findTournamentEntryTicket', {
           tournamentId: t.id,
         });
-        toast.error(
-          e instanceof Error
-            ? e.message
-            : 'Could Not Check For A Tournament Ticket. No Chips Were Charged.'
-        );
+        const frozen = await freezeRefusalText(e);
+        if (frozen) toast.warning(frozen);
+        else
+          toast.error(
+            e instanceof Error
+              ? e.message
+              : 'Could Not Check For A Tournament Ticket. No Chips Were Charged.'
+          );
         registeringRef.current = false;
         return;
       }
@@ -447,7 +451,12 @@ export function useTournamentRegistration(onHold?: () => void) {
         }
       } catch (e) {
         reportError(e, 'useTournamentRegistration.register', { tournamentId: t.id });
-        toast.error(e instanceof Error ? e.message : 'Registration Failed, Please Try Again');
+        /* THE FROZEN DOOR SAYS WHEN IT OPENS, HERE TOO (BUG-8D358E96). A player
+           was told "Try Again In A Few Minutes" and tapped Late Register again
+           and again through one five-minute break. */
+        const frozen = await freezeRefusalText(e);
+        if (frozen) toast.warning(frozen);
+        else toast.error(e instanceof Error ? e.message : 'Registration Failed, Please Try Again');
       } finally {
         registeringRef.current = false;
         if (aliveRef.current) setIsRegistering(false);
