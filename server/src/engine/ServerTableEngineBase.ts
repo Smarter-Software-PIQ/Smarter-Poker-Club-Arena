@@ -69,7 +69,7 @@ import { playerActionContext } from './PlayerActionContext.js';
 import { PreciseActionTimer } from './PreciseActionTimer.js';
 import { ServerActionValidator } from './ServerActionValidator.js';
 import { StateVerifier } from './StateVerifier.js';
-import { TimeBankEngine, type TimeBankEvent } from './TimeBankEngine.js';
+import { TimeBankEngine, VIP_MONTHLY_TIME_BANKS, type TimeBankEvent } from './TimeBankEngine.js';
 import { DisconnectEngine, type DisconnectFsmEntry } from './DisconnectEngine.js';
 import { RECONNECT_BASE_SECONDS, RECONNECT_VIP_MULTIPLIER } from './reconnectProtection.js';
 import { PreActionEngine } from './PreActionEngine.js';
@@ -4312,9 +4312,10 @@ export abstract class ServerTableEngineBase {
   protected timeBankEngine: TimeBankEngine;
   /**
    * VIP time banks 2026-08-17: per-player session accounting. Every player
-   * gets a free session base (Bible V8 6.2: 30s); VIP monthly quota
-   * (120s/month) and diamond-purchased extensions come from the DB via
-   * fn_time_bank_allowance and are consumed via fn_consume_time_bank.
+   * gets a free session base (timeBankBaseSeconds); the VIP allowance (4,000
+   * seconds a month, owner ruling 2026-12-22; a quarter of it in the free first
+   * week) and diamond-purchased extensions come from the DB via
+   * fn_time_bank_allowance_v2 and are consumed via fn_consume_time_bank.
    * initialSeconds/baseSeconds/dbConsumedSeconds let the accounting hook
    * compute exactly how much of each use is DB-backed.
    */
@@ -5549,8 +5550,8 @@ export abstract class ServerTableEngineBase {
       // you spend a bank. Owner ruling, 2026-08-18; §6.2 updated to match.
       // TimeBankEngine DEFAULT_CONFIG has secondsPerUse: 20 — keep in step.
       this.timeBankEngine.configure(this.tableId, {
-        totalBankSeconds: (this.tableInfo.time_bank_max_uses ?? 120) * 20, // uses × 20s each
-        maxUses: this.tableInfo.time_bank_max_uses ?? 120,
+        totalBankSeconds: (this.tableInfo.time_bank_max_uses ?? VIP_MONTHLY_TIME_BANKS) * 20, // uses × 20s each
+        maxUses: this.tableInfo.time_bank_max_uses ?? VIP_MONTHLY_TIME_BANKS,
         secondsPerUse: 20, // Bible V8 §6.2: each time bank adds exactly 20 seconds
         autoActivate: timeBankEnabled, // FIX 123: Respect table setting — false means no auto-extend
       });
