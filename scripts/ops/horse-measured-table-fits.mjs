@@ -91,6 +91,14 @@ export const whoContinuesCells = (t) => {
       out[`pop|${k}#fold`] = { value: Number(c.folds) / Number(c.n), n: Number(c.n) };
   return out;
 };
+
+/** The recent-crowd cells as one number each: the mean of the people's own fold shares. */
+export const recentCrowdCells = (cells) =>
+  Object.fromEntries(
+    Object.entries(cells ?? {})
+      .filter(([, c]) => c && typeof c.actual === 'number' && Number(c.people) > 0)
+      .map(([k, c]) => [k, { value: c.actual, n: Number(c.answers) }])
+  );
 const notTopOfRegions = (cells, top = 3) =>
   Object.fromEntries(
     Object.entries(cells ?? {})
@@ -617,6 +625,36 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     output: 'out.json',
     cells: (t) => foldShares(t.cells),
     rowAdapter: 'holdem-people-river-fold',
+  },
+  // rivbluff24 (2026-12-22): the recent crowd against the table above, by position, each person once, read by the
+  // default-off holdemRiverBluffFoldIsPricedByPosition. ROLLING: the next refit is this fit on the newest 14 days.
+  'holdem-people-river-fold-recent': {
+    table: 'src/engine/HorseHoldemPeopleRiverFoldRecentTables.json',
+    kind: 'nlh-actions',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-people-river-fold-recent-fit.mjs',
+    originalWindow: {
+      from: '2026-12-08T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: "declared in the option's bars before the fit: the 14 Chicago days Dec 8 - Dec 21; source.from / source.to are the first and last hand USED",
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      node([
+        'scripts/ops/holdem-people-river-fold-recent-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => recentCrowdCells(t.cells),
+    rowAdapter: 'holdem-people-river-fold-recent',
   },
   'holdem-people-turn-fold': {
     table: 'src/engine/HorseHoldemPeopleTurnFoldTables.json',
