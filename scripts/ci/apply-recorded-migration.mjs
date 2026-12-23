@@ -126,6 +126,7 @@ import {
 } from './maintenance-window-migrations.mjs';
 import { ACCOUNTING_ADMISSION_SOURCES } from './accounting-migration-admission.mjs';
 import { releaseFreezeAdmission } from './release-freeze-admission.mjs';
+import { isNonEngineMigration } from './non-engine-migration.mjs';
 
 const DIR = 'supabase/migrations';
 const args = process.argv.slice(2);
@@ -384,14 +385,21 @@ if (!MAINTENANCE_WINDOW && (minute >= 50 || minute <= 3)) {
 // RELEASE_FREEZE_ENFORCED=true for the step (inherited by the older-first
 // installer's child applier); throwaway-database proofs do not set it and keep
 // their own shifted clocks.
+const IS_NON_ENGINE_MIGRATION = isNonEngineMigration(sql);
 if (process.env.RELEASE_FREEZE_ENFORCED === 'true') {
   const freeze = releaseFreezeAdmission({
     nowMs: Date.now(),
     dryRun: DRY_RUN,
     maintenanceWindow: MAINTENANCE_WINDOW,
+    nonEngine: IS_NON_ENGINE_MIGRATION,
     override: argValue('--release-freeze-override'),
   });
   if (!freeze.admit) refused(freeze.reason);
+  if (freeze.basis === 'non_engine_migration') {
+    console.log(
+      `[apply] non-engine migration (${file}): admitted without waiting for engine cutover hold or nightly release schema freeze.`
+    );
+  }
   if (freeze.basis === 'outage_override') {
     console.log(
       `[apply] release schema freeze OVERRIDDEN for an outage: ${freeze.override}. This install makes tonight's Backup copy stale; the routine cutover keeps serving until a copy taken after it certifies.`
@@ -1121,6 +1129,7 @@ try {
             nowMs: Date.now(),
             dryRun: DRY_RUN,
             maintenanceWindow: MAINTENANCE_WINDOW,
+            nonEngine: IS_NON_ENGINE_MIGRATION,
             override: argValue('--release-freeze-override'),
           });
           if (!freeze.admit) return { ok: false, reason: freeze.reason };
