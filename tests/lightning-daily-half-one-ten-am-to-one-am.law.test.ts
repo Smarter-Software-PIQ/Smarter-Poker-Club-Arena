@@ -143,7 +143,8 @@ describe('daily .50/1.00 Holdem and PLO4 Lightning (10:00-01:00 Chicago, 01:00-0
 
   it('widens the player-alert cron to 09:55-10:30 Chicago (CST+CDT)', () => {
     expect(CODE).toContain("PERFORM cron.alter_job(v_jobid, schedule := '*/5 14-17,21-23 * * *');");
-    expect(ROSTER).toContain('lightning-prime-time-live-alert-5m\t*/5 14-17,21-23 * * *');
+    // Retired by 20261223173500: pools are never announced to players (Dan, 2026-12-23).
+    expect(ROSTER).not.toMatch(/^lightning-prime-time-live-alert-5m\t/m);
   });
 
   it('uses two-phase NOT VALID constraints, pins all 6 pre-images, and proves fixed instants without wall-clock calls', () => {
