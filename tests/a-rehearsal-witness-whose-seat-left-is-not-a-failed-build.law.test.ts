@@ -399,10 +399,31 @@ describe('the witness is picked where play is steadiest, and never at a closed t
     for (const pick of ['return 1', 'echo ""', 'echo "ERROR"']) {
       const r = shell(`
         psql_db() { cat >/dev/null; ${pick}; }
+        WITNESS_PICK_SECONDS=1; WITNESS_PICK_POLL_SECONDS=1
         rc=0; start_player_witness ${SHA_B} ${SHA_A} </dev/null || rc=$?
         echo "rc=$rc pid=\${witness_pid:-none}"`);
       expect(r.stdout.trim(), r.stderr).toBe('rc=1 pid=none');
     }
+  });
+
+  // 2026-12-23: three builds refused untested. The first hand after the
+  // rollback was not at an ordinary table yet, and the pick was asked once.
+  it.each([
+    ['waits for the first hand at an ordinary table', 'echo ""', 'rc=0 asked=3'],
+    ['an unreadable copy is never asked again', 'return 1', 'rc=1 asked=1'],
+  ])('%s', (_name, early, expected) => {
+    const r = shell(`
+      CONTAINER=c; NETWORK=n; IMAGE_REPO=r; witness_name=w; WITNESS_PICK_POLL_SECONDS=0.1
+      witness_dir="$STATE_DIR/proof"; mkdir -p "$witness_dir"; echo 0 > "$STATE_DIR/asked"
+      psql_db() {
+        cat >/dev/null; local n=$(( $(cat "$STATE_DIR/asked") + 1 )); echo "$n" > "$STATE_DIR/asked"
+        if [ "$n" -lt 3 ]; then ${early}; else echo "${TABLE}|${USER}|4"; fi
+      }
+      docker() { [ "$1" = run ] || return 0; : > "$witness_dir/connected"; sleep 2; }
+      rc=0; start_player_witness ${SHA_B} ${SHA_A} </dev/null || rc=$?
+      echo "rc=$rc asked=$(cat "$STATE_DIR/asked")"
+      [ -z "\${witness_pid:-}" ] || kill "$witness_pid" 2>/dev/null || true`);
+    expect(r.stdout.trim(), r.stderr).toBe(expected);
   });
 });
 
