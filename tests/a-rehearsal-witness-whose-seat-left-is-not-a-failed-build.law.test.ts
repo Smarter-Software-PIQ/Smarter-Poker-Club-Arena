@@ -377,6 +377,8 @@ describe('the witness is picked where play is steadiest, and never at a closed t
     // Closed, breaking and deleted tables are left out by what the database says.
     expect(sql).toContain("t.status is distinct from 'closed'");
     expect(sql).toContain('t.is_deleted is not true');
+    // A Lightning host table is halted: its hands are played in another room.
+    expect(sql).toContain('s.left_at is null and t.dealing_halted_at is null');
     expect(sql).toContain("coalesce(t.lifecycle, 'live') not in ('breaking', 'closed')");
     // Most hands in the window first, then the freshest hand, then a stable tie-break.
     expect(sql).toContain(

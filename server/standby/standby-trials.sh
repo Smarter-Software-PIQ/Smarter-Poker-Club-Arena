@@ -657,6 +657,12 @@ ensure_rig_auth() {
   return 1
 }
 
+# AND NEVER AT A TABLE WHOSE OWN DEALING IS HALTED (2026-12-23). A Lightning host
+# table is halted while its Cluster plays in private rooms, yet every Lightning
+# hand is recorded against it (54 and 52 hands in five minutes on the copy, 7 at
+# the next table), so it always won "most hands". Its player holds the seat and
+# its socket shows no hand, so the build was refused, untested, as
+# player_session_unavailable.
 # THE WITNESS SITS AT THE TABLE THAT IS DEALING MOST STEADILY (2026-12-07).
 # The pick used to be the first horse seat by table id among tables that dealt
 # in the last five minutes. On run 47763676598 that was a cash table the fleet
@@ -680,7 +686,7 @@ select s.table_id, s.user_id, s.seat_number
       from public.hand_history h
      where h.table_id = s.table_id and h.created_at > now() - interval '5 minutes'
   ) dealt on dealt.hands > 0
- where p.is_horse and s.left_at is null
+ where p.is_horse and s.left_at is null and t.dealing_halted_at is null
    and t.status is distinct from 'closed'
    and t.is_deleted is not true
    and coalesce(t.lifecycle, 'live') not in ('breaking', 'closed')
