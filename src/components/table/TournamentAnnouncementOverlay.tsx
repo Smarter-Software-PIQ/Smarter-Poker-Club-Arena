@@ -120,18 +120,16 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
           onDismissRef.current();
         }, 500); // Wait for fade-out
       },
-      // Dan 2026-08-23 / 2026-12-23: level changes, hand-for-hand, and
-      // frequent knockout notices are compact top-of-page banners that get out
-      // of the way during live hands.
+      // Dan 2026-08-23 / 2026-12-23: level changes and hand-for-hand notices
+      // are short compact top-of-page banners; bounty announcements stay
+      // compact at the top for 4000ms.
       type === 'level_up'
         ? 2600
         : type === 'hand_for_hand'
           ? 3000
-          : type === 'bounty_collected' || type === 'seven_deuce_bounty'
-            ? 3200
-            : type === 'mystery_bounty_revealed'
-              ? 5000
-              : 4000
+          : type === 'mystery_bounty_revealed'
+            ? 5000
+            : 4000
     );
     return () => {
       // (b) BOTH timers. The cleanup used to clear only the outer one, so a
