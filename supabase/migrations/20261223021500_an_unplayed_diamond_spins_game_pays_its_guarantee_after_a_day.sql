@@ -32,6 +32,8 @@
 -- audited doors. The schedule is the rule itself (explicit owner instruction
 -- above), not a repair of some other path.
 --
+-- periodic-work: the 24 hour rule is the product (owner instruction 2026-12-22, quoted above). Nothing upstream failed, was missed or landed late: a game nobody plays makes no request that could end it, so only the clock can.
+--
 -- THE LAST MOVE. diamond_choice_rounds has only created_at and a strict
 -- immutability trigger (fn_choice_immutable). Neither is touched: an AFTER
 -- UPDATE trigger writes the time of each new pick to a side table
@@ -115,7 +117,7 @@ CREATE TABLE public.diamond_spins_unplayed_settlements (
 COMMENT ON TABLE public.diamond_spins_unplayed_settlements IS
   'One row per Diamond Spins award, Plinko batch, round or Diamonds card the 24 hour rule settled (20261223021500): paid its guarantee, voided because its owner left the club, or finished through the player''s own door.';
 ALTER TABLE public.diamond_spins_unplayed_settlements ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.diamond_spins_unplayed_settlements FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.diamond_spins_unplayed_settlements FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT ON TABLE public.diamond_spins_unplayed_settlements TO service_role;
 
 -- THE LAST MOVE OF A ROUND. A side table, written after the fact: the sealed
@@ -127,7 +129,7 @@ CREATE TABLE public.diamond_choice_round_moves (
 COMMENT ON TABLE public.diamond_choice_round_moves IS
   'When the player last opened a tile or took a step in a Donkey Cross or Mines round. Written by trigger diamond_choice_round_moved; the 24 hour rule counts an open round''s day from here (20261223021500).';
 ALTER TABLE public.diamond_choice_round_moves ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.diamond_choice_round_moves FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.diamond_choice_round_moves FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.diamond_choice_round_moves TO service_role;
 
 CREATE FUNCTION public.fn_choice_round_moved()
@@ -540,6 +542,9 @@ BEGIN
     'open_horse_tournament_entries', v_n,
     'phase', public.fn_ca_horse_split_phase(), 'checked_at', clock_timestamp());
 END $function$;
+-- Production's grants, restated: the operator and the engine only.
+REVOKE ALL ON FUNCTION public.fn_ca_horse_club_split_preflight() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_horse_club_split_preflight() TO service_role;
 
 -- NOTHING ABOVE WEAKENED THE SEALED ROUND: same body, same BEFORE trigger.
 DO $post$

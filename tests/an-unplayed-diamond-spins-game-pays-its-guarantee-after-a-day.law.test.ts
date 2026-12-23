@@ -173,7 +173,7 @@ describe('an unplayed Diamond Spins game pays its guarantee after a day', () => 
     for (const table of ['diamond_spins_unplayed_settlements', 'diamond_choice_round_moves']) {
       expect(sql).toContain(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;`);
       expect(sql).toContain(
-        `REVOKE ALL ON TABLE public.${table} FROM PUBLIC, anon, authenticated;`
+        `REVOKE ALL ON TABLE public.${table} FROM PUBLIC, anon, authenticated, service_role;`
       );
     }
   });
