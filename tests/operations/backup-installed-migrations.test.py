@@ -1073,7 +1073,16 @@ class EngineInertMigration(unittest.TestCase):
         self.assertEqual(im.inert_versions(str(self.repo), self.control), frozenset(self.INCIDENT))
 
     def test_more_inert_versions_than_the_cutover_can_try_leaves_nothing_out(self):
-        many = frozenset(f'2026112620{i:04d}' for i in range(im.INERT_SUBSET_LIMIT + 1))
+        # 15 post-certification inert migrations (> INERT_SUBSET_LIMIT=10, <= INERT_FULL_DROP_LIMIT=100)
+        # are recognised in O(1) full-drop without exponential subset search.
+        fifteen = frozenset(f'2026112620{i:04d}' for i in range(15))
+        prod_15 = {**self.production, **{v: 'register' for v in fifteen}}
+        ok15, why15 = self.judge(self.copy, prod_15, self.inert() | fifteen)
+        self.assertTrue(ok15, why15)
+        self.assertIsNotNone(im.inert_left_out(prod_15, self.inert() | fifteen, im.digest(self.copy)))
+
+        # Exceeding INERT_FULL_DROP_LIMIT still fails closed and leaves nothing out.
+        many = frozenset(f'2026112621{i:04d}' for i in range(im.INERT_FULL_DROP_LIMIT + 1))
         prod = {**self.production, **{v: 'register' for v in many}}
         ok, why = self.judge(self.copy, prod, self.inert() | many)
         self.assertFalse(ok)

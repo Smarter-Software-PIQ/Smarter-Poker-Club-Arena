@@ -1268,6 +1268,8 @@ export abstract class ServerTableEngineBase {
   // to a write, command, startup probe, idle table or already parked table.
   private static floorReadOverlap = false;
   private preparedOperatorFloor: Promise<void> | null = null;
+  private preparedOperatorFloorAtMs: number | null = null;
+  private preparedOperatorFloorSequence: number | null = null;
   protected operatorCloseRequest: {
     operation_id: string;
     actor_id: string;
@@ -1276,36 +1278,67 @@ export abstract class ServerTableEngineBase {
 
   /**
    * Overlap the pure read-only `fn_ca_operator_floor_state` RPC with
-   * `prepareNextHand()` so it never adds a serial PostgREST round trip to
-   * every hand (incident 1e532243). Consumed once by
-   * `passOperatorFloorBoundary()`.
+   * `prepareNextHand()` (or pre-warm it during the post-settlement hold tail)
+   * so it never adds a serial PostgREST round trip to every hand (incident
+   * 1e532243). Consumed once by `passOperatorFloorBoundary()`.
    */
   protected startPreparedOperatorFloor(
     wrap?: <T>(work: Promise<T>) => Promise<T>,
-    restDeadline?: number | null
+    restDeadline?: number | null,
+    options?: { speculativePrewarm?: boolean }
   ): void {
-    const raw = this.refreshOperatorFloor(restDeadline);
+    const startedAtMs = Date.now();
+    const raw = this.refreshOperatorFloor(restDeadline, options?.speculativePrewarm === true);
+    const sequence = this.operatorFloorReadSequence;
     const work = wrap ? wrap(raw) : raw;
     // Observed by passOperatorFloorBoundary(); prevent unhandled rejection if
     // an earlier guard exits the iteration before the boundary is reached.
     work.catch(() => undefined);
     this.preparedOperatorFloor = work;
+    this.preparedOperatorFloorAtMs = startedAtMs;
+    this.preparedOperatorFloorSequence = sequence;
+  }
+
+  /**
+   * True when a post-settlement hold-tail pre-warm already launched an
+   * operator-floor read inside `maxAgeMs` and no external operator command has
+   * superseded `operatorFloorReadSequence` since it started.
+   */
+  protected hasFreshPreparedOperatorFloor(maxAgeMs: number): boolean {
+    if (
+      this.preparedOperatorFloor == null ||
+      typeof this.preparedOperatorFloorAtMs !== 'number' ||
+      typeof this.preparedOperatorFloorSequence !== 'number' ||
+      this.preparedOperatorFloorSequence !== this.operatorFloorReadSequence ||
+      this.operatorFloorPaused
+    ) {
+      return false;
+    }
+    const ageMs = Date.now() - this.preparedOperatorFloorAtMs;
+    return ageMs >= 0 && ageMs <= maxAgeMs;
   }
 
   protected clearPreparedOperatorFloor(): void {
     this.preparedOperatorFloor = null;
+    this.preparedOperatorFloorAtMs = null;
+    this.preparedOperatorFloorSequence = null;
   }
 
   protected consumePreparedOperatorFloor(): Promise<void> | null {
     const prepared = this.preparedOperatorFloor;
     this.preparedOperatorFloor = null;
+    this.preparedOperatorFloorAtMs = null;
+    this.preparedOperatorFloorSequence = null;
     return prepared;
   }
 
   /** The dealer and operator commands share one ordering of floor decisions. */
-  public async refreshOperatorFloor(restDeadline?: number | null): Promise<void> {
+  public async refreshOperatorFloor(
+    restDeadline?: number | null,
+    speculativePrewarm = false
+  ): Promise<void> {
     const sequence = (this.operatorFloorReadSequence = (this.operatorFloorReadSequence ?? 0) + 1);
-    const work = this.readOperatorFloor(sequence, restDeadline);
+    const work = this.readOperatorFloor(sequence, restDeadline, speculativePrewarm);
     this.currentFloorRead = work;
     try {
       await work;
@@ -1332,7 +1365,11 @@ export abstract class ServerTableEngineBase {
     return Math.min(halfRest, Math.max(300, Math.round(floorMs * 3.5)));
   }
 
-  private async readOperatorFloor(sequence: number, restDeadline?: number | null): Promise<void> {
+  private async readOperatorFloor(
+    sequence: number,
+    restDeadline?: number | null,
+    speculativePrewarm = false
+  ): Promise<void> {
     // The installed RPC is a pure SELECT. In two live breaches it took
     // 2272/2236 ms over HTTP while other reads answered in about 100 ms.
     // After the transit-aware hedge delay (default half a rest), a fresh snapshot
@@ -1383,6 +1420,16 @@ export abstract class ServerTableEngineBase {
     const { data, error } = await selected;
     if (sequence !== this.operatorFloorReadSequence) return;
     if (error || !data || typeof data !== 'object' || !('hold' in data) || !('close' in data)) {
+      if (speculativePrewarm) {
+        // A speculative post-settlement hold-tail pre-warm never permits a deal
+        // on failure: drop the prepared slot so startPreDealReadOverlap() /
+        // passOperatorFloorBoundary() executes the authoritative fail-closed read
+        // at the boundary without prematurely latching operatorFloorPaused during hold.
+        if (this.preparedOperatorFloorSequence === sequence) {
+          this.clearPreparedOperatorFloor();
+        }
+        return;
+      }
       this.operatorFloorPaused = true;
       this.operatorFloorHoldRead = false;
       throw new Error('operator_floor_state_unknown');
