@@ -44,7 +44,10 @@ import {
   type HandContinuationControllerMetadata,
 } from './HandContinuationLane.js';
 import type { PrivateHandContinuation } from './PrivateHandContinuation.js';
-import { retainHandContinuation } from '../services/supabase/handContinuation.js';
+import {
+  retainFusedHandBeginAndSeq0,
+  retainHandContinuation,
+} from '../services/supabase/handContinuation.js';
 import { stagePostCommitF06PermitHint } from '../services/supabase/postCommitF06Hint.js';
 import {
   eventDatabaseBulkhead,
@@ -576,17 +579,23 @@ export abstract class ServerTableEngineBase {
     }
     const prepared = batch.sequence === 0 && batch.events.length === 0 && handStarted === false;
     if (prepared) this.preparedOriginalRetentionUnconfirmed = true;
+    const isCurrent = () =>
+      this.lifecycleCanMutate() &&
+      this.isCurrentEngine() &&
+      this.handCount === Number(original.hand_number);
+    const fusedPermit =
+      prepared && this.f06CurrentPermit?.hasPendingFusedBegin() ? this.f06CurrentPermit : null;
     const retainCall = () =>
-      retainHandContinuation(
-        original,
-        authority.generation,
-        seats,
-        batch,
-        () =>
-          this.lifecycleCanMutate() &&
-          this.isCurrentEngine() &&
-          this.handCount === Number(original.hand_number)
-      );
+      fusedPermit
+        ? retainFusedHandBeginAndSeq0(
+            fusedPermit,
+            original,
+            authority.generation,
+            seats,
+            batch,
+            isCurrent
+          )
+        : retainHandContinuation(original, authority.generation, seats, batch, isCurrent);
     // Mid-hand action continuation batches (sequence >= 2) do not sit on the
     // between-hands gap critical path: route them to the 'midhand' bulkhead
     // tier so between-hands dealing/settlement/seat-move ('high') calls never
@@ -3708,8 +3717,10 @@ export abstract class ServerTableEngineBase {
   protected abandonRefusedPreparedOriginal(controller: HandController, refusal: string): boolean {
     if (refusal !== 'transport_error sqlstate=55000') return false;
     if (controller.getLifecyclePhase().handStarted !== false) return false;
-    this.refusedOriginalsInARow = (this.refusedOriginalsInARow ?? 0) + 1;
-    if (this.refusedOriginalsInARow >= ServerTableEngineBase.MAX_REFUSED_ORIGINALS) return false;
+    if (!this.f06CurrentPermit?.wasFusedPreInsertBeginRefusal()) {
+      this.refusedOriginalsInARow = (this.refusedOriginalsInARow ?? 0) + 1;
+      if (this.refusedOriginalsInARow >= ServerTableEngineBase.MAX_REFUSED_ORIGINALS) return false;
+    }
     this.retainedPreparedOriginalController = controller;
     return true;
   }
