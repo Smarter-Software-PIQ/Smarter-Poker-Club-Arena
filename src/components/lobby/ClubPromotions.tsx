@@ -28,6 +28,7 @@ import {
 import ReferralOwnerControls from './ReferralOwnerControls';
 import ReferralProgress from './ReferralProgress';
 import VerifyEmailOffer from './VerifyEmailOffer';
+import { checkClubReferralUnverified } from '../../services/ClubReferralRakeService';
 import PromoArt from './PromoArt';
 import { freeBuyBanner } from '../../lib/promoArt';
 import './ClubPromotions.css';
@@ -125,6 +126,7 @@ export default function ClubPromotions({
   useEffect(() => {
     void reload();
     recordOfferTap(clubId, 'page');
+    void checkClubReferralUnverified(clubId);
     return () => {
       latest.current += 1;
     };
