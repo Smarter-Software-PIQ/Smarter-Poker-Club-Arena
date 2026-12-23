@@ -155,6 +155,7 @@ beforeEach(() => {
     run_id,
     spins_done: 0,
     pending_awards: [],
+    pending_cards: [],
   }));
 });
 afterEach(() => {
