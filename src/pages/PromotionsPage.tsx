@@ -423,30 +423,6 @@ function PromotionsAccount({
       return true;
     }).length;
 
-  /* The pill menu belongs under the first deposit card, so the offers draw it
-     when they are on the page; with no club offers the page draws it here. */
-  const offersShown = Boolean(user?.id && offerClub?.scope === inviteScope);
-  const pills = (
-    <div className="promo-view-pills" role="group" aria-label="Offer View">
-      {(
-        [
-          ['active', 'Active', countFor('active') + memberOffers.active],
-          ['upcoming', 'Upcoming', countFor('upcoming') + memberOffers.upcoming],
-          ['micro', 'Micro Tasks', memberOffers.micro],
-          [
-            'all',
-            'All Offers',
-            promotions.length + memberOffers.active + memberOffers.upcoming + memberOffers.micro,
-          ],
-        ] as const
-      ).map(([key, label, total]) => (
-        <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
-          <b>{loading ? '-' : formatInt(total)}</b>
-          <span>{label}</span>
-        </button>
-      ))}
-    </div>
-  );
   return (
     <StandardContentLayout className="promotions-page arena-workspace">
       {/* #SmarterDesign (Dan 2026-11-27): the chrome mast with the club's name
@@ -466,7 +442,25 @@ function PromotionsAccount({
         status={loading ? 'Reading Offers' : loadError ? 'Offers Unavailable' : 'Offer Index Live'}
         statusTone={loading ? 'attention' : loadError ? 'danger' : 'live'}
       />
-      {!offersShown && pills}
+      <div className="promo-view-pills" role="group" aria-label="Offer View">
+        {(
+          [
+            ['active', 'Active', countFor('active') + memberOffers.active],
+            ['upcoming', 'Upcoming', countFor('upcoming') + memberOffers.upcoming],
+            ['micro', 'Micro Tasks', memberOffers.micro],
+            [
+              'all',
+              'All Offers',
+              promotions.length + memberOffers.active + memberOffers.upcoming + memberOffers.micro,
+            ],
+          ] as const
+        ).map(([key, label, total]) => (
+          <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
+            <b>{loading ? '-' : formatInt(total)}</b>
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
       <div className="arena-switch arena-ops-keys arena-ops-primary">
         <button type="button" onClick={() => navigate(withClubContext('/bonuses', clubId))}>
           Daily Bonus
@@ -476,7 +470,7 @@ function PromotionsAccount({
         </button>
       </div>
 
-      {offersShown && offerClub && user?.id && (
+      {user?.id && offerClub?.scope === inviteScope && (
         <ClubPromotions
           key={inviteScope}
           clubId={offerClub.id}
@@ -487,7 +481,6 @@ function PromotionsAccount({
           onTournament={(id) => navigate(withClubContext('/tournaments/' + id, offerClub.id))}
           onSummary={setMemberOffers}
           view={view}
-          menu={pills}
         />
       )}
       {user?.id && canWatchTutorial(location.pathname) && (
