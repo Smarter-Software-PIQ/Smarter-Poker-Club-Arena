@@ -1,0 +1,8 @@
+{
+  "branch": "agent/claude/a-blind-raise-never-refreshes-every-member",
+  "feature": "Blind level publication times out under the event lock (member record signals, 13921)",
+  "holder": "claude-cloud-mtt-balance-takeover-20261222",
+  "claimedAt": "2026-12-23T02:32:56.199Z",
+  "renewedAt": "2026-12-23T02:32:56.199Z",
+  "expiresAt": "2026-12-23T06:32:56.199Z"
+}
