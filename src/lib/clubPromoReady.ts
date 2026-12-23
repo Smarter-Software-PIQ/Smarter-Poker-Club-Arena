@@ -6,6 +6,7 @@
  * to be a fixed sentence and six separate reads, which could not agree.
  */
 import { supabase } from './supabase';
+import { campaignIsReady, normaliseCampaigns, type PromoCampaign } from './promoCampaigns';
 
 export type ReferralState =
   | 'paid'
@@ -41,6 +42,8 @@ export interface ClubPromoReady {
   bonusSpin: boolean;
   bankrollChallenge: boolean;
   referral: ReferralStatus | null;
+  /** The promo engine's offers, in the order the server ranks them. */
+  campaigns: PromoCampaign[];
   /** The parts the server could not read. Never folded into "nothing here". */
   failed: string[];
 }
@@ -93,6 +96,7 @@ export function normaliseReady(raw: unknown): ClubPromoReady {
     bonusSpin: raw.bonus_spin === true,
     bankrollChallenge: raw.bankroll_challenge === true,
     referral: normaliseReferral(raw.referral),
+    campaigns: normaliseCampaigns(raw.campaigns),
     failed: Array.isArray(raw.failed) ? raw.failed.map(String) : [],
   };
 }
@@ -110,6 +114,7 @@ export function keepUnread(
     kept.verifyEmail = prior.verifyEmail;
   }
   if (next.failed.includes('referral')) kept.referral = prior.referral;
+  if (next.failed.includes('campaigns')) kept.campaigns = prior.campaigns;
   if (next.failed.includes('wheel')) {
     kept.welcomeSpin = prior.welcomeSpin;
     kept.bonusSpin = prior.bonusSpin;
@@ -130,7 +135,10 @@ export function readyOffers(ready: ClubPromoReady, native: boolean): ReadyOffer[
 
 /** The number on the lobby button and beside Ready For You. Verifying an email finishes a signup; it is not a reward. */
 export function readyRewardCount(ready: ClubPromoReady, native: boolean): number {
-  return readyOffers(ready, native).filter((offer) => offer !== 'verify_email').length;
+  return (
+    readyOffers(ready, native).filter((offer) => offer !== 'verify_email').length +
+    ready.campaigns.filter(campaignIsReady).length
+  );
 }
 
 /** How long the lobby may reuse an answer. The page always reads fresh. */
