@@ -601,6 +601,33 @@ _DOMAIN_STRUCTURAL_DENY_RE = re.compile(
     r'\b(?:SET\s+SCHEMA|INHERITS?|ATTACH\s+PARTITION|DETACH\s+PARTITION)\b', re.IGNORECASE
 )
 _DOLLAR_TAG_RE = re.compile(r'\$([A-Za-z_][A-Za-z0-9_]*)?\$')
+_PG_GET_FUNCDEF_RE = re.compile(
+    r"pg_get_functiondef\(\s*'([a-zA-Z0-9_.\"]+)\s*\([^']*'\s*::regprocedure\s*\)",
+    re.IGNORECASE,
+)
+
+
+def _non_engine_function_patch_targets(text):
+    if not re.search(r'\bpg_temp\.replace_once\b', text, re.IGNORECASE):
+        return 0
+    count = 0
+    for m in _PG_GET_FUNCDEF_RE.finditer(text):
+        clean = m.group(1).replace('"', '').strip().lower()
+        parts = clean.split('.')
+        if len(parts) == 1:
+            schema, name = 'public', parts[0]
+        elif len(parts) == 2:
+            schema, name = parts[0], parts[1]
+        else:
+            return -1
+        if schema not in ('public', 'smarter_private'):
+            return -1
+        if _DOMAIN_ENGINE_DENY_RE.search(name):
+            return -1
+        if not any(p.match(name) for p in _NON_ENGINE_DOMAIN_PATTERNS):
+            return -1
+        count += 1
+    return count
 
 
 def _strip_bodies_and_split_top_level(text):
@@ -671,6 +698,7 @@ def _is_non_engine_domain_inert(text):
     if not stmts:
         return False
     targets = 0
+    saw_pg_temp = False
     for stmt in stmts:
         if _DOMAIN_FRAME_RE.match(stmt):
             continue
@@ -693,6 +721,7 @@ def _is_non_engine_domain_inert(text):
         else:
             return False
         if schema == 'pg_temp':
+            saw_pg_temp = True
             continue
         if schema not in ('public', 'smarter_private'):
             return False
@@ -701,6 +730,10 @@ def _is_non_engine_domain_inert(text):
         if not any(p.match(name) for p in _NON_ENGINE_DOMAIN_PATTERNS):
             return False
         targets += 1
+    if targets == 0 and saw_pg_temp:
+        patch_count = _non_engine_function_patch_targets(text)
+        if patch_count > 0:
+            targets += patch_count
     return targets > 0
 
 
@@ -829,26 +862,36 @@ def inert_versions(repo, control, *others):
 
 
 INERT_SUBSET_LIMIT = 10
+# O(1) full-drop ceiling (2026-12-23): when all post-certification non-engine
+# migrations are absent from the Backup copy (the standard case), removing all
+# `held` inert versions in one hash check handles up to 100 non-engine installs
+# per cycle without exponential subset search; partial subsets remain bounded
+# at INERT_SUBSET_LIMIT.
+INERT_FULL_DROP_LIMIT = 100
 
 
 def bounded_inert(inert, production):
     """`inert`, or nothing when production holds more of it than the cutover
-    can try (inert_left_out), so a copy the selector accepts is one the cutover
-    can recognise."""
-    return inert if len([v for v in inert if v in production]) <= INERT_SUBSET_LIMIT else frozenset()
+    can try in O(1) full-drop (INERT_FULL_DROP_LIMIT), so a copy the selector
+    accepts is one the cutover can recognise."""
+    return inert if len([v for v in inert if v in production]) <= INERT_FULL_DROP_LIMIT else frozenset()
 
 
 def inert_left_out(production, inert, certified):
     """The engine-inert versions whose removal from production's comparable set
-    gives exactly the certified digest, or None. The certificate names only a
-    digest of the copy's set, so the cutover tries each non-empty subset of the
-    inert versions production holds (at most INERT_SUBSET_LIMIT of them; more
-    leaves nothing out). A match means production is the certified copy's set
-    plus those versions and nothing else, which is what the selector accepted."""
+    gives exactly the certified digest, or None. First tries dropping ALL held
+    inert versions in O(1) (up to INERT_FULL_DROP_LIMIT, covering the standard
+    case where all post-certification non-engine migrations landed after the
+    Backup dump), then falls back to partial subsets up to INERT_SUBSET_LIMIT."""
     held = sorted(v for v in inert if v in production)
-    if not held or len(held) > INERT_SUBSET_LIMIT:
+    if not held or len(held) > INERT_FULL_DROP_LIMIT:
         return None
-    for mask in range(1, 1 << len(held)):
+    held_set = set(held)
+    if digest({v: n for v, n in production.items() if v not in held_set}) == certified:
+        return held
+    if len(held) > INERT_SUBSET_LIMIT:
+        return None
+    for mask in range(1, (1 << len(held)) - 1):
         drop = [v for i, v in enumerate(held) if mask >> i & 1]
         if digest({v: n for v, n in production.items() if v not in drop}) == certified:
             return drop

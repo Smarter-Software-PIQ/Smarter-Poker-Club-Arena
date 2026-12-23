@@ -34,6 +34,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isNonEngineMigration } from './non-engine-migration.mjs';
 
 export const BACKUP_WORKFLOW = 'backup-engine.yml';
 export const REFRESH_JOB = 'refresh';
@@ -1054,6 +1055,15 @@ export function shouldHoldMigrationForBackupExport(jobs, migrationSql = null, op
       engineInert: false,
       classification: 'engine-relevant',
       reasons: ['migration_sql_not_provided'],
+    };
+  }
+  if (isNonEngineMigration(migrationSql)) {
+    return {
+      hold: false,
+      activeExports,
+      engineInert: true,
+      classification: 'engine-inert',
+      reasons: ['engine_inert_migration_decoupled'],
     };
   }
   const verdict = classifyMigrationEngineRelevance(migrationSql, options);
