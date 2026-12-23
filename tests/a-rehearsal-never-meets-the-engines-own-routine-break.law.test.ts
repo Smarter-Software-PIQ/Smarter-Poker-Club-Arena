@@ -309,3 +309,70 @@ describe('a meeting with the routine break is rehearsed once more; nothing else 
     );
   });
 });
+
+// Runs 50989327320, 51059097911 and 51146029378 each read the trial's own
+// break 120.01 to 120.02 s after its announcement: frozen by the clock, not yet
+// counting_down by the engine. Each refused the build.
+describe("a capture between the freeze and the engine's countdown waits for the countdown", () => {
+  const starting = {
+    ...ROW,
+    announcedAt: '2026-12-22T07:20:16.021+00:00',
+    observationStartedAt: '2026-12-22T07:22:16.034504+00:00',
+    observedAt: '2026-12-22T07:22:16.039455+00:00',
+    reason: 'Deployment Recovery',
+    token: '93a9b351-f6d1-4dc4-9c64-480fbe92b2d1',
+  };
+  const counting = {
+    ...starting,
+    observationStartedAt: '2026-12-22T07:22:17.034504+00:00',
+    observedAt: '2026-12-22T07:22:17.039455+00:00',
+    phase: 'counting_down',
+    startedAt: '2026-12-22T07:22:16.1+00:00',
+    releaseAt: '2026-12-22T07:27:16.1+00:00',
+  };
+  const capture = (rows: unknown[]) =>
+    shell(
+      `clock=1000; echo 0 > n
+      date() { echo "$clock"; }
+      sleep() { clock=$((clock + 1)); }
+      frozen_seat_snapshot() {
+        local n; n=$(($(cat n) + 1)); [ ! -f "row$n" ] || echo "$n" > n
+        cat "row$(cat n)"
+      }
+      rc=0; capture_frozen_seats 1010 || rc=$?
+      echo "rc=$rc"; echo "\${FROZEN_SEATS:-none}"; echo "$FROZEN_SEATS_REJECTION"`,
+      Object.fromEntries(rows.map((row, i) => [`row${i + 1}`, JSON.stringify(row)]))
+    );
+
+  it('takes the boundary from the countdown row, not from the row before it', () => {
+    const r = capture([starting, starting, counting]);
+    const [rc, seats] = r.stdout.trim().split('\n');
+    expect(rc, r.stderr).toBe('rc=0');
+    expect(JSON.parse(seats)).toEqual(counting);
+  });
+
+  it('an engine that never starts its countdown is refused at the deadline, by name', () => {
+    const [rc, seats, rejection] = capture([starting]).stdout.trim().split('\n');
+    expect([rc, seats]).toEqual(['rc=1', 'none']);
+    expect(JSON.parse(rejection).reason).toBe('freeze_never_started_counting_down');
+  });
+
+  it.each([
+    ['the routine break', { ...starting, reason: ROW.reason }],
+    ['a row with no owner token', { ...starting, token: null }],
+    ['a half-written countdown', { ...starting, startedAt: counting.startedAt }],
+    ['another phase', { ...starting, phase: 'resuming' }],
+  ])('%s is still refused at once', (_name, row) => {
+    const [rc, , rejection] = capture([row, counting]).stdout.trim().split('\n');
+    expect(rc).toBe('rc=1');
+    expect(JSON.parse(rejection).reason).toMatch(/^frozen_seat_boundary:/);
+  });
+
+  it('is never accepted once a boundary is held', () => {
+    const r = shell(
+      `frozen_seat_state '${JSON.stringify(starting)}' '${JSON.stringify(counting)}' poll`
+    );
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('active_freeze_row_unavailable');
+  });
+});
