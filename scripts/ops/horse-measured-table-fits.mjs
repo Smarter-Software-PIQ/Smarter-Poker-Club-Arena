@@ -243,12 +243,25 @@ export function reshoveOcCells(m) {
  *  once), its largest player's share (top) and the one-player rule; range shares and the computed multiway cells carry
  *  no per-cell SE (a range's error is on its mean strength place; a multiway share is not measured). */
 export function reshoveOcRecent(cells, fit) {
-  const sec = { response: fit.response, overcall: fit.overcall, realisation: fit.realisation, open: fit.open_ranges, call: fit.call_ranges };
+  const sec = {
+    response: fit.response,
+    overcall: fit.overcall,
+    realisation: fit.realisation,
+    open: fit.open_ranges,
+    call: fit.call_ranges,
+  };
   const out = {};
   for (const [k, c] of Object.entries(cells)) {
     const [part, rest] = k.split(':');
     if (part === 'e3' || part === 'e4') {
-      out[k] = { n: c.n, players: 0, value: c.value, se: null, unit: 'computed', why: 'computed multiway share (no hand data)' };
+      out[k] = {
+        n: c.n,
+        players: 0,
+        value: c.value,
+        se: null,
+        unit: 'computed',
+        why: 'computed multiway share (no hand data)',
+      };
       continue;
     }
     const key = part === 'open' || part === 'call' ? rest.split('#')[0] : rest;
@@ -258,11 +271,18 @@ export function reshoveOcRecent(cells, fit) {
       n: c.n,
       players: Number(t?.players) || 0,
       value: c.value,
-      se: part === 'open' || part === 'call' ? null : Number.isFinite(Number(t?.se)) ? Number(t.se) : null,
+      se:
+        part === 'open' || part === 'call'
+          ? null
+          : Number.isFinite(Number(t?.se))
+            ? Number(t.se)
+            : null,
       topShare: Number.isFinite(top) ? top : null,
       dominated: Number.isFinite(top) && top > ONE_PLAYER_SHARE_MAX,
       unit: 'person',
-      ...(part === 'open' || part === 'call' ? { why: 'a range share: the error is on the cell mean strength place' } : {}),
+      ...(part === 'open' || part === 'call'
+        ? { why: 'a range share: the error is on the cell mean strength place' }
+        : {}),
     };
   }
   return out;
@@ -793,6 +813,44 @@ export const MEASURED_TABLE_FITS = Object.freeze({
       }),
     notReproduced:
       'straddle (the row of a straddling hand inside the band) is measured by a replay of the built code (the lane\u2019s defend-v2 straddle.py), not by this fit; the refit carries cells and record only',
+  },
+  'holdem-tournament-opener-rejam-rate': {
+    table: 'src/engine/HorseHoldemTournamentOpenerRejamRate.data.ts',
+    kind: 'nlh-short-handed-rejam',
+    unit: 'person',
+    generator: 'server/scripts/holdem-tournament-opener-rejam-rate-fit/fit.py',
+    originalWindow: {
+      from: '2026-11-01T05:00:00Z',
+      to: '2026-12-23T06:00:00Z',
+      how: "the window the table was pulled on (Nov 1 00:00 to Dec 22 end, Chicago; lane spinsfix26 LOG); the table's window field holds the same two instants and its source field the first and last hand read",
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-tournament-opener-rejam-rate-fit/fit.py',
+          '--pages',
+          ctx.pages,
+          '--from',
+          ctx.from,
+          '--to',
+          ctx.to,
+          '--out',
+          join(ctx.work, 'out.data.ts'),
+        ],
+      },
+    ],
+    output: 'out.data.ts',
+    cells: (m) =>
+      Object.fromEntries(
+        Object.entries(m.OPENER_REJAM_RATE_DATA?.cells ?? {}).map(([k, c]) => [
+          `cells:${k}`,
+          { value: c.rate, n: c.n },
+        ])
+      ),
+    recent: (ctx, refit, cells) =>
+      byPersonInTable(cells, refit.OPENER_REJAM_RATE_DATA, (t) => t.se),
   },
   'holdem-tournament-short-stack-reshove-over-calls': {
     table: 'src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts',

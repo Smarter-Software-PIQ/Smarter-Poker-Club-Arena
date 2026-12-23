@@ -1,0 +1,371 @@
+/**
+ * LAW: NO TOURNAMENT FORMAT REPORTS A BUBBLE ITS PAYOUT DOES NOT HAVE (option tournamentBubbleNeedsAPrizeBelowFirst,
+ * default OFF; PLO lane worker spinsfix26, 2026-12-22; docs/horse-root-causes.d/
+ * heads-up-for-one-prize-was-told-it-was-the-bubble.md).
+ *
+ * The tournament context's near-bubble line (not in the money and players left <= max(paid + 1, ceil(paid x 1.15)))
+ * is true with ONE paid place and two players left. Every heads-up Horse decision of a one-prize Spin and of a heads-up
+ * Sit & Go was told it sat on the bubble, and the Hold'em bubble overlay checked one pair on the turn and river 83% of
+ * the time against 61% three-handed (n 230 / 212, stored decisions Nov 1 - Dec 22 2026).
+ *
+ * What holds:
+ *   1. the one statement (TournamentBubbleFromPayout): a bubble needs a paid place below first and more than two
+ *      players left; everywhere else it is the context's line, unchanged;
+ *   2. it is the truth of the prize money: with one prize, and with two players left under any payout, the
+ *      Malmuth-Harville prize equity is linear in chips (computed here, independently); where the statement keeps a
+ *      bubble it is not;
+ *   3. every format the engine can run: each Spin multiplier's real payout, heads-up Sit & Gos, and every paid /
+ *      players-left pair of a Sit & Go or a multi-table event;
+ *   4. the context states it from its own payout rows through that one function;
+ *   5. the decision: with the option on, a heads-up decision of a one-prize event is the decision of the same state
+ *      with the flag off, and never reaches a branch named for the bubble; a real bubble decides as before; with the
+ *      option off or absent nothing changes. Each case fails on the old reading (the recorded mistake is its RED arm).
+ */
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it } from 'vitest';
+import { SPIN_TIERS } from '../config/spinSpec.js';
+import { spinPayoutStructure } from '../tournament/payoutStructure.js';
+import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
+import { HorseMind } from './HorseMind.js';
+import { seedFastRandom } from './HorseEval.js';
+import { disarmBrainTelemetryForTest, drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
+import {
+  BASE_DECISION_TIME_MS,
+  BASE_MODS,
+  BASE_STYLE,
+  buildSpot,
+} from './AHoldemTournamentAllInCallIsPriced.fixtures.js';
+import {
+  BUBBLE_MIN_PAID_PLACES,
+  BUBBLE_MIN_PLAYERS_LEFT,
+  tournamentBubbleFromPayout,
+  withBubbleFromPayout,
+} from './TournamentBubbleFromPayout.js';
+import type { SeatPlayer } from '../types.js';
+
+const OPTION = 'tournamentBubbleNeedsAPrizeBelowFirst';
+const SEEDS = [1, 2, 3, 4, 5, 6];
+
+/** The context's near-bubble line, written out here (services/TournamentBrainContext). */
+const contextLine = (paid: number, left: number): boolean => {
+  const inMoney = paid > 0 && left > 0 && left <= paid;
+  return paid > 0 && !inMoney && left <= Math.max(paid + 1, Math.ceil(paid * 1.15));
+};
+
+/** Malmuth-Harville prize equity of seat 0, by enumeration (an independent calculation; small fields only). */
+function prizeEquity(stacks: number[], payout: number[]): number {
+  const go = (alive: number[], place: number, p: number, heroDone: boolean): number => {
+    if (heroDone || place >= payout.length || alive.length === 0) return 0;
+    const total = alive.reduce((a, i) => a + stacks[i], 0);
+    let out = 0;
+    for (const i of alive) {
+      const q = (p * stacks[i]) / total;
+      if (i === 0) out += q * payout[place];
+      else
+        out += go(
+          alive.filter((j) => j !== i),
+          place + 1,
+          q,
+          false
+        );
+    }
+    return out;
+  };
+  return go(
+    stacks.map((_, i) => i),
+    0,
+    1,
+    false
+  );
+}
+/** How far seat 0's prize equity is from a straight line in its chips (others share the rest evenly). */
+function curvature(payout: number[], players: number): number {
+  const total = 1000 * players;
+  const at = (mine: number) =>
+    prizeEquity(
+      [mine, ...Array.from({ length: players - 1 }, () => (total - mine) / (players - 1))],
+      payout
+    );
+  const lo = at(200);
+  const hi = at(total - 200 * (players - 1));
+  const midChips = (200 + total - 200 * (players - 1)) / 2;
+  return Math.abs(at(midChips) - (lo + hi) / 2);
+}
+
+describe('the one statement of a bubble', () => {
+  it('needs a paid place below first and more than two players left; elsewhere it is the context line', () => {
+    expect(BUBBLE_MIN_PAID_PLACES).toBe(2);
+    expect(BUBBLE_MIN_PLAYERS_LEFT).toBe(3);
+    let wrong = 0;
+    for (let paid = 1; paid <= 60; paid++)
+      for (let left = 1; left <= 120; left++) {
+        const line = contextLine(paid, left);
+        const said = tournamentBubbleFromPayout({
+          nearBubble: line,
+          spotsPaid: paid,
+          playersLeft: left,
+        });
+        const want = line && paid >= 2 && left >= 3;
+        expect(said, `${paid} paid, ${left} left`).toBe(want);
+        if (line && !want) wrong += 1;
+      }
+    // the old line's false bubbles are exactly one prize with two left
+    expect(wrong).toBe(1);
+    expect(contextLine(1, 2)).toBe(true);
+    expect(tournamentBubbleFromPayout({ nearBubble: true, spotsPaid: 1, playersLeft: 2 })).toBe(
+      false
+    );
+  });
+
+  it('invents nothing where the context is incomplete, and never turns a false flag true', () => {
+    expect(tournamentBubbleFromPayout({ nearBubble: true })).toBe(true);
+    expect(tournamentBubbleFromPayout({ nearBubble: true, spotsPaid: 0, playersLeft: 2 })).toBe(
+      true
+    );
+    expect(tournamentBubbleFromPayout({ nearBubble: true, spotsPaid: 1, playersLeft: null })).toBe(
+      true
+    );
+    for (const paid of [undefined, 1, 2, 9])
+      for (const left of [undefined, 2, 3, 10])
+        expect(
+          tournamentBubbleFromPayout({ nearBubble: false, spotsPaid: paid, playersLeft: left })
+        ).toBe(false);
+  });
+
+  it('is the truth of the prize money (Malmuth-Harville, computed here)', () => {
+    // one prize: equity is the share of the chips, whatever the field
+    for (const players of [2, 3, 4, 6]) expect(curvature([100], players)).toBeLessThan(1e-9);
+    // two players left: linear under any payout
+    for (const payout of [[100], [80, 20], [65, 35], [50, 50]])
+      expect(curvature(payout, 2)).toBeLessThan(1e-9);
+    // a place below first and three or more left: surviving is worth more than the chips
+    for (const payout of [
+      [80, 20],
+      [65, 35],
+      [50, 30, 20],
+      [80, 12, 8],
+    ])
+      for (const players of [3, 4, 6]) expect(curvature(payout, players)).toBeGreaterThan(1e-3);
+  });
+});
+
+describe('every format the engine can run', () => {
+  it('each Spin multiplier: a bubble only three-handed and only where second place is paid', () => {
+    expect(SPIN_TIERS.length).toBeGreaterThan(3);
+    let real = 0;
+    for (const tier of SPIN_TIERS) {
+      const places = spinPayoutStructure(tier.multiplier)!;
+      const paid = places.length;
+      for (const left of [3, 2]) {
+        const said = tournamentBubbleFromPayout({
+          nearBubble: contextLine(paid, left),
+          spotsPaid: paid,
+          playersLeft: left,
+        });
+        const payout = places.map((p) => p.percentage);
+        if (said) {
+          real += 1;
+          expect(left).toBe(3);
+          expect(paid).toBe(2);
+          expect(curvature(payout, left)).toBeGreaterThan(1e-3);
+        } else if (!(left <= paid)) {
+          // not in the money and no bubble said: the prize must be linear in chips
+          expect(curvature(payout, left), `x${tier.multiplier} ${left} left`).toBeLessThan(1e-9);
+        }
+      }
+    }
+    expect(real).toBeGreaterThan(0);
+  });
+
+  it('a heads-up Sit & Go, and every Sit & Go or multi-table state: a bubble said is a bubble the payout has', () => {
+    expect(
+      tournamentBubbleFromPayout({ nearBubble: contextLine(1, 2), spotsPaid: 1, playersLeft: 2 })
+    ).toBe(false);
+    for (let paid = 1; paid <= 4; paid++)
+      for (let left = 2; left <= 6; left++) {
+        if (
+          !tournamentBubbleFromPayout({
+            nearBubble: contextLine(paid, left),
+            spotsPaid: paid,
+            playersLeft: left,
+          })
+        )
+          continue;
+        const payout = [[100], [65, 35], [50, 30, 20], [40, 30, 20, 10]][paid - 1];
+        expect(curvature(payout, left), `${paid} paid ${left} left`).toBeGreaterThan(1e-3);
+      }
+  });
+
+  it('the context states it from its own payout rows through the one function', () => {
+    const src = readFileSync(
+      new URL('../services/TournamentBrainContext.ts', import.meta.url),
+      'utf8'
+    );
+    expect(src).toContain(
+      'bubbleFromPayout: tournamentBubbleFromPayout({ nearBubble, spotsPaid, playersLeft })'
+    );
+    expect(src).toContain("from '../engine/TournamentBubbleFromPayout.js'");
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ the decision
+type Arm = 'absent' | false | true;
+/** Heads-up after a raised pot and a checked flop: the Horse (big blind, covered, 22 bb) acts first on the turn. */
+function turnSpot(
+  heroCards: string,
+  board: string,
+  paid: number,
+  left: number,
+  nearBubble: boolean
+): { gs: HorseGameStateV2; player: SeatPlayer } {
+  const { gs, player } = buildSpot({
+    bb: 100,
+    seats: [1, 2],
+    dealer: 1,
+    hero: 2,
+    heroCards,
+    stacks: { 1: 4000, 2: 2200 },
+    board,
+    streets: {
+      preflop: [
+        [1, 'raise', 220],
+        [2, 'call', 0],
+      ],
+      flop: [
+        [2, 'check', 0],
+        [1, 'check', 0],
+      ],
+      turn: [],
+    },
+    playersLeft: left,
+    spotsPaid: paid,
+  });
+  (gs as unknown as { format: string }).format = 'spin';
+  const t = gs.tournament as unknown as Record<string, unknown>;
+  Object.assign(t, {
+    entrants: 3,
+    tournamentType: 'SPIN',
+    seatsPerTable: 3,
+    registrationOpen: false,
+    lateRegistrationOpen: false,
+    rebuyOpen: false,
+    reentryOpen: false,
+    rebuyAllowed: false,
+    reentryAllowed: false,
+    nearBubble,
+  });
+  return { gs, player };
+}
+function answers(
+  spot: { gs: HorseGameStateV2; player: SeatPlayer },
+  arm: Arm
+): { actions: string[]; branches: string[] } {
+  const actions = new Set<string>();
+  const branches = new Set<string>();
+  for (const seed of SEEDS) {
+    HorseMind.reset();
+    seedFastRandom(seed);
+    const d = HorseLogic.decide(
+      structuredClone(spot.player),
+      structuredClone(spot.gs),
+      BASE_STYLE as never,
+      BASE_MODS as never,
+      {
+        decisionTimeMs: BASE_DECISION_TIME_MS,
+        telemetry: true,
+        ...(arm === 'absent' ? {} : { [OPTION]: arm }),
+      } as never
+    ) as unknown as { action: string; amount?: number; branch?: string };
+    actions.add(`${d.action}${d.amount ? ` ${d.amount}` : ''}`);
+    if (typeof d.branch === 'string') branches.add(d.branch);
+  }
+  return { actions: [...actions].sort(), branches: [...branches].sort() };
+}
+const ONE_PAIR_WET_TURNS: ReadonlyArray<readonly [string, string]> = [
+  ['AdTc', 'Th9h7s2c'],
+  ['JdTc', 'Jh9h8s3c'],
+  ['9d8c', '9h7h6s2c'],
+  ['Kd9c', 'Kh8h7s6c'],
+];
+
+afterEach(() => HorseMind.reset());
+
+describe('the decision reads the bubble the payout has', () => {
+  it('RED: told a bubble heads-up for one prize, the overlay checks one pair it bets without the flag', () => {
+    for (const [cards, board] of ONE_PAIR_WET_TURNS) {
+      const told = answers(turnSpot(cards, board, 1, 2, true), 'absent');
+      const truth = answers(turnSpot(cards, board, 1, 2, false), 'absent');
+      expect(told.actions, `${cards} ${board}`).toEqual(['check']);
+      expect(
+        truth.actions.some((a) => a.startsWith('bet')),
+        `${cards} ${board}`
+      ).toBe(true);
+    }
+  });
+
+  it('GREEN: with the option on the same decision is the decision without the flag, never a bubble branch', () => {
+    for (const [cards, board] of ONE_PAIR_WET_TURNS) {
+      const on = answers(turnSpot(cards, board, 1, 2, true), true);
+      const truth = answers(turnSpot(cards, board, 1, 2, false), 'absent');
+      expect(on.actions, `${cards} ${board}`).toEqual(truth.actions);
+      for (const b of on.branches) expect(b).not.toMatch(/bubble/);
+    }
+  });
+
+  it('off and absent decide exactly as before', () => {
+    for (const [cards, board] of ONE_PAIR_WET_TURNS) {
+      const spot = turnSpot(cards, board, 1, 2, true);
+      expect(answers(spot, false)).toEqual(answers(spot, 'absent'));
+    }
+  });
+
+  it('a real bubble is kept: second place paid and three left decides the same on and off', () => {
+    for (const [cards, board] of ONE_PAIR_WET_TURNS) {
+      const spot = turnSpot(cards, board, 2, 3, true);
+      expect(withBubbleFromPayout(spot.gs)).toBe(spot.gs);
+      expect(answers(spot, true)).toEqual(answers(spot, 'absent'));
+    }
+  });
+
+  it('the frame rewrites only the flag, once, and names its answer', () => {
+    const spot = turnSpot('AdTc', 'Th9h7s2c', 1, 2, true);
+    const read = withBubbleFromPayout(spot.gs);
+    expect(read).not.toBe(spot.gs);
+    expect(read.tournament?.nearBubble).toBe(false);
+    expect({ ...read.tournament, nearBubble: true }).toEqual(spot.gs.tournament);
+    expect(withBubbleFromPayout(read)).toBe(read);
+    enableBrainTelemetry();
+    try {
+      drainFires();
+      answers(spot, true);
+      const fired = new Map(drainFires().map((r) => [r.feature, r.fires]));
+      expect(fired.get('tournament_bubble_from_payout_seen')).toBe(SEEDS.length);
+      expect(fired.get('tournament_bubble_from_payout_decided')).toBe(SEEDS.length);
+      answers(spot, 'absent');
+      const off = new Map(drainFires().map((r) => [r.feature, r.fires]));
+      expect(off.has('tournament_bubble_from_payout_seen')).toBe(false);
+    } finally {
+      drainFires();
+      disarmBrainTelemetryForTest();
+    }
+  });
+
+  it('costs nothing beyond the decision it frames', () => {
+    const spot = turnSpot('Kd9c', 'Kh8h7s6c', 1, 2, false);
+    const time = (arm: Arm): number => {
+      const t0 = performance.now();
+      for (let i = 0; i < 6; i++) answers(spot, arm);
+      return performance.now() - t0;
+    };
+    // the best of several interleaved rounds on each arm: a loaded machine slows a round, it never speeds one up
+    time('absent');
+    time(true);
+    let on = Infinity;
+    let off = Infinity;
+    for (let round = 0; round < 7; round++) {
+      off = Math.min(off, time('absent'));
+      on = Math.min(on, time(true));
+    }
+    expect(on / Math.max(1e-6, off)).toBeLessThan(1.5);
+  });
+});

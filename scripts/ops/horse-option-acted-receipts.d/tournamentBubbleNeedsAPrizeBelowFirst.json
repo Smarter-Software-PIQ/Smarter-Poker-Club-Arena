@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of tournamentBubbleNeedsAPrizeBelowFirst (do not edit by hand)",
+  "option": "tournamentBubbleNeedsAPrizeBelowFirst",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": ["tournament_bubble_from_payout_decided", "tournament_bubble_from_payout_seen"],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

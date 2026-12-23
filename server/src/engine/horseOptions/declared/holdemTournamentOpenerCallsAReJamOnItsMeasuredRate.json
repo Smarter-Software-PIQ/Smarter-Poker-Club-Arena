@@ -1,0 +1,213 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentOpenerCallsAReJamOnItsMeasuredRate",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 PLO lane worker spinsfix26, on the owner's order of Dec 22 to make sure the Horses are not making mistakes in the Spins. The all-in call price (holdemTournamentAllInCallIsPriced, on) gives anyone who moves all in over one raise the top 18% (8 bb) to 6% (25 bb) of hands, whatever the format and the players dealt. People in Spins do it 33 to 44% of the time at 10 to 20 bb heads-up, in heads-up Sit & Gos 6% at 15 to 20 bb. Valued on the same decisions, 20 of 85 folds of a Horse that had opened heads-up in a Spin lose to the call even against the range of the measured width that is worst for its own hand (28.5 +/- 12.1 bb, both halves of Nov 1 - Dec 22). Default off (read === true). Where on: no-limit hold'em tournaments, preflop, the Horse made the first raise after folds, one opponent moved all in over it and nobody else is in the hand: the price reads his range at the measured all-in re-raise rate of the format, the players dealt and the depth (people's public actions, one standard error toward the engine's own width; a rate inside its error moves nothing; each person weighs his opportunities, cut so nobody holds over a third of a cell; a cell needs a weight of 30 from 5 people), scaled by his own re-raise record where that clears its uncertainty. It can turn the fold into the call and the call into the fold; it never raises. No identity, no random draw of its own. Off: identical in every state of the other options.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_opener_rejam_rate_seen",
+        "consumer": "HorseLogic.holdemAllInCallReference (holdemTournamentOpenerCallsAReJamOnItsMeasuredRate)",
+        "note": "default-off: the width of an all in over the Horse's own first-in raise was read from the measured all-in re-raise rate; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_opener_rejam_rate_own_record_seen",
+        "consumer": "HorseLogic.holdemAllInCallReference (holdemTournamentOpenerCallsAReJamOnItsMeasuredRate)",
+        "note": "default-off: that width was scaled by the re-jammer's own re-raise record (past two standard errors and ten opportunities); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_opener_rejam_rate_call",
+        "consumer": "HorseLogic.holdemAllInCallReference (holdemTournamentOpenerCallsAReJamOnItsMeasuredRate)",
+        "note": "per-hand rule receipt: the measured width turned the priced fold into the call (before: fold, after: the call)",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_opener_rejam_rate_fold",
+        "consumer": "HorseLogic.holdemAllInCallReference (holdemTournamentOpenerCallsAReJamOnItsMeasuredRate)",
+        "note": "per-hand rule receipt: the measured width turned the priced call into the fold (before: the call, after: fold)",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_tournament_opener_rejam_rate_call",
+      "holdem_tournament_opener_rejam_rate_fold"
+    ]
+  },
+  "costLaw": "engine/anOpenerCallsAReJamOnItsMeasuredRate.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"],
+    "companions": ["holdemTournamentAllInCallIsPriced"]
+  },
+  "league": [
+    {
+      "name": "hu_spin_opener_calls_a_rejam_on_its_measured_rate_12bb",
+      "seats": 2,
+      "stackBB": 12,
+      "context": {
+        "gameMode": "tournament",
+        "format": "spin",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 3,
+          "avgStackChips": 24,
+          "medianStackChips": 24,
+          "seatsPerTable": 3,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 4.8,
+            "effectiveM": 2.88,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 2.4,
+            "projectedEffectiveM": 1.44,
+            "projectedStackBB": 6.0,
+            "velocityMPerMinute": 0.144,
+            "coveringOpponentM": 4.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 24,
+                "realM": 4.8,
+                "effectiveM": 2.88
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          },
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [24, 24],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentAllInCallIsPriced": true,
+        "holdemTournamentOpenerCallsAReJamOnItsMeasuredRate": true
+      },
+      "b": {
+        "holdemTournamentAllInCallIsPriced": true
+      }
+    },
+    {
+      "name": "hu_spin_opener_calls_a_rejam_on_its_measured_rate_17bb",
+      "seats": 2,
+      "stackBB": 17,
+      "context": {
+        "gameMode": "tournament",
+        "format": "spin",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 3,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 3,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.204,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          },
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [34, 34],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentAllInCallIsPriced": true,
+        "holdemTournamentOpenerCallsAReJamOnItsMeasuredRate": true
+      },
+      "b": {
+        "holdemTournamentAllInCallIsPriced": true
+      }
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentOpenerRejamRate.ts": "the default-off measured width of an all in over the Horse's own first-in raise (PLO lane spinsfix26, 2026-12-22, holdemTournamentOpenerCallsAReJamOnItsMeasuredRate): the measured all-in re-raise rate of the format, players dealt and depth, one error toward the engine's width, scaled by the re-jammer's own record",
+    "src/engine/HorseHoldemTournamentOpenerRejamRate.data.ts": "the generated table of people's all-in re-raise rate over one first-in raise, two or three dealt, by format, players dealt and depth band (server/scripts/holdem-tournament-opener-rejam-rate-fit/fit.py: public actions, error clustered by person) the default-off holdemTournamentOpenerCallsAReJamOnItsMeasuredRate reads"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemTournamentOpenerRejamRate.data.ts": {
+      "options": ["holdemTournamentOpenerCallsAReJamOnItsMeasuredRate"],
+      "whose": "people",
+      "measures": "no-limit hold'em tournaments with two or three players dealt: how often a person who faces one first-in raise that is not all in, with only folds between, answers with an all-in re-raise, by format (spin, hu_sng, sng, mtt), players dealt and effective depth band; public actions only, each cell with its opportunities, people, the largest person's share, and the rate as the people's weighted mean with nobody over a third of the weight, its standard error clustered by person",
+      "fitWindow": {
+        "from": "2026-11-01",
+        "to": "2026-12-22",
+        "recorded": "its generated window field: 2026-11-01T05:00:00Z to 2026-12-23T06:00:00Z (Nov 1 00:00 to Dec 23 00:00 Chicago); source 7,018 hands, 1,334 opportunities"
+      },
+      "horseShare": 0,
+      "horseShareRecorded": "the fit counts only the answers of people (profiles.is_horse false in the pull); no Horse answer is in any cell",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse)"],
+      "fit": "holdem-tournament-opener-rejam-rate"
+    }
+  }
+}

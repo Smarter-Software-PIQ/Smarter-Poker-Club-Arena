@@ -536,6 +536,22 @@
         }
       ],
       "note": "its window was found by search at hourly resolution (2026-11-30 02:00Z leaves all 75 cells equal; 01:00Z leaves 64)"
+    },
+    "src/engine/HorseHoldemTournamentOpenerRejamRate.data.ts": {
+      "fit": "holdem-tournament-opener-rejam-rate",
+      "generator": "server/scripts/holdem-tournament-opener-rejam-rate-fit/fit.py",
+      "window": {
+        "from": "2026-11-01T05:00:00.000Z",
+        "to": "2026-12-23T06:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on by its own pull kind (nlh-short-handed-rejam, 53 day pages, Nov 1 00:00 to Dec 23 00:00 Chicago; lane spinsfix26 LOG 2026-12-22); the table's window field holds the same instants and its source field the counts (7,018 hands, 1,334 opportunities)",
+      "storedSha256": "6185d1b11a937f4055822e926a321f1f1ba3c718209c00597a7e781f28aac22d",
+      "status": "reproduced",
+      "cells": 26,
+      "equal": 26,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
     }
   }
 }
