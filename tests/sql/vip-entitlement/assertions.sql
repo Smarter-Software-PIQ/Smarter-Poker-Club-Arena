@@ -257,7 +257,7 @@ BEGIN
   PERFORM pg_temp.sit(a, now() - interval '8 days');
   PERFORM pg_temp.as_player(a);
   r := public.fn_my_vip_entitlement();
-  ASSERT r->>'state' = 'none' AND r->'trial'->>'status' = 'ended'
+  ASSERT r->>'user_id' = a::text AND r->>'state' = 'none' AND r->'trial'->>'status' = 'ended'
      AND (r->'allowances'->'rabbit_hunt'->>'remaining')::int = 0, r::text;
   PERFORM pg_temp.as_engine();
   r := public.fn_consume_rabbit_hunt_v2(a, gen_random_uuid());

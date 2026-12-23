@@ -510,7 +510,7 @@ BEGIN
     FROM unnest(ARRAY['rabbit_hunt', 'time_bank_seconds', 'throwable']) AS f(feature)
     CROSS JOIN LATERAL public.fn_vip_entitlement_meter(p_user_id, f.feature) m;
   RETURN jsonb_build_object(
-    'state', e.state, 'is_vip', e.is_vip, 'starts_at', e.starts_at, 'ends_at', e.ends_at,
+    'user_id', p_user_id, 'state', e.state, 'is_vip', e.is_vip, 'starts_at', e.starts_at, 'ends_at', e.ends_at,
     'pass_ends_at', e.pass_ends_at, 'features', e.features, 'allowances', v_metered,
     'trial', jsonb_build_object(
       'status', CASE
