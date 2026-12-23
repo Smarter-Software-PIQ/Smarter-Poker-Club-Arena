@@ -1214,6 +1214,11 @@ export default function DiamondWheelPage() {
   playNextBatchPrizeRef.current = playNextBatchPrize;
   useAutoSettle(batchPlayFailures > 0, batchPlayFailures, async () => {
     if (runBusyRef.current) return false;
+    // The run was put away meanwhile: nothing is left to open or to resume.
+    if (!paidRequest.current) {
+      setBatchPlayFailures(0);
+      return true;
+    }
     await playNextBatchPrizeRef.current();
     return true;
   });
@@ -1221,6 +1226,11 @@ export default function DiamondWheelPage() {
   resumeRunRef.current = resumeRun;
   useAutoSettle(resumeFailures > 0, resumeFailures, async () => {
     if (runBusyRef.current) return false;
+    // The server closed the run meanwhile: there is nothing to read back.
+    if (!state?.auto_run) {
+      setResumeFailures(0);
+      return true;
+    }
     await resumeRunRef.current();
     return true;
   });

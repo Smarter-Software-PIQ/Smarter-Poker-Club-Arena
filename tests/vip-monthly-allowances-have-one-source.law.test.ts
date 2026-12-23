@@ -29,7 +29,7 @@
  *   1. the newest database definition and the client copy differ, or either
  *      leaves the owner's ruling;
  *   2. the newest definition of any of the seven metering functions stops
- *      reading the source, or any migration after the source's own writes an
+ *      reading the source (through fn_vip_entitlement_meter since 2026-12-23), or any migration after the source's own writes an
  *      allowance as a number again;
  *   3. any client source file other than the one copy writes an allowance as
  *      a number, in an object or in a sentence.
@@ -238,10 +238,23 @@ describe('no database function writes an allowance as a number', () => {
       const def = newestDefinition(name);
       expect(def, `${name} is not defined by any migration`).not.toBeNull();
       expect(def!.file.slice(0, 14) >= SOURCE_VERSION, `${name} newest in ${def!.file}`).toBe(true);
-      expect(def!.body).toContain(`public.fn_vip_monthly_allowance('${feature}')`);
+      // Since 20261223065216 the seven ask fn_vip_entitlement_meter, which reads the source for
+      // the player's state (VIP, the free week, a pass); see the next test.
+      expect(def!.body).toMatch(
+        new RegExp(`public\\.fn_vip_entitlement_meter\\([^;]*'${feature}'`)
+      );
       expect(hardCodedAllowances(def!.body), `${name} in ${def!.file}`).toEqual([]);
     }
   );
+
+  it('the entitlement answer takes every allowance from the source', () => {
+    const answer = newestDefinition('fn_vip_entitlement');
+    expect(answer!.body).toContain('public.fn_vip_monthly_allowances()');
+    expect(answer!.body).not.toMatch(/\b(?:125|500|1000|4000)\b/);
+    const meter = newestDefinition('fn_vip_entitlement_meter');
+    expect(meter!.body).toContain('public.fn_vip_entitlement(p_user_id, p_at)');
+    expect(meter!.body).toContain('public.fn_vip_monthly_allowance(p_feature)');
+  });
 
   it('no migration from the source onward meters VIP use against a number of its own', () => {
     const offenders: string[] = [];
