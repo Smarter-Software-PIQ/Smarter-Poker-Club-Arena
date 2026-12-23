@@ -28,6 +28,7 @@ import {
 } from './support/appearanceRealtimeObservation';
 import { GAMEPLAY_CERTIFICATE_BOARD } from './support/gameplayCertificateBoard';
 import {
+  assertStillSignedIn,
   completeCustomizationSignIn,
   seedCustomizationAccountSession,
 } from './support/completeCustomizationSignIn';
@@ -554,18 +555,7 @@ async function signIn(
   await seedCustomizationAccountSession(page, account);
   const protectedURL = new URL('notifications', baseURL).toString();
   await page.goto(protectedURL, { waitUntil: 'domcontentloaded', timeout: RESPONSE_TIMEOUT });
-  if (page.url().includes('/auth')) {
-    const email = page.locator('input[type="email"]').first();
-    const password = page.locator('input[type="password"]').first();
-    await expect(email).toBeVisible({ timeout: 30_000 });
-    await email.fill(account.email);
-    await password.fill(account.password);
-    const titled = page.locator('button[type="submit"][title="Sign In"]').first();
-    const submit = (await titled.count())
-      ? titled
-      : page.locator('form button[type="submit"], button[type="submit"]').first();
-    await submit.click();
-  }
+  assertStillSignedIn(page, account.id);
   await completeCustomizationSignIn(page, protectedURL);
   await page.evaluate(() => localStorage.setItem('club_arena_welcome_accepted', 'true'));
   if (enrollment) await enrollCustomizationBrowser(page, account, enrollment.approvedBy);

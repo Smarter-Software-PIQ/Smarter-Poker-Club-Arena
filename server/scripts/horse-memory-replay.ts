@@ -76,6 +76,8 @@
  * engine does (boots from the file, else read off the hands' engine builds). meta.styleEvidence reports the hands,
  * the floor's counters and each boot's seed.
  *
+ * --style-every-hand-reference-arm <arm> (needs --style-evidence-every-hand): that arm reads the style maps of the live
+ *   four workers with the Horse reference counting every hand (opponentMemoryCountsEveryHand part B; grade bar B3).
  * --bands: the Omaha people traffic band file (scripts/ops/people-traffic-bands.mjs; kept outside the repository). Every
  * output line then carries opponentBand top1 / top3 / rest / horse (ReplayTrafficBand.ts); without it every line says
  * `unbanded` and meta.bands is "none", so a grade can split "with and without the dominant player" only with the file.
@@ -113,6 +115,7 @@ import {
 } from '../src/benchmark/MemoryOnRealNodeReplay.js';
 import { trafficBandMapsOf } from '../src/benchmark/ReplayTrafficBand.js';
 import { ReplayEntryReadFloor } from '../src/benchmark/ReplayEntryReadFloor.js';
+import { ReplayOneOpponentMemory } from '../src/benchmark/ReplayOneOpponentMemory.js';
 import {
   ReplayStyleEvidenceArms,
   type FloorHandRow,
@@ -291,9 +294,12 @@ if (se) {
       if (l.trim()) floorRows.push(JSON.parse(l) as FloorHandRow);
   if (floorRows.length === 0) throw new Error('--style-evidence-every-hand: no floor hand rows');
   const sb = opt('style-evidence-boots');
+  const refArm = opt('style-every-hand-reference-arm');
   styleEvidence = new ReplayStyleEvidenceArms(
     floorRows,
-    undefined,
+    refArm
+      ? { own: { off: 4, fallback: 4 }, floor: [], everyHandReference: { [refArm]: 4 } }
+      : undefined,
     sb ? engineBootInstantsOf(JSON.parse(readFileSync(sb, 'utf8'))) : null
   );
   console.error(
@@ -306,6 +312,7 @@ if (se) {
 // entry-read floor's windows as of the decision (src/benchmark/ReplayEntryReadFloor.ts), and an arm whose options turn
 // preflopRaiseReadsTheFloorRecordWindowed on reads the same floor's pfr windows.
 let entryFloor: ReplayEntryReadFloor | null = null;
+let oneMemory: ReplayOneOpponentMemory | null = null;
 const ef = opt('entry-floor');
 if (ef) {
   if (!history) throw new Error('--entry-floor needs --history');
@@ -319,6 +326,8 @@ if (ef) {
       if (l.trim()) rows.push(JSON.parse(l) as FloorHandRow);
   if (rows.length === 0) throw new Error('--entry-floor: no floor hand rows');
   entryFloor = new ReplayEntryReadFloor(rows);
+  // horseHoldsOneMemoryOfAnOpponent reads the same floor hands, each Horse the ones it was dealt into
+  oneMemory = new ReplayOneOpponentMemory(rows);
   console.error(
     `entry-read floor hands ${entryFloor.size} (${entryFloor.skipped} rows without a time)`
   );
@@ -381,6 +390,7 @@ const { meta } = replayJob(job, rows, {
     bounty,
     styleEvidence,
     entryFloor,
+    oneMemory,
     observer,
   },
   bands,

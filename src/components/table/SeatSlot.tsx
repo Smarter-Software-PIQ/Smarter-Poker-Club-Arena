@@ -1,4 +1,5 @@
 import OFFLINE_POKER_AVATAR from '../../assets/offline-poker-avatar.webp?inline';
+import { SEAT_AVATAR_PX, SEAT_AVATAR_PX_HERO } from './seatAvatarSize';
 import { TableEffect } from '../motion/TableEffect';
 import { SharedSeatObserver } from '../../lib/sharedSeatPresentation';
 import { TableAnimationClock } from './tableAnimationClock';
@@ -711,9 +712,6 @@ function formatStackAsBB(stack: number, bigBlind: number): string {
  * re-exported here so the `table` barrel keeps the same public surface.
  */
 export { bustArtGain, BUST_ART_GAIN };
-
-const SEAT_AVATAR_PX = 84;
-const SEAT_AVATAR_PX_HERO = 112;
 
 /** Returns CSS class for stack depth color coding */
 function getStackDepthClass(stack: number, bigBlind: number): string {

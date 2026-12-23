@@ -415,7 +415,7 @@ for (const width of [390, 1440]) {
       await expect(promotions).toContainText('View Offers And Bonuses');
       await press(promotions);
       await expect(page).toHaveURL((url) => url.pathname.endsWith(`/clubs/${CLUB_ID}/promotions`));
-      await expect(page.getByRole('region', { name: 'Club Offers', exact: true })).toBeVisible({
+      await expect(page.getByRole('region', { name: 'More Ways To Earn', exact: true })).toBeVisible({
         timeout: 30_000,
       });
       const offers = page.url();
