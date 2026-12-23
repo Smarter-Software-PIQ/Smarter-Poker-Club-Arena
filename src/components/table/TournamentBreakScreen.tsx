@@ -1705,7 +1705,7 @@ function TournamentBreakScreenImpl({
             <p className="break-screen__resume-note" role="status">
               {!countingDown
                 ? addOnNotice
-                  ? '60-Second Add-On Starts When All Tables Finish'
+                  ? 'The Add-On Starts When All Tables Finish'
                   : 'Break Starts When Every Table Finishes'
                 : 'Play Resumes Automatically'}
             </p>
