@@ -345,7 +345,12 @@ export async function requestClubAgentFromReferrals(
  */
 export async function checkClubReferralUnverified(clubId: string): Promise<void> {
   try {
-    await supabase.rpc('fn_club_referral_check_unverified', { p_club_id: clubId });
+    const { error } = await supabase.rpc('fn_club_referral_check_unverified', {
+      p_club_id: clubId,
+    });
+    if (error) {
+      reportError(error, 'ClubReferralRakeService.check_unverified_rpc_error');
+    }
   } catch (err) {
     reportError(err, 'ClubReferralRakeService.check_unverified_exception');
   }
