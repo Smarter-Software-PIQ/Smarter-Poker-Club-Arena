@@ -19,8 +19,6 @@
  * scripts/ci/test-diamond-activity-cap-postgres.mjs pays awards through it on
  * PostgreSQL, over a plan of nothing and into a month with no line.
  */
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { migrationNames, migrationText } from './helpers/migrationCorpus';
 
@@ -38,12 +36,6 @@ describe('a reward budget line shows what was spent', () => {
     expect(sql).toContain(
       'ALTER TABLE public.diamond_reward_budgets RENAME COLUMN spent_diamonds TO issued_before_ledger'
     );
-    const manifest = JSON.parse(
-      readFileSync(resolve(__dirname, '../scripts/ci/supabase-columns-manifest.json'), 'utf8')
-    );
-    const columns = manifest.columns.diamond_reward_budgets;
-    expect(columns).toContain('issued_before_ledger');
-    expect(columns).not.toContain('spent_diamonds');
   });
 
   it('defines the spending once, over the ledger', () => {
