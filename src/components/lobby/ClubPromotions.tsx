@@ -39,6 +39,13 @@ import {
   type PromoCampaign,
 } from '../../lib/promoCampaigns';
 import { freeBuyBanner } from '../../lib/promoArt';
+import {
+  readEarnDiamondsFeed,
+  startMicroTask,
+  type EarnFeedState,
+  type EarnOffer,
+} from '../../lib/earnDiamondsFeed';
+import MicroTaskCard from './MicroTaskCard';
 import './ClubPromotions.css';
 
 interface Props {
@@ -87,7 +94,12 @@ async function freerolls(clubId: string): Promise<FreerollRow[]> {
   return (data ?? []).filter(openFreeroll).slice(0, FREEROLLS_SHOWN);
 }
 
-type Loaded = { ready: ClubPromoReady | null; events: FreerollRow[]; partial: boolean };
+type Loaded = {
+  ready: ClubPromoReady | null;
+  events: FreerollRow[];
+  partial: boolean;
+  feed: EarnFeedState;
+};
 
 export default function ClubPromotions({
   clubId,
@@ -117,18 +129,29 @@ export default function ClubPromotions({
   const reload = useCallback(async () => {
     const request = ++latest.current;
     setRound(request);
-    const [ready, events] = await Promise.allSettled([
+    const [ready, events, feed] = await Promise.allSettled([
       readClubPromoReady(clubId, userId, { fresh: true }),
       freerolls(clubId),
+      readEarnDiamondsFeed({ expectedUserId: userId }),
     ]);
     if (request !== latest.current) return;
     setData((held) => ({
       ready: ready.status === 'fulfilled' ? ready.value : (held?.ready ?? null),
       events: events.status === 'fulfilled' ? events.value : (held?.events ?? []),
+      feed:
+        feed.status === 'fulfilled'
+          ? feed.value
+          : (held?.feed ?? {
+              status: 'error',
+              offers: [],
+              error: 'Micro Tasks Could Not Be Loaded',
+            }),
       partial:
         ready.status === 'rejected' ||
         events.status === 'rejected' ||
-        ready.value.failed.length > 0,
+        (ready.status === 'fulfilled' && ready.value.failed.length > 0) ||
+        feed.status === 'rejected' ||
+        (feed.status === 'fulfilled' && feed.value.status === 'error'),
     }));
   }, [clubId, userId]);
   useVisibilityRefresh(reload);
@@ -219,6 +242,9 @@ export default function ClubPromotions({
     .filter((c) => c.kind !== 'micro_task' || !IS_NATIVE_BUILD);
   const lead = campaigns.filter((c) => c.kind === 'deposit_match' && c.state !== 'soon');
   const tasks = campaigns.filter((c) => c.kind === 'micro_task');
+  const feed = data?.feed ?? { status: 'loading' as const, offers: [] as EarnOffer[], error: '' };
+  const feedOffers = feed.offers;
+  const microCount = tasks.length + feedOffers.length;
   const others = campaigns.filter((c) => !lead.includes(c) && !tasks.includes(c));
   const claimable = others.filter(campaignIsReady);
   const openNow = others.filter((c) => c.state !== 'soon' && !campaignIsReady(c));
@@ -379,9 +405,9 @@ export default function ClubPromotions({
     invites.length +
     standing.length;
   useEffect(() => {
-    if (data) onSummary?.({ active, upcoming, micro: tasks.length });
+    if (data) onSummary?.({ active, upcoming, micro: microCount });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, active, upcoming, tasks.length]);
+  }, [data, active, upcoming, microCount]);
 
   return (
     <>
@@ -504,10 +530,40 @@ export default function ClubPromotions({
           )}
         </section>
       )}
-      {(view === 'micro' || (view === 'all' && tasks.length > 0)) && (
-        <section className="arena-case arena-ops-case club-offers-list" aria-label="Micro Tasks">
-          <h2 className="arena-section-title">Micro Tasks</h2>
-          {tasks.length === 0 && <div role="status">No Micro Tasks Available Yet</div>}
+      {(view === 'micro' || view === 'all') && (
+        <section
+          className="arena-case arena-ops-case club-offers-list"
+          aria-label="Micro Tasks"
+          aria-busy={feed.status === 'loading' || undefined}
+        >
+          <h2 className="arena-section-title">
+            Micro Tasks
+            {feed.status !== 'loading' && <small>{microCount}</small>}
+          </h2>
+          {feed.status === 'loading' && !data && <div role="status">Reading Micro Tasks</div>}
+          {feed.status === 'signed_out' && <div role="status">Sign In To See Micro Tasks</div>}
+          {feed.status === 'error' && (
+            <div className="club-offers-retry">
+              {feed.error || 'Micro Tasks Could Not Be Loaded'}
+              <button type="button" onClick={() => void reload()}>
+                Try Again
+              </button>
+            </div>
+          )}
+          {feed.status !== 'loading' &&
+            feed.status !== 'signed_out' &&
+            feed.status !== 'error' &&
+            microCount === 0 && <div role="status">No Micro Tasks Available Yet</div>}
+          {feedOffers.map((offer) => (
+            <MicroTaskCard
+              key={offer.id}
+              offer={offer}
+              onStart={(item) => {
+                recordOfferTap(clubId, 'micro_task');
+                void startMicroTask(item);
+              }}
+            />
+          ))}
           {tasks.map(card)}
         </section>
       )}

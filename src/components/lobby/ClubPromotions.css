@@ -342,6 +342,11 @@
   transform: none;
 }
 
+/* Earn Diamonds Micro Tasks use the same full-width tournament-style promo card. */
+.club-offers-list .micro-task-card .promo-card__icon {
+  object-fit: cover;
+}
+
 /* MICRO TASKS: the card opens its own steps, link and answer box beneath it. */
 .club-offers-list > .promo-task,
 .promo-grid .promo-task {
