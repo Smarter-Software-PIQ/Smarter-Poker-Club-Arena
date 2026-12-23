@@ -30,3 +30,7 @@ No engine, database or money code. No setting. The server still decides every mo
 - `tests/unit/tableBootstrapPreservesLiveRoster.test.ts`: the pre-engine roster case the earlier guard missed.
 
 Trap for the next reader: the first version of the browser test read the seats out of the document and passed while a full-page cover hid them. A felt the player cannot see is not on screen, and the recorder now says so.
+
+## Known limit
+
+If the engine has not answered for the new table within two seconds, the new table is shown from its seats and row alone, still in one exchange, and the hand appears when the engine answers. A player is never held on the old table longer than that.
