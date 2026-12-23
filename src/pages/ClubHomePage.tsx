@@ -1174,6 +1174,14 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     };
   }, [academySearch]);
   const urlSyncEnabled = !clubIdOverride;
+  useEffect(() => {
+    if (!urlSyncEnabled) return;
+    if (searchParams.get('bbj') !== '1') return;
+    setShowBBJInfo(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('bbj');
+    setSearchParams(next, { replace: true });
+  }, [urlSyncEnabled, searchParams, setSearchParams]);
   const [linkedGameId, setLinkedGameId] = useState<string | null>(() =>
     urlSyncEnabled ? searchParams.get('game') : null
   );
