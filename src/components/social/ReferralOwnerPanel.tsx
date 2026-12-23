@@ -7,6 +7,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { compactChips } from '../../utils/format';
+import './ReferralModal.css';
 import {
   getClubReferralOwnerOverview,
   reviewClubReferralAgentRequest,
