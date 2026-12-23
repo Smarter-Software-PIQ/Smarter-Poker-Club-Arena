@@ -854,46 +854,6 @@ export default function ProfilePage() {
       },
       500
     );
-    const unsubWheelSpin = masterBus.subscribeDebounced(
-      'WHEEL_SPIN_RESULT',
-      (event: any) => {
-        if (!isMounted || isHidden()) return;
-        // Wrapper unwrap — the most insidious variant of the class: the
-        // WRAPPER has a real `.type` field holding the event NAME
-        // ('WHEEL_SPIN_RESULT'), so `payload?.type === 'diamonds'` was
-        // silently, permanently false with no undefined to trip a guard.
-        // The payload's own `type` (the emitter's segment type) is
-        // what this comparison was written for.
-        const payload = event?.payload ?? event;
-        if (payload?.type === 'diamonds') setShowDiamondRain(true);
-        supabase.auth
-          .getUser()
-          .then(({ data: { user: authUser }, error: authErr }) => {
-            if (authErr) {
-              reportError(authErr, 'ProfilePage.wheelSpin.getUser');
-              return;
-            }
-            if (authUser && ownsActiveAccount(authUser.id)) {
-              const requestedUserId = authUser.id;
-              ownProfile(requestedUserId)
-                .select('diamonds')
-                .maybeSingle()
-                .then(({ data, error: profileErr }) => {
-                  if (profileErr) {
-                    reportError(profileErr, 'ProfilePage.wheelSpin.profile');
-                    return;
-                  }
-                  if (data && ownsActiveAccount(requestedUserId)) {
-                    setDiamonds(data.diamonds || 0);
-                  }
-                });
-            }
-          })
-          .catch((e) => console.warn('[Profile] Refreshing wheel spin diamonds failed:', e));
-      },
-      500
-    );
-
     return () => {
       isMounted = false;
       unsubProfile();
@@ -902,7 +862,6 @@ export default function ProfilePage() {
       unsubDiamond();
       unsubDailyReward();
       unsubMissionClaim();
-      unsubWheelSpin();
     };
   }, []);
 

@@ -25,7 +25,7 @@ INSERT INTO public.diamond_wheel_release VALUES (true, true, 6);
 CREATE TABLE public.wheel_segments (version integer, ord integer, label text);
 INSERT INTO public.wheel_segments VALUES (1, 1, 'First Wheel');
 
-CREATE TABLE public.wheel_spins (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), segment_version integer, receipt_v2 jsonb, created_at timestamptz DEFAULT clock_timestamp());
+CREATE TABLE public.wheel_spins (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), segment_version integer, outcome_ord integer DEFAULT 1, receipt_v2 jsonb, created_at timestamptz DEFAULT clock_timestamp());
 CREATE TABLE public.crash_rounds (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), payout_version integer, status text, created_at timestamptz DEFAULT clock_timestamp());
 CREATE TABLE public.diamond_choice_rounds (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), payout_version integer, status text, created_at timestamptz DEFAULT clock_timestamp());
 CREATE TABLE public.plinko_drops (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), table_version integer, created_at timestamptz DEFAULT clock_timestamp());
@@ -42,7 +42,7 @@ INSERT INTO public.plinko_drops (table_version) VALUES (2),(2),(2);
 -- stored receipt when there is one, as in production.
 CREATE FUNCTION public.fn_wheel_spin_result(s public.wheel_spins) RETURNS jsonb LANGUAGE sql STABLE AS
   $f$ SELECT COALESCE(s.receipt_v2, jsonb_build_object('ok', true, 'label',
-        (SELECT g.label FROM public.wheel_segments g WHERE g.version = s.segment_version AND g.ord = 1))) $f$;
+        (SELECT g.label FROM public.wheel_segments g WHERE g.version = s.segment_version AND g.ord = s.outcome_ord))) $f$;
 CREATE FUNCTION public.fn_crash_round_result(r public.crash_rounds) RETURNS jsonb LANGUAGE sql STABLE AS
   $f$ SELECT jsonb_build_object('ok', true, 'round_id', r.id) $f$;
 CREATE FUNCTION public.fn_choice_result(r public.diamond_choice_rounds) RETURNS jsonb LANGUAGE sql STABLE AS

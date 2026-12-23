@@ -113,9 +113,23 @@ fresh
 "${PSQL[@]}" -d rehearsal -c "INSERT INTO public.profiles VALUES ('00000000-0000-4000-8000-000000000001')" -c "INSERT INTO public.user_lucky_wheel_spins (user_id) VALUES ('00000000-0000-4000-8000-000000000001')"
 expect_refusal "a recorded lucky spin" "its door is dropped only while it is empty" "$FUNCTIONS"
 
-# 8. The table file, when present, refuses while a function still names the
+# 8. A stored first-wheel spin lost the row its label is read from.
+fresh
+"${PSQL[@]}" -d rehearsal -c "INSERT INTO public.wheel_spins (segment_version, outcome_ord, receipt_v2) VALUES (1, 7, NULL)"
+expect_refusal "a first-wheel spin without its label row" "has no wheel_segments row for its label" "$FUNCTIONS"
+
+# 9. A schema-only copy of production holds no rounds at all (the pull-request
+#    gate installs on one): the file applies, and its data assertions hold
+#    with nothing to read.
+fresh
+"${PSQL[@]}" -d rehearsal -c "TRUNCATE public.wheel_spins, public.crash_rounds, public.diamond_choice_rounds, public.plinko_drops, public.wheel_segments, public.diamond_wheel_release"
+"${PSQL[@]}" -d rehearsal -f "$FUNCTIONS"
+[ "$(functions_present)" = 0 ] || { echo "FAIL: the file did not apply on an empty schema"; exit 1; }
+echo "ok   applied: on a schema with no stored rounds"
+
+# 10. The table file, when present, refuses while a function still names the
 #    table and when a row exists.
-REFUSALS=6
+REFUSALS=7
 if [ -n "$TABLE" ]; then
   fresh
   expect_refusal "the table before its writer" "a function names user_lucky_wheel_spins" "$TABLE"
@@ -123,7 +137,7 @@ if [ -n "$TABLE" ]; then
   "${PSQL[@]}" -d rehearsal -c "INSERT INTO public.profiles VALUES ('00000000-0000-4000-8000-000000000002')" -c "INSERT INTO public.user_lucky_wheel_spins (user_id) VALUES ('00000000-0000-4000-8000-000000000002')"
   expect_refusal "a row in the table" "it is dropped only when empty" "$TABLE"
   [ "$(count "SELECT to_regclass('public.user_lucky_wheel_spins') IS NOT NULL")" = t ] || { echo "FAIL: a refusal dropped the table"; exit 1; }
-  REFUSALS=8
+  REFUSALS=9
 fi
 
-echo "DIAMOND SPINS DEAD VERSIONS REHEARSAL PASSED: 1 application and $REFUSALS refusals"
+echo "DIAMOND SPINS DEAD VERSIONS REHEARSAL PASSED: 2 applications and $REFUSALS refusals"

@@ -303,9 +303,19 @@ BEGIN
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION 'postimage: a replay door or a helper a stored round needs is missing: %', v_bad;
   END IF;
-  IF to_regclass('public.wheel_segments') IS NULL
-     OR NOT EXISTS (SELECT 1 FROM public.wheel_segments WHERE version = 1) THEN
-    RAISE EXCEPTION 'postimage: wheel_segments version 1 is missing; the first wheel spins read their labels from it';
+  IF to_regclass('public.wheel_segments') IS NULL THEN
+    RAISE EXCEPTION 'postimage: wheel_segments is missing; the first wheel spins read their labels from it';
+  END IF;
+  -- A spin stored without a receipt reads its label from wheel_segments. Every
+  -- such spin must still find its row (9 spins, 9 rows on 2026-12-22). On a
+  -- schema with no stored spins this holds trivially.
+  SELECT string_agg(s.id::text, ', ') INTO v_bad
+    FROM public.wheel_spins s
+   WHERE s.receipt_v2 IS NULL
+     AND NOT EXISTS (SELECT 1 FROM public.wheel_segments g
+                      WHERE g.version = s.segment_version AND g.ord = s.outcome_ord);
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'postimage: a stored first-wheel spin has no wheel_segments row for its label: %', v_bad;
   END IF;
 END $post$;
 

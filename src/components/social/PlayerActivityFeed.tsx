@@ -180,7 +180,6 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
 
   useMasterBusSubscription('MISSION_CLAIMED', debouncedRefresh);
   useMasterBusSubscription('DAILY_REWARD_CLAIMED', debouncedRefresh);
-  useMasterBusSubscription('WHEEL_SPIN_RESULT', debouncedRefresh);
 
   if (loading) {
     return (
