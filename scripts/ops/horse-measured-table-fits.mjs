@@ -24,6 +24,7 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { turnWagerRangeCells } from './holdem-cash-turn-wager-range-fit.mjs';
 import { gzipSync } from 'node:zlib';
 import { jamReferenceCells, jamReferenceRecent } from './holdem-cash-preflop-jam-fit.mjs';
 import { observedCells } from './measured-table-observations.mjs';
@@ -705,6 +706,34 @@ export const MEASURED_TABLE_FITS = Object.freeze({
       byPersonInTable(cells, refit.OMAHA_DEFEND_PRIOR_DATA, (t) => t.se),
     notReproduced:
       'range (quantiles of the Horses\u2019 hand strength at real nodes) is measured from a replay job with the Horses\u2019 dealt cards, not from a pull; the refit carries cells and record only',
+  },
+  'holdem-cash-turn-wager-ranges': {
+    table: 'src/engine/HorseHoldemCashTurnWagerRanges.json',
+    kind: 'nlh-cash-horse-cards',
+    unit: 'hand',
+    generator: 'scripts/ops/holdem-cash-turn-wager-range-fit.mjs',
+    originalWindow: {
+      from: '2026-12-04T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'the window the table was pulled on (Dec 4 00:00 to Dec 21 end, Chicago; hand_history keeps no Horse-only hand before Dec 4); source.from / source.to are the first and last hand read',
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      nodeTsx([
+        '../scripts/ops/holdem-cash-turn-wager-range-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => turnWagerRangeCells(t),
+    recent: (ctx, refit, cells) => byHand(cells),
   },
   'omaha-facing-bet-people-prior': {
     table: 'src/engine/HorseOmahaFacingBetPeoplePrior.data.ts',

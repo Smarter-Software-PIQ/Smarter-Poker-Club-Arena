@@ -41,6 +41,7 @@ const HORSE_OWN = [
   'scripts/ops/horse-option-guard-replay.sh',
   'scripts/ops/horse-option-guard-v2-lib.mjs',
   'scripts/ops/horse-shown-hands-bias.py',
+  'server/scripts/holdem-cash-horse-cards/horse-cards-pull.sql',
   'server/scripts/holdem-tournament-cold-call-behind-fit/first-in-all-in-export.sql',
   'server/scripts/holdem-tournament-reraised-opener-fit/reraise-all-in-export.sql',
   'server/scripts/holdem-tournament-big-blind-call-fit/big-blind-call-export.sql',

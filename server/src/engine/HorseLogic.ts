@@ -153,6 +153,7 @@ import {
   type HoldemReadSize,
   type ReadLayer,
 } from './HorseHoldemChangeAwareRead.js';
+import { weakPairOnTurn, weakPairTurnCallPrice } from './HorseHoldemCashWeakPairTurnCall.js';
 import {
   HOLDEM_SEAT_REL_PRIOR_3BET,
   HOLDEM_SEAT_REL_PRIOR_FLOP_RAISE,
@@ -31250,6 +31251,13 @@ export class HorseLogic {
           decision = namedStep('holdem_change_aware_facing_bet', decision, (stepIn) =>
             this.holdemChangeAwareFacingBet(stepIn, player, gs, vi, opts)
           );
+        // holdemCashWeakPairTurnCallIsPriced (default off): a weak pair's call of a heads-up turn wager priced on the
+        // measured range of that wager and the measured realization of such calls; call to fold only (after every
+        // Hold'em cash facing-bet option above, so a call any of them made is priced too)
+        if (opts.holdemCashWeakPairTurnCallIsPriced === true)
+          decision = namedStep('holdem_cash_weak_pair_turn_call', decision, (stepIn) =>
+            this.holdemCashWeakPairTurnCall(stepIn, player, gs, vi, opts)
+          );
         // holdemTournamentRiverBluffIsPriced / holdemTournamentTurnBluffIsPriced (default off): the tournament bluff priced.
         if (
           opts.holdemTournamentRiverBluffIsPriced === true ||
@@ -53621,6 +53629,118 @@ export class HorseLogic {
       if (tele) noteFire('holdem_change_aware_read_unpriced');
       return decision;
     }
+  }
+
+  /**
+   * holdemCashWeakPairTurnCallIsPriced (default off, read `=== true`; PLO/NLH lane worker cashtwo25, 2026-12-22;
+   * HorseHoldemCashWeakPairTurnCall): NLH cash (table and Lightning), one board, the TURN, two players live, the Horse
+   * holds a weak pair (one pair below the top board card, nothing better) and faces the street's first bet or a raise
+   * of its own bet; the decision so far a CALL. The call is priced: realization x equity x the pot after the call - the
+   * call, equity against the measured range of that wager (kind, size, the bettor's flop line, the pot type; the river
+   * dealt out), realization the measured share of raw equity a weak pair's turn call turns into chips (results net of
+   * the table's fees) by draw and position. At or under 0 the call becomes a fold. Never turns a fold into a call,
+   * never touches a raise, reads nobody's identity, draws nothing from fastRandom. After every Hold'em cash facing-bet
+   * option above it.
+   */
+  private static holdemCashWeakPairTurnCall(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    opts: HorseDecideOpts
+  ): HorseDecision {
+    if (opts.holdemCashWeakPairTurnCallIsPriced !== true) return decision;
+    if (gs.stage !== 'turn') return decision;
+    if (
+      String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
+      vi.isOmaha ||
+      vi.isShortDeck ||
+      vi.isFixedLimit ||
+      vi.holeCount !== 2 ||
+      isTournamentMode(gs) ||
+      gs.bombPot === true ||
+      gs.allInOrFold === true ||
+      (gs.boardCount ?? 1) !== 1 ||
+      ((gs as { communityCards2?: readonly unknown[] }).communityCards2?.length ?? 0) > 0 ||
+      !Array.isArray(player.cards) ||
+      player.cards.length !== 2
+    )
+      return decision;
+    const live = gs.players.filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    if (live.length !== 1) return decision;
+    const opp = live[0] as SeatPlayer;
+    const heroStack = Math.max(0, Number(player.stack ?? 0));
+    const heroIn = Math.max(0, Number(player.bet ?? 0));
+    const villainIn = Math.max(0, Number(opp.bet ?? 0));
+    const currentBet = Math.max(Number(gs.currentBet ?? 0), villainIn);
+    const owed = currentBet - heroIn;
+    if (!(owed > 0) || !(heroStack > 0)) return decision;
+    const isCall =
+      decision.action === 'call' || (decision.action === 'all_in' && heroStack <= owed + 0.005);
+    if (!isCall) return decision;
+    const history = gs.actionHistory ?? [];
+    const onStreet = history.filter((x) => x.stage === 'turn');
+    const wagers = onStreet.filter(
+      (x) => x.action === 'bet' || x.action === 'raise' || x.action === 'all_in'
+    );
+    let kind: 'bet' | 'raise';
+    if (wagers.length === 1 && (wagers[0] as { seat: number }).seat === opp.seat && heroIn === 0)
+      kind = 'bet';
+    else if (
+      wagers.length === 2 &&
+      (wagers[0] as { seat: number }).seat === player.seat &&
+      (wagers[1] as { seat: number }).seat === opp.seat &&
+      heroIn > 0
+    )
+      kind = 'raise';
+    else return decision;
+    const board = gs.communityCards ?? [];
+    if (board.length !== 4) return decision;
+    const weak = weakPairOnTurn(player.cards, board);
+    if (weak === null) return decision;
+    const tele = telemetryOn(opts);
+    const toCall = Math.min(owed, heroStack);
+    const pot = Math.max(0, Number(gs.pot ?? 0));
+    const winnable = pot - (owed - toCall);
+    const before = winnable - toCall;
+    const closes = toCall >= heroStack - 0.005 || opp.is_all_in === true;
+    const price =
+      before > 0
+        ? weakPairTurnCallPrice(player.cards, board, {
+            kind,
+            ratio: toCall / before,
+            line: holdemFacingWagerFlopLineOf(history, opp.seat),
+            pot: holdemFacingBetPotOf(history),
+            winnable,
+            toCall,
+            // the measured realization is net of the table's fees: the results it was fitted on are
+            fees: 0,
+            seat: closes
+              ? 'allIn'
+              : actsAfterPostflop(opp.seat, player.seat, gs.dealerSeat)
+                ? 'first'
+                : 'last',
+            draw: weak.draw,
+          })
+        : null;
+    if (price === null) {
+      if (tele) noteFire('holdem_cash_weak_pair_turn_call_unpriced_seen');
+      return decision;
+    }
+    if (tele) noteFire('holdem_cash_weak_pair_turn_call_priced_seen');
+    if (price.answer === 'call') {
+      if (tele) noteFire('holdem_cash_weak_pair_turn_call_kept_seen');
+      return decision;
+    }
+    const folded: HorseDecision = { ...decision, action: 'fold' };
+    delete folded.amount;
+    if (tele) {
+      noteFire('holdem_cash_weak_pair_turn_call_fold');
+      noteDecisionRuleReceipt('holdem_cash_weak_pair_turn_call_fold', decision, folded);
+    }
+    return folded;
   }
 
   /**

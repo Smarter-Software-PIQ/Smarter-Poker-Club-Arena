@@ -1,0 +1,3 @@
+# server/src/engine/aHoldemCashWeakPairTurnCallIsPriced.law.test.ts
+
+With `holdemCashWeakPairTurnCallIsPriced` on (default OFF; No Limit Hold'em cash, the turn, two players live), a weak pair's call of a bet or raise is kept only when realization x equity against the measured range of that wager x the pot after the call beats the call; otherwise it folds. The price equals an independent calculation, the fit's strength regions are the decision's, a fold or a raise is never changed and a better hand is never priced. Other streets, a third player, tournaments and every other game pass through, no name or label changes the answer, and nothing is drawn at random. Cost at most 2 times the option-off decision.

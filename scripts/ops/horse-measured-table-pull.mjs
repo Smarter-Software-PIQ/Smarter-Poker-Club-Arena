@@ -216,11 +216,27 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 1,
     cards: 'horse-class',
   },
+  'nlh-cash-horse-cards': {
+    what: "NLH cash hands (one board, no bomb pot) that reached the turn or saw three preflop raises: compact public rows, the first node's seats, the board, per-seat all-in-adjusted results and a Horse's own cards only (server/scripts/holdem-cash-horse-cards/horse-cards-pull.sql; people's cards never selected)",
+    sql: (a, b) => cashHorseCardsSql(a, b),
+    rows: unwrap('j'),
+    pageHours: 6,
+    cards: 'horse-own',
+  },
 });
 
 /** The re-raised opener's export (HorseHoldemTournamentReraisedOpenerAllIn.data.ts), like reshoveSql below. */
 export function reraiseSql(from, to) {
   return sqlFile('server/scripts/holdem-tournament-reraised-opener-fit/reraise-all-in-export.sql')
+    .replaceAll('__FROM__', from)
+    .replaceAll('__TO__', to)
+    .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));
+}
+
+/** The export of the NLH cash tables measured on the Horses' own play (the 4-bet ranges, the turn wager ranges): the
+ *  template with the page window and the Horse-own-cards expression of horse-audit-own-cards.mjs put in. */
+export function cashHorseCardsSql(from, to) {
+  return sqlFile('server/scripts/holdem-cash-horse-cards/horse-cards-pull.sql')
     .replaceAll('__FROM__', from)
     .replaceAll('__TO__', to)
     .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));

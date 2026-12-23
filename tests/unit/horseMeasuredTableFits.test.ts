@@ -56,6 +56,7 @@ describe('the pulls are read-only and carry no unshown card', () => {
             'nlh-tournament-reshove',
             'nlh-tournament-reraise',
             'nlh-tournament-big-blind-call',
+            'nlh-cash-horse-cards',
           ].includes(kind)
         ) {
           expect(sql, kind).toMatch(/case when p\.is_horse then coalesce\(o\.own/);
@@ -219,7 +220,8 @@ describe('the fits and the refit proposal', () => {
     // + the big blind's answer to a first-in raise (bbcall24)
     // + the folded-to short stack's small raise (firstin24)
     // + the Omaha paired-board fold price (pairedfold25)
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(25);
+    // + the NLH cash turn-wager ranges (cashtwo25)
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(26);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();
