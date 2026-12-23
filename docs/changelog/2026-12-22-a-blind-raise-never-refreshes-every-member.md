@@ -21,9 +21,13 @@ PostgreSQL logged the raise as the holder of the advisory lock, and its cancelle
 
 ## Proof
 
-Local PostgreSQL 16 with 90 tournament tables of 8 seats and one cash table: a blind raise sends 0 signals, a cash stakes change 8, a status change 720, a raise with a rename 720. `tests/a-blind-raise-never-refreshes-every-member.law.test.ts` pins the rule in the newest definition.
+Local PostgreSQL 16 with 90 tournament tables of 8 seats and one cash table: a blind raise sends 0 signals, a cash stakes change 8, a status change 720, a raise with a rename 720, a changed tournament link 8, and a club rename all 5 members. `tests/a-blind-raise-never-refreshes-every-member.law.test.ts` pins the rule in the newest definition.
 
 After install, the mean and maximum time of `fn_publish_tournament_blind_level` in a field of this size, and no `Tournament.blind_transition_failed` on the engine, are the live proof.
+
+## Install
+
+Installed directly under the outage exception, with the reason in `ca_break_window_migration_overrides`, because level 9 of the same event took 8.0 s. The merge sends the same file, which changes nothing the second time and records its version.
 
 ## Not Changed
 

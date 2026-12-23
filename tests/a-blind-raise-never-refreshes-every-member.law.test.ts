@@ -29,16 +29,15 @@ describe('LAW: a blind raise never refreshes every member', () => {
 
   it('returns before any signal when only a tournament table stakes text changed', () => {
     const guard = body.indexOf(
-      'AND (NEW.tournament_id IS NOT NULL OR NEW.stakes IS NOT DISTINCT FROM OLD.stakes) THEN RETURN NULL'
+      "AND (is_now->>'tournament_id' IS NOT NULL OR is_now->'stakes' IS NOT DISTINCT FROM was->'stakes') THEN RETURN NULL"
     );
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(body.indexOf('FROM public.table_seats'));
   });
 
-  it('never compares stakes in the row test that guards every other change', () => {
-    const row = /IF ROW\(NEW\.status[^)]*\)/.exec(body)?.[0] ?? '';
-    expect(row).toContain('NEW.name');
-    expect(row).toContain('NEW.is_deleted');
-    expect(row).not.toContain('stakes');
+  it('keeps every other column in the test, and stakes out of it', () => {
+    expect(body).toContain(
+      "unnest(ARRAY['status','club_id','name','tournament_id','is_deleted']) k WHERE is_now->k IS DISTINCT FROM was->k"
+    );
   });
 });

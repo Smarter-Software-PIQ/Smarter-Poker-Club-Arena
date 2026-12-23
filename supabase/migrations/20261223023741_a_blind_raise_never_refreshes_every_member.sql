@@ -6,7 +6,7 @@
 --               No money, seat, roster or blind value is read or written.
 -- IRREVERSIBLE: no.
 -- @replaces-md5: public.fn_publish_member_record_context()=0705c55c836ed5a95491891070fa66dd
--- @live-proof: md5(pg_get_functiondef('public.fn_publish_member_record_context()'::regprocedure)) = '8817fba8813935cb11291661754bb6b1'
+-- @live-proof: md5(pg_get_functiondef('public.fn_publish_member_record_context()'::regprocedure)) = '6b0f6378d29c42aad967956df2558f69'
 -- @probe-exempt: public.fn_publish_member_record_context a trigger function cannot be called directly; proved by update on a local PostgreSQL, see the changelog.
 --
 -- WHY:
@@ -25,6 +25,10 @@
 -- alone changed now signals nobody. A cash table's stakes, and a table's status,
 -- name, club, tournament or deletion, signal exactly as before.
 --
+-- This body was installed directly on 2026-12-23 UTC as the outage route of
+-- CLAUDE.md section 2 rule 11, so the pre-flight admits the body it replaces and
+-- the body it installs; sending it again changes nothing.
+--
 -- LOCKS: none on any table; one function body is replaced.
 -- ROLLBACK: a new migration that restores the body 20261018195412 installed.
 BEGIN;
@@ -32,7 +36,7 @@ SET LOCAL lock_timeout='3s';
 SET LOCAL statement_timeout='10s';
 DO $pre$
 BEGIN
- IF md5(pg_get_functiondef('public.fn_publish_member_record_context()'::regprocedure)) IS DISTINCT FROM '0705c55c836ed5a95491891070fa66dd' THEN
+ IF md5(pg_get_functiondef('public.fn_publish_member_record_context()'::regprocedure)) NOT IN ('0705c55c836ed5a95491891070fa66dd','6b0f6378d29c42aad967956df2558f69') THEN
   RAISE EXCEPTION 'pre-flight failed: fn_publish_member_record_context is not the installed body this file replaces' USING ERRCODE='55000'; END IF;
 END $pre$;
 CREATE OR REPLACE FUNCTION public.fn_publish_member_record_context()
@@ -41,7 +45,7 @@ CREATE OR REPLACE FUNCTION public.fn_publish_member_record_context()
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE u uuid;
+DECLARE u uuid; was jsonb; is_now jsonb;
 BEGIN
  IF TG_TABLE_NAME='clubs' THEN
    IF NEW.name IS NOT DISTINCT FROM OLD.name THEN RETURN NULL; END IF;
@@ -52,8 +56,10 @@ BEGIN
    -- A tournament table's stakes text is its blind level. No member record
    -- shows it, and a level is published on every table of the event under the
    -- event's exclusive settlement lane, so it never signals members.
-   IF ROW(NEW.status,NEW.club_id,NEW.name,NEW.tournament_id,NEW.is_deleted) IS NOT DISTINCT FROM ROW(OLD.status,OLD.club_id,OLD.name,OLD.tournament_id,OLD.is_deleted)
-      AND (NEW.tournament_id IS NOT NULL OR NEW.stakes IS NOT DISTINCT FROM OLD.stakes) THEN RETURN NULL; END IF;
+   was:=to_jsonb(OLD); is_now:=to_jsonb(NEW);
+   IF NOT EXISTS (SELECT 1 FROM unnest(ARRAY['status','club_id','name','tournament_id','is_deleted']) k
+                   WHERE is_now->k IS DISTINCT FROM was->k)
+      AND (is_now->>'tournament_id' IS NOT NULL OR is_now->'stakes' IS NOT DISTINCT FROM was->'stakes') THEN RETURN NULL; END IF;
    FOR u IN SELECT DISTINCT user_id FROM public.table_seats WHERE table_id=NEW.id AND left_at IS NULL LOOP
      PERFORM public.fn_publish_member_record_user(u);
    END LOOP;
@@ -62,7 +68,7 @@ BEGIN
 END $function$;
 DO $post$
 BEGIN
- IF md5(pg_get_functiondef('public.fn_publish_member_record_context()'::regprocedure)) IS DISTINCT FROM '8817fba8813935cb11291661754bb6b1' THEN
+ IF md5(pg_get_functiondef('public.fn_publish_member_record_context()'::regprocedure)) IS DISTINCT FROM '6b0f6378d29c42aad967956df2558f69' THEN
   RAISE EXCEPTION 'post-image differs for fn_publish_member_record_context' USING ERRCODE='55000'; END IF;
 END $post$;
 COMMIT;
