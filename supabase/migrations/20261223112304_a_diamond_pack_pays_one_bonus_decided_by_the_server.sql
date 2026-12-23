@@ -370,4 +370,12 @@ $after$),
  END IF;
 END $in_place$;
 
+-- What this file leaves installed.
+DO $post$
+BEGIN
+ IF md5(pg_get_functiondef('public.settle_diamond_card_purchase_atomic(uuid,text,text)'::regprocedure)) IS DISTINCT FROM '0444e4975bf68d681c87f252782de650' THEN
+  RAISE EXCEPTION 'The card settlement is not the reviewed post-image: %', md5(pg_get_functiondef('public.settle_diamond_card_purchase_atomic(uuid,text,text)'::regprocedure));
+ END IF;
+END $post$;
+
 COMMIT;
