@@ -456,8 +456,13 @@
     },
     {
       "lane": "diamond",
-      "paths": ["docs/DIAMOND-*"],
-      "functions": ["fn_poker_diamond_*", "fn_ca_diamond_*", "fn_diamond_*"]
+      "paths": ["docs/DIAMOND-*", "tests/fixtures/diamond-spins-unplayed/**"],
+      "functions": [
+        "fn_poker_diamond_*",
+        "fn_ca_diamond_*",
+        "fn_diamond_*",
+        "fn_choice_round_moved"
+      ]
     },
     {
       "lane": "money-and-accounting",
