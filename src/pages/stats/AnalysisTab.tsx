@@ -20,6 +20,7 @@ import {
   formatCard,
   handDate,
   OVERVIEW_RATE_FIELDS,
+  STATS_FREE_LINE,
 } from './format';
 import StatsEvidenceLink from '../../components/stats/StatsEvidenceLink';
 import { buildStatsHandEvidencePath } from '../../lib/statsEvidenceNavigation';
@@ -29,6 +30,7 @@ import { reportError } from '../../utils/errorReporter';
 import { enumToTitleCase } from '../../utils/titleCase';
 import type { StatsContractMetadata } from '../../services/statsContract';
 import type { StatsScope } from '../../services/statsScope';
+import MemberLock from '../../components/vip/MemberLock';
 import {
   RANGES,
   type FullStats,
@@ -225,7 +227,13 @@ export default function AnalysisTab({
       </PanelBoundary>
 
       <PanelBoundary name="Betting And Showdown Statistics" resetKey={panelResetKey}>
-        <AdvancedStatsSummary initialData={advancedInitialData} rangeLabel={rangeLabel} />
+        {full?.locked_sections?.includes('play_rates') ? (
+          <MemberLock title="Betting And Showdown Statistics" free={STATS_FREE_LINE}>
+            3-Bet, C-Bet, WTSD And Aggression Come With VIP.
+          </MemberLock>
+        ) : (
+          <AdvancedStatsSummary initialData={advancedInitialData} rangeLabel={rangeLabel} />
+        )}
       </PanelBoundary>
 
       {/* Charts */}

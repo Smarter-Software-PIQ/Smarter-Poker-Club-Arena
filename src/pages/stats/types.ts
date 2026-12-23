@@ -180,6 +180,8 @@ export interface FullStats {
   stakes: StakeRow[];
   tournaments: TournamentSummary;
   recent_tournaments: RecentTournament[];
+  /** Sections the server withheld as members only. Never inferred here. */
+  locked_sections?: string[];
 }
 
 /** The filters View Hand Histories can carry into /hand-history. */

@@ -1,0 +1,66 @@
+/* The members only panel: the same #SmarterDesign chrome case as the session recap offer. 375px first. */
+.member-lock {
+  margin: 0 auto;
+  width: 100%;
+  max-width: 680px;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-style: solid;
+  border-width: 1px;
+  border-color: transparent;
+  border-image-source: url('/assets/club-buttons/arena-chrome-v1/chrome-case.webp');
+  border-image-slice: 41;
+  border-image-width: 19px;
+  border-image-repeat: stretch;
+  border-radius: 0;
+  background: linear-gradient(180deg, #101d2b, #08111c);
+  color: #f3f9ff;
+  text-align: center;
+}
+.member-lock__title {
+  margin: 0 0 8px;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #a2dfff;
+  text-shadow: 0 1px 2px #020812;
+}
+.member-lock p {
+  margin: 0 0 8px;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.member-lock p.member-lock__free {
+  color: #b4cbe0;
+}
+.member-lock button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 152px;
+  padding: 0 20px;
+  border-style: solid;
+  border-width: 1px;
+  border-color: transparent;
+  border-image-source: url('/assets/club-buttons/arena-chrome-v1/chrome-active.webp');
+  border-image-slice: 11;
+  border-image-width: 6px;
+  border-image-repeat: stretch;
+  border-radius: 0;
+  background: linear-gradient(180deg, #1b4d78, #0e2c48);
+  color: #f3f9ff;
+  font-weight: 800;
+  font-size: 0.875rem;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 2px #020812;
+  cursor: pointer;
+}
+.member-lock button:active {
+  filter: brightness(1.14);
+}
+.member-lock button:focus-visible {
+  outline: 2px solid #74dfff;
+  outline-offset: 2px;
+}

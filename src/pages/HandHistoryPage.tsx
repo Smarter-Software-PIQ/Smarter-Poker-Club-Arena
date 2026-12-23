@@ -428,6 +428,15 @@ export default function HandHistoryPage() {
     ]
   );
 
+  const reopenHand = useCallback(
+    async (handId: string) => {
+      const opened = await handHistoryService.getHand(handId, { includeObserved: false });
+      if (!opened || !isMounted.current) return;
+      setRows((prev) => prev.map((row) => (row.id === handId ? opened : row)));
+    },
+    [isMounted]
+  );
+
   const loadMore = useCallback(async () => {
     if (
       !userId ||
@@ -704,8 +713,15 @@ export default function HandHistoryPage() {
    * had into their database.
    */
   const exportForTracker = useCallback(() => {
+    /* The server withholds the actions of old hands from a player without full
+       history, so there is no hand to write for those. */
+    const withLog = hands.filter((h) => !h.replay.logLocked);
+    const locked = hands.length - withLog.length;
+    const lockedLine = locked
+      ? ` ${locked} Older Than 7 Days ${locked === 1 ? 'Opens' : 'Open'} With VIP.`
+      : '';
     const file = toPokerStarsFile(
-      hands.map((h) => ({
+      withLog.map((h) => ({
         model: h.replay,
         meta: {
           handNumber: h.handNumber,
@@ -721,7 +737,7 @@ export default function HandHistoryPage() {
       }))
     );
     if (!file.written) {
-      toast.error('None Of These Hands Can Be Written In That Format');
+      toast.error(`None Of These Hands Can Be Written In That Format.${lockedLine}`);
       return;
     }
     downloadBlob(
@@ -730,8 +746,8 @@ export default function HandHistoryPage() {
     );
     toast.success(
       file.skipped.length
-        ? `Exported ${file.written} Hands. ${file.skipped.length} Could Not Be Written In That Format.`
-        : `Exported ${file.written} Hands`
+        ? `Exported ${file.written} Hands. ${file.skipped.length} Could Not Be Written In That Format.${lockedLine}`
+        : `Exported ${file.written} Hands${lockedLine ? `.${lockedLine}` : ''}`
     );
   }, [hands, userId, toast]);
 
@@ -1516,14 +1532,16 @@ export default function HandHistoryPage() {
                         handId={hand.id}
                         flag={flags.get(hand.id) ?? null}
                         flagKnown={flagsKnown}
-                        onFiled={(handId, filed) =>
+                        onFiled={(handId, filed) => {
                           setFlags((prev) => {
                             const next = new Map(prev);
                             if (filed) next.set(handId, filed);
                             else next.delete(handId);
                             return next;
-                          })
-                        }
+                          });
+                          // The server opens a flagged hand in full, so read it again.
+                          if (filed && hand.replay.logLocked) void reopenHand(handId);
+                        }}
                       />
                       <HandNoteEditor
                         handId={hand.id}
@@ -1558,6 +1576,7 @@ export default function HandHistoryPage() {
                         <button
                           type="button"
                           className="share-btn"
+                          disabled={hand.replay.logLocked === true}
                           onClick={() => {
                             setShareTableId(hand.tableId ?? null);
                             setShareHand(
@@ -1570,6 +1589,7 @@ export default function HandHistoryPage() {
                         <button
                           type="button"
                           className="replay-btn"
+                          disabled={hand.replay.logLocked === true}
                           onClick={() => setReplayId(hand.id)}
                         >
                           Replay

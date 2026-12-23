@@ -1,6 +1,7 @@
 import './StatsReadouts.css';
 import { StatRow } from './StatRow';
-import { ratioOrUnmeasured, aggressionFactorLabel } from './format';
+import MemberLock from '../../components/vip/MemberLock';
+import { STATS_FREE_LINE, WITH_VIP, ratioOrUnmeasured, aggressionFactorLabel } from './format';
 import type { FullStats, OverallStats } from './types';
 
 export default function TournamentPlayingStats({
@@ -14,6 +15,7 @@ export default function TournamentPlayingStats({
   onOpenHands?: () => void;
   onOpenLeakFinder?: () => void;
 }) {
+  const ratesLocked = full?.locked_sections?.includes('play_rates') === true;
   return (
     <div className="stats-workbench stats-readouts">
       <section
@@ -59,27 +61,39 @@ export default function TournamentPlayingStats({
           <StatRow label="Showdowns" value={overall.showdowns_total.toLocaleString()} />
           <StatRow
             label="3-Bet"
-            value={ratioOrUnmeasured(
-              overall.three_bet_percent * 100,
-              full?.contract.quality.metric_availability.three_bet_opportunities ?? 0,
-              (v) => `${v.toFixed(1)}%`
-            )}
+            value={
+              ratesLocked
+                ? WITH_VIP
+                : ratioOrUnmeasured(
+                    overall.three_bet_percent * 100,
+                    full?.contract.quality.metric_availability.three_bet_opportunities ?? 0,
+                    (v) => `${v.toFixed(1)}%`
+                  )
+            }
           />
           <StatRow
             label="Flop C-Bet"
-            value={ratioOrUnmeasured(
-              overall.cbet_flop * 100,
-              full?.contract.quality.metric_availability.cbet_flop_opportunities ?? 0,
-              (v) => `${v.toFixed(1)}%`
-            )}
+            value={
+              ratesLocked
+                ? WITH_VIP
+                : ratioOrUnmeasured(
+                    overall.cbet_flop * 100,
+                    full?.contract.quality.metric_availability.cbet_flop_opportunities ?? 0,
+                    (v) => `${v.toFixed(1)}%`
+                  )
+            }
           />
           <StatRow
             label="WTSD"
-            value={ratioOrUnmeasured(
-              overall.wtsd * 100,
-              full?.contract.quality.metric_availability.wtsd_opportunities ?? 0,
-              (v) => `${v.toFixed(1)}%`
-            )}
+            value={
+              ratesLocked
+                ? WITH_VIP
+                : ratioOrUnmeasured(
+                    overall.wtsd * 100,
+                    full?.contract.quality.metric_availability.wtsd_opportunities ?? 0,
+                    (v) => `${v.toFixed(1)}%`
+                  )
+            }
           />
           <StatRow
             label="Showdown Win %"
@@ -91,14 +105,23 @@ export default function TournamentPlayingStats({
           />
           <StatRow
             label={aggressionFactorLabel(overall.aggression_factor_basis)}
-            value={ratioOrUnmeasured(
-              overall.aggression_factor,
-              full?.contract.quality.metric_availability.aggression_factor_denominator ?? 0,
-              (v) => v.toFixed(2)
-            )}
+            value={
+              ratesLocked
+                ? WITH_VIP
+                : ratioOrUnmeasured(
+                    overall.aggression_factor,
+                    full?.contract.quality.metric_availability.aggression_factor_denominator ?? 0,
+                    (v) => v.toFixed(2)
+                  )
+            }
           />
         </div>
       </section>
+      {full?.locked_sections?.includes('positions') && (
+        <MemberLock title="Advanced Tournament Stats" free={STATS_FREE_LINE}>
+          3-Bet, C-Bet, WTSD, Aggression And Position Stats Come With VIP.
+        </MemberLock>
+      )}
       {(full?.positions.length ?? 0) > 0 && (
         <section
           className="stats-workbench-surface tournament-playing"

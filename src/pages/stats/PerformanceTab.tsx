@@ -14,7 +14,14 @@ import { Suspense } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import { StatRow } from './StatRow';
-import { NOT_YET_MEASURED, ratioOrUnmeasured, aggressionFactorLabel } from './format';
+import MemberLock from '../../components/vip/MemberLock';
+import {
+  NOT_YET_MEASURED,
+  STATS_FREE_LINE,
+  WITH_VIP,
+  ratioOrUnmeasured,
+  aggressionFactorLabel,
+} from './format';
 import type { OverallStats } from './types';
 import type { StatsMetricAvailabilityContract } from '../../services/statsContract';
 import { formatRateEvidence, formatSampleEvidence } from './binomialConfidence';
@@ -46,6 +53,8 @@ export interface PerformanceTabProps {
   cashOpportunityError?: string | null;
   onRetryCashOpportunities?: () => void;
   onOpenCashEvidence?: (metric: CashEvidenceMetric) => void;
+  /** The server withheld the play rates and opportunity counts (`locked_sections`). */
+  ratesLocked?: boolean;
 }
 
 export default function PerformanceTab({
@@ -64,6 +73,7 @@ export default function PerformanceTab({
   cashOpportunityError = null,
   onRetryCashOpportunities,
   onOpenCashEvidence,
+  ratesLocked = false,
 }: PerformanceTabProps) {
   const exactThreeBet = cashOpportunityStats?.opportunities.three_bet;
   const exactCbet = cashOpportunityStats?.opportunities.cbet_flop;
@@ -110,13 +120,15 @@ export default function PerformanceTab({
           <StatRow
             label="3-Bet %"
             value={
-              exactThreeBet
-                ? threeBetMeasured
-                  ? `${((exactThreeBet.actions / exactThreeBet.opportunities) * 100).toFixed(1)}%`
-                  : NOT_YET_MEASURED
-                : metricAvailability?.three_bet_percent !== true
-                  ? NOT_YET_MEASURED
-                  : `${(overall.three_bet_percent * 100).toFixed(1)}%`
+              ratesLocked
+                ? WITH_VIP
+                : exactThreeBet
+                  ? threeBetMeasured
+                    ? `${((exactThreeBet.actions / exactThreeBet.opportunities) * 100).toFixed(1)}%`
+                    : NOT_YET_MEASURED
+                  : metricAvailability?.three_bet_percent !== true
+                    ? NOT_YET_MEASURED
+                    : `${(overall.three_bet_percent * 100).toFixed(1)}%`
             }
             color="#c0e7ff"
             evidence={formatRateEvidence(
@@ -130,9 +142,11 @@ export default function PerformanceTab({
           <StatRow
             label="Fold To 3-Bet"
             value={
-              metricAvailability?.fold_to_three_bet !== true
-                ? NOT_YET_MEASURED
-                : `${(overall.fold_to_three_bet * 100).toFixed(1)}%`
+              ratesLocked
+                ? WITH_VIP
+                : metricAvailability?.fold_to_three_bet !== true
+                  ? NOT_YET_MEASURED
+                  : `${(overall.fold_to_three_bet * 100).toFixed(1)}%`
             }
             color="#c0e7ff"
             evidence={formatRateEvidence(
@@ -152,13 +166,15 @@ export default function PerformanceTab({
           <StatRow
             label="C-Bet Flop"
             value={
-              exactCbet
-                ? cbetMeasured
-                  ? `${((exactCbet.actions / exactCbet.opportunities) * 100).toFixed(1)}%`
-                  : NOT_YET_MEASURED
-                : metricAvailability?.cbet_flop !== true
-                  ? NOT_YET_MEASURED
-                  : `${(overall.cbet_flop * 100).toFixed(1)}%`
+              ratesLocked
+                ? WITH_VIP
+                : exactCbet
+                  ? cbetMeasured
+                    ? `${((exactCbet.actions / exactCbet.opportunities) * 100).toFixed(1)}%`
+                    : NOT_YET_MEASURED
+                  : metricAvailability?.cbet_flop !== true
+                    ? NOT_YET_MEASURED
+                    : `${(overall.cbet_flop * 100).toFixed(1)}%`
             }
             color="#c0e7ff"
             evidence={formatRateEvidence(
@@ -172,9 +188,11 @@ export default function PerformanceTab({
           <StatRow
             label="WTSD"
             value={
-              metricAvailability?.wtsd !== true
-                ? NOT_YET_MEASURED
-                : `${(overall.wtsd * 100).toFixed(1)}%`
+              ratesLocked
+                ? WITH_VIP
+                : metricAvailability?.wtsd !== true
+                  ? NOT_YET_MEASURED
+                  : `${(overall.wtsd * 100).toFixed(1)}%`
             }
             color="#c0e7ff"
             evidence={formatRateEvidence(
@@ -187,11 +205,13 @@ export default function PerformanceTab({
           <StatRow
             label={aggressionFactorLabel(overall.aggression_factor_basis)}
             value={
-              metricAvailability?.aggression_factor !== true
-                ? NOT_YET_MEASURED
-                : ratioOrUnmeasured(overall.aggression_factor, overall.total_hands, (v) =>
-                    v.toFixed(1)
-                  )
+              ratesLocked
+                ? WITH_VIP
+                : metricAvailability?.aggression_factor !== true
+                  ? NOT_YET_MEASURED
+                  : ratioOrUnmeasured(overall.aggression_factor, overall.total_hands, (v) =>
+                      v.toFixed(1)
+                    )
             }
             color="#c0e7ff"
             evidence={formatSampleEvidence(
@@ -264,7 +284,12 @@ export default function PerformanceTab({
         </PanelBoundary>
       )}
 
-      {isOwnProfile && (
+      {ratesLocked && (
+        <MemberLock title="Advanced Stats" free={STATS_FREE_LINE}>
+          3-Bet, C-Bet, WTSD, Aggression, Steals, Squeezes And Every Street Come With VIP.
+        </MemberLock>
+      )}
+      {isOwnProfile && !ratesLocked && (
         <PanelBoundary name="Cash Intelligence" resetKey={panelResetKey}>
           <Suspense
             fallback={<div className="hand-empty hand-loading">Loading Cash Intelligence...</div>}

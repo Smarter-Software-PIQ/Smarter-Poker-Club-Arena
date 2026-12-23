@@ -1796,6 +1796,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                     windowDays={windowDays}
                     printing={printing}
                     cashOpportunityStats={cashOpportunityStats}
+                    ratesLocked={full?.locked_sections?.includes('play_rates') === true}
                     cashOpportunityLoading={cashOpportunityLoading}
                     cashOpportunityError={cashOpportunityError}
                     onRetryCashOpportunities={() => setCashOpportunityReload((value) => value + 1)}

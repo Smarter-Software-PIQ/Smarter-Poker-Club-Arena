@@ -49,6 +49,12 @@ export function formatCard(card: string): string {
  */
 export const NOT_YET_MEASURED = 'Not Yet Measured';
 
+/** A rate the server withheld as members only (`locked_sections`), which is not "no sample". */
+export const WITH_VIP = 'With VIP';
+/** What the members only panels on this page say is always free. */
+export const STATS_FREE_LINE =
+  'Hands, VPIP, PFR, Profit, BB/100, Sessions, Stakes And Tournament Results Are Always Free.';
+
 export function ratioOrUnmeasured(
   value: number,
   sample: number,
