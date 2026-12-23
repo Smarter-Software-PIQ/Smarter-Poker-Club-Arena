@@ -66,20 +66,30 @@ ALTER TABLE public.club_referral_rake_payouts
   DROP CONSTRAINT IF EXISTS club_referral_rake_payouts_payout_mode_check;
 ALTER TABLE public.club_referral_rake_payouts
   ADD CONSTRAINT club_referral_rake_payouts_payout_mode_check
-  CHECK (payout_mode IN ('monday_auto', 'manual_claim', 'pre_promotion', 'split_reduction'));
+  CHECK (payout_mode IN ('monday_auto', 'manual_claim', 'pre_promotion', 'split_reduction')) NOT VALID;
+ALTER TABLE public.club_referral_rake_payouts
+  VALIDATE CONSTRAINT club_referral_rake_payouts_payout_mode_check;
 
 ALTER TABLE public.club_referral_verification_notices
   DROP CONSTRAINT IF EXISTS club_referral_verification_notices_notice_kind_check;
 ALTER TABLE public.club_referral_verification_notices
   ADD CONSTRAINT club_referral_verification_notices_notice_kind_check
-  CHECK (notice_kind IN ('phone_unverified', 'email_unverified', 'upline_nudge_24h', 'verified_unlock'));
+  CHECK (notice_kind IN ('phone_unverified', 'email_unverified', 'upline_nudge_24h', 'verified_unlock')) NOT VALID;
+ALTER TABLE public.club_referral_verification_notices
+  VALIDATE CONSTRAINT club_referral_verification_notices_notice_kind_check;
 
 -- Register money-touching browser RPCs before CREATE.
-INSERT INTO public.ca_money_rpc_registry (schema_name, function_name, reason)
-VALUES
-  ('public', 'fn_review_club_referral_agent_request', 'Runs pre-promotion 20% referral settlement and creates 40% club agent on owner approval'),
-  ('public', 'fn_set_club_referral_downline_rakeback', 'Settles accrued verified rake at prior split before lowering a downline rakeback share')
-ON CONFLICT (schema_name, function_name) DO NOTHING;
+INSERT INTO public.ca_money_rpc_registry (proname, status, notes)
+SELECT v.proname, v.status, v.notes
+FROM (VALUES
+  ('fn_review_club_referral_agent_request', 'approved',
+   'Runs pre-promotion 20% referral settlement and creates 40% club agent on owner approval'),
+  ('fn_set_club_referral_downline_rakeback', 'approved',
+   'Settles accrued verified rake at prior split before lowering a downline rakeback share')
+) AS v(proname, status, notes)
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.ca_money_rpc_registry g WHERE g.proname = v.proname
+);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 2. Anti-Self-Referral Shared-Phone Check + Verification Notification Helper

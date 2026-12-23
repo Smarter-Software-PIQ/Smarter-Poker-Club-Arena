@@ -7,7 +7,7 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { writeClipboard } from '../../lib/share';
+import { shareLink, writeClipboard } from '../../lib/share';
 import { masterBus } from '../../core/MasterBus';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { compactChips } from '../../utils/format';
@@ -168,8 +168,6 @@ export function ReferralModal({
 
   if (!isOpen) return null;
 
-  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-
   const handleCopy = async () => {
     if (!referralLink) return;
     const request = ++copyRequest.current;
@@ -191,17 +189,22 @@ export function ReferralModal({
   };
 
   const handleNativeShare = async () => {
-    if (!referralLink || !canNativeShare) return;
-    try {
-      await navigator.share({
-        title: 'Join My Poker Club On Smarter.Poker',
-        text: `Use My Invite Link Or Code ${referralCode} To Join The Club!`,
-        url: referralLink,
-      });
-    } catch (error) {
-      // User cancelling native share sheet is not an error.
-      if (error instanceof Error && error.name === 'AbortError') return;
-      reportError(error, 'ReferralModal.native_share');
+    if (!referralLink) return;
+    const outcome = await shareLink({
+      source: 'ReferralModal.share',
+      title: 'Join My Poker Club On Smarter.Poker',
+      text: `Use My Invite Link Or Code ${referralCode} To Join The Club!`,
+      url: referralLink,
+    });
+    if (outcome === 'copied') {
+      setCopied(true);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopied(false);
+      }, 2000);
+    } else if (outcome === 'failed') {
+      setCopyError(true);
     }
   };
 
@@ -813,16 +816,14 @@ export function ReferralModal({
               >
                 {copied ? 'Copied!' : 'Copy'}
               </button>
-              {canNativeShare && (
-                <button
-                  type="button"
-                  onClick={() => void handleNativeShare()}
-                  disabled={!referralLink}
-                  className="rfc-word sc-ink--gold"
-                >
-                  Share
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => void handleNativeShare()}
+                disabled={!referralLink}
+                className="rfc-word sc-ink--gold"
+              >
+                Share
+              </button>
             </div>
           </div>
 
