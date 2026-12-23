@@ -134,14 +134,26 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(menuSrc).toContain("'OPEN_HUB_TAB'");
     expect(menuSrc).toContain("table: 'diamond_transactions'");
     expect(menuSrc).toContain('filter: `user_id=eq.${userId}`');
+
+    // Wrapping filter pills (zero horizontal scroll), single-line title over hero image,
+    // description below image, and player rating badge
+    const promoCss = readFileSync(join(ROOT, 'src/components/lobby/ClubPromotions.css'), 'utf8');
+    expect(promoCss).toMatch(/\.micro-tasks-category-pills\s*\{[^}]*flex-wrap:\s*wrap/s);
+    expect(promoCss).not.toMatch(/\.micro-tasks-category-pills\s*\{[^}]*overflow-x:\s*auto/s);
+    expect(promoCss).toMatch(/\.micro-task-card__title\s*\{[^}]*white-space:\s*nowrap/s);
+    expect(promoCss).toMatch(/\.micro-task-card__title\s*\{[^}]*text-overflow:\s*ellipsis/s);
+    expect(cardSrc).toContain('micro-task-card__hero-overlay');
+    expect(cardSrc).toContain('micro-task-card__desc');
+    expect(cardSrc).toContain('micro-task-card__rating');
   });
 
-  it('exposes all 7 required bidirectional & smart sort modes and all 8 category tabs', () => {
+  it('exposes all 8 required bidirectional & smart sort modes and all 8 category tabs', () => {
     expect(MICRO_TASK_SORT_OPTIONS).toEqual([
       { id: 'reward_desc', label: 'Earn: High To Low' },
       { id: 'reward_asc', label: 'Earn: Low To High' },
       { id: 'time_asc', label: 'Time Needed: Low To High' },
       { id: 'time_desc', label: 'Time Needed: High To Low' },
+      { id: 'rating_desc', label: 'Highest Rated' },
       { id: 'rate', label: 'Best Diamonds / Min' },
       { id: 'likelihood', label: 'Highest Success Rate' },
       { id: 'recommended', label: 'Matched For You' },
@@ -273,7 +285,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(cardButtons[0]?.textContent).toContain('Smarter.Poker Player Survey');
 
     // Responsive @600.webp srcSet rendered on banner
-    const firstBanner = cardButtons[0]?.querySelector('img.promo-card__banner');
+    const firstBanner = cardButtons[0]?.querySelector('img.micro-task-card__banner');
     expect(firstBanner?.getAttribute('srcset')).toContain('survey-hero@600.webp 600w');
 
     // Show More extends window by another 48 cards

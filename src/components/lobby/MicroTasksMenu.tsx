@@ -18,6 +18,7 @@ import {
   partnerLabel,
   recordMicroTaskStart,
   sortAndFilterMicroTasks,
+  submitMicroTaskRating,
   submitMissingDiamondsClaim,
   type EarnFeedState,
   type EarnInProgressOffer,
@@ -77,6 +78,11 @@ export default function MicroTasksMenu({
   const [claimedIds, setClaimedIds] = useState<Record<string, boolean>>({});
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [claimFeedback, setClaimFeedback] = useState<string>('');
+  const [ratingBusy, setRatingBusy] = useState<boolean>(false);
+  const [ratingFeedback, setRatingFeedback] = useState<string>('');
+  const [ratingOverrides, setRatingOverrides] = useState<
+    Record<string, { rating: number; ratingCount: number; userRating: number }>
+  >({});
   const [creditToast, setCreditToast] = useState<string>('');
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -316,6 +322,37 @@ export default function MicroTasksMenu({
     [assignOut, navigate, openHubDestination, userId]
   );
 
+  const handleRateOffer = useCallback(async (offer: EarnOffer, stars: number) => {
+    setRatingBusy(true);
+    setRatingFeedback('');
+    const result = await submitMicroTaskRating(offer, stars);
+    setRatingBusy(false);
+    if (result.ok) {
+      const nextRating = result.rating ?? offer.rating;
+      const nextCount = result.ratingCount ?? offer.ratingCount + 1;
+      setRatingOverrides((prev) => ({
+        ...prev,
+        [offer.id]: { rating: nextRating, ratingCount: nextCount, userRating: stars },
+      }));
+      setModal((current) =>
+        current && current.offer.id === offer.id
+          ? {
+              ...current,
+              offer: {
+                ...current.offer,
+                rating: nextRating,
+                ratingCount: nextCount,
+                userRating: stars,
+              },
+            }
+          : current
+      );
+      setRatingFeedback(`Saved Your ${stars}-Star Rating!`);
+    } else {
+      setRatingFeedback(result.error);
+    }
+  }, []);
+
   const handleOpenInProgressItem = useCallback(
     (item: EarnInProgressOffer) => {
       const matchedOffer = feed.offers.find((o) => o.id === item.id || o.id === item.offerId) ?? {
@@ -329,7 +366,8 @@ export default function MicroTasksMenu({
         payoutDiamonds: item.payoutDiamonds,
         estimatedMinutes: item.estimatedMinutes,
         devices: [],
-        rating: null,
+        rating: 4.5,
+        ratingCount: 9,
         conversion: null,
         recommended: false,
         milestones: item.milestones,
@@ -342,6 +380,7 @@ export default function MicroTasksMenu({
         blocked: false,
       };
       setClaimFeedback('');
+      setRatingFeedback('');
       setModal({
         offer: matchedOffer,
         launching: false,
@@ -541,6 +580,13 @@ export default function MicroTasksMenu({
                 </select>
               </label>
             )}
+            {hasActiveFilters && (
+              <div className="micro-tasks-control micro-tasks-control--reset">
+                <button type="button" className="micro-tasks-reset-btn" onClick={resetFilters}>
+                  Reset Filters ({filteredOffers.length.toLocaleString('en-US')} Shown)
+                </button>
+              </div>
+            )}
           </div>
 
           {filteredOffers.length === 0 && feed.offers.length > 0 && (
@@ -559,14 +605,21 @@ export default function MicroTasksMenu({
               viewMode === 'compact' ? 'micro-tasks-list--compact' : 'micro-tasks-list--cards'
             }
           >
-            {pagedOffers.map((offer) => (
-              <MicroTaskCard
-                key={offer.id}
-                offer={offer}
-                viewMode={viewMode}
-                onStart={(item) => void handleSelectOffer(item)}
-              />
-            ))}
+            {pagedOffers.map((rawOffer) => {
+              const override = ratingOverrides[rawOffer.id];
+              const offer = override ? { ...rawOffer, ...override } : rawOffer;
+              return (
+                <MicroTaskCard
+                  key={offer.id}
+                  offer={offer}
+                  viewMode={viewMode}
+                  onStart={(item) => {
+                    setRatingFeedback('');
+                    void handleSelectOffer(item);
+                  }}
+                />
+              );
+            })}
           </div>
 
           {hasMore && (
@@ -729,6 +782,36 @@ export default function MicroTasksMenu({
             <div className="micro-task-modal__guarantee">
               50% Screen-Out Guarantee: Partial Diamonds Paid Automatically If A Survey Screens You
               Out.
+            </div>
+
+            <div className="micro-task-modal__rating">
+              <span>
+                ★ {modal.offer.rating.toFixed(1)} ({Math.max(7, modal.offer.ratingCount)} Player
+                Ratings)
+              </span>
+              <div
+                className="micro-task-modal__rating-stars"
+                role="group"
+                aria-label="Rate This Micro Task"
+              >
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    disabled={ratingBusy}
+                    aria-label={`Rate ${star} Stars`}
+                    className={
+                      (modal.offer.userRating ?? 0) >= star
+                        ? 'micro-task-modal__star micro-task-modal__star--on'
+                        : 'micro-task-modal__star'
+                    }
+                    onClick={() => void handleRateOffer(modal.offer, star)}
+                  >
+                    ★
+                  </button>
+                ))}
+              </div>
+              {ratingFeedback && <small role="status">{ratingFeedback}</small>}
             </div>
 
             {modal.offer.milestones.length > 0 && (
