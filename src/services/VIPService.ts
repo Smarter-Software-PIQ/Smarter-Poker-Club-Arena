@@ -742,20 +742,6 @@ class VIPServiceClass {
   }
 
   /**
-   * Get feature pricing for display
-   */
-  getFeaturePricing(feature: VIPFeature) {
-    return FEATURE_PRICING[feature];
-  }
-
-  /**
-   * Get all feature pricing
-   */
-  getAllPricing() {
-    return FEATURE_PRICING;
-  }
-
-  /**
    * Get the monthly allowances for display
    */
   getGoldBenefits() {

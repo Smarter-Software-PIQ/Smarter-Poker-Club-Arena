@@ -3,7 +3,7 @@
  *  useVIP — VIP Status Hook for Club Arena
  * ═══════════════════════════════════════════════════════════════════════════════
  *
- * Provides VIP status checking at entry and feature gating throughout the app.
+ * Provides VIP status checking at entry. The server prices and charges a feature.
  */
 
 import {
@@ -15,14 +15,7 @@ import {
   ReactNode,
   useRef,
 } from 'react';
-import {
-  vipService,
-  VIPStatus,
-  VIPFeature,
-  FeatureAccess,
-  FEATURE_PRICING,
-  featureCost,
-} from '../services/VIPService';
+import { vipService, VIPStatus } from '../services/VIPService';
 import { useAuthUser } from './useAuthUser';
 import { reportError } from '../utils/errorReporter';
 import { masterBus } from '../core/MasterBus';
@@ -35,10 +28,7 @@ interface VIPContextValue {
   isVIP: boolean;
   status: VIPStatus | null;
   isLoading: boolean;
-  checkFeature: (feature: VIPFeature) => Promise<FeatureAccess>;
-  useFeature: (feature: VIPFeature) => Promise<{ success: boolean; charged: number }>;
   refreshStatus: () => Promise<void>;
-  getFeatureCost: (feature: VIPFeature) => number;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -97,50 +87,11 @@ export function VIPProvider({ children }: { children: ReactNode }) {
     });
   }, [checkVIPStatus, user?.id]);
 
-  const checkFeature = useCallback(
-    async (feature: VIPFeature): Promise<FeatureAccess> => {
-      if (!user?.id) {
-        return {
-          hasAccess: false,
-          isVIP: false,
-          needsPurchase: true,
-          diamondCost: FEATURE_PRICING[feature].costWithoutVip,
-        };
-      }
-      return vipService.checkFeatureAccess(user.id, feature);
-    },
-    [user?.id]
-  );
-
-  const useFeature = useCallback(
-    async (feature: VIPFeature): Promise<{ success: boolean; charged: number }> => {
-      if (!user?.id) {
-        return { success: false, charged: 0 };
-      }
-      const result = await vipService.useFeature(user.id, feature);
-      // Refresh status after using feature
-      if (result.success) {
-        await checkVIPStatus();
-      }
-      return result;
-    },
-    [user?.id, checkVIPStatus]
-  );
-
-  const isVIP = status?.isVIP ?? false;
-  const getFeatureCost = useCallback(
-    (feature: VIPFeature): number => featureCost(feature, isVIP),
-    [isVIP]
-  );
-
   const value: VIPContextValue = {
-    isVIP,
+    isVIP: status?.isVIP ?? false,
     status,
     isLoading,
-    checkFeature,
-    useFeature,
     refreshStatus: checkVIPStatus,
-    getFeatureCost,
   };
 
   return <VIPContext.Provider value={value}>{children}</VIPContext.Provider>;

@@ -6,7 +6,7 @@
  * Tests VIP constants and pure lookup methods:
  * - VIP_MONTHLY_ALLOWANCES constant integrity
  * - FEATURE_PRICING constant integrity
- * - getFeaturePricing / getAllPricing / getGoldBenefits pure lookups
+ * - getGoldBenefits pure lookup
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -156,21 +156,6 @@ describe('VIPService', () => {
   // ─────────────────────────────────────────────────────────────────────────
   // PURE METHODS
   // ─────────────────────────────────────────────────────────────────────────
-
-  describe('getFeaturePricing', () => {
-    it('should return pricing for rabbit_hunt', () => {
-      const pricing = vipService.getFeaturePricing('rabbit_hunt');
-      expect(pricing.cost).toBe(5);
-      expect(pricing.description).toContain('Cards');
-    });
-  });
-
-  describe('getAllPricing', () => {
-    it('should return all pricing entries', () => {
-      const all = vipService.getAllPricing();
-      expect(Object.keys(all).length).toBe(10);
-    });
-  });
 
   describe('getGoldBenefits', () => {
     it('should return VIP_MONTHLY_ALLOWANCES', () => {
