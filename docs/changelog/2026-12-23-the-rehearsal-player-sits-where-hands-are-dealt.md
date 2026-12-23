@@ -15,10 +15,10 @@ Lightning, the rig chose a table whose own socket has no hand to show.
 
 **Fix.** The pick leaves out a table whose dealing is halted.
 
-**So the next one is not a mystery.** The refusal now carries `witnessStart`:
-`no_seat_to_pick`, `witness_ended: <its own words>` or `never_seen_at_the_seat`.
-Those words used to be deleted with the witness's folder.
+**With #14105.** That change picks another player when the first has left the
+seat, and logs what the witness saw. A Lightning host's player has not left, so
+it would still refuse; this one keeps that table out of the pick.
 
 **What this does not say.** Which table each past refusal had picked was never
-recorded, so the share of the 22 that this explains is not proved. It is measured
-from here by `witnessStart` in `trials.jsonl`.
+recorded, so the share of the 22 that this explains is not proved. #14105's
+log names it from here.
