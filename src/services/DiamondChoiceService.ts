@@ -3,6 +3,7 @@ import { isRoadCoinVersion, roadCoinEnd, roadCoinPrizes } from '../utils/roadCoi
 import { supabase } from '../lib/supabase';
 import * as ownProfileMod from '../lib/ownProfile';
 import { earnedReceiptBudget } from '../utils/bonusGameBudget';
+import { sealedChoiceHolds } from '../utils/sealedGame';
 import { earnedWheelMinimum, validBonusMinimum } from '../utils/diamondBonusPayout';
 import {
   CHOICE_PAYOUT_VERSION,
@@ -44,8 +45,10 @@ export interface ChoiceRound {
    *  first step of the game certain (owner ruling 2026-09-21, R3).
    *  5: a loss keeps half the last safe prize (2026-10-10).
    *  6: Donkey Cross only, a fair coin on every street (2026-10-11).
-   *  7: Donkey Cross only, street one always safe, a fair coin after (2026-10-15). */
-  payout_version?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+   *  7: Donkey Cross only, street one always safe, a fair coin after (2026-10-15).
+   *  10 and 11: Donkey Cross and Mines sealed, paid and closed when they start
+   *  (wheel contract 7, 2026-12-23). Never open, never lost. */
+  payout_version?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
   server_seed_hash: string;
   client_seed: string;
   nonce: number;
@@ -172,8 +175,13 @@ export function parseChoiceRound(value: unknown): ChoiceRound {
     )
       throw new Error('The Game Response Could Not Be Verified');
   }
+  // A SEALED GAME (wheel contract 7) was drawn, paid and closed when it started.
+  // Its ladder and its money are held by one rule; the older floors are not its own.
+  const sealedGame = version === 10 || version === 11;
+  if (sealedGame && !sealedChoiceHolds(v))
+    throw new Error('The Game Response Could Not Be Verified');
   if (
-    !validBonusMinimum(v) ||
+    (!sealedGame && !validBonusMinimum(v)) ||
     (v.status === 'open' && v.payout_chips !== 0) ||
     (v.status !== 'open' && v.payout_chips < (wheelFloor ?? 0)) ||
     (v.status === 'lost' &&
