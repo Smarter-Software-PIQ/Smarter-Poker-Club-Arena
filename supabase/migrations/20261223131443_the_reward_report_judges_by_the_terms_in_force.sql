@@ -540,7 +540,9 @@ BEGIN
     OR smarter_private.reward_paid_as_vip(nobody,'{"is_vip":false}',now()) IS NOT FALSE
     OR smarter_private.reward_paid_as_vip(nobody,'{}',now()) IS NOT NULL THEN
   RAISE EXCEPTION 'The rate a payment was made at is misread'; END IF;
- IF NOT smarter_private.daily_v1_paid_right(nobody,'mission','2026-12-10',4,now(),'{"is_vip":false}')
+ -- A copy of the schema without its rows has no terms to judge by: both answers are then no.
+ IF smarter_private.daily_v1_paid_right(nobody,'mission','2026-12-10',4,now(),'{"is_vip":false}')
+     IS DISTINCT FROM EXISTS(SELECT FROM smarter_private.daily_v1_reward_terms)
     OR smarter_private.daily_v1_paid_right(nobody,'mission','2026-12-10',5,now(),'{"is_vip":false}') THEN
   RAISE EXCEPTION 'A mission is not judged by the terms of its own date'; END IF;
  PERFORM * FROM smarter_private.diamond_activity_over_cap('2020-01-15T12:00:00Z');
