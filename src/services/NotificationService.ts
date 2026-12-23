@@ -296,7 +296,7 @@ class NotificationServiceClass {
     let query = supabase
       .from('notifications')
       .select(
-        'id, user_id, type, title, message, metadata, data, read, is_read, action_url, created_at'
+        'id, user_id, type, title, message, metadata, data, read, is_read, action_url, link, created_at'
       )
       .eq('user_id', userId)
       .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR)
@@ -855,7 +855,11 @@ class NotificationServiceClass {
       ...rawData,
       ...rawMeta,
     };
-    const rawActionUrl = cleanMetadataString(data.action_url);
+    const rawActionUrl =
+      cleanMetadataString(data.link) ||
+      cleanMetadataString(data.action_url) ||
+      cleanMetadataString(rawData.action_url) ||
+      cleanMetadataString(rawMeta.action_url);
     const derivedActionUrl = this.getDeepLinkUrl(type, metadata);
     const actionUrl = rawActionUrl || derivedActionUrl;
 

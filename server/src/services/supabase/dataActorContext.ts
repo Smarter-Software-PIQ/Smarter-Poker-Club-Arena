@@ -1,5 +1,11 @@
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
-import { runOutsideBackgroundDbLane } from './backgroundDatabaseBulkhead.js';
+import {
+  currentBackgroundDbLaneSource,
+  isBackgroundDbContinuation,
+  runInBackgroundDbLane,
+  runOutsideBackgroundDbLane,
+  runWithBackgroundDbContinuation,
+} from './backgroundDatabaseBulkhead.js';
 
 /**
  * The server uses one service-role Supabase client.  The database still needs
@@ -75,6 +81,34 @@ export function bindToProcessRoot<Args extends unknown[], Result>(
       runOutsideBackgroundDbLane(() => work(...args))
     )
   ) as (...args: Args) => Result;
+}
+
+/**
+ * Bind `work` to the process root (clearing any tournament manager authority so
+ * requests execute as the service actor and bypass `EventDatabaseBulkhead`),
+ * while preserving an active `BackgroundDatabaseBulkhead` lane (and any active
+ * continuation bypass) if the caller invoked this helper from inside
+ * `runInBackgroundDbLane(...)`. Callers outside a background lane (e.g. live
+ * decision-path readers) stay outside `BackgroundDatabaseBulkhead`.
+ */
+export function bindToProcessRootPreservingBackgroundLane<Args extends unknown[], Result>(
+  work: (...args: Args) => Result
+): (...args: Args) => Result {
+  return ((...args: Args): Result => {
+    const activeSource = currentBackgroundDbLaneSource();
+    const wasContinuation = isBackgroundDbContinuation();
+    const runAtRoot = processRootScope.bind(() =>
+      tournamentManagerActor.run(undefined as unknown as TournamentManagerActorContext, () => {
+        if (activeSource === null) {
+          return runOutsideBackgroundDbLane(() => work(...args));
+        }
+        return runInBackgroundDbLane(activeSource, () =>
+          wasContinuation ? runWithBackgroundDbContinuation(() => work(...args)) : work(...args)
+        );
+      })
+    );
+    return runAtRoot();
+  }) as (...args: Args) => Result;
 }
 
 type Materialized<Result> = Result extends PromiseLike<infer Value> ? Promise<Value> : Result;

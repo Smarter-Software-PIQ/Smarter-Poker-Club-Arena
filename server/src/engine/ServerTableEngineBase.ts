@@ -2894,6 +2894,9 @@ export abstract class ServerTableEngineBase {
   protected lastAcceptedHandEndedAtMs: number | null = null;
   protected lastHoldDeadlineMs: number | null = null;
 
+  /** Overridden by ServerTableEngineDealing: drop a roster read ahead of the next deal. */
+  protected clearPreparedLoadSeats(): void {}
+
   /** Overridden by ServerTableEngineDealing to pre-warm load_seats on long showdown holds. */
   protected scheduleShowdownLoadSeatsPrewarm(_totalMs: number): () => void {
     return () => {};
@@ -2916,7 +2919,8 @@ export abstract class ServerTableEngineBase {
     const holdAnchorMs = handEndedAt !== null && handEndedAt <= enteredAt ? handEndedAt : enteredAt;
     const holdDeadlineMs = holdAnchorMs + targetHoldMs;
     this.lastHoldDeadlineMs = holdDeadlineMs;
-    const cancelPrewarm = this.scheduleShowdownLoadSeatsPrewarm(targetHoldMs);
+    const remainingHoldMs = Math.max(0, holdDeadlineMs - enteredAt);
+    const cancelPrewarm = this.scheduleShowdownLoadSeatsPrewarm(remainingHoldMs);
     try {
       // Not before its deadline: one timer can wake 1-2 ms short of it.
       await this.sleepUntil(holdDeadlineMs);
@@ -3607,6 +3611,43 @@ export abstract class ServerTableEngineBase {
    * True when released; false when the release could not be proved, and the
    * caller keeps the existing custody of the saved original.
    */
+  /**
+   * ═══════════════════════════════════════════════════════════════════════
+   *  A HAND THE DATABASE REFUSED TO SAVE COSTS ONE DEAL, NOT THE TOURNAMENT
+   *  (2026-12-22)
+   * ═══════════════════════════════════════════════════════════════════════
+   *
+   * fn_f06_retain_hand_continuation refuses the first save of a prepared hand
+   * with SQLSTATE 55000 when what it was built from is no longer true (most
+   * often HAND_CONTINUATION_ROSTER_CHANGED: a dealt player has been moved).
+   * That is an answer, not a lost reply: the statement rolled back and not a
+   * card was dealt. It used to take the door made for an unknown outcome, a
+   * fence and a successor generation, and that hand-off waits for every table
+   * of the event. On 2026-12-22 thirteen such refusals stopped whole Free Buy
+   * fields for 47 to 182 seconds each.
+   *
+   * The hand is released through the same proof every abandoned prepared hand
+   * uses (fn_f06_cancel_retained_prepared_hand, which refuses on any sign the
+   * hand started), and the loop reads the seats again and deals. Bounded: a
+   * table refused MAX_REFUSED_ORIGINALS times running is telling us something
+   * a fresh roster does not cure, and keeps the fence. So does a release that
+   * cannot be proved, and every refusal that is not this one.
+   */
+  static readonly MAX_REFUSED_ORIGINALS = 3;
+  protected refusedOriginalsInARow = 0;
+  /**
+   * Hand the refused original to dealHand's finally, the one place a saved or
+   * abandoned original is released. True when it was handed over.
+   */
+  protected abandonRefusedPreparedOriginal(controller: HandController, refusal: string): boolean {
+    if (refusal !== 'transport_error sqlstate=55000') return false;
+    if (controller.getLifecyclePhase().handStarted !== false) return false;
+    this.refusedOriginalsInARow = (this.refusedOriginalsInARow ?? 0) + 1;
+    if (this.refusedOriginalsInARow >= ServerTableEngineBase.MAX_REFUSED_ORIGINALS) return false;
+    this.retainedPreparedOriginalController = controller;
+    return true;
+  }
+
   protected async cancelF06RetainedPreparedHand(controller: HandController): Promise<boolean> {
     const permit = this.f06CurrentPermit;
     if (
@@ -12399,6 +12440,9 @@ export abstract class ServerTableEngineBase {
     if (this.tableFSM.state === 'running') {
       this.tableFSM.transition('paused');
     }
+    // A seat can leave this table only while it stands at this gate, so no
+    // roster read before the gate may be dealt after it (2026-12-22).
+    this.clearPreparedLoadSeats();
     this.notifyPauseOwnersSnapshot();
     console.log(
       `[ServerTableEngine:${this.tableId}] Parked between hands - waiting for the pause to lift...`

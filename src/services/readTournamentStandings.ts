@@ -12,10 +12,12 @@ import {
   getStandingsCacheGeneration,
   hasWarmTournamentStandingsCache,
   invalidateTournamentStandingsCache,
+  isStandingsCacheGenerationCurrent,
   parseStandingsProjectionColumns,
   pickBreakEntryStandingsJitterMs,
   projectStandingsRowsForCaller,
   readReusableStandingsTtlCache,
+  registerStandingsInFlightInvalidator,
   standingsColumnsSatisfy,
   writeStandingsTtlCacheEntry,
 } from './tournamentStandingsCache';
@@ -72,6 +74,22 @@ interface InFlightStandingsEntry {
 /** Max age of an in-flight read that concurrent callers may coalesce onto. */
 const IN_FLIGHT_DEDUP_TTL_MS = 10_000;
 const inFlightStandings = new Map<string, InFlightStandingsEntry>();
+
+function unlinkInFlightStandings(tournamentId?: string): void {
+  if (!tournamentId) {
+    inFlightStandings.clear();
+    return;
+  }
+  for (const [key, entry] of inFlightStandings.entries()) {
+    if (entry.tournamentId === tournamentId) {
+      inFlightStandings.delete(key);
+    }
+  }
+}
+
+if (typeof registerStandingsInFlightInvalidator === 'function') {
+  registerStandingsInFlightInvalidator(unlinkInFlightStandings);
+}
 
 function findReusableInFlight(
   tournamentId: string,
@@ -420,7 +438,7 @@ export async function readTournamentStandings(
   let entryKey = dedupKey;
   if (!entry) {
     const controller = new AbortController();
-    const generationAtStart = getStandingsCacheGeneration();
+    const generationAtStart = getStandingsCacheGeneration(tournamentId);
     const created: InFlightStandingsEntry = {
       tournamentId,
       activeOnly,
@@ -442,7 +460,10 @@ export async function readTournamentStandings(
         options
       )
         .then(({ result: res, singlePageSnapshot }) => {
-          if (isUnboundedDefaultPage && getStandingsCacheGeneration() === generationAtStart) {
+          if (
+            isUnboundedDefaultPage &&
+            isStandingsCacheGenerationCurrent(tournamentId, generationAtStart)
+          ) {
             writeStandingsTtlCacheEntry(
               dedupKey,
               tournamentId,

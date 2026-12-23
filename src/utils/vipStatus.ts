@@ -17,7 +17,6 @@
  *
  * So there are exactly three answers, and this is the only resolver.
  */
-import { resolveActiveVip } from '../stores/useHeaderDataStore';
 
 export type VipStatus = 'none' | 'vip' | 'lifetime';
 
@@ -25,6 +24,17 @@ export interface VipColumns {
   is_vip?: boolean | null;
   vip_tier?: string | null;
   vip_expires_at?: string | null;
+}
+
+export function resolveActiveVip(
+  isVip: boolean,
+  expiresAt: string | null,
+  now = Date.now()
+): boolean {
+  if (!isVip) return false;
+  if (!expiresAt) return true;
+  const expiry = Date.parse(expiresAt);
+  return Number.isFinite(expiry) && expiry > now;
 }
 
 export function resolveVipStatus(row: VipColumns | null | undefined, now = Date.now()): VipStatus {

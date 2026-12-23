@@ -1,0 +1,112 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "horseSeatRolesComeFromThePostedBlinds",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 PLO lead-24 worker seatorder24, default off (read === true). In a hand whose small blind is DEAD (tournament dead-button rule: nobody posts it; about 2.4% of tournament hands, never cash) every reader of a seat's role takes it from the blinds really posted (gs.blindSeats, HorseSeatRoles.ts) instead of counting two seats from the button: the big blind was played as the small blind (it continued 18% instead of 43%) and the first seat to act as the big blind (it opened 27% instead of 19%). The empty small-blind slot keeps its place in the ring, so no other seat's index moves. Hold'em and Omaha, preflop charts, blind defence, prize options, the tournament atlas and its receipts. Off, or in any other hand: identical decisions.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "horse_seat_roles_from_posts_decided",
+        "consumer": "HorseLogic.decide (horseSeatRolesComeFromThePostedBlinds)",
+        "note": "the action of each decision that read a seat role from the posts in a hand with a dead small blind; before is none (an input of every rule has no single change point), so it also names decisions the corrected role left as they were",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["horse_seat_roles_from_posts_decided"]
+  },
+  "costLaw": "engine/aSeatRoleComesFromTheBlindsReallyPosted.law.test.ts",
+  "league": [
+    {
+      "name": "mtt6_horse_seat_roles_come_from_the_posted_blinds_17bb",
+      "seats": 6,
+      "stackBB": 17,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 33,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 6,
+          "nearBubble": true,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "horseSeatRolesComeFromThePostedBlinds": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseSeatRoles.ts": "the one source of who holds which seat role (PLO lead-24 seatorder24, 2026-12-22, horseSeatRolesComeFromThePostedBlinds): the ring from the blinds really posted where the small blind is dead (option on), else the walk from the button as before"
+  }
+}
