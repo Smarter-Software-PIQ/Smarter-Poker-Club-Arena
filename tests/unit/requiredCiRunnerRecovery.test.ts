@@ -127,6 +127,12 @@ const promoLightningStep = {
   'working-directory': '.',
   run: 'python3 -B scripts/ci/test-a-promo-player-lightning-hand-settles-postgres.py',
 };
+const doubleDealStep = {
+  name: 'A double deal is found inside Lightning and an ordinary evening is silent',
+  if: 'matrix.shard == 2',
+  'working-directory': '.',
+  run: 'python3 -B scripts/ci/test-double-deal-detector-postgres.py',
+};
 const exactServerBuildStep = {
   name: 'Build the exact server tree (as engine prequalification does)',
   if: 'matrix.shard == 2',
@@ -180,10 +186,14 @@ const normalizeHourlyCashAddition = (job: { steps: Array<Record<string, unknown>
   // (20261124162105): pinned exactly, then removed with the other four.
   expect(job.steps[index + 4]).toStrictEqual(promoLightningStep);
   expect(job.steps.filter((step) => step.name === promoLightningStep.name)).toHaveLength(1);
-  expect(job.steps[index + 5]?.name).toBe('Freeze + watchdog + restart-gate regression suite');
-  // Pin these exact added proofs; remove hourly/called/demand-hold/owed/promo and exactServerBuildStep
-  // while preserving TypeScript Check (server scripts) for normalizeShard2Rebalance.
-  job.steps.splice(index, 5);
+  // The double deal detector proof rides directly behind it (20261219003146): pinned
+  // exactly, then removed with the others.
+  expect(job.steps[index + 5]).toStrictEqual(doubleDealStep);
+  expect(job.steps.filter((step) => step.name === doubleDealStep.name)).toHaveLength(1);
+  expect(job.steps[index + 6]?.name).toBe('Freeze + watchdog + restart-gate regression suite');
+  // Pin these exact added proofs; remove hourly/called/demand-hold/owed/promo/double-deal and
+  // exactServerBuildStep while preserving TypeScript Check (server scripts) for normalizeShard2Rebalance.
+  job.steps.splice(index, 6);
   job.steps.splice(index - 2, 1);
 };
 
@@ -493,6 +503,24 @@ const normalizePhoneTableLayoutAddition = (job: { steps: Array<Record<string, un
   // Enforce the exact added browser gate (2026-11-11, the phone table's
   // bottom row, hero seat, action pill and notch), retaining every
   // historical job hash.
+  job.steps.splice(start, 1);
+};
+
+const movedSeatGate = {
+  name: 'Moved seat never flashes gate',
+  if: "matrix.partition == 'general' && matrix.shard == 2",
+  env: { LIVE_TURN_DIST: 'dist' },
+  run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/moved-seat.pw.ts tests/live-turn/arriving-at-a-table.pw.ts --project=chromium',
+};
+
+const normalizeMovedSeatAddition = (job: { steps: Array<Record<string, unknown>> }) => {
+  const start = job.steps.findIndex((step) => step.name === movedSeatGate.name);
+  expect(job.steps.filter((step) => step.name === movedSeatGate.name)).toHaveLength(1);
+  expect(job.steps[start - 1]?.name).toBe(phoneTableLayoutGate.name);
+  expect(job.steps[start]).toStrictEqual(movedSeatGate);
+  expect(job.steps[start + 1]?.name).toBe('Stop the shared preview');
+  // Enforce the exact added browser gate (2026-12-22, a moved seat changes
+  // tables once), retaining every historical job hash.
   job.steps.splice(start, 1);
 };
 
@@ -1617,6 +1645,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       '5cafa0ce62a7e31478f2cbffb620b8d5760363388be02579f596e71852892ef1'
     );
     browserJob.steps.splice(install + 1, 1);
+    normalizeMovedSeatAddition(browserJob);
     normalizePhoneTableLayoutAddition(browserJob);
     normalizeTournamentRebuyHeroCardsAddition(browserJob);
     normalizeLightningHeroCardsAddition(browserJob);

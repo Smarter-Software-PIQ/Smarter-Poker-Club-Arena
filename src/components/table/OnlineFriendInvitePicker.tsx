@@ -120,6 +120,7 @@ export function OnlineFriendInvitePicker({
   // Sync native <dialog> visibility in modal mode.
   useEffect(() => {
     if (mode !== 'modal') return;
+    if (!isOpen) setSearchQuery('');
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (isOpen) {

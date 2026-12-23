@@ -1269,6 +1269,35 @@
   margin: 20px 0 0;
 }
 
+.mm-cashier-actions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mm-cashier-actions button {
+  min-height: 44px;
+  border: 1px solid #6c839c;
+  border-radius: 10px;
+  background: linear-gradient(#233d59, #101f31);
+  color: #fff;
+  font:
+    700 15px/1.2 'Roboto Condensed',
+    sans-serif;
+  cursor: pointer;
+}
+
+.mm-cashier-actions button:last-child {
+  border-color: #83beff;
+  background: linear-gradient(#155dbd, #103d86);
+}
+
+.mm-cashier-actions button:focus-visible {
+  outline: 2px solid #a6d8ff;
+  outline-offset: 2px;
+}
+
 .mm-ledger-grid {
   display: grid;
   width: min(1180px, calc(100% - 24px));
@@ -1697,4 +1726,100 @@
 .mm-history__filters select {
   min-height: 44px;
   font-size: 16px;
+}
+
+/* The record keeps its live identity and access-gated data across all jump links. */
+.member-mgmt-page[data-lobby-view] :is(.mm-credential, .mm-ledger-grid, .mm-sample) {
+  width: 100%;
+  min-width: 0;
+  margin: 8px auto;
+  min-height: 0;
+}
+.member-mgmt-page[data-lobby-view] .mm-ledger-grid {
+  gap: 8px;
+}
+.member-mgmt-page[data-lobby-view] .mm-ledger-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.member-mgmt-page[data-lobby-view] #mm-history {
+  grid-column: 1/-1;
+}
+.member-mgmt-page[data-lobby-view] :is(.mm-credential, .mm-sample) {
+  padding: 13px;
+  clip-path: none;
+  box-shadow: none;
+  background: var(--arena-panel);
+}
+.member-mgmt-page[data-lobby-view] .mm-credential::after {
+  display: none;
+}
+.member-mgmt-page[data-lobby-view] .mm-credential__content {
+  min-height: 0;
+  padding: 0;
+  max-width: none;
+}
+.member-mgmt-page[data-lobby-view] .mm-alias {
+  color: #f3f8ff;
+  font: 800 20px/1.12 var(--lobby-font);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin: 0;
+  letter-spacing: 0;
+}
+.member-mgmt-page[data-lobby-view] .mm-identity {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 4px;
+}
+.member-mgmt-page[data-lobby-view] .mm-avatar {
+  grid-row: 1/3;
+  width: 60px;
+  height: 60px;
+  clip-path: circle();
+}
+.member-mgmt-page[data-lobby-view] .mm-sample-count {
+  display: block;
+  font: 800 22px/1.1 var(--lobby-font);
+  color: var(--lobby-signal);
+  overflow-wrap: anywhere;
+}
+.member-mgmt-page[data-lobby-view] .mm-identity__line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.member-mgmt-page[data-lobby-view] :is(.mm-username, .mm-player-id, .mm-credential__note) {
+  font: 700 13px/1.25 var(--lobby-font);
+  color: #bed6e9;
+  padding: 0;
+  border: 0;
+  background: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin: 0;
+  letter-spacing: 0;
+  max-width: 100%;
+}
+.member-mgmt-page[data-lobby-view] .mm-credential__note {
+  margin-top: 8px;
+}
+.member-mgmt-page[data-lobby-view] .mm-sample .lobby-row:nth-child(2) {
+  --lobby-icon: url('../components/lobby/console-art/mtt-chip.webp');
+}
+.member-mgmt-page[data-lobby-view] .mm-sample .lobby-row b {
+  color: #9af1ce;
+}
+
+.member-mgmt-page[data-lobby-view] [tabindex='-1'] {
+  scroll-margin-top: var(--header-height, 72px);
+}
+
+.member-mgmt-page[data-lobby-view] .mm-sample .lobby-row b.mm-negative {
+  color: #ff9baa;
+}
+.member-mgmt-page[data-lobby-view] .mm-sample .lobby-row:first-child {
+  --lobby-icon: url('../components/lobby/console-art/cash-bolt.webp');
 }

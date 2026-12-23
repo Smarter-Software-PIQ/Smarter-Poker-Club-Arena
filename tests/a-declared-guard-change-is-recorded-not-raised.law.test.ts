@@ -55,6 +55,9 @@ const SETTLE_TRIGGER = 'ca_guard_defs_declaration_settles_at_commit';
 /** Ratchet added after 20261122222254 patched a guard via pg_get_functiondef(::regprocedure) + EXECUTE. */
 const REGPROCEDURE_PATCH_LAW =
   '20261122222254_a_sit_and_go_whose_launch_has_begun_cannot_be_unregistered.sql';
+/** Ratchet added after 20261218144605 bound an intermediate regprocedure variable before pg_get_functiondef(f) + EXECUTE. */
+const INTERMEDIATE_REGPROCEDURE_LAW =
+  '20261218144605_a_retired_certification_club_leaves_the_mint_ceiling.sql';
 
 /**
  * An already-installed migration is immutable. Each of these omitted its
@@ -136,12 +139,20 @@ const installedSngLaunchUnregisterDeclaration: InstalledOmission = {
   successorSha256: 'b0ee6cb8f6db595f916b50c7d8c78c426df8c18d69b53927dd123388cff464bf',
   guard: 'fn_poker_diamond_tournament_unregister',
 };
+const installedCertRetirementMintVelocityDeclaration: InstalledOmission = {
+  original: '20261218144605_a_retired_certification_club_leaves_the_mint_ceiling.sql',
+  originalSha256: 'e1434495a348970f7fcb875c69de21f298ae8c357f4912cce7aa80ed74a2778a',
+  successor: '20261219040511_declare_installed_cert_retirement_mint_velocity_guard.sql',
+  successorSha256: 'e024549e8936eb52cf958551907cf3dcd9a29f2e482851b19c67bb9ae98766b1',
+  guard: 'fn_ca_mint_velocity_watch',
+};
 const installedOmissions: InstalledOmission[] = [
   installedFundingDeclaration,
   installedEscalationTickDeclaration,
   installedAutoledgerDeclaration,
   ...installedWatchTimeoutDeclarations,
   installedSngLaunchUnregisterDeclaration,
+  installedCertRetirementMintVelocityDeclaration,
 ];
 const sha256 = (sql: string): string => createHash('sha256').update(sql).digest('hex');
 const matchesOmission = (
@@ -223,6 +234,8 @@ const likeToRegExp = (pattern: string): RegExp =>
 /** Does this migration text redefine (or alter pg_get_functiondef of) `guard`? */
 const redefines = (sql: string, guard: string, migrationName?: string): boolean => {
   const checkRegprocedure = !migrationName || migrationName >= REGPROCEDURE_PATCH_LAW;
+  const checkIntermediateRegprocedure =
+    !migrationName || migrationName >= INTERMEDIATE_REGPROCEDURE_LAW;
   if (
     sql.includes(`CREATE OR REPLACE FUNCTION public.${guard}(`) ||
     sql.includes(`CREATE OR REPLACE FUNCTION public.${guard}\n`) ||
@@ -231,7 +244,11 @@ const redefines = (sql: string, guard: string, migrationName?: string): boolean 
       sql.includes('EXECUTE') &&
       (sql.includes(`p.proname = '${guard}'`) ||
         (checkRegprocedure &&
-          new RegExp(`:=\\s*pg_get_functiondef\\s*\\(\\s*'public\\.${guard}\\(`, 'i').test(sql))))
+          new RegExp(`:=\\s*pg_get_functiondef\\s*\\(\\s*'public\\.${guard}\\(`, 'i').test(sql)) ||
+        (checkIntermediateRegprocedure &&
+          new RegExp(`'public\\.${guard}\\s*\\([^']*'(?:\\s*::\\s*regprocedure|\\s*\\))`, 'i').test(
+            sql
+          ))))
   ) {
     return true;
   }
@@ -290,6 +307,12 @@ describe('a declared guard change is recorded, not raised', () => {
     expect(
       redefines(
         "DO $$ BEGIN SELECT pg_get_functiondef(p.oid) FROM pg_proc p WHERE p.proname = 'fn_real_guard'; EXECUTE definition; END $$;",
+        'fn_real_guard'
+      )
+    ).toBe(true);
+    expect(
+      redefines(
+        "DO $$ DECLARE f constant regprocedure := 'public.fn_real_guard()'::regprocedure; s text := pg_get_functiondef(f); BEGIN EXECUTE s; END $$;",
         'fn_real_guard'
       )
     ).toBe(true);
@@ -485,9 +508,12 @@ describe('a declared guard change is recorded, not raised', () => {
       ).toBe(false);
       expect(hasExactInstalledDeclaration(original, 'fn_ca_guard_watchlist', corpus)).toBe(false);
       // and one entry's successor never pardons another entry's original
+      const withoutOwnSuccessor = corpus.filter((m) => m.name !== repair.successor);
       for (const other of installedOmissions) {
         if (other.original === repair.original) continue;
-        expect(hasExactInstalledDeclaration(original, other.guard, corpus)).toBe(false);
+        expect(hasExactInstalledDeclaration(original, other.guard, withoutOwnSuccessor)).toBe(
+          false
+        );
       }
       for (const mutate of [
         (sql: string) =>

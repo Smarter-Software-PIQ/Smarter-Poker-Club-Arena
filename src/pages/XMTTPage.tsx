@@ -6,6 +6,7 @@ import {
   isTournamentEntryUnavailable,
   tournamentStartsWhenFull,
 } from '../utils/tournamentPresentation';
+import { tournamentEntryWindowOpen } from '../utils/tournamentEntryWindow';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  CLUB ENGINE - XMTT (Cross-Club Multi-Table Tournament) Lobby
@@ -47,6 +48,7 @@ import { reportError } from '../utils/errorReporter';
 
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { useTournamentRegistration } from '../hooks/useTournamentRegistration';
+import { useEntryFreeze } from '../hooks/useEntryFreeze';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
 import { useXmttLobby } from '../hooks/useXmttLobby';
 import {
@@ -109,6 +111,7 @@ interface TournamentDetail {
 
 export default function XMTTPage() {
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration();
+  const { label: entryHeld } = useEntryFreeze();
 
   const { user } = useAuthUser();
   const toast = useToast();
@@ -275,6 +278,8 @@ export default function XMTTPage() {
         // This page aliases the column as `buy_in` in its select.
         buy_in_amount: Number((t as any).buy_in ?? (t as any).buy_in_amount ?? 0),
         buy_in_fee: Number(t.buy_in_fee ?? 0),
+        free_buy: t.free_buy ?? null,
+        tournament_type: t.type ?? null,
         start_time: (t as any).start_time ?? null,
         startsWhenFull: tournamentStartsWhenFull(t),
         /* The player's OWN club, never the row's `club_id`: a union tournament
@@ -417,6 +422,8 @@ export default function XMTTPage() {
   /** The two plates a listed tournament offers. Both, or neither. */
   const platesFor = (t: Tournament): { secondary: PlateButtonProps; primary: PlateButtonProps } => {
     if (t.status !== 'registering') {
+      const lateRegOpen = tournamentEntryWindowOpen(t, Date.now());
+      const entryUnavailable = isTournamentEntryUnavailable(t, t.registered_count ?? 0);
       return {
         secondary: {
           label: 'Details',
@@ -426,7 +433,25 @@ export default function XMTTPage() {
             loadDetail(t.id);
           },
         },
-        primary: { label: statusInk(t.status).label, ink: 'muted', disabled: true },
+        primary: lateRegOpen
+          ? {
+              label: entryUnavailable
+                ? 'Entry Unavailable'
+                : isRegisteringMtt
+                  ? 'Working...'
+                  : (entryHeld ?? 'Late Register'),
+              ink: entryUnavailable || entryHeld ? 'muted' : 'white',
+              disabled:
+                isRegisteringMtt ||
+                unregisteringId === t.id ||
+                entryUnavailable ||
+                entryHeld !== undefined,
+              onClick: (e) => {
+                e.stopPropagation();
+                handleRegister(t.id);
+              },
+            }
+          : { label: statusInk(t.status).label, ink: 'muted', disabled: true },
       };
     }
 
@@ -469,11 +494,13 @@ export default function XMTTPage() {
           ? 'Entry Unavailable'
           : isRegisteringMtt
             ? 'Working...'
-            : 'Register',
-        ink: isTournamentEntryUnavailable(t, t.registered_count ?? 0) ? 'muted' : 'white',
+            : (entryHeld ?? 'Register'),
+        ink:
+          isTournamentEntryUnavailable(t, t.registered_count ?? 0) || entryHeld ? 'muted' : 'white',
         disabled:
           isRegisteringMtt ||
           unregisteringId === t.id ||
+          entryHeld !== undefined ||
           isTournamentEntryUnavailable(t, t.registered_count ?? 0),
         onClick: (e) => {
           e.stopPropagation();

@@ -17,10 +17,11 @@ import { reportError } from '../utils/errorReporter';
 /**
  * The governed command gateway, loaded on demand.
  *
- * TableService sits in the eager app shell (App -> TournamentRankingHost ->
- * TableService), so a static import put the whole operator command gateway —
+ * TableService sat in the eager app shell until 2026-12-23 (App ->
+ * TournamentRankingHost, and MasterBus -> useTableStore), so a static import put the whole
+ * operator command gateway —
  * receipts, contracts, idempotency — into the entry bundle that every player
- * downloads before first paint. Closing, pausing and resuming a table are
+ * downloaded before first paint. Closing, pausing and resuming a table are
  * operator actions behind an authorization check; a player who never performs
  * one never needs the module. Every call site below keeps its exact shape, so
  * the lifecycle-authority law still reads the same routed calls.

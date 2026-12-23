@@ -67,6 +67,14 @@ const WATCHDOG_TICK_MS = 10_000;
  */
 const WAKE_GRACE_MS = STALE_HARD_MS - WATCHDOG_TICK_MS;
 const WARM_STATE_PROBE_MS = 5_000;
+/**
+ * Phase 2 Item #17: Maximum reconnect age (`<15s`) within which a client
+ * sends `lastSeenSeq` on `SUBSCRIBE` / reconnect `RESYNC` so the engine can
+ * replay contiguous DELTAs from its 32-entry ring buffer instead of forcing
+ * full-snapshot hydration.
+ */
+export const DELTA_RESUME_MAX_AGE_MS = 15_000;
+const MAX_TRACKED_MUX_SEQ_TABLES = 16;
 interface MuxStateProbe {
   startedAt: number;
   deadline: number;
@@ -204,6 +212,8 @@ export class MuxTableSocket {
   onclose: ((ev: { code?: number; reason?: string }) => void) | null = null;
   /** 0 CONNECTING, 1 OPEN, 3 CLOSED — same values as WebSocket. */
   readyState = 0;
+  /** @internal Optional `<15s` reconnect `lastSeenSeq` carried on initial `SUBSCRIBE`. */
+  _lastSeenSeq?: number;
 
   constructor(
     private readonly mux: EngineSocketMuxImpl,
@@ -299,6 +309,8 @@ export class MuxTableSocket {
   private warmSeq = -1;
   private warmBytes = 0;
   private warmStateAt = 0;
+  /** Who the held state is waiting on, kept through its deltas. */
+  private warmActor: string | null = null;
   private stateProbe: MuxStateProbe | null = null;
   private stateProbeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -366,6 +378,34 @@ export class MuxTableSocket {
     this.onclose = null;
   }
 
+  /**
+   * The engine state a warm subscription is already holding, read without
+   * taking it: the felt's first paint (2026-12-22). The frames still replay
+   * to the live client, which stays the authority. Null when nothing fresh.
+   */
+  peekWarmSnapshot(): Record<string, unknown> | null {
+    if (!this.warmFrames?.length || Date.now() - this.warmStateAt > 15_000) return null;
+    try {
+      const frame = JSON.parse(this.warmFrames[0]) as { type?: string; state?: unknown };
+      return frame.type === 'SNAPSHOT' && frame.state && typeof frame.state === 'object'
+        ? (frame.state as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The player a warm table is waiting on right now, or null. The snapshot
+   * alone would answer for the moment it was sent; a turn that begins while
+   * the table is still warming arrives as a delta (2026-12-22).
+   */
+  peekWarmActor(): string | null {
+    return this.warmFrames?.length && Date.now() - this.warmStateAt <= 15_000
+      ? this.warmActor
+      : null;
+  }
+
   /** @internal Transfer a bounded, contiguous state stream to the real client. */
   takeWarmState(): string[] {
     const frames = Date.now() - this.warmStateAt <= 15_000 ? (this.warmFrames ?? []) : [];
@@ -414,6 +454,7 @@ export class MuxTableSocket {
         if (frame.type === 'SNAPSHOT' && Number.isFinite(frame.seq) && frame.state) {
           if (this.warmFrames.length > 0 && frame.seq < this.warmSeq) return;
           this.warmFrames = raw.length <= 262_144 ? [raw] : [];
+          this.warmActor = frame.state.current_player || null;
           this.warmBytes = raw.length;
           this.warmSeq = frame.seq;
           this.warmStateAt = Date.now();
@@ -427,6 +468,9 @@ export class MuxTableSocket {
             this.warmBytes + raw.length <= 262_144
           ) {
             this.warmFrames.push(raw);
+            for (const op of Array.isArray(frame.patch) ? frame.patch : [])
+              if (op?.path === '/current_player')
+                this.warmActor = op.op === 'remove' ? null : op.value || null;
             this.warmBytes += raw.length;
             this.warmSeq = frame.seq;
             this.warmStateAt = Date.now();
@@ -472,6 +516,12 @@ class EngineSocketMuxImpl {
   private watchdogTimer: ReturnType<typeof setInterval> | null = null;
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   private stateProbeResumeAt = 0;
+  /** Null when multi-table focus tracking is inactive (all tables default to focused=true). */
+  private focusedTables: Set<string> | null = null;
+  /** Last `SET_TABLE_FOCUS` boolean sent on the active physical socket per tableId. */
+  private sentFocusByTable = new Map<string, boolean>();
+  /** Bounded `<15s` record of latest observed state `seq` per tableId on this mux session. */
+  private lastSeenSeqByTable = new Map<string, { seq: number; receivedAtMs: number }>();
   private readonly onOffline = () => this.closeOfflineTransport();
   private readonly onWake = (event?: Event) => {
     const nativeResume = event?.type === NATIVE_RESUME_EVENT && isNativeAppActive();
@@ -500,7 +550,13 @@ class EngineSocketMuxImpl {
    * A fresh facade is returned on every call — matching `new WebSocket()`
    * semantics so EngineStateClient's reconnect flow needs no special cases.
    */
-  acquire(baseUrl: string, tableId: string, token: string, speculative = false): MuxTableSocket {
+  acquire(
+    baseUrl: string,
+    tableId: string,
+    token: string,
+    speculative = false,
+    lastSeenSeq?: number
+  ): MuxTableSocket {
     // Speculation must never consume one of the four slots a real table needs.
     if (!speculative) {
       for (const [id, other] of this.facades) {
@@ -596,6 +652,14 @@ class EngineSocketMuxImpl {
     // closes this new facade before its caller can attach onclose, leaving
     // the table stranded on a CLOSED facade with no reconnect scheduled.
     const facade = new MuxTableSocket(this, tableId);
+    if (
+      !speculative &&
+      typeof lastSeenSeq === 'number' &&
+      Number.isSafeInteger(lastSeenSeq) &&
+      lastSeenSeq > 0
+    ) {
+      facade._lastSeenSeq = lastSeenSeq;
+    }
     this.facades.set(tableId, facade);
     if (speculative) facade.retainWarmState();
     this.ensureSocket();
@@ -705,6 +769,16 @@ class EngineSocketMuxImpl {
     return !!f && f.readyState !== 3; /* CLOSED */
   }
 
+  /** The player a warm subscription's table is waiting on, or null. */
+  peekWarmActor(tableId: string): string | null {
+    return this.facades.get(tableId)?.peekWarmActor() ?? null;
+  }
+
+  /** The state a warm subscription holds for this table, for a first paint. */
+  peekWarmSnapshot(tableId: string): Record<string, unknown> | null {
+    return this.facades.get(tableId)?.peekWarmSnapshot() ?? null;
+  }
+
   /** The lobby awaits the same subscription the felt will adopt. */
   waitForTableEntry(tableId: string, signal?: AbortSignal): Promise<void> {
     if (signal?.aborted) return Promise.reject(signal.reason);
@@ -727,6 +801,7 @@ class EngineSocketMuxImpl {
     }
     this.baseUrl = baseUrl;
     this.token = token;
+    this.lastSeenSeqByTable.clear();
     // Retire the old transport and its facades before checking adoption or
     // registering the new caller. Otherwise SUBSCRIBE still runs under the
     // old handshake and cached-state isolation alone does not isolate users.
@@ -738,6 +813,7 @@ class EngineSocketMuxImpl {
   private teardownPhysical(code: number, reason: string): void {
     const dead = this.ws;
     this.ws = null;
+    this.sentFocusByTable.clear();
     this.stopWatchdog();
     if (dead) {
       try {
@@ -793,7 +869,11 @@ class EngineSocketMuxImpl {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     let out = data;
     try {
-      const msg = JSON.parse(data) as { type?: string; visibilitySeq?: unknown };
+      const msg = JSON.parse(data) as {
+        type?: string;
+        visibilitySeq?: unknown;
+        lastSeenSeq?: unknown;
+      };
       if (msg?.type === 'RESYNC') {
         const visibilitySeq =
           typeof msg.visibilitySeq === 'number' &&
@@ -801,11 +881,16 @@ class EngineSocketMuxImpl {
           msg.visibilitySeq > 0
             ? msg.visibilitySeq
             : undefined;
-        out = JSON.stringify(
-          visibilitySeq !== undefined
-            ? { type: 'RESYNC', tableId, visibilitySeq }
-            : { type: 'RESYNC', tableId }
-        );
+        const lastSeenSeq =
+          typeof msg.lastSeenSeq === 'number' &&
+          Number.isSafeInteger(msg.lastSeenSeq) &&
+          msg.lastSeenSeq > 0
+            ? msg.lastSeenSeq
+            : undefined;
+        const rewritten: Record<string, unknown> = { type: 'RESYNC', tableId };
+        if (visibilitySeq !== undefined) rewritten.visibilitySeq = visibilitySeq;
+        if (lastSeenSeq !== undefined) rewritten.lastSeenSeq = lastSeenSeq;
+        out = JSON.stringify(rewritten);
       }
       // The physical socket already answered this PING (see onmessage); a
       // facade's PONG is a duplicate.
@@ -827,6 +912,7 @@ class EngineSocketMuxImpl {
     // A superseded client's delayed disconnect must not evict its successor.
     if (this.facades.get(tableId) !== facade) return;
     this.facades.delete(tableId);
+    this.sentFocusByTable.delete(tableId);
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       try {
         this.ws.send(JSON.stringify({ type: 'UNSUBSCRIBE', tableId }));
@@ -867,15 +953,107 @@ class EngineSocketMuxImpl {
     }
   }
 
+  /**
+   * Explicitly update one subscribed table's foreground/background focus hint
+   * over `/ws/multi` (`SET_TABLE_FOCUS`). Speculative warm facades stay focused
+   * so entry probes always receive immediate state.
+   */
+  setTableFocus(tableId: string, focused: boolean): void {
+    if (this.focusedTables !== null) {
+      if (focused) this.focusedTables.add(tableId);
+      else this.focusedTables.delete(tableId);
+    }
+    this.dispatchTableFocus(tableId, focused);
+  }
+
+  /**
+   * Synchronize the full set of visible foreground tables from `MultiTablePage`.
+   * Passing `null` restores unmanaged mode (`focused: true` for all open tables).
+   */
+  syncFocusedTables(focusedTableIds: ReadonlySet<string> | null): void {
+    this.focusedTables = focusedTableIds === null ? null : new Set(focusedTableIds);
+    for (const [tableId, facade] of this.facades) {
+      if (facade.readyState === 3 || facade.isWarmSubscription()) continue;
+      const shouldFocus = this.focusedTables === null || this.focusedTables.has(tableId);
+      this.dispatchTableFocus(tableId, shouldFocus);
+    }
+  }
+
+  private isTableFocused(tableId: string): boolean {
+    return this.focusedTables === null || this.focusedTables.has(tableId);
+  }
+
+  private dispatchTableFocus(tableId: string, focused: boolean): void {
+    const facade = this.facades.get(tableId);
+    if (!facade || facade.readyState === 3 || facade.isWarmSubscription()) return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const prev = this.sentFocusByTable.get(tableId) ?? true;
+    if (prev === focused) return;
+    try {
+      this.ws.send(JSON.stringify({ type: 'SET_TABLE_FOCUS', tableId, focused }));
+      this.sentFocusByTable.set(tableId, focused);
+    } catch {
+      /* physical onclose will fan out */
+    }
+  }
+
+  /**
+   * Latest state `seq` observed on `/ws/multi` for `tableId` if received within
+   * `DELTA_RESUME_MAX_AGE_MS` (`<15s`), else `undefined`.
+   */
+  getLastSeenSeq(tableId: string, now = Date.now()): number | undefined {
+    const entry = this.lastSeenSeqByTable.get(tableId);
+    if (!entry) return undefined;
+    if (now < entry.receivedAtMs || now - entry.receivedAtMs >= DELTA_RESUME_MAX_AGE_MS) {
+      return undefined;
+    }
+    return entry.seq;
+  }
+
+  private noteTableSeq(tableId: string, seq: number): void {
+    if (!tableId || !Number.isSafeInteger(seq) || seq <= 0) return;
+    if (
+      !this.lastSeenSeqByTable.has(tableId) &&
+      this.lastSeenSeqByTable.size >= MAX_TRACKED_MUX_SEQ_TABLES
+    ) {
+      const oldest = this.lastSeenSeqByTable.keys().next().value;
+      if (oldest !== undefined) this.lastSeenSeqByTable.delete(oldest);
+    }
+    this.lastSeenSeqByTable.set(tableId, { seq, receivedAtMs: Date.now() });
+  }
+
   private subscribe(tableId: string): void {
     try {
       // LIGHTNING PHASE 8: a Lightning room's SUBSCRIBE says which device this is.
       const platform = lightningDeviceFor(tableId);
-      this.ws?.send(
-        JSON.stringify(
-          platform ? { type: 'SUBSCRIBE', tableId, platform } : { type: 'SUBSCRIBE', tableId }
-        )
-      );
+      const facade = this.facades.get(tableId);
+      const lastSeenSeq = facade?._lastSeenSeq;
+      if (facade) facade._lastSeenSeq = undefined;
+      const baseFrame = platform
+        ? { type: 'SUBSCRIBE', tableId, platform }
+        : { type: 'SUBSCRIBE', tableId };
+      const frame =
+        typeof lastSeenSeq === 'number' && Number.isSafeInteger(lastSeenSeq) && lastSeenSeq > 0
+          ? { ...baseFrame, lastSeenSeq }
+          : baseFrame;
+      this.ws?.send(JSON.stringify(frame));
+      this.sentFocusByTable.delete(tableId);
+      if (facade && !facade.isWarmSubscription() && !this.isTableFocused(tableId)) {
+        this.dispatchTableFocus(tableId, false);
+      }
+    } catch {
+      /* physical onclose will fan out */
+    }
+  }
+
+  /** Re-send SUBSCRIBE with platform once a late-discovered Lightning room is registered. */
+  reannounceLightningPlatform(tableId: string): void {
+    if (!tableId || !this.facades.has(tableId)) return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const platform = lightningDeviceFor(tableId);
+    if (!platform) return;
+    try {
+      this.ws.send(JSON.stringify({ type: 'SUBSCRIBE', tableId, platform }));
     } catch {
       /* physical onclose will fan out */
     }
@@ -981,6 +1159,9 @@ class EngineSocketMuxImpl {
       if (msg.type === 'EVENT') {
         const payload = (msg as { payload?: { type?: string; resume_expected_at?: number } })
           .payload;
+        if (payload?.type === 'engine_restarting' && msg.tableId) {
+          this.lastSeenSeqByTable.delete(msg.tableId);
+        }
         const resumeAt = payload?.resume_expected_at;
         if (
           payload?.type === 'maintenance_break' &&
@@ -1058,6 +1239,12 @@ class EngineSocketMuxImpl {
         return;
       }
       if (msg.tableId) {
+        if (msg.type === 'SNAPSHOT' || msg.type === 'DELTA') {
+          const seq = (msg as { seq?: unknown }).seq;
+          if (typeof seq === 'number' && Number.isSafeInteger(seq) && seq > 0) {
+            this.noteTableSeq(msg.tableId, seq);
+          }
+        }
         this.facades.get(msg.tableId)?._message(raw);
       }
     };
@@ -1078,6 +1265,7 @@ class EngineSocketMuxImpl {
        */
       if (this.ws !== ws) return;
       this.ws = null;
+      this.sentFocusByTable.clear();
       this.stopWatchdog();
       this.failAll(e.code, e.reason);
     };
@@ -1091,3 +1279,73 @@ class EngineSocketMuxImpl {
 }
 
 export const engineSocketMux = new EngineSocketMuxImpl();
+
+export interface PrewarmEngineSocketMuxOptions {
+  baseUrl?: string;
+  token?: string | null;
+  getToken?: () => Promise<string | null> | string | null;
+}
+
+function defaultEngineBaseUrl(): string {
+  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+  return (
+    env?.VITE_GAME_SERVER_URL ||
+    (env?.PROD ? 'https://engine.smarter.poker' : 'http://localhost:8080')
+  );
+}
+
+/** Shared singleton accessor for `/ws/multi` transport multiplexor. */
+export function getSharedEngineSocketMux(): EngineSocketMuxImpl {
+  return engineSocketMux;
+}
+
+let prewarmInFlight: Promise<boolean> | null = null;
+
+/**
+ * Clean, idempotent helper to pre-warm the shared `/ws/multi` physical socket
+ * ahead of table entry. Safe and non-throwing when unauthenticated, offline,
+ * or when `ca_ws_mux` is disabled. Dynamically resolves `authToken` when no
+ * token is passed so `authToken` never enters the first-paint entry chunk.
+ */
+export function prewarmEngineSocketMux(opts?: PrewarmEngineSocketMuxOptions): Promise<boolean> {
+  if (!isMuxEnabled()) return Promise.resolve(false);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return Promise.resolve(false);
+  }
+  const baseUrl = (opts?.baseUrl ?? defaultEngineBaseUrl()).trim();
+  if (!baseUrl) return Promise.resolve(false);
+
+  if (typeof opts?.token === 'string') {
+    const trimmed = opts.token.trim();
+    if (!trimmed) return Promise.resolve(false);
+    try {
+      engineSocketMux.prewarm(baseUrl, trimmed);
+      return Promise.resolve(true);
+    } catch {
+      return Promise.resolve(false);
+    }
+  }
+  if (opts && 'token' in opts && opts.token == null && !opts.getToken) {
+    return Promise.resolve(false);
+  }
+  if (!opts?.getToken && prewarmInFlight) return prewarmInFlight;
+
+  const resolveToken = opts?.getToken
+    ? Promise.resolve().then(() => opts.getToken!())
+    : import('../lib/authToken').then((m) => m.getFreshAccessToken());
+
+  const task = resolveToken
+    .then((resolved) => {
+      const tok = typeof resolved === 'string' ? resolved.trim() : '';
+      if (!tok || !isMuxEnabled()) return false;
+      engineSocketMux.prewarm(baseUrl, tok);
+      return true;
+    })
+    .catch(() => false)
+    .finally(() => {
+      if (prewarmInFlight === task) prewarmInFlight = null;
+    });
+
+  if (!opts?.getToken) prewarmInFlight = task;
+  return task;
+}

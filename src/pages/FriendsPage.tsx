@@ -1,4 +1,3 @@
-import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -155,7 +154,7 @@ export default function FriendsPage() {
      "Build Your Poker Circle". This is what tells them apart. */
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [searchQuery, setSearchQuery] = usePlayerPreference('FriendsPage:searchQuery', '');
+  const [searchQuery, setSearchQuery] = useState('');
   const [visibleFriendCount, setVisibleFriendCount] = useState(FRIENDS_PAGE_SIZE);
   const [connectionDiagnostics, setConnectionDiagnostics] = useState<ConnectionDiagnostics>({
     unavailableProfiles: 0,
@@ -190,6 +189,7 @@ export default function FriendsPage() {
   }, [searchParams, setSearchParams]);
 
   const selectTab = (tab: FriendsTab) => {
+    if (tab !== activeTab) setSearchQuery('');
     const next = new URLSearchParams(searchParams);
     if (tab === 'friends') next.delete('tab');
     else next.set('tab', tab);
@@ -716,8 +716,17 @@ export default function FriendsPage() {
                   className="arena-ops-well"
                   id="friends-search"
                   type="search"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && searchQuery) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setSearchQuery('');
+                    }
+                  }}
                   placeholder="Search By Player Name"
                 />
                 {filteredFriends.length > 0 && (

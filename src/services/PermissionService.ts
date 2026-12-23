@@ -18,6 +18,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import { masterBus } from '../core/MasterBus';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
@@ -240,11 +241,16 @@ export const PermissionService = {
   async getUserPermissions(userId: string): Promise<UserPermissions> {
     try {
       // 1. Check if platform admin
-      const { data: profile, error: profileErr } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', userId)
-        .maybeSingle();
+      const cachedOwn =
+        typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+          ? await ownProfileMod.readCachedOrInFlightOwnProfile<{ role?: string | null }>(
+              userId,
+              'role'
+            )
+          : null;
+      const { data: profile, error: profileErr } =
+        cachedOwn ??
+        (await supabase.from('profiles').select('role').eq('id', userId).maybeSingle());
 
       if (profileErr) {
         console.warn('[PermissionService] Failed to fetch profile role:', profileErr.message);

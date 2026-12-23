@@ -68,6 +68,7 @@ export interface BackgroundDbPermit {
 interface BackgroundWaiter {
   readonly permit: BackgroundDbPermit;
   readonly source: string;
+  readonly continuation: boolean;
   readonly resolve: (permit: BackgroundDbPermit) => void;
   readonly reject: (reason: unknown) => void;
   readonly signal: AbortSignal | undefined;
@@ -109,11 +110,26 @@ export interface BackgroundDbBulkheadOptions {
 const PASS_THROUGH: BackgroundDbPermit = Object.freeze({ source: null, released: true });
 
 const backgroundDbLane = new AsyncLocalStorage<string>();
+const backgroundDbContinuation = new AsyncLocalStorage<boolean>();
 
 /** Run a background sweep boundary inside the non-tournament background DB lane. */
 export function runInBackgroundDbLane<T>(source: string, fn: () => T): T {
   const normalized = source && source.trim().length > 0 ? source.trim() : 'background';
   return backgroundDbLane.run(normalized, fn);
+}
+
+/**
+ * Mark follow-up enrichment calls of an already-answered primary background read
+ * so they complete and populate cache ahead of unstarted primary reads instead of
+ * starving at the tail of the park queue under a shared load deadline (2026-12-21).
+ */
+export function runWithBackgroundDbContinuation<T>(fn: () => T): T {
+  return backgroundDbContinuation.run(true, fn);
+}
+
+/** True when the current async chain is completing an already-started background read. */
+export function isBackgroundDbContinuation(): boolean {
+  return backgroundDbContinuation.getStore() === true;
 }
 
 /**
@@ -224,6 +240,20 @@ export class BackgroundDatabaseBulkhead {
     return young;
   }
 
+  /**
+   * Under a measured transit floor, one source may occupy up to
+   * `maxOnTheWire - sourceShare` wire slots (10 of 12 at default bounds),
+   * permanently leaving at least `sourceShare` (2) wire slots open for other
+   * sweeps (`TournamentBrainContext`, `HorseFleetManager`, `HorseSessionRotator`).
+   * With no transit measurement (`transitFloor === null`), a sole active source
+   * may still use every held slot (`maxInFlight`), as before.
+   */
+  private sourceWithinWireCeiling(source: string): boolean {
+    if (this.transitFloor(this.now()) === null) return true;
+    const maxSourceOnWire = Math.max(this.maxInFlight, this.maxOnTheWire - this.sourceShare);
+    return (this.inFlightBySource.get(source) ?? 0) < maxSourceOnWire;
+  }
+
   /** Room under the bound: calls past the floor against it, every call against the ceiling. */
   private hasRoom(): boolean {
     if (this.inFlight >= this.maxOnTheWire) return false;
@@ -244,12 +274,19 @@ export class BackgroundDatabaseBulkhead {
    * Otherwise parks FIFO until a slot frees, `signal` aborts (rejecting with
    * `signal.reason`), or `openForShutdown()` releases all waiters.
    */
-  acquire(source: string, signal?: AbortSignal): BackgroundDbPermit | Promise<BackgroundDbPermit> {
+  acquire(
+    source: string,
+    signal?: AbortSignal,
+    continuation = isBackgroundDbContinuation()
+  ): BackgroundDbPermit | Promise<BackgroundDbPermit> {
     if (this.open) return PASS_THROUGH;
     signal?.throwIfAborted();
     const label = source && source.trim().length > 0 ? source.trim() : 'background';
     const permit: BackgroundDbPermit = { source: label, released: false };
-    if (this.queue.length === 0 && this.hasRoom()) {
+    const hasBlockingWaiter = continuation
+      ? this.queue.some((w) => w.continuation && this.sourceWithinWireCeiling(w.source))
+      : this.queue.some((w) => this.sourceWithinWireCeiling(w.source));
+    if (!hasBlockingWaiter && this.hasRoom() && this.sourceWithinWireCeiling(label)) {
       this.stampAdmission(permit);
       this.inFlight++;
       this.admittedTotal++;
@@ -265,6 +302,7 @@ export class BackgroundDatabaseBulkhead {
       const waiter: BackgroundWaiter = {
         permit,
         source: label,
+        continuation,
         resolve,
         reject,
         signal,
@@ -379,10 +417,24 @@ export class BackgroundDatabaseBulkhead {
 
   private pump(): void {
     while (!this.open && this.queue.length > 0 && this.hasRoom()) {
-      // The oldest waiter whose source is within its share goes first; if every
-      // waiting source is over its share, plain FIFO (nothing can starve).
-      let at = this.queue.findIndex((w) => this.withinShare(w.source));
-      if (at < 0) at = 0;
+      // Continuation calls finishing an already-answered primary read go ahead of
+      // unstarted primary reads so shared-deadline loads finish and populate cache;
+      // within each tier, the oldest waiter whose source is within its share goes
+      // first, falling back to FIFO among sources under their per-source wire ceiling.
+      let at = this.queue.findIndex(
+        (w) =>
+          w.continuation && this.withinShare(w.source) && this.sourceWithinWireCeiling(w.source)
+      );
+      if (at < 0) {
+        at = this.queue.findIndex((w) => w.continuation && this.sourceWithinWireCeiling(w.source));
+      }
+      if (at < 0) {
+        at = this.queue.findIndex(
+          (w) => this.withinShare(w.source) && this.sourceWithinWireCeiling(w.source)
+        );
+      }
+      if (at < 0) at = this.queue.findIndex((w) => this.sourceWithinWireCeiling(w.source));
+      if (at < 0) return;
       const [waiter] = this.queue.splice(at, 1);
       if (waiter.onAbort) waiter.signal?.removeEventListener('abort', waiter.onAbort);
       if (waiter.signal?.aborted) {

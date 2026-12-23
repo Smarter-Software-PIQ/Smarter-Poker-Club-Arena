@@ -92,10 +92,7 @@ export default function DisputeManagementPage() {
   const [adjustmentAmount, setAdjustmentAmount] = useState('');
   const [adjustmentType, setAdjustmentType] = useState<'credit' | 'debit' | 'none'>('none');
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = usePlayerPreference(
-    'DisputeManagementPage:searchQuery',
-    ''
-  );
+  const [searchQuery, setSearchQuery] = useState('');
   const isMounted = useIsMounted();
   const requestVersionRef = useRef(0);
   const inFlightRef = useRef<{ scope: string; requestId: number } | null>(null);
@@ -480,7 +477,10 @@ export default function DisputeManagementPage() {
               aria-selected={activeTab === tab}
               aria-controls="dispute-case-panel"
               tabIndex={activeTab === tab ? 0 : -1}
-              onClick={() => setActiveTab(tab)}
+              onClick={() => {
+                if (tab !== activeTab) setSearchQuery('');
+                setActiveTab(tab);
+              }}
               onKeyDown={(event) => handleTabKeyDown(event, tab)}
             >
               {tab === 'under_review' ? 'Reviewing' : tab.charAt(0).toUpperCase() + tab.slice(1)}

@@ -42,10 +42,18 @@ import { reportError } from '../utils/errorReporter';
 import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
 import UnionOpsPanel from '../components/union/UnionOpsPanel';
 import UnionClubGovernance from '../components/union/UnionClubGovernance';
+import UnionMinCashoutPanel from '../components/union/UnionMinCashoutPanel';
+import OperatorPromoHealthCard from '../components/promo/OperatorPromoHealthCard';
+import {
+  fetchUnionMinCashoutSetting,
+  type UnionClubMinCashoutItem,
+  type UnionMinCashoutSetting,
+} from '../lib/clubMinCashout';
 
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { EmptyState, ErrorState } from '../components/common/EmptyState';
-import CasinoSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import { ArenaReadings } from '../components/ops/ArenaOps';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
 import { downloadCsv } from '../utils/downloadCsv';
 import { exactChipFigure, parseTradeAmount, sumChips } from '../utils/cashierAmount';
@@ -228,8 +236,17 @@ export default function UnionDashboardPage() {
 
   const [tab, setTabState] = useState<UnionTab>(() => requestedUnionTab(searchParams.get('tab')));
   const setTab = useCallback(
-    (next: UnionTab) => {
-      setTabState(next);
+    (next: UnionTab, options?: { preserveClubSearch?: boolean }) => {
+      setTabState((prev) => {
+        if (prev !== next) {
+          if (!options?.preserveClubSearch) setClubSearch('');
+          setAgentSearch('');
+          setRosterSearch('');
+          setAdminSearch('');
+          setAdminResults([]);
+        }
+        return next;
+      });
       setSearchParams(
         (current) => {
           const updated = new URLSearchParams(current);
@@ -292,7 +309,8 @@ export default function UnionDashboardPage() {
   const [walletModal, setWalletModal] = useState<{
     key: UnionWalletKey;
     label: string;
-    balance: number;
+    /** null when unread. A 0 here makes the wallet refuse every send. */
+    balance: number | null;
   } | null>(null);
   /**
    * Dan 2026-08-24: "rake treasury should open up to see all the data for all
@@ -318,11 +336,23 @@ export default function UnionDashboardPage() {
     }[]
   >([]);
   const [rosterLoading, setRosterLoading] = useState(false);
-  const [rosterSearch, setRosterSearch] = usePlayerPreference(
-    'UnionDashboardPage:rosterSearch',
-    ''
-  );
+  const [rosterSearch, setRosterSearch] = useState('');
   const [clubs, setClubs] = useState<EnrichedClub[]>([]);
+  const [clubMinCashoutMap, setClubMinCashoutMap] = useState<
+    Record<string, UnionClubMinCashoutItem>
+  >({});
+
+  const applyUnionMinCashout = useCallback((setting: UnionMinCashoutSetting | null) => {
+    if (!setting) {
+      setClubMinCashoutMap({});
+      return;
+    }
+    const next: Record<string, UnionClubMinCashoutItem> = {};
+    for (const item of setting.clubs) {
+      next[item.clubId] = item;
+    }
+    setClubMinCashoutMap(next);
+  }, []);
 
   /* THE JACKPOT TILE FOLLOWS THE SHARED POLL (BBJ phase 3.2, 2026-09-06).
      `fn_bbj_pool_for_club` is union-aware server-side, so ANY club in this
@@ -412,8 +442,8 @@ export default function UnionDashboardPage() {
   const [clawbackForm, setClawbackForm] = useState({ target: '', amount: '', reason: '' });
 
   // Search / Filter
-  const [clubSearch, setClubSearch] = usePlayerPreference('UnionDashboardPage:clubSearch', '');
-  const [agentSearch, setAgentSearch] = usePlayerPreference('UnionDashboardPage:agentSearch', '');
+  const [clubSearch, setClubSearch] = useState('');
+  const [agentSearch, setAgentSearch] = useState('');
 
   // Settings form
   const [settingsForm, setSettingsForm] = useState<Record<string, string>>({});
@@ -427,7 +457,7 @@ export default function UnionDashboardPage() {
   const [annClub, setAnnClub] = useState('');
 
   // Admin search
-  const [adminSearch, setAdminSearch] = usePlayerPreference('UnionDashboardPage:adminSearch', '');
+  const [adminSearch, setAdminSearch] = useState('');
   const [adminResults, setAdminResults] = useState<
     { id: string; display_name?: string; username?: string }[]
   >([]);
@@ -480,6 +510,7 @@ export default function UnionDashboardPage() {
     setSuccess(null);
     setLoading(Boolean(user?.id && unionRef));
     setClubs([]);
+    setClubMinCashoutMap({});
     setAgents([]);
     setAdmins([]);
     setWallets(null);
@@ -608,6 +639,9 @@ export default function UnionDashboardPage() {
     );
     const enrichedClubs = baseClubs.map((c, i) => clubWithMoneyPanel(c, panels[i]));
     if (isCurrent()) setClubs(enrichedClubs);
+    void fetchUnionMinCashoutSetting(uid).then((minSetting) => {
+      if (isCurrent()) applyUnionMinCashout(minSetting);
+    });
 
     // Load agents across clubs
     let loadedAgents: UnionAgent[] = [];
@@ -1135,22 +1169,41 @@ export default function UnionDashboardPage() {
   const pendingAppsCount = apps.filter((a) => a.status === 'pending').length;
 
   return (
-    <div className="admin-page" data-arena-surface="union-operations">
+    <div
+      className="admin-page arena-workspace lobby-board"
+      data-lobby-view="cards"
+      data-arena-surface="union-operations"
+    >
       <div className="admin-container">
         {error && <div className="admin-error-banner">{error}</div>}
         {success && <div className="admin-success-banner">{success}</div>}
 
-        <CasinoSurfaceHeader
-          title={union?.name || 'Union Operations'}
-          description="Govern Member Clubs, Agents, Treasury, Applications, Analytics, And Network Controls From One Permission-Backed Command Deck."
-          status="UNION OPERATIONS // AUTHORIZED"
-          metrics={[
-            { label: 'Clubs', value: clubs.length, tone: 'live' },
-            { label: 'Agents', value: agents.length },
-            { label: 'Applications', value: pendingAppsCount, tone: 'attention' },
+        <ArenaWorkspaceHeader
+          area="dashboard"
+          title="Union Dashboard"
+          context={union?.name}
+          subtitle={
+            <>
+              <span>Union Overview</span>
+              <span>Union Operations</span>
+            </>
+          }
+          summary="Manage Member Clubs, Agents, Applications And The Union Treasury."
+        />
+        <ArenaReadings
+          className="lobby-totals"
+          label="Union Overview"
+          readings={[
+            { id: 'clubs', label: 'Clubs', value: fmt(clubs.length), tone: 'live' },
+            { id: 'agents', label: 'Agents', value: fmt(agents.length) },
+            {
+              id: 'applications',
+              label: 'Applications',
+              value: fmt(pendingAppsCount),
+              tone: 'attention',
+            },
           ]}
         />
-
         {/* Edit Commission Modal */}
         {editCommClub && (
           <div
@@ -1213,7 +1266,7 @@ export default function UnionDashboardPage() {
         {/* Header */}
         <div className="admin-page-header">
           <div className="admin-page-title">
-            {union?.name || 'Union Dashboard'}
+            <h2>{union?.name || 'Union Dashboard'}</h2>
             {union?.code && (
               <span className="admin-badge" style={{ marginLeft: '12px' }}>
                 {union.code}
@@ -1251,7 +1304,7 @@ export default function UnionDashboardPage() {
               );
             })()}
           </div>
-          <div className="admin-header-actions">
+          <div className="admin-header-actions arena-switch lobby-tabs">
             <button
               onClick={() => unionId && navigate(`/unions/${unionRef || unionId}/games`)}
               className="admin-btn admin-btn-primary"
@@ -1274,7 +1327,7 @@ export default function UnionDashboardPage() {
 
         {/* Tabs */}
         <div
-          className="admin-tabs"
+          className="admin-tabs arena-switch lobby-tabs"
           role="tablist"
           aria-label="Union Operations"
           onKeyDown={(event) => {
@@ -1373,6 +1426,30 @@ export default function UnionDashboardPage() {
           {/* ══════ TAB: OVERVIEW ══════ */}
           {tab === 'overview' && (
             <div className="admin-tab-content">
+              {clubs.length > 0 && (
+                <section aria-label="Member Clubs">
+                  <h2 className="arena-section-title">
+                    Member Clubs<small>Members</small>
+                  </h2>
+                  <div className="lobby-rows">
+                    {clubs.slice(0, 3).map((club) => (
+                      <button
+                        className="lobby-row"
+                        type="button"
+                        key={club.id}
+                        onClick={() => {
+                          setClubSearch(club.name || String(club.club_id));
+                          setTab('clubs', { preserveClubSearch: true });
+                        }}
+                      >
+                        <strong>{club.name || 'Member Club'}</strong>
+                        <span>{club.club_id ? `Club ${club.club_id}` : 'Member Club'}</span>
+                        <b>{fmt(club.member_count)}</b>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
               <div className="admin-stats-grid">
                 <div className="admin-stat-card">
                   <div className="admin-stat-value" style={{ color: '#4599FF' }}>
@@ -1395,6 +1472,9 @@ export default function UnionDashboardPage() {
               </div>
 
               {/* Wallet Summary */}
+              {authorizedUnionId && (
+                <OperatorPromoHealthCard scopeType="union" scopeId={authorizedUnionId} />
+              )}
               {wallets && (
                 <div className="admin-stats-grid" style={{ marginTop: '16px' }}>
                   {(
@@ -1416,7 +1496,7 @@ export default function UnionDashboardPage() {
                         key: 'bbj',
                         label: `BBJ Pool${bbjPool ? ` (${bbjPool.hit_count} Hits)` : ''}`,
                         color: '#F7C52A',
-                        value: bbjPool?.main_balance ?? 0,
+                        value: bbjPool?.main_balance ?? null,
                         detail: 'bbj',
                       },
                       {
@@ -1429,7 +1509,7 @@ export default function UnionDashboardPage() {
                       key: UnionWalletKey;
                       label: string;
                       color: string;
-                      value: number;
+                      value: number | null;
                       /**
                        * Tiles WITH a detail mode open the data panel; tiles
                        * without open the send-to-member flow directly. Rake and
@@ -1447,7 +1527,7 @@ export default function UnionDashboardPage() {
                       onClick={() =>
                         w.detail
                           ? setTreasuryModal(w.detail)
-                          : setWalletModal({ key: w.key, label: w.label, balance: w.value || 0 })
+                          : setWalletModal({ key: w.key, label: w.label, balance: w.value ?? null })
                       }
                     >
                       <div className="admin-stat-value" style={{ color: w.color }}>
@@ -1509,7 +1589,7 @@ export default function UnionDashboardPage() {
                       setWalletModal({
                         key: 'spin_reserve',
                         label: 'Spin Reserve',
-                        balance: wallets.spin_reserve_wallet || 0,
+                        balance: wallets.spin_reserve_wallet ?? null,
                       })
                     }
                   >
@@ -1534,15 +1614,15 @@ export default function UnionDashboardPage() {
                       setWalletModal({
                         key: 'spin_reserve',
                         label: 'Spin Reserve',
-                        balance: wallets.spin_reserve_wallet || 0,
+                        balance: wallets.spin_reserve_wallet ?? null,
                       })
                     }
                   >
                     <div className="admin-stat-value" style={{ color: '#39d17a' }}>
-                      {unionSpins.state === null
+                      {unionSpins.state === null || wallets.spin_reserve_wallet == null
                         ? '-'
                         : formatWalletChips(
-                            sumChips([wallets.spin_reserve_wallet || 0, unionSpins.balance])
+                            sumChips([wallets.spin_reserve_wallet, unionSpins.balance])
                           )}
                     </div>
                     <div className="admin-stat-label">Spins Treasury ›</div>
@@ -1612,16 +1692,26 @@ export default function UnionDashboardPage() {
           {tab === 'clubs' && (
             <div className="admin-tab-content">
               <input
+                type="search"
+                autoComplete="off"
+                spellCheck={false}
                 className="admin-input"
                 value={clubSearch}
                 onChange={(e) => setClubSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && clubSearch) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setClubSearch('');
+                  }
+                }}
                 placeholder="Search Clubs..."
                 style={{ marginBottom: '16px', maxWidth: '300px' }}
               />
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))',
                   gap: '12px',
                 }}
               >
@@ -1640,7 +1730,38 @@ export default function UnionDashboardPage() {
                           ID: {club.club_id}
                         </div>
                       </div>
-                      <span className="admin-badge">{pct(club.club_commission_rate)} Comm</span>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span className="admin-badge">{pct(club.club_commission_rate)} Comm</span>
+                        {clubMinCashoutMap[club.id] && (
+                          <span
+                            className="admin-badge"
+                            data-testid={`union-club-min-badge-${club.id}`}
+                            style={{
+                              background:
+                                clubMinCashoutMap[club.id].source === 'club'
+                                  ? 'rgba(245, 158, 11, 0.2)'
+                                  : 'rgba(69, 153, 255, 0.16)',
+                              color:
+                                clubMinCashoutMap[club.id].source === 'club'
+                                  ? '#FBBF24'
+                                  : '#7DD3FC',
+                            }}
+                          >
+                            {clubMinCashoutMap[club.id].effectiveMinCashout > 0
+                              ? `Min ${formatWalletChips(clubMinCashoutMap[club.id].effectiveMinCashout)}`
+                              : 'No Min'}{' '}
+                            ({clubMinCashoutMap[club.id].source === 'club' ? 'Custom' : 'Union Std'}
+                            )
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div
                       style={{
@@ -1723,9 +1844,19 @@ export default function UnionDashboardPage() {
                 style={{ display: 'flex', gap: '8px', marginBottom: '12px', alignItems: 'center' }}
               >
                 <input
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
                   className="admin-input"
                   value={agentSearch}
                   onChange={(e) => setAgentSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && agentSearch) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setAgentSearch('');
+                    }
+                  }}
                   placeholder="Search Agents..."
                   style={{ maxWidth: '300px' }}
                 />
@@ -1790,11 +1921,21 @@ export default function UnionDashboardPage() {
             <div className="admin-tab-content">
               <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
                 <input
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
                   className="admin-input"
                   style={{ flex: 1 }}
                   placeholder="Search Players By Name, Club Or Role…"
                   value={rosterSearch}
                   onChange={(e) => setRosterSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && rosterSearch) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setRosterSearch('');
+                    }
+                  }}
                 />
                 <span style={{ alignSelf: 'center', color: '#888', fontSize: 12 }}>
                   {fmt(filteredRoster.length)} Players
@@ -1903,7 +2044,7 @@ export default function UnionDashboardPage() {
                       style={{ cursor: 'pointer', textAlign: 'center', border: 'none' }}
                       aria-label={`Open ${w.label}`}
                       onClick={() =>
-                        setWalletModal({ key: w.key, label: w.label, balance: w.value || 0 })
+                        setWalletModal({ key: w.key, label: w.label, balance: w.value ?? null })
                       }
                     >
                       <div className="admin-stat-value" style={{ color: w.color }}>
@@ -1945,7 +2086,7 @@ export default function UnionDashboardPage() {
                       setWalletModal({
                         key: 'spin_reserve',
                         label: 'Spin Reserve',
-                        balance: wallets.spin_reserve_wallet || 0,
+                        balance: wallets.spin_reserve_wallet ?? null,
                       })
                     }
                   >
@@ -3126,7 +3267,7 @@ export default function UnionDashboardPage() {
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))',
                     gap: '12px',
                   }}
                 >
@@ -3336,6 +3477,17 @@ export default function UnionDashboardPage() {
                 <div className="admin-card" style={{ padding: '20px', marginBottom: '16px' }}>
                   <SpinActivationPanel clubId={unionId} />
                 </div>
+              )}
+
+              {authorizedUnionId && (
+                <UnionMinCashoutPanel
+                  unionId={authorizedUnionId}
+                  onUpdated={applyUnionMinCashout}
+                />
+              )}
+
+              {authorizedUnionId && (
+                <OperatorPromoHealthCard scopeType="union" scopeId={authorizedUnionId} />
               )}
 
               {isLead ? (
@@ -3588,9 +3740,20 @@ export default function UnionDashboardPage() {
                     <label className="admin-label">Add Admin</label>
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <input
+                        type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         className="admin-input"
                         value={adminSearch}
                         onChange={(e) => setAdminSearch(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape' && adminSearch) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setAdminSearch('');
+                            setAdminResults([]);
+                          }
+                        }}
                         placeholder="Search By Username..."
                       />
                       <button
@@ -3707,7 +3870,7 @@ export default function UnionDashboardPage() {
                   setWalletModal({
                     key: isRake ? 'rake' : 'bbj',
                     label: isRake ? 'Rake Treasury' : 'BBJ Pool',
-                    balance: isRake ? wallets?.rake_wallet || 0 : (bbjPool?.main_balance ?? 0),
+                    balance: (isRake ? wallets?.rake_wallet : bbjPool?.main_balance) ?? null,
                   });
                 }
           }

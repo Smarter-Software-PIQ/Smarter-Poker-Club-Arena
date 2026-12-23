@@ -50,7 +50,7 @@ const FEATURE_ACRONYMS: Record<string, string> = {
   vip: 'VIP',
 };
 
-const ALL_THROWABLES_ART = `${MEDIA_BASE}images/marketplace/throwables/all-throwables-access-v1.png`;
+const ALL_THROWABLES_ART = `${MEDIA_BASE}images/marketplace/throwables/all-throwables-access-v1-opt-v1.webp`;
 
 const formatFeatureName = (feature: string) =>
   feature
@@ -133,8 +133,8 @@ export default function VIPPage() {
         title: 'Time Bank',
         description: isLifetime
           ? 'Unlimited Standard 20-Second Time Bank Activations'
-          : `${VIP_MONTHLY_ALLOWANCES.timeBankSeconds}s Free Per Month`,
-        value: isLifetime ? 'Unlimited' : `${VIP_MONTHLY_ALLOWANCES.timeBankSeconds}s`,
+          : `${VIP_MONTHLY_ALLOWANCES.timeBanks} Free Per Month, 20 Seconds Each`,
+        value: isLifetime ? 'Unlimited' : `${VIP_MONTHLY_ALLOWANCES.timeBanks} / Month`,
       },
       {
         id: 'emojis',

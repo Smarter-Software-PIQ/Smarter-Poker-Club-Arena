@@ -70,6 +70,21 @@ function producedNames(): { workflows: string[]; jobs: Set<string> } {
     for (const [id, job] of Object.entries(doc.jobs ?? {})) {
       jobs.add(typeof job?.name === 'string' ? job.name : id);
     }
+    // A commit status written by a workflow's script is a producer too: the
+    // migration merge window keeper writes "Migration merge window" on every
+    // open pull request (required live since 2026-11-26, listed in
+    // apply-main-ruleset.mjs since 2026-12-18).
+    if (raw.includes('scripts/ci/migration-merge-window.mjs')) {
+      const keeper = readFileSync(resolve(root, 'scripts/ci/migration-merge-window.mjs'), 'utf8');
+      const m = /export\s+const\s+MERGE_WINDOW_CONTEXT\s*=\s*['"]([^'"]+)['"]/.exec(keeper);
+      if (m) jobs.add(m[1]);
+    }
+    // The laws status, written by its workflow's script the same way.
+    if (raw.includes('scripts/ci/laws-on-current-main.mjs')) {
+      const keeper = readFileSync(resolve(root, 'scripts/ci/laws-on-current-main.mjs'), 'utf8');
+      const m = /export\s+const\s+CONTEXT\s*=\s*['"]([^'"]+)['"]/.exec(keeper);
+      if (m) jobs.add(m[1]);
+    }
     if (raw.includes('scripts/ci/money-trigger-check-report.mjs')) {
       const reporter = readFileSync(
         resolve(root, 'scripts/ci/money-trigger-check-report.mjs'),

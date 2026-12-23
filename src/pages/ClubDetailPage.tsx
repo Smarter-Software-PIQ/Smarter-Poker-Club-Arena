@@ -380,7 +380,14 @@ export default function ClubDetailPage() {
   >([]);
   // Bumped after an approve/deny to re-fetch the pending-members list.
   const [pendingRefresh, setPendingRefresh] = useState(0);
-  const [memberSearch, setMemberSearch] = usePlayerPreference('ClubDetailPage:memberSearch', '');
+  const [memberSearch, setMemberSearch] = useState('');
+  const prevDetailTabRef = useRef(activeTab);
+  useEffect(() => {
+    if (prevDetailTabRef.current !== activeTab) {
+      prevDetailTabRef.current = activeTab;
+      setMemberSearch('');
+    }
+  }, [activeTab]);
   const [tables, setTables] = useState<ClubTable[]>([]);
   const [loading, setLoading] = useState(true);
   const [onlineCount, setOnlineCount] = useState(0);
@@ -1562,6 +1569,8 @@ export default function ClubDetailPage() {
               <h3>All Members ({filteredMembers.length})</h3>
               <input
                 type="search"
+                autoComplete="off"
+                spellCheck={false}
                 placeholder="Search Members..."
                 className={styles.searchInput}
                 value={memberSearch}

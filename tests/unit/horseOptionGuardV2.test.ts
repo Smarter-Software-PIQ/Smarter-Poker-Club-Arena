@@ -438,7 +438,7 @@ describe('guard v2: locating and valuing a changed decision', () => {
       }),
       calibration: allCalibrated,
     });
-    expect(rc).toBe(1);
+    expect(rc).toBe(11);
     expect(out.join('\n')).toMatch(/\| optR \|.*ROLLBACK-CANDIDATE/);
   });
   it('values a replay layer decision with the same code, live arm OFF counted as minus', () => {
@@ -765,6 +765,19 @@ describe('the page says which bet-read record the replay read', () => {
     const m = root();
     put(m, { betReadBoots: 9 }, {});
     expect(replayRecordOf(m, ['optR']).kind).toBe('mixed');
+    // the opponent memory every output decided from is named, never assumed (replayaudit24, 2026-12-21)
+    expect(replayRecordOf(a, ['optR'])).toMatchObject({ memoryArm: 'unrecorded' });
+    const p = root();
+    put(
+      p,
+      { betReadBoots: 9, memoryArm: 'per-horse' },
+      { betReadBoots: 9, memoryArm: 'per-horse' }
+    );
+    expect(replayRecordOf(p, ['optR'])).toMatchObject({ kind: 'boots', memoryArm: 'per-horse' });
+    const q = root();
+    put(q, { betReadBoots: 9, memoryArm: 'per-horse' }, { betReadBoots: 9, memoryArm: 'pooled' });
+    expect(replayRecordOf(q, ['optR'])).toMatchObject({ memoryArm: 'mixed' });
+    expect(replayRecordOf(q, ['optR']).text).toMatch(/NOT the memory a live Horse holds/);
   });
 });
 

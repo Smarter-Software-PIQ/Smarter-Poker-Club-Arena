@@ -85,8 +85,8 @@
   width: 100%;
   aspect-ratio: 1000 / 348;
   border-bottom: 0 !important;
-  background: url('/assets/club-buttons/console/spade-console-v2/top.png') top center / 100% auto
-    no-repeat !important;
+  background: url('/assets/club-buttons/console/spade-console-v2/top-opt-v1.webp') top center / 100%
+    auto no-repeat !important;
   box-shadow: none !important;
 }
 

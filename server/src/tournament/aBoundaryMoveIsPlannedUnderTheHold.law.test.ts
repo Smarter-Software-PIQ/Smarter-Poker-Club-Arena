@@ -1060,7 +1060,7 @@ describe('a boundary move is planned under the hold', () => {
       expect(m.loadBalancerTables).toHaveBeenCalledWith(expect.any(Array), 'balancePrepared');
     });
 
-    it('runs parked boundary board reads and door chair checks under high EventDb priority while keeping hold-time preparation normal', async () => {
+    it('runs hold-time boundary preparation, parked boundary board reads, and door chair checks under high EventDb priority', async () => {
       const big = table(0, 8);
       const short = table(1, 3);
       const { m, park, settleHand } = manager([big, short]);
@@ -1072,10 +1072,10 @@ describe('a boundary move is planned under the hold', () => {
       });
 
       await m.checkTableBalance();
-      // Hold-time background preparation runs at normal (no override) priority.
+      // Hold-time preparation runs under high EventDb priority so fenced sources never queue behind midhand/rebuy bursts (CA-P5-6).
       settleHand(big);
       await settle();
-      expect(priorityByTag.get('balancePrepared')).toBeUndefined();
+      expect(priorityByTag.get('balancePrepared')).toBe('high');
 
       // Invalidate prepared plan so parked boundary must read fresh under high priority.
       m.balanceBoardEpoch++;

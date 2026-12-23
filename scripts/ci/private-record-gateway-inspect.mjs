@@ -9,13 +9,23 @@ import {
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { gatewayMachineIdSha256 } from './private-record-gateway-host-identity.mjs';
+import {
+  gatewayMachineIdSha256,
+  gatewayHostIdentityConditions,
+  gatewayHostIdentityFailures,
+  parseGatewayHostRecord,
+} from './private-record-gateway-host-identity.mjs';
 
 const MAX_CONFIG_BYTES = 1024 * 1024;
 const CADDY = '/etc/caddy/Caddyfile';
 const MACHINE = '/etc/machine-id';
 const MEMORY = '/proc/meminfo';
+const HOST_IDENTITY = '/etc/club-arena/private-record-gateway-host.json';
+const HELPER_DIR = '/usr/local/lib/ca-private-record-gateway';
 const PREREQUISITES = Object.freeze([
+  // Tools the activation helper runs; a replaced host may lack them (#13928).
+  '/usr/bin/gh',
+  '/usr/bin/python3',
   '/usr/local/libexec/ca-private-record-gateway-activate',
   '/usr/local/lib/ca-private-record-gateway/private-record-gateway-activate.mjs',
   '/usr/local/lib/ca-private-record-gateway/private-record-gateway-artifact.mjs',
@@ -93,8 +103,33 @@ function prerequisite(io, path) {
     return { path, state: 'unknown', error: 'METADATA_UNAVAILABLE' };
   }
 }
+/**
+ * Installed helper hashes against the reviewed checkout's (#13928: the host ran
+ * helpers older than main and nothing said so). An absent or unsafe file has no
+ * hash and is not current; it never makes the inspection itself unreadable.
+ */
+function helperDrift(io, reviewed) {
+  if (!reviewed) return { state: 'not-compared' };
+  const files = Object.entries(reviewed).map(([name, reviewedSha256]) => {
+    if (
+      !/^private-record-gateway-[a-z-]+\.mjs$/.test(name) ||
+      !/^[0-9a-f]{64}$/.test(reviewedSha256)
+    )
+      refuse('INVALID_REVIEWED_HELPERS');
+    let installedSha256 = null;
+    try {
+      installedSha256 = hash(protectedBytes(io, `${HELPER_DIR}/${name}`, 256 * 1024));
+    } catch {}
+    return { name, installedSha256, reviewedSha256, current: installedSha256 === reviewedSha256 };
+  });
+  return {
+    state: 'compared',
+    current: files.length > 0 && files.every((file) => file.current),
+    files,
+  };
+}
 /** Pure read-only inspection using only fixed paths. Never returns file contents. */
-export function inspectHost(preimageBase64, io) {
+export function inspectHost(preimageBase64, io, reviewedHelpers) {
   const preimage = reviewedPreimage(preimageBase64);
   const caddy = protectedBytes(io, CADDY, MAX_CONFIG_BYTES);
   if (!caddy.length) refuse('EMPTY_CADDY_CONFIGURATION');
@@ -110,6 +145,17 @@ export function inspectHost(preimageBase64, io) {
     machineIdSha256 = gatewayMachineIdSha256(protectedBytes(io, MACHINE, 128));
   } catch {
     refuse('MACHINE_IDENTITY_UNAVAILABLE');
+  }
+  // The same four conditions the activation helper requires, as booleans
+  // only: the record's identifiers never leave this function (#13928).
+  let hostIdentity;
+  try {
+    const record = parseGatewayHostRecord(protectedBytes(io, HOST_IDENTITY, 4096).toString('utf8'));
+    const conditions = gatewayHostIdentityConditions(record, machineIdSha256);
+    const failed = gatewayHostIdentityFailures(conditions);
+    hostIdentity = { state: 'observed', qualified: failed.length === 0, conditions, failed };
+  } catch {
+    hostIdentity = { state: 'unknown', error: 'HOST_IDENTITY_UNAVAILABLE' };
   }
   let memory;
   try {
@@ -147,6 +193,7 @@ export function inspectHost(preimageBase64, io) {
     status:
       memory.state === 'unknown' ||
       disk.state === 'unknown' ||
+      hostIdentity.state === 'unknown' ||
       prerequisites.some((entry) => entry.state === 'unknown')
         ? 'partial'
         : 'observed',
@@ -158,6 +205,8 @@ export function inspectHost(preimageBase64, io) {
       exactPreimageOccurrences: occurrences,
     },
     machineIdSha256,
+    hostIdentity,
+    helpers: helperDrift(io, reviewedHelpers),
     nodeVersion: version,
     capacity: { memory, disk },
     prerequisites,
@@ -212,10 +261,10 @@ const fixedIo = {
   },
   nodeVersion: () => process.version,
 };
-export function runInspectionCli(args, io = fixedIo) {
+export function runInspectionCli(args, io = fixedIo, reviewedHelpers = undefined) {
   try {
     if (!Array.isArray(args) || args.length !== 1) refuse('INVALID_ARGUMENTS');
-    const result = inspectHost(args[0], io);
+    const result = inspectHost(args[0], io, reviewedHelpers);
     const output = JSON.stringify(result);
     if (output.length > 16384) refuse('OUTPUT_BOUND_EXCEEDED');
     console.log(output);

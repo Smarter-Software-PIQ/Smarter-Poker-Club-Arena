@@ -32,12 +32,39 @@ export function publicationMode(raw, run, trigger, repository) {
 // the exact source run. Only this one shape stands down: any built bundle,
 // unknown job, production caller that ran a step, or failure still certifies
 // or refuses.
+//
+// A SERVER-ONLY RUN IS THE SECOND SHAPE (2026-12-22). The publisher also carries
+// the private-record gateway's own components. Such a run succeeds while every
+// client job is skipped, and this certificate went red after each of them
+// (51009146294, 50994502778, 50987779069). It stands down only when every job
+// that could put a client on production is present by name and never ran a step,
+// and every job that did run is one of the gateway's own.
+const CLIENT_WRITERS = [
+  'client-publication',
+  'production / publish-to-origin',
+  'production / retain-runtime',
+  'production / Publish the app bundle (Capgo OTA)',
+];
+const GATEWAY_JOB =
+  /^(?:build-record-gateway|production \/ (?:publish-record-gateway|[a-z]+-record-gateway(?:-[a-z]+)?))$/;
+function gatewayOnly(jobs) {
+  const untouched = (j) => j.conclusion === 'skipped' && (j.steps ?? []).length === 0;
+  const own = jobs.filter((j) => j.name !== 'publish-needed' && !CLIENT_WRITERS.includes(j.name));
+  return (
+    CLIENT_WRITERS.every((name) => jobs.some((j) => j.name === name && untouched(j))) &&
+    jobs.some((j) => j.name === 'publish-needed' && j.conclusion === 'success') &&
+    own.every((j) => GATEWAY_JOB.test(j.name) && (j.conclusion === 'success' || untouched(j))) &&
+    own.some((j) => j.name.startsWith('production / ') && j.conclusion === 'success') &&
+    jobs.every((j) => j.status === 'completed')
+  );
+}
 export function nothingPublished(raw) {
   const payload = JSON.parse(String(raw));
   const jobs = payload.jobs;
   if (!Array.isArray(jobs) || jobs.length === 0 || payload.total_count !== jobs.length)
     return false;
   if (new Set(jobs.map((j) => j.name)).size !== jobs.length) return false;
+  if (gatewayOnly(jobs)) return true;
   const productionNeverStarted = (j) =>
     ['production', 'client-publication / production'].includes(j.name) &&
     ['cancelled', 'skipped'].includes(j.conclusion) &&
@@ -54,12 +81,16 @@ export function nothingPublished(raw) {
   ];
   return (
     jobs.some((j) => j.name === 'publish-needed' && j.conclusion === 'success') &&
-    jobs.some((j) => j.name === 'client-publication / build-and-store' && j.conclusion === 'skipped') &&
+    jobs.some(
+      (j) => j.name === 'client-publication / build-and-store' && j.conclusion === 'skipped'
+    ) &&
     jobs.every(
       (j) =>
         j.status === 'completed' &&
         ((admitted.includes(j.name) && j.conclusion === 'success') ||
-          (skipped.includes(j.name) && j.conclusion === 'skipped' && (j.steps ?? []).length === 0) ||
+          (skipped.includes(j.name) &&
+            j.conclusion === 'skipped' &&
+            (j.steps ?? []).length === 0) ||
           productionNeverStarted(j))
     )
   );

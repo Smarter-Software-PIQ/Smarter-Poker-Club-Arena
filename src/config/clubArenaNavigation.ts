@@ -13,6 +13,7 @@ export interface ClubArenaNavGroup {
 }
 
 interface ClubArenaNavigationContext {
+  hasPlayerPromo?: boolean;
   clubId: string | null;
   clubRole?: string | null;
   isPlatformStaff?: boolean;
@@ -91,6 +92,7 @@ export function getClubNavigationCapabilities(
  * repo this many agents write to.
  */
 export function getClubArenaNavigation({
+  hasPlayerPromo = false,
   clubId,
   clubRole = null,
   isPlatformStaff = false,
@@ -213,6 +215,15 @@ export function getClubArenaNavigation({
           path: '/wallet',
           description: 'Balances, Transfers, And Ledger',
         },
+        ...(hasPlayerPromo
+          ? [
+              {
+                label: 'Promo Chip Rules',
+                path: '/legal/promo-chips',
+                description: 'How Free Chips Become Chips You Can Cash Out',
+              },
+            ]
+          : []),
         {
           label: 'Cashier',
           path: clubId ? clubPath('/cashier') : '/cashier',

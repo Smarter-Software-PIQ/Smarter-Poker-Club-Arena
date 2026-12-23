@@ -52,7 +52,13 @@ describe('the setup exits open whenever nothing is in flight', () => {
     expect(setup).not.toMatch(/useNavigate|navigate\(/);
     // Required, so a page that renders the setup cannot leave it out.
     expect(setup).toMatch(/\n\s*leave: \(to: string\) => void;/);
-    expect(setup).toMatch(/if \(!disabled\) leave\(to\);/);
+    // Owner ruling 2026-12-22: a won game is played before the player leaves.
+    // An owed game counts as in flight, so while the page holds, the setup
+    // neither prints an exit nor takes one.
+    expect(setup).toMatch(/if \(!disabled && !held\) leave\(to\);/);
+    expect(setup).toMatch(/\n\s*held\?: boolean;/);
+    expect(setup).toMatch(/const walletLinks = held \? null : \(/);
+    expect(setup).toMatch(/\{!held && \(\s*<div className=\{styles\.links\}>/);
     for (const to of [
       '`/clubs/${clubId}/wheel`',
       "'/marketplace?tab=diamonds'",
@@ -71,6 +77,13 @@ describe('the setup exits open whenever nothing is in flight', () => {
       expect(src).toMatch(/if \(busyRef\.current\) return;\s*releaseGuard\(\);\s*navigate\(to\);/);
       const setup = setupElement(src);
       expect(setup).toMatch(/\bleave=\{/);
+      // The page tells the setup when it holds, from the one rule all five
+      // pages share, and prints no back link or tabs of its own then.
+      expect(setup).toMatch(/\bheld=\{holding\}/);
+      expect(src).toMatch(/const holding = mustPlayHold\(\{/);
+      expect(src).toMatch(/useLiveBonusGuard\(holding,/);
+      expect(src).toMatch(/\{!holding && \(\s*<button/);
+      expect(src).toMatch(/\{!holding && <DiamondSpinsTabs /);
       // Disabled while a replay or a lost answer is settling and while a refused
       // ticket's wager is being sent again.
       expect(setup).toMatch(/disabled=\{[^}]*\buncertain\b[^}]*\brestartOwed\b[^}]*\}/);

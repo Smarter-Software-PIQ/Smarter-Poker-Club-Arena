@@ -10,7 +10,7 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { playerDisplayName } from '../utils/playerDisplayName';
 import { supabase } from '../lib/supabase';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { masterBus } from '../core/MasterBus';
@@ -20,11 +20,11 @@ import { useToast } from '../components/common/Toast';
 import { retryFetch } from '../utils/retryFetch';
 import { exportToCSV } from '../lib/export';
 import './SessionHistoryPage.css';
-import PageSkeleton from '../components/common/PageSkeleton';
+import { ArenaReadings } from '../components/ops/ArenaOps';
 
 import { useIsMounted } from '../hooks/useIsMounted';
 import { reportError } from '../utils/errorReporter';
-import CasinoSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 
 interface SessionRecord {
   id: string;
@@ -67,7 +67,9 @@ function setCachedSH(userId: string, filter: string, data: any) {
 }
 
 export default function SessionHistoryPage() {
-  const navigate = useNavigate();
+  const [expandedSession, setExpandedSession] = useState<string | null>(null);
+  const [fromDay, setFromDay] = useState('');
+  const [toDay, setToDay] = useState('');
   const { user } = useAuthUser();
   const toast = useToast();
   const [sessionRead, setSessionRead] = useState<{ key: string; data: SessionRecord[] }>({
@@ -76,7 +78,7 @@ export default function SessionHistoryPage() {
   });
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [timeFilter, setTimeFilter] = usePlayerPreference<'7d' | '30d' | 'all'>(
+  const [timeFilter, setTimeFilter] = usePlayerPreference<'7d' | '30d' | '90d' | 'all'>(
     'SessionHistoryPage:timeFilter',
     '30d'
   );
@@ -91,7 +93,25 @@ export default function SessionHistoryPage() {
     requestSequence.current += 1;
     loadingRef.current = null;
   }
-  const sessions = sessionRead.key === scopeKey ? sessionRead.data : [];
+  const loaded = sessionRead.key === scopeKey ? sessionRead.data : [];
+  // The API returns at most 100 rows. These calendar filters narrow that
+  // same snapshot for the summary, the rows and the CSV export together.
+  const invalidDates = Boolean(fromDay && toDay && fromDay > toDay);
+  const since = fromDay ? new Date(fromDay + 'T00:00:00').getTime() : -Infinity;
+  const before = toDay ? new Date(toDay + 'T00:00:00') : null;
+  if (before) before.setDate(before.getDate() + 1);
+  const sessions =
+    fromDay || toDay
+      ? loaded.filter((row) => {
+          const when = new Date(row.session_end || row.session_start).getTime();
+          return when >= since && (!before || when < before.getTime());
+        })
+      : loaded;
+  useEffect(() => {
+    setFromDay('');
+    setToDay('');
+    setExpandedSession(null);
+  }, [user?.id]);
 
   // SWR: show cached sessions instantly on mount
   useEffect(() => {
@@ -140,8 +160,10 @@ export default function SessionHistoryPage() {
         if (timeFilter === '7d') {
           const cutoff = new Date(Date.now() - 7 * 86400000).toISOString();
           query = query.gte('session_end', cutoff);
-        } else if (timeFilter === '30d') {
-          const cutoff = new Date(Date.now() - 30 * 86400000).toISOString();
+        } else if (timeFilter === '30d' || timeFilter === '90d') {
+          const cutoff = new Date(
+            Date.now() - (timeFilter === '30d' ? 30 : 90) * 86400000
+          ).toISOString();
           query = query.gte('session_end', cutoff);
         }
 
@@ -274,105 +296,58 @@ export default function SessionHistoryPage() {
     );
   };
 
+  const displayResult = (result: number) =>
+    `${result >= 0 ? '+' : ''}${result.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`;
+  const pending = loading || (!!loadError && !loaded.length) || invalidDates;
   return (
-    <div className="session-history-page" data-arena-surface="play">
-      <CasinoSurfaceHeader
+    <div className="session-ledger-page arena-workspace" data-lobby-view="cards">
+      <ArenaWorkspaceHeader
+        area="stats"
         title="Session Ledger"
-        description="Review Complete Sessions, Loaded Performance Trends, And Table-Level Results With CSV Export And The Existing Live Session Record Pipeline Intact."
-        status="SESSION INDEX // SYNCHRONIZED"
-        metrics={[
-          { label: 'Sessions', value: totalSessions },
-          { label: 'Hands', value: totalHands.toLocaleString() },
+        context="Player Stats"
+        subtitle={
+          <>
+            <span>{playerDisplayName(user)}</span>
+            <span>Session History</span>
+          </>
+        }
+        summary="Review up to 100 recent sessions. Date filters narrow the loaded sessions and the CSV export."
+      />
+      <ArenaReadings
+        label="Selected Period"
+        busy={loading}
+        className="sh-totals"
+        readings={[
+          { id: 'sessions', label: 'Sessions', value: pending ? '-' : totalSessions, tone: 'live' },
+          { id: 'hands', label: 'Hands', value: pending ? '-' : totalHands.toLocaleString() },
           {
-            label: 'Loaded P&L',
-            value: `${totalPL >= 0 ? '+' : ''}${totalPL.toLocaleString()}`,
-            tone: totalPL >= 0 ? 'live' : 'default',
+            id: 'net',
+            label: 'Net Chips',
+            value: pending ? '-' : displayResult(totalPL),
+            tone: totalPL < 0 ? 'danger' : undefined,
           },
         ]}
       />
-
-      {/* Aggregate Stats */}
-      <div className="sh-aggregate">
-        <div className={`sh-stat-card ${totalPL >= 0 ? 'positive' : 'negative'}`}>
-          <span className="sh-stat-value">
-            {totalPL >= 0 ? '+' : ''}
-            {totalPL.toLocaleString()}
-          </span>
-          <span className="sh-stat-label">Total P&L</span>
-        </div>
-        <div className="sh-stat-card">
-          <span className="sh-stat-value">{totalSessions}</span>
-          <span className="sh-stat-label">Sessions</span>
-        </div>
-        <div className="sh-stat-card">
-          <span className="sh-stat-value">{totalHands.toLocaleString()}</span>
-          <span className="sh-stat-label">Hands</span>
-        </div>
-        <div className="sh-stat-card">
-          <span className="sh-stat-value">{winRate.toFixed(0)}%</span>
-          <span className="sh-stat-label">Win Rate</span>
-        </div>
-      </div>
-
-      {/* VPIP / PFR Summary */}
-      <div className="sh-stats-row">
-        <div className="sh-mini-stat">
-          <span className="sh-mini-label">Avg VPIP</span>
-          <span className="sh-mini-value">{avgVPIP.toFixed(1)}%</span>
-        </div>
-        <div className="sh-mini-stat">
-          <span className="sh-mini-label">Avg PFR</span>
-          <span className="sh-mini-value">{avgPFR.toFixed(1)}%</span>
-        </div>
-      </div>
-
-      {/* Time Filter */}
-      <div className="sh-filter-bar">
-        {(['7d', '30d', 'all'] as const).map((f) => (
+      <div className="arena-switch" role="group" aria-label="Session Period">
+        {(['7d', '30d', '90d', 'all'] as const).map((f) => (
           <button
+            type="button"
             key={f}
-            className={`sh-filter-chip ${timeFilter === f ? 'active' : ''}`}
-            onClick={() => setTimeFilter(f)}
+            aria-pressed={timeFilter === f}
+            onClick={() => {
+              setFromDay('');
+              setToDay('');
+              setExpandedSession(null);
+              setTimeFilter(f);
+            }}
           >
-            {f === '7d' ? '7 Days' : f === '30d' ? '30 Days' : 'All Time'}
+            {f === 'all' ? 'All Time' : `${f.slice(0, -1)} Days`}
           </button>
         ))}
-        {sessions.length > 0 && (
-          <button
-            className="sh-filter-chip"
-            style={{
-              marginLeft: 'auto',
-              background: 'rgba(0,200,83,0.15)',
-              color: '#00C853',
-              border: '1px solid rgba(0,200,83,0.3)',
-            }}
-            onClick={() => {
-              try {
-                exportToCSV(sessions, `session_history_${timeFilter}.csv`, [
-                  { key: 'session_start', label: 'Start' },
-                  { key: 'session_end', label: 'End' },
-                  { key: 'hands_played', label: 'Hands' },
-                  { key: 'initial_stack', label: 'Buy-In' },
-                  { key: 'final_stack', label: 'Cash-Out' },
-                  { key: 'profit_loss', label: 'P/L' },
-                  { key: 'bb_won', label: 'BB Won' },
-                  { key: 'vpip_percent', label: 'VPIP %' },
-                  { key: 'pfr_percent', label: 'PFR %' },
-                  { key: 'biggest_pot', label: 'Biggest Pot' },
-                  { key: 'rebuys', label: 'Rebuys' },
-                ]);
-                toast.success('Sessions exported!');
-              } catch (e) {
-                reportError(e, 'SessionHistoryPage');
-                toast.error('Failed to export sessions.');
-              }
-            }}
-          >
-            ⬇ Export CSV
-          </button>
-        )}
       </div>
-
+      <h2 className="arena-section-title">
+        Cash Sessions<small>Net Chips</small>
+      </h2>
       {loadError && (
         <div className="sh-empty" role="alert">
           <p>{loadError}</p>
@@ -382,49 +357,129 @@ export default function SessionHistoryPage() {
         </div>
       )}
 
-      {/* Sessions List */}
-      <div className="sh-sessions-list">
-        {loading ? (
-          <div className="sh-loading">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="sh-skeleton-row" />
-            ))}
-          </div>
-        ) : loadError && sessions.length === 0 ? null : sessions.length === 0 ? (
-          <div className="sh-empty">
-            <span className="sh-empty-icon">▦</span>
-            <p>No Sessions Found. Play Some Hands To See Your History!</p>
-          </div>
-        ) : (
-          sessions.map((session) => (
-            <div key={session.id} className="sh-session-row">
-              <div className="sh-session-info">
-                <div className="sh-session-date">
-                  {formatDate(session.session_end || session.session_start)}
-                </div>
-                <div className="sh-session-meta">
-                  <span>{session.hands_played} Hands</span>
-                  <span>•</span>
-                  <span>{formatDuration(session.session_start, session.session_end)}</span>
-                  <span>•</span>
-                  <span>
-                    {session.big_blind ? `${session.big_blind / 2}/${session.big_blind}` : '-'}
-                  </span>
-                </div>
-              </div>
-              <div className="sh-session-chart">
-                {renderMiniSparkline(session.trajectory, session.profit_loss)}
-              </div>
-              <div
-                className={`sh-session-pl ${(session.profit_loss || 0) >= 0 ? 'positive' : 'negative'}`}
+      {loading ? (
+        <p role="status">Loading Sessions...</p>
+      ) : invalidDates ? (
+        <p role="alert">End Date Must Not Precede Start Date.</p>
+      ) : loadError && !loaded.length ? null : !sessions.length ? (
+        <p className="sh-empty">
+          {loaded.length
+            ? 'No Sessions Within These Dates.'
+            : 'No Sessions Found. Play Some Hands To See Your History!'}
+        </p>
+      ) : (
+        <div className="lobby-rows">
+          {sessions.map((session) => {
+            const open = expandedSession === session.id;
+            const result = session.profit_loss || 0;
+            return (
+              <button
+                key={session.id}
+                className="lobby-row"
+                type="button"
+                aria-expanded={open}
+                onClick={() => setExpandedSession(open ? null : session.id)}
               >
-                {(session.profit_loss || 0) >= 0 ? '+' : ''}
-                {(session.profit_loss || 0).toLocaleString()}
-              </div>
-            </div>
-          ))
-        )}
-      </div>
+                <strong>{formatDate(session.session_end || session.session_start)}</strong>
+                <span>
+                  <span>{session.hands_played} Hands</span> ·{' '}
+                  {session.big_blind ? `${session.big_blind / 2}/${session.big_blind}` : '-'} ·{' '}
+                  {formatDuration(session.session_start, session.session_end)}
+                </span>
+                <b className={result >= 0 ? 'sh-win' : 'sh-loss'}>{displayResult(result)}</b>
+                {open && (
+                  <span className="sh-session-details">
+                    <span>
+                      Buy-In {session.initial_stack?.toLocaleString()} · Cash-Out{' '}
+                      {session.final_stack?.toLocaleString()}
+                    </span>
+                    <span>
+                      VPIP {session.vpip_percent ?? '-'}% · PFR {session.pfr_percent ?? '-'}%
+                    </span>
+                    {renderMiniSparkline(session.trajectory, result)}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <section className="arena-case sh-filter-bar">
+        <h2 className="arena-section-title">
+          Session Filters<small>Last 100 Sessions</small>
+        </h2>
+        <div className="sh-dates">
+          <label>
+            Start Date
+            <input
+              type="date"
+              value={fromDay}
+              max={toDay || undefined}
+              onChange={(event) => setFromDay(event.target.value)}
+            />
+          </label>
+          <label>
+            End Date
+            <input
+              type="date"
+              value={toDay}
+              min={fromDay || undefined}
+              onChange={(event) => setToDay(event.target.value)}
+            />
+          </label>
+        </div>
+        <div className="arena-switch">
+          <button
+            type="button"
+            disabled={!fromDay && !toDay}
+            onClick={() => {
+              setFromDay('');
+              setToDay('');
+            }}
+          >
+            Clear Dates
+          </button>
+          {sessions.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  exportToCSV(sessions, `session_history_${timeFilter}.csv`, [
+                    { key: 'session_start', label: 'Start' },
+                    { key: 'session_end', label: 'End' },
+                    { key: 'hands_played', label: 'Hands' },
+                    { key: 'initial_stack', label: 'Buy-In' },
+                    { key: 'final_stack', label: 'Cash-Out' },
+                    { key: 'profit_loss', label: 'P/L' },
+                    { key: 'bb_won', label: 'BB Won' },
+                    { key: 'vpip_percent', label: 'VPIP %' },
+                    { key: 'pfr_percent', label: 'PFR %' },
+                    { key: 'biggest_pot', label: 'Biggest Pot' },
+                    { key: 'rebuys', label: 'Rebuys' },
+                  ]);
+                  toast.success('Sessions exported!');
+                } catch (e) {
+                  reportError(e, 'SessionHistoryPage');
+                  toast.error('Failed to export sessions.');
+                }
+              }}
+            >
+              Export CSV
+            </button>
+          )}
+        </div>
+      </section>
+      {sessions.length > 0 && (
+        <ArenaReadings
+          label="Loaded Performance"
+          className="sh-totals"
+          readings={[
+            { id: 'win', label: 'Win Rate', value: `${winRate.toFixed(0)}%` },
+            { id: 'vpip', label: 'Avg VPIP', value: `${avgVPIP.toFixed(1)}%` },
+            { id: 'pfr', label: 'Avg PFR', value: `${avgPFR.toFixed(1)}%` },
+          ]}
+        />
+      )}
     </div>
   );
 }

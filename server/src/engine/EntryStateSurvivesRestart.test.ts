@@ -80,7 +80,8 @@ describe('the entry hold is written down', () => {
     // LEAVING the hold, both ways: the big blind arrives naturally, or the
     // owed live big blind is actually handed to the hand config.
     expect(DEALING).toMatch(/persistEntryHold\(userId, \{ hold: null, agreed: false \}\)/);
-    const settle = sliceEnclosingBlock(DEALING, 'this.postingBBToEnter.clear()');
+    expect(DEALING).not.toContain('this.postingBBToEnter.clear()');
+    const settle = sliceEnclosingBlock(DEALING, 'this.postingBBToEnter.delete(userId)');
     expect(settle).toMatch(/persistEntryHold\(/);
   });
 

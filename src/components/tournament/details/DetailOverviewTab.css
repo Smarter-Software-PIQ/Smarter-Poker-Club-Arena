@@ -741,3 +741,19 @@
 .dov-final li small {
   display: block;
 }
+
+.dov-freeroll-disclosure {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid rgba(111, 220, 255, 0.25);
+  background: rgba(19, 27, 40, 0.85);
+  color: #d5eaff;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.dov-freeroll-disclosure__link {
+  color: #6fdcff;
+  font-weight: 700;
+  text-decoration: underline;
+}

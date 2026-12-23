@@ -1,6 +1,7 @@
 import { hourlyCashAdmissionRpcName, hourlyCashCloseRpcName } from '../CashHourlyPolicy.js';
 export { hourlyCashAdmissionRpcName, hourlyCashCloseRpcName } from '../CashHourlyPolicy.js';
 import { supabase } from './client.js';
+import { invalidatePloLightningPostHumanDemandCache } from '../ploLightningPostHumanDemandCache.js';
 import { confirmedCashout, type SeatCashoutReceipt } from './seats.js';
 
 export type HourlyCashAdmission = { maxHorses: number; startsGame: boolean };
@@ -309,5 +310,8 @@ export async function closeHourlyCashTable(
     return receipt;
   });
   invalidateHourlyDrainCandidateCache();
+  if (departures.length > 0) {
+    invalidatePloLightningPostHumanDemandCache(supabase);
+  }
   return { closed: true, departures };
 }

@@ -1,0 +1,13 @@
+# 2026-12-19 — Daily .50/1.00 Hold'em & PLO4 Lightning (10:00 AM – 1:00 AM Chicago, 1:00–2:00 AM Organic Wind-Down)
+
+Owner rulings (Dan, 2026-12-19 13:26 & 14:08 Chicago): NLH .50/1.00 Lightning and PLO4 .50/1.00 Lightning start with 12–18 Horses from the start, stay consistently running daily from 10:00 AM to 1:00 AM America/Chicago every day of the week, slowly close out organically from 1:00 AM to 2:00 AM with a few Horses leaving every few minutes, and never close if humans are playing.
+
+## Changes
+
+- **Migration `20261219193500_lightning_daily_half_one_ten_am_to_one_am.sql`**:
+  - Updates `cash_lightning_prime_time` constraints (two-phase `NOT VALID` + `VALIDATE`) for overnight windows (`ends_local <> starts_local`, `ramp + window + taper < 24h`, peak cap `<= 24`).
+  - Replaces the Dec 18 placeholder rows with `NLH .50/1 Lightning` (`57ca90e4-815e-4081-a5d2-1f10522d95c7`) and `PLO4 .50/1 Lightning` (`f26f6efa-2470-49e7-8e96-6128f4d0cdb5`), `10:00–01:00` `America/Chicago` daily, `ramp_minutes = 30` (09:30; 15 unpaced Horses immediately via `fn_cash_horse_start_limit`), `min_players = 14`, `target_players = 18`, `taper_minutes = 60` (`01:00–02:00`). Closes stale prime-time alerts on the retired IDs.
+  - Updates `fn_lightning_prime_time_state` (modular overnight clock; `taper_target` steps linearly `18 -> 1` across `01:00–02:00` so `HorseLightningHandoff` paces exits at max 1 Horse per 3 minutes), `fn_cash_cluster_human_demand` (holds demand during early taper while `taper_target > off` so no instant 01:00 shutdown occurs; any seated/dwell human keeps demand true indefinitely), `fn_ca_horse_lightning_pool_full` (during `01:00–02:00` taper with zero humans, stops refilling Horses above `taper_target` even in `must_move`; whenever any human is seated or within dwell, keeps full `6 * (humans + 2) >= 18` target), `fn_lightning_prime_time_check` (overnight elapsed alerts, bomb-pot check preserved, zero Horse flags), `fn_lightning_prime_time_running_games` (overnight `ends_at`), and `fn_lightning_prime_time_evening_report` (overnight `v_to`). All 6 pre-images md5-pinned.
+  - Widens `lightning-prime-time-live-alert-5m` via `cron.alter_job` to `*/5 14-17,21-23 * * *` (matching `docs/attestation/cron-roster.tsv`).
+- **Client**: `src/components/lobby/LightningPrimeTimeBanner.tsx` updates `"Daily 5 PM Alert"` to `"Daily Lightning Alert"`.
+- **Verification**: `scripts/ci/sql/lightning-prime-time-evening.sql` overnight check; `tests/lightning-daily-half-one-ten-am-to-one-am.law.test.ts`; `docs/owner-rules.d/lightning-daily-half-one-ten-am-to-one-am.json`; `docs/runbooks/lightning-prime-time.md`.

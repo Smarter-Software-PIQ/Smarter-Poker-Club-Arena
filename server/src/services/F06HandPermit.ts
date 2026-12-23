@@ -70,6 +70,12 @@ export class F06HandPermit {
   private originalRetentionAwaitingStart = false;
   private drainedWithoutStart = false;
   private durableCustodyEvidence: string | null = null;
+  private stagedAcceptedReceipt: { evidenceId: string; row: Record<string, unknown> } | null = null;
+  private fusedBeginEnabled = false;
+  private fusedBeginPending = false;
+  private fusedNoDbRowCommitted = false;
+  private fusedPreInsertRefusal: string | null = null;
+  private onFusedFallback?: () => void;
   private readonly writerGeneration: string;
   constructor(
     input: F06HandIdentity,
@@ -93,6 +99,35 @@ export class F06HandPermit {
   recoveryState(): string {
     return this.phase;
   }
+  writerGenerationForAcceptedFinish(): string {
+    return this.writerGeneration;
+  }
+  /**
+   * Opt-in fused F06 deal mode (Prime-Time Phase 6): defers `fn_f06_begin_hand`
+   * until `seq = 0` retention and executes both inside one database transaction
+   * via `fn_f06_begin_and_retain_hand`, with automatic PGRST202/PGRST203/42883
+   * fallback to `fn_f06_begin_hand` + `fn_f06_retain_hand_continuation`.
+   */
+  enableFusedBeginAndRetain(onFallback?: () => void): this {
+    if (this.phase === 'new') {
+      this.fusedBeginEnabled = true;
+      this.onFusedFallback = onFallback;
+    }
+    return this;
+  }
+  hasPendingFusedBegin(): boolean {
+    return this.fusedBeginPending;
+  }
+  wasFusedPreInsertBeginRefusal(): boolean {
+    return this.fusedPreInsertRefusal !== null;
+  }
+  stageCombinedAcceptedReceipt(evidenceId: string, row: unknown): void {
+    if (!uuid.test(evidenceId) || !row || typeof row !== 'object' || Array.isArray(row)) {
+      this.stagedAcceptedReceipt = null;
+      return;
+    }
+    this.stagedAcceptedReceipt = { evidenceId, row: row as Record<string, unknown> };
+  }
   private reserveInFlight = false;
   async reserve(): Promise<void> {
     if (this.reserveInFlight) throw new Error('f06_begin_in_flight');
@@ -110,6 +145,13 @@ export class F06HandPermit {
     }
     if (this.phase !== 'new' && this.phase !== 'unknown') throw new Error('f06_permit_consumed');
     if (!this.current()) throw new Error('f06_owner_changed');
+    if (this.fusedBeginEnabled && this.phase === 'new') {
+      this.fusedBeginPending = true;
+      this.fusedNoDbRowCommitted = false;
+      this.fusedPreInsertRefusal = null;
+      this.phase = 'reserved';
+      return;
+    }
     this.phase = 'unknown';
     const b = this.binding;
     const result = await this.rpc(
@@ -180,6 +222,153 @@ export class F06HandPermit {
   /** The reason SQL gave for refusing this begin, when it gave one. */
   refusedBecause(): string | null {
     return this.beginRefusal;
+  }
+  private static isMissingFusedBeginRpcError(error: unknown): boolean {
+    if (!error || typeof error !== 'object') return false;
+    const code = String((error as { code?: unknown }).code ?? '').trim();
+    const message = String((error as { message?: unknown }).message ?? '');
+    return (
+      code === 'PGRST202' ||
+      code === 'PGRST203' ||
+      code === '42883' ||
+      /Could not find the function.*fn_f06_begin_and_retain_hand/i.test(message) ||
+      /function.*fn_f06_begin_and_retain_hand.*does not exist/i.test(message)
+    );
+  }
+  private isValidReservedBeginReceipt(r: Record<string, unknown> | null): boolean {
+    const b = this.binding;
+    return (
+      !!r &&
+      r.ok === true &&
+      r.tournament_id === b.tournament_id &&
+      r.generation === b.lease_generation &&
+      r.custody_id === b.custody_id &&
+      r.permit_id === b.permit_id &&
+      r.table_id === b.table_id &&
+      r.lifecycle === b.lifecycle &&
+      r.hand_number === b.hand_number &&
+      r.state === 'reserved'
+    );
+  }
+  async executeFusedBeginAndSeq0(
+    writerGeneration: string,
+    payloadText: string,
+    sha256: string,
+    stillCurrent: () => boolean
+  ): Promise<
+    | { status: 'ok' }
+    | { status: 'fallback_to_seq0' }
+    | { status: 'refused_no_row'; sqlstate: string; preInsertReason?: string }
+    | { status: 'error'; error: unknown; receiptReason?: string }
+  > {
+    if (!this.current() || !stillCurrent()) {
+      return { status: 'error', error: null, receiptReason: 'owner_changed' };
+    }
+    const b = this.binding;
+    const result = await this.rpc('fn_f06_begin_and_retain_hand', {
+      p_tournament_id: b.tournament_id,
+      p_lease_generation: writerGeneration,
+      p_table_id: b.table_id,
+      p_lifecycle: b.lifecycle,
+      p_permit_id: b.permit_id,
+      p_hand_number: b.hand_number,
+      p_custody_id: b.custody_id,
+      p_seq0_payload: payloadText,
+      p_seq0_sha256: sha256,
+      p_seq1_payload: null,
+      p_seq1_sha256: null,
+    });
+    if (!this.current() || !stillCurrent()) {
+      return { status: 'error', error: null, receiptReason: 'owner_changed' };
+    }
+    if (result.error) {
+      if (F06HandPermit.isMissingFusedBeginRpcError(result.error)) {
+        this.onFusedFallback?.();
+        const beginRes = await this.rpc(
+          'fn_f06_begin_hand',
+          Object.fromEntries(Object.entries(b).map(([k, v]) => ['p_' + k, v]))
+        );
+        if (!this.current() || !stillCurrent()) {
+          return { status: 'error', error: null, receiptReason: 'owner_changed' };
+        }
+        const br = beginRes.data as Record<string, unknown> | null;
+        if (
+          !beginRes.error &&
+          br?.ok === false &&
+          typeof br.reason === 'string' &&
+          F06HandPermit.PRE_INSERT_REFUSALS.has(br.reason) &&
+          br.permit_id === undefined
+        ) {
+          this.fusedBeginPending = false;
+          this.fusedNoDbRowCommitted = true;
+          this.fusedPreInsertRefusal = br.reason;
+          this.beginRefusal = br.reason;
+          return { status: 'refused_no_row', sqlstate: '55000', preInsertReason: br.reason };
+        }
+        if (beginRes.error || !this.isValidReservedBeginReceipt(br)) {
+          return {
+            status: 'error',
+            error: beginRes.error,
+            receiptReason: beginRes.error ? undefined : 'receipt_begin_fallback_unproven',
+          };
+        }
+        this.fusedBeginPending = false;
+        this.fusedNoDbRowCommitted = false;
+        return { status: 'fallback_to_seq0' };
+      }
+      const code = String((result.error as { code?: unknown }).code ?? '');
+      if (code === '55000') {
+        this.fusedBeginPending = false;
+        this.fusedNoDbRowCommitted = true;
+        return { status: 'refused_no_row', sqlstate: '55000' };
+      }
+      return { status: 'error', error: result.error };
+    }
+    const row = result.data as Record<string, unknown> | null;
+    if (!row) return { status: 'error', error: null, receiptReason: 'receipt_missing' };
+    if (row.ok === false && row.stage === 'begin_hand') {
+      const beginRow = row.begin as Record<string, unknown> | null;
+      const reason = typeof row.reason === 'string' ? row.reason : undefined;
+      if (
+        reason &&
+        F06HandPermit.PRE_INSERT_REFUSALS.has(reason) &&
+        (!beginRow || beginRow.permit_id === undefined)
+      ) {
+        this.fusedBeginPending = false;
+        this.fusedNoDbRowCommitted = true;
+        this.fusedPreInsertRefusal = reason;
+        this.beginRefusal = reason;
+        return { status: 'refused_no_row', sqlstate: '55000', preInsertReason: reason };
+      }
+      return { status: 'error', error: null, receiptReason: 'receipt_not_ok' };
+    }
+    if (row.ok !== true) return { status: 'error', error: null, receiptReason: 'receipt_not_ok' };
+    const begin = row.begin as Record<string, unknown> | null;
+    const seq0 = row.seq0 as Record<string, unknown> | null;
+    if (!this.isValidReservedBeginReceipt(begin)) {
+      return { status: 'error', error: null, receiptReason: 'receipt_begin_unproven' };
+    }
+    if (!seq0 || seq0.ok !== true) {
+      return { status: 'error', error: null, receiptReason: 'receipt_not_ok' };
+    }
+    if (seq0.table_id !== b.table_id) {
+      return { status: 'error', error: null, receiptReason: 'receipt_table_id' };
+    }
+    if (seq0.hand_number !== b.hand_number) {
+      return { status: 'error', error: null, receiptReason: 'receipt_hand_number' };
+    }
+    if (seq0.sequence !== '0') {
+      return { status: 'error', error: null, receiptReason: 'receipt_sequence' };
+    }
+    if (seq0.sha256 !== sha256) {
+      return { status: 'error', error: null, receiptReason: 'receipt_sha256' };
+    }
+    if (seq0.writer_generation !== writerGeneration) {
+      return { status: 'error', error: null, receiptReason: 'receipt_writer_generation' };
+    }
+    this.fusedBeginPending = false;
+    this.fusedNoDbRowCommitted = false;
+    return { status: 'ok' };
   }
   async drainNeverStarted(stop: () => Promise<void>, released: () => boolean): Promise<void> {
     if (this.phase === 'attempted') throw new Error('f06_hand_may_have_started');
@@ -312,6 +501,26 @@ export class F06HandPermit {
       throw new Error('f06_termination_evidence_missing');
     if (!this.current()) throw new Error('f06_owner_changed');
     const b = this.binding;
+    const isVerifiedAcceptedRow = (row: Record<string, unknown> | null): boolean =>
+      !!row &&
+      row.ok === true &&
+      row.tournament_id === b.tournament_id &&
+      row.generation === b.lease_generation &&
+      row.custody_id === b.custody_id &&
+      row.evidence_id === evidenceId &&
+      row.permit_id === b.permit_id &&
+      row.table_id === b.table_id &&
+      row.lifecycle === b.lifecycle &&
+      row.hand_number === b.hand_number &&
+      row.state === outcome;
+    if (outcome === 'accepted' && this.stagedAcceptedReceipt?.evidenceId === evidenceId) {
+      const staged = this.stagedAcceptedReceipt.row;
+      this.stagedAcceptedReceipt = null;
+      if (this.current() && isVerifiedAcceptedRow(staged)) {
+        return;
+      }
+    }
+    this.stagedAcceptedReceipt = null;
     // SQL must verify the evidence row, not trust the local phase or signature.
     const result = await this.rpc('fn_f06_finish_hand', {
       p_tournament_id: b.tournament_id,
@@ -322,21 +531,7 @@ export class F06HandPermit {
     });
     if (!this.current()) throw new Error('f06_owner_changed');
     const row = result.data as Record<string, unknown> | null;
-    if (
-      result.error ||
-      !row ||
-      row.ok !== true ||
-      row.tournament_id !== b.tournament_id ||
-      row.generation !== b.lease_generation ||
-      row.custody_id !== b.custody_id ||
-      row.evidence_id !== evidenceId ||
-      row.permit_id !== b.permit_id ||
-      row.table_id !== b.table_id ||
-      row.lifecycle !== b.lifecycle ||
-      row.hand_number !== b.hand_number ||
-      row.state !== outcome
-    )
-      throw new Error('f06_finish_unproven');
+    if (result.error || !isVerifiedAcceptedRow(row)) throw new Error('f06_finish_unproven');
   }
   /**
    * Called by the exact preparation's finally block after it relinquishes the
@@ -348,6 +543,11 @@ export class F06HandPermit {
       throw new Error('f06_prepared_cancellation_unproven');
     this.preparedCancellation = true;
     this.phase = 'terminated';
+    if (this.fusedBeginPending) {
+      this.fusedBeginPending = false;
+      this.fusedNoDbRowCommitted = true;
+      return;
+    }
     const b = this.binding;
     const input = {
       p_tournament_id: b.tournament_id,
@@ -411,6 +611,11 @@ export class F06HandPermit {
       throw new Error('f06_retained_cancellation_unproven');
     this.retainedCancellation = true;
     this.originalRetentionAwaitingStart = false; // start() is refused from here on.
+    if (this.fusedNoDbRowCommitted) {
+      this.phase = 'terminated';
+      this.preparedCancellation = true;
+      return;
+    }
     const b = this.binding;
     const input = {
       p_tournament_id: b.tournament_id,

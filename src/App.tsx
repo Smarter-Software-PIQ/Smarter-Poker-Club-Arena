@@ -9,7 +9,7 @@ import { DIAMOND_GAME_TITLES } from './utils/diamondGameTitles';
  */
 
 import { Suspense, useState, useEffect } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import ClubBrandRedirect from './components/common/ClubBrandRedirect';
 const SessionSummaryHost = lazyWithRetry(() => import('./components/session/SessionSummaryHost'));
@@ -29,7 +29,6 @@ import { MEDIA_BASE } from './utils/mediaBase';
 import { supabase } from './lib/supabase';
 import { installPlayerSessionRevocationEvents } from './lib/sessionRevoked';
 import { realtimeChannelService } from './services/RealtimeChannelService';
-import { OfflineQueueService } from './services/OfflineQueueService';
 const GlobalWaitlistListener = lazyWithRetry(
   () => import('./components/common/GlobalWaitlistListener')
 );
@@ -80,9 +79,18 @@ import PersistentTableLayer from './components/table/PersistentTableLayer';
 import BusToastBridge from './components/common/BusToastBridge';
 import { ConfirmHost } from './components/common/confirmDialog';
 import { SignUpHost } from './components/tournament/signUpDialog';
+const MaintenanceBreakDialogHost = lazyWithRetry(() =>
+  import('./components/tournament/maintenanceBreakDialog').then((m) => ({
+    default: m.MaintenanceBreakDialogHost,
+  }))
+);
 import { GlobalBalanceSync } from './core/useGlobalBalanceSync';
 import { HeaderAppearanceSync } from './hooks/useHeaderAppearanceSync';
-import { ProfileAccountSync } from './hooks/useProfileAccountSync';
+const ProfileAccountSync = lazyWithRetry(() =>
+  import('./hooks/useProfileAccountSync').then((m) => ({
+    default: m.ProfileAccountSync,
+  }))
+);
 import ClubBottomNav from './components/club/ClubBottomNav';
 import {
   shouldShowClubFooterForVisitor,
@@ -348,6 +356,7 @@ const HealthCheckPage = lazyWithRetry(() => import('./pages/HealthCheckPage'));
 
 // Legal Pages
 const TermsOfServicePage = lazyWithRetry(() => import('./pages/legal/TermsOfServicePage'));
+const PromoChipRulesPage = lazyWithRetry(() => import('./pages/legal/PromoChipRulesPage'));
 const ClubPromotionRulesPage = lazyWithRetry(() => import('./pages/legal/PromotionsPage'));
 const FairGamingPage = lazyWithRetry(() => import('./pages/legal/FairGamingPage'));
 const PrivacyPolicyPage = lazyWithRetry(() => import('./pages/legal/PrivacyPolicyPage'));
@@ -391,6 +400,18 @@ function LoadingSpinner() {
  */
 function TableRouteSurface() {
   return null;
+}
+
+/**
+ * The legacy `/clubs/:clubId/jackpot` page ("The Pools" / promo-slice breakdown)
+ * is removed from all public forward-facing routes (owner direction, 2026-12-23).
+ * Any direct link or bookmark redirects to the club lobby and opens the live
+ * Bad Beat Jackpot modal (current pool, previous winners, qualifying hands).
+ */
+function ClubJackpotModalRedirect() {
+  const { clubId } = useParams<{ clubId: string }>();
+  if (!clubId) return <Navigate to="/" replace />;
+  return <Navigate to={`/clubs/${clubId}?bbj=1`} replace />;
 }
 
 // Imported from centralized storage keys
@@ -449,6 +470,19 @@ function FullApp() {
   // service worker. An update must never reboot a page after it has appeared.
   useShellUpdateGate();
   useEffect(() => installPlayerSessionRevocationEvents(), []);
+  useEffect(() => {
+    let dispose: (() => void) | undefined;
+    let cancelled = false;
+    void import('./lib/transientSearchInputGuard')
+      .then((m) => {
+        if (!cancelled) dispose = m.installTransientSearchInputGuard();
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      dispose?.();
+    };
+  }, []);
   // Persist bounded freshness observations without disturbing an open page.
   useEffect(() => {
     startShellTelemetry();
@@ -471,9 +505,9 @@ function FullApp() {
     const goOnline = () => {
       setIsOffline(false);
       // Replay queued mutations on reconnect
-      OfflineQueueService.replayQueue().catch((err) =>
-        console.warn('[App] Offline queue replay error:', err)
-      );
+      import('./services/OfflineQueueService')
+        .then(({ OfflineQueueService }) => OfflineQueueService.replayQueue())
+        .catch((err) => console.warn('[App] Offline queue replay error:', err));
     };
     window.addEventListener('offline', goOffline);
     window.addEventListener('online', goOnline);
@@ -681,7 +715,9 @@ function FullApp() {
           <MaintenanceClockSync />
         </Suspense>
         <HeaderAppearanceSync />
-        <ProfileAccountSync />
+        <Suspense fallback={null}>
+          <ProfileAccountSync />
+        </Suspense>
         {/* The signed-in player's presence heartbeat, mounted once: without it a
           person using only the arena read offline everywhere while a horse could
           read online (src/lib/presenceHeartbeat.ts). */}
@@ -714,6 +750,9 @@ function FullApp() {
           and it must be reachable from the club lobby, the tournament page, XMTT
           and union games alike, not only from the tournament details route. */}
         <SignUpHost />
+        <Suspense fallback={null}>
+          <MaintenanceBreakDialogHost />
+        </Suspense>
         {/* Dan 2026-08-18: Session Complete now pops in the LOBBY, so its host
           lives outside <Routes> - it has to survive the navigate() off the
           table, and "the lobby" is HomePage OR ClubHomePage (which now serves
@@ -1919,10 +1958,20 @@ function FullApp() {
                   element={
                     <AuthGuard>
                       <ClubMemberGuard>
+                        <ClubJackpotModalRedirect />
+                      </ClubMemberGuard>
+                    </AuthGuard>
+                  }
+                />
+                <Route
+                  path="admin/clubs/:clubId/jackpot"
+                  element={
+                    <AuthGuard>
+                      <PlatformStaffGuard>
                         <PageErrorBoundary pageName="Bad Beat Jackpot">
                           <BadBeatJackpotPage />
                         </PageErrorBoundary>
-                      </ClubMemberGuard>
+                      </PlatformStaffGuard>
                     </AuthGuard>
                   }
                 />
@@ -2037,7 +2086,7 @@ function FullApp() {
                 <Route
                   path="invite"
                   element={
-                    <AuthGuard>
+                    <AuthGuard publicFallback={<InviteSignupRedirect />}>
                       <PageErrorBoundary pageName="Invite">
                         <LegacyClubToolRedirect destination="invite" toolName="Club Invite" />
                       </PageErrorBoundary>
@@ -2564,6 +2613,14 @@ function FullApp() {
                   element={
                     <PageErrorBoundary pageName="TermsOfService">
                       <TermsOfServicePage />
+                    </PageErrorBoundary>
+                  }
+                />
+                <Route
+                  path="legal/promo-chips"
+                  element={
+                    <PageErrorBoundary pageName="Promo Chip Rules">
+                      <PromoChipRulesPage />
                     </PageErrorBoundary>
                   }
                 />

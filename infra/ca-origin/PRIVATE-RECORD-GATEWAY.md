@@ -93,8 +93,11 @@ Do not weaken sudo rules or use an unrelated credential if access is missing.
 - Root-owned restricted shell wrapper at
   `/usr/local/libexec/ca-private-record-gateway-activate`, and its narrow sudoers
   entry validated by `visudo -cf`. The wrapper discards caller environment.
-- Supported `/usr/bin/node`, `/usr/bin/python3`, `/usr/bin/gh`; the GitHub CLI must
-  support the prepared offline attestation flags. Linux-only systemd unit checks
+- Supported `/usr/bin/node`, `/usr/bin/python3`. `/usr/bin/gh`, which proves each
+  release's signature, is installed by the release itself: job
+  `install-record-gateway-verifier` puts the version pinned in
+  `scripts/ci/private-record-gateway-verifier.mjs` there before every activation
+  and writes nothing when it already is. Never install or update it by hand. Linux-only systemd unit checks
   run in the required hosting CI step; they were not executable on this Mac.
 - Root-owned, publisher-immutable GitHub/Sigstore trusted root metadata at
   `/etc/club-arena/github-actions-trusted-root.jsonl`, obtained through the
@@ -251,3 +254,77 @@ fails the operation; inspection does not certify bootstrap or playability.
 If the reviewed aggregate preimage differs, retain the read-only result and
 qualify a protected composition before bootstrap. Never overwrite other routes
 or weaken the bootstrap comparison. Inspection is not an activation component.
+
+### Rebinding after the origin host was replaced
+
+`/etc/club-arena/private-record-gateway-host.json` records the hash of the
+origin's `/etc/machine-id`, so a gateway is never activated on the wrong
+machine. A machine id belongs to one installation: a new box, a rebuild, an
+image restore or a cloud-init reset gives the host a new one even when the IP,
+the SSH host key and every file came across. That happened on 2026-12-13, when
+the static origin moved from `estate-ci-1` to the `cpx11` `ca-static` box; every
+gateway activation after it was refused with `originIsThisMachine` (issue
+#13928). The refusal is correct. What was missing was a reviewed way to say
+"yes, this is the new origin".
+
+`private-record-rebind` is that way. It is a component of the one publisher,
+with the same authority as `private-record-inspect` (protected main, current
+main `ref_sha`, environment `ci-main`, the pinned origin host key). Use it only
+after you can name the replacement that changed the machine id. If nobody
+replaced the host, stop: an unexplained new identity is what the check is for.
+
+1. Send `publish-club-arena` with component `private-record-inspect`. Continue
+   only when `hostIdentity.failed` is exactly `["originIsThisMachine"]`. Note
+   `machineIdSha256`. `helpers` lists installed against reviewed hashes, and
+   `prerequisites` says whether `/usr/bin/python3`, which the activation helper
+   runs, is on the new host. `/usr/bin/gh` may be absent: the next gateway release
+   installs it.
+2. Dry run. It makes every check, writes nothing on the host and answers
+   `status: "dry-run"` with what a real run would change:
+
+   ```json
+   {
+     "event_type": "publish-club-arena",
+     "client_payload": {
+       "component": "private-record-rebind",
+       "ref_sha": "<full current main SHA>",
+       "expected_machine_id_sha256": "<machineIdSha256 from step 1>"
+     }
+   }
+   ```
+
+3. Real run: the same payload plus `"rebind_apply": true` (the JSON literal).
+   It answers `status: "rebound"` and names a backup directory.
+4. Send `private-record-inspect` again (expect `qualified: true` and
+   `helpers.current: true`), then `private-record-gateway` for current main.
+
+It refuses unless all of these hold: this machine's identity is the one the
+dispatch names; `originIsThisMachine` is the only failed condition; no
+activation or bootstrap is unfinished on the host; `active-release.json` is
+root-owned, `verified` and names an installed release; `active.sock` points at
+that release and answers as a source-ready private-record gateway; the public
+route serves the same revision; and the four installed helpers are ordinary
+root-owned files. It then replaces one value in the record and the four files in
+`/usr/local/lib/ca-private-record-gateway/`, staged first, helpers before the
+record, verified after the write, and puts everything back if any step fails.
+It never changes the engine identity or `independentHostVerified`, restarts
+nothing, and touches no other file.
+
+| Answer              | Meaning                                                                                                  |
+| ------------------- | -------------------------------------------------------------------------------------------------------- |
+| `dry-run`           | Every check passed; nothing written.                                                                     |
+| `rebound`           | Done. Originals are in `backup`, a root-only `/srv/ca-private-record-gateway/host-rebind-<time>-<run>/`. |
+| `already-rebound`   | Identity qualified and helpers current; nothing written.                                                 |
+| `refused`           | A check failed; `error` names it; nothing written.                                                       |
+| `rolled-back`       | A write failed; the originals are back.                                                                  |
+| `recovery-required` | A write and its rollback both failed. Restore from `backup` as root before any gateway release.          |
+
+To undo a rebind, root copies the five files from `backup` to where they came
+from (the record mode 0600, the helpers 0644). The running gateway is not
+affected either way; undoing only makes the host refuse new gateway releases
+again.
+
+The record's engine identity is evidence recorded when the hosts were
+provisioned. Replacing the ENGINE host makes that value historical, and neither
+the check nor this component notices, because an old engine identity also differs
+from the origin's. Refresh it by review with dated provider evidence.

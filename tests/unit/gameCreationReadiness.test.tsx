@@ -5,7 +5,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createServer, type ServerResponse } from 'node:http';
 import { setTimeout as realDelay } from 'node:timers/promises';
-import type { Page, Response as BrowserResponse } from '@playwright/test';
+import type {
+  Page,
+  Request as BrowserRequest,
+  Response as BrowserResponse,
+} from '@playwright/test';
 import {
   matchesGameCreationRead,
   waitForGameCreationAuthority,
@@ -48,6 +52,14 @@ const reply = (
     status: () => status,
     json: async () => body,
   }) as BrowserResponse;
+
+function transfer(response: BrowserResponse): BrowserRequest {
+  return {
+    ...response.request(),
+    url: response.url,
+    response: async () => response,
+  } as BrowserRequest;
+}
 
 afterEach(() => {
   cleanup();
@@ -102,23 +114,23 @@ it('waits for the actual guarded page read after the former five-second assertio
     },
   });
   const page = {
-    waitForResponse: (
-      predicate: (response: BrowserResponse) => boolean,
-      options: { timeout: number }
+    waitForEvent: (
+      event: string,
+      options: { timeout: number; predicate: (request: BrowserRequest) => boolean }
     ) =>
-      new Promise<BrowserResponse>((resolve, reject) => {
+      new Promise<BrowserRequest>((resolve, reject) => {
         const timer = setTimeout(
           () => reject(new Error('Permission observation deadline')),
           options.timeout
         );
         observer = (response) => {
-          if (predicate(response)) {
+          if (event === 'requestfinished' && options.predicate(transfer(response))) {
             clearTimeout(timer);
-            resolve(response);
+            resolve(transfer(response));
           }
         };
       }),
-  } as unknown as Pick<Page, 'waitForResponse'>;
+  } as unknown as Pick<Page, 'waitForEvent'>;
   const eventually = async (assert: () => void) => {
     let error: unknown;
     for (let attempt = 0; attempt < 100; ++attempt) {
@@ -213,19 +225,41 @@ it.each([
 ])(
   'never treats a completed bad permission response as route readiness',
   async (response, message) => {
-    const page = { waitForResponse: async () => response } as unknown as Pick<
+    const page = { waitForEvent: async () => transfer(response) } as unknown as Pick<
       Page,
-      'waitForResponse'
+      'waitForEvent'
     >;
     await expect(waitForGameCreationAuthority(page, CLUB, 90_000)).rejects.toThrow(message);
   }
 );
 
+it('ignores headers abandoned by a remount and requires the completed same-club read', async () => {
+  const aborted = reply(allowed);
+  aborted.json = vi.fn().mockRejectedValue(new Error('net::ERR_ABORTED'));
+  const completed = reply(allowed);
+  const page = {
+    waitForResponse: async () => aborted,
+    waitForEvent: async (
+      event: string,
+      options: { predicate: (request: BrowserRequest) => boolean }
+    ) => {
+      expect(event).toBe('requestfinished');
+      return [transfer(reply(allowed, 200, 'other-club')), transfer(completed)].find(
+        options.predicate
+      );
+    },
+  } as unknown as Page;
+  await expect(waitForGameCreationAuthority(page, CLUB, 90_000)).resolves.toBe(completed);
+  expect(aborted.json).not.toHaveBeenCalled();
+});
+
 it('matches only the exact route read and refuses malformed request bodies', () => {
-  expect(matchesGameCreationRead(reply(allowed), CLUB)).toBe(true);
-  expect(matchesGameCreationRead(reply(allowed, 200, 'foreign-club'), CLUB)).toBe(false);
-  expect(matchesGameCreationRead(reply(allowed, 200, CLUB, 'GET'), CLUB)).toBe(false);
-  expect(matchesGameCreationRead(reply(allowed, 200, CLUB, 'POST', 'other'), CLUB)).toBe(false);
+  expect(matchesGameCreationRead(transfer(reply(allowed)), CLUB)).toBe(true);
+  expect(matchesGameCreationRead(transfer(reply(allowed, 200, 'foreign-club')), CLUB)).toBe(false);
+  expect(matchesGameCreationRead(transfer(reply(allowed, 200, CLUB, 'GET')), CLUB)).toBe(false);
+  expect(matchesGameCreationRead(transfer(reply(allowed, 200, CLUB, 'POST', 'other')), CLUB)).toBe(
+    false
+  );
   const malformed = reply(allowed);
   malformed.request = () =>
     ({
@@ -234,7 +268,7 @@ it('matches only the exact route read and refuses malformed request bodies', () 
         throw new Error('Bad request JSON');
       },
     }) as never;
-  expect(matchesGameCreationRead(malformed, CLUB)).toBe(false);
+  expect(matchesGameCreationRead(transfer(malformed), CLUB)).toBe(false);
 });
 
 it('reports an unreadable permission response and preserves the bounded observer failure', async () => {
@@ -244,20 +278,23 @@ it('reports an unreadable permission response and preserves the bounded observer
   };
   await expect(
     waitForGameCreationAuthority(
-      { waitForResponse: async () => invalidJson } as unknown as Pick<Page, 'waitForResponse'>,
+      { waitForEvent: async () => transfer(invalidJson) } as unknown as Pick<Page, 'waitForEvent'>,
       CLUB,
       90_000
     )
   ).rejects.toThrow('invalid JSON');
   const timedOut = {
-    waitForResponse: vi.fn(async () => {
+    waitForEvent: vi.fn(async () => {
       throw new Error('Permission read timed out');
     }),
-  } as unknown as Pick<Page, 'waitForResponse'>;
+  } as unknown as Pick<Page, 'waitForEvent'>;
   await expect(waitForGameCreationAuthority(timedOut, CLUB, 90_000)).rejects.toThrow(
     'Permission read timed out'
   );
-  expect(timedOut.waitForResponse).toHaveBeenCalledWith(expect.any(Function), { timeout: 90_000 });
+  expect(timedOut.waitForEvent).toHaveBeenCalledWith('requestfinished', {
+    predicate: expect.any(Function),
+    timeout: 90_000,
+  });
 });
 
 it('keeps the production consumer wired before its unchanged control assertion and catalog checks', () => {
@@ -275,10 +312,7 @@ it('keeps the production consumer wired before its unchanged control assertion a
   expect(control).toBeGreaterThan(awaited);
   expect(source).toContain('timeout: 150_000');
   const nextRead = source.indexOf("const nextRead = read(page, 'table_templates', match)");
-  const lifecycleRefresh = source.indexOf(
-    "window.dispatchEvent(new Event('online'))",
-    nextRead
-  );
+  const lifecycleRefresh = source.indexOf("window.dispatchEvent(new Event('online'))", nextRead);
   const awaitNext = source.indexOf('const next = await nextRead', lifecycleRefresh);
   expect(nextRead).toBeGreaterThan(control);
   expect(lifecycleRefresh).toBeGreaterThan(nextRead);

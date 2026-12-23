@@ -15,6 +15,8 @@ export function useSatelliteRegistration(cards: SatellitesState['cards'], refres
           name: satellite.name,
           buy_in_amount: satellite.buy_in_amount,
           buy_in_fee: satellite.buy_in_fee,
+          free_buy: satellite.free_buy ?? null,
+          tournament_type: satellite.tournament_type ?? null,
           club_id: satellite.club_id,
           union_id: satellite.union_id,
           status: satellite.storedStatus,

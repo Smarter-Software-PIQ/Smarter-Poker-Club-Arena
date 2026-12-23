@@ -12,6 +12,7 @@ import { vipUsd } from '../lib/arenaDisplay/vipUsd';
 export const BANKROLL_CHALLENGE = {
   startAmount: 25,
   targetAmount: 1000,
+  vipPromoTargetAmount: 1500,
   bonusAmount: 2500,
   timeLimitDays: 45,
 } as const;
@@ -47,11 +48,15 @@ export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[
   },
   {
     title: 'No Transfers Or Deposits',
-    line: 'Any Chip Transfer From An Agent, Club, Union Or Player, Any Deposit And Any Promo Chips End Your Challenge.',
+    line: `Any Chip Transfer From An Agent, Club, Union Or Player, Any Deposit And Any Promo Chips End Your Challenge, Except The One-Time 25 Chips From Accepting The ${vipUsd(1)} First Month Of VIP.`,
   },
   {
     title: 'No Diamond Purchases Or Gifts',
-    line: 'Buying Diamonds, Or Receiving Diamonds Or Chips From Anyone, Ends Your Challenge.',
+    line: `Buying Diamonds, Or Receiving Diamonds Or Chips From Anyone, Ends Your Challenge. Accepting The ${vipUsd(1)} First Month Of VIP Promo Is The Only Exception And Raises Your Target To 1,500 Chips.`,
+  },
+  {
+    title: 'VIP Signup Promo Raises Target To 1,500',
+    line: `If You Are Already Active In The 25 To 1,000 Bankroll Challenge And Accept The ${vipUsd(1)} First Month Of VIP Promo (500 Diamonds And 25 More Chips), Your Challenge Stays Active And Your Payout Target Increases From 1,000 To 1,500 Chips Within Your 45-Day Time Limit.`,
   },
   {
     title: 'When They Are Gone, They Are Gone',

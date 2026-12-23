@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { titleCase } from '../../utils/titleCase';
 import { Link } from 'react-router-dom';
 import {
   getClubIntegrityNavigation,
@@ -19,6 +20,7 @@ interface ClubIntegrityHeaderProps {
   clubId?: string;
   active: ClubIntegrityPageId;
   title: string;
+  subtitle?: string;
   /** What the page is for. Shown behind the "?" in the top right, never on the page. */
   description: string;
   metrics: IntegrityMetric[];
@@ -55,6 +57,7 @@ export default function ClubIntegrityHeader({
   clubId,
   active,
   title,
+  subtitle,
   description,
   metrics,
   action,
@@ -62,13 +65,15 @@ export default function ClubIntegrityHeader({
 }: ClubIntegrityHeaderProps) {
   const access = useClubNavigationAccess(clubId);
   const navigation = clubId ? getClubIntegrityNavigation(clubId, access) : [];
+  const context = clubContext(clubId);
 
   return (
     <div className="arena-workspace arena-ops-embedded">
       <ArenaWorkspaceHeader
         area={area ?? AREA_FOR[active] ?? 'integrity'}
         title={title}
-        context={clubContext(clubId)}
+        context={subtitle && context ? titleCase(context) : context}
+        subtitle={subtitle}
         summary={description}
       />
       <PageBar

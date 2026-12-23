@@ -20,6 +20,8 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const HOT_ROW_LOCK_CHECKED_FROM = '20261120000000';
+export const EXTENDED_HOT_ROW_LOCK_CHECKED_FROM = '20261222000000';
+export const EXTENDED_HOT_TABLES = Object.freeze(['tables', 'table_seats', 'profiles']);
 
 const LIFECYCLE_LOCK_ANNOTATION_RE = /--\s*@lifecycle-exclusive-lock:\s*\S+/i;
 const MIGRATION_VERSION_RE = /(?:^|\/)(\d{14})_[^/]+\.sql$/;
@@ -35,6 +37,11 @@ export function migrationVersion(file) {
 export function isHotRowLockChecked(file) {
   const version = migrationVersion(file);
   return version !== null && version >= HOT_ROW_LOCK_CHECKED_FROM;
+}
+
+export function isExtendedHotRowLockChecked(file) {
+  const version = migrationVersion(file);
+  return version !== null && version >= EXTENDED_HOT_ROW_LOCK_CHECKED_FROM;
 }
 
 /**
@@ -192,15 +199,24 @@ function parseOfTargets(ofClause) {
 
 /**
  * Scan a SQL migration string for unannotated FOR UPDATE / FOR SHARE locks
- * targeting public.tournaments (or unqualified tournaments).
+ * targeting any of the given hot tables (default: public.tournaments).
  *
  * Returns an array of violations:
- *   { file, line, lockMode, snippet }
+ *   { file, line, table, lockMode, snippet }
  */
-export function findTournamentHotRowLockViolations(sql, file = '<inline>') {
+export function findHotRowLockViolations(sql, file = '<inline>', targetTables = ['tournaments']) {
   const src = String(sql);
   const lines = src.split('\n');
   const masked = maskSqlPreservingLines(src);
+  const normalizedTargets = [...new Set(targetTables.map((t) => String(t).toLowerCase()))];
+  if (normalizedTargets.length === 0) return [];
+  const escapedAlternation = normalizedTargets
+    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|');
+  const relRe = new RegExp(
+    `\\b(?:from|join)\\s+(?:only\\s+)?(?:"?public"?\\s*\\.\\s*)?"?(${escapedAlternation})"?(?:\\s+(?:as\\s+)?([a-z_][a-z0-9_]*))?`,
+    'gi'
+  );
   const violations = [];
 
   let stmtStart = 0;
@@ -213,15 +229,15 @@ export function findTournamentHotRowLockViolations(sql, file = '<inline>') {
 
     if (!/\bfor\s+(?:update|share)\b/i.test(stmt)) continue;
 
-    // Find all FROM / JOIN references to public.tournaments or tournaments.
-    const relRe =
-      /\b(?:from|join)\s+(?:only\s+)?(?:"?public"?\s*\.\s*)?"?tournaments"?(?:\s+(?:as\s+)?([a-z_][a-z0-9_]*))?/gi;
+    // Find all FROM / JOIN references to any guarded hot table.
+    relRe.lastIndex = 0;
     const refs = [];
     let relMatch;
     while ((relMatch = relRe.exec(stmt)) !== null) {
-      const maybeAlias = relMatch[1] ? relMatch[1].toLowerCase() : null;
+      const table = relMatch[1].toLowerCase();
+      const maybeAlias = relMatch[2] ? relMatch[2].toLowerCase() : null;
       const alias = maybeAlias && !NOT_AN_ALIAS_RE.test(maybeAlias) ? maybeAlias : null;
-      refs.push({ alias });
+      refs.push({ table, alias });
     }
     if (refs.length === 0) continue;
 
@@ -235,13 +251,22 @@ export function findTournamentHotRowLockViolations(sql, file = '<inline>') {
       const lockMode = `FOR ${lockMatch[1].toUpperCase()}`;
       const ofTargets = parseOfTargets(lockMatch[2]);
 
+      let matchedTables;
       if (ofTargets !== null) {
-        const targetsTournaments = refs.some(
-          (ref) =>
-            ofTargets.includes('tournaments') ||
-            (ref.alias !== null && ofTargets.includes(ref.alias))
-        );
-        if (!targetsTournaments) continue;
+        matchedTables = [
+          ...new Set(
+            refs
+              .filter(
+                (ref) =>
+                  ofTargets.includes(ref.table) ||
+                  (ref.alias !== null && ofTargets.includes(ref.alias))
+              )
+              .map((ref) => ref.table)
+          ),
+        ];
+        if (matchedTables.length === 0) continue;
+      } else {
+        matchedTables = [...new Set(refs.map((ref) => ref.table))];
       }
 
       const lockOffset = currentStmtStart + lockMatch.index;
@@ -249,12 +274,15 @@ export function findTournamentHotRowLockViolations(sql, file = '<inline>') {
 
       if (hasAnnotationAboveOrInline(lines, lockLine, stmtStartLine)) continue;
 
-      violations.push({
-        file,
-        line: lockLine,
-        lockMode,
-        snippet: (lines[lockLine - 1] ?? '').trim(),
-      });
+      for (const table of matchedTables) {
+        violations.push({
+          file,
+          line: lockLine,
+          table,
+          lockMode,
+          snippet: (lines[lockLine - 1] ?? '').trim(),
+        });
+      }
     }
   }
 
@@ -262,7 +290,22 @@ export function findTournamentHotRowLockViolations(sql, file = '<inline>') {
 }
 
 /**
+ * Scan a SQL migration string for unannotated FOR UPDATE / FOR SHARE locks
+ * targeting public.tournaments (or unqualified tournaments).
+ *
+ * Returns an array of violations:
+ *   { file, line, lockMode, snippet }
+ */
+export function findTournamentHotRowLockViolations(sql, file = '<inline>') {
+  return findHotRowLockViolations(sql, file, ['tournaments']).map(
+    ({ file: f, line, lockMode, snippet }) => ({ file: f, line, lockMode, snippet })
+  );
+}
+
+/**
  * Scan all migrations with timestamp >= HOT_ROW_LOCK_CHECKED_FROM in a directory.
+ * Checks public.tournaments from HOT_ROW_LOCK_CHECKED_FROM and extended hot tables
+ * (tables, table_seats, profiles) from EXTENDED_HOT_ROW_LOCK_CHECKED_FROM.
  */
 export function checkMigrationsDir(migrationsDir) {
   if (!existsSync(migrationsDir)) return { checkedCount: 0, violations: [] };
@@ -277,7 +320,11 @@ export function checkMigrationsDir(migrationsDir) {
     checkedCount += 1;
     const fullPath = join(migrationsDir, name);
     const sql = readFileSync(fullPath, 'utf8');
-    violations.push(...findTournamentHotRowLockViolations(sql, `supabase/migrations/${name}`));
+    const relFile = `supabase/migrations/${name}`;
+    violations.push(...findTournamentHotRowLockViolations(sql, relFile));
+    if (isExtendedHotRowLockChecked(name)) {
+      violations.push(...findHotRowLockViolations(sql, relFile, EXTENDED_HOT_TABLES));
+    }
   }
   return { checkedCount, violations };
 }

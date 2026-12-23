@@ -145,6 +145,11 @@ export interface TournamentUtilityInput {
    *  shares one Plackett-Luce clock population across all seats on the same table (omits heroIdx from clock seed
    *  and cache key). Absent or false, every seat keeps its own hero-seeded population, bit-identical to OFF. */
   tableSharedIcmCache?: boolean;
+  /** OPTION holdemTournamentIcmClocksAreSharedPerTable (icm24, default OFF; only an explicit true engages): the
+   *  action estimator is the table-shared clock population (one per table field snapshot) WITHOUT anything else the
+   *  older tableSharedIcmCache option carries (no hand snapshot pin, no 200-player bluff limit). Absent, every seat
+   *  keeps its own seat-seeded population. */
+  clocksSharedPerTable?: true;
   /** Explicit Phase 8 counterfactual. Absent preserves Phase 7 exactly. */
   continuation?: {
     dealerSeat: number;
@@ -2182,7 +2187,7 @@ function evaluateWithWorkspace(
       boundedFuture ? FUTURE_HAND_POLICY.maxIcmTrials : undefined,
       // The seat this population serves: sizes the shared cache, never enters a value.
       input.hero.user_id,
-      input.tableSharedIcmCache === true
+      input.tableSharedIcmCache === true || input.clocksSharedPerTable === true
     );
   if (work) work.icmMethod = actionIcm.method;
   let operationBudgetHit = false;

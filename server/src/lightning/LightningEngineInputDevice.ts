@@ -77,6 +77,20 @@ export interface LightningAnchorAbsenceSink {
    * DB read per Cluster window and skip players already confirmed stamped.
    */
   unstampedPoolSessions?(clusterId: string, playerIds: string[]): Promise<Map<string, string>>;
+  /**
+   * CONNECTED ONLY AT THE ANCHOR IS BOUNDED (2026-12-18). The parked anchor's
+   * look at one seated player it sees connected: the registry decides whether
+   * they are anchor-only (LightningRegistry.isPlayerAnchorOnly), keeps the
+   * grace clock (LightningAnchorOnlyClock) and answers whether a report is
+   * due. Optional: an unwired port times nobody.
+   */
+  observeAnchorOnly?(clusterId: string, playerId: string): boolean;
+  /** The stretch is over (see LightningRegistry.clearAnchorOnlyPlayer). */
+  clearAnchorOnly?(clusterId: string, playerId: string, onlyIfNoLongerAnchorOnly: boolean): void;
+  /** A platform freeze was observed: every anchor-only clock starts over. */
+  restartAnchorOnlyClocks?(): void;
+  /** Report a due anchor-only player `disconnected`; answers whether it did. */
+  reportAnchorOnlyOverdue?(clusterId: string, playerId: string): boolean;
 }
 
 let absenceSink: LightningAnchorAbsenceSink | null = null;
@@ -116,4 +130,60 @@ export function readCoalescedUnstampedLightningPoolSessions(
 ): Promise<Map<string, string>> | null {
   if (!absenceSink?.unstampedPoolSessions || !isUuid(clusterId)) return null;
   return absenceSink.unstampedPoolSessions(clusterId, playerIds);
+}
+
+/**
+ * The parked anchor sees this seated player connected here. Answers whether
+ * their anchor-only stretch has lasted the grace and is due a report.
+ * Fail-closed: unwired, bad id, or a throwing sink answers false (nobody due).
+ */
+export function observeLightningAnchorOnlyPlayer(clusterId: string, playerId: string): boolean {
+  if (!absenceSink?.observeAnchorOnly || !isUuid(clusterId) || !isUuid(playerId)) return false;
+  try {
+    return absenceSink.observeAnchorOnly(clusterId, playerId) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The anchor-only stretch of this player is over. With
+ * `onlyIfNoLongerAnchorOnly`, only when no anchor engine sees them anchor-only
+ * any more (an anchor that does not itself see the player connected asks this
+ * way). Never throws.
+ */
+export function clearLightningAnchorOnlyPlayer(
+  clusterId: string,
+  playerId: string,
+  onlyIfNoLongerAnchorOnly = false
+): void {
+  if (!absenceSink?.clearAnchorOnly || !isUuid(clusterId) || !isUuid(playerId)) return;
+  try {
+    absenceSink.clearAnchorOnly(clusterId, playerId, onlyIfNoLongerAnchorOnly);
+  } catch {
+    /* a port must never take a parked pass down */
+  }
+}
+
+/** A platform freeze was observed: every anchor-only clock starts over. Never throws. */
+export function restartLightningAnchorOnlyClocks(): void {
+  try {
+    absenceSink?.restartAnchorOnlyClocks?.();
+  } catch {
+    /* a port must never take a parked pass down */
+  }
+}
+
+/** Reports a due anchor-only player through the presence reporter. Fail-closed false. */
+export function reportLightningAnchorOnlyPlayerOverdue(
+  clusterId: string,
+  playerId: string
+): boolean {
+  if (!absenceSink?.reportAnchorOnlyOverdue || !isUuid(clusterId) || !isUuid(playerId))
+    return false;
+  try {
+    return absenceSink.reportAnchorOnlyOverdue(clusterId, playerId) === true;
+  } catch {
+    return false;
+  }
 }

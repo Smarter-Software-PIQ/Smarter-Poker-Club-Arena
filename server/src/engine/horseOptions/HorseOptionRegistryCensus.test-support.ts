@@ -16,6 +16,7 @@ import { HORSE_DATA_LEDGER, OPTION_ACTED_RECEIPTS_DECLARED } from '../HorseDataL
 import {
   HAND_OPTION_RECEIPT_OPTIONS,
   HAND_OPTION_RULE_RECEIPTS,
+  LEGACY_HAND_RECEIPT_OPTION_SET,
 } from '../HorseHandOptionReceipts.js';
 import { OMAHA_OPTION_GAME_SCOPE_OPTIONS } from '../HorseOmahaOptionGameScope.js';
 import { OMAHA_OPTION_BASIS, OMAHA_REFERENCE_RULE_BASIS } from '../HorseOmahaRuleBasis.js';
@@ -127,7 +128,15 @@ export function declaredRegistryNames(
     releaseDefaultCode: named((d) => d.releaseDefault === 'code'),
     actedReceiptsDeclared: named((d) => d.actedReceipts !== undefined),
     handRuleReceipts: declarations.flatMap((d) => [...(d.handReceipts?.ruleReceipts ?? [])]),
-    handReceiptOptions: named((d) => d.handReceipts !== undefined),
+    handReceiptOptions: [
+      ...new Set(
+        declarations
+          .filter(
+            (d) => d.handReceipts !== undefined && !LEGACY_HAND_RECEIPT_OPTION_SET.has(d.name)
+          )
+          .map((d) => d.name)
+      ),
+    ],
     omahaGameScope: named((d) => d.omahaGameScope === true),
     omahaOptionBasis: named((d) => d.omahaBasis !== undefined),
     omahaReferenceRuleBasis: declarations.flatMap((d) =>

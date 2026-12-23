@@ -62,8 +62,19 @@ describe('the modal is no longer a fourth money path', () => {
     expect(MODAL_CODE).not.toMatch(/ChipFlowService\.\w+\(/);
   });
 
-  it('sends through the two canonical RPCs and nothing else', () => {
-    expect(MODAL_CODE).toMatch(/viaClubBank \? 'fn_club_bank_send' : 'fn_agent_wallet_send'/);
+  it('uses the selected Cashier route for every send', () => {
+    expect(TRANSFER_CODE).toContain('const route = cashierSendRoute(source, destination)');
+    expect(TRANSFER_CODE).toMatch(/supabase\.rpc\(\s*route\.rpc,/);
+    expect(TRANSFER_CODE).toContain('const { kind } = route');
+    for (const rpc of [
+      'fn_agent_wallet_send',
+      'fn_club_bank_send',
+      'fn_cashier_player_wallet_send',
+      'fn_promo_wallet_send',
+      'fn_club_promo_wallet_send',
+    ]) {
+      expect(INTENT_CODE).toContain("rpc: '" + rpc + "'");
+    }
     expect(MODAL_CODE).not.toMatch(/atomic_chip_transfer/);
   });
 
@@ -92,7 +103,7 @@ describe('the modal is no longer a fourth money path', () => {
     );
     expect(MODAL_CODE).not.toMatch(/canHoldAgentWallet\(recipientData\?\.role\)/);
     expect(MODAL_CODE).toMatch(/if \(!selectedRecipientData\) \{/);
-    expect(TRANSFER_CODE).toMatch(/p_destination: destination/);
+    expect(TRANSFER_CODE).toMatch(/p_destination: route\.destination/);
     expect(TRANSFER_CODE.indexOf('if (!selectedRecipientData)')).toBeLessThan(
       TRANSFER_CODE.indexOf('const destination =')
     );
@@ -182,10 +193,10 @@ describe('the number on screen is the account that gets debited', () => {
    */
   it('treats an unreadable balance as unknown rather than as empty', () => {
     expect(MODAL_CODE).toMatch(/useState<number \| null>\(null\)/);
-    // The client float guard applies to the club bank only: an agent wallet
+    // The client float guard applies to every source except the agent wallet: an agent wallet
     // can draw on a credit line this browser cannot see.
     expect(MODAL_CODE).toMatch(
-      /viaClubBank && senderBalance !== null && transferAmount > senderBalance/
+      /source !== 'agent_wallet' &&\s*senderBalance !== null &&\s*transferAmount > senderBalance/
     );
   });
 
@@ -193,7 +204,7 @@ describe('the number on screen is the account that gets debited', () => {
     // Three states since phase 5: the role is UNKNOWN until read, and an
     // unknown role names neither account (and cannot send).
     expect(MODAL_CODE).toMatch(
-      /const sourceLabel = !senderKnown \? 'Wallet' : viaClubBank \? 'Club Bank' : 'Agent Wallet'/
+      /const sourceLabel =\s*!senderKnown\s*\?\s*'Wallet'\s*:\s*source === 'club_bank'\s*\?\s*'Club Bank'\s*:\s*SEND_SOURCE_LABELS\[source\]/
     );
     expect(MODAL_CODE).toMatch(/const senderKnown = senderRole !== null;/);
   });
@@ -230,7 +241,7 @@ describe('the list agrees with the server', () => {
       'sourceBalance >= 0',
       'Number.isFinite(balance)',
       'balance >= 0',
-      "kind === 'self_stake' || r.destination === destination",
+      "kind === 'self_stake' || r.destination === wireDestination(kind, destination)",
     ]) {
       expect(INTENT_CODE).toContain(proof);
     }
@@ -262,8 +273,8 @@ describe('the ledger reason names the account that actually paid', () => {
    * It now follows the same viaClubBank the send routes on, so the row and the
    * money cannot disagree.
    */
-  it('describes a super agent send as the club bank, because that is what it debits', () => {
-    expect(MODAL_CODE).toMatch(/if \(viaClubBank\) \{\s*\n\s*return `\$\{clubName\}/);
+  it('names the club only when the selected source debits the club bank', () => {
+    expect(MODAL_CODE).toMatch(/if \(source === 'club_bank'\) \{\s*\n\s*return `\$\{clubName\}/);
     expect(MODAL_CODE).not.toMatch(/if \(isClubStaff\(senderRole\)\) \{/);
   });
 

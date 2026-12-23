@@ -1,3 +1,4 @@
+import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type TestInfo } from '@playwright/test';
 import { isEngineHealthUnavailableDiagnostic } from './support/engineCutoverConsole';
@@ -76,6 +77,45 @@ async function expectCashierActionDesign(dialog: Locator): Promise<void> {
   await expect(dialog.getByRole('button', { name: 'Back To Cashier Actions' })).toBeVisible();
 }
 
+// Every Cashier wallet opens in the same SmarterDesign case, fits its screen,
+// keeps a full-size close target and returns focus to the row that opened it.
+async function proveWalletDialog(
+  balances: Locator,
+  label: string,
+  title: string,
+  inspect?: (wallet: Locator) => Promise<void>
+): Promise<void> {
+  const page = balances.page();
+  const launcher = balances.getByRole('button', { name: `Open ${label}`, exact: true });
+  await launcher.click();
+  const wallet = page.getByRole('dialog', { name: new RegExp(`^${title}( Cashier)?$`, 'i') });
+  await expect(wallet.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  const shell = wallet.locator('[data-console-skin="smarterdesign"]');
+  await expect(shell).toHaveCSS('border-image-source', /chrome-case\.webp/);
+  const close = wallet.getByTestId('sc-close');
+  const target = await close.boundingBox();
+  expect(target?.width).toBeGreaterThanOrEqual(44);
+  expect(target?.height).toBeGreaterThanOrEqual(44);
+  const body = shell.locator('.sc__body');
+  expect(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  if (label === 'Diamond Wallet') {
+    await wallet.getByRole('button', { name: 'Earned', exact: true }).click();
+    await expect(wallet.getByRole('button', { name: 'Earned', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await wallet.getByRole('button', { name: 'All', exact: true }).click();
+    await wallet.getByRole('button', { name: 'Send Diamonds', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Send Diamonds' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(wallet.getByRole('button', { name: 'Send Diamonds' })).toBeFocused();
+  }
+  await inspect?.(wallet);
+  await close.click();
+  await expect(wallet).toBeHidden();
+  await expect(launcher).toBeFocused();
+}
+
 // `.all()` snapshots nth() locators over a LIVE `:checked` filter: unchecking
 // the first shifts the rest down, so the second snapshot (nth(1)) never
 // resolves and the test burns its whole 150s budget waiting for it. Uncheck the
@@ -86,6 +126,17 @@ async function uncheckEveryRecipient(surface: Locator): Promise<void> {
     await checked.first().uncheck();
     await expect(checked).toHaveCount(remaining - 1);
   }
+}
+
+// CashierTradePage correctly prioritizes a platform freeze over amount
+// validation. Admit each independent entry point before its first navigation.
+// Preserve the original flow budget, charging only actual readiness time.
+async function beginCashierAmountProof() {
+  const flowMs = 150_000;
+  test.setTimeout(flowMs + TABLE_READINESS_TIMEOUT);
+  const start = performance.now();
+  if (process.env.E2E_REQUIRE_AUTH === '1') await requirePlayableTables();
+  test.setTimeout(flowMs + Math.ceil(performance.now() - start));
 }
 
 test.describe('Production Cashier Certification', () => {
@@ -101,7 +152,7 @@ test.describe('Production Cashier Certification', () => {
   }, testInfo) => {
     // Existing route/hydration (up to 90s), plus the new readonly accounting
     // response (30s) and rendered/a11y proof need a 150s complete flow budget.
-    test.setTimeout(150_000);
+    await beginCashierAmountProof();
     await page.setViewportSize({ width: 393, height: 852 });
     const clubId = process.env.E2E_CLUB_ID || DEFAULT_E2E_CLUB_ID;
     const consoleErrors: Array<{ text: string; url: string }> = [];
@@ -322,6 +373,34 @@ test.describe('Production Cashier Certification', () => {
     await attachCashierScreenshot(page, testInfo, 'trade-cashier');
     await expect(surface.locator('[data-cashier-layout="directory"]')).toHaveCount(1);
     await expect(surface.locator('.sc')).toHaveCount(0);
+    // Inspect one real roster balance without selecting a transfer recipient.
+    const inventory = surface.locator('[data-recipient-tickets]');
+    await expect(inventory.first()).toHaveAttribute('data-recipient-tickets', 'ready', {
+      timeout: 30_000,
+    });
+    const withTickets = inventory.filter({ hasText: /[1-9][0-9,]* Available/ }).first();
+    const trigger = (await withTickets.count()) ? withTickets : inventory.first();
+    const row = trigger.locator('..');
+    const selection = row.getByRole('checkbox');
+    const before = await selection.isChecked();
+    await expect(trigger).toContainText(/Available.*Chips/);
+    await trigger.click();
+    const history = row.getByRole('region', { name: /^Tickets For / });
+    for (const section of ['Available', 'Used', 'Cancelled']) {
+      const filter = history.getByRole('button', { name: new RegExp('^' + section + ' [0-9]') });
+      if (section !== 'Available') await filter.click();
+      await expect(filter).toHaveAttribute('aria-pressed', 'true');
+      const details = history.getByRole('group', { name: 'Ticket Details' });
+      await expect(details).toContainText(new RegExp('No ' + section + ' Tickets|Chips'), {
+        timeout: 30_000,
+      });
+      expect(await history.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+        1
+      );
+    }
+    await trigger.click();
+    await expect(history).toHaveCount(0);
+    expect(await selection.isChecked()).toBe(before);
     const rosterSearch = page.getByRole('searchbox', { name: /^Search \d+ Members?$/ });
     await expect(rosterSearch).toBeVisible();
     await rosterSearch.fill('cashier-no-member-9284176');
@@ -409,6 +488,21 @@ test.describe('Production Cashier Certification', () => {
     await expect(
       transferDialog.getByRole('region', { name: 'From Your Agent Wallet' })
     ).toBeVisible();
+    // Exercise the actual control, without submitting a transfer.
+    const choices = transferDialog.getByRole('group', { name: 'Send From' });
+    const promo = choices.getByRole('button', { name: /^From Your Promo Wallet/ });
+    const agent = choices.getByRole('button', { name: /^From Your Agent Wallet/ });
+    expect((await promo.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    if (testInfo.project.use.hasTouch) await promo.tap();
+    else await promo.click();
+    await expect(promo).toHaveAttribute('aria-pressed', 'true');
+    await expect(agent).toHaveAttribute('aria-pressed', 'false');
+    await expect(
+      transferDialog.getByRole('region', { name: 'From Your Promo Wallet' })
+    ).toBeVisible();
+    await expect(singleAmount).toHaveValue('0.20');
+    await agent.click();
+    await expect(agent).toHaveAttribute('aria-pressed', 'true');
     const confirm = transferDialog.getByRole('button', { name: 'Send 0.20 Chips', exact: true });
     const close = transferDialog.getByRole('button', { name: 'Close', exact: true });
     await confirm.focus();
@@ -620,7 +714,7 @@ test.describe('Production Cashier Certification', () => {
   test('opens the legacy bookmark in the single Cashier and exercises its wallet forms without moving money', async ({
     page,
   }, testInfo) => {
-    test.setTimeout(150_000);
+    await beginCashierAmountProof();
     const clubId = process.env.E2E_CLUB_ID || DEFAULT_E2E_CLUB_ID;
     const obsoleteWalletFaces: string[] = [];
     page.on('request', (request) => {
@@ -801,6 +895,24 @@ test.describe('Production Cashier Certification', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(agentWallet).toBeFocused();
+
+    // An Admin holds no Player Wallet, so its row must be absent here and the
+    // wallet is proved below in a club this viewer owns, never skipped.
+    const holdsPlayerWallet =
+      (await balances.getByRole('button', { name: 'Open Player Wallet', exact: true }).count()) > 0;
+    for (const width of [393, 1280]) {
+      await page.setViewportSize({ width, height: 852 });
+      if (holdsPlayerWallet) await proveWalletDialog(balances, 'Player Wallet', 'Player Wallet');
+      for (const [label, title] of [
+        ['Club Balance', 'Club Bank'],
+        ['Agent Wallet', 'Agent Wallet'],
+        ['Promo Wallet', 'Promo Wallet'],
+        ['Diamond Wallet', 'Diamond Wallet'],
+      ]) {
+        await proveWalletDialog(balances, label, title);
+      }
+    }
+    await page.setViewportSize({ width: 393, height: 852 });
     // Dan 2026-12-10: tickets are found on the top row with their own count,
     // never only inside the collapsed tools drawer.
     const ticketsKey = actions.getByRole('button', {
@@ -810,6 +922,36 @@ test.describe('Production Cashier Certification', () => {
     await ticketsKey.click();
     await expect(console.getByRole('heading', { name: 'Ticket Vault', exact: true })).toBeVisible();
     await expect(ticketsKey).toHaveAttribute('aria-pressed', 'true');
+
+    if (!holdsPlayerWallet) {
+      const templateClub = process.env.E2E_TEMPLATE_CLUB_ID;
+      if (!templateClub || templateClub === clubId) {
+        throw new Error(
+          'Player Wallet verification requires a club where this viewer holds a Player Wallet; no separate template club is configured.'
+        );
+      }
+      await page.goto(`clubs/${templateClub}/cashier`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 60_000,
+      });
+      const ownedBalances = page
+        .locator('[data-cashier-surface="trade"]')
+        .getByRole('region', { name: 'My Wallets', exact: true })
+        .getByRole('region', { name: 'Wallet Balances', exact: true });
+      const ownedFigure = ownedBalances.locator('[data-wallet-key="player_wallet"] .dw__row-value');
+      await expect(ownedFigure).toHaveText(/\d/, { timeout: 60_000 });
+      await expectCashierWalletBalance(ownedFigure, 'Owned Club Player Wallet');
+      for (const width of [393, 1280]) {
+        await page.setViewportSize({ width, height: 852 });
+        await proveWalletDialog(ownedBalances, 'Player Wallet', 'Player Wallet', async (wallet) => {
+          const figure = wallet.locator('.cbc-bank > strong');
+          await expect(figure).toHaveText(/\d/, { timeout: 30_000 });
+          await expectCashierWalletBalance(figure, 'Player Wallet Statement');
+          await expectCashierAxeClean(page, testInfo, '[role="dialog"]', `player-wallet-${width}`);
+          await attachCashierScreenshot(page, testInfo, `player-wallet-${width}`);
+        });
+      }
+    }
   });
 
   test('records the maintained live role matrix constraint without impersonation', async ({
@@ -1365,7 +1507,7 @@ test.describe('Production Cashier Certification', () => {
     expect(money.club_promo_wallet).not.toBeNull();
     const expectedPromo = Number(money.club_promo_wallet);
     expect(Number.isFinite(expectedPromo)).toBe(true);
-    const promoDialog = page.getByRole('dialog', { name: 'PROMO WALLET Cashier', exact: true });
+    const promoDialog = page.getByRole('dialog', { name: 'Promo Wallet Cashier', exact: true });
     const promoFigure = promoDialog.locator('.cbc-bank strong');
     const printedPromo = expectedPromo.toLocaleString('en-US', {
       minimumFractionDigits: 2,
@@ -1406,7 +1548,7 @@ test.describe('Production Cashier Certification', () => {
     const ownNumber = String(ownRows[0].player_number || '');
     expect(typeof ownName === 'string' && ownName.trim().length > 0).toBe(true);
     expect(ownNumber).toMatch(/^\d+$/);
-    const agentDialog = page.getByRole('dialog', { name: 'AGENT WALLET Cashier', exact: true });
+    const agentDialog = page.getByRole('dialog', { name: 'Agent Wallet Cashier', exact: true });
     await agentDialog.getByRole('tab', { name: 'Claim Back', exact: true }).click();
     const ownWalletRead = page.waitForResponse(
       (response) =>

@@ -11,10 +11,11 @@
  * process. A listener that throws never reaches the table engine.
  */
 type CashSeatCommittedListener = (tableId: string) => void;
+type WakeCashTableListener = (tableId: string, clusterId?: string | null) => void;
 
 let listener: CashSeatCommittedListener | null = null;
 let loneHumanListener: CashSeatCommittedListener | null = null;
-let wakeCashTableListener: CashSeatCommittedListener | null = null;
+let wakeCashTableListener: WakeCashTableListener | null = null;
 
 /** The fleet registers itself on start and clears itself on stop. */
 export function onCashSeatCommitted(fn: CashSeatCommittedListener | null): void {
@@ -52,16 +53,46 @@ export function noteLoneHumanSeated(tableId: string | null | undefined): void {
 }
 
 /** GameServer registers a wake listener on start and clears it on stop. */
-export function onWakeCashTable(fn: CashSeatCommittedListener | null): void {
+export function onWakeCashTable(fn: WakeCashTableListener | null): void {
   wakeCashTableListener = fn;
 }
 
-/** Wake a dormant cash table engine's waiting loop immediately after seating a player. */
-export function wakeCashTable(tableId: string | null | undefined): void {
+/** Wake a dormant cash table engine's waiting loop (and Lightning cluster admission) immediately after seating a player. */
+export function wakeCashTable(tableId: string | null | undefined, clusterId?: string | null): void {
   if (!tableId || !wakeCashTableListener) return;
   try {
-    wakeCashTableListener(tableId);
+    if (clusterId !== undefined) {
+      wakeCashTableListener(tableId, clusterId);
+    } else {
+      wakeCashTableListener(tableId);
+    }
   } catch {
     /* Best-effort wake; the table engine's normal poll remains the backstop. */
+  }
+}
+
+/**
+ * A CASH CHAIR WAS GIVEN UP (2026-12-18, Lightning prime time hand-off). Raised
+ * by atomicCashout once the database confirms the seat was vacated - every
+ * door, a person's or a Horse's, the VPIP floor's included. The fleet listens
+ * and, when the table belongs to a Lightning game in its prime-time window,
+ * runs its seeding pass at once instead of waiting for the thirty-second
+ * cycle (HorseFleetManager.seatVacated). One listener; a throw never reaches
+ * the cash-out.
+ */
+let vacatedListener: CashSeatCommittedListener | null = null;
+
+/** The fleet registers itself on start and clears itself on stop. */
+export function onCashSeatVacated(fn: CashSeatCommittedListener | null): void {
+  vacatedListener = fn;
+}
+
+/** A cash table's chair was just vacated (the cash-out is committed). */
+export function noteCashSeatVacated(tableId: string | null | undefined): void {
+  if (!tableId || !vacatedListener) return;
+  try {
+    vacatedListener(tableId);
+  } catch {
+    /* The cash-out never pays for the fleet's answer. */
   }
 }

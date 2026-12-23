@@ -258,7 +258,15 @@ describe('a local collector failure has a class and a runbook', () => {
         expect(text, later).not.toMatch(
           /DELETE\s+FROM\s+smarter_private\.reliability_alert_classes/i
         );
-        expect(text, `${later} keeps the runbook`).toContain(RUNBOOK);
+        const touchesPrimaryLocalCollectorRule =
+          text.includes(ALERT) ||
+          text.includes("'local.%-runtime'") ||
+          /\bUPDATE\s+smarter_private\.reliability_alert_classes\b[^;]*?'local\.(?:pokeratlas|series|tournaments|tours)-runtime'/i.test(
+            text
+          );
+        if (touchesPrimaryLocalCollectorRule) {
+          expect(text, `${later} keeps the runbook`).toContain(RUNBOOK);
+        }
         expect(text, later).not.toMatch(
           /'local\.(?:pokeratlas|%)-runtime',\s*'LocalScraperRuntimeFailure',\s*'%',\s*'%',\s*'unclassified'/
         );

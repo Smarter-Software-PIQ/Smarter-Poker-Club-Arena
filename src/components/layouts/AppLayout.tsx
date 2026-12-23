@@ -14,7 +14,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import RouteErrorBoundary from '../common/RouteErrorBoundary';
 import { Suspense, useEffect, useRef } from 'react';
 import styles from './AppLayout.module.css';
-import ClubArenaWelcomeModal, { useClubArenaWelcome } from '../modals/ClubArenaWelcomeModal';
+import { useClubArenaWelcome } from '../modals/useClubArenaWelcome';
 import ClubAnnouncementBanner from '../club/ClubAnnouncementBanner';
 import GlobalHeader from '../navigation/GlobalHeader';
 import ArenaSectionRail from '../navigation/ArenaSectionRail';
@@ -38,6 +38,9 @@ const DailyBonusEntry = lazyWithRetry(() => import('../daily-bonus/DailyBonusEnt
 // actually stops, so it loads on that player's demand, not in the entry chunk
 // every player downloads before first paint.
 const CompleteProfileModal = lazyWithRetry(() => import('../modals/CompleteProfileModal'));
+// The welcome is accepted once per player. Whether it is owed is decided at boot
+// (useClubArenaWelcome above); the modal loads only for the player who owes it.
+const ClubArenaWelcomeModal = lazyWithRetry(() => import('../modals/ClubArenaWelcomeModal'));
 // A platform notice that must be read (ca_player_notices) loads on demand,
 // not in the entry chunk.
 const PlayerNoticeGate = lazyWithRetry(() => import('../notices/PlayerNoticeModal'));
@@ -70,6 +73,7 @@ function AppLayoutContent({ staffReminder }: LayoutProps) {
   const { showWelcome, isReady, acceptWelcome } = useClubArenaWelcome();
   const {
     showProfileModal,
+    profileAvatar,
     isReady: profileReady,
     profileStatus,
     finishProfile,
@@ -119,7 +123,18 @@ function AppLayoutContent({ staffReminder }: LayoutProps) {
   // SPA navigation does not move browser focus by itself. Put keyboard and
   // screen-reader users at the start of the new page without changing scroll.
   useEffect(() => {
-    const frame = requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
+    const frame = requestAnimationFrame(() => {
+      // Legal deep links focus their named section as soon as the document mounts.
+      const target = document.activeElement;
+      if (
+        focusRouteKey.startsWith('/legal/') &&
+        target?.id &&
+        window.location.hash === '#' + target.id &&
+        mainRef.current?.contains(target)
+      )
+        return;
+      mainRef.current?.focus({ preventScroll: true });
+    });
     return () => cancelAnimationFrame(frame);
   }, [focusRouteKey]);
 
@@ -139,14 +154,21 @@ function AppLayoutContent({ staffReminder }: LayoutProps) {
           (9999 vs 10000), so a new player finished one pop-up only to find a
           second already waiting, and on an iPhone tapped through layers they
           could not see. It now waits until the gate has decided and is down. */}
-      {isReady && !!user && profileReady && !showProfileModal && (
-        <ClubArenaWelcomeModal isOpen={showWelcome} onAccept={acceptWelcome} />
-      )}
+      <Suspense fallback={null}>
+        {showWelcome && isReady && !!user && profileReady && !showProfileModal && (
+          <ClubArenaWelcomeModal isOpen onAccept={acceptWelcome} />
+        )}
+      </Suspense>
 
       {/* Force Poker Alias Selection for Google Auth users */}
       {profileReady && showProfileModal && (
         <Suspense fallback={null}>
-          <CompleteProfileModal isOpen onComplete={finishProfile} />
+          <CompleteProfileModal
+            key={user?.id}
+            isOpen
+            onComplete={finishProfile}
+            profileAvatar={profileAvatar}
+          />
         </Suspense>
       )}
 

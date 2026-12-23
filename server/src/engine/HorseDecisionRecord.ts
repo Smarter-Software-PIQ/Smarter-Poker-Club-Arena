@@ -21,8 +21,9 @@
  *
  * CARDS ARE NOT IN IT. A Horse's own dealt cards are already kept for every Horse seat of every hand by
  * the private Horse dealt-card table (migration 20261120014240; measured 2026-12-13: 14,354 of 14,354 Horse seats
- * in one hour of hands), joined on (hand_id, seat). This record repeats none: no card, no person id, no equity of a
- * holding, only labels from a closed alphabet, ordinals, a seat, action words and EVs. horseDecisionRecordLabel
+ * in one hour of hands), joined on (hand_id, seat). This record repeats none: no card, no person id, no opponent's
+ * holding, only labels from a closed alphabet, ordinals, a seat, action words, EVs and (since 2026-12-22, `in`) the
+ * Horse's own estimated equity with the price it was compared to. horseDecisionRecordLabel
  * refuses any label that reads as a card, and the table's CHECK refuses any string that starts like one.
  *
  * HORSES ONLY. Noted only on the Horse decision path; the row keeps a record only when the hand's roster says that
@@ -33,7 +34,9 @@
  * to decide or to act. Pinned by everyHorseDecisionKeepsItsRecord.law.test.ts.
  */
 import type { HorseDecision } from '../types.js';
+import { isHorseDecisionBranch, isHorseDecisionStep } from './HorseDecisionBranch.js';
 import type {
+  DecisionBranchNote,
   DecisionEvSite,
   DecisionRuleReceipt,
   DecisionTournamentNote,
@@ -42,6 +45,76 @@ import type {
 export const HORSE_DECISION_RECORDS_TABLE = 'ca_horse_decision_records';
 /** One hand keeps at most this many decision records (a hand has far fewer Horse decisions). */
 export const HORSE_DECISION_RECORDS_PER_HAND_MAX = 400;
+/**
+ * THE STORED ROW FITS ITS TABLE, AND WHAT DOES NOT FIT IS COUNTED (2026-12-20, PLO lead-24 worker harden24). RECORD ONLY.
+ *
+ * The table's check (migration 20261214035854) holds `decisions` to 1..400 elements and
+ * `octet_length(decisions::text) <= 65536`. Before this date the row step kept the first 400 records and sent the
+ * row whatever its size: a hand whose records came to more than 65,536 bytes as the database prints them was
+ * refused whole (write_failed: every decision of that hand lost), and records past the 400th were dropped with no
+ * trace, in the hand's list (noteHorseDecisionRecord) and in the row step. Measured 2026-12-20 on the build with
+ * #13805: the largest entry 559 bytes, the largest hand 37 decisions (373,362 stored hands since Dec 14), so about
+ * 117 decisions of that size, or fewer of larger ones (route trail 12 labels, 8 receipts, 15 HUD seats each), would
+ * have lost a whole hand. No-limit and pot-limit hands have no raise cap, so such a hand is rare, not impossible.
+ *
+ * NOW: the row keeps the hand's records in order while they fit both limits as Postgres will print them
+ * (horseDecisionJsonbTextBytes, pinned against the database's own octet_length), and when any record is left out
+ * (past the 400th, or past the byte limit) the LAST element is the marker `{ "cut": n }`: n Horse decisions of this
+ * hand are not stored. A record is never shortened and no field is dropped from a kept record.
+ */
+export const HORSE_DECISION_RECORDS_ROW_BYTES_MAX = 65_536;
+/** The last element of a row that could not keep every record: how many of the hand's Horse decisions it left out. */
+export interface HorseDecisionRecordCutMarker {
+  readonly cut: number;
+}
+/** Room kept for the marker and its separator: `, {"cut": 99999}` is 16 bytes. */
+const CUT_MARKER_RESERVE_BYTES = 24;
+
+/**
+ * The bytes of `value` as Postgres prints it as jsonb text (`decisions::text`, which the table's check measures):
+ * `": "` after a key and `", "` between elements, strings escaped as JSON escapes them, a number in plain decimal
+ * (jsonb never prints an exponent). Undefined object values are skipped as JSON.stringify skips them.
+ */
+export function horseDecisionJsonbTextBytes(value: unknown): number {
+  if (value === null || value === undefined) return 4;
+  if (typeof value === 'boolean') return value ? 4 : 5;
+  if (typeof value === 'number') return jsonbNumberBytes(value);
+  if (typeof value === 'string') return Buffer.byteLength(JSON.stringify(value), 'utf8');
+  if (Array.isArray(value)) {
+    if (value.length === 0) return 2;
+    let n = 2 + 2 * (value.length - 1);
+    for (const v of value) n += horseDecisionJsonbTextBytes(v === undefined ? null : v);
+    return n;
+  }
+  if (typeof value === 'object') {
+    const keys = Object.keys(value as object).filter(
+      (k) => (value as Record<string, unknown>)[k] !== undefined
+    );
+    if (keys.length === 0) return 2;
+    let n = 2 + 2 * (keys.length - 1);
+    for (const k of keys)
+      n +=
+        Buffer.byteLength(JSON.stringify(k), 'utf8') +
+        2 +
+        horseDecisionJsonbTextBytes((value as Record<string, unknown>)[k]);
+    return n;
+  }
+  return 4;
+}
+
+function jsonbNumberBytes(v: number): number {
+  if (!Number.isFinite(v)) return 4; // JSON.stringify writes null
+  const text = String(v);
+  const m = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/.exec(text);
+  if (!m) return text.length;
+  // plain decimal of mantissa x 10^exp, as numeric prints it
+  const sign = m[1].length;
+  const digits = m[2] + (m[3] ?? '');
+  const exp = Number(m[4]) - (m[3] ?? '').length; // value = digits x 10^exp
+  if (exp >= 0) return sign + digits.length + exp;
+  const frac = -exp;
+  return sign + (digits.length > frac ? digits.length + 1 : 2 + frac);
+}
 /** The route trail of one decision. */
 export const HORSE_DECISION_ROUTE_TRAIL_MAX = 12;
 /** The option receipts of one decision. */
@@ -50,6 +123,25 @@ export const HORSE_DECISION_OPTION_RECEIPTS_MAX = 8;
 export const HORSE_DECISION_EV_ENTRIES_MAX = 4;
 export const HORSE_DECISION_RECORD_ORDINAL_MAX = 9999;
 export const HORSE_DECISION_RECORD_SEAT_MAX = 15;
+/** The opponent HUD read instants of one decision (one per live opponent seat). */
+export const HORSE_DECISION_HUD_READ_INSTANTS_MAX = 15;
+/** WHAT THE DECISION HAD (2026-12-18): the opponent record sizes of one decision (one per live opponent seat). */
+export const HORSE_DECISION_OPPONENT_RECORDS_MAX = 15;
+/** A record size is a count of hands; anything above this is stored as this. */
+export const HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX = 9_999_999;
+/** The utility sites whose evaluation a budget can stop, and the stop reasons kept (a clock, or the work count). */
+export const HORSE_DECISION_BUDGET_STOP_SITES = [
+  'phase13',
+  'omaha_variant',
+  'remaining_variant',
+  'plo4',
+] as const;
+export const HORSE_DECISION_BUDGET_STOP_REASONS = ['operation_budget', 'work_budget'] as const;
+/** The acted decision time above which the worker skips the option shadow stage
+ *  (HorseOptionShadowStage OPTION_SHADOW_STAGE_ACTED_BUDGET_MS; the law pins the two equal). */
+export const HORSE_DECISION_SHADOW_ACTED_BUDGET_MS = 50;
+/** A decision-worker shard index (lane.ts MAX_HORSE_DECISION_WORKERS is 8). */
+export const HORSE_DECISION_WORKER_SHARD_MAX = 63;
 
 export const HORSE_DECISION_ACTION_KINDS = [
   'fold',
@@ -75,6 +167,34 @@ export interface HorseDecisionRecordEv {
   readonly ba: HorseDecisionActionKind | null;
 }
 
+/** Where an equity estimate came from: all are sampled runouts; the range the opponents' hands were drawn from differs. */
+export const HORSE_DECISION_EQUITY_SOURCES = [
+  /** any two (or four, five, six) cards */
+  'mc_random',
+  /** the opponents' preflop bands */
+  'mc_range',
+  /** those bands weighed by how each opponent has bet this hand */
+  'mc_reads',
+  /** the mean over two or three boards */
+  'mc_boards',
+  /** a preflop call priced against the raisers' bands */
+  'mc_preflop',
+] as const;
+
+/**
+ * What the deciding branch compared, each share rounded to 4 decimals: s the source of e, e the equity estimate, q the
+ * equity the call was judged on when a cap or shade moved it, p the price of the call with rake (absent with nothing to
+ * call), n the equity that branch required when it computed one. A branch whose code names a chart or a table read the
+ * table instead; its `in` is only what was estimated before it.
+ */
+export interface HorseDecisionRecordInputs {
+  readonly s: (typeof HORSE_DECISION_EQUITY_SOURCES)[number];
+  readonly e: number;
+  readonly q?: number;
+  readonly p?: number;
+  readonly n?: number;
+}
+
 /** What the worker knows of one decision, built after it is final (no seat, no ordinal: the table adds those). */
 export interface HorseDecisionRecordCore {
   /** the deciding route */
@@ -82,6 +202,90 @@ export interface HorseDecisionRecordCore {
   /** the route trail, in order */
   readonly rt?: readonly string[];
   readonly ev?: readonly HorseDecisionRecordEv[];
+  /**
+   * THE BRANCH THAT DECIDED (2026-12-22, PLO lead-24 worker branchrec24; HorseDecisionBranch.ts). RECORD ONLY.
+   *   b:  the reference exit this decision was made at, a code of HORSE_DECISION_BRANCHES.
+   *   ba: that exit's own action word, only when the final action is another (a later rule or policy node changed it).
+   *   in: what that exit had to compare, where it was computed (HorseDecisionRecordInputs).
+   */
+  readonly b?: string;
+  readonly ba?: HorseDecisionActionKind;
+  readonly in?: HorseDecisionRecordInputs;
+  /**
+   * WHAT THE DECISION HAD (2026-12-18, PLO lead-23 worker reraise22). RECORD ONLY: built by the worker AFTER its
+   * decision is final, from values the decision already produced; nothing reads them to decide, and they are in no
+   * decision input and no decision key.
+   *   or: [opponent seat, hands] pairs: how many hands of each live opponent the deciding worker's memory held
+   *       (HorseMind.getStats(...).hands; 0 = it knew nothing of him). Seats, never person ids.
+   *   cs: the utility evaluations a budget stopped in this decision, `<site>:<reason>` (phase13:operation_budget is
+   *       the 4 ms clock; :work_budget is horseTournamentUtilityBudgetIsWork's count). A stopped evaluation is
+   *       unavailable and the reference action stood.
+   *   gs: the equity load governor's scale the decision ran at, kept only when under 1 (a smaller Monte Carlo sample).
+   *   sk: 1 when the acted decision took longer than the option shadow stage's acted budget, so every staged
+   *       shadow evaluation of this decision was skipped for budget.
+   *   om: WHICH MEMORY VIEW THE DECISION READ (2026-12-22, PLO lead-24 worker membug25; HorseDecisionRecordView). A
+   *       Horse's `or` counts fell inside one boot on 45% of decisions Dec 20-22 and the record could not say why
+   *       (docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md). Read by
+   *       scripts/ops/horse-opponent-memory-continuity.mjs: one view per Horse per hand, and a count that falls
+   *       inside one view is a defect.
+   */
+  readonly or?: ReadonlyArray<readonly [number, number]>;
+  readonly cs?: readonly string[];
+  readonly gs?: number;
+  readonly sk?: 1;
+  readonly om?: HorseDecisionRecordView;
+}
+
+/**
+ * RECORD ONLY: the observer view a decision ran in (horseDecision/observerReads.ts HorseObserverViewNote).
+ *   v: the view's serial on the deciding worker since its boot (0 = no resident view: an empty one)
+ *   d: why, one of HORSE_DECISION_RECORD_VIEW_DISPOSITIONS' codes
+ *   n: the view's dealt count (0 = none)
+ *   h: own public history window hands loaded into the view (-1 none, -2 still pending)
+ */
+export interface HorseDecisionRecordView {
+  readonly v: number;
+  readonly d: string;
+  readonly n: number;
+  readonly h: number;
+}
+/** The stored code of each observer read disposition (observerReads.ts HorseObserverReadReceipt.disposition). */
+export const HORSE_DECISION_RECORD_VIEW_DISPOSITIONS: Readonly<Record<string, string>> =
+  Object.freeze({
+    independent: 'i',
+    pooled_public: 'p',
+    unknown_context: 'uc',
+    unknown_hand: 'uh',
+    cutoff_unavailable: 'cu',
+    capacity_reset: 'cr',
+    cutoff_carried: 'cc',
+    one_memory: 'one',
+    history_unavailable: 'hu',
+  });
+const VIEW_CODES = new Set(Object.values(HORSE_DECISION_RECORD_VIEW_DISPOSITIONS));
+export const HORSE_DECISION_RECORD_VIEW_SERIAL_MAX = 1_000_000_000;
+/** The observer view as the record may hold it; a worker's note (long disposition) or a stored one (code). */
+export function cleanHorseDecisionRecordView(value: unknown): HorseDecisionRecordView | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const x = value as Record<string, unknown>;
+  const d =
+    typeof x.d !== 'string'
+      ? undefined
+      : VIEW_CODES.has(x.d)
+        ? x.d
+        : Object.hasOwn(HORSE_DECISION_RECORD_VIEW_DISPOSITIONS, x.d)
+          ? HORSE_DECISION_RECORD_VIEW_DISPOSITIONS[x.d]
+          : undefined;
+  const int = (n: unknown, lo: number, hi: number): n is number =>
+    typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
+  if (
+    d === undefined ||
+    !int(x.v, 0, HORSE_DECISION_RECORD_VIEW_SERIAL_MAX) ||
+    !int(x.n, 0, 10) ||
+    !int(x.h, -2, 4096)
+  )
+    return undefined;
+  return { v: x.v, d, n: x.n, h: x.h };
 }
 
 /** One stored record (one element of ca_horse_decision_records.decisions). */
@@ -101,12 +305,180 @@ export interface HorseDecisionRecordEntry {
   /** the option receipts this decision carried (an option changed it) */
   readonly op?: readonly string[];
   readonly ev?: readonly HorseDecisionRecordEv[];
+  /**
+   * RECORD ONLY (2026-12-18): for a decision that carried an opponent HUD packet, [opponent seat, epoch ms] pairs:
+   * when the engine process last read or wrote that opponent's stored profile (OpponentHudStore.profileReadInstants,
+   * #13605). It says how old the profile behind the packet was. Seats, never person ids. The table engine adds it
+   * after the action was accepted; the worker never sees it and it is in no decision input or decision key.
+   */
+  readonly hi?: ReadonlyArray<readonly [number, number]>;
+  /** WHAT THE DECISION HAD (2026-12-18), record only: see HorseDecisionRecordCore. */
+  readonly or?: ReadonlyArray<readonly [number, number]>;
+  readonly cs?: readonly string[];
+  readonly gs?: number;
+  readonly sk?: 1;
+  /** WHICH MEMORY VIEW THE DECISION READ (2026-12-22), record only: see HorseDecisionRecordCore. */
+  readonly om?: HorseDecisionRecordView;
+  /** the decision-worker shard that decided (lane.ts routes a table to one shard); added by the table engine */
+  readonly w?: number;
+  /**
+   * RECORD ONLY (2026-12-21, PLO lead-24 worker inputs24): the deciding Horse's OWN judged VPIP as the decision received
+   * it at a VPIP-floor table (HorseDecisionRecordOwnVpip). The decision reads it (HorseLogic vpipFloorMul /
+   * vpipFloorCallDown / lightningVpipFloorLimpOnly) and the stored public node deliberately leaves it out
+   * (HorsePublicActionNode.withHorseVpipInputs: hand_history is readable by every player dealt in), so a replay never
+   * had it: Dec 21 01:01Z-15:30Z, 224 of 823 PLO cash preflop decisions with a person (27%) took an action the replay
+   * never drew in 15 seeds, every one a call at a floored table. This table is service-role only. Added by the table
+   * engine and the Lightning hand host from the snapshot they decided on; the worker never sees it; no decision input
+   * or key names it.
+   */
+  readonly ov?: HorseDecisionRecordOwnVpip;
+  /**
+   * RECORD ONLY (2026-12-22, adapt25): WHAT THE PLATFORM HELD. [seat, hands] of each live opponent whose lifetime
+   * public profile was warm on the engine main thread when this decision was asked (OpponentHudStore
+   * opponentKnowledgeHeldBySeat): the hands the platform holds on that player in this game family. Read beside `or`
+   * (the hands the deciding Horse's own memory held), it shows every decision that read a thin record while the
+   * platform's was not. Carried whether or not a packet was attached; absent for a game with no lifetime profile.
+   * Read after the decision key is built, kept beside the snapshot, never in the snapshot, the worker request or the
+   * key; by seat, never by a person id; no decision reads it.
+   */
+  readonly kh?: Array<[number, number]>;
+  /** THE BRANCH THAT DECIDED (2026-12-22), record only: see HorseDecisionRecordCore. */
+  readonly b?: string;
+  readonly ba?: HorseDecisionActionKind;
+  readonly in?: HorseDecisionRecordInputs;
+}
+
+/**
+ * The own-VPIP floor read of one decision (record field `ov`): `{ h, v }` at a table (gameState.ownVpip: hands judged,
+ * VPIP percent or null), `{ f, w, h, vh, le?, ff? }` in a Lightning pool (gameState.lightningVpipFloor: floor percent,
+ * window, hands, voluntary hands, leaving entered, judged from the first hand).
+ */
+export type HorseDecisionRecordOwnVpip =
+  | { readonly h: number; readonly v: number | null }
+  | {
+      readonly f: number;
+      readonly w: number;
+      readonly h: number;
+      readonly vh: number;
+      readonly le?: 1;
+      readonly ff?: 1;
+    };
+
+/**
+ * The `ov` of a decision from the game state it was decided on: the table form when the state carries a floor above 0
+ * and the seat's own figure, the pool form when it carries a Lightning pool floor; undefined otherwise. Pure, total.
+ */
+export function horseDecisionOwnVpipOf(gameState: unknown): HorseDecisionRecordOwnVpip | undefined {
+  try {
+    if (!gameState || typeof gameState !== 'object') return undefined;
+    const gs = gameState as {
+      vpipFloor?: unknown;
+      ownVpip?: { hands?: unknown; vpip?: unknown } | null;
+      lightningVpipFloor?: {
+        floor?: unknown;
+        windowHands?: unknown;
+        own?: {
+          hands?: unknown;
+          vpipHands?: unknown;
+          leavingEntered?: unknown;
+          fromFirstHand?: unknown;
+        };
+      } | null;
+    };
+    const lf = gs.lightningVpipFloor;
+    if (lf && typeof lf === 'object')
+      return cleanOwnVpip({
+        f: lf.floor,
+        w: lf.windowHands,
+        h: lf.own?.hands,
+        vh: lf.own?.vpipHands,
+        ...(lf.own?.leavingEntered === true ? { le: 1 } : {}),
+        ...(lf.own?.fromFirstHand === true ? { ff: 1 } : {}),
+      });
+    if (!(Number(gs.vpipFloor) > 0) || !gs.ownVpip || typeof gs.ownVpip !== 'object')
+      return undefined;
+    return cleanOwnVpip({ h: gs.ownVpip.hands, v: gs.ownVpip.vpip });
+  } catch {
+    return undefined;
+  }
+}
+
+/** The game-state fields an `ov` stands for (the replay pins them back): the inverse of horseDecisionOwnVpipOf. */
+export function horseDecisionOwnVpipGameState(ov: unknown):
+  | { ownVpip: { hands: number; vpip: number | null } }
+  | {
+      lightningVpipFloor: {
+        floor: number;
+        windowHands: number;
+        own: {
+          hands: number;
+          vpipHands: number;
+          leavingEntered?: boolean;
+          fromFirstHand?: boolean;
+        };
+      };
+    }
+  | null {
+  const c = cleanOwnVpip(ov);
+  if (!c) return null;
+  if ('f' in c)
+    return {
+      lightningVpipFloor: {
+        floor: c.f,
+        windowHands: c.w,
+        own: {
+          hands: c.h,
+          vpipHands: c.vh,
+          ...(c.le === 1 ? { leavingEntered: true } : {}),
+          ...(c.ff === 1 ? { fromFirstHand: true } : {}),
+        },
+      },
+    };
+  return { ownVpip: { hands: c.h, vpip: c.v } };
+}
+
+const OWN_VPIP_COUNT_MAX = 1_000_000;
+const count = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= OWN_VPIP_COUNT_MAX ? v : null;
+const percent = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100
+    ? Math.round(v * 1000) / 1000
+    : null;
+
+/** An `ov` value cleaned to one of its two forms, or undefined. */
+function cleanOwnVpip(value: unknown): HorseDecisionRecordOwnVpip | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const v = value as Record<string, unknown>;
+  const h = count(v.h);
+  if (h === null) return undefined;
+  if (v.f !== undefined) {
+    const f = percent(v.f);
+    const w = count(v.w);
+    const vh = count(v.vh);
+    if (f === null || w === null || w === 0 || vh === null || vh > h) return undefined;
+    return {
+      f,
+      w,
+      h,
+      vh,
+      ...(v.le === 1 ? { le: 1 as const } : {}),
+      ...(v.ff === 1 ? { ff: 1 as const } : {}),
+    };
+  }
+  if (v.v === null) return { h, v: null };
+  const pv = percent(v.v);
+  return pv === null ? undefined : { h, v: pv };
 }
 
 /** A record kept in memory until the hand is saved: the stored entry and the deciding player, never written. */
 export interface PendingHorseDecisionRecord {
   readonly userId: string;
   readonly entry: HorseDecisionRecordEntry;
+  /**
+   * On the hand's last kept record only: how many more Horse decisions of this hand were noted after its list was
+   * full (HORSE_DECISION_RECORDS_PER_HAND_MAX). The row step adds them to its own cut count; never written as is.
+   */
+  readonly cut?: number;
 }
 
 /** One row of public.ca_horse_decision_records. */
@@ -117,7 +489,8 @@ export interface HorseDecisionRecordRow {
   tournament: boolean;
   game_variant: string;
   big_blind: number;
-  decisions: HorseDecisionRecordEntry[];
+  /** the hand's records in order; when any was left out, the last element is the cut marker */
+  decisions: Array<HorseDecisionRecordEntry | HorseDecisionRecordCutMarker>;
 }
 
 const LABEL = /^[a-z][A-Za-z0-9_:>./-]{0,95}$/;
@@ -332,6 +705,16 @@ export function buildHorseDecisionRecordCore(
     ruleReceipts?: readonly DecisionRuleReceipt[] | null;
     tournamentNote?: DecisionTournamentNote | null;
     evSites?: readonly DecisionEvSite[] | null;
+    /** RECORD ONLY: the reference exit taken and what it compared (BrainTelemetry decisionBranchSoFar) */
+    branch?: DecisionBranchNote | null;
+    /** RECORD ONLY: [seat, hands] of each live opponent in the deciding worker's memory, read after the decision */
+    opponentRecords?: unknown;
+    /** RECORD ONLY: the observer view the decision ran in (observerReads.ts viewNote) */
+    observerView?: unknown;
+    /** RECORD ONLY: the equity load governor's scale this decision ran at */
+    governorScale?: unknown;
+    /** RECORD ONLY: the acted decision's compute time, ms */
+    computeMs?: unknown;
   } = {}
 ): HorseDecisionRecordCore {
   try {
@@ -377,6 +760,16 @@ export function buildHorseDecisionRecordCore(
       pushLabel(rt, label);
       lastRule = `rule:${r.receipt}`;
     }
+    // the rules after the reference exit that replaced its action or size, by name (HorseDecisionBranch namedStep)
+    let lastStep: string | null = null;
+    for (const st of scope.branch?.steps ?? []) {
+      if (!isHorseDecisionStep(st.step)) continue;
+      pushLabel(
+        rt,
+        `step:${st.step}:${kindWord({ action: st.before })}>${kindWord({ action: st.after })}`
+      );
+      lastStep = `step:${st.step}`;
+    }
     let lastNode: string | null = null;
     const transitions = d.policyGraph?.transitions;
     if (Array.isArray(transitions))
@@ -396,6 +789,7 @@ export function buildHorseDecisionRecordCore(
     const r =
       (d.policyFallback ? horseDecisionRecordLabel(`fallback:${d.policyFallback}`) : null) ??
       (lastRule !== null ? horseDecisionRecordLabel(lastRule) : null) ??
+      (lastStep !== null ? horseDecisionRecordLabel(lastStep) : null) ??
       (lastNode !== null && lastNode !== 'node:reference'
         ? horseDecisionRecordLabel(lastNode)
         : null) ??
@@ -424,14 +818,99 @@ export function buildHorseDecisionRecordCore(
       );
       if (entry !== null) ev.push(entry);
     }
+    const or = cleanOpponentRecords(scope.opponentRecords);
+    const om = cleanHorseDecisionRecordView(scope.observerView);
+    const cs = budgetStopsOf(d);
+    const gs = cleanGovernorScale(scope.governorScale);
+    const sk =
+      typeof scope.computeMs === 'number' &&
+      Number.isFinite(scope.computeMs) &&
+      scope.computeMs > HORSE_DECISION_SHADOW_ACTED_BUDGET_MS;
     return {
       r,
       ...(rt.length > 0 ? { rt } : {}),
       ...(ev.length > 0 ? { ev } : {}),
+      ...branchFields(scope.branch, d.action),
+      ...(or ? { or } : {}),
+      ...(cs ? { cs } : {}),
+      ...(gs !== undefined ? { gs } : {}),
+      ...(sk ? { sk: 1 as const } : {}),
+      ...(om ? { om } : {}),
     };
   } catch {
     return { r: 'unrecorded' };
   }
+}
+
+/** The opponent record sizes as the record may hold them: [seat, hands] pairs, one per seat, bounded; or undefined. */
+function cleanOpponentRecords(value: unknown): Array<[number, number]> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: Array<[number, number]> = [];
+  const seen = new Set<number>();
+  for (const pair of value) {
+    if (out.length >= HORSE_DECISION_OPPONENT_RECORDS_MAX) break;
+    if (!Array.isArray(pair) || pair.length !== 2) continue;
+    const seat: unknown = pair[0];
+    const hands: unknown = pair[1];
+    if (
+      typeof seat !== 'number' ||
+      !Number.isInteger(seat) ||
+      seat < 0 ||
+      seat > HORSE_DECISION_RECORD_SEAT_MAX ||
+      seen.has(seat)
+    )
+      continue;
+    if (typeof hands !== 'number' || !Number.isFinite(hands) || hands < 0) continue;
+    seen.add(seat);
+    out.push([seat, Math.min(HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX, Math.floor(hands))]);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** The governor scale as the record may hold it: a number in (0, 1), two decimals; undefined at 1 or unreadable. */
+function cleanGovernorScale(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || !(value > 0) || !(value < 1))
+    return undefined;
+  const rounded = Math.round(value * 100) / 100;
+  return rounded > 0 && rounded < 1 ? rounded : undefined;
+}
+
+const BUDGET_STOP_REASONS: ReadonlySet<string> = new Set(HORSE_DECISION_BUDGET_STOP_REASONS);
+const BUDGET_STOP_LABELS: ReadonlySet<string> = new Set(
+  HORSE_DECISION_BUDGET_STOP_SITES.flatMap((site) =>
+    HORSE_DECISION_BUDGET_STOP_REASONS.map((reason) => `${site}:${reason}`)
+  )
+);
+
+/** The utility evaluations a budget stopped, read from the receipts the decision already carries. */
+function budgetStopsOf(d: HorseDecision): string[] | undefined {
+  const out: string[] = [];
+  const add = (site: (typeof HORSE_DECISION_BUDGET_STOP_SITES)[number], receipt: unknown): void => {
+    try {
+      const reason = (receipt as { utilityUnavailableReason?: unknown } | null | undefined)
+        ?.utilityUnavailableReason;
+      if (typeof reason === 'string' && BUDGET_STOP_REASONS.has(reason))
+        out.push(`${site}:${reason}`);
+    } catch {
+      /* evidence only */
+    }
+  };
+  add('phase13', d.jointPolicy);
+  add('omaha_variant', d.omahaVariantPolicy);
+  add('remaining_variant', d.remainingVariantPolicy);
+  add('plo4', d.plo4Policy);
+  return out.length > 0 ? out : undefined;
+}
+
+/** The budget stops as a stored record may hold them (the closed `<site>:<reason>` set), or undefined. */
+function cleanBudgetStops(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: string[] = [];
+  for (const v of value) {
+    if (out.length >= BUDGET_STOP_LABELS.size) break;
+    if (typeof v === 'string' && BUDGET_STOP_LABELS.has(v) && !out.includes(v)) out.push(v);
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 function cleanEv(value: unknown): HorseDecisionRecordEv[] | undefined {
@@ -464,6 +943,31 @@ function cleanLabels(value: unknown, max: number): string[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
+/** The HUD read instants as the record may hold them: [seat, epoch ms] pairs, one per seat, bounded; or undefined. */
+function cleanHudReadInstants(value: unknown): Array<[number, number]> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: Array<[number, number]> = [];
+  const seen = new Set<number>();
+  for (const pair of value) {
+    if (out.length >= HORSE_DECISION_HUD_READ_INSTANTS_MAX) break;
+    if (!Array.isArray(pair) || pair.length !== 2) continue;
+    const seat: unknown = pair[0];
+    const at: unknown = pair[1];
+    if (
+      typeof seat !== 'number' ||
+      !Number.isInteger(seat) ||
+      seat < 0 ||
+      seat > HORSE_DECISION_RECORD_SEAT_MAX ||
+      seen.has(seat)
+    )
+      continue;
+    if (typeof at !== 'number' || !Number.isSafeInteger(at) || at <= 0) continue;
+    seen.add(seat);
+    out.push([seat, at]);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 /** The option receipt texts of a decision (`<option>:<before|none>><after>`), as labels. */
 function optionReceiptLabels(receipts: unknown): string[] | undefined {
   if (!Array.isArray(receipts)) return undefined;
@@ -482,6 +986,52 @@ function optionReceiptLabels(receipts: unknown): string[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
+const EQUITY_SOURCES: ReadonlySet<string> = new Set(HORSE_DECISION_EQUITY_SOURCES);
+/** A share kept to 4 decimals. A bar can sit a little outside 0..1 (premiums added to a price); beyond 2 it is refused. */
+const share = (v: unknown, lo: number, hi: number): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
+    ? Math.round(v * 10000) / 10000 + 0
+    : undefined;
+
+/** An `in` value cleaned to its closed form, or undefined. */
+function cleanInputs(value: unknown): HorseDecisionRecordInputs | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const v = value as Record<string, unknown>;
+  const e = share(v.e, 0, 1);
+  if (e === undefined || typeof v.s !== 'string' || !EQUITY_SOURCES.has(v.s)) return undefined;
+  const q = share(v.q, -1, 2);
+  const p = share(v.p, 0, 2);
+  const n = share(v.n, -1, 2);
+  return {
+    s: v.s as HorseDecisionRecordInputs['s'],
+    e,
+    ...(q !== undefined && q !== e ? { q } : {}),
+    ...(p !== undefined ? { p } : {}),
+    ...(n !== undefined ? { n } : {}),
+  };
+}
+
+/** The record fields of a decision's branch note against the action it finally took. Pure; never throws. */
+function branchFields(
+  note: DecisionBranchNote | null | undefined,
+  finalAction: unknown
+): Pick<HorseDecisionRecordCore, 'b' | 'ba' | 'in'> {
+  if (!note || !isHorseDecisionBranch(note.code)) return {};
+  const at = horseDecisionActionKind(note.action);
+  const inputs = cleanInputs({
+    s: note.source,
+    e: note.equity,
+    q: note.judged ?? undefined,
+    p: note.price ?? undefined,
+    n: note.bar ?? undefined,
+  });
+  return {
+    b: note.code,
+    ...(at !== null && at !== horseDecisionActionKind(finalAction) ? { ba: at } : {}),
+    ...(inputs ? { in: inputs } : {}),
+  };
+}
+
 /** One stored entry rebuilt from closed fields only, or null. Never throws. */
 export function horseDecisionRecordEntry(
   core: unknown,
@@ -492,6 +1042,14 @@ export function horseDecisionRecordEntry(
     decided?: unknown;
     fallback?: unknown;
     optionReceipts?: unknown;
+    /** RECORD ONLY: OpponentHudStore opponentHudReadInstantsBySeat of this decision's snapshot, kept beside it */
+    hudReadInstants?: unknown;
+    /** RECORD ONLY: the decision-worker shard that owns this table (horseDecisionShard of the turn's fence) */
+    workerShard?: unknown;
+    /** RECORD ONLY: the own-VPIP floor read of this decision (horseDecisionOwnVpipOf of its snapshot's game state) */
+    ownVpip?: unknown;
+    /** RECORD ONLY: OpponentHudStore opponentKnowledgeHeldBySeat of this decision's snapshot, kept beside it */
+    knowledgeHeld?: unknown;
   }
 ): HorseDecisionRecordEntry | null {
   try {
@@ -519,6 +1077,24 @@ export function horseDecisionRecordEntry(
     const rt = cleanLabels(c?.rt, HORSE_DECISION_ROUTE_TRAIL_MAX);
     const ev = cleanEv(c?.ev);
     const op = optionReceiptLabels(node.optionReceipts);
+    const hi = cleanHudReadInstants(node.hudReadInstants);
+    const or = cleanOpponentRecords(c?.or);
+    const cs = cleanBudgetStops(c?.cs);
+    const gs = cleanGovernorScale(c?.gs);
+    const sk = c?.sk === 1;
+    const om = cleanHorseDecisionRecordView(c?.om);
+    const w =
+      typeof node.workerShard === 'number' &&
+      Number.isInteger(node.workerShard) &&
+      node.workerShard >= 0 &&
+      node.workerShard <= HORSE_DECISION_WORKER_SHARD_MAX
+        ? node.workerShard
+        : undefined;
+    const ov = cleanOwnVpip(node.ownVpip);
+    const kh = cleanOpponentRecords(node.knowledgeHeld);
+    const b = isHorseDecisionBranch(c?.b) ? c.b : undefined;
+    const ba = b === undefined ? null : horseDecisionActionKind(c?.ba);
+    const inputs = b === undefined ? undefined : cleanInputs(c?.in);
     return {
       o,
       s,
@@ -529,6 +1105,18 @@ export function horseDecisionRecordEntry(
       ...(rt ? { rt } : {}),
       ...(op ? { op } : {}),
       ...(ev ? { ev } : {}),
+      ...(hi ? { hi } : {}),
+      ...(or ? { or } : {}),
+      ...(cs ? { cs } : {}),
+      ...(gs !== undefined ? { gs } : {}),
+      ...(sk ? { sk: 1 as const } : {}),
+      ...(om ? { om } : {}),
+      ...(w !== undefined ? { w } : {}),
+      ...(ov ? { ov } : {}),
+      ...(kh ? { kh } : {}),
+      ...(b !== undefined ? { b } : {}),
+      ...(ba !== null ? { ba } : {}),
+      ...(inputs ? { in: inputs } : {}),
     };
   } catch {
     return null;
@@ -547,10 +1135,17 @@ export function noteHorseDecisionRecord(
   node: Parameters<typeof horseDecisionRecordEntry>[1]
 ): void {
   try {
-    if (!Array.isArray(list) || list.length >= HORSE_DECISION_RECORDS_PER_HAND_MAX) return;
+    if (!Array.isArray(list)) return;
     if (typeof userId !== 'string' || userId.length === 0) return;
     const entry = horseDecisionRecordEntry(core, node);
-    if (entry !== null) list.push({ userId, entry });
+    if (entry === null) return;
+    if (list.length < HORSE_DECISION_RECORDS_PER_HAND_MAX) {
+      list.push({ userId, entry });
+      return;
+    }
+    // full: the decision is not kept, and it is counted on the last kept record (the row writes the count)
+    const last = list[list.length - 1];
+    list[list.length - 1] = { ...last, cut: cutCount(last?.cut) + 1 };
   } catch {
     /* a record is evidence; it never endangers the action being taken */
   }
@@ -562,19 +1157,205 @@ export function horseDecisionRecordsCopy(list: unknown): PendingHorseDecisionRec
     if (!Array.isArray(list) || list.length === 0) return undefined;
     return (list as PendingHorseDecisionRecord[])
       .slice(0, HORSE_DECISION_RECORDS_PER_HAND_MAX)
-      .map((p) => ({ userId: p.userId, entry: p.entry }));
+      .map((p) =>
+        cutCount(p.cut) > 0
+          ? { userId: p.userId, entry: p.entry, cut: cutCount(p.cut) }
+          : { userId: p.userId, entry: p.entry }
+      );
   } catch {
     return undefined;
   }
 }
 
+/** A cut count read back from a pending record: a whole number of at least 0, else 0. */
+function cutCount(v: unknown): number {
+  return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : 0;
+}
+
 const VARIANT = /^[a-z0-9_]{1,32}$/;
 const OPTION_TEXT = /^([A-Za-z][A-Za-z0-9]{0,63}):([a-z_]+)>([a-z_]+)$/;
 
+/** What horseDecisionRecordEntry is called with: the worker's core and the table's node. */
+export interface HorseDecisionRecordEntryInputs {
+  core: Record<string, unknown>;
+  node: Parameters<typeof horseDecisionRecordEntry>[1];
+}
+
+const toCore =
+  (key: string) =>
+  (value: unknown, into: HorseDecisionRecordEntryInputs): void => {
+    into.core[key] = value;
+  };
+
+/**
+ * THE ONE DECLARED FIELD LIST OF A STORED ENTRY (2026-12-20, PLO lead-24 worker recrow24). RECORD ONLY.
+ *
+ * Every key a stored entry may carry, and where horseDecisionRecordEntry reads it from (the worker's core or the
+ * table's node). The row step (horseDecisionRecordRow) re-cleans each entry by turning it back into those inputs
+ * through THIS table and calling horseDecisionRecordEntry again, so the row carries exactly what the entry carried.
+ *
+ * WHY: until this date the row step rebuilt each entry from a hand-written list ({ r, rt, ev } plus seat, ordinal,
+ * action and option receipts). #13692 (or, cs, gs, sk, w) and #13676 (hi) added fields to the entry and not to that
+ * list, so from December 19 1:01 AM every one of them was dropped just before the write: 0 of 101,348 stored records
+ * carried any. The laws tested the entry, not the written row.
+ *
+ * GUARD: the table is mapped over every key of HorseDecisionRecordEntry (`-?`), so a field added to the entry type and
+ * not here fails the type check; and the law aStoredDecisionRecordKeepsEveryEntryField takes a full entry through
+ * entry -> row -> the exact JSON handed to the database (and the spill) and fails on any declared field missing.
+ */
+const ENTRY_FIELD_INPUTS: {
+  readonly [K in keyof HorseDecisionRecordEntry]-?: (
+    value: unknown,
+    into: HorseDecisionRecordEntryInputs
+  ) => void;
+} = {
+  o: (v, into) => {
+    into.node.actionOrdinal = v;
+  },
+  s: (v, into) => {
+    into.node.seat = v;
+  },
+  a: (v, into) => {
+    into.node.executed = v;
+  },
+  d: (v, into) => {
+    into.node.decided = v;
+  },
+  fb: (v, into) => {
+    into.node.fallback = v === 1;
+  },
+  r: toCore('r'),
+  rt: toCore('rt'),
+  op: (v, into) => {
+    into.node.optionReceipts = Array.isArray(v)
+      ? (v as unknown[]).map((t) => {
+          const m = typeof t === 'string' ? OPTION_TEXT.exec(t) : null;
+          return m ? { option: m[1], before: m[2] === 'none' ? null : m[2], after: m[3] } : null;
+        })
+      : undefined;
+  },
+  ev: toCore('ev'),
+  hi: (v, into) => {
+    into.node.hudReadInstants = v;
+  },
+  or: toCore('or'),
+  cs: toCore('cs'),
+  gs: toCore('gs'),
+  sk: toCore('sk'),
+  om: toCore('om'),
+  w: (v, into) => {
+    into.node.workerShard = v;
+  },
+  ov: (v, into) => {
+    into.node.ownVpip = v;
+  },
+  kh: (v, into) => {
+    into.node.knowledgeHeld = v;
+  },
+  b: toCore('b'),
+  ba: toCore('ba'),
+  in: toCore('in'),
+};
+
+/**
+ * WHICH DECLARED FIELDS EVERY STORED ENTRY CARRIES (2026-12-20, harden24). RECORD ONLY; read by the production
+ * read-back scripts/ops/horse-decision-record-readback.mjs, which a record-field PR must pass on the live build before
+ * it is called done (docs/horse-root-causes.d/a-record-field-pr-stored-nothing-for-two-days.md):
+ *   always           every Horse decision record carries it (o, s, a, r; or: the deciding worker's opponent record
+ *                    sizes, one pair per live opponent; w: the deciding shard, passed by every call site). The
+ *                    read-back FAILS when one of these is stored on 0 decisions since the build booted.
+ *   when_it_applies  carried only when the decision had it (a fallback, a route trail, a receipt, an EV, a HUD
+ *                    packet, a stopped evaluation, a governor scale, a skipped shadow stage). Reported, never failed.
+ * Mapped over every key of the entry, so a new field does not compile until it is classed here.
+ */
+export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
+  readonly [K in keyof HorseDecisionRecordEntry]-?: 'always' | 'when_it_applies';
+} = Object.freeze({
+  o: 'always',
+  s: 'always',
+  a: 'always',
+  d: 'when_it_applies',
+  fb: 'when_it_applies',
+  r: 'always',
+  rt: 'when_it_applies',
+  op: 'when_it_applies',
+  ev: 'when_it_applies',
+  hi: 'when_it_applies',
+  or: 'always',
+  cs: 'when_it_applies',
+  gs: 'when_it_applies',
+  sk: 'when_it_applies',
+  om: 'when_it_applies',
+  w: 'always',
+  ov: 'when_it_applies',
+  kh: 'when_it_applies',
+  b: 'when_it_applies',
+  ba: 'when_it_applies',
+  in: 'when_it_applies',
+});
+
+/** Every key a stored entry may carry, in the order they are declared. */
+export const HORSE_DECISION_RECORD_ENTRY_FIELDS = Object.freeze(
+  Object.keys(ENTRY_FIELD_INPUTS)
+) as readonly (keyof HorseDecisionRecordEntry)[];
+
+/**
+ * A stored entry turned back into the inputs horseDecisionRecordEntry takes, through ENTRY_FIELD_INPUTS, or null when
+ * it is not an object. Every declared field is carried; nothing else is. Never throws.
+ */
+export function horseDecisionRecordEntryInputs(
+  entry: unknown
+): HorseDecisionRecordEntryInputs | null {
+  try {
+    if (!entry || typeof entry !== 'object') return null;
+    const e = entry as Record<string, unknown>;
+    const into: HorseDecisionRecordEntryInputs = {
+      core: {},
+      node: { seat: undefined, actionOrdinal: undefined, executed: undefined },
+    };
+    for (const key of HORSE_DECISION_RECORD_ENTRY_FIELDS)
+      if (e[key] !== undefined) ENTRY_FIELD_INPUTS[key](e[key], into);
+    return into;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The hand's records as the row stores them: all of them when they fit the table's check (at most 400 elements and
+ * HORSE_DECISION_RECORDS_ROW_BYTES_MAX bytes as Postgres prints them) and nothing was cut before; otherwise the
+ * records that fit, in order, and the cut marker `{ cut: n }` as the last element (n = every record of the hand not
+ * stored: left out here plus `cutBefore`, noted after the hand's list was full). Never shortens a record.
+ */
+export function horseDecisionRecordsThatFit(
+  entries: readonly HorseDecisionRecordEntry[],
+  cutBefore = 0
+): Array<HorseDecisionRecordEntry | HorseDecisionRecordCutMarker> {
+  const sizes = entries.map((e) => horseDecisionJsonbTextBytes(e));
+  const total = 2 + sizes.reduce((a, b) => a + b, 0) + 2 * Math.max(0, entries.length - 1);
+  if (
+    cutBefore === 0 &&
+    entries.length <= HORSE_DECISION_RECORDS_PER_HAND_MAX &&
+    total <= HORSE_DECISION_RECORDS_ROW_BYTES_MAX
+  )
+    return [...entries];
+  const kept: Array<HorseDecisionRecordEntry | HorseDecisionRecordCutMarker> = [];
+  let bytes = 2;
+  for (let i = 0; i < entries.length; i++) {
+    if (kept.length >= HORSE_DECISION_RECORDS_PER_HAND_MAX - 1) break;
+    const add = sizes[i] + (kept.length > 0 ? 2 : 0);
+    if (bytes + add > HORSE_DECISION_RECORDS_ROW_BYTES_MAX - CUT_MARKER_RESERVE_BYTES) break;
+    kept.push(entries[i]);
+    bytes += add;
+  }
+  kept.push({ cut: entries.length - kept.length + cutBefore });
+  return kept;
+}
+
 /**
  * The one row a hand writes, or null. HORSES ONLY: a record is kept only when the roster names its player a Horse
- * (isHorse === true); an unknown roster keeps nothing. Each entry is rebuilt from its closed fields again; the
- * player id never leaves this function. Never throws.
+ * (isHorse === true); an unknown roster keeps nothing. Each entry is rebuilt from its closed fields again, every declared
+ * field through ENTRY_FIELD_INPUTS (none is dropped); the player id never leaves this function. Never throws.
  */
 export function horseDecisionRecordRow(
   handId: unknown,
@@ -602,36 +1383,20 @@ export function horseDecisionRecordRow(
         ? new Date(meta.playedAt)
         : null;
     if (played === null || !Number.isFinite(played.getTime())) return null;
-    const decisions: HorseDecisionRecordEntry[] = [];
+    const rebuiltAll: HorseDecisionRecordEntry[] = [];
     const ordinals = new Set<number>();
+    let cut = 0;
     for (const p of records) {
-      if (decisions.length >= HORSE_DECISION_RECORDS_PER_HAND_MAX) break;
       if (!p || typeof p !== 'object' || !horses.has(p.userId)) continue;
-      const e = p.entry as unknown as Record<string, unknown> | null;
-      if (!e || typeof e !== 'object') continue;
-      const rebuilt = horseDecisionRecordEntry(
-        { r: e.r, rt: e.rt, ev: e.ev },
-        {
-          seat: e.s,
-          actionOrdinal: e.o,
-          executed: e.a,
-          decided: e.d ?? e.a,
-          fallback: e.fb === 1,
-          optionReceipts: Array.isArray(e.op)
-            ? (e.op as unknown[]).map((t) => {
-                const m = typeof t === 'string' ? OPTION_TEXT.exec(t) : null;
-                return m
-                  ? { option: m[1], before: m[2] === 'none' ? null : m[2], after: m[3] }
-                  : null;
-              })
-            : undefined,
-        }
-      );
+      cut += cutCount(p.cut);
+      const inputs = horseDecisionRecordEntryInputs(p.entry);
+      const rebuilt = inputs === null ? null : horseDecisionRecordEntry(inputs.core, inputs.node);
       if (rebuilt === null || ordinals.has(rebuilt.o)) continue;
       ordinals.add(rebuilt.o);
-      decisions.push(rebuilt);
+      rebuiltAll.push(rebuilt);
     }
-    if (decisions.length === 0) return null;
+    if (rebuiltAll.length === 0) return null;
+    const decisions = horseDecisionRecordsThatFit(rebuiltAll, cut);
     return {
       hand_id: handId,
       played_at: played.toISOString(),

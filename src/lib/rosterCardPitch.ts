@@ -29,7 +29,17 @@ export const ROSTER_CARD_PITCH_TIERS: ReadonlyArray<{ maxWidth: number; pitch: n
   { maxWidth: 719, pitch: 253 },
 ];
 
-export function rosterCardPitchFor(viewportWidth: number): number {
+export function rosterCardPitchFor(
+  viewportWidth: number,
+  layout: 'directory' | 'selectable' = 'selectable'
+): number {
+  // Minimum pitch only. useRosterWindow measures cards that grow for extra
+  // readings, larger text, long names and full-precision amounts.
+  if (layout === 'directory') {
+    if (viewportWidth <= 360) return 148;
+    if (viewportWidth <= 480) return 138;
+    return 134;
+  }
   if (!Number.isFinite(viewportWidth)) return ROSTER_CARD_PITCH_DEFAULT;
   for (const tier of ROSTER_CARD_PITCH_TIERS) {
     if (viewportWidth <= tier.maxWidth) return tier.pitch;

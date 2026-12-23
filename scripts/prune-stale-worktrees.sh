@@ -65,6 +65,9 @@ cd "$REPO_ROOT"
 # Without the helper nothing is removed (fail closed).
 GUARDED_DELETE="${GUARDED_DELETE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../operations/ops-mac/guarded-delete.py}"
 GUARD_LOG="${GUARDED_DELETE_LOG:-$HOME/Library/Logs/smarter-guarded-delete.log}"
+# The safe pruner beside this script (never "$REPO_ROOT/scripts/ops/...", see the end of this file). It also
+# answers whether a tree carries a keep marker, so it is resolved before the loop.
+SAFE_PRUNE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ops/safe-worktree-prune.mjs"
 # Never start a long-lived fsmonitor daemon in a tree this pass only looks at.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false
 CANDIDATES=$(mktemp "${TMPDIR:-/tmp}/prune-candidates.XXXXXX")
@@ -144,6 +147,15 @@ while read -r WT; do
     echo "SQUASHED          $WT   <- content already on ${UPSTREAM_REF} under another sha"
   fi
 
+  # KEEP MARKER (2026-12-18): clean, pushed and idle is also exactly how a tree pinned for a later grade
+  # looks. A fresh keep marker on its registration keeps it; only exit 3 means "no marker", and a helper
+  # that is missing or cannot tell keeps the tree (fail closed).
+  node "$SAFE_PRUNE" --is-kept "$WT" >/dev/null 2>&1 && MARK=0 || MARK=$?
+  if [ "$MARK" != 3 ]; then
+    echo "KEEP  (marker)    $WT"
+    KEPT_ACTIVE=$((KEPT_ACTIVE+1)); continue
+  fi
+
   if [ "$DRY_RUN" = "1" ]; then
     echo "PRUNE (dry-run)   $WT"
     REMOVED=$((REMOVED+1))
@@ -188,7 +200,6 @@ fi
 # "$REPO_ROOT/scripts/ops/...": the janitor runs this file (from origin/main)
 # against clones that have no such helper or an old checkout of it. Missing
 # helper: nothing is pruned, and it says so.
-SAFE_PRUNE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ops/safe-worktree-prune.mjs"
 if [ ! -f "$SAFE_PRUNE" ]; then
   echo "PRUNE REFUSED: $SAFE_PRUNE is missing; registrations left untouched (fail closed)"
 elif [ "$DRY_RUN" = "1" ]; then

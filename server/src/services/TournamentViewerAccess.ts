@@ -23,6 +23,7 @@
  * an admission and not a refusal: the caller retries and joins nothing yet.
  */
 import { supabase } from './supabase.js';
+import { readClubScopeIdsCoalesced } from './clubScopeIdsCache.js';
 
 export type TournamentViewerVerdict = 'allowed' | 'refused' | 'unavailable';
 
@@ -68,7 +69,9 @@ export async function tournamentViewerVerdict(
     if (club.asset !== 'chips' || club.is_platform === true) return 'refused';
 
     const [scope, memberships, overseer] = await Promise.all([
-      supabase.rpc('fn_club_scope_ids', { p_club_id: scopeId }),
+      readClubScopeIdsCoalesced(supabase, scopeId, () =>
+        supabase.rpc('fn_club_scope_ids', { p_club_id: scopeId })
+      ),
       supabase
         .from('club_members')
         .select('club_id, status')

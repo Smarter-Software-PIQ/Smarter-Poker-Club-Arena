@@ -53,26 +53,76 @@ const CRITICAL_CHUNKS: Array<() => Promise<any>> = [
 ];
 
 /**
- * Should we speculatively download anything at all?
- *
- * Preloading is a bet that bandwidth is cheap. On a metered or slow connection
- * that bet is simply wrong: the user pays for chunks they may never navigate
- * to, and those fetches compete with the requests the current page actually
- * needs. `navigator.connection` is not implemented everywhere (Safari, Firefox),
- * so an absent API is treated as "proceed" — this guard only suppresses
- * preloading when the browser explicitly tells us the connection is poor or
- * metered.
+ * Detect mobile / touch-primary devices so speculative boot bulk-preloading of
+ * 10 page bundles does not saturate constrained radios or memory on iOS Safari
+ * (which lacks `navigator.connection`) or <=4GB / <=4-core mobile hardware.
  */
-function shouldPreload(): boolean {
+function isMobileOrCoarsePointerDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
-  const connection = (navigator as any).connection;
-  if (!connection) return true; // API unavailable — assume a normal connection
-  if (connection.saveData === true) return false; // Data Saver is an explicit "no"
-  const effectiveType = connection.effectiveType;
-  // Only '4g' (which is what Chrome reports for wifi and ethernet too) is fast
-  // enough to justify speculative downloads. 'slow-2g' / '2g' / '3g' are not.
-  if (typeof effectiveType === 'string' && effectiveType !== '4g') return false;
-  return true;
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches
+  ) {
+    return true;
+  }
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) {
+    return true;
+  }
+  // iPadOS 13+ desktop-class UA with multi-touch hardware
+  if (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns true when speculative boot bulk-preloading of all 10 page bundles
+ * should be skipped, leaving explicit on-hover/on-intent `preloadRoute()` active.
+ */
+export function shouldSkipBulkChunkPreload(): boolean {
+  if (typeof navigator === 'undefined') return true;
+  const nav = navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+    deviceMemory?: number;
+  };
+  const connection = nav.connection;
+  const isMobile = isMobileOrCoarsePointerDevice();
+
+  if (connection) {
+    if (connection.saveData === true) return true;
+    const effectiveType = connection.effectiveType;
+    if (typeof effectiveType === 'string' && effectiveType !== '4g') return true;
+  } else if (isMobile) {
+    // iOS Safari / WebKit lacks Network Information API; never assume an unmetered
+    // desktop link on mobile when connection telemetry is absent.
+    return true;
+  }
+
+  if (isMobile) {
+    const deviceMemory = nav.deviceMemory;
+    if (typeof deviceMemory === 'number' && deviceMemory > 0 && deviceMemory <= 4) {
+      return true;
+    }
+    const cores = nav.hardwareConcurrency;
+    if (typeof cores === 'number' && cores > 0 && cores <= 4) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function shouldPreload(): boolean {
+  return !shouldSkipBulkChunkPreload();
+}
+
+/** Test-only: reset one-shot session flags and warmed route keys. */
+export function __resetChunkPreloaderForTests(): void {
+  preloaded = false;
+  warmedKeys.clear();
+  intentCache.clear();
 }
 
 /**

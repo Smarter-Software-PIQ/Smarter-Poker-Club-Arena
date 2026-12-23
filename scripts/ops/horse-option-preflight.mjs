@@ -4,10 +4,13 @@
 //
 //   node scripts/ops/horse-option-preflight.mjs <option> [--base origin/main] [--root <tree>]
 //        [--no-tests] [--no-tsc] [--no-pins] [--flag-off-report <file>] [--run-flag-off --scratch <dir>]
-//        [--workers <n>] [--json <report.json>]
+//        [--workers <n>] [--json <report.json>] [--no-fetch]
 //
-// It only reads and runs tests: it edits no file, stages nothing, commits nothing, writes no ref and never touches
-// the database. `git merge-tree --write-tree` (the conflict check against the base) stores the would-be merge's
+// It only reads and runs tests: it edits no file, stages nothing, commits nothing and never touches the database. The
+// one ref it moves is the base's remote-tracking branch (a git fetch, so the laws run against the CURRENT base; skip
+// with --no-fetch, and the base is then still checked against the remote's tip), and the repo-wide laws
+// (scripts/ops/horse-preflight-merged-laws.mjs) run on the merge of HEAD with that base, written out to a scratch folder
+// by git archive when HEAD is behind it. `git merge-tree --write-tree` (the conflict check against the base) stores the would-be merge's
 // objects in the object database without any ref; `git gc` drops them. Exit 0 when nothing would block, 1 when a
 // FAIL was found, 2 when it could not run.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -16,17 +19,19 @@ import { platform } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as P from './horse-option-preflight-lib.mjs';
+import * as M from './horse-preflight-merged-laws.mjs';
 
 const USAGE =
-  'usage: node scripts/ops/horse-option-preflight.mjs <option> [--base origin/main] [--root <tree>] [--no-tests] [--no-tsc] [--no-pins] [--flag-off-report <file>] [--run-flag-off --scratch <dir>] [--workers <n>] [--json <file>]';
+  'usage: node scripts/ops/horse-option-preflight.mjs <option> [--base origin/main] [--root <tree>] [--no-tests] [--no-tsc] [--no-pins] [--flag-off-report <file>] [--run-flag-off --scratch <dir>] [--workers <n>] [--json <file>] [--no-fetch]';
 
 function parseArgs(argv) {
-  const a = { _: [], tests: true, tsc: true, pins: true, workers: '4' };
+  const a = { _: [], tests: true, tsc: true, pins: true, fetch: true, workers: '4' };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === '--no-tests') a.tests = false;
     else if (k === '--no-tsc') a.tsc = false;
     else if (k === '--no-pins') a.pins = false;
+    else if (k === '--no-fetch') a.fetch = false;
     else if (k === '--run-flag-off') a.runFlagOff = true;
     else if (k === '-h' || k === '--help') a.help = true;
     else if (['--base', '--root', '--json', '--flag-off-report', '--scratch', '--workers'].includes(k)) {
@@ -118,6 +123,8 @@ async function main() {
   const header = [];
   const head = git(root, ['rev-parse', 'HEAD']).out;
   const baseRef = a.base ?? (git(root, ['rev-parse', '--verify', '-q', 'origin/main']).ok ? 'origin/main' : null);
+  // the base as it is NOW on the remote: a law that landed on it since the last fetch binds this change too
+  const fresh = baseRef ? M.refreshBase(root, baseRef, { fetch: a.fetch }) : null;
   const base = baseRef ? git(root, ['rev-parse', '--verify', '-q', `${baseRef}^{commit}`]) : { ok: false };
   const t0 = Date.now();
 
@@ -153,6 +160,10 @@ async function main() {
       else results.push({ id: 'base-merge', title: T, status: P.PASS, detail: `HEAD contains ${baseRef}${dirty ? ' (uncommitted changes present)' : ''}`, remedy: '', files: [] });
     } else results.push({ id: 'base-merge', title: T, status: P.NOT_RUN, detail: `git merge-tree failed: ${tail(mt.err, 2)}`, remedy: '', files: [] });
   } else results.push({ id: 'base-merge', title: 'merges cleanly with the base', status: P.NOT_RUN, detail: `no base ref (${baseRef ?? 'origin/main missing'}); pass --base`, remedy: '', files: [] });
+  if (fresh && M.remoteOf(baseRef)) {
+    const f = M.baseFreshness({ baseRef, local: fresh.local, remote: fresh.remote });
+    results.push({ id: 'base-fresh', title: `${baseRef} is the remote's current tip (the laws run against today's base)`, status: f.status, detail: `${f.detail}${fresh.fetched ? ' (fetched now)' : a.fetch ? ' (the fetch failed)' : ' (--no-fetch)'}`, remedy: f.status === P.PASS ? '' : `git fetch ${M.remoteOf(baseRef).remote} ${M.remoteOf(baseRef).branch}, then rerun this preflight.`, files: [] });
+  }
 
   header.push(`Horse option preflight: ${option}`);
   header.push(`  tree ${root}  HEAD ${head.slice(0, 12)}  base ${baseRef ?? '-'} ${base.ok ? base.out.slice(0, 12) : ''}`);
@@ -303,6 +314,24 @@ async function main() {
         remedy: ok ? '' : `Read the failure (cd ${cwd === root ? '.' : 'server'} && npx vitest run ${s.failing[0] ?? files[0]}); fix it at its source, never weaken the test.`,
         files: s.failing.map((f) => (cwd === root ? f : `server/${f}`)),
       });
+    }
+  }
+
+  // ── the repo-wide laws on the merge with the current base (a law that landed on the base after this branch's last
+  //    check run fails here, not on main after the merge: #13875 / #13899, 2026-12-21) ──
+  if (!a.tests) results.push({ id: 'merged-laws', title: 'repo-wide laws on the merge with the current base', status: P.NOT_RUN, detail: '--no-tests given', remedy: 'Run without --no-tests before the push.', files: [] });
+  else if (!base.ok) results.push({ id: 'merged-laws', title: 'repo-wide laws on the merge with the current base', status: P.NOT_RUN, detail: 'no base ref', remedy: 'pass --base', files: [] });
+  else if (behind === 0) results.push(M.runMergedLaws({ root, where: root, label: `HEAD contains ${baseRef}`, run, workers: a.workers }));
+  else if (!mergeTree) results.push({ id: 'merged-laws', title: 'repo-wide laws on the merge with the current base', status: P.NOT_RUN, detail: 'HEAD does not merge cleanly with the base (see base-merge)', remedy: `git merge ${baseRef}, then rerun.`, files: [] });
+  else {
+    let dir = null;
+    try {
+      dir = M.materializeTree(root, mergeTree, a.scratch ?? process.env.TMPDIR ?? undefined);
+      results.push(M.runMergedLaws({ root, where: dir, label: `merge of HEAD and ${baseRef} ${base.out.slice(0, 12)}`, run, workers: a.workers }));
+    } catch (e) {
+      results.push({ id: 'merged-laws', title: 'repo-wide laws on the merge with the current base', status: P.NOT_RUN, detail: String(e?.message ?? e).slice(0, 300), remedy: `git merge ${baseRef} and rerun (the laws then run on the working tree).`, files: [] });
+    } finally {
+      if (dir) spawnSync('rm', ['-rf', dir]);
     }
   }
 

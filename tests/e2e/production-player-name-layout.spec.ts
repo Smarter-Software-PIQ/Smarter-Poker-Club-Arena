@@ -118,7 +118,7 @@ test('live spectator player names stay complete on one line inside their plates'
         } catch {
           /* Refuse unknown writes. */
         }
-        if (!isReadOnlySpectatorSocketType(type)) {
+        if (!isReadOnlySpectatorSocketType(type, message)) {
           participation.push(`websocket:${type || 'unreadable'}`);
           return;
         }

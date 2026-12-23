@@ -29,6 +29,12 @@ export async function fetchTournamentResult(
     isSpin: false,
   };
 
+  // Guest spectators carry the sentinel userId "guest" (never a Postgres UUID);
+  // skip the query cleanly instead of raising a 22P02 invalid-uuid error.
+  if (!tournamentId || !userId || userId === 'guest' || userId.startsWith('guest-')) {
+    return empty;
+  }
+
   try {
     /* AUDIT 2026-08-20 — entrants is COUNTED, not read off the tournament row.
 

@@ -131,6 +131,9 @@ function standbyShell(body: string, files: Record<string, unknown> = {}) {
       [
         '-c',
         'source "$1"; STATE_DIR="$2"; LOG_DIR="$2/logs"; ' +
+          // Run as root, the script turns on its real host checks (`id -u` = 0: egress lock,
+          // lock capacity, log rotation), so 23 cases failed for a root user and nobody else.
+          'id() { if [ "$*" = "-u" ]; then echo 1000; else command id "$@"; fi; }; ' +
           // GNU date is `date` on the Backup host and `gdate` on the Ops Mac (BSD date has no -d).
           'if ! date -u -d \'-1 day\' +%s >/dev/null 2>&1 && command -v gdate >/dev/null 2>&1; then date() { gdate "$@"; }; fi; ' +
           body,
@@ -204,7 +207,12 @@ describe('the Backup Engine refuses partial restores and proves automatic recove
     const result = spawnSync(
       'python3',
       ['-B', '-m', 'unittest', '-v', 'server/standby/test_lightning_eviction_invariants.py'],
-      { cwd: root('.'), encoding: 'utf8', timeout: 60000 }
+      {
+        cwd: root('.'),
+        encoding: 'utf8',
+        timeout: 60000,
+        env: { ...process.env, LC_ALL: 'C', LANG: 'C' },
+      }
     );
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
   }, 65000);

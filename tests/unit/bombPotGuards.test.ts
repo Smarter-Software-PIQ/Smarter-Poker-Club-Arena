@@ -254,7 +254,12 @@ describe('ROUND 5 (2026-08-28) — clone hygiene and manual-trigger ordering', (
   it('the scheduler decides BEFORE the manual flag is read', () => {
     // Cost (no extra round trip on hands that are already bombs) AND intent
     // (a host's extra-bomb request is not swallowed by a scheduled one).
-    const schedIdx = DEALING.indexOf('let decision: BombPotDecision = this.bombPotScheduler');
+    const prepareIdx = DEALING.indexOf(
+      'const nextScheduler = this.bombPotScheduler.forPreparation()'
+    );
+    const schedIdx = DEALING.indexOf('let decision: BombPotDecision = nextScheduler.noteHandStart');
+    expect(prepareIdx).toBeGreaterThan(-1);
+    expect(schedIdx).toBeGreaterThan(prepareIdx);
     const manualIdx = DEALING.indexOf('bomb_pot_manual_pending');
     expect(schedIdx).toBeGreaterThan(-1);
     expect(manualIdx).toBeGreaterThan(schedIdx);
@@ -747,7 +752,7 @@ describe('ROUND 8 (2026-08-29) — the last of the open items', () => {
     // next column - it is the COLUMN being read that matters, not the list's end.)
     expect(BASE).toMatch(/bomb_pot_announce_seconds, bomb_pot_manual_pending['|,]/);
     // And the per-hand claim only runs when something is actually armed.
-    expect(DEALING).toMatch(/this\.manualBombPushed &&/);
+    expect(DEALING).toMatch(/\(this\.manualBombPushed \|\| this\.claimedManualBomb\) &&/);
     // Closed with the engine that opened it.
     expect(BASE).toMatch(/this\.unsubscribeManualBomb\(\);/);
   });

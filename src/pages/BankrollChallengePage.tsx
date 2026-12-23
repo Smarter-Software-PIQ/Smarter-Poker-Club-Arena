@@ -38,6 +38,8 @@ interface ChallengeStatus {
   started_at?: string | null;
   expires_at?: string | null;
   time_limit_days?: number;
+  target_amount?: number;
+  vip_target_upgraded?: boolean;
 }
 
 interface BoardSignup {
@@ -66,6 +68,7 @@ interface BoardEntry {
   club: string | null;
   started_at: string;
   expires_at?: string | null;
+  target_amount?: number;
   status: 'active' | 'completed' | 'ended';
   ended_reason: string | null;
   ended_at: string | null;
@@ -125,18 +128,24 @@ function statusLine(data: ChallengeStatus): {
       tone: 'empty',
     };
   }
+  const targetChips = exactChips(data.target_amount ?? BANKROLL_CHALLENGE.targetAmount);
   if (data.status === 'completed') {
     return {
       title: 'Challenge Complete',
       message: data.bonus_paid
-        ? 'You Turned 25 Chips Into 1,000. Your 2,500 Chip Bonus Is In Your Club Wallet.'
-        : 'You Turned 25 Chips Into 1,000. Your 2,500 Chip Bonus Is Being Added To Your Club Wallet.',
+        ? `You Turned 25 Chips Into ${targetChips}. Your 2,500 Chip Bonus Is In Your Club Wallet.`
+        : `You Turned 25 Chips Into ${targetChips}. Your 2,500 Chip Bonus Is Being Added To Your Club Wallet.`,
       tone: 'empty',
     };
   }
   if (data.status === 'ended') {
     const why =
-      BANKROLL_CHALLENGE_ENDED_REASON[data.ended_reason ?? ''] ?? 'A Challenge Rule Was Broken';
+      data.ended_reason === 'expired' &&
+      (data.target_amount ?? BANKROLL_CHALLENGE.targetAmount) ===
+        BANKROLL_CHALLENGE.vipPromoTargetAmount
+        ? 'The 45-Day Challenge Time Limit Expired Before Reaching 1,500 Chips'
+        : (BANKROLL_CHALLENGE_ENDED_REASON[data.ended_reason ?? ''] ??
+          'A Challenge Rule Was Broken');
     return {
       title: 'Challenge Ended',
       message: `Your Challenge Ended Because ${why}.`,
@@ -152,8 +161,7 @@ function statusLine(data: ChallengeStatus): {
   }
   return {
     title: 'Challenge In Progress',
-    message:
-      'Grow Your Wallet To 1,000 Chips Within 45 Days. Chips On A Table Count When They Return To Your Wallet.',
+    message: `Grow Your Wallet To ${targetChips} Chips Within 45 Days. Chips On A Table Count When They Return To Your Wallet.`,
     tone: 'empty',
   };
 }
@@ -256,7 +264,11 @@ export default function BankrollChallengePage() {
       value: data?.enrolled ? exactChips(data.wallet_balance ?? 0) : 'Not Started',
       tone: data?.enrolled && data.status === 'active' ? 'live' : undefined,
     },
-    { id: 'target', label: 'Target', value: exactChips(BANKROLL_CHALLENGE.targetAmount) },
+    {
+      id: 'target',
+      label: 'Target',
+      value: exactChips(data?.target_amount ?? BANKROLL_CHALLENGE.targetAmount),
+    },
     { id: 'bonus', label: 'Bonus', value: exactChips(BANKROLL_CHALLENGE.bonusAmount) },
     {
       id: 'time-limit',
@@ -308,6 +320,25 @@ export default function BankrollChallengePage() {
           />
         )}
         {line && <ArenaState tone={line.tone} title={line.title} message={line.message} />}
+        {data?.enrolled &&
+          data.status === 'active' &&
+          (data.target_amount ?? BANKROLL_CHALLENGE.targetAmount) ===
+            BANKROLL_CHALLENGE.vipPromoTargetAmount && (
+            <p className="bankroll-challenge-page__note">
+              {vipUsd(1)} VIP Signup Promo Accepted (500 Diamonds And 25 Chips): Your Payout Target
+              Is 1,500 Chips For The 2,500 Chip Bonus.
+            </p>
+          )}
+        {data?.enrolled &&
+          data.status === 'active' &&
+          (data.target_amount ?? BANKROLL_CHALLENGE.targetAmount) ===
+            BANKROLL_CHALLENGE.targetAmount && (
+            <p className="bankroll-challenge-page__note">
+              VIP Notice: Joining The {vipUsd(1)} First Month Of VIP (500 Diamonds And 25 More
+              Chips) Keeps Your Challenge Active And Increases Your Target From 1,000 To 1,500 Chips
+              If Accepted.
+            </p>
+          )}
         {data?.enrolled && data.status === 'active' && data.expires_at && (
           <p className="bankroll-challenge-page__note">
             Challenge Deadline:{' '}
@@ -452,7 +483,7 @@ export default function BankrollChallengePage() {
                 <li key={row.user_id}>
                   <ArenaRow
                     title={row.username ?? 'Player'}
-                    line={`${row.club ?? 'Club'}, Wallet ${exactChips(row.wallet_balance)}, ${Math.floor(row.progress_pct ?? 0)} Percent Of 1,000`}
+                    line={`${row.club ?? 'Club'}, Wallet ${exactChips(row.wallet_balance)}, ${Math.floor(row.progress_pct ?? 0)} Percent Of ${exactChips(row.target_amount ?? BANKROLL_CHALLENGE.targetAmount)}`}
                     signal={
                       row.status === 'active'
                         ? 'Active'

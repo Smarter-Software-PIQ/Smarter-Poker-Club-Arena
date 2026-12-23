@@ -16,14 +16,15 @@
  * equivalent, and each says what it is standing in for.
  */
 
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import GameCreationActions from '../../src/components/club/GameCreationActions';
 import {
+  COUNT_UNKNOWN,
   CLUB_IDENTITY_CANVAS,
   CLUB_IDENTITY_ZONES,
   ClubIdentityCard,
@@ -161,6 +162,43 @@ describe('the create-game row', () => {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 describe('the club identity card', () => {
+  it('keeps live club, player, invite and wallet actions separate on the membership card', () => {
+    const onCopyClubId = vi.fn();
+    const onCopyPlayerId = vi.fn();
+    const onShare = vi.fn();
+    const props = {
+      clubName: 'Kings Club',
+      pokerAlias: 'KingFish',
+      playerId: 'RF42',
+      clubId: 25450,
+      onCopyClubId,
+      onCopyPlayerId,
+      onShare,
+      wallet: <a href="/wallet">Player Wallet Balance</a>,
+    };
+    const view = render(<ClubIdentityCard {...props} playersPlaying={199} />);
+    expect(view.getByRole('heading', { name: 'Kings Club' })).toBeTruthy();
+    expect(view.getByRole('link').getAttribute('href')).toBe('/wallet');
+    expect(view.getByText('199')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: 'Copy Club ID 25450' }));
+    fireEvent.click(view.getByRole('button', { name: 'Copy Player ID RF42' }));
+    fireEvent.click(view.getByRole('button', { name: 'Share & Invite' }));
+    expect(onCopyClubId).toHaveBeenCalledTimes(1);
+    expect(onCopyPlayerId).toHaveBeenCalledTimes(1);
+    expect(onShare).toHaveBeenCalledTimes(1);
+    view.rerender(
+      <ClubIdentityCard
+        {...props}
+        playersPlaying={COUNT_UNKNOWN}
+        playerId={null}
+        onCopyPlayerId={undefined}
+      />
+    );
+    expect(view.getByText('Unavailable')).toBeTruthy();
+    expect(view.queryByText('199')).toBeNull();
+    expect(view.queryByRole('button', { name: /Copy Player/ })).toBeNull();
+  });
+
   const renderCard = (clubName = 'Deep Stack Society') =>
     render(
       <ClubIdentityCard

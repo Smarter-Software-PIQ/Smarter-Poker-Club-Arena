@@ -23,6 +23,8 @@ import { useWalletStore } from '../stores/useWalletStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useUserStore } from '../stores/useUserStore';
 import { realtimeChannelService } from '../services/RealtimeChannelService';
+import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
+import { bumpWalletMutationEpoch } from '../lib/walletLiveSync';
 import { supabase } from '../lib/supabase';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { reportError, reportWarning } from '../utils/errorReporter';
@@ -299,6 +301,7 @@ export type BusEventType =
   | 'DATA_MUTATED'
   | 'CHAT_MESSAGE_RECEIVED'
   | 'TOURNAMENT_REGISTERED'
+  | 'TOURNAMENT_UNREGISTERED'
   | 'ANTI_CHEAT_FLAG_CREATED'
   | 'ANNOUNCEMENT_CREATED' // @deprecated: no emitters or subscribers — reserved for future use
   | 'CREDIT_UPDATED'
@@ -1196,6 +1199,12 @@ export interface BusPayloadMap {
     unionId?: string;
     userId?: string;
   };
+  TOURNAMENT_UNREGISTERED: {
+    tournamentId: string;
+    clubId?: string;
+    unionId?: string;
+    userId?: string;
+  };
   ANTI_CHEAT_FLAG_CREATED: { clubId: string; flagId?: string; severity?: string };
   ANNOUNCEMENT_CREATED: { clubId: string; action?: string };
   // Phase 4: Remaining native page event payloads
@@ -1730,35 +1739,63 @@ class MasterBusCore {
   ): void {
     if (fromBroadcast && MasterBusCore.LOCAL_ONLY_EVENTS.has(type)) return;
 
-    // Private account invalidations can also travel over this browser's shared
-    // BroadcastChannel. Refuse another account before any subscriber sees them.
+    // Private account and wallet invalidations can also travel over this browser's
+    // shared BroadcastChannel. Refuse another account before any subscriber sees them.
     if (
       [
         'PROFILE_UPDATED',
         'SETTINGS_UPDATED',
         'DIAMOND_BALANCE_CHANGED',
+        'BALANCE_UPDATED',
+        'WALLET_REFRESHED',
+        'CHIPS_ADDED',
+        'CHIPS_DISTRIBUTED',
+        'CHIPS_WITHDRAWN',
         'NOTIFICATION_READ',
         'NOTIFICATION_DISMISSED',
         'NOTIFICATION_PREFS_CHANGED',
       ].includes(type)
     ) {
-      const account = payload as { userId?: string; source?: string };
-      const privateProfile =
-        account.source === 'profile-account' || account.source === 'appearance-signal';
-      if (type !== 'PROFILE_UPDATED' || privateProfile) {
-        const currentUserId = useUserStore.getState().user?.id;
-        const isNotifEvent =
-          type === 'NOTIFICATION_READ' ||
-          type === 'NOTIFICATION_DISMISSED' ||
-          type === 'NOTIFICATION_PREFS_CHANGED';
-        if (fromBroadcast && isNotifEvent) {
-          // Cross-tab notification broadcasts must carry an explicit owner id
-          // matching this tab's signed-in account — fail closed if missing or mismatched.
-          if (!account.userId || !currentUserId || account.userId !== currentUserId) return;
-        } else if (account.userId && account.userId !== currentUserId) {
-          if (currentUserId || !isNotifEvent) return;
+      const account = payload as { userId?: string; source?: string } | null;
+      if (account && typeof account === 'object') {
+        const privateProfile =
+          account.source === 'profile-account' || account.source === 'appearance-signal';
+        if (type !== 'PROFILE_UPDATED' || privateProfile) {
+          const currentUserId =
+            typeof useUserStore.getState === 'function'
+              ? useUserStore.getState()?.user?.id
+              : undefined;
+          const isNotifEvent =
+            type === 'NOTIFICATION_READ' ||
+            type === 'NOTIFICATION_DISMISSED' ||
+            type === 'NOTIFICATION_PREFS_CHANGED';
+          if (fromBroadcast && isNotifEvent) {
+            // Cross-tab notification broadcasts must carry an explicit owner id
+            // matching this tab's signed-in account — fail closed if missing or mismatched.
+            if (!account.userId || !currentUserId || account.userId !== currentUserId) return;
+          } else if (account.userId && account.userId !== currentUserId) {
+            if (currentUserId || !isNotifEvent) return;
+          }
         }
       }
+    }
+
+    // Bump monotonic read-your-own-writes wallet epoch on local financial mutations
+    // so any pre-mutation background SELECT already in flight cannot overwrite state.
+    if (
+      !fromBroadcast &&
+      (type === 'CHIPS_ADDED' ||
+        type === 'CHIPS_DISTRIBUTED' ||
+        type === 'CHIPS_WITHDRAWN' ||
+        type === 'CASHOUT_REQUESTED' ||
+        type === 'CASHOUT_CANCELLED' ||
+        (type === 'DIAMOND_BALANCE_CHANGED' &&
+          (payload as { source?: string } | null)?.source !== 'profile-account'))
+    ) {
+      const currentUserId =
+        typeof useUserStore.getState === 'function' ? useUserStore.getState()?.user?.id : undefined;
+      const ownerId = (payload as { userId?: string } | null)?.userId ?? currentUserId ?? null;
+      bumpWalletMutationEpoch(ownerId);
     }
     const event: BusEvent<typeof payload> = {
       type,
@@ -2027,6 +2064,10 @@ class MasterBusCore {
       clearInterval(this.healthCheckInterval);
       this.healthCheckInterval = null;
     }
+    this.pendingRecoveryTimers.forEach((timer) => clearTimeout(timer));
+    this.pendingRecoveryTimers.clear();
+    this.deferredWakeRecoveries.clear();
+    this.cleanupRecoveryWakeListeners?.();
 
     // Close cross-tab channel
     if (this.broadcastChannel) {
@@ -2206,6 +2247,94 @@ class MasterBusCore {
   // #4: CHANNEL HEALTH MONITOR — Auto-detect dead channels
   // ═══════════════════════════════════════════════════════════════════════════
 
+  private pendingRecoveryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private deferredWakeRecoveries = new Set<string>();
+  private cleanupRecoveryWakeListeners: (() => void) | null = null;
+
+  private armRecoveryWakeListeners(): void {
+    if (this.cleanupRecoveryWakeListeners || typeof window === 'undefined') return;
+    const flushDeferred = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const keys = [...this.deferredWakeRecoveries];
+      this.deferredWakeRecoveries.clear();
+      keys.forEach((key) => this.scheduleChannelRecovery(key));
+    };
+    window.addEventListener('online', flushDeferred);
+    window.addEventListener('pageshow', flushDeferred);
+    window.addEventListener(NATIVE_RESUME_EVENT, flushDeferred);
+    const conn =
+      typeof navigator !== 'undefined'
+        ? (navigator as unknown as { connection?: EventTarget | null }).connection
+        : null;
+    conn?.addEventListener?.('change', flushDeferred);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', flushDeferred);
+    }
+    this.cleanupRecoveryWakeListeners = () => {
+      window.removeEventListener('online', flushDeferred);
+      window.removeEventListener('pageshow', flushDeferred);
+      window.removeEventListener(NATIVE_RESUME_EVENT, flushDeferred);
+      conn?.removeEventListener?.('change', flushDeferred);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', flushDeferred);
+      }
+      this.cleanupRecoveryWakeListeners = null;
+    };
+  }
+
+  /**
+   * Event-driven recovery owned by MasterBus (single recovery loop): when an
+   * active channel reports CHANNEL_ERROR, TIMED_OUT, or CLOSED, schedule a
+   * jittered (~1.0-1.5s) eviction and factory resubscribe rather than waiting
+   * up to 30-60s for the periodic health sweep.
+   */
+  scheduleChannelRecovery(key: string): void {
+    if (!this.channelFactoryRegistry.has(key)) return;
+    this.armRecoveryWakeListeners();
+    if (
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
+      this.deferredWakeRecoveries.add(key);
+      return;
+    }
+    if (this.pendingRecoveryTimers.has(key)) return;
+    const delayMs = 1_000 + Math.round(Math.random() * 500);
+    const timer = setTimeout(() => {
+      this.pendingRecoveryTimers.delete(key);
+      if (
+        (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false)
+      ) {
+        this.deferredWakeRecoveries.add(key);
+        return;
+      }
+      const factory = this.channelFactoryRegistry.get(key);
+      if (!factory) return;
+      const current = this.channelRegistry.get(key);
+      const state = (current as any)?.state;
+      const retired = Boolean((current as any)?.__retiredByRealtimeFailure);
+      if (current && (state === 'joined' || state === 'joining') && !retired) return;
+      if (current) this.forceRemoveRegisteredChannel(key);
+      try {
+        factory();
+      } catch (e) {
+        reportError(e, 'MasterBus.Recovery_failed_for_key');
+      }
+    }, delayMs);
+    this.pendingRecoveryTimers.set(key, timer);
+  }
+
+  cancelChannelRecovery(key: string): void {
+    const timer = this.pendingRecoveryTimers.get(key);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.pendingRecoveryTimers.delete(key);
+    }
+    this.deferredWakeRecoveries.delete(key);
+  }
+
   /**
    * Periodically checks channel health. Removes channels in CLOSED or
    * CHANNEL_ERROR state from the registry to prevent stale references.
@@ -2217,12 +2346,16 @@ class MasterBusCore {
       // Hidden background tabs have OS-throttled sockets; wait until visible
       // rather than churning dead-channel recovery loops every 30s in the dark.
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       const deadChannels: string[] = [];
 
       this.channelRegistry.forEach((channel, key) => {
         const state = (channel as any).state;
-        if (state !== 'closed' && state !== 'errored') this.criticalDeadNoticed.delete(key);
-        if (state === 'closed' || state === 'errored') {
+        const retiredByFailure = Boolean((channel as any).__retiredByRealtimeFailure);
+        if (state !== 'closed' && state !== 'errored' && !retiredByFailure) {
+          this.criticalDeadNoticed.delete(key);
+        }
+        if (state === 'closed' || state === 'errored' || retiredByFailure) {
           console.warn(`[BUS HEALTH] Dead channel detected: "${key}" (state: ${state})`);
           deadChannels.push(key);
           // Emit REALTIME_DISCONNECTED so ConnectionIndicator shows offline
@@ -2362,6 +2495,7 @@ class MasterBusCore {
 
   /** Remove a channel factory */
   removeChannelFactory(key: string): void {
+    this.cancelChannelRecovery(key);
     this.channelFactoryRegistry.delete(key);
   }
 

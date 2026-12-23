@@ -124,6 +124,7 @@ import { plo6FacingBetPricedAdmitsCall } from '../HorsePlo6FacingBetIsPriced.js'
 import { plo6FacingBetPricedV2AdmitsCall } from '../HorsePlo6FacingBetPricedV2.js';
 import { plo6FacingBetLinePricedAdmits } from '../HorsePlo6FacingBetLinePriced.js';
 import { plo6RiverFacingCompositionAdmits } from '../HorsePlo6RiverFacingComposition.js';
+import { plo6ShownAdmits } from '../HorsePlo6RiverShownRange.js';
 import {
   OMAHA_MW_TOURNEY_VARIANTS,
   omahaMwTourneyAdmits,
@@ -146,7 +147,10 @@ import {
 } from '../HorsePlo6StrategyCalibration.js';
 import { plo6RiverLiveFoldTest } from '../HorsePlo6PricingPort.js';
 import { STYLE_SWITCH_POLL_MS } from '../HorseStyleSwitch.js';
-import { optionSwitchDecisionOpts, parseOptionSwitchConfig } from '../HorseOptionSwitch.js';
+import {
+  optionSwitchDecisionOpts,
+  parseOptionSwitchConfig as parseSwitchConfig,
+} from '../HorseOptionSwitch.js';
 
 const ACTIONS = ['fold', 'check', 'call', 'bet', 'raise', 'all_in'] as const;
 type RecordValue = Record<string, unknown>;
@@ -1121,6 +1125,12 @@ export interface HorseDecisionReceiptContext {
    */
   plo6RiverFacingBetIsCompositionPriced?: boolean;
   /**
+   * plo6RiverFacingBetIsPricedOnShownHands (PLO lead-24 plo6river24 2026-12-20, HorsePlo6RiverShownRange): the
+   * decision's own option, read `=== true`. Only then is its PLO6 river fold -> call or call -> fold admitted (re-run
+   * on the request, for the exact chips of a call). Absent or false, admits nothing extra.
+   */
+  plo6RiverFacingBetIsPricedOnShownHands?: boolean;
+  /**
    * HORSE DECISIONS lane 2026-11-19 (review N1): the decision's own omahaMultiwayIsPricedInTournaments, read
    * `=== true`. Only then are its two conversions admitted in Omaha pot-limit tournaments (PLO4/5/6/8): a
    * preflop call -> the fold and a postflop bet, raise or all-in facing no bet -> the check, each in the rule's
@@ -1828,6 +1838,26 @@ function policyGraphIsValidInScope(
         transition.after.action,
         transition.after.amount
       );
+    // plo6RiverFacingBetIsPricedOnShownHands (plo6river24 2026-12-20, default off): PLO6 cash river facing a wager,
+    // the fold or call priced on what PLO6 bettors of the cell show, admitted only under the decision's own option and
+    // only where the request-pure verdict re-run on the request answers that transition.
+    const plo6RiverShownPricedChanged =
+      context?.plo6RiverFacingBetIsPricedOnShownHands === true &&
+      transition.node === 'wager_rules' &&
+      variant === 'plo6' &&
+      (transition.after.action === 'call' ||
+        transition.after.action === 'fold' ||
+        transition.after.action === 'all_in') &&
+      previous !== null &&
+      context !== undefined &&
+      String(context.gameState.gameVariant).toLowerCase() === variant &&
+      plo6ShownAdmits(
+        context.player,
+        context.gameState,
+        previous.action,
+        transition.after.action,
+        transition.after.amount
+      );
     // Owner 2026-11-15 12:52 / 12:53 (HorseOmahaTurnRiverRaiseNeedsNuts,
     // option omahaTurnRiverRaiseNeedsNuts): on the PLO4/PLO5 cash turn and
     // river a raise facing a wager with a hand that is not nut class becomes
@@ -2170,6 +2200,7 @@ function policyGraphIsValidInScope(
       !plo6FacingBetPricedV2Called &&
       !plo6FacingBetLinePricedChanged &&
       !plo6RiverFacingCompositionChanged &&
+      !plo6RiverShownPricedChanged &&
       !omahaRaiseNeedsNutsCalled &&
       !omahaPricedRaiseCalled &&
       !omahaSampledRaiseResized &&
@@ -2197,6 +2228,7 @@ function policyGraphIsValidInScope(
       !omahaPreflopReraiseDefenceCalled &&
       !plo6FacingBetLinePricedChanged &&
       !plo6RiverFacingCompositionChanged &&
+      !plo6RiverShownPricedChanged &&
       !(
         transition.after.action === 'call' &&
         previous !== null &&
@@ -2294,8 +2326,8 @@ export function omahaStrategyInPlo6GateCandidates(
   const own = requestOpts?.omahaStrategyInPlo6 === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok ? optionSwitchDecisionOpts(parsed.states).omahaStrategyInPlo6 : undefined;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts.omahaStrategyInPlo6 : undefined;
     } catch {
       return undefined;
     }
@@ -2332,6 +2364,30 @@ export const DELIVERED_SWITCH_CONFIGS_NONE: DeliveredSwitchConfigs = Object.free
   previous: undefined,
   previousUntilMs: 0,
 });
+
+/**
+ * A delivered configuration, parsed once. One object is delivered per change
+ * (deliveredSwitchConfigsNote keeps it while the configuration is unchanged),
+ * yet every worker answer is checked under it by about ten gates, and each gate
+ * walked all registered options again on the main thread. A delivered
+ * configuration is never edited in place, so the object is the key; anything
+ * that is not an object is parsed as before.
+ */
+type SwitchedOpts =
+  | { readonly ok: true; readonly opts: Readonly<Record<string, boolean>> }
+  | { readonly ok: false };
+const switchedOptsByConfig = new WeakMap<object, SwitchedOpts>();
+function switchedOptsOf(config: unknown): SwitchedOpts {
+  const key = typeof config === 'object' && config !== null ? config : null;
+  const known = key ? switchedOptsByConfig.get(key) : undefined;
+  if (known) return known;
+  const parsed = parseSwitchConfig(config);
+  const answer: SwitchedOpts = parsed.ok
+    ? { ok: true, opts: Object.freeze(optionSwitchDecisionOpts(parsed.states)) }
+    : { ok: false };
+  if (key) switchedOptsByConfig.set(key, answer);
+  return answer;
+}
 
 const sameSwitchConfig = (a: unknown, b: unknown): boolean => {
   try {
@@ -2429,9 +2485,9 @@ export function omahaPricedRaiseGateCandidates(
   const own = omahaPricedRaiseGateOf(requestOpts);
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
+      const parsed = switchedOptsOf(config);
       if (!parsed.ok) return undefined;
-      const switched = optionSwitchDecisionOpts(parsed.states);
+      const switched = parsed.opts;
       if (OMAHA_PRICED_RAISE_GATE_OPTIONS.every((name) => switched[name] === undefined))
         return undefined;
       // A row names one option; the other keeps the request's own value.
@@ -2471,8 +2527,8 @@ export function omahaPricedInLightningGateCandidates(
   const own = requestOpts?.omahaPricedInLightning === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok ? optionSwitchDecisionOpts(parsed.states).omahaPricedInLightning : undefined;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts.omahaPricedInLightning : undefined;
     } catch {
       return undefined;
     }
@@ -2506,10 +2562,8 @@ export function omahaSlowplayMixInLightningGateCandidates(
   const own = requestOpts?.omahaSlowplayMixInLightning === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok
-        ? optionSwitchDecisionOpts(parsed.states).omahaSlowplayMixInLightning
-        : undefined;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts.omahaSlowplayMixInLightning : undefined;
     } catch {
       return undefined;
     }
@@ -2538,7 +2592,7 @@ export function omahaSlowplayMixInLightningGateCandidates(
  */
 export function ownPublicHistoryAsOfReadGate(switchConfig: unknown): boolean {
   try {
-    const parsed = parseOptionSwitchConfig(switchConfig);
+    const parsed = parseSwitchConfig(switchConfig);
     return (
       parsed.ok &&
       (optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>)
@@ -2557,8 +2611,8 @@ export function omahaMathCoreGate(
   if (requestOpts?.omahaMathCore === true) return true;
   const on = (config: unknown): boolean => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok && optionSwitchDecisionOpts(parsed.states).omahaMathCore === true;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok && parsed.opts.omahaMathCore === true;
     } catch {
       return false;
     }
@@ -2581,9 +2635,9 @@ export function oopReraiseRangeHoldsGate(
   if (names.some((n) => requestOpts?.[n] === true)) return true;
   const on = (config: unknown): boolean => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
+      const parsed = switchedOptsOf(config);
       if (!parsed.ok) return false;
-      const opts = optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>;
+      const opts = parsed.opts as Record<string, unknown>;
       return names.some((n) => opts[n] === true);
     } catch {
       return false;
@@ -2607,11 +2661,10 @@ export function omahaNonNutRaiseInLightningGate(
   if (requestOpts?.omahaPricedRaiseNeverMakesNonNutRaise === true) return true;
   const on = (config: unknown): boolean => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
+      const parsed = switchedOptsOf(config);
       return (
         parsed.ok &&
-        (optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>)
-          .omahaPricedRaiseNeverMakesNonNutRaise === true
+        (parsed.opts as Record<string, unknown>).omahaPricedRaiseNeverMakesNonNutRaise === true
       );
     } catch {
       return false;
@@ -2642,8 +2695,8 @@ export function omahaMathCoreAdmissionGate(
 ): Record<(typeof OMAHA_MATH_CORE_ADMISSION_FLAGS)[number], boolean> {
   const fromConfig = (config: unknown): Readonly<Record<string, boolean>> => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok ? optionSwitchDecisionOpts(parsed.states) : {};
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts : {};
     } catch {
       return {};
     }
@@ -2670,10 +2723,8 @@ export function omahaBluffPricedAgainstTheTargetGateCandidates(
   const own = requestOpts?.omahaBluffIsPricedAgainstTheTarget === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok
-        ? optionSwitchDecisionOpts(parsed.states).omahaBluffIsPricedAgainstTheTarget
-        : undefined;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts.omahaBluffIsPricedAgainstTheTarget : undefined;
     } catch {
       return undefined;
     }
@@ -2702,9 +2753,9 @@ function decisionOptionGateCandidates(
   const own = requestOpts?.[option] === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
+      const parsed = switchedOptsOf(config);
       if (!parsed.ok) return undefined;
-      const v = (optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>)[option];
+      const v = (parsed.opts as Record<string, unknown>)[option];
       return v === undefined ? undefined : v === true;
     } catch {
       return undefined;
@@ -2756,6 +2807,20 @@ export function plo6RiverFacingBetIsCompositionPricedGateCandidates(
 ): boolean[] {
   return decisionOptionGateCandidates(
     'plo6RiverFacingBetIsCompositionPriced',
+    requestOpts as Readonly<Record<string, unknown>> | null | undefined,
+    switchConfig,
+    previousSwitchConfig
+  );
+}
+
+/** The plo6RiverFacingBetIsPricedOnShownHands values the worker may have run this decision with. */
+export function plo6RiverFacingBetIsPricedOnShownHandsGateCandidates(
+  requestOpts: { plo6RiverFacingBetIsPricedOnShownHands?: unknown } | null | undefined,
+  switchConfig: unknown,
+  previousSwitchConfig?: unknown
+): boolean[] {
+  return decisionOptionGateCandidates(
+    'plo6RiverFacingBetIsPricedOnShownHands',
     requestOpts as Readonly<Record<string, unknown>> | null | undefined,
     switchConfig,
     previousSwitchConfig
@@ -2814,6 +2879,7 @@ export function horseDecisionReceiptRefusalForGates(
     | 'plo6FacingBetIsPricedV2'
     | 'plo6FacingBetIsLinePriced'
     | 'plo6RiverFacingBetIsCompositionPriced'
+    | 'plo6RiverFacingBetIsPricedOnShownHands'
     | 'omahaMultiwayPricedInTournaments'
   >,
   plo6Gates: readonly boolean[],
@@ -2825,56 +2891,61 @@ export function horseDecisionReceiptRefusalForGates(
   multiwayTourneyGates: readonly boolean[] = [false],
   plo6FacingBetPricedV2Gates: readonly boolean[] = [false],
   plo6FacingBetLinePricedGates: readonly boolean[] = [false],
-  plo6RiverFacingCompositionGates: readonly boolean[] = [false]
+  plo6RiverFacingCompositionGates: readonly boolean[] = [false],
+  plo6RiverShownGates: readonly boolean[] = [false]
 ): string | null {
   let first: string | null = null;
   let seen = false;
-  for (const plo6CompGate of plo6RiverFacingCompositionGates.length > 0
-    ? plo6RiverFacingCompositionGates
-    : [false])
-    for (const plo6LineGate of plo6FacingBetLinePricedGates.length > 0
-      ? plo6FacingBetLinePricedGates
+  for (const plo6ShownGate of plo6RiverShownGates.length > 0 ? plo6RiverShownGates : [false])
+    for (const plo6CompGate of plo6RiverFacingCompositionGates.length > 0
+      ? plo6RiverFacingCompositionGates
       : [false])
-      for (const plo6V2Gate of plo6FacingBetPricedV2Gates.length > 0
-        ? plo6FacingBetPricedV2Gates
+      for (const plo6LineGate of plo6FacingBetLinePricedGates.length > 0
+        ? plo6FacingBetLinePricedGates
         : [false])
-        for (const mwGate of multiwayTourneyGates.length > 0 ? multiwayTourneyGates : [false])
-          for (const plo6PricedGate of plo6FacingBetPricedGates.length > 0
-            ? plo6FacingBetPricedGates
-            : [false])
-            for (const bluffGate of bluffPricedGates.length > 0 ? bluffPricedGates : [false])
-              for (const slowplayGate of slowplayMixInLightningGates.length > 0
-                ? slowplayMixInLightningGates
-                : [false]) {
-                for (const lightningGate of pricedInLightningGates.length > 0
-                  ? pricedInLightningGates
+        for (const plo6V2Gate of plo6FacingBetPricedV2Gates.length > 0
+          ? plo6FacingBetPricedV2Gates
+          : [false])
+          for (const mwGate of multiwayTourneyGates.length > 0 ? multiwayTourneyGates : [false])
+            for (const plo6PricedGate of plo6FacingBetPricedGates.length > 0
+              ? plo6FacingBetPricedGates
+              : [false])
+              for (const bluffGate of bluffPricedGates.length > 0 ? bluffPricedGates : [false])
+                for (const slowplayGate of slowplayMixInLightningGates.length > 0
+                  ? slowplayMixInLightningGates
                   : [false]) {
-                  for (const gate of pricedRaiseGates.length > 0 ? pricedRaiseGates : [false]) {
-                    const refusal = horseDecisionReceiptRefusalForPlo6Gates(
-                      value,
-                      expectedVariant,
-                      {
-                        ...context,
-                        ...(gate ? { omahaPricedRaise: true } : {}),
-                        ...(lightningGate ? { omahaPricedInLightning: true } : {}),
-                        ...(slowplayGate ? { omahaSlowplayMixInLightning: true } : {}),
-                        ...(bluffGate ? { omahaBluffPricedAgainstTheTarget: true } : {}),
-                        ...(plo6PricedGate ? { plo6FacingBetIsPriced: true } : {}),
-                        ...(plo6V2Gate ? { plo6FacingBetIsPricedV2: true } : {}),
-                        ...(plo6LineGate ? { plo6FacingBetIsLinePriced: true } : {}),
-                        ...(plo6CompGate ? { plo6RiverFacingBetIsCompositionPriced: true } : {}),
-                        ...(mwGate ? { omahaMultiwayPricedInTournaments: true } : {}),
-                      },
-                      plo6Gates
-                    );
-                    if (refusal === null) return null;
-                    if (!seen) {
-                      first = refusal;
-                      seen = true;
+                  for (const lightningGate of pricedInLightningGates.length > 0
+                    ? pricedInLightningGates
+                    : [false]) {
+                    for (const gate of pricedRaiseGates.length > 0 ? pricedRaiseGates : [false]) {
+                      const refusal = horseDecisionReceiptRefusalForPlo6Gates(
+                        value,
+                        expectedVariant,
+                        {
+                          ...context,
+                          ...(gate ? { omahaPricedRaise: true } : {}),
+                          ...(lightningGate ? { omahaPricedInLightning: true } : {}),
+                          ...(slowplayGate ? { omahaSlowplayMixInLightning: true } : {}),
+                          ...(bluffGate ? { omahaBluffPricedAgainstTheTarget: true } : {}),
+                          ...(plo6PricedGate ? { plo6FacingBetIsPriced: true } : {}),
+                          ...(plo6V2Gate ? { plo6FacingBetIsPricedV2: true } : {}),
+                          ...(plo6LineGate ? { plo6FacingBetIsLinePriced: true } : {}),
+                          ...(plo6CompGate ? { plo6RiverFacingBetIsCompositionPriced: true } : {}),
+                          ...(plo6ShownGate
+                            ? { plo6RiverFacingBetIsPricedOnShownHands: true }
+                            : {}),
+                          ...(mwGate ? { omahaMultiwayPricedInTournaments: true } : {}),
+                        },
+                        plo6Gates
+                      );
+                      if (refusal === null) return null;
+                      if (!seen) {
+                        first = refusal;
+                        seen = true;
+                      }
                     }
                   }
                 }
-              }
   return first;
 }
 

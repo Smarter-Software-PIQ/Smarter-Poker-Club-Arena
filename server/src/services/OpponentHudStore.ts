@@ -84,7 +84,14 @@ import {
 } from '../engine/opponentRecord/OpponentRecordRead.js';
 import { OPPONENT_RECORD_CONSTANTS } from '../engine/opponentRecord/OpponentRecordConstants.js';
 import { optionSwitchDecisionOpts, parseOptionSwitchConfig } from '../engine/HorseOptionSwitch.js';
-import { bindToProcessRoot } from './supabase/dataActorContext.js';
+import {
+  currentBackgroundDbLaneSource,
+  runInBackgroundDbLane,
+} from './supabase/backgroundDatabaseBulkhead.js';
+import {
+  bindToProcessRoot,
+  bindToProcessRootPreservingBackgroundLane,
+} from './supabase/dataActorContext.js';
 
 export const HUD_DB_TIMEOUT_MS = 2_000;
 export const HUD_RETRY_MS = 15_000;
@@ -1760,14 +1767,16 @@ export class OpponentHudStore {
   start(): void {
     if (this.timer) return;
     this.timer = setInterval(
-      bindToProcessRoot(() => void this.persist()),
+      bindToProcessRoot(() => {
+        void runInBackgroundDbLane('opponent_hud_store', () => this.persist());
+      }),
       HUD_PERSIST_MS
     );
     (this.timer as { unref?: () => void }).unref?.();
     this.alertTimer = setInterval(
       bindToProcessRoot(() => {
         this.tickAlerts();
-        void this.maybeReconcile();
+        void runInBackgroundDbLane('opponent_hud_store', () => this.maybeReconcile());
       }),
       HUD_ALERT_WINDOW_MS
     );
@@ -2208,6 +2217,98 @@ export function opponentRecordSnapshotField(
   }
 }
 
+/**
+ * RECORD ONLY (harden23, 2026-12-18): for a decision whose snapshot carries an opponent HUD packet, when this engine
+ * process last read or wrote each live opponent's stored profile (OpponentHudStore.profileReadInstants), as
+ * [seat, epoch ms] pairs in seat order. Keyed by SEAT, never by a person's id: the Horse decision record holds no
+ * person id (HorseDecisionRecord.ts). The caller keeps the result BESIDE the snapshot, in the engine process, and
+ * hands it to the decision's record after the action was accepted. It is never put in the snapshot, the worker
+ * request or the decision key, and nothing reads it to decide
+ * (theHudProfileReadInstantIsInTheDecisionRecord.law.test.ts). Undefined when no packet was attached, when no
+ * instant is known, or on any failure. Never throws.
+ */
+export function opponentHudReadInstantsBySeat(
+  gs: {
+    gameVariant?: unknown;
+    players?: readonly { user_id?: string; seat?: unknown; is_folded?: boolean }[];
+  },
+  heroId: string,
+  packetAttached: boolean
+): Array<[number, number]> | undefined {
+  try {
+    if (!packetAttached || !shared) return undefined;
+    const family = familyOf(gs.gameVariant);
+    if (!family) return undefined;
+    const live = (gs.players ?? []).filter(
+      (p) =>
+        p &&
+        p.is_folded !== true &&
+        typeof p.user_id === 'string' &&
+        p.user_id !== heroId &&
+        typeof p.seat === 'number' &&
+        Number.isInteger(p.seat)
+    );
+    const instants = shared.profileReadInstants(
+      family,
+      live.map((p) => p.user_id as string)
+    );
+    const out: Array<[number, number]> = [];
+    for (const p of live) {
+      const at = instants[p.user_id as string];
+      if (Number.isSafeInteger(at)) out.push([p.seat as number, at]);
+    }
+    out.sort((a, b) => a[0] - b[0]);
+    return out.length > 0 ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * RECORD ONLY (2026-12-22, adapt25): WHAT THE PLATFORM HELD on each live opponent when a decision was asked, as
+ * [seat, lifetime hands] pairs in seat order: the hands of that player's lifetime public profile in this game family,
+ * for every opponent whose profile is warm in this engine process. Unlike the read instants above it does not need a
+ * packet: it is the measure of what a decision COULD have read (HorseDecisionRecord `kh`, beside `or`, what the deciding
+ * Horse's own memory held). A plain map peek: it loads nothing, warms nothing, moves no cache order and counts no
+ * fire. Keyed by seat, never by a person's id; the same call for a person and a Horse. The caller keeps the result
+ * beside the snapshot and hands it to the decision's record after the action was accepted; it is never put in the
+ * snapshot, the worker request or the decision key, and nothing reads it to decide
+ * (aDecisionRecordSaysWhatThePlatformHeld.law.test.ts). Undefined when the store is absent, the game has no lifetime
+ * family, no live opponent has a warm profile, or on any failure. Never throws.
+ */
+export function opponentKnowledgeHeldBySeat(
+  gs: {
+    gameVariant?: unknown;
+    players?: readonly { user_id?: string; seat?: unknown; is_folded?: boolean }[];
+  },
+  heroId: string
+): Array<[number, number]> | undefined {
+  try {
+    if (!shared) return undefined;
+    const family = familyOf(gs.gameVariant);
+    if (!family) return undefined;
+    const out: Array<[number, number]> = [];
+    for (const p of gs.players ?? []) {
+      if (
+        !p ||
+        p.is_folded === true ||
+        typeof p.user_id !== 'string' ||
+        p.user_id === heroId ||
+        typeof p.seat !== 'number' ||
+        !Number.isInteger(p.seat)
+      )
+        continue;
+      const hands = shared.profile(p.user_id, family)?.hands;
+      if (typeof hands === 'number' && Number.isFinite(hands) && hands >= 0)
+        out.push([p.seat, hands]);
+    }
+    out.sort((a, b) => a[0] - b[0]);
+    return out.length > 0 ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The decision snapshot field (ServerTableEngineTurns, LightningHorse): `{ opponentHud }` while armed for an active
  *  Omaha consumer on PLO4/PLO5 cash, an active NLH cash consumer (heads-up flop/turn/river or preflop + multiway
  *  flop/turn/river when an NLH preflop/adaptation consumer is active), or an active NLH tournament consumer on
@@ -2507,60 +2608,73 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
     clientForTest !== undefined
       ? (clientForTest as HudDbClient)
       : (await import('./supabase.js')).supabase;
+  const inHudBackgroundLane = <T>(fn: () => Promise<T>): Promise<T> =>
+    runInBackgroundDbLane(currentBackgroundDbLaneSource() ?? 'opponent_hud_store', fn);
   return {
-    read: bindToProcessRoot(async (userIds, family, signal) => {
-      const { data, error } = await (await client())
-        .rpc('fn_opponent_hud_profiles_read', { p_user_ids: userIds, p_family: family })
-        .abortSignal(signal);
-      if (error) throw new Error(missing(error) ? HUD_SCHEMA_MISSING : 'opponent hud read failed');
-      return (data ?? []) as HudStoredRow[];
-    }),
-    recent: bindToProcessRoot(async (family, sinceIso, afterUser, limit, signal) => {
-      const { data, error } = await (
-        await client()
-      )
-        .rpc('fn_opponent_hud_profiles_recent', {
-          p_family: family,
-          p_since: sinceIso,
-          p_after_user: afterUser,
-          p_limit: limit,
+    read: bindToProcessRootPreservingBackgroundLane(async (userIds, family, signal) =>
+      inHudBackgroundLane(async () => {
+        const { data, error } = await (await client())
+          .rpc('fn_opponent_hud_profiles_read', { p_user_ids: userIds, p_family: family })
+          .abortSignal(signal);
+        if (error)
+          throw new Error(missing(error) ? HUD_SCHEMA_MISSING : 'opponent hud read failed');
+        return (data ?? []) as HudStoredRow[];
+      })
+    ),
+    recent: bindToProcessRootPreservingBackgroundLane(
+      async (family, sinceIso, afterUser, limit, signal) =>
+        inHudBackgroundLane(async () => {
+          const { data, error } = await (
+            await client()
+          )
+            .rpc('fn_opponent_hud_profiles_recent', {
+              p_family: family,
+              p_since: sinceIso,
+              p_after_user: afterUser,
+              p_limit: limit,
+            })
+            .abortSignal(signal);
+          if (error) throw new Error('opponent hud recent failed');
+          return (data ?? []) as HudStoredRow[];
         })
-        .abortSignal(signal);
-      if (error) throw new Error('opponent hud recent failed');
-      return (data ?? []) as HudStoredRow[];
-    }),
-    handsPage: bindToProcessRoot(async (afterAt, afterId, limit, signal, untilIso) => {
-      const args = {
-        p_after_at: afterAt,
-        p_after_id: afterId,
-        p_until: untilIso ?? new Date().toISOString(),
-        p_limit: limit,
-      };
-      const c = await client();
-      let { data, error, status } = await c
-        .rpc('fn_opponent_hud_hands_page_v2', args)
-        .abortSignal(signal);
-      // N-1 fallback: if fn_opponent_hud_hands_page_v2 is not yet installed, fall back to fn_opponent_hud_hands_page.
-      if (error && missing(error)) {
-        ({ data, error, status } = await c
-          .rpc('fn_opponent_hud_hands_page', args)
-          .abortSignal(signal));
-      }
-      if (error) throw hudDbFailure('opponent hud hands page failed', error, status);
-      return (data ?? []) as { id: string; created_at: string }[];
-    }),
+    ),
+    handsPage: bindToProcessRootPreservingBackgroundLane(
+      async (afterAt, afterId, limit, signal, untilIso) =>
+        inHudBackgroundLane(async () => {
+          const args = {
+            p_after_at: afterAt,
+            p_after_id: afterId,
+            p_until: untilIso ?? new Date().toISOString(),
+            p_limit: limit,
+          };
+          const c = await client();
+          let { data, error, status } = await c
+            .rpc('fn_opponent_hud_hands_page_v2', args)
+            .abortSignal(signal);
+          // N-1 fallback: if fn_opponent_hud_hands_page_v2 is not yet installed, fall back to fn_opponent_hud_hands_page.
+          if (error && missing(error)) {
+            ({ data, error, status } = await c
+              .rpc('fn_opponent_hud_hands_page', args)
+              .abortSignal(signal));
+          }
+          if (error) throw hudDbFailure('opponent hud hands page failed', error, status);
+          return (data ?? []) as { id: string; created_at: string }[];
+        })
+    ),
     alert(name, firing, summary) {
       // Production Alerts through the sink the main process injects (index.ts): this module, on the decision closure
       // through the engine wiring, never imports an alert module (HorseDecisionClosure.test.ts).
       alertSink?.(name, firing, summary);
     },
-    upsert: bindToProcessRoot(async (rows, signal) => {
-      const { data, error } = await (await client())
-        .rpc('fn_opponent_hud_profiles_upsert', { p_rows: rows })
-        .abortSignal(signal);
-      if (error) throw new Error('opponent hud upsert failed');
-      return (data ?? []) as string[];
-    }),
+    upsert: bindToProcessRootPreservingBackgroundLane(async (rows, signal) =>
+      inHudBackgroundLane(async () => {
+        const { data, error } = await (await client())
+          .rpc('fn_opponent_hud_profiles_upsert', { p_rows: rows })
+          .abortSignal(signal);
+        if (error) throw new Error('opponent hud upsert failed');
+        return (data ?? []) as string[];
+      })
+    ),
     now: () => Date.now(),
   };
 }

@@ -18,10 +18,14 @@ export default function OfflineQueueBadge() {
   useEffect(() => {
     let cancelled = false;
     let checking = false;
+    let pendingRecheck = false;
 
-    // Check queue size periodically when offline
     const check = async () => {
-      if (cancelled || checking) return;
+      if (cancelled) return;
+      if (checking) {
+        pendingRecheck = true;
+        return;
+      }
       checking = true;
       try {
         const size = await OfflineQueueService.getCount();
@@ -32,13 +36,17 @@ export default function OfflineQueueBadge() {
         /* getCount already falls back to 0; guard any unexpected mock/host throw */
       } finally {
         checking = false;
+        if (!cancelled && pendingRecheck) {
+          pendingRecheck = false;
+          void check();
+        }
       }
     };
 
     void check();
-    const interval = setInterval(() => {
+    const unsubscribeQueue = OfflineQueueService.subscribe(() => {
       void check();
-    }, 2000);
+    });
 
     const goOnline = () => {
       if (cancelled) return;
@@ -50,15 +58,27 @@ export default function OfflineQueueBadge() {
       setIsOnline(false);
       void check();
     };
+    const onVisibilityChange = () => {
+      if (cancelled) return;
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void check();
+      }
+    };
 
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
 
     return () => {
       cancelled = true;
-      clearInterval(interval);
+      unsubscribeQueue();
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, []);
 

@@ -14,7 +14,7 @@ import { createClient } from '@supabase/supabase-js';
 import { readLocalSession as readLocalSessionShared, AUTH_STORAGE_KEY } from './authUtils';
 import { reportError } from '../utils/errorReporter';
 import { IS_NATIVE_BUILD } from './appBase';
-import { realtimeAdmission } from './realtimeAdmission';
+import { realtimeAdmission, REALTIME_REFUSAL_COOLDOWN_MS } from './realtimeAdmission';
 import type { RealtimeLivenessClient } from './realtimeLiveness';
 import { fetchAuthWithDeadline } from './authFetchDeadline';
 
@@ -48,12 +48,94 @@ if (!supabaseUrl || !supabaseAnonKey) {
  * only pays for this shim (Track Bundle Size sits within ~1kB of its 320kB
  * budget).
  */
-async function sendRest(
+export const WAKE_GET_RETRY_WINDOW_MS = 5_000;
+export const WAKE_GET_RETRY_DELAY_MS = 300;
+export const REALTIME_DEGRADED_COOLDOWN_MS = REALTIME_REFUSAL_COOLDOWN_MS;
+
+let lastForegroundWakeAt = 0;
+
+/**
+ * Record a foreground wake or connectivity restore instant so idempotent
+ * GET/HEAD reads returning from iOS Safari / mobile background sleep get one
+ * bounded 300ms retry when a stale keep-alive socket throws `TypeError: Load failed`.
+ * Non-idempotent writes (POST/PATCH/PUT/DELETE and `/rest/v1/rpc/`) are NEVER retried.
+ */
+export function noteSupabaseForegroundWake(now = Date.now()): void {
+  lastForegroundWakeAt = now;
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('online', () => noteSupabaseForegroundWake());
+  window.addEventListener('pageshow', () => noteSupabaseForegroundWake());
+}
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') noteSupabaseForegroundWake();
+  });
+}
+
+function isIdempotentRestRead(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  requestUrl: string
+): boolean {
+  const rawMethod =
+    init?.method ??
+    (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET');
+  const method = String(rawMethod || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  // Never treat an RPC route as an idempotent GET retry candidate.
+  if (/\/rest\/v1\/rpc\//.test(requestUrl)) return false;
+  return true;
+}
+
+function isWakeNetworkTypeError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  if ((err as { name?: string }).name === 'AbortError') return false;
+  if (err instanceof TypeError) return true;
+  const msg = err instanceof Error ? err.message : '';
+  return /Load failed|Failed to fetch|NetworkError when attempting to fetch resource/i.test(msg);
+}
+
+export async function sendRest(
   input: RequestInfo | URL,
   init?: RequestInit,
   stepUp = true
 ): Promise<Response> {
-  const resp = await globalThis.fetch(input, init);
+  const requestUrl =
+    typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  let resp: Response;
+  try {
+    resp = await globalThis.fetch(input, init);
+  } catch (err) {
+    const now = Date.now();
+    const withinWakeWindow =
+      lastForegroundWakeAt > 0 &&
+      now >= lastForegroundWakeAt &&
+      now - lastForegroundWakeAt <= WAKE_GET_RETRY_WINDOW_MS;
+    if (
+      withinWakeWindow &&
+      !init?.signal?.aborted &&
+      isIdempotentRestRead(input, init, requestUrl) &&
+      isWakeNetworkTypeError(err)
+    ) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, WAKE_GET_RETRY_DELAY_MS);
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true }
+        );
+      });
+      if (init?.signal?.aborted) throw err;
+      resp = await globalThis.fetch(input, init);
+    } else {
+      throw err;
+    }
+  }
   // A door that refused a signed-out session (SQLSTATE 28000, answered 403)
   // hands the page to lib/sessionRevoked; the caller still gets this response.
   if (resp.status === 403 || resp.status === 401) {
@@ -65,8 +147,6 @@ async function sendRest(
   // 20261211030036) opens the code prompt and, once the session is aal2,
   // sends the same request again exactly once (stepUp=false on that send).
   // Lazy: nothing of it is in the entry bundle. lib/secondFactor/stepUpFetch.ts.
-  const requestUrl =
-    typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   if (stepUp && resp.status >= 400 && resp.status < 500 && /\/rest\/v1\/rpc\//.test(requestUrl)) {
     const { stepUpWhenAsked } = await import('./secondFactor/stepUpFetch');
     return stepUpWhenAsked(input, init, resp, (i, n) => sendRest(i, n, false));
@@ -285,6 +365,23 @@ export async function requestAccessToken(): Promise<string> {
 
   const rt = supabase.realtime as unknown as HardenedRealtime | undefined;
   let degradedError: Error | null = null;
+  let degradedAt = 0;
+
+  const clearDegraded = () => {
+    if (!degradedError && !realtimeAdmission.getRefusedError()) return;
+    degradedError = null;
+    degradedAt = 0;
+    realtimeAdmission.clearRefusal();
+  };
+
+  const getActiveDegradedError = (): Error | null => {
+    if (!degradedError) return null;
+    if (degradedAt > 0 && Date.now() - degradedAt >= REALTIME_DEGRADED_COOLDOWN_MS) {
+      clearDegraded();
+      return null;
+    }
+    return degradedError;
+  };
 
   const stopReconnectTimers = () => {
     if (!rt || typeof rt !== 'object') return;
@@ -312,6 +409,7 @@ export async function requestAccessToken(): Promise<string> {
 
   const markDegraded = (err: unknown) => {
     degradedError = err instanceof Error ? err : new Error(String(err));
+    degradedAt = Date.now();
     stopReconnectTimers();
     // Run again after RefusedWebSocket's microtask onclose fires so PhoenixSocket
     // cannot arm reconnectTimer on the closed facade.
@@ -323,11 +421,23 @@ export async function requestAccessToken(): Promise<string> {
   };
 
   realtimeAdmission.onRefusal(markDegraded);
+  realtimeAdmission.onRecovery(() => {
+    degradedError = null;
+    degradedAt = 0;
+  });
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', clearDegraded);
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') clearDegraded();
+    });
+  }
 
   if (rt && typeof rt.connect === 'function') {
     const origConnect = rt.connect.bind(rt);
     rt.connect = (...args: unknown[]) => {
-      if (degradedError) {
+      if (getActiveDegradedError()) {
         stopReconnectTimers();
         return undefined;
       }
@@ -354,8 +464,9 @@ export async function requestAccessToken(): Promise<string> {
 
     const origSubscribe = ch.subscribe.bind(ch);
     ch.subscribe = ((callback?: Parameters<typeof ch.subscribe>[0], timeout?: number) => {
-      if (degradedError) {
-        const err = degradedError;
+      const activeDegraded = getActiveDegradedError();
+      if (activeDegraded) {
+        const err = activeDegraded;
         if (typeof callback === 'function') {
           queueMicrotask(() => {
             try {

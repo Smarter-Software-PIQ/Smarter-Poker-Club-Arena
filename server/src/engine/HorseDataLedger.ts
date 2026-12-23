@@ -2888,7 +2888,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   ),
   receipt(
     'style_pre_repair_fold_rate_discounted_seen',
-    'HorseMind.legacyExploit (STYLE READ pre-repair)',
+    'HorseMind.legacyExploit (STYLE READ pre-repair, styleFoldRatePreRepair)',
     'the legacy over-folder branch stood down because the exact profile is pre-repair and its fold-to-bet is excluded; occurrence counter; named *_seen',
     '2026-11-13'
   ),
@@ -3206,7 +3206,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   ),
   receipt(
     'style_raise_respect_seen',
-    'HorseLogic.decide V66 raise shade (STYLE READ #4)',
+    'HorseLogic.decide V66 raise shade (STYLE READ #4, styleRaiseRespect)',
     'a flop or turn raise from a credibly low-raise-frequency player added a decision-time-SPR-scaled shade to a one-pair-or-worse call; named *_seen',
     '2026-11-13'
   ),
@@ -3451,19 +3451,19 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   ),
   receipt(
     'holdem_profile_completeness_cap_seen',
-    'HorseMind.styleProvenanceOf (profile completeness cap)',
+    'HorseMind.styleProvenanceOf (profile completeness cap, holdemProfileCompletenessCap)',
     'behind holdemProfileCompletenessCap, a style read stood on a pooled row whose stored profile is not complete and took the incomplete-profile confidence cap; counts reads; named *_seen',
     '2026-11-15'
   ),
   receipt(
     'style_long_shown_memory_seen',
-    'HorseMind.styleRead (STYLE READ, long shown river memory)',
+    'HorseMind.styleRead (STYLE READ, long shown river memory, styleLongShownMemory)',
     "behind styleLongShownMemory, a style read took at least one river size bucket from the opponent's durable shown river record (horse_exact_profiles.shown_river, carried by the decision's pooled public row) because it held more shown bets than the in-process 72-hour bucket; counts reads; named *_seen",
     '2026-11-15'
   ),
   receipt(
     'style_long_shown_memory_older_seen',
-    'HorseMind.styleRead (STYLE READ, long shown river memory)',
+    'HorseMind.styleRead (STYLE READ, long shown river memory, styleLongShownMemory)',
     "as style_long_shown_memory_seen, and the record began more than 72 hours before the decision's own time: the read used shown river evidence the 72-hour boot rebuild cannot hold; counts reads; named *_seen",
     '2026-11-15'
   ),

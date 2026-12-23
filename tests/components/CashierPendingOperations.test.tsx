@@ -39,6 +39,17 @@ function recoveryReply(name: string, args: Record<string, any>) {
   };
   let data: unknown;
   switch (name.split('_').at(-1)) {
+    case 'send': {
+      const match = [...durableRows].find(
+        ([key, saved]) =>
+          key.startsWith(scope) &&
+          identity(saved) === args.p_identity &&
+          (saved.operationId || Object.values(saved.opIds)[0]) === args.p_operation_id
+      );
+      data = !!match;
+      if (match) durableRows.delete(match[0]);
+      break;
+    }
     case 'read':
       data = [...durableRows]
         .filter(([key]) => key.startsWith(scope))
@@ -200,4 +211,25 @@ it('drops a detached account response instead of retiring keys after the account
   const { act } = await import('@testing-library/react');
   await act(async () => finish({ data: { operations: [] }, error: null }));
   expect(readCashierWalletOperations(user, club)).toHaveLength(1);
+});
+
+it('keeps both wallet journals when the server cannot lock the aged send', async () => {
+  const row = await reserve();
+  await settle(row);
+  age(row.operationId);
+  mocks.rpc.mockImplementation((name, args) =>
+    name === 'fn_cashier_browser_recovery_close_send'
+      ? Promise.resolve({ data: false, error: null })
+      : defaultRpc(name, args)
+  );
+  render(<CashierPendingOperations userId={user} clubId={club} />);
+  await waitFor(() =>
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      'fn_cashier_browser_recovery_close_send',
+      expect.objectContaining({ p_operation_id: row.operationId, p_reason: 'aged' })
+    )
+  );
+  expect(durableRows.size).toBe(1);
+  expect(readCashierWalletOperations(user, club)).toHaveLength(1);
+  expect(moneyCalls()).toEqual(['fn_cashier_recovery_receipts']);
 });

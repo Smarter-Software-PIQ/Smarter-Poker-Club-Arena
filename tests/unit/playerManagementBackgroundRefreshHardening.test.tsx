@@ -247,7 +247,7 @@ describe('win / loss reads (useRosterWinLoss)', () => {
 });
 
 describe('Player Management page', () => {
-  it('L8: a typed search is saved to the account once it settles, not once per keystroke', async () => {
+  it('L8: typed search stays transient and never writes to the account, while filter choices save at once', async () => {
     await openRoster();
     const search = screen.getByRole('searchbox', { name: 'Search Club Members' });
     f.workspaceWrite.mockClear();
@@ -257,14 +257,13 @@ describe('Player Management page', () => {
     }
     expect(f.workspaceWrite).not.toHaveBeenCalled();
     await advance(260);
-    expect(f.workspaceWrite).toHaveBeenCalledTimes(1);
-    expect(f.workspaceWrite.mock.calls[0][2]).toMatchObject({ search: 'King' });
-    // A filter choice still saves at once.
+    expect(f.workspaceWrite).not.toHaveBeenCalled();
+    // A filter choice still saves at once, with search reset to empty.
     fireEvent.change(screen.getByRole('combobox', { name: 'Filter Players' }), {
       target: { value: 'agents' },
     });
-    expect(f.workspaceWrite).toHaveBeenCalledTimes(2);
-    expect(f.workspaceWrite.mock.calls[1][2]).toMatchObject({ search: 'King', filter: 'agents' });
+    expect(f.workspaceWrite).toHaveBeenCalledTimes(1);
+    expect(f.workspaceWrite.mock.calls[0][2]).toMatchObject({ search: '', filter: 'agents' });
   });
 
   it('L9: a cached open asks who is seated once, not twice', async () => {

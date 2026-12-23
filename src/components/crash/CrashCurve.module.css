@@ -491,10 +491,10 @@
 
 .frame[data-max='true'] .cap {
   color: #f4f7fb;
-  background: linear-gradient(180deg, rgb(120 90 0 / 92%), rgb(60 44 0 / 94%));
+  background: linear-gradient(180deg, rgb(13 77 134 / 92%), rgb(6 30 58 / 94%));
   box-shadow:
     0 0 0 1px rgb(69 147 255 / 85%),
-    inset 0 1px 0 rgb(255 246 208 / 30%),
+    inset 0 1px 0 rgb(217 241 255 / 30%),
     0 0 18px rgb(69 147 255 / 45%),
     0 6px 16px rgb(0 0 0 / 55%);
   animation: maxChip calc(1.2s * var(--animation-speed, 1)) ease-in-out infinite;
@@ -512,7 +512,7 @@
 .frame[data-max='true'] .reveal {
   box-shadow:
     0 0 0 1px rgb(69 147 255 / 80%),
-    inset 0 1px 0 rgb(255 246 208 / 22%),
+    inset 0 1px 0 rgb(217 241 255 / 22%),
     0 0 26px rgb(69 147 255 / 30%),
     0 14px 30px rgb(0 0 0 / 60%);
 }
@@ -734,9 +734,9 @@
   left: 9px;
   margin: 0;
   padding: 4px 8px;
-  border-left: 2px solid #e2ba70;
+  border-left: 2px solid #a0e6ff;
   background: #0b1422e8;
-  color: #ead09e;
+  color: #d9f1ff;
   font:
     600 clamp(11px, 1.4vw, 14px)/1.15 Rajdhani,
     'Arial Narrow',
