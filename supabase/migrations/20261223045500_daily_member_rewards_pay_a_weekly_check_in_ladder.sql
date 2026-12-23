@@ -210,8 +210,9 @@ REVOKE ALL ON FUNCTION smarter_private.daily_v1_owed(uuid,text,date,boolean) FRO
 ALTER TABLE smarter_private.daily_v1_days DROP CONSTRAINT daily_v1_days_diamonds_check;
 ALTER TABLE smarter_private.daily_v1_days ADD CONSTRAINT daily_v1_days_diamonds_check CHECK (diamonds >= 0) NOT VALID;
 ALTER TABLE smarter_private.daily_v1_days VALIDATE CONSTRAINT daily_v1_days_diamonds_check;
-DROP INDEX smarter_private.daily_reward_funded_dates;
-CREATE INDEX daily_reward_funded_dates ON smarter_private.daily_v1_days(user_id,reward_date) WHERE diamonds>0;
+-- The partial index daily_reward_funded_dates (WHERE diamonds=4) is left in place: an index drop needs
+-- the maintenance window. It holds only opening-terms receipts and no query reads it any more; every
+-- lookup here is served by the primary key (user_id, lane, reward_date).
 CREATE OR REPLACE VIEW smarter_private.daily_v1_release_status AS
 SELECT mode,starts_on,(now() AT TIME ZONE 'America/Chicago')::date AS current_chicago_date,
  mode='active' AND starts_on<=(now() AT TIME ZONE 'America/Chicago')::date AS effective,

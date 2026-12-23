@@ -69,8 +69,11 @@ describe('LAW: Daily Member Rewards read their amounts from the terms', () => {
     expect(sql).toContain(
       'REVOKE ALL ON TABLE smarter_private.daily_v1_reward_terms FROM PUBLIC, anon, authenticated, service_role;'
     );
-    // The journal holds any whole amount: the constraint, the index and the view stop naming one.
+    // The journal holds any whole amount: the constraint and the view stop naming one.
     expect(sql).toContain('CHECK (diamonds >= 0)');
+    expect(sql).toContain(
+      '(SELECT count(*) FROM smarter_private.daily_v1_days WHERE diamonds>0) AS funded_receipts'
+    );
     expect(sql).not.toMatch(/diamonds\s*=\s*4|diamonds IN/i);
   });
 
