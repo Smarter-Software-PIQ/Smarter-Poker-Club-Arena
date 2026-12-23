@@ -60,6 +60,24 @@
         "consumer": "services/HorseOwnPublicHistory.ts reportServed (ownPublicHistoryIsAsOfItsRead)",
         "note": "a shared-cache hit was served after the observer had a hand committed under the same read key (option off) (ownPublicHistoryIsAsOfItsRead counters, live with the option off)",
         "since": "2026-12-17"
+      },
+      {
+        "key": "observer_memory_fell_new_view",
+        "consumer": "horseDecision/workerRuntime.ts opponentMemoryContinuity (filed with ownPublicHistoryIsAsOfItsRead, the observer view's history option; fires whatever its state)",
+        "note": "a Horse read an opponent on fewer hands than at its previous decision on him in this boot, in another observer view (another dealt count, an emptied or evicted view, a cutoff): the measured defect of docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md, counted after the decision is final",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "observer_memory_fell_in_view",
+        "consumer": "horseDecision/workerRuntime.ts opponentMemoryContinuity (filed with ownPublicHistoryIsAsOfItsRead, the observer view's history option; fires whatever its state)",
+        "note": "a Horse's count of an opponent fell inside one observer view: never expected, a view only learns; counted after the decision is final",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "observer_memory_not_own_view",
+        "consumer": "horseDecision/workerRuntime.ts opponentMemoryContinuity (filed with ownPublicHistoryIsAsOfItsRead, the observer view's history option; fires whatever its state)",
+        "note": "a Horse decision ran in another player's observer view: never expected; counted after the decision is final",
+        "since": "2026-12-22"
       }
     ]
   },
@@ -84,6 +102,7 @@
   "costLaw": "services/aCacheInFrontOfAHorseDecisionInputCarriesItsReadInstant.law.test.ts",
   "referenceDecisionSources": {
     "src/engine/horseDecision/ownHistoryAsOfReadReceipt.ts": "the per-hand receipt mark of ownPublicHistoryIsAsOfItsRead (determ21, 2026-12-17): telemetry only, never the action",
-    "src/engine/horseDecision/ownPublicHistoryAsOfReadSwitch.ts": "the main thread's read of ownPublicHistoryIsAsOfItsRead from the delivered switch (determ21, 2026-12-17): what the own-history caches serve and stamp"
+    "src/engine/horseDecision/ownPublicHistoryAsOfReadSwitch.ts": "the main thread's read of ownPublicHistoryIsAsOfItsRead from the delivered switch (determ21, 2026-12-17): what the own-history caches serve and stamp",
+    "src/engine/horseDecision/opponentMemoryContinuity.ts": "the runtime invariant of a Horse's opponent memory (membug25, 2026-12-22): counts a fall of an opponent's hand count after the decision is final; never read to decide"
   }
 }
