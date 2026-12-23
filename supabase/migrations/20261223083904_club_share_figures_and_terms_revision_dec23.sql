@@ -164,7 +164,7 @@ BEGIN
     INTO accepted_at, revision
     FROM public.profiles p
    WHERE p.id = p_user_id
-     FOR UPDATE;
+     FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'terms_acceptance_profile_missing' USING ERRCODE = 'P0002';
   END IF;
