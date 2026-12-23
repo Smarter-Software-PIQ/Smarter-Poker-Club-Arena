@@ -28361,12 +28361,13 @@ export class HorseLogic {
       }
       return onPostedRoles;
     }
-    // satelliteContextReadsThePlanThePoolFundsNow (default OFF): the whole decision reads the completed context
+    // satelliteContextReadsThePlanThePoolFundsNow (default OFF): the whole decision reads the completed context.
+    // An outer frame, not a leg of the decision's own "decided" receipts: its answer has its own name
     if (opts.satelliteContextReadsThePlanThePoolFundsNow === true) {
       const read = satelliteContextOnTheCurrentPool(gameState);
       if (read !== gameState) {
         if (telemetryOn(opts)) noteFire('satellite_current_pool_context_seen');
-        const decided = HorseLogic.decide(
+        const onCurrentPool = HorseLogic.decide(
           player,
           read,
           style,
@@ -28378,9 +28379,9 @@ export class HorseLogic {
         );
         if (telemetryOn(opts)) {
           noteFire('satellite_current_pool_context_decided');
-          noteDecisionRuleReceipt('satellite_current_pool_context_decided', null, decided);
+          noteDecisionRuleReceipt('satellite_current_pool_context_decided', null, onCurrentPool);
         }
-        return decided;
+        return onCurrentPool;
       }
     }
     // satelliteSeatEquityDecidesBeforeChips (default OFF, the graded record) and its successor
