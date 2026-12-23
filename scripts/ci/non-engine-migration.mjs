@@ -243,6 +243,25 @@ const TARGET_PATTERNS = [
 const FRAME_OR_PROBE_RE =
   /^(?:BEGIN|COMMIT|START\s+TRANSACTION|SET\s+LOCAL\s+lock_timeout\s*=|SET\s+LOCAL\s+statement_timeout\s*=|DO\s+(?:LANGUAGE\s+\S+\s+)?__DOLLAR__|DO\s+__STR__)/i;
 
+const PG_GET_FUNCDEF_RE =
+  /pg_get_functiondef\(\s*'([a-zA-Z0-9_."]+)\s*\([^']*\)'::regprocedure\s*\)/gi;
+
+/**
+ * Check if `sql` is a safe `pg_temp.replace_once` function-patch migration
+ * where every `pg_get_functiondef('<fn>(...)'::regprocedure)` target is a
+ * verified non-engine domain function (e.g. Daily Digest rollups).
+ */
+function nonEngineFunctionPatchTargets(sql) {
+  if (!/\bpg_temp\.replace_once\b/i.test(sql)) return 0;
+  const targets = [];
+  for (const m of sql.matchAll(PG_GET_FUNCDEF_RE)) {
+    const q = parseQualifiedName(m[1]);
+    if (!q || !isAllowedNonEngineDomainObject(q.schema, q.name)) return -1;
+    targets.push(q);
+  }
+  return targets.length;
+}
+
 /**
  * True ONLY when every top-level DDL/DML target in `sql` is verified to be
  * outside the poker engine (O33 whitelist, Wave B-2 non-engine tables, or
@@ -262,6 +281,7 @@ export function isNonEngineMigration(sql) {
   let nonEngineTargets = 0;
   let sawWaveB2 = false;
   let sawDomain = false;
+  let sawPgTemp = false;
 
   for (const stmt of stmts) {
     if (FRAME_OR_PROBE_RE.test(stmt)) continue;
@@ -285,7 +305,10 @@ export function isNonEngineMigration(sql) {
     if (!q) return false;
 
     // Temporary migration helper functions/tables (e.g. pg_temp.replace_once)
-    if (q.schema === 'pg_temp') continue;
+    if (q.schema === 'pg_temp') {
+      sawPgTemp = true;
+      continue;
+    }
 
     if (isAllowedNonEngineDomainObject(q.schema, q.name)) {
       sawDomain = true;
@@ -302,6 +325,14 @@ export function isNonEngineMigration(sql) {
       continue;
     }
     return false;
+  }
+
+  if (nonEngineTargets === 0 && sawPgTemp) {
+    const patchCount = nonEngineFunctionPatchTargets(sql);
+    if (patchCount > 0) {
+      nonEngineTargets += patchCount;
+      sawDomain = true;
+    }
   }
 
   return nonEngineTargets > 0 && (sawDomain || sawWaveB2);
