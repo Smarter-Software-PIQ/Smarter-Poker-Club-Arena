@@ -168,7 +168,7 @@ describe('MembershipTab never sells VIP for Diamonds', () => {
     mocks.checkoutProviderReadyForCurrentPlatform.mockReturnValue(false);
     renderMembership({ plans: [plan({ cardCheckoutReady: false, diamondCheckoutReady: true })] });
     const notice = await screen.findByRole('button', { name: 'Card Checkout Unavailable' });
-    expect(notice).toBeDisabled();
+    await waitFor(() => expect(notice).toBeDisabled());
     expect(diamondPaymentControls()).toEqual([]);
     expect(screen.getByText(vipUsd(20))).toBeTruthy();
   });
@@ -196,7 +196,7 @@ describe('MembershipTab never sells VIP for Diamonds', () => {
   it('shows a Lifetime member the plan as included, with nothing to buy', async () => {
     renderMembership({ wallet: wallet({ isVip: true, vipTier: 'lifetime' }) });
     const included = await screen.findByRole('button', { name: 'Included With Lifetime VIP' });
-    expect(included).toBeDisabled();
+    await waitFor(() => expect(included).toBeDisabled());
     expect(diamondPaymentControls()).toEqual([]);
   });
 });
