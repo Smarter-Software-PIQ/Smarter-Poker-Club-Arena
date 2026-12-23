@@ -104,12 +104,11 @@ export interface OmahaSmallBetRaiseReplyDeps {
   ) => OmahaSmallBetRaiseReplyRecord | null;
   /**
    * omahaBetRaiseReplyReadsRateAtBetSize: the same record, cell by cell. Present = the rate is read at the bet's own size
-   * (HorseOmahaBetRaiseReplyAtSize.ts) and the node reaches to 75% of the pot; absent = the small cell alone, under 40%.
+   * (HorseOmahaBetRaiseReplyAtSize.ts) the node reaches to 75% of the pot and is the flop alone; absent = the small cell alone, under 40%.
    */
   recordAtSize?: (
     raiserId: string,
     game: 'plo4' | 'plo5',
-    street: 'flop' | 'turn',
     band: OmahaBetRaiseReplyBand
   ) => OmahaBetRaiseReplyCell | null;
   rake: number;
@@ -144,7 +143,12 @@ export function omahaSmallBetRaiseReplyRule(
   const spot = omahaRaisedOwnBetSpotOf(player, gs);
   if (!spot || !spot.raiserId) return outside;
   const recordAtSize = deps.recordAtSize;
-  if (recordAtSize ? !(spot.frac < OMAHA_BET_RAISE_REPLY_MAX_FRAC) : spot.band !== 's')
+  // read at the bet's own size: the flop only (the turn has no evidence for it), up to 75% of the pot
+  if (
+    recordAtSize
+      ? spot.street !== 'flop' || !(spot.frac < OMAHA_BET_RAISE_REPLY_MAX_FRAC)
+      : spot.band !== 's'
+  )
     return outside;
   const flopSpot = spot.street === 'flop' ? omahaFlopFacingBetEvSpot(player, gs) : null;
   const turnSpot = spot.street === 'turn' ? omahaFacingBetEvSpot(player, gs) : null;
@@ -157,10 +161,9 @@ export function omahaSmallBetRaiseReplyRule(
   const share = recordAtSize
     ? omahaBetRaiseReplyShareAtSize(
         {
-          s: recordAtSize(raiserId, game, street, 's'),
-          m: recordAtSize(raiserId, game, street, 'm'),
+          s: recordAtSize(raiserId, game, 's'),
+          m: recordAtSize(raiserId, game, 'm'),
         },
-        street,
         spot.frac,
         s.priorBluff
       )

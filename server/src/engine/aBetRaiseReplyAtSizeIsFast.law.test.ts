@@ -1,6 +1,6 @@
 /**
  * LAW: THE REPLY TO A RAISE, READ AT THE BET'S OWN SIZE, IS CHEAP (PLO/NLH Strategy lane lead-25 worker smallbet27
- * 2026-12-23, omahaBetRaiseReplyReadsRateAtBetSize). It runs only on a heads-up flop/turn fold facing a raise of the
+ * 2026-12-23, omahaBetRaiseReplyReadsRateAtBetSize). It runs only on a heads-up flop fold facing a raise of the
  * Horse's own first wager of under 75% of the pot: two record reads, and one street verdict only when the record is above the population
  * rate. Measured on the real decisions of the fixture, the engine's own decide, on against off, telemetry off and on,
  * with the record that makes it price every time (src/testing/relativeCost.ts): on costs at most RATIO times off.
@@ -50,7 +50,7 @@ const decide = (n: RaisedOwnBetNode, opts: Record<string, unknown>, telemetry: b
 };
 
 describe('LAW: the reply to a raise read at the bet own size is cheap where it applies', () => {
-  const nodes = loadRaisedOwnBetNodes();
+  const nodes = loadRaisedOwnBetNodes().filter((n) => n.gs.stage === 'flop');
   it('the measured decisions are its spots', () => {
     expect(nodes.length).toBeGreaterThanOrEqual(30);
   });

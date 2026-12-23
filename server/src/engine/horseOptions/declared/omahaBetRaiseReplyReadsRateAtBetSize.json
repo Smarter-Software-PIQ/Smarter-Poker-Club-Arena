@@ -3,13 +3,13 @@
   "name": "omahaBetRaiseReplyReadsRateAtBetSize",
   "releaseDefault": "off",
   "ledger": {
-    "note": "PLO/NLH Strategy lane lead-25 worker smallbet27 2026-12-23 (owner orders Dec 22 and Dec 23). Successor of omahaSmallBetRaiseReplyReadsRaiseRate at the same step; when on it takes that option's place. PLO4/PLO5 cash (tables and Lightning, one board, high only, no bomb pot, pot limit), heads-up, the flop or the turn; default off (read === true). A FOLD facing one raise of the Horse's own first wager of under 75% of the pot, the V23 bet-time plan's fold included, asks for the raiser's own public raise rate AT THE BET'S OWN SIZE: the decision HUD cells f|t.rBet.s and f|t.rBet.m blended in a straight line between the cells' mean bet sizes, the population rate blended the same way, so a bet of exactly 40% of the pot is priced like one of 39%. The record is weighed against the population rate by how PEOPLE differ (30 faced bets on the flop, 80 on the turn, in place of the stored 254-400) and read one standard error low; the same for every raiser, no label. No record or not above the population rate: the fold stands unpriced. Above it: q = 1 - (1 - q_base) x population rate / narrow rate, priced by the street's own exact facing-bet verdict, the out-of-position seat below the in-position one, and what the record adds (the price at his rate less the price at the population rate) must beat the margin. Fold -> call only; never a raise, never a whole-stack call. The river, bets of 75% of the pot or more (no evidence there), multiway pots, PLO6, hold'em, tournaments and bomb pots are untouched. HorseOmahaBetRaiseReplyAtSize.ts, HorseOmahaSmallBetRaiseReply.ts",
+    "note": "PLO/NLH Strategy lane lead-25 worker smallbet27 2026-12-23 (owner orders Dec 22 and Dec 23). Successor of omahaSmallBetRaiseReplyReadsRaiseRate at the same step; when on it takes that option's place. PLO4/PLO5 cash (tables and Lightning, one board, high only, no bomb pot, pot limit), heads-up, the FLOP only (on the turn it stands down and returns the decision given: a changed turn fold was worth -8.2 +/- 2.7 bb on development hands); default off (read === true). A FOLD facing one raise of the Horse's own first wager of under 75% of the pot, the V23 bet-time plan's fold included, asks for the raiser's own public raise rate AT THE BET'S OWN SIZE: the decision HUD cells f.rBet.s and f.rBet.m blended in a straight line between the cells' mean bet sizes, the population rate blended the same way, so a bet of exactly 40% of the pot is priced like one of 39%. The record is weighed against the population rate by how PEOPLE differ (30 faced bets, in place of the stored 254-400) and read one standard error low; the same for every raiser, no label. No record or not above the population rate: the fold stands unpriced. Above it: q = 1 - (1 - q_base) x population rate / narrow rate, priced by the street's own exact facing-bet verdict, the out-of-position seat below the in-position one, and what the record adds (the price at his rate less the price at the population rate) must beat the margin. Fold -> call only; never a raise, never a whole-stack call. The turn, the river, bets of 75% of the pot or more (no evidence there), multiway pots, PLO6, hold'em, tournaments and bomb pots are untouched. HorseOmahaBetRaiseReplyAtSize.ts, HorseOmahaSmallBetRaiseReply.ts",
     "since": "2026-12-23",
     "receipts": [
       {
         "key": "omaha_bet_raise_reply_at_size_record_asked",
         "consumer": "HorseLogic omahaSmallBetRaiseReplyAfterRules (omahaBetRaiseReplyReadsRateAtBetSize)",
-        "note": "a heads-up flop or turn fold facing a raise of the Horse's own first wager of under 75% of the pot (the bet-time plan's fold included) asked for the raiser's own raise record at that size (omahaBetRaiseReplyReadsRateAtBetSize)",
+        "note": "a heads-up flop fold facing a raise of the Horse's own first wager of under 75% of the pot (the bet-time plan's fold included) asked for the raiser's own raise record at that size (omahaBetRaiseReplyReadsRateAtBetSize)",
         "since": "2026-12-23"
       },
       {
@@ -45,12 +45,12 @@
   },
   "omahaClass": {
     "cls": "priced",
-    "note": "after omahaFacingBetEv on the PLO4/PLO5 cash heads-up flop and turn: a fold facing a raise of the Horse's own first wager of under 75% of the pot is priced on the raiser's own raise rate at that size when it is above the population rate (default OFF)"
+    "note": "after omahaFacingBetEv on the PLO4/PLO5 cash heads-up flop: a fold facing a raise of the Horse's own first wager of under 75% of the pot is priced on the raiser's own raise rate at that size when it is above the population rate (default OFF)"
   },
   "costLaw": "engine/aBetRaiseReplyAtSizeIsFast.law.test.ts",
   "shadowStage": {
     "games": [4, 5],
-    "streets": ["flop", "turn"],
+    "streets": ["flop"],
     "companions": ["omahaFacingBetEv"]
   },
   "actedReceipts": {

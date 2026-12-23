@@ -6,8 +6,9 @@
  * The first option stopped at a step: a bet of 39% of the pot was priced and one of exactly 40% (hand 102e3069, 4 into 10)
  * was not; and it weighed the population rate as 254 to 400 faced bets, a weight fitted on Horses, who hardly differ. The laws:
  *  - THE EDGE: 4 into 10 is at the node, and a bet of 39.9% and one of 40.1% read the same rate and decide the same;
- *  - the rate, the share and the decision move without a step over every size up to 75% of the pot, where the node ends;
+ *  - on the flop the rate and the share move without a step over every size up to 75% of the pot, where the node ends;
  *  - THE WEIGHT: the stored weight of the packet is not an input; a new frequent raiser is read within tens of faced bets;
+ *  - THE TURN IS NOT ITS STREET: whatever the record and the size, a turn decision is the one made with the option off;
  *  - WHAT THE RECORD ADDS carries the call: a long record a hair above the population's overturns no fold;
  *  - a raiser at the population rate, a rare one, a thin record, no record or no packet decide exactly as off;
  *  - every change is a fold that becomes a call short of the whole stack; identity never enters; off is off.
@@ -101,22 +102,23 @@ const resized = (n: RaisedOwnBetNode, frac: number): State | null => {
     player: { ...n.player, bet: me.bet, stack: me.stack, totalInvested: me.totalInvested },
   };
 };
-const share = (street: 'flop' | 'turn', frac: number, faced: number, rate: number) => {
+const share = (frac: number, faced: number, rate: number) => {
   const c = cells(faced, rate);
-  const s = street === 'flop' ? 'f' : 't';
   const cell = (b: 's' | 'm') => ({
-    n: c[`${s}.rBet.${b}`]![0],
-    hits: c[`${s}.rBet.${b}`]![1],
-    prior: POPULATION[`${s}.rBet.${b}`]![0],
+    n: c[`f.rBet.${b}`]![0],
+    hits: c[`f.rBet.${b}`]![1],
+    prior: POPULATION[`f.rBet.${b}`]![0],
   });
-  return omahaBetRaiseReplyShareAtSize({ s: cell('s'), m: cell('m') }, street, frac, 0.15);
+  return omahaBetRaiseReplyShareAtSize({ s: cell('s'), m: cell('m') }, frac, 0.15);
 };
 
 describe('LAW: a raised bet fold reads the raiser rate at the bet own size', () => {
   const all = loadRaisedOwnBetNodes();
   const fracOf = (n: RaisedOwnBetNode) => omahaRaisedOwnBetSpotOf(n.player, n.gs)?.frac ?? 9;
-  const node = all.filter((n) => fracOf(n) < OMAHA_BET_RAISE_REPLY_MAX_FRAC);
-  const outside = all.filter((n) => fracOf(n) >= OMAHA_BET_RAISE_REPLY_MAX_FRAC);
+  const flop = all.filter((n) => n.gs.stage === 'flop');
+  const turn = all.filter((n) => n.gs.stage === 'turn');
+  const node = flop.filter((n) => fracOf(n) < OMAHA_BET_RAISE_REPLY_MAX_FRAC);
+  const outside = flop.filter((n) => fracOf(n) >= OMAHA_BET_RAISE_REPLY_MAX_FRAC);
   const runs = node.map((n) => ({
     n,
     off: decide(n, {}, packetOf(n, FREQUENT)),
@@ -125,10 +127,35 @@ describe('LAW: a raised bet fold reads the raiser rate at the bet own size', () 
   const changed = (r: (typeof runs)[number]) =>
     flopCapKey(r.on.decision) !== flopCapKey(r.off.decision);
 
-  it('the fixture holds real nodes under and over 40% of the pot on both streets', () => {
-    for (const st of ['flop', 'turn'])
-      for (const over of [false, true])
-        expect(node.some((n) => n.gs.stage === st && fracOf(n) >= 0.4 === over)).toBe(true);
+  it('the fixture holds real flop nodes under and over 40% of the pot, and turn folds beside them', () => {
+    for (const over of [false, true])
+      expect(node.some((n) => fracOf(n) >= 0.4 === over)).toBe(true);
+    expect(turn.length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('THE TURN NEVER CHANGES: every turn decision is the one made with the option off, and nothing is asked', () => {
+    let folds = 0;
+    let firstOption = 0;
+    for (const n of turn)
+      for (const extra of [{}, { deepEquity: 6 }])
+        for (const record of [FREQUENT, cells(60, 0.5)]) {
+          const off = decide(n, extra, packetOf(n, record));
+          if (off.decision.action === 'fold') folds++;
+          for (const other of [{}, { omahaSmallBetRaiseReplyReadsRaiseRate: true }]) {
+            const on = decide(n, { ...extra, ...other, [OPTION]: true }, packetOf(n, record));
+            expect(flopCapKey(on.decision)).toBe(flopCapKey(off.decision));
+            for (const k of [ASKED, STAND_DOWN, FOLD, CALL]) expect(on.fired.has(k)).toBe(false);
+          }
+          const first = decide(
+            n,
+            { ...extra, omahaSmallBetRaiseReplyReadsRaiseRate: true },
+            packetOf(n, record)
+          );
+          if (flopCapKey(first.decision) !== flopCapKey(off.decision)) firstOption++;
+        }
+    // the test has something to hold shut: real turn folds, some of which the first option does turn into calls
+    expect(folds).toBeGreaterThanOrEqual(10);
+    expect(firstOption).toBeGreaterThanOrEqual(1);
   });
 
   it('a frequent raiser turns folds into calls under and over 40% of the pot, every one a call short of the stack', () => {
@@ -161,38 +188,32 @@ describe('LAW: a raised bet fold reads the raiser rate at the bet own size', () 
       if (edge.fired.has(ASKED)) asked++;
     }
     expect(asked).toBeGreaterThanOrEqual(5);
-    for (const street of ['flop', 'turn'] as const) {
-      const a = share(street, 0.399, 400, 0.25)!;
-      const b = share(street, 0.401, 400, 0.25)!;
-      expect(Math.abs(a.rho - b.rho)).toBeLessThan(0.005);
-      expect(Math.abs(a.q - b.q)).toBeLessThan(0.01);
-    }
+    const a = share(0.399, 400, 0.25)!;
+    const b = share(0.401, 400, 0.25)!;
+    expect(Math.abs(a.rho - b.rho)).toBeLessThan(0.005);
+    expect(Math.abs(a.q - b.q)).toBeLessThan(0.01);
   });
 
   it('no step anywhere: the rate moves smoothly from the small cell to the middle cell, and ends at 75%', () => {
-    for (const street of ['flop', 'turn'] as const) {
-      const s = street === 'flop' ? 'f' : 't';
-      const at = (frac: number) =>
-        omahaBetRaiseReplyShareAtSize(
-          {
-            s: { n: 2000, hits: 700, prior: POPULATION[`${s}.rBet.s`]![0] },
-            m: { n: 2000, hits: 300, prior: POPULATION[`${s}.rBet.m`]![0] },
-          },
-          street,
-          frac,
-          0.15
-        )!;
-      let last = at(0.05);
-      expect(last.rho).toBeCloseTo(0.35, 1);
-      for (let f = 0.06; f < OMAHA_BET_RAISE_REPLY_MAX_FRAC; f += 0.01) {
-        const now = at(f);
-        expect(Math.abs(now.rho - last.rho)).toBeLessThan(0.012);
-        expect(now.rho).toBeLessThanOrEqual(last.rho + 1e-12);
-        last = now;
-      }
-      expect(last.rho).toBeCloseTo(0.15, 1);
-      expect(at(OMAHA_BET_RAISE_REPLY_MAX_FRAC)).toBeNull();
+    const at = (frac: number) =>
+      omahaBetRaiseReplyShareAtSize(
+        {
+          s: { n: 2000, hits: 700, prior: POPULATION['f.rBet.s']![0] },
+          m: { n: 2000, hits: 300, prior: POPULATION['f.rBet.m']![0] },
+        },
+        frac,
+        0.15
+      )!;
+    let last = at(0.05);
+    expect(last.rho).toBeCloseTo(0.35, 1);
+    for (let f = 0.06; f < OMAHA_BET_RAISE_REPLY_MAX_FRAC; f += 0.01) {
+      const now = at(f);
+      expect(Math.abs(now.rho - last.rho)).toBeLessThan(0.012);
+      expect(now.rho).toBeLessThanOrEqual(last.rho + 1e-12);
+      last = now;
     }
+    expect(last.rho).toBeCloseTo(0.15, 1);
+    expect(at(OMAHA_BET_RAISE_REPLY_MAX_FRAC)).toBeNull();
     for (const n of outside) {
       const on = decide(n, { [OPTION]: true }, packetOf(n, FREQUENT));
       expect(on.fired.has(ASKED)).toBe(false);
@@ -203,12 +224,11 @@ describe('LAW: a raised bet fold reads the raiser rate at the bet own size', () 
   });
 
   it('THE WEIGHT: the stored weight is not an input, and a new frequent raiser is read within tens of faced bets', () => {
-    expect(share('flop', 0.28, 40, 0.3)).not.toBeNull();
-    expect(share('turn', 0.28, 40, 0.3)).not.toBeNull();
-    expect(share('flop', 0.28, 4, 0.25)).toBeNull();
+    expect(share(0.28, 40, 0.3)).not.toBeNull();
+    expect(share(0.28, 4, 0.25)).toBeNull();
     let last = 0;
     for (const faced of [5, 20, 50, 100, 200, 400, 800, 1600]) {
-      const q = share('turn', 0.35, faced, 0.25)?.q ?? 0;
+      const q = share(0.35, faced, 0.25)?.q ?? 0;
       expect(q).toBeGreaterThanOrEqual(last);
       last = q;
     }

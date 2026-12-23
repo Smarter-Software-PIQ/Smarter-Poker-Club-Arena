@@ -20390,8 +20390,9 @@ function omahaRaisedOwnBetAfterRules(
  * which hands recorded decisions to this exact step.
  *
  * omahaBetRaiseReplyReadsRateAtBetSize (lane lead-25 worker smallbet27 2026-12-23, default off, read `=== true`) is its
- * successor at the same step and takes its place when on: the record is weighed by how people differ and read at the bet's own
- * size, up to 75% of the pot, with no step at 40% (HorseOmahaBetRaiseReplyAtSize.ts).
+ * successor at the same step and takes its place when on, on the FLOP only (on the turn it returns the decision given): the
+ * record is weighed by how people differ and read at the bet's own size, up to 75% of the pot, with no step at 40%
+ * (HorseOmahaBetRaiseReplyAtSize.ts).
  */
 export function omahaSmallBetRaiseReplyAfterRules(
   ruled: HorseDecision,
@@ -20403,7 +20404,7 @@ export function omahaSmallBetRaiseReplyAfterRules(
   if (
     (!atBetSize && opts.omahaSmallBetRaiseReplyReadsRaiseRate !== true) ||
     ruled.action !== 'fold' ||
-    (gs.stage !== 'flop' && gs.stage !== 'turn')
+    (gs.stage !== 'flop' && (atBetSize || gs.stage !== 'turn'))
   )
     return ruled;
   const inPosition = actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []);
@@ -20421,20 +20422,9 @@ export function omahaSmallBetRaiseReplyAfterRules(
       // the successor option: both size cells, a cell he never faced answering its population rate at n 0
       ...(atBetSize
         ? {
-            recordAtSize: (
-              raiserId: string,
-              game: 'plo4' | 'plo5',
-              street: 'flop' | 'turn',
-              band: 's' | 'm'
-            ) => {
+            recordAtSize: (raiserId: string, game: 'plo4' | 'plo5', band: 's' | 'm') => {
               const r = withHudEquilibriumAnchor(false, () =>
-                hudStat(
-                  raiserId,
-                  game,
-                  `${street === 'flop' ? 'f' : 't'}.rBet.${band}`,
-                  null,
-                  false
-                )
+                hudStat(raiserId, game, `f.rBet.${band}`, null, false)
               );
               return r.source === 'none' ? null : { n: r.n, hits: r.hits, prior: r.prior };
             },
