@@ -5,7 +5,7 @@
 -- AFFECTS:      fn_publish_member_record_context: private refresh signals only.
 --               No money, seat, roster or blind value is read or written.
 -- IRREVERSIBLE: no.
--- @replaces-md5: public.fn_publish_member_record_context()=0705c55c836ed5a95491891070fa66dd
+-- @replaces-md5: public.fn_publish_member_record_context()=6b0f6378d29c42aad967956df2558f69
 -- @live-proof: md5(pg_get_functiondef('public.fn_publish_member_record_context()'::regprocedure)) = '6b0f6378d29c42aad967956df2558f69'
 -- @probe-exempt: public.fn_publish_member_record_context a trigger function cannot be called directly; proved by update on a local PostgreSQL, see the changelog.
 --
@@ -27,7 +27,10 @@
 --
 -- This body was installed directly on 2026-12-23 UTC as the outage route of
 -- CLAUDE.md section 2 rule 11, so the pre-flight admits the body it replaces and
--- the body it installs; sending it again changes nothing.
+-- the body it installs; sending it again changes nothing. The @replaces-md5 line
+-- names the body production holds now, which is the one this file installs. The
+-- body it replaced there was 0705c55c836ed5a95491891070fa66dd. The REVOKE restates
+-- the grants production already has (postgres only).
 --
 -- LOCKS: none on any table; one function body is replaced.
 -- ROLLBACK: a new migration that restores the body 20261018195412 installed.
@@ -66,6 +69,7 @@ BEGIN
  END IF;
  RETURN NULL;
 END $function$;
+REVOKE EXECUTE ON FUNCTION public.fn_publish_member_record_context() FROM PUBLIC, anon, authenticated;
 DO $post$
 BEGIN
  IF md5(pg_get_functiondef('public.fn_publish_member_record_context()'::regprocedure)) IS DISTINCT FROM '6b0f6378d29c42aad967956df2558f69' THEN
