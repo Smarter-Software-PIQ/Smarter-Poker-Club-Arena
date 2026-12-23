@@ -90,7 +90,7 @@ it('shows expired return and independent source review without a completed promo
     />
   );
   expect(screen.queryByRole('progressbar')).toBeNull();
-  expect(screen.queryByText('Promo Play Through')).toBeNull();
+  expect(screen.queryByText('Promo Chips')).toBeNull();
   expect(screen.getByText('50.00 Expired Promo Awaiting Return To Its Original Fund')).toBeTruthy();
   expect(screen.getByText('12.00 Held For Source Review')).toBeTruthy();
 });

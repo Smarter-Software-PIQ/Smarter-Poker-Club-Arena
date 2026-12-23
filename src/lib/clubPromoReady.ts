@@ -220,7 +220,7 @@ export function referLine(r: ReferralStatus): string {
   const n = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 2 });
   return [
     `${n(r.amount)} Chips When They Join And Verify Phone And Email`,
-    r.playThrough ? `${n(r.playThrough)}x Play Through` : null,
+    r.playThrough ? `Pay ${n(r.amount * r.playThrough)} In Fees To Cash Them Out` : null,
     r.closed === 'bankroll_challenge'
       ? 'Paid After Your Bankroll Challenge Ends'
       : r.closed === 'monthly_limit'
