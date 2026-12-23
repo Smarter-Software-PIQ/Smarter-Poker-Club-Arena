@@ -746,6 +746,14 @@ describe('LAW: Wave 5 client coherency & database CPU hardening', () => {
     expect(isOwnAuthenticatedUser(USER_B)).toBe(false);
     fx.profilesFromSelectCalls = 0;
 
+    // VIP is the server's one entitlement answer since 2026-12-23, not a profile read.
+    fx.rpcResponder.mockImplementation(async (name: string) => ({
+      data:
+        name === 'fn_my_vip_entitlement'
+          ? { user_id: USER_A, state: 'none', is_vip: false, features: {}, allowances: {} }
+          : null,
+      error: null,
+    }));
     await vipService.checkVIPStatus(USER_A);
     await throwableService.getThrowAllowance(USER_A);
     await avatarService.getUserAvatarUrl(USER_A);

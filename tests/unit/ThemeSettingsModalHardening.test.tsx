@@ -135,6 +135,16 @@ vi.mock('../../src/components/vip/DiamondTopUpModal', () => ({
     ) : null,
 }));
 
+/** What the server's entitlement answer says when the modal asks for itself. */
+const vip = vi.hoisted(() => ({
+  isVIP: false,
+  isMember: false,
+  known: true,
+  isLoading: false,
+  refresh: vi.fn(),
+}));
+vi.mock('../../src/hooks/useVIP', () => ({ useVIPStatus: () => vip }));
+
 vi.mock('../../src/lib/applyTableAppearance', () => ({
   applyTableAppearance: mocks.applyAppearance,
 }));
@@ -555,6 +565,26 @@ describe('ThemeSettingsModal hardening', () => {
     expect(
       screen.getByRole('button', { name: 'Golden Sunburst, Ownership Unavailable' })
     ).toBeDisabled();
+  });
+
+  it('neither lends nor sells a premium design while nobody can say who is VIP', async () => {
+    const studio = () => <ThemeSettingsModal isOpen onClose={vi.fn()} userId="user-1" />;
+    Object.assign(vip, { isVIP: false, known: false, isLoading: false });
+    const view = render(studio());
+    fireEvent.click(screen.getByRole('tab', { name: 'Cards' }));
+    const back = await screen.findByRole('button', {
+      name: 'Golden Sunburst, Ownership Unavailable',
+    });
+    expect(back).toBeDisabled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Try Again' }));
+    expect(vip.refresh).toHaveBeenCalled();
+
+    // The same modal once the server has said yes: no prop, no profile read.
+    Object.assign(vip, { isVIP: true, known: true });
+    view.rerender(studio());
+    expect(screen.queryByText('Purchases Could Not Be Verified')).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Golden Sunburst' })).toBeEnabled();
+    Object.assign(vip, { isVIP: false });
   });
 
   it('shows a retryable catalog failure instead of leaving paid prices silently unavailable', async () => {

@@ -11988,10 +11988,11 @@ function LiveTablePage({
    * felt. Everyone for whom this is false sees the ordinary reveal on the
    * ordinary rhythm, which is exactly what they saw yesterday.
    *
-   * The VIP check is src/utils/vipStatus.ts through useVIPStatus (VIP or
-   * Lifetime VIP; there is no other rung - docs/laws.d/vip-is-not-a-ladder.md).
+   * The VIP check is the server's own answer through useVIPStatus
+   * (services/vipEntitlement): VIP, Lifetime, the free first week or a pass.
+   * There is no other rung - docs/laws.d/vip-is-not-a-ladder.md.
    */
-  const { isVIP: viewerIsVip } = useVIPStatus();
+  const { isVIP: viewerIsVip, known: viewerVipKnown } = useVIPStatus();
   /**
    * "ALL IN" MEANS IN THE RUN-OUT, NOT ONLY OUT OF CHIPS (audit 2026-09-05).
    * The engine's ALL_IN_RUNOUT carries `getActivePlayers()` - every live
@@ -36968,7 +36969,7 @@ function LiveTablePage({
                shows the offer for ~2.5s; a player who missed it can buy the same
                reveal here, through the same charging call. */
               onRabbitHunt={handleRabbitReveal}
-              rabbitIsVIP={viewerIsVip}
+              rabbitIsVIP={viewerVipKnown ? viewerIsVip : undefined}
               rabbitTableId={lightningRoom ? null : (tableId ?? null)}
               onRabbitHuntReceipt={handleRabbitReceipt}
               rabbitUserId={userId === 'guest' ? null : userId}
