@@ -581,8 +581,8 @@ class NotificationServiceClass {
           ? `/tournaments/${String(metadata.tournament_id ?? metadata.tournamentId)}`
           : '/tournaments';
       case 'tournament_starting':
-        return metadata.tournamentId
-          ? `/tournaments/${metadata.tournamentId}`
+        return metadata.tournament_id || metadata.tournamentId
+          ? `/tournaments/${String(metadata.tournament_id ?? metadata.tournamentId)}`
           : metadata.clubSlug
             ? `/clubs/${metadata.clubSlug}/tournaments`
             : metadata.clubId

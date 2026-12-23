@@ -60,7 +60,7 @@ export function isOpenForRegistration(status?: string | null): boolean {
 
 export function isRunning(status?: string | null): boolean {
   const s = (status || '').toUpperCase();
-  return s === 'RUNNING' || s === 'IN_PROGRESS';
+  return s === 'RUNNING' || s === 'IN_PROGRESS' || s === 'LATE_REG' || s === 'LATE_REGISTRATION';
 }
 
 /** Persisted formats are authoritative; unresolved rows remain in All only. */

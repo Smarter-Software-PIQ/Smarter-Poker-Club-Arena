@@ -42,7 +42,9 @@ vi.mock('../../src/lib/supabase', () => ({
                 if (relation === 'club_members' && projection === 'role')
                   result.data = state.owner ? { role: 'owner' } : null;
                 if (relation === 'tournament_players') {
-                  result.data = state.playing ? { status: 'playing' } : null;
+                  result.data = state.playing
+                    ? { status: 'playing', chips: 5000, add_on: false }
+                    : null;
                   if (projection === 'id' && state.readMembership) result = state.readMembership();
                 }
                 if (relation === 'tables') {

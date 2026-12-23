@@ -582,7 +582,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     // During resume the stage view may still be BAGGED while the parallel
     // event snapshot already says RUNNING and shows a freshly assigned seat.
     if (stageViewUnknown || isBaggedStatus(stageView?.status)) return;
-    if (tournament?.status !== 'RUNNING') return;
+    if (!tournament || !isLateStatus(tournament.status)) return;
     if (!user?.id) return;
     if (autoOpenedTableRef.current) return;
 
@@ -1339,6 +1339,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       () => {
         if (!owner?.active || snapshotOwnerRef.current !== owner) return;
         setIsRegistered(true);
+        if (isLate) onClose?.();
         void loadTournament(undefined, { quiet: true });
       }
     );
@@ -1684,7 +1685,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     reEntryTokenRef.current = token;
     setIsReEntering(true);
     try {
-      await tournamentService.processRebuy(tournament.id, user.id, token);
+      const purchase = await tournamentService.processRebuy(tournament.id, user.id, token);
       if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reEntryTokenRef.current = null;
       setReEntryOffer(null);
@@ -1693,6 +1694,22 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           ? 'Rebuy Confirmed. Your New Seat Is Ready.'
           : 'Re-Entry Confirmed. Your New Seat Is Ready.'
       );
+      if (purchase?.tableId) {
+        autoOpenedTableRef.current = true;
+        markTournamentEntered(user.id, tournament.id);
+        warmTable(purchase.tableId);
+        masterBus.emit('TABLE_SEATED', {
+          tableId: purchase.tableId,
+          seat: purchase.seatNumber ?? 0,
+        });
+        onClose?.();
+        navigate(
+          `/table/${purchase.tableId}`,
+          tournamentSeatNavigationOptions(user.id, tournament.id)
+        );
+      } else {
+        autoOpenedTableRef.current = false;
+      }
       void loadTournament(undefined, { quiet: true });
     } catch (error) {
       if (!owner?.active || snapshotOwnerRef.current !== owner) return;

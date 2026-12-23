@@ -710,7 +710,7 @@ function TickerHost() {
                   // history before it can consume the operational feed's row limit.
                   // Keep every existing live and upcoming status in the same scope.
                   .or(
-                    `status.in.(ANNOUNCED,REGISTERING,RUNNING,LATE_REG,LATE_REGISTRATION),and(status.eq.COMPLETED,ended_at.gt.${new Date(Date.now() - 10 * 60_000).toISOString()})`
+                    `status.in.(ANNOUNCED,REGISTERING,RUNNING,IN_PROGRESS,LATE_REG,LATE_REGISTRATION),and(status.eq.COMPLETED,ended_at.gt.${new Date(Date.now() - 10 * 60_000).toISOString()})`
                   )
                   .order('updated_at', { ascending: false })
                   .limit(80)
@@ -821,7 +821,7 @@ function TickerHost() {
               const name = String(row.name || 'Tournament');
               if (
                 sources.registration_closing &&
-                ['RUNNING', 'LATE_REG', 'LATE_REGISTRATION'].includes(status)
+                ['RUNNING', 'IN_PROGRESS', 'LATE_REG', 'LATE_REGISTRATION'].includes(status)
               ) {
                 const closes = lateRegEndMs(row as unknown as LobbyTournamentRow);
                 if (closes && closes > current && closes - current <= 5 * 60_000) {

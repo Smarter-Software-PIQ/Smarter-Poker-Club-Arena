@@ -299,6 +299,11 @@ export function seatFirstBuyInRefusalText(reason: string | undefined): string {
   return 'Could Not Take That Seat, Please Try Again';
 }
 
+function isFourTableLimitError(error: unknown): boolean {
+  const msg = String((error as { message?: unknown } | null)?.message ?? error ?? '');
+  return /FOUR TABLE LIMIT|table_limit_reached/i.test(msg);
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1054,7 +1059,7 @@ class TournamentService {
       let query = supabase
         .from('tournaments')
         .select(
-          'id, name, club_id, union_id, game_type, variant, tournament_type, format_contract, free_buy, buy_in_amount, buy_in_fee, starting_chips, max_players, min_players, current_players, status, prize_pool, guaranteed_prize, prize_pool_finalized, blind_structure, blind_speed, payout_structure, payout_depth_percent, payout_percent, late_reg_levels, late_reg_mins, start_time, started_at, ended_at, is_rebuy, is_reentry, rebuy_cost, rebuy_chips, rebuy_levels, add_on_available, addon_cost, addon_chips, addon_levels, addon_from_start, addon_period_started_at, addon_period_ends_at, is_bounty, bounty_amount, bounty_pool, bounty_pool_paid, is_pko, is_mystery_bounty, mystery_bounty_min, mystery_bounty_max, mystery_bounty_profile, mystery_bounty_activation, mystery_bounty_activation_value, mystery_bounty_pool_percent, mystery_bounty_regular_pool_percent, mystery_bounty_top_percent, is_multi_day, total_days, day_number, flight_number, parent_tournament_id, schedule_id, is_private, spin_type, spin_multiplier, is_xmtt, total_rake, created_at, current_level, level_started_at, blind_level_state' +
+          'id, name, club_id, union_id, game_type, variant, tournament_type, format_contract, free_buy, buy_in_amount, buy_in_fee, starting_chips, max_players, min_players, current_players, status, prize_pool, guaranteed_prize, prize_pool_finalized, blind_structure, blind_speed, payout_structure, payout_depth_percent, payout_percent, late_reg_levels, late_reg_mins, start_time, started_at, ended_at, is_rebuy, is_reentry, rebuy_cost, rebuy_chips, rebuy_levels, add_on_available, addon_cost, addon_chips, addon_levels, addon_from_start, addon_period_started_at, addon_period_ends_at, addon_period_triggered, is_bounty, bounty_amount, bounty_pool, bounty_pool_paid, is_pko, is_mystery_bounty, mystery_bounty_min, mystery_bounty_max, mystery_bounty_profile, mystery_bounty_activation, mystery_bounty_activation_value, mystery_bounty_pool_percent, mystery_bounty_regular_pool_percent, mystery_bounty_top_percent, is_multi_day, total_days, day_number, flight_number, parent_tournament_id, schedule_id, is_private, spin_type, spin_multiplier, is_xmtt, total_rake, created_at, current_level, level_started_at, blind_level_state' +
             extra +
             ', short_description, is_vip_only, ban_chat, all_in_or_fold, label_as_new, hide_club_name, action_time_seconds, table_size, accelerated_mtt, addon_break_minutes, big_blind_ante, authorized_to_register, early_bird_enabled, early_bird_chips, bubble_protection, final_table_triggered, final_table_deal_enabled, restart_every_minutes, synchronized_breaks, on_break, break_started_at, break_ends_at, max_rebuys, max_reentries, is_pinned, satellite_seats, satellite_target_id, satellite_target, ' +
             TOURNAMENT_ARENA_EMBED
@@ -1930,7 +1935,8 @@ class TournamentService {
       if (
         rpcCall.error &&
         !freeBuyTicketRefusalReason(rpcCall.error) &&
-        !isPrivateGameSeatHeldError(rpcCall.error)
+        !isPrivateGameSeatHeldError(rpcCall.error) &&
+        !isFourTableLimitError(rpcCall.error)
       )
         rpcCall = await withTournamentRegistrationReadBoundary((signal) =>
           invokeAdmission(requestId, signal)
@@ -1958,6 +1964,9 @@ class TournamentService {
       // The entry guard refused a seat held for an invited friend: say so.
       if (isPrivateGameSeatHeldError(rpcError))
         throw new Error(privateGameRefusalText('private_game_seat_held'));
+      // The booking cap trigger raises SQLSTATE 23514 ('FOUR TABLE LIMIT') on a 5th game.
+      if (isFourTableLimitError(rpcError))
+        throw new Error(registerReasonText('table_limit_reached'));
       if (rpcError) {
         reportError(rpcError, 'TournamentService.registration_result_unconfirmed', {
           tournamentId,
@@ -2543,7 +2552,7 @@ class TournamentService {
 
     if (!tournament.is_rebuy && !tournament.is_reentry)
       return { allowed: false, reason: 'Rebuys/re-entries not available' };
-    if (tournament.status !== 'RUNNING')
+    if (!tournamentInPlay(tournament.status))
       return { allowed: false, reason: 'Tournament is not accepting rebuys/re-entries' };
     if (tournament.prize_pool_finalized)
       return { allowed: false, reason: 'The prize pool is finalized' };
@@ -2576,7 +2585,7 @@ class TournamentService {
       !tournamentEntryWindowOpen(
         {
           ...tournament,
-          late_reg_levels: tournament.rebuy_levels || tournament.late_reg_levels,
+          late_reg_levels: tournament.rebuy_levels ?? tournament.late_reg_levels,
         },
         now
       )
@@ -2869,6 +2878,8 @@ class TournamentService {
     if (!tournament) return { allowed: false, reason: 'Tournament not found' };
 
     if (!tournament.add_on_available) return { allowed: false, reason: 'Add-ons not available' };
+    if (!tournament.addon_period_triggered)
+      return { allowed: false, reason: 'Add-On Period Has Not Begun' };
     const now = serverNow();
     if (!tournamentAddOnEntryBoundaryPassed(tournament as unknown as Record<string, unknown>, now))
       return { allowed: false, reason: 'Add-On Period Has Not Begun' };

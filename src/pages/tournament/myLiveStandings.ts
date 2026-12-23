@@ -2,6 +2,7 @@ import { supabase } from '../../lib/supabase';
 import { tournamentChipRanks } from '../../utils/tournamentChipRanks';
 import {
   tournamentEntryWindowOpen,
+  tournamentInPlay,
   type TournamentEntryWindowRow,
 } from '../../utils/tournamentEntryWindow';
 import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
@@ -92,7 +93,7 @@ export function reviewReentry(
 ) {
   const e = t.personalEntry;
   return (
-    t.status === 'RUNNING' &&
+    tournamentInPlay(t.status) &&
     t.is_reentry === true &&
     !t.isRebuy &&
     e?.status === 'eliminated' &&
@@ -105,7 +106,7 @@ export function reviewReentry(
         Number.isSafeInteger(e.rebuys) &&
         e.rebuys >= 0 &&
         e.rebuys < t.max_reentries)) &&
-    tournamentEntryWindowOpen({ ...t, late_reg_levels: t.rebuy_levels || t.late_reg_levels }, now)
+    tournamentEntryWindowOpen({ ...t, late_reg_levels: t.rebuy_levels ?? t.late_reg_levels }, now)
   );
 }
 

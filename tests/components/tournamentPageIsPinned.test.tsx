@@ -57,9 +57,9 @@ vi.mock('../../src/lib/supabase', () => ({
               error: null,
             });
           }
-          if (projection === 'status') {
+          if (projection.startsWith('status')) {
             return Promise.resolve({
-              data: state.playing ? { status: 'playing' } : null,
+              data: state.playing ? { status: 'playing', chips: 5000, add_on: false } : null,
               error: null,
             });
           }

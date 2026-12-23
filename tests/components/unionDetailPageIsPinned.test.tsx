@@ -1356,7 +1356,15 @@ describe('the Union Command page prints the same figures, words and controls', (
 
     expect(fixture.tournamentQueries).toEqual([
       {
-        statuses: ['REGISTERING', 'ANNOUNCED', 'RUNNING'],
+        statuses: [
+          'REGISTERING',
+          'ANNOUNCED',
+          'LATE_REG',
+          'LATE_REGISTRATION',
+          'RUNNING',
+          'IN_PROGRESS',
+          'BAGGED',
+        ],
         orderCol: 'start_time',
         orderOpts: { ascending: true, nullsFirst: false },
         limit: 200,

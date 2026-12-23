@@ -543,7 +543,15 @@ const ALL_TAB_MTT_CAP = 10;
  *
  * One array, both consumers. Adding a status here can no longer half-land.
  */
-const LOBBY_TOURNAMENT_STATUSES = ['REGISTERING', 'RUNNING', 'LATE_REG', 'STARTING_SOON', 'BAGGED'];
+const LOBBY_TOURNAMENT_STATUSES = [
+  'REGISTERING',
+  'RUNNING',
+  'IN_PROGRESS',
+  'LATE_REG',
+  'LATE_REGISTRATION',
+  'STARTING_SOON',
+  'BAGGED',
+];
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -4395,7 +4403,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     const stillEnterable = (t: TournamentData) => {
       const status = String(t.status).toUpperCase();
       if (['ANNOUNCED', 'REGISTERING', 'STARTING_SOON'].includes(status)) return true;
-      if (['RUNNING', 'LATE_REG', 'LATE_REGISTRATION'].includes(status))
+      if (['RUNNING', 'IN_PROGRESS', 'LATE_REG', 'LATE_REGISTRATION'].includes(status))
         return tournamentEntryWindowOpen(t, Date.now());
       return false;
     };

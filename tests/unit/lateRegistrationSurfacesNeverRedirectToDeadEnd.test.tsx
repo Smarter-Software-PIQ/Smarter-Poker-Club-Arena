@@ -289,4 +289,117 @@ describe('Hardening law: every tournament lobby and detail surface honours open 
       "tournament.status === 'RUNNING'\n                                ? 'Watch'"
     );
   });
+
+  it('TournamentLobbyCard closes late reg when late_reg_mins expires even if late_reg_levels remains, and prints Free Buy for $0 MTTs', async () => {
+    const { default: TournamentLobbyCard } =
+      await import('../../src/components/tournament/TournamentLobbyCard');
+    const { render, screen } = await import('@testing-library/react');
+    const { MemoryRouter } = await import('react-router-dom');
+    const startedMs = Date.now() - 90 * 60_000; // 90m ago -> past 60m late_reg_mins
+    render(
+      <MemoryRouter>
+        <TournamentLobbyCard
+          knownRegistration={false}
+          tournament={{
+            id: 'dual-deadline-closed-1',
+            name: 'Dual Deadline Closed',
+            type: 'mtt',
+            tournament_type: 'MTT',
+            format_contract: 'mtt-v2',
+            buyIn: 0,
+            prizePool: 0,
+            maxPlayers: null,
+            registeredPlayers: 12,
+            status: 'running',
+            current_level: 2,
+            late_reg_levels: 10,
+            late_reg_mins: 60,
+            started_at: new Date(startedMs).toISOString(),
+            prize_pool_finalized: false,
+            add_on_available: false,
+          }}
+        />
+      </MemoryRouter>
+    );
+    expect(screen.queryByRole('button', { name: /Late Register/i })).toBeNull();
+    expect(screen.getByText('Free Buy')).toBeTruthy();
+  });
+
+  it('XMTTPage normalizes uppercase DB statuses and xmttLobbyReads includes all live statuses', () => {
+    const page = readSrc('src/pages/XMTTPage.tsx');
+    const reads = readSrc('src/services/xmttLobbyReads.ts');
+    expect(page).not.toContain("if (t.status !== 'registering')");
+    expect(page).toContain("normalizedStatus !== 'registering'");
+    expect(reads).toContain("'LATE_REG'");
+    expect(reads).toContain("'LATE_REGISTRATION'");
+    expect(reads).toContain("'IN_PROGRESS'");
+    expect(reads).toContain("'BAGGED'");
+  });
+
+  it('TournamentDetails auto-seats LATE_REG, closes modal on late reg, and seats re-entry immediately', () => {
+    const details = readSrc('src/pages/tournament/TournamentDetails.tsx');
+    const modal = readSrc('src/components/table/TournamentLobbyModal.tsx');
+    expect(details).toContain('if (!tournament || !isLateStatus(tournament.status)) return;');
+    expect(details).toContain('if (isLate) onClose?.();');
+    expect(details).toContain('const purchase = await tournamentService.processRebuy(');
+    expect(details).toContain('if (purchase?.tableId)');
+    expect(modal).toContain('isVisible={isOpen}');
+    expect(modal).toContain('searchOverride=""');
+  });
+
+  it('TournamentPage realtime pull selects all entry-window columns + free_buy and gates add-on on chips > 0 & !add_on', () => {
+    const src = readSrc('src/pages/TournamentPage.tsx');
+    expect(src).toContain(
+      'add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, addon_period_triggered'
+    );
+    expect(src).toContain(".select('status, chips, add_on')");
+    expect(src).toContain('Number(mine.data?.chips ?? 0) > 0');
+    expect(src).toContain('mine.data?.add_on !== true');
+    expect(src).toContain('if (tournamentInPlay(selectedTournament.status))');
+    expect(src).toContain('let refreshSeq = 0;');
+  });
+
+  it('TournamentService handles FOUR TABLE LIMIT on rpcError, enforces addon_period_triggered, and uses tournamentInPlay in canRebuy', () => {
+    const src = readSrc('src/services/TournamentService.ts');
+    expect(src).toContain('function isFourTableLimitError(');
+    expect(src).toContain('!isFourTableLimitError(rpcCall.error)');
+    expect(src).toMatch(
+      /if \(isFourTableLimitError\(rpcError\)\)\s+throw new Error\(registerReasonText\('table_limit_reached'\)\);/
+    );
+    expect(src).toContain('addon_period_triggered');
+    expect(src).toContain('if (!tournament.addon_period_triggered)');
+    expect(src).toContain('if (!tournamentInPlay(tournament.status))');
+    expect(src).toContain('late_reg_levels: tournament.rebuy_levels ?? tournament.late_reg_levels');
+  });
+
+  it('cross-app tournament status filters, add-on boundary, and notification routing stay aligned', async () => {
+    const { isRunning } = await import('../../src/utils/tournamentFilters');
+    const { tournamentAddOnEntryBoundaryPassed } =
+      await import('../../src/utils/tournamentAddOnBoundary');
+    expect(isRunning('LATE_REG')).toBe(true);
+    expect(isRunning('LATE_REGISTRATION')).toBe(true);
+    expect(isRunning('IN_PROGRESS')).toBe(true);
+    // Dual-deadline add-on boundary passes when late_reg_mins elapses even if current_level < cap.
+    const startedMs = Date.parse('2026-12-22T18:00:00Z');
+    expect(
+      tournamentAddOnEntryBoundaryPassed(
+        {
+          status: 'LATE_REG',
+          current_level: 2,
+          late_reg_levels: 10,
+          late_reg_mins: 30,
+          started_at: new Date(startedMs).toISOString(),
+        },
+        startedMs + 31 * 60_000
+      )
+    ).toBe(true);
+    expect(readSrc('src/services/NotificationService.ts')).toContain(
+      "case 'tournament_starting':\n        return metadata.tournament_id || metadata.tournamentId"
+    );
+    expect(readSrc('src/pages/tournament/myLiveStandings.ts')).toContain(
+      'tournamentInPlay(t.status)'
+    );
+    expect(readSrc('src/pages/UnionDetailPage.tsx')).toContain("'LATE_REGISTRATION'");
+    expect(readSrc('src/services/AdminStatsService.ts')).toContain("'LATE_REG'");
+  });
 });

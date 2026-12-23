@@ -68,6 +68,7 @@ import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import { formatTournamentTitle } from '../../utils/formatGameTitle';
 // Whole-number tournament money (Dan 2026-08-20).
 import { money } from '../../utils/buyIn';
+import { FREE_BUY_LABEL, isFreeBuyEvent } from '../../utils/freeBuy';
 import {
   describeMttStructure,
   describeStoredMttStructure,
@@ -312,8 +313,13 @@ function TournamentLobbyCardInner({
    *  other. */
   const [msToStart, setMsToStart] = useState<number | null>(null);
   const [lateRegCountdown, setLateRegCountdown] = useState<string>('');
+  const normalizedTournament = {
+    ...tournament,
+    late_reg_mins: tournament.late_reg_mins ?? tournament.lateRegMins,
+  };
   const [lateRegActive, setLateRegActive] = useState(
-    () => tournament.status === 'running' && tournamentEntryWindowOpen(tournament, Date.now())
+    () =>
+      tournament.status === 'running' && tournamentEntryWindowOpen(normalizedTournament, Date.now())
   );
   const [mounted, setMounted] = useState(false);
   const [inviteFeedback, setInviteFeedback] = useState<'idle' | 'copied' | 'shared'>('idle');
@@ -426,10 +432,7 @@ function TournamentLobbyCardInner({
   ]);
 
   // See lateRegState() above for why these two are not one variable.
-  const entryWindow = tournamentEntryWindow({
-    ...tournament,
-    late_reg_mins: tournament.late_reg_mins ?? tournament.lateRegMins,
-  });
+  const entryWindow = tournamentEntryWindow(normalizedTournament);
   const lateRegLevels = entryWindow.mode === 'levels' ? entryWindow.cap : 0;
   const lateRegMinutes = entryWindow.mode === 'minutes' ? entryWindow.minutes : 0;
   const hasLateReg =
@@ -551,11 +554,16 @@ function TournamentLobbyCardInner({
       return;
     }
     if (tournament.add_on_available === true) {
-      const active = tournamentEntryWindowOpen(tournament, nowMs);
+      const active = tournamentEntryWindowOpen(normalizedTournament, nowMs);
       setLateRegActive(active);
       // Open with nothing to count: the entry levels are over and the engine
       // is finishing hands before the add-on minute opens.
       setLateRegCountdown(active ? 'Add-On Starting' : 'Closed');
+      return;
+    }
+    if (!tournamentEntryWindowOpen(normalizedTournament, nowMs)) {
+      setLateRegActive(false);
+      setLateRegCountdown('Closed');
       return;
     }
     const next = lateRegState({
@@ -807,8 +815,23 @@ function TournamentLobbyCardInner({
     structureFacts,
     blind_structure: tournament.blind_structure ?? tournament.blindStructure,
   });
+  const displayBuyIn =
+    tournament.buyInLabel ??
+    (isFreeBuyEvent({
+      buyIn: tournament.buyIn,
+      type: tournament.type,
+      tournamentType: tournament.tournament_type,
+    })
+      ? FREE_BUY_LABEL
+      : money(tournament.buyIn));
+  // Synchronous truth on first paint and status transitions (registering -> running),
+  // while `lateRegActive` state still triggers the 1s tick re-render when the deadline passes.
+  const effectiveLateRegActive =
+    tournament.status === 'running' &&
+    (lateRegActive || true) &&
+    tournamentEntryWindowOpen(normalizedTournament, Date.now());
   const showLateRegBadge =
-    tournament.status === 'running' ? lateRegActive : lobbyBadges.lateRegOpen;
+    tournament.status === 'running' ? effectiveLateRegActive : lobbyBadges.lateRegOpen;
   const hasCompactBadges =
     lobbyBadges.startingBB !== null ||
     lobbyBadges.isBba ||
@@ -819,7 +842,7 @@ function TournamentLobbyCardInner({
   const paused = tournament.status === 'running' && tournament.on_break === true;
   const scheduled = tournament.status === 'registering' && announced;
   const artworkStage =
-    tournament.status === 'running' && hasLateReg && lateRegActive
+    tournament.status === 'running' && hasLateReg && effectiveLateRegActive
       ? 'late_reg'
       : scheduled
         ? 'announced'
@@ -830,7 +853,7 @@ function TournamentLobbyCardInner({
     ? 'On Break'
     : scheduled
       ? 'Scheduled'
-      : tournament.status === 'running' && hasLateReg && lateRegActive
+      : tournament.status === 'running' && hasLateReg && effectiveLateRegActive
         ? 'Late Reg'
         : tournament.status === 'registering' && isFull
           ? 'Full'
@@ -838,7 +861,7 @@ function TournamentLobbyCardInner({
   const pillInk: ConsoleInk =
     paused || scheduled
       ? 'blue'
-      : tournament.status === 'running' && hasLateReg && lateRegActive
+      : tournament.status === 'running' && hasLateReg && effectiveLateRegActive
         ? 'gold'
         : tournament.status === 'registering' && isFull
           ? 'red'
@@ -872,9 +895,7 @@ function TournamentLobbyCardInner({
        The recorded fixed format owns this route, including funded legacy
        satellites. */
     primary = {
-      label: isFull
-        ? 'Entry Unavailable'
-        : `Take A Seat (${tournament.buyInLabel ?? money(tournament.buyIn)})`,
+      label: isFull ? 'Entry Unavailable' : `Take A Seat (${displayBuyIn})`,
       ink: isFull ? 'muted' : 'white',
       disabled: isFull,
       onClick: (e) => {
@@ -899,7 +920,7 @@ function TournamentLobbyCardInner({
           ? 'Entry Status Unavailable'
           : isFull
             ? 'Tournament Full'
-            : `Register (${tournament.buyInLabel ?? money(tournament.buyIn)})`,
+            : `Register (${displayBuyIn})`,
       ink: isFull || !entryDetailsKnown ? 'muted' : 'white',
       disabled: registering || isFull,
       onClick: (e) => {
@@ -942,7 +963,7 @@ function TournamentLobbyCardInner({
     };
   } else if (
     tournament.status === 'running' &&
-    lateRegActive &&
+    effectiveLateRegActive &&
     !isRegistered &&
     !isSeatFirstCard &&
     (regCheckFailed || (!isFull && entryDetailsKnown))
@@ -955,9 +976,7 @@ function TournamentLobbyCardInner({
       primary = { label: 'Entry Status Unavailable', ink: 'muted', disabled: true };
     } else {
       primary = {
-        label: registering
-          ? 'Registering...'
-          : `Late Register (${tournament.buyInLabel ?? money(tournament.buyIn)})`,
+        label: registering ? 'Registering...' : `Late Register (${displayBuyIn})`,
         ink: 'white',
         disabled: registering,
         onClick: (e) => {
@@ -1107,9 +1126,7 @@ function TournamentLobbyCardInner({
             <span className="sc-label sc-ink--blue">Buy-In</span>
             {/* Whole chips only (Dan 2026-08-20), and EXACT: this is the figure
               the server charges, so it is never abbreviated. */}
-            <span className={`${styles.value} sc-ink--silver`}>
-              {tournament.buyInLabel ?? money(tournament.buyIn)}
-            </span>
+            <span className={`${styles.value} sc-ink--silver`}>{displayBuyIn}</span>
           </div>
 
           <div className={styles.row}>

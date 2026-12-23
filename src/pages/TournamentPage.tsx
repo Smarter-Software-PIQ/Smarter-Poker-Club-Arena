@@ -141,6 +141,8 @@ const GUEST_USER = { id: 'guest', username: 'Guest' };
 /** How often a visible club tournament list re-reads itself. */
 const CLUB_TOURNAMENT_LIST_REFRESH_MS = 30_000;
 
+let tournamentDetailChannelSeq = 0;
+
 export default function TournamentPage() {
   useReturnToPlace();
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration();
@@ -549,6 +551,7 @@ export default function TournamentPage() {
   useEffect(() => {
     if (!clubId) return;
     let isMounted = true;
+    let refreshSeq = 0;
     let acquiredChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
 
     const channelKey = `tournament-page-${clubId}`;
@@ -568,12 +571,13 @@ export default function TournamentPage() {
             table: 'tournaments',
             filter: `club_id=eq.${resolvedId}`,
           },
-          (payload) => {
-            // Refresh tournaments on any change
+          () => {
+            const seq = ++refreshSeq;
+            // Refresh tournaments on any change; sequence guard prevents out-of-order overwrites.
             (async () => {
               try {
                 const data = await tournamentService.getTournaments(clubId);
-                if (!isMounted) return;
+                if (!isMounted || seq !== refreshSeq) return;
                 applyTournaments(data);
                 // Update selected tournament if it changed
                 const updated = data.find((t) => t.id === selectedTournamentRef.current?.id);
@@ -889,17 +893,16 @@ export default function TournamentPage() {
         }
         return;
       }
-      if (selectedTournament.status === 'RUNNING') {
+      if (tournamentInPlay(selectedTournament.status)) {
         /* canAddOn answers for the EVENT only. process_tournament_rebuy sells
-           an add-on solely to a live 'playing' entry, so without the viewer's
-           own entry every spectator, busted player and non-entrant was shown
-           an Add-On button that could only end in a refusal (2026-10-01). */
+           an add-on solely to a live 'playing' entry with positive chips who
+           has not already taken an add-on (2026-10-01). */
         const [rebuyCheck, addOnCheck, mine] = await Promise.all([
           tournamentService.canRebuy(selectedTournament.id, currentUser.id),
           tournamentService.canAddOn(selectedTournament.id),
           supabase
             .from('tournament_players')
-            .select('status')
+            .select('status, chips, add_on')
             .eq('tournament_id', selectedTournament.id)
             .eq('user_id', currentUser.id)
             .maybeSingle(),
@@ -908,7 +911,11 @@ export default function TournamentPage() {
         setCanRebuyNow(rebuyCheck.allowed);
         if (revision !== addOnEligibilityRevision.current) return;
         setCanAddOnNow(
-          addOnCheck.allowed && !mine.error && String(mine.data?.status ?? '') === 'playing'
+          addOnCheck.allowed &&
+            !mine.error &&
+            String(mine.data?.status ?? '') === 'playing' &&
+            Number(mine.data?.chips ?? 0) > 0 &&
+            mine.data?.add_on !== true
         );
       } else {
         if (isMounted) {
@@ -921,12 +928,18 @@ export default function TournamentPage() {
     return () => {
       isMounted = false;
     };
-    // Dan 2026-08-21 (item 1): was `[selectedTournament, currentUser.id]`, i.e.
-    // the OBJECT. Every refetch handed it a new object identity and fired two
-    // more round trips, which then re-rendered, on a page that refetches on
-    // every realtime row change. Keyed on the identity that actually matters.
+    // Keyed on the scalar fields that govern rebuy/add-on transitions (avoiding
+    // whole-object churn while still re-checking on level / add-on window updates).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedTournament?.id, selectedTournament?.status, currentUser.id]);
+  }, [
+    selectedTournament?.id,
+    selectedTournament?.status,
+    selectedTournament?.current_level,
+    selectedTournament?.addon_period_started_at,
+    selectedTournament?.addon_period_ends_at,
+    selectedTournament?.prize_pool_finalized,
+    currentUser.id,
+  ]);
 
   /**
    * Keep the OPEN detail pane honest, on its own.
@@ -961,7 +974,7 @@ export default function TournamentPage() {
               .select(
                 'id, name, status, current_players, max_players, prize_pool, guaranteed_prize' +
                   extra +
-                  ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
+                  ', free_buy, buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, addon_period_triggered, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
               )
               .eq('id', id)
               .maybeSingle()
@@ -975,7 +988,7 @@ export default function TournamentPage() {
       }
     };
 
-    const channelKey = `tournament-detail-${id}`;
+    const channelKey = `tournament-detail-${id}-${++tournamentDetailChannelSeq}`;
     const channel = masterBus.getOrCreateChannel(channelKey);
     channel
       .on(
@@ -1127,13 +1140,19 @@ export default function TournamentPage() {
                   tournamentService.canAddOn(selectedTournament.id),
                   supabase
                     .from('tournament_players')
-                    .select('status')
+                    .select('status, chips, add_on')
                     .eq('tournament_id', selectedTournament.id)
                     .eq('user_id', currentUser.id)
                     .abortSignal(signal)
                     .maybeSingle(),
                 ]);
-                return addOnCheck.allowed && !mine.error && mine.data?.status === 'playing';
+                return (
+                  addOnCheck.allowed &&
+                  !mine.error &&
+                  String(mine.data?.status ?? '') === 'playing' &&
+                  Number(mine.data?.chips ?? 0) > 0 &&
+                  mine.data?.add_on !== true
+                );
               },
               { signal: selectionOwner.controller.signal }
             )
@@ -1314,7 +1333,7 @@ export default function TournamentPage() {
           } else {
             times[t.id] = 'Starting...';
           }
-        } else if (t.status === 'RUNNING') {
+        } else if (tournamentInPlay(t.status)) {
           try {
             const ls = tournamentService.getCurrentLevelState(t);
             const secs = Math.max(0, Math.floor(ls.timeRemainingSeconds));
@@ -1341,7 +1360,7 @@ export default function TournamentPage() {
     setTableOwner(selectionOwner);
     setTableRows([]);
     setTableReadState('loading');
-    if (!t || t.status !== 'RUNNING') return;
+    if (!t || !tournamentInPlay(t.status)) return;
     const controller = new AbortController();
     let busy = false;
     const load = async () => {
@@ -1400,7 +1419,7 @@ export default function TournamentPage() {
      shape the tab contract names, and the blind structure normalised to
      minutes. Everything else it derives itself. */
 
-  const selectedIsRunning = selectedTournament?.status === 'RUNNING';
+  const selectedIsRunning = tournamentInPlay(selectedTournament?.status);
   const selectedIsCompleted = selectedTournament?.status === 'COMPLETED';
 
   const {
@@ -2066,7 +2085,7 @@ export default function TournamentPage() {
               unstarted one showed: a static blind chart and a payout
               list. No clock, no ranking, no idea which tables were
               running or how many players were left. */}
-          {selectedTournament.status === 'RUNNING' && (
+          {tournamentInPlay(selectedTournament.status) && (
             <div className="tourney-live-pane">
               <TournamentClock tournamentId={selectedTournament.id} compact />
 

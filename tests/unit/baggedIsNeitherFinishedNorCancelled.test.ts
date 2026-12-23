@@ -84,7 +84,7 @@ describe('the lobby board', () => {
     expect(club).toMatch(/u === 'RUNNING' \|\| u === 'IN_PROGRESS' \|\| u === 'BAGGED'\) return 1/);
     const lobby = read('src/pages/tournament/TournamentLobbyPage.tsx');
     expect(lobby).toMatch(
-      /\.in\('status', \['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'\]\)/
+      /\.in\('status',\s*\[\s*'ANNOUNCED',\s*'REGISTERING',\s*'LATE_REG',\s*'LATE_REGISTRATION',\s*'RUNNING',\s*'IN_PROGRESS',\s*'BAGGED',?\s*\]\)/
     );
     expect(lobby).toMatch(/tournament\.status === 'BAGGED'\s*\?\s*'bagged'/);
     const service = read('src/services/TournamentService.ts');

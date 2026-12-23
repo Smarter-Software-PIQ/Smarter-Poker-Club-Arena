@@ -74,14 +74,21 @@ const formatDate = (ts: string | null) => {
  * with its own background and an amber that is not a house colour.
  */
 const STATUS_INK: Record<string, { ink: ConsoleInk; label: string }> = {
+  announced: { ink: 'green', label: 'Reg Open' },
   registering: { ink: 'green', label: 'Reg Open' },
+  late_reg: { ink: 'gold', label: 'Late Reg' },
+  late_registration: { ink: 'gold', label: 'Late Reg' },
   running: { ink: 'blue', label: 'Running' },
+  in_progress: { ink: 'blue', label: 'Running' },
+  bagged: { ink: 'blue', label: 'Bagged' },
   completed: { ink: 'muted', label: 'Complete' },
+  finished: { ink: 'muted', label: 'Complete' },
   cancelled: { ink: 'red', label: 'Cancelled' },
 };
 
 function statusInk(status: string): { ink: ConsoleInk; label: string } {
-  return STATUS_INK[status] ?? { ink: 'muted', label: status?.toUpperCase() || '-' };
+  const key = String(status ?? '').toLowerCase();
+  return STATUS_INK[key] ?? { ink: 'muted', label: status?.toUpperCase() || '-' };
 }
 
 interface TournamentDetail {
@@ -419,7 +426,8 @@ export default function XMTTPage() {
 
   /** The two plates a listed tournament offers. Both, or neither. */
   const platesFor = (t: Tournament): { secondary: PlateButtonProps; primary: PlateButtonProps } => {
-    if (t.status !== 'registering') {
+    const normalizedStatus = String(t.status ?? '').toLowerCase();
+    if (normalizedStatus !== 'registering' && normalizedStatus !== 'announced') {
       const lateRegOpen = tournamentEntryWindowOpen(t, Date.now());
       const entryUnavailable = isTournamentEntryUnavailable(t, t.registered_count ?? 0);
       return {

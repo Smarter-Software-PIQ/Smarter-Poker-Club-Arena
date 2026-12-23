@@ -33,7 +33,14 @@ export interface TournamentEngineStats {
   error: string | null;
 }
 
-export const ACTIVE_TOURNAMENT_STATUSES = ['REGISTERING', 'RUNNING', 'BAGGED'] as const;
+export const ACTIVE_TOURNAMENT_STATUSES = [
+  'REGISTERING',
+  'LATE_REG',
+  'LATE_REGISTRATION',
+  'RUNNING',
+  'IN_PROGRESS',
+  'BAGGED',
+] as const;
 
 // Cached latest values so synchronous reads return the most recent verified
 // snapshot. An unverified or failed read marks `available: false` rather than

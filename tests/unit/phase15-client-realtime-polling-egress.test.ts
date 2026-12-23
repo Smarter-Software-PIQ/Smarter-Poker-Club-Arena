@@ -261,8 +261,8 @@ describe('Phase 15/16: UnionDetailPage explicit projection, active-first query, 
     expect(src).toContain('const UNION_TOURNAMENTS_SELECT =');
     expect(src).toContain('const UNION_TOURNAMENTS_LIMIT = 200;');
     expect(src).toContain('const UNION_RECENT_CLOSED_TOURNAMENTS_LIMIT = 50;');
-    expect(src).toContain(
-      "const UNION_ACTIVE_TOURNAMENT_STATUSES = ['REGISTERING', 'ANNOUNCED', 'RUNNING'] as const;"
+    expect(src).toMatch(
+      /const UNION_ACTIVE_TOURNAMENT_STATUSES = \[\s*'REGISTERING',\s*'ANNOUNCED',\s*'LATE_REG',\s*'LATE_REGISTRATION',\s*'RUNNING',\s*'IN_PROGRESS',\s*'BAGGED',\s*\] as const;/
     );
     expect(src).toContain(
       "const UNION_CLOSED_TOURNAMENT_STATUSES = ['COMPLETED', 'CANCELLED'] as const;"
@@ -464,7 +464,15 @@ describe('Phase 15/16: UnionDetailPage explicit projection, active-first query, 
       expect(closedError).toBeNull();
       expect(recordedQueries).toHaveLength(2);
       expect(recordedQueries[0]).toEqual({
-        statuses: ['REGISTERING', 'ANNOUNCED', 'RUNNING'],
+        statuses: [
+          'REGISTERING',
+          'ANNOUNCED',
+          'LATE_REG',
+          'LATE_REGISTRATION',
+          'RUNNING',
+          'IN_PROGRESS',
+          'BAGGED',
+        ],
         orderCol: 'start_time',
         orderOpts: { ascending: true, nullsFirst: false },
         limit: 200,

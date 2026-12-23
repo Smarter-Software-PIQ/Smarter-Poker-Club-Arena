@@ -201,7 +201,9 @@ describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-ty
     const svcSrc = fs.readFileSync(path.join(ROOT, 'src/services/NotificationService.ts'), 'utf8');
     expect(svcSrc).toMatch(/if \(isKeptOutOfTheBell\(payload\.new\)\) return;/);
     expect(svcSrc).toMatch(/if \(type === 'bonus'\) return '\/bonuses';/);
-    expect(svcSrc).toMatch(/\/tournaments\/\$\{metadata\.tournamentId\}/);
+    expect(svcSrc).toMatch(
+      /\/tournaments\/\$\{(?:String\(metadata\.tournament_id \?\? metadata\.tournamentId\)|metadata\.tournamentId)\}/
+    );
     expect(svcSrc).not.toMatch(/if \(Notification\.permission === 'default'\)/);
 
     const dropdownSrc = fs.readFileSync(
