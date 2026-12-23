@@ -389,6 +389,7 @@ import {
   type EnginePublicPlayer,
 } from '../utils/mapEngineSnapshot';
 import { resolveHandForHandState, selectBoundaryHoldBanner } from '../utils/boundaryHoldBanner';
+import { heroHasLiveHandForBreakPopup } from '../utils/liveHandBreakGuard';
 import { useTournamentAddOnBreak } from '../hooks/useTournamentAddOnBreak';
 import {
   foldRevealed,
@@ -8968,8 +8969,6 @@ function LiveTablePage({
     const hero = tableState.players[tableState.heroSeat - 1];
     if (!hero || !tableState.isHandInProgress || hero.status === 'folded') return '';
     if (heroHandIsOver || breakHidesCards) return '';
-    // The tab must not show a hand the felt is still dealing (Dan 2026-12-21).
-    if (dealInFlight) return '';
     return (hero.holeCards ?? [])
       .filter((c): c is NonNullable<typeof c> => c != null)
       .map((c) => `${c.rank}${c.suit}`)
@@ -8980,7 +8979,6 @@ function LiveTablePage({
     tableState.isHandInProgress,
     heroHandIsOver,
     breakHidesCards,
-    dealInFlight,
   ]);
   /* One verdict for everything a seat draws about the hand that is over. */
   const feltShowsNoHand = tableHandIsOver || breakHidesCards;
@@ -9462,21 +9460,19 @@ function LiveTablePage({
     return () => window.clearTimeout(id);
   }, [ownTurnLive, ownTurnUnderCover]);
   useEffect(() => {
-    /* Lightning only. Its engine starts the first clock after its deal budget,
-       so if the authoritative turn has arrived, local motion yields at once.
-       A Classic engine starts that clock while the cards are still flying, so
-       yielding there showed the first player to act their hand mid-deal. Dan
-       2026-12-21: the hero's cards appear only after the deal is completed.
-       Classic cards and controls therefore arrive together when the flight
-       lands, or at beginDealHold's ceiling. */
-    if (dealInFlight && liveLightningDecision) {
-      if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
-      if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
-      setDealAnimationKey(0);
+    // Dan 2026-12-23: hero cards show immediately without waiting for the deal
+    // animation to finish. Yield local deal hold as soon as the authoritative
+    // turn arrives with cards (Lightning still respects its arrival clock).
+    if (dealInFlight && heroCanDecideWithCards && (!lightningRoom || liveLightningDecision)) {
+      if (lightningRoom) {
+        if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+        if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
+        setDealAnimationKey(0);
+      }
       endDealHold();
       settleHeroDealSoundRef.current?.(heldHeroDealSoundRef.current);
     }
-  }, [liveLightningDecision, dealInFlight, endDealHold]);
+  }, [lightningRoom, liveLightningDecision, heroCanDecideWithCards, dealInFlight, endDealHold]);
   /**
    * The bell and the buzz follow the SAME boolean. The TURN_CHANGE handler
    * rings on the discrete event (which lands before the snapshot, so the
@@ -34539,7 +34535,7 @@ function LiveTablePage({
                      no cards beside it is the same finished hand still on
                      show (2026-10-04). */
                   handStrength={
-                    displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards && !dealInFlight
+                    displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards
                       ? heroHandStrength
                       : null
                   }
@@ -34761,11 +34757,11 @@ function LiveTablePage({
                     tableState.heroSeat === seatNumber || pendingSeat === seatNumber
                   }
                   onAvatarClick={seatHandlers?.onAvatarClick}
-                  /* Dan 2026-12-21: the hero's cards appear only once the
-                     deal is completed, on every table. The seat slide-in runs
-                     from the first card out, so it is for the other seats. */
-                  isDealing={isSeatDealing && !displayPlayer?.isHero}
-                  dealPending={lightningDealPending || (!!displayPlayer?.isHero && dealInFlight)}
+                  /* Dan 2026-12-23: show hero cards right away without waiting
+                     for the deal animation to finish (Lightning keeps its own
+                     arrival pending gate). */
+                  isDealing={isSeatDealing}
+                  dealPending={lightningDealPending}
                   isMucking={muckingSeats[idx] || false}
                   /* CARD SLIDE (Dan 2026-09-04): the corner peel — hero only.
                      Force-reveal conditions (showdown stage) are folded in
@@ -37086,14 +37082,26 @@ function LiveTablePage({
           gate a break would stack four identical full-screen dialogs on top
           of each other. The break is platform-wide, so the foreground tile
           speaks for all of them. */}
-      <MaintenanceBreakScreen
-        isVisible={maintenanceBreak.active && (!isMultiTable || isActive)}
-        phase={maintenanceBreak.phase}
-        breakEndsAtMs={maintenanceBreak.breakEndsAtMs}
-        reason={maintenanceBreak.reason}
-        minimized={maintenanceBreakClosed}
-        onMinimize={() => setMaintenanceBreakClosed(true)}
-      />
+      {(() => {
+        const heroSeatPlayer =
+          tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1] : null;
+        const heroHasLiveHand = heroHasLiveHandForBreakPopup({
+          isHandInProgress: tableState.isHandInProgress,
+          heroHandIsOver,
+          heroStatus: heroSeatPlayer?.status,
+          heroCardCount: heroSeatPlayer?.holeCards?.length ?? 0,
+        });
+        return (
+          <MaintenanceBreakScreen
+            isVisible={maintenanceBreak.active && (!isMultiTable || isActive) && !heroHasLiveHand}
+            phase={maintenanceBreak.phase}
+            breakEndsAtMs={maintenanceBreak.breakEndsAtMs}
+            reason={maintenanceBreak.reason}
+            minimized={maintenanceBreakClosed}
+            onMinimize={() => setMaintenanceBreakClosed(true)}
+          />
+        );
+      })()}
       {/* HIT AND RUN (owner 2026-11-06): the full-screen leave confirmation. */}
       {(lightningLeaveAfterHand.owed ?? hitRunConfirmHands ?? 0) > 0 && (
         <Suspense fallback={null}>
@@ -37206,6 +37214,16 @@ function LiveTablePage({
         bombGameId={lightningRoom?.clusterId ?? tableState.clusterId ?? tableId}
         isActive={isActive}
         tableVisible={isVisible}
+        heroHasLiveHand={heroHasLiveHandForBreakPopup({
+          isHandInProgress: tableState.isHandInProgress,
+          heroHandIsOver,
+          heroStatus:
+            tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1]?.status : null,
+          heroCardCount:
+            tableState.heroSeat > 0
+              ? (tableState.players[tableState.heroSeat - 1]?.holeCards?.length ?? 0)
+              : 0,
+        })}
         /* THE DIAMONDS-TO-CHIPS DOOR (Dan 2026-09-10). The club the player
            came in through, never the union that hosts the table: membership,
            and therefore the games' own admission check, is against that one.

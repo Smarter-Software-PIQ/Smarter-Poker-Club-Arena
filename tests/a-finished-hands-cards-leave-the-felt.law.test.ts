@@ -112,7 +112,7 @@ describe('the whole seat lets go of the hand, not only its two cards', () => {
       /status: displayPlayer\.status === 'all_in' \? 'active' : displayPlayer\.status,/
     );
     expect(PAGE).toMatch(
-      /handStrength=\{\s*displayPlayer\?\.isHero && !heroHandIsOver && !breakHidesCards && !dealInFlight\s*\? heroHandStrength\s*: null\s*\}/
+      /handStrength=\{\s*displayPlayer\?\.isHero && !heroHandIsOver && !breakHidesCards\s*\? heroHandStrength\s*: null\s*\}/
     );
   });
 });
