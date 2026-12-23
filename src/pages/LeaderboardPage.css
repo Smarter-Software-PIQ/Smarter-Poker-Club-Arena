@@ -41,15 +41,14 @@
   box-sizing: border-box;
 }
 
-/* Tuck PageBar discreetly so the ? tour button works without duplicating the header */
+/* Keep PageBar compact inline inside the secondary utility bar */
 .leaderboard-page .ca-page-bar {
-  position: absolute;
-  top: 4px;
-  right: 8px;
+  position: static;
   width: auto;
   min-height: 0;
   margin: 0;
-  z-index: 5;
+  display: inline-flex;
+  align-items: center;
 }
 
 .leaderboard-page .ca-page-bar__title,
@@ -351,16 +350,46 @@
   min-width: 0;
 }
 
-/* ── 2. COLLAPSIBLE "YOUR STANDING" CHAMFERED METALLIC CARD ── */
+/* ── 2. COLLAPSIBLE "YOUR STANDING" CHAMFERED METALLIC HUD CARD ── */
+
+.leaderboard-page .lb-standing-frame {
+  padding: 2px;
+  background: linear-gradient(
+    180deg,
+    #d6e5f5 0%,
+    #88a0ba 24%,
+    #4c627a 52%,
+    #829ab4 80%,
+    #c6d8ea 100%
+  );
+  clip-path: polygon(
+    11px 0,
+    calc(100% - 11px) 0,
+    100% 11px,
+    100% calc(100% - 11px),
+    calc(100% - 11px) 100%,
+    11px 100%,
+    0 calc(100% - 11px),
+    0 11px
+  );
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.72));
+}
 
 .leaderboard-page .lb-standing-card {
   overflow: hidden;
-  border: 2px solid rgba(170, 196, 224, 0.62);
-  border-radius: 10px;
-  box-shadow:
-    inset 0 1px 0 rgba(242, 250, 255, 0.42),
-    inset 0 -1px 0 rgba(114, 150, 188, 0.32),
-    0 12px 28px rgba(0, 0, 0, 0.72);
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset 0 1px 0 rgba(242, 250, 255, 0.25);
+  clip-path: polygon(
+    9.5px 0,
+    calc(100% - 9.5px) 0,
+    100% 9.5px,
+    100% calc(100% - 9.5px),
+    calc(100% - 9.5px) 100%,
+    9.5px 100%,
+    0 calc(100% - 9.5px),
+    0 9.5px
+  );
 }
 
 .leaderboard-page .lb-standing-head {
@@ -692,6 +721,7 @@
 .leaderboard-page .lb-telemetry-item strong {
   color: var(--lb-text-primary);
   font-weight: 800;
+  text-transform: uppercase;
   font-variant-numeric: tabular-nums;
 }
 
@@ -978,6 +1008,7 @@
 }
 
 .leaderboard-page .lb-timeframe-btn {
+  position: relative;
   min-height: 44px;
   min-width: 44px;
   padding: 0 4px;
@@ -996,6 +1027,21 @@
     color 0.18s ease,
     border-color 0.18s ease,
     box-shadow 0.18s ease;
+}
+
+.leaderboard-page .lb-timeframe-btn + .lb-timeframe-btn::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 22%;
+  bottom: 22%;
+  width: 1px;
+  background: rgba(136, 164, 196, 0.22);
+}
+
+.leaderboard-page .lb-timeframe-btn.active::before,
+.leaderboard-page .lb-timeframe-btn.active + .lb-timeframe-btn::before {
+  opacity: 0;
 }
 
 .leaderboard-page .lb-timeframe-btn.active {
@@ -1216,6 +1262,9 @@
 .leaderboard-page :is(.podium-place, .leaderboard-entry):has(.entry-rate) .entry-name {
   text-transform: uppercase;
   min-height: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .leaderboard-page .current-user .entry-name,
@@ -2030,7 +2079,7 @@
   }
 
   .leaderboard-page .lb-list-columns {
-    grid-template-columns: 38px minmax(0, 1fr) 68px 66px;
+    grid-template-columns: 36px minmax(0, 1fr) 70px 66px;
     gap: 6px;
     padding: 6px 10px;
     font-size: 10px;
@@ -2038,28 +2087,33 @@
 
   .leaderboard-page .podium-place,
   .leaderboard-page .leaderboard-entry {
-    grid-template-columns: 38px 34px minmax(0, 1fr) auto;
+    grid-template-columns: 36px 32px minmax(0, 1fr) auto;
     gap: 6px;
     padding: 8px 10px 8px 8px;
+    min-height: 54px;
   }
 
   .leaderboard-page .podium-place:has(.entry-rate),
   .leaderboard-page .leaderboard-entry:has(.entry-rate) {
-    grid-template-columns: 38px 34px minmax(0, 1fr) 68px auto;
+    grid-template-columns: 36px 32px minmax(0, 1fr) 70px auto;
   }
 
   .leaderboard-page .podium-place:has(.entry-rate) .entry-name,
   .leaderboard-page .leaderboard-entry:has(.entry-rate) .entry-name {
-    font-size: 12.5px;
-  }
-
-  .leaderboard-page .payout-badge {
-    font-size: 9.5px;
+    font-size: 12px;
   }
 
   .leaderboard-page .entry-avatar {
-    width: 34px;
-    height: 34px;
+    width: 32px;
+    height: 32px;
+  }
+
+  .leaderboard-page .payout-badge {
+    font-size: 9px;
+    max-width: 74px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .leaderboard-page .lb-rate-pct {
