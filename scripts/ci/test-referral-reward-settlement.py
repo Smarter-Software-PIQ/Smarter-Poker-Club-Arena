@@ -11,6 +11,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / 'supabase/migrations/20261222202526_every_referral_reward_waits_for_a_verified_member_and_is_rea.sql'
 # A referrer saved on the account is recorded by every settling event.
 SAVED = next((ROOT / 'supabase/migrations').glob('*_a_saved_signup_referral_is_recorded_by_every_settling_event.sql'))
+# The friend and the referrer are told what the bonus waits for.
+REMIND = next((ROOT / 'supabase/migrations').glob('*_an_unverified_friend_and_their_referrer_are_told_to_verify.sql'))
 BEFORE = ROOT / 'scripts/ci/fixtures/referral-reward/live-before.sql'
 PG = pathlib.Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin'))
 work = pathlib.Path(tempfile.mkdtemp(prefix='ref-rw-'))
@@ -116,6 +118,10 @@ CREATE FUNCTION smarter_private.signup_record_referrer(p uuid) RETURNS uuid LANG
 CREATE FUNCTION fn_club_membership_lock(uuid) RETURNS void LANGUAGE sql AS 'SELECT';
 CREATE FUNCTION fn_club_invite_is_exempt(uuid) RETURNS boolean LANGUAGE sql AS 'SELECT false';
 CREATE FUNCTION smarter_private.remove_blocked_invite_placement(uuid,uuid,uuid) RETURNS void LANGUAGE sql AS 'SELECT';
+CREATE TABLE notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, type text, title text, message text, data jsonb, action_url text);
+CREATE FUNCTION fn_player_display_name(p uuid) RETURNS text LANGUAGE sql AS 'SELECT username FROM profiles WHERE id = p';
+CREATE TABLE fixtures(id uuid);
+CREATE FUNCTION fn_ca_is_fixture_account(p uuid) RETURNS boolean LANGUAGE sql AS 'SELECT EXISTS(SELECT 1 FROM fixtures WHERE id = p)';
 CREATE TABLE smarter_private.midway_referral_receipts(attribution_id uuid, referee_id uuid);
 CREATE TABLE smarter_private.midway_referral_campaign(singleton boolean, launched_at timestamptz);
 CREATE FUNCTION smarter_private.midway_referral_verdict(uuid) RETURNS TABLE(state text) LANGUAGE sql AS 'SELECT NULL::text WHERE false';
@@ -274,6 +280,68 @@ try:
     check('six events at once record and pay once', credits(f, boss) == BOTH and q(f"SELECT count(*) FROM referrals WHERE referee_id='{f}'") == '1')
     r = run(PSQL, f"SET ROLE authenticated; SELECT smarter_private.referral_settle_if_waiting('{f}')")
     check('a browser still cannot call it', 'permission denied' in r.stderr)
+    # 2026-12-22: the friend and the referrer are told what the bonus waits for.
+    NOON, NIGHT = "'2030-06-03 12:00-05'", "'2030-06-03 03:00-05'"
+
+    def remind(at=NOON, limit=100):
+        return json.loads(q(f"SELECT fn_send_referral_verification_reminders({limit},{at})"))
+
+    def told(u):
+        return q(f"SELECT coalesce(string_agg(message,'|' ORDER BY message),'') FROM notifications WHERE user_id='{u}'")
+
+    def name(u):
+        return q(f"SELECT username FROM profiles WHERE id='{u}'")
+
+    PHONE = 'Complete Your Verification By Verifying Your Phone Number.'
+    q("DELETE FROM referrals WHERE status='pending'")
+    solo, busy, asked, fake = person(phone=True), person(phone=True), person(phone=True), person(phone=True)
+    one = person(); claim(one, solo)
+    two = sorted([person(), person()], key=name)
+    for f in two:
+        claim(f, busy)
+    mail, mailed = person(phone=True, provider='email'), person(phone=True, provider='email')
+    claim(mail, asked); claim(mailed, asked)
+    q(f"INSERT INTO notifications(user_id,type,data) VALUES('{mailed}','bonus','{{\"source\":\"midway_referral_email\"}}')")
+    paid = person(phone=True); claim(paid, solo)
+    test = person(); claim(test, fake); q(f"INSERT INTO fixtures VALUES('{test}')")
+    outside = person(phone=True, club=None); claim(outside, fake)
+    q(REMIND.read_text())
+    check('installing tells nobody: its own trial is undone',
+          q("SELECT count(*) FROM notifications WHERE data->>'source' LIKE 'referral_verification%'") == '0'
+          and q('SELECT count(*) FROM smarter_private.referral_verification_reminders') == '0')
+    check('nobody is woken at night', remind(NIGHT) == {'waiting': 'daytime'} and told(one) == '')
+    q(f"UPDATE referrals SET created_at={NOON}::timestamptz - interval '14 minutes' WHERE referee_id='{one}'")
+    remind()
+    check('a friend still signing up is left alone', told(one) == '' and told(two[0]) == PHONE)
+    q("DELETE FROM notifications WHERE data->>'source' LIKE 'referral_verification%'; "
+      f"DELETE FROM smarter_private.referral_verification_reminders; UPDATE referrals SET created_at=now() WHERE referee_id='{one}'")
+    check('the first run tells every friend and referrer', remind() == {'friends': 5, 'referrers': 3})
+    check('the friend is asked for the phone', told(one) == PHONE and all(told(f) == PHONE for f in two))
+    check('the referrer is told who the bonus waits for',
+          told(solo) == f'{name(one)} Needs To Verify Their Phone Number Before You Get Your Bonus.', told(solo))
+    check('two friends make one notice',
+          told(busy) == f'{name(two[0])}, {name(two[1])} Need To Verify Their Phone Numbers Before You Get Your Bonuses.', told(busy))
+    check('a friend missing only the email is asked for the email, and never twice',
+          told(mail) == 'Complete Your Verification By Verifying Your Email.' and told(mailed) == ''
+          and 'Need To Verify Their Emails' in told(asked))
+    check('a paid friend, a test account and one who only has to join are not asked',
+          told(paid) == told(test) == told(outside) == told(fake) == '')
+    check('nothing repeats', remind() == {'friends': 0, 'referrers': 0} and told(one) == PHONE)
+    check('a reminder pays nothing', record(one) == 'pending' and credits(one, solo) == '')
+    phone(one)
+    check('verifying then pays both, and nobody is asked again', credits(one, solo) == BOTH and remind() == {'friends': 0, 'referrers': 0})
+    late = [person() for _ in range(14)]
+    for f in late:
+        claim(f, busy)
+    q("DELETE FROM notifications WHERE user_id='" + busy + "'")
+    procs = [subprocess.Popen(PSQL + ['-c', f"SELECT fn_send_referral_verification_reminders(100,{NOON})"], stdout=subprocess.DEVNULL) for _ in range(6)]
+    [p.wait() for p in procs]
+    check('six runs at once tell each person once', all(told(f) == PHONE for f in late)
+          and q(f"SELECT count(*) FROM notifications WHERE user_id='{busy}'") == '1' and ' And 2 More Need To' in told(busy), told(busy))
+    for role in ('anon', 'authenticated'):
+        r = run(PSQL, f'SET ROLE {role}; SELECT fn_send_referral_verification_reminders()')
+        check(f'{role} cannot send them', 'permission denied' in r.stderr)
+    q('SET ROLE service_role; SELECT fn_send_referral_verification_reminders()')
     print(f'referral reward settlement: {passed} checks passed')
 finally:
     subprocess.run(owner + [str(PG / 'pg_ctl'), '-D', str(work / 'd'), '-m', 'immediate', 'stop'], capture_output=True)

@@ -43,9 +43,8 @@
  * TournamentDetails still measures its height against the viewport, which is
  * exactly the box it now has.
  *
- * `.tlm-overlay` / `.tlm-panel` keep their 3/4 geometry in the stylesheet:
- * MustMoveLobbyModal borrows it. The full-screen shape is the `--full`
- * modifier on both.
+ * TournamentLobbyModal.css is this popup's alone (2026-12-23): no other
+ * component imports it or wears a `tlm-` class.
  */
 
 import { useEffect, useRef, type TouchEvent } from 'react';

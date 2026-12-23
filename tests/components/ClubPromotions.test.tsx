@@ -38,7 +38,12 @@ vi.mock('../../src/lib/supabase', () => {
   return {
     supabase: {
       rpc: mock.rpc,
-      auth: { getSession: async () => ({ data: { session: { access_token: 'token' } } }) },
+      auth: {
+        getSession: async () => ({
+          data: { session: { access_token: 'token', user: { id: 'me' } } },
+          error: null,
+        }),
+      },
       from: (table: string) =>
         table === 'tournaments'
           ? events
@@ -84,8 +89,25 @@ beforeEach(() => {
   };
   mock.rpc.mockReset();
   mock.rpc.mockImplementation(async (name: string) => answers[name]?.() ?? { data: null });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/offerwall/feed')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ offers: [], featured: null }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    })
+  );
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 const page = (invite = vi.fn()) =>
   render(
     <MemoryRouter>
@@ -183,7 +205,7 @@ it('states the amount, the play through, the limit and that payment is automatic
   for (const words of [
     '10 Chips When They Join',
     'Paid Automatically',
-    '4x Play Through',
+    'Pay 40 In Fees To Cash Them Out',
     '0 Of 20 This Month',
   ])
     expect(row.textContent).toContain(words);
@@ -215,16 +237,16 @@ it('claims only the referral the server named, once per tap', async () => {
 
 it('asks for the email link and reports a refusal in its own words', async () => {
   answers.fn_club_promo_ready = () => ({ data: { ...ready, verify_email: true } });
-  const fetcher = vi
-    .fn()
-    .mockResolvedValueOnce({
-      ok: false,
-      json: async () => ({ ok: false, error: 'Too Many Codes' }),
-    })
-    .mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ ok: true, emailMasked: 'd***@x.com' }),
-    });
+  const emailAnswers = [
+    { ok: false, json: async () => ({ ok: false, error: 'Too Many Codes' }) },
+    { ok: true, json: async () => ({ ok: true, emailMasked: 'd***@x.com' }) },
+  ];
+  const fetcher = vi.fn(async (input: RequestInfo) => {
+    if (String(input).includes('/api/offerwall/feed')) {
+      return { ok: true, status: 200, json: async () => ({ offers: [], featured: null }) };
+    }
+    return emailAnswers.shift() ?? { ok: true, json: async () => ({ ok: true }) };
+  });
   vi.stubGlobal('fetch', fetcher);
   page();
   fireEvent.click(await screen.findByText('Verify Your Email'));
@@ -371,11 +393,95 @@ it('says a refused claim was not paid, and calls only an unreadable answer uncon
   expect(claimNotice(null).words).toContain('Unconfirmed');
 });
 
+it('lists Earn Diamonds offers as Micro Tasks and counts them on the page summary', async () => {
+  const onSummary = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/offerwall/feed')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            featured: {
+              id: 'smarter:survey',
+              provider: 'smarter',
+              title: 'Smarter.Poker Player Survey',
+              image: 'https://smarter.poker/survey.webp',
+              category: 'surveys',
+              payoutDiamonds: 1000,
+              estimatedMinutes: 8,
+              clickUrl: '/hub/player-survey',
+              featured: true,
+            },
+            offers: [
+              {
+                id: 'offery:vid-1',
+                provider: 'offery',
+                title: 'Watch A Clip',
+                image: 'https://cdn.example/clip.webp',
+                category: 'videos',
+                payoutDiamonds: 40,
+                estimatedMinutes: 2,
+                clickUrl: 'https://offery.io/click/key/vid-1/user',
+              },
+              {
+                id: 'offery:done',
+                title: 'Already Finished',
+                payoutDiamonds: 10,
+                completed: true,
+                clickUrl: '/hub/player-survey',
+              },
+              {
+                id: 'offery:blocked',
+                title: 'Blocked Deposit',
+                payoutDiamonds: 10,
+                blocked: true,
+                clickUrl: '/hub/player-survey',
+              },
+            ],
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    })
+  );
+  render(
+    <MemoryRouter>
+      <ClubPromotions
+        clubId="club"
+        userId="me"
+        triviaHref="/trivia"
+        onInvite={vi.fn()}
+        tracked
+        onTournament={vi.fn()}
+        onSummary={onSummary}
+        view="micro"
+      />
+    </MemoryRouter>
+  );
+  const section = await screen.findByRole('region', { name: 'Micro Tasks' });
+  const cards = within(section).getAllByRole('button');
+  expect(cards[0].textContent).toContain('Smarter.Poker Player Survey');
+  expect(cards[0].textContent).toContain('1,000 Diamonds');
+  expect(cards[0].textContent).toContain('Surveys');
+  expect(cards[0].textContent).toContain('8 Min');
+  expect(within(section).getByText('Watch A Clip')).toBeTruthy();
+  expect(within(section).queryByText('Already Finished')).toBeNull();
+  expect(within(section).queryByText('Blocked Deposit')).toBeNull();
+  await waitFor(() =>
+    expect(onSummary).toHaveBeenCalledWith(expect.objectContaining({ micro: 2 }))
+  );
+});
+
 it('tells the owner when their controls could not be read, and reads them again', async () => {
   answers.fn_ca_promo_referral_owner = () => ({ error: new Error('down') });
   page();
   expect(await screen.findByText('Some Offers Could Not Be Checked')).toBeTruthy();
   answers.fn_ca_promo_referral_owner = () => ({ data: { allowed: false } });
-  fireEvent.click(screen.getByText('Try Again'));
+  fireEvent.click(
+    within(screen.getByRole('region', { name: 'More Ways To Earn' })).getByText('Try Again')
+  );
   await waitFor(() => expect(screen.queryByText('Some Offers Could Not Be Checked')).toBeNull());
 });

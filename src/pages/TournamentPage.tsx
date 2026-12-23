@@ -108,6 +108,7 @@ import { ClubPageSection } from '../components/club/ClubPageSection';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { relayTournamentEvent } from '../services/tournamentEventBridge';
 import { useTournamentRegistration } from '../hooks/useTournamentRegistration';
+import { useEntryFreeze } from '../hooks/useEntryFreeze';
 import { gameInviteText, shareLink, tournamentShareUrl } from '../lib/share';
 import { useTournamentSenderInviteCode } from '../hooks/useSenderInviteCode';
 import { ShareLinkFallback } from '../components/common/ShareLinkFallback';
@@ -144,6 +145,7 @@ const CLUB_TOURNAMENT_LIST_REFRESH_MS = 30_000;
 export default function TournamentPage() {
   useReturnToPlace();
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration();
+  const { label: entryHeld } = useEntryFreeze();
 
   useEffect(() => {
     document.title = 'Tournaments | Smarter Poker';
@@ -1640,9 +1642,11 @@ export default function TournamentPage() {
           : isTournamentEntryUnavailable(t, t.current_players)
             ? { label: 'Entry Unavailable', ink: 'muted' as const, disabled: true }
             : {
-                label: `Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`,
-                ink: 'white' as const,
-                disabled: isRegisteringMtt,
+                label:
+                  entryHeld ??
+                  `Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`,
+                ink: entryHeld ? ('muted' as const) : ('white' as const),
+                disabled: isRegisteringMtt || entryHeld !== undefined,
                 onClick: handleRegister,
               },
       };
@@ -1656,9 +1660,11 @@ export default function TournamentPage() {
         return {
           secondary: back,
           primary: {
-            label: `Late Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`,
-            ink: 'white' as const,
-            disabled: isRegisteringMtt,
+            label:
+              entryHeld ??
+              `Late Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`,
+            ink: entryHeld ? ('muted' as const) : ('white' as const),
+            disabled: isRegisteringMtt || entryHeld !== undefined,
             onClick: handleRegister,
           },
         };

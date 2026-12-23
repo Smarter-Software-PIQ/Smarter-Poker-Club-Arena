@@ -257,6 +257,22 @@ describe('a referral reward waits for a verified member, and is really paid (202
     expect(event).toMatch(/a\.inviter_id = p\.id AND a\.status = 'blocked'/);
   });
 
+  it('tells the friend and the referrer what the bonus waits for, once (2026-12-22)', () => {
+    const tell = latest('public.fn_send_referral_verification_reminders');
+    // The same rule that pays decides who is told.
+    expect(tell).toMatch(/smarter_private\.referral_waiting_on\(x\.referee_id\)/);
+    expect(tell).toContain('Complete Your Verification By Verifying Your Phone Number.');
+    expect(tell).toMatch(
+      /' Needs To Verify Their '[\s\S]*'Phone Number'[\s\S]*Before You Get Your Bonus\./
+    );
+    // Once for ever per friend and step, however often or concurrently it runs.
+    expect(tell).toMatch(/ON CONFLICT \(referee_id, step\) DO NOTHING/);
+    // It tells; it never pays or settles.
+    expect(tell).not.toMatch(
+      /award_diamonds|fn_settle_signup_referral|UPDATE public\.referrals|midway_referral_try/
+    );
+  });
+
   it('lets no browser write a referral', () => {
     const files = readdirSync(DIR).filter((f) => f.endsWith('.sql') && f >= '20261222202526');
     const all = files.map((f) => readFileSync(join(DIR, f), 'utf8')).join('\n');

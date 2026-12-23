@@ -51,26 +51,45 @@ function latest(fn: string): { file: string; body: string } {
   return found;
 }
 
-/** Every route a migration from the root onward registers: source -> owner_hears, prefix. */
-function registeredRoutes(): { source: string; prefix: boolean; ownerHears: boolean; store: string }[] {
-  const routes: { source: string; prefix: boolean; ownerHears: boolean; store: string }[] = [];
+/** Every route a migration from the root onward registers (latest row per route_key wins). */
+function registeredRoutes(): {
+  routeKey: string;
+  source: string;
+  alertname: string | null;
+  prefix: boolean;
+  ownerHears: boolean;
+  store: string;
+}[] {
+  const byKey = new Map<
+    string,
+    {
+      routeKey: string;
+      source: string;
+      alertname: string | null;
+      prefix: boolean;
+      ownerHears: boolean;
+      store: string;
+    }
+  >();
   for (const sql of newerSql.values()) {
     for (const stmt of sql.matchAll(
       /INSERT\s+INTO\s+smarter_private\.owner_attention_routes\b[\s\S]*?;\n/gi
     )) {
       for (const row of stmt[0].matchAll(
-        /\(\s*'[a-z0-9_]+'\s*,\s*'(financial_alerts|operational_alert_events)'\s*,\s*'([^']+)'\s*,\s*(true|false)\s*,\s*(?:NULL|'[^']*')\s*,\s*(true|false)/g
+        /\(\s*'([a-z0-9_]+)'\s*,\s*'(financial_alerts|operational_alert_events)'\s*,\s*'([^']+)'\s*,\s*(true|false)\s*,\s*(NULL|'[^']*')\s*,\s*(true|false)/g
       )) {
-        routes.push({
-          store: row[1],
-          source: row[2],
-          prefix: row[3] === 'true',
-          ownerHears: row[4] === 'true',
+        byKey.set(row[1], {
+          routeKey: row[1],
+          store: row[2],
+          source: row[3],
+          prefix: row[4] === 'true',
+          alertname: row[5] === 'NULL' ? null : row[5].slice(1, -1),
+          ownerHears: row[6] === 'true',
         });
       }
     }
   }
-  return routes;
+  return [...byKey.values()];
 }
 
 describe('a paying player left unpaid reaches the owner bell', () => {
@@ -93,9 +112,7 @@ describe('a paying player left unpaid reaches the owner bell', () => {
       expect(rootSql).toContain(
         `REVOKE ALL ON smarter_private.${table} FROM PUBLIC, anon, authenticated;`
       );
-      expect(rootSql).toContain(
-        `ALTER TABLE smarter_private.${table} ENABLE ROW LEVEL SECURITY;`
-      );
+      expect(rootSql).toContain(`ALTER TABLE smarter_private.${table} ENABLE ROW LEVEL SECURITY;`);
     }
   });
 
@@ -110,11 +127,18 @@ describe('a paying player left unpaid reaches the owner bell', () => {
       expect(route, `${source} has no owner attention route`).toBeDefined();
       expect(route!.ownerHears, `${source} is routed away from the owner`).toBe(true);
     }
-    const stripe = routes.find(
-      (r) => r.store === 'operational_alert_events' && r.source === 'worldhub.stripe-webhook'
+    const stripeDispute = routes.find(
+      (r) =>
+        r.store === 'operational_alert_events' &&
+        r.source === 'worldhub.stripe-webhook' &&
+        r.alertname === 'StripeChargeDisputeCreated'
     );
-    expect(stripe?.ownerHears).toBe(true);
-    expect(rootSql).toContain("'StripeVipPaymentUnconfirmed', true, 'VIP Payment Not Confirmed'");
+    expect(stripeDispute?.ownerHears).toBe(true);
+    // Owner ruling 2026-12-23: VIP membership, 500 Diamonds and 25 promo chips
+    // (or automatic card-reuse refund/cancellation) settle automatically;
+    // webhook retry telemetry never asks the owner to manually verify receipts.
+    const stripeVipRetry = routes.find((r) => r.routeKey === 'stripe_vip_payment_unconfirmed');
+    expect(stripeVipRetry?.ownerHears).toBe(false);
     expect(rootSql).toContain("'25 Promo Chips Not Paid After A Paid Signup'");
     // A route title names a problem, never a recovery.
     expect(rootSql).toContain("CHECK (title IS NULL OR title !~* '(resolved|cleared|recovered)')");
@@ -144,7 +168,9 @@ describe('a paying player left unpaid reaches the owner bell', () => {
       'rt.owner_hears AND f.created_at <= v_now - make_interval(secs => rt.hold_seconds)'
     );
     expect(body, file).toContain("AND e.status = 'firing'");
-    expect(body, file).toContain('AND e.received_at <= v_now - make_interval(secs => o.hold_seconds)');
+    expect(body, file).toContain(
+      'AND e.received_at <= v_now - make_interval(secs => o.hold_seconds)'
+    );
     expect(rootSql).toContain('CHECK (hold_seconds BETWEEN 60 AND 86400)');
     expect(body, file).not.toMatch(/'[^']*\b(Cleared|Resolved|Recovered)\b[^']*'/);
   });
@@ -160,7 +186,9 @@ describe('a paying player left unpaid reaches the owner bell', () => {
 
   it('the notice is plain, names the player and the reason, and a test account is never announced', () => {
     const { file, body } = latest('smarter_private.reliability_owner_attention_notices');
-    expect(body, file).toContain("'Needs Your Review: ' || coalesce(r.title, 'Money Alert Naming A Player')");
+    expect(body, file).toContain(
+      "'Needs Your Review: ' || coalesce(r.title, 'Money Alert Naming A Player')"
+    );
     expect(body, file).toContain("'Player: ' || v_name || '.'");
     expect(body, file).toContain("'Reason: held by the chip-dumping rule.'");
     expect(body, file).toContain("'It is still open and waiting for your review.'");
@@ -214,7 +242,9 @@ describe('a paying player left unpaid reaches the owner bell', () => {
       routes.some((r) => (r.prefix ? source.startsWith(r.source) : r.source === source));
     for (const [name, sql] of newerSql) {
       const declared = [...sql.matchAll(/^-- @owner-attention-route: (\S+)/gm)].map((m) => m[1]);
-      for (const stmt of sql.matchAll(/INSERT\s+INTO\s+(?:public\.)?financial_alerts\b[\s\S]*?;/gi)) {
+      for (const stmt of sql.matchAll(
+        /INSERT\s+INTO\s+(?:public\.)?financial_alerts\b[\s\S]*?;/gi
+      )) {
         const text = stmt[0];
         if (!/'critical'/.test(text) || !/user_id/.test(text)) continue;
         const literal = /'critical'\s*,\s*'([^']+)'/.exec(text);

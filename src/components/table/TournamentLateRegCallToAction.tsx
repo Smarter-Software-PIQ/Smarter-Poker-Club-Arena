@@ -45,7 +45,7 @@ import './TournamentLateRegCallToAction.css';
  * `lateRegCountdown` (../lobby/lateRegCountdown) is the projection Dan already
  * ruled on for the lobby card on 2026-11-06 ("FIX IT SO IT ALWAYS SHOWS THE
  * COUNT DOWN"): it walks the level window forward through the breaks and the
- * daily freeze and adds the engine's fixed 60-second add-on minute
+ * daily freeze and adds the engine's add-on break (60 or 90 seconds)
  * (TournamentManagerBase.addOnBreakDurationMs), then counts to the stamped end
  * once there is one. This holder reads it the same way `mttPhaseText` does -
  * the countdown first, the strict deadline as the fallback - so one event

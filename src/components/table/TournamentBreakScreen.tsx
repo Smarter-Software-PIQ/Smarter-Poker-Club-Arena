@@ -36,6 +36,7 @@ import { readTournamentStandings } from '../../services/readTournamentStandings'
 import {
   STANDINGS_TTL_CACHE_MS,
   hasWarmTournamentStandingsCache,
+  invalidateTournamentStandingsCache,
   pickBreakEntryStandingsJitterMs,
 } from '../../services/tournamentStandingsCache';
 import {
@@ -1010,6 +1011,7 @@ function TournamentBreakScreenImpl({
         clearTimeout(jitterTimer);
         jitterTimer = null;
       }
+      invalidateTournamentStandingsCache(tournamentId);
       invalidateTournamentHudSummaryCache(tournamentId);
       void load();
     };
@@ -1018,6 +1020,7 @@ function TournamentBreakScreenImpl({
         clearTimeout(jitterTimer);
         jitterTimer = null;
       }
+      invalidateTournamentStandingsCache(tournamentId);
       invalidateTournamentHudSummaryCache(tournamentId);
       setRetryingFacts(true);
       void load();
@@ -1029,6 +1032,7 @@ function TournamentBreakScreenImpl({
           clearTimeout(jitterTimer);
           jitterTimer = null;
         }
+        invalidateTournamentStandingsCache(tournamentId);
         invalidateTournamentHudSummaryCache(tournamentId);
         void load();
       },
@@ -1042,6 +1046,7 @@ function TournamentBreakScreenImpl({
         clearTimeout(jitterTimer);
         jitterTimer = null;
       }
+      invalidateTournamentStandingsCache(tournamentId);
       invalidateTournamentHudSummaryCache(tournamentId);
       void load();
     };
@@ -1705,7 +1710,7 @@ function TournamentBreakScreenImpl({
             <p className="break-screen__resume-note" role="status">
               {!countingDown
                 ? addOnNotice
-                  ? '60-Second Add-On Starts When All Tables Finish'
+                  ? 'The Add-On Starts When All Tables Finish'
                   : 'Break Starts When Every Table Finishes'
                 : 'Play Resumes Automatically'}
             </p>

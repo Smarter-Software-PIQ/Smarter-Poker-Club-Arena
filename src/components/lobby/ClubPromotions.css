@@ -341,3 +341,185 @@
   white-space: nowrap;
   transform: none;
 }
+
+/* Earn Diamonds Micro Tasks use the same full-width tournament-style promo card. */
+.club-offers-list .micro-task-card .promo-card__icon {
+  object-fit: cover;
+}
+
+/* MICRO TASKS: the card opens its own steps, link and answer box beneath it. */
+.club-offers-list > .promo-task,
+.promo-grid .promo-task {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+.promo-task form {
+  padding: 10px 4px;
+}
+.promo-task p,
+.promo-task label {
+  display: block;
+  margin: 0 0 8px;
+  color: #dce5ef;
+  font:
+    500 14px/1.4 Inter,
+    sans-serif;
+}
+.promo-task .arena-switch > a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+.promo-task input,
+.promo-engine :is(select, textarea),
+.club-offers-owner.promo-engine .promo-engine__wide {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid #476079;
+  border-radius: 0;
+  background: #040d17;
+  color: #f1f5fc;
+  color-scheme: dark;
+  font:
+    16px/1.2 Arial,
+    sans-serif;
+  text-align: left;
+}
+.promo-task input,
+.promo-engine textarea {
+  width: 100%;
+  margin-top: 4px;
+}
+.promo-task input:focus-visible,
+.promo-engine :is(select, textarea):focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+
+/* THE PROMO ENGINE: the operator's panel, in the page's own chrome. */
+.promo-engine .promo-engine__wide {
+  flex: 1 1 60%;
+  min-width: 0;
+}
+.promo-engine input[type='datetime-local'] {
+  width: 210px;
+}
+.promo-engine .promo-engine__steps {
+  display: block;
+}
+.promo-engine__templates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+.promo-engine__templates button,
+.promo-engine__art button {
+  padding: 0;
+  border: 1px solid #476079;
+  background: #001025;
+  color: #f1f5fc;
+  cursor: pointer;
+}
+.promo-engine__templates img,
+.promo-engine__art img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+}
+.promo-engine__templates span {
+  display: block;
+  padding: 8px;
+  font:
+    italic 800 14px/1.15 Arial,
+    sans-serif;
+  text-align: left;
+}
+.promo-engine__art {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+  padding: 0;
+  border: 0;
+}
+.promo-engine__art[data-kind='icon'] {
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+}
+.promo-engine__art[data-kind='icon'] img {
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+.promo-engine__art legend {
+  margin-bottom: 4px;
+  color: #dce5ef;
+  font:
+    500 14px/1.3 Inter,
+    sans-serif;
+}
+.promo-engine__art button[aria-pressed='true'] {
+  border-color: #48baff;
+  box-shadow: 0 0 0 2px #2185ff;
+}
+.promo-engine :is(.promo-engine__templates, .promo-engine__art) button:focus-visible {
+  outline: 2px solid #9ae5ff;
+}
+.promo-engine .promo-engine__days {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.promo-engine .promo-engine__list li {
+  display: block;
+  padding: 10px 0;
+  border-bottom: 1px solid #335478;
+}
+.promo-engine .promo-engine__list li > span:last-child:not(:first-child) {
+  margin-top: 6px;
+}
+.promo-engine .promo-engine__list li > span:first-child {
+  text-align: left;
+  color: #9fbacc;
+}
+.promo-engine__list b {
+  color: #f1f5fc;
+}
+.promo-engine__list small {
+  display: block;
+  color: #9fbacc;
+  overflow-wrap: anywhere;
+}
+
+/* On offer, just not pressable yet: never greyed out. */
+.club-offers-list .promo-card--ahead:disabled {
+  opacity: 1;
+}
+
+/* AN OPENED CARD: its standing and every term, one to a line. */
+.promo-card__details {
+  margin: 0;
+  padding: 10px 14px 12px;
+  list-style: none;
+  border: 1px solid #335478;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: #001025;
+}
+.promo-card__details li {
+  padding: 5px 0;
+  border-bottom: 1px solid #1c3350;
+  color: #f1f5fc;
+  font:
+    500 14px/1.4 Inter,
+    sans-serif;
+}
+.promo-card__details li:last-child {
+  border-bottom: 0;
+}
+
+/* THE HOST'S SWITCH for the first deposit bonus. */
+.club-offers-owner.promo-deposit-setup input {
+  width: 190px;
+}

@@ -25,6 +25,7 @@ import {
 } from '../lib/tableSettingIntents';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { USER_TABLE_SETTINGS_COLUMNS } from '../lib/userTableSettingsColumns';
+import { VIP_MONTHLY_ALLOWANCE_BY_FEATURE } from '../constants/vipMonthlyAllowances';
 export { USER_TABLE_SETTINGS_COLUMNS } from '../lib/userTableSettingsColumns';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
@@ -361,8 +362,7 @@ export const TABLE_SETTINGS_META: SettingMeta[] = [
   {
     key: 'auto_rabbit_hunt',
     label: 'Auto Run Rabbit Hunt',
-    description:
-      'Automatically Reveal The Run Out Every Time A Hand Ends Early. Each Reveal Uses Your Rabbit Hunts Like A Tap: Unlimited With Lifetime VIP, 100 A Month With VIP, Then Credits, Then Diamonds. VIP Perk',
+    description: `Automatically Reveal The Run Out Every Time A Hand Ends Early. Each Reveal Uses Your Rabbit Hunts Like A Tap: Unlimited With Lifetime VIP, ${VIP_MONTHLY_ALLOWANCE_BY_FEATURE.rabbit_hunt} A Month With VIP, Then Credits, Then Diamonds. VIP Perk`,
     /* VIP-gated like all_in_squeeze, and deliberately NOT `quick`: the Hero
        Hub's quick list writes straight through toggleSetting with no VIP
        gate in front of it. */

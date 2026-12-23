@@ -62,6 +62,7 @@ import { tournamentSeatNavigationOptions } from '../../utils/tournamentEntryNavi
 import { useAppNavigate } from '../../context/InTabLobbyContext';
 import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
+import { useEntryFreeze } from '../../hooks/useEntryFreeze';
 import styles from './TournamentLobbyCard.module.css';
 import { reportError } from '../../utils/errorReporter';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
@@ -286,6 +287,8 @@ function TournamentLobbyCardInner({
   user,
 }: TournamentLobbyCardProps & { user: ReturnType<typeof useAuthUser>['user'] }) {
   const navigate = useAppNavigate();
+  /** "Opens In 2:05" while the database refuses new entries (BUG-8D358E96). */
+  const { label: entryHeld } = useEntryFreeze();
   /* Invite To Game on a Spin or Heads Up still taking seats holds the
      friend's seat (2026-11-22, usePrivateGameInviteLauncher). */
   const privateInvite = usePrivateGameInviteLauncher();
@@ -899,9 +902,9 @@ function TournamentLobbyCardInner({
           ? 'Entry Status Unavailable'
           : isFull
             ? 'Tournament Full'
-            : `Register (${tournament.buyInLabel ?? money(tournament.buyIn)})`,
-      ink: isFull || !entryDetailsKnown ? 'muted' : 'white',
-      disabled: registering || isFull,
+            : (entryHeld ?? `Register (${tournament.buyInLabel ?? money(tournament.buyIn)})`),
+      ink: isFull || !entryDetailsKnown || entryHeld ? 'muted' : 'white',
+      disabled: registering || isFull || entryHeld !== undefined,
       onClick: (e) => {
         e.stopPropagation();
         handleRegister();
@@ -957,9 +960,9 @@ function TournamentLobbyCardInner({
       primary = {
         label: registering
           ? 'Registering...'
-          : `Late Register (${tournament.buyInLabel ?? money(tournament.buyIn)})`,
-        ink: 'white',
-        disabled: registering,
+          : (entryHeld ?? `Late Register (${tournament.buyInLabel ?? money(tournament.buyIn)})`),
+        ink: entryHeld ? 'muted' : 'white',
+        disabled: registering || entryHeld !== undefined,
         onClick: (e) => {
           e.stopPropagation();
           handleRegister();

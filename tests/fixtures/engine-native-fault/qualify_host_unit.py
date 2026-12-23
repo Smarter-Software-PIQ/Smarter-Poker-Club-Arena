@@ -568,7 +568,7 @@ def qualify(output, feasibility):
                     'COPY fault.node /app/native/build/fixture_fault.node\n'
                     'COPY index.js /app/dist/index.js\n'
                     'LABEL org.opencontainers.image.revision=' + scene.expected + '\n'
-                    'ENV FIXTURE_MODE=' + kind + '\nENTRYPOINT []\nCMD ["node","dist/index.js"]\n')
+                    'ENV FIXTURE_MODE=' + kind + '\nENTRYPOINT []\nCMD ["node","--dns-result-order=ipv4first","--max-old-space-size=12288","--max-semi-space-size=64","dist/index.js"]\n')
                 tag = 'ca-native-unit-fixture-' + str(os.getpid()) + ':' + kind
                 scene.docker('build', '--network=none', '--pull=false', '--tag', tag, str(context), timeout=60)
                 image = scene.docker('image', 'inspect', '--format', '{{.Id}}', tag)

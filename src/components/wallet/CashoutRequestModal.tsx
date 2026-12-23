@@ -840,10 +840,7 @@ function CashoutRequestContent({
                 )}
               {hasPromoLocked && (
                 <p className="sc-copy sc-copy--center cro-note">
-                  <PromoRulesInlineLink
-                    label="View Promo Play-Through Rules"
-                    className="cro-promo-link"
-                  />
+                  <PromoRulesInlineLink label="How Promo Chips Work" className="cro-promo-link" />
                 </p>
               )}
             </div>

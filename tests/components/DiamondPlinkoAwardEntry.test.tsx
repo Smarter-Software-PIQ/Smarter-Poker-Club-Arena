@@ -300,11 +300,25 @@ describe('Plinko starts only its earned funding, on the player choice', () => {
     await act(async () => {});
     expect(bay('Drops')).toHaveTextContent('2/10');
     expect(screen.getByRole('button', { name: 'Land Released (0)' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Drop One' }));
-    await act(async () => {});
-    expect(screen.getByText(/Drop Confirmation Pending/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Drop One' }));
-    await act(async () => {});
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Drop One' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      // The answer was lost. Nobody is asked to tap again (owner ruling
+      // 2026-12-22): the page confirms the same drop by itself a second later.
+      expect(screen.getByText('Confirming Your Drop')).toBeInTheDocument();
+      expect(screen.queryByText(/Tap Again/)).toBeNull();
+      expect(backend.releasePlinko).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    // The same request id went again, so no second drop can have been released.
+    expect(backend.releasePlinko).toHaveBeenCalledTimes(2);
     expect(backend.releasePlinko.mock.calls[1]).toEqual(backend.releasePlinko.mock.calls[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Land Released (1)' }));
     expect(bay('Drops')).toHaveTextContent('3/10');
