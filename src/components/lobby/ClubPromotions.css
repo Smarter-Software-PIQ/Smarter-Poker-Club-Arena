@@ -496,3 +496,30 @@
 .club-offers-list .promo-card--ahead:disabled {
   opacity: 1;
 }
+
+/* AN OPENED CARD: its standing and every term, one to a line. */
+.promo-card__details {
+  margin: 0;
+  padding: 10px 14px 12px;
+  list-style: none;
+  border: 1px solid #335478;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: #001025;
+}
+.promo-card__details li {
+  padding: 5px 0;
+  border-bottom: 1px solid #1c3350;
+  color: #f1f5fc;
+  font:
+    500 14px/1.4 Inter,
+    sans-serif;
+}
+.promo-card__details li:last-child {
+  border-bottom: 0;
+}
+
+/* THE HOST'S SWITCH for the first deposit bonus. */
+.club-offers-owner.promo-deposit-setup input {
+  width: 190px;
+}

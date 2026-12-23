@@ -1,0 +1,4 @@
+{
+  "_owner": "20261223045702_first_deposit_bonus_is_turned_on_by_its_host.sql",
+  "functions": ["fn_club_promo_deposit_host"]
+}

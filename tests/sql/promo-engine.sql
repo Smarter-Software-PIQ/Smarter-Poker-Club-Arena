@@ -33,7 +33,7 @@ CREATE TABLE notifications(user_id uuid,type text,title text,message text,data j
 CREATE TABLE unions(id uuid, owner_id uuid);
 CREATE TABLE union_clubs(union_id uuid, club_id uuid);
 CREATE TABLE clubs(id uuid, owner_id uuid, union_id uuid, is_union boolean, promo_balance numeric, updated_at timestamptz);
-CREATE TABLE club_members(club_id uuid,user_id uuid,role text DEFAULT 'player',status text DEFAULT 'active',is_active boolean DEFAULT true,membership_lifecycle_status text DEFAULT 'active',chip_balance numeric DEFAULT 0,updated_at timestamptz);
+CREATE TABLE club_members(club_id uuid,user_id uuid,agent_id uuid,role text DEFAULT 'player',status text DEFAULT 'active',is_active boolean DEFAULT true,membership_lifecycle_status text DEFAULT 'active',chip_balance numeric DEFAULT 0,updated_at timestamptz);
 CREATE TABLE union_wallets(union_id uuid,promo_wallet numeric,updated_at timestamptz);
 CREATE TABLE chip_ledger(performed_by uuid,from_type text,from_entity_id uuid,from_label text,to_type text,to_entity_id uuid,to_label text,amount numeric,category text,club_id uuid,union_id uuid,description text,pre_from_balance numeric,post_from_balance numeric,pre_to_balance numeric,post_to_balance numeric,status text,created_at timestamptz DEFAULT clock_timestamp());
 CREATE TABLE chip_transactions(id uuid DEFAULT gen_random_uuid(),club_id uuid,from_user_id uuid,to_user_id uuid,amount numeric,transaction_type text,notes text,metadata jsonb,balance_after numeric,created_at timestamptz DEFAULT clock_timestamp(),reversible_until timestamptz,is_reversed boolean,clawed_back boolean);
@@ -45,6 +45,9 @@ SELECT substring(pg_read_file(:'transfer_file') from '(?s)CREATE OR REPLACE FUNC
 SELECT substring(pg_read_file(:'ready_file') from '(?s)CREATE FUNCTION public.fn_club_promo_ready\(.*?\$fn\$;') \gexec
 SELECT regexp_replace(pg_read_file(:'engine_file'), '(?s)DO \$precheck\$.*?\$precheck\$;', '') AS mig \gset
 :mig
+-- The host's switch (20261223045702) over the engine it edits.
+SELECT regexp_replace(pg_read_file(:'host_file'), '(?s)DO \$precheck\$.*?\$precheck\$;', '') AS host_mig \gset
+:host_mig
 
 DO $$
 DECLARE
@@ -65,9 +68,43 @@ BEGIN
  SELECT id INTO STRICT dep FROM smarter_private.promo_campaigns WHERE kind='deposit_match';
  UPDATE smarter_private.promo_campaigns SET starts_at=now()-interval '2 days' WHERE id=dep;
 
+ -- 0. THE HOST TURNS IT ON. Until the club's owner does, no player sees it.
+ PERFORM set_config('request.jwt.claim.sub',p[1]::text,true);
+ ASSERT fn_club_promo_ready(c)->'campaigns' = '[]'::jsonb, 'shown before the owner turned it on';
+ ASSERT fn_club_promo_claim(c,dep)->>'state' = 'hidden';
+ ASSERT fn_club_promo_deposit_host(c)->>'allowed' = 'false', 'a player reached the switch';
+ ASSERT fn_club_promo_deposit_host(c,'{"enabled":true,"phone":"7085550100"}')->>'allowed' = 'false';
+ ASSERT NOT EXISTS(SELECT 1 FROM smarter_private.promo_deposit_hosts);
+ INSERT INTO club_members(club_id,user_id,role) VALUES(c,o,'owner');
+ PERFORM set_config('request.jwt.claim.sub',o::text,true);
+ r := fn_club_promo_ready(c);
+ ASSERT r #>> '{campaigns,0,reason}' = 'setup', r::text;
+ e := fn_club_promo_deposit_host(c);
+ ASSERT e->>'scope'='club' AND e->>'enabled'='false' AND (e->>'ceiling')::numeric=250, e::text;
+ BEGIN
+  PERFORM fn_club_promo_deposit_host(c,'{"enabled":true}');
+  RAISE EXCEPTION 'On With No Number';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+  PERFORM fn_club_promo_deposit_host(c,'{"enabled":true,"phone":"555"}');
+  RAISE EXCEPTION 'Bad Number Saved';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+  PERFORM fn_club_promo_deposit_host(c,'{"enabled":true,"phone":"7085550100","max_bonus":251}');
+  RAISE EXCEPTION 'Award Above The Offer';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ e := fn_club_promo_deposit_host(c,'{"enabled":true,"phone":"(708) 555-0100"}');
+ ASSERT e->>'enabled'='true' AND e->>'phone'='+17085550100' AND e->>'club_on'='true', e::text;
+ ASSERT fn_club_promo_ready(c) #>> '{campaigns,0,reason}' = 'staff';
+ ASSERT (SELECT count(*) FROM smarter_private.promo_campaign_log WHERE action='deposit_host')=1;
+ -- The other club's owner cannot switch this club.
+ PERFORM set_config('request.jwt.claim.sub',w::text,true);
+ ASSERT fn_club_promo_deposit_host(c,'{"enabled":false}')->>'allowed' = 'false';
+
  -- 1. FIRST DEPOSIT.
  PERFORM set_config('request.jwt.claim.sub',p[1]::text,true);
  r := fn_club_promo_ready(c);
+ ASSERT r #>> '{campaigns,0,contact_phone}' = '+17085550100', r::text;
  ASSERT r #>> '{campaigns,0,state}' = 'deposit', r::text;
  ASSERT fn_club_promo_claim(c,dep)->>'state' = 'deposit';
  -- A send still inside the take-back window waits.
@@ -208,6 +245,56 @@ BEGIN
  ASSERT fn_club_promo_claim(c,(e #>> '{saved,0}')::uuid)->>'state'='hidden', 'claimed through the wrong club';
  ASSERT fn_club_promo_claim(d,(e #>> '{saved,0}')::uuid)->>'paid'='true';
  ASSERT (SELECT promo_balance FROM clubs WHERE id=d)=0;
+END $$;
+
+-- 5b. AN AGENT'S DOWNLINE sees the bonus only when that agent turns it on, texts
+-- the agent, and gets at most the agent's figure.
+DO $$
+DECLARE
+ c uuid := (SELECT club_id FROM union_clubs LIMIT 1);
+ o uuid := current_setting('t.o')::uuid;
+ dep uuid := (SELECT id FROM smarter_private.promo_campaigns WHERE kind='deposit_match');
+ ag uuid := gen_random_uuid(); dn uuid := gen_random_uuid(); direct uuid := gen_random_uuid();
+ x uuid; r jsonb; e jsonb;
+BEGIN
+ UPDATE union_wallets SET promo_wallet=1000;
+ FOREACH x IN ARRAY ARRAY[ag,dn,direct] LOOP
+  INSERT INTO auth.users VALUES(x); INSERT INTO profiles VALUES(x,true,true);
+  INSERT INTO ca_signup_promo_verified_phones VALUES(x,x::text);
+ END LOOP;
+ INSERT INTO club_members(club_id,user_id,role) VALUES(c,ag,'agent');
+ INSERT INTO club_members(club_id,user_id,agent_id) VALUES(c,dn,ag),(c,direct,NULL);
+ -- The club is on, the agent is not: the downline sees nothing, a direct player does.
+ PERFORM set_config('request.jwt.claim.sub',dn::text,true);
+ ASSERT fn_club_promo_ready(c)->'campaigns' @> '[{"kind":"deposit_match"}]' IS NOT TRUE, 'shown before the agent turned it on';
+ PERFORM set_config('request.jwt.claim.sub',direct::text,true);
+ ASSERT fn_club_promo_claim(c,dep)->>'contact_phone' = '+17085550100';
+ PERFORM set_config('request.jwt.claim.sub',ag::text,true);
+ ASSERT fn_club_promo_claim(c,dep)->>'reason' = 'setup';
+ e := fn_club_promo_deposit_host(c);
+ ASSERT e->>'scope'='agent' AND e->>'club_on'='true' AND e->>'enabled'='false', e::text;
+ e := fn_club_promo_deposit_host(c,'{"enabled":true,"phone":"+1 312 555 0199","max_bonus":40}');
+ ASSERT e->>'phone'='+13125550199' AND (e->>'max_bonus')::numeric=40, e::text;
+ ASSERT fn_club_promo_claim(c,dep)->>'reason' = 'host_on';
+ PERFORM set_config('request.jwt.claim.sub',dn::text,true);
+ r := fn_club_promo_claim(c,dep);
+ ASSERT r->>'state'='deposit' AND r->>'contact_phone'='+13125550199' AND (r->>'max_bonus')::numeric=40, r::text;
+ -- 25% of 1,000 is 250; the agent's figure is 40.
+ INSERT INTO chip_transactions(club_id,from_user_id,to_user_id,amount,transaction_type,metadata,created_at) VALUES
+  (c,ag,dn,1000,'agent_wallet_send','{"destination":"player_wallet"}',now()-interval '1 hour');
+ r := fn_club_promo_claim(c,dep);
+ ASSERT r->>'paid'='true' AND (r->>'amount')::numeric=40, r::text;
+ -- The owner turns the club off: the agent is told, and a new downline player sees nothing.
+ PERFORM set_config('request.jwt.claim.sub',o::text,true);
+ PERFORM fn_club_promo_deposit_host(c,'{"enabled":false}');
+ ASSERT (SELECT phone FROM smarter_private.promo_deposit_hosts WHERE scope='club')='+17085550100', 'the number was lost with the switch';
+ PERFORM set_config('request.jwt.claim.sub',ag::text,true);
+ ASSERT fn_club_promo_claim(c,dep)->>'reason' = 'club_off';
+ PERFORM set_config('request.jwt.claim.sub',direct::text,true);
+ ASSERT fn_club_promo_claim(c,dep)->>'state' = 'hidden';
+ ASSERT NOT has_function_privilege('authenticated','smarter_private.promo_deposit_host(uuid,numeric,uuid,uuid,text)','execute');
+ ASSERT NOT has_table_privilege('authenticated','smarter_private.promo_deposit_hosts','select');
+ ASSERT NOT has_function_privilege('anon','public.fn_club_promo_deposit_host(uuid,jsonb)','execute');
 END $$;
 
 -- 6. REPEATING WINDOWS open themselves, in Chicago hours, on both sides of a clock change.
