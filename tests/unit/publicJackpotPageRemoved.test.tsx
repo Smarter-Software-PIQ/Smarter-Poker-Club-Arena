@@ -5,13 +5,19 @@ import { describe, expect, it } from 'vitest';
 const read = (rel: string) => readFileSync(resolve(__dirname, '../..', rel), 'utf8');
 
 describe('legacy /clubs/:clubId/jackpot page is removed from all public forward-facing surfaces', () => {
-  it('does not mount BadBeatJackpotPage on any route in App.tsx and redirects /clubs/:clubId/jackpot to the club lobby BBJ modal', () => {
+  it('redirects public /clubs/:clubId/jackpot to the club lobby BBJ modal and restricts BadBeatJackpotPage to PlatformStaffGuard only', () => {
     const app = read('src/App.tsx');
-    expect(app).not.toContain("import('./pages/BadBeatJackpotPage')");
-    expect(app).not.toContain('<BadBeatJackpotPage');
-    expect(app).toContain('path="clubs/:clubId/jackpot"');
-    expect(app).toContain('<ClubJackpotModalRedirect />');
     expect(app).toContain('`/clubs/${clubId}?bbj=1`');
+    const publicRouteMatch = app.match(/<Route[\s\S]*?path="clubs\/:clubId\/jackpot"[\s\S]*?\/>/);
+    expect(publicRouteMatch?.[0]).toBeTruthy();
+    expect(publicRouteMatch?.[0]).toContain('<ClubJackpotModalRedirect />');
+    expect(publicRouteMatch?.[0]).not.toContain('<BadBeatJackpotPage');
+
+    const adminRouteMatch = app.match(
+      /<Route[\s\S]*?path="admin\/clubs\/:clubId\/jackpot"[\s\S]*?<BadBeatJackpotPage \/>[\s\S]*?\/>/
+    );
+    expect(adminRouteMatch?.[0]).toBeTruthy();
+    expect(adminRouteMatch?.[0]).toContain('<PlatformStaffGuard>');
   });
 
   it('opens the live Bad Beat Jackpot modal from the Promotions page instead of navigating to /jackpot', () => {

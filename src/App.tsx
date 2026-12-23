@@ -228,6 +228,7 @@ const ClubDiamondGamesOperationsPage = lazyWithRetry(
 const ClubDiamondCostsPage = lazyWithRetry(() => import('./pages/club/ClubDiamondCostsPage'));
 const FriendsPage = lazyWithRetry(() => import('./pages/FriendsPage'));
 const RakebackPage = lazyWithRetry(() => import('./pages/RakebackPage'));
+const BadBeatJackpotPage = lazyWithRetry(() => import('./pages/BadBeatJackpotPage'));
 const PlayerStatsPage = lazyWithRetry(() => import('./pages/PlayerStatsPage'));
 const PromotionsPage = lazyWithRetry(() => import('./pages/PromotionsPage'));
 const DailyBonusPage = lazyWithRetry(() => import('./pages/DailyBonusPage'));
@@ -1951,6 +1952,18 @@ function FullApp() {
                       <ClubMemberGuard>
                         <ClubJackpotModalRedirect />
                       </ClubMemberGuard>
+                    </AuthGuard>
+                  }
+                />
+                <Route
+                  path="admin/clubs/:clubId/jackpot"
+                  element={
+                    <AuthGuard>
+                      <PlatformStaffGuard>
+                        <PageErrorBoundary pageName="Bad Beat Jackpot">
+                          <BadBeatJackpotPage />
+                        </PageErrorBoundary>
+                      </PlatformStaffGuard>
                     </AuthGuard>
                   }
                 />
