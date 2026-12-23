@@ -18,24 +18,27 @@
 --      for 'agent_upgrade_request', 'agent_upgrade_approved', and
 --      'agent_upgrade_declined', those notifications (and their push_outbox
 --      mirrors) were silently dropped.
---   2. No trigger existed to notify the club owner the moment a player reaches
+--   2. No hook existed to notify the club owner the moment a player reaches
 --      4 verified referrals (email + phone verified, non-shared phone, not yet
 --      an active agent), before or without clicking "Request 40% Agent".
 --
--- WHAT THIS DOES:
+-- WHAT THIS DOES (ZERO HOT-TABLE LOCKS):
 --   1. Creates public.club_referral_milestone_alerts (PK club_id, referrer_id,
---      milestone_count) with RLS enabled and service_role-only grants so each
---      (club_id, referrer_id, 4) milestone alerts the club owner exactly once.
+--      milestone_count) with RLS enabled and explicit REVOKE ALL from
+--      PUBLIC, anon, authenticated, service_role + GRANT SELECT, INSERT, UPDATE
+--      to service_role so each (club_id, referrer_id, 4) milestone alerts the
+--      club owner exactly once.
 --   2. Creates smarter_private.notify_owner_on_referral_milestone(uuid, uuid)
---      which counts verified referrals with the exact canonical predicate used
---      by fn_request_club_agent_from_referrals, claims milestone 4 atomically,
---      and inserts directly into public.notifications with type
+--      and smarter_private.notify_owners_for_referred_user(uuid) which count
+--      verified referrals with the exact canonical predicate used by
+--      fn_request_club_agent_from_referrals, claim milestone 4 atomically,
+--      and insert directly into public.notifications with type
 --      'referral_agent_goal_reached' (which trg_mirror_notification_to_push_outbox
 --      automatically mirrors into public.push_outbox for Web Push delivery).
---   3. Adds AFTER triggers on public.club_members (declared in
---      public.ca_declared_money_triggers) and public.profiles so reaching 4
---      verified referrals alerts the club owner regardless of whether join or
---      verification happens last.
+--   3. Hooks smarter_private.notify_owners_for_referred_user into the existing
+--      trigger functions smarter_private.midway_referral_on_attributed() and
+--      smarter_private.midway_referral_on_verified() (zero DDL on club_members
+--      or profiles).
 --   4. Updates fn_request_club_agent_from_referrals and
 --      fn_review_club_referral_agent_request to insert directly into
 --      public.notifications instead of calling fn_club_invite_notify.
@@ -43,19 +46,25 @@
 --      'agent_upgrade_approved', and 'agent_upgrade_declined' to
 --      'club_announcement' in public.fn_notification_type_pref_key.
 --
--- LOCKS: brief SHARE ROW EXCLUSIVE on club_members and profiles to attach
--- AFTER triggers (window-gated). MONEY: none moved.
--- ROLLBACK: drop the two triggers and milestone table, and restore the three
--- prior function bodies.
+-- LOCKS: none on any existing table. MONEY: none moved.
+-- ROLLBACK: drop club_referral_milestone_alerts and restore the five prior
+-- function bodies.
 --
 -- @replaces-md5: public.fn_request_club_agent_from_referrals(uuid)=0ae03b4f537733909c1a63c7549bf7a0
 -- @replaces-md5: public.fn_review_club_referral_agent_request(uuid,text,text)=4d2523668ef284cdcdbdae589209aaac
 -- @replaces-md5: public.fn_notification_type_pref_key(text)=bb5c234c8f1e3cb0fa8a2e551c7d74e5
--- @probe-exempt: public.fn_trg_club_member_referral_milestone_alert Trigger function (RETURNS trigger) cannot be invoked directly outside a trigger; verified by DO $verify$ and live-proof.
--- @probe-exempt: public.fn_trg_profile_referral_milestone_alert Trigger function (RETURNS trigger) cannot be invoked directly outside a trigger; verified by DO $verify$ and live-proof.
+-- @replaces-md5: smarter_private.midway_referral_on_attributed()=345958c40ceab76c0903a864c963b56f
+-- @replaces-md5: smarter_private.midway_referral_on_verified()=ca112c62ece15e9829425ad569000e3c
+-- @produces-md5: public.fn_request_club_agent_from_referrals(uuid)=ae294d84dd3473e9f2d736eeffd8607f
+-- @produces-md5: public.fn_review_club_referral_agent_request(uuid,text,text)=e086d5545bab46df4202e12a5964d1e1
+-- @produces-md5: public.fn_notification_type_pref_key(text)=cc6bb0a198013e73fd747acd5d8d0a65
+-- @produces-md5: smarter_private.midway_referral_on_attributed()=fb5193043e57cd1dfe5cb843bfbb2beb
+-- @produces-md5: smarter_private.midway_referral_on_verified()=ebbddd0bb1d7ce76adc8467da00e07af
+-- @probe-exempt: smarter_private.midway_referral_on_attributed Trigger function (RETURNS trigger) cannot be invoked directly outside a trigger; verified by DO $verify$ and live-proof.
+-- @probe-exempt: smarter_private.midway_referral_on_verified Trigger function (RETURNS trigger) cannot be invoked directly outside a trigger; verified by DO $verify$ and live-proof.
 -- @live-proof: to_regclass('public.club_referral_milestone_alerts') IS NOT NULL AND public.fn_notification_type_pref_key('referral_agent_goal_reached') = 'club_announcement' AND public.fn_notification_type_pref_key('agent_upgrade_request') = 'club_announcement'
 -- @live-proof: position('fn_club_invite_notify' in pg_get_functiondef('public.fn_request_club_agent_from_referrals(uuid)'::regprocedure)) = 0 AND position('fn_club_invite_notify' in pg_get_functiondef('public.fn_review_club_referral_agent_request(uuid,text,text)'::regprocedure)) = 0
--- @live-proof: EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_club_member_referral_milestone_alert' AND NOT tgisinternal) AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_profile_referral_milestone_alert' AND NOT tgisinternal) AND EXISTS (SELECT 1 FROM public.ca_declared_money_triggers WHERE table_name = 'club_members' AND trigger_name = 'trg_club_member_referral_milestone_alert')
+-- @live-proof: position('notify_owners_for_referred_user' in pg_get_functiondef('smarter_private.midway_referral_on_attributed()'::regprocedure)) > 0 AND position('notify_owners_for_referred_user' in pg_get_functiondef('smarter_private.midway_referral_on_verified()'::regprocedure)) > 0
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -67,7 +76,9 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.fn_request_club_agent_from_referrals(uuid)', '0ae03b4f537733909c1a63c7549bf7a0'),
     ('public.fn_review_club_referral_agent_request(uuid,text,text)', '4d2523668ef284cdcdbdae589209aaac'),
-    ('public.fn_notification_type_pref_key(text)', 'bb5c234c8f1e3cb0fa8a2e551c7d74e5')
+    ('public.fn_notification_type_pref_key(text)', 'bb5c234c8f1e3cb0fa8a2e551c7d74e5'),
+    ('smarter_private.midway_referral_on_attributed()', '345958c40ceab76c0903a864c963b56f'),
+    ('smarter_private.midway_referral_on_verified()', 'ca112c62ece15e9829425ad569000e3c')
   ) AS reviewed(signature, pin) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pin THEN
       RAISE EXCEPTION 'referral-4-owner-alert-20261223: pre-image drift on %: got %',
@@ -126,7 +137,7 @@ BEGIN
   END IF;
 END $edit_pref_key$;
 
--- 3. Canonical helper: alert club owner once when a player reaches 4 verified referrals.
+-- 3. Canonical helpers: alert club owner once when a player reaches 4 verified referrals.
 CREATE OR REPLACE FUNCTION smarter_private.notify_owner_on_referral_milestone(
   p_club_id uuid,
   p_referrer_id uuid
@@ -284,48 +295,10 @@ $function$;
 REVOKE ALL ON FUNCTION smarter_private.notify_owner_on_referral_milestone(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION smarter_private.notify_owner_on_referral_milestone(uuid, uuid) TO service_role;
 
--- 4. Trigger functions + triggers on club_members and profiles.
-CREATE OR REPLACE FUNCTION public.fn_trg_club_member_referral_milestone_alert()
-RETURNS trigger
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path TO 'pg_catalog', 'public'
-AS $function$
-BEGIN
-  IF NEW.invited_by IS NOT NULL
-     AND NEW.invited_by <> NEW.user_id
-     AND NEW.status IN ('active', 'approved', 'automatic') THEN
-    PERFORM smarter_private.notify_owner_on_referral_milestone(NEW.club_id, NEW.invited_by);
-  END IF;
-  RETURN NEW;
-END;
-$function$;
-
-REVOKE ALL ON FUNCTION public.fn_trg_club_member_referral_milestone_alert() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_trg_club_member_referral_milestone_alert() TO service_role;
-
-DROP TRIGGER IF EXISTS trg_club_member_referral_milestone_alert ON public.club_members;
-CREATE TRIGGER trg_club_member_referral_milestone_alert
-  AFTER INSERT OR UPDATE OF invited_by, status ON public.club_members
-  FOR EACH ROW
-  WHEN (
-    NEW.invited_by IS NOT NULL
-    AND NEW.invited_by <> NEW.user_id
-    AND NEW.status IN ('active', 'approved', 'automatic')
-  )
-  EXECUTE FUNCTION public.fn_trg_club_member_referral_milestone_alert();
-
-INSERT INTO public.ca_declared_money_triggers (table_name, trigger_name, note)
-VALUES (
-  'club_members',
-  'trg_club_member_referral_milestone_alert',
-  'Alerts club owner via notification + push_outbox once when a referrer reaches 4 verified referrals.'
+CREATE OR REPLACE FUNCTION smarter_private.notify_owners_for_referred_user(
+  p_user_id uuid
 )
-ON CONFLICT (table_name, trigger_name) DO UPDATE
-  SET note = EXCLUDED.note;
-
-CREATE OR REPLACE FUNCTION public.fn_trg_profile_referral_milestone_alert()
-RETURNS trigger
+RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public'
@@ -333,35 +306,80 @@ AS $function$
 DECLARE
   v_rec record;
 BEGIN
-  IF NEW.phone_verified IS TRUE
-     AND (OLD.phone_verified IS NOT TRUE OR OLD.email_verified IS DISTINCT FROM NEW.email_verified) THEN
-    FOR v_rec IN
-      SELECT cm.club_id, cm.invited_by
-        FROM public.club_members cm
-       WHERE cm.user_id = NEW.id
-         AND cm.invited_by IS NOT NULL
-         AND cm.invited_by <> NEW.id
-         AND cm.status IN ('active', 'approved', 'automatic')
-    LOOP
-      PERFORM smarter_private.notify_owner_on_referral_milestone(v_rec.club_id, v_rec.invited_by);
-    END LOOP;
+  IF p_user_id IS NULL THEN
+    RETURN;
   END IF;
-  RETURN NEW;
+  FOR v_rec IN
+    SELECT cm.club_id, cm.invited_by
+      FROM public.club_members cm
+     WHERE cm.user_id = p_user_id
+       AND cm.invited_by IS NOT NULL
+       AND cm.invited_by <> p_user_id
+       AND cm.status IN ('active', 'approved', 'automatic')
+  LOOP
+    PERFORM smarter_private.notify_owner_on_referral_milestone(v_rec.club_id, v_rec.invited_by);
+  END LOOP;
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.fn_trg_profile_referral_milestone_alert() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_trg_profile_referral_milestone_alert() TO service_role;
+REVOKE ALL ON FUNCTION smarter_private.notify_owners_for_referred_user(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION smarter_private.notify_owners_for_referred_user(uuid) TO service_role;
 
-DROP TRIGGER IF EXISTS trg_profile_referral_milestone_alert ON public.profiles;
-CREATE TRIGGER trg_profile_referral_milestone_alert
-  AFTER UPDATE OF phone_verified, email_verified ON public.profiles
-  FOR EACH ROW
-  WHEN (
-    NEW.phone_verified IS TRUE
-    AND (OLD.phone_verified IS NOT TRUE OR OLD.email_verified IS DISTINCT FROM NEW.email_verified)
-  )
-  EXECUTE FUNCTION public.fn_trg_profile_referral_milestone_alert();
+-- 4. Hook into existing referral attribution & profile verification trigger functions
+--    (zero DDL locks on club_members or profiles).
+DO $edit_referral_triggers$
+DECLARE
+  v_def text;
+  v_acl aclitem[];
+  v_old text;
+  v_new text;
+BEGIN
+  -- 4a. smarter_private.midway_referral_on_attributed()
+  v_def := pg_get_functiondef('smarter_private.midway_referral_on_attributed()'::regprocedure);
+  SELECT p.proacl INTO v_acl
+    FROM pg_proc p
+   WHERE p.oid = 'smarter_private.midway_referral_on_attributed()'::regprocedure;
+
+  v_old := 'PERFORM smarter_private.midway_referral_settle_friend(NEW.user_id);';
+  v_new := 'PERFORM smarter_private.midway_referral_settle_friend(NEW.user_id);'
+        || E'\n  PERFORM smarter_private.notify_owners_for_referred_user(NEW.user_id);';
+
+  IF strpos(v_def, v_old) = 0 THEN
+    RAISE EXCEPTION 'referral-4-owner-alert-20261223: anchor not found in midway_referral_on_attributed';
+  END IF;
+  EXECUTE replace(v_def, v_old, v_new);
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p
+     WHERE p.oid = 'smarter_private.midway_referral_on_attributed()'::regprocedure
+       AND p.proacl IS NOT DISTINCT FROM v_acl
+  ) THEN
+    RAISE EXCEPTION 'referral-4-owner-alert-20261223: ACL drifted on midway_referral_on_attributed';
+  END IF;
+
+  -- 4b. smarter_private.midway_referral_on_verified()
+  v_def := pg_get_functiondef('smarter_private.midway_referral_on_verified()'::regprocedure);
+  SELECT p.proacl INTO v_acl
+    FROM pg_proc p
+   WHERE p.oid = 'smarter_private.midway_referral_on_verified()'::regprocedure;
+
+  v_old := 'PERFORM smarter_private.midway_referral_settle_friend(NEW.id);';
+  v_new := 'PERFORM smarter_private.midway_referral_settle_friend(NEW.id);'
+        || E'\n  PERFORM smarter_private.notify_owners_for_referred_user(NEW.id);';
+
+  IF strpos(v_def, v_old) = 0 THEN
+    RAISE EXCEPTION 'referral-4-owner-alert-20261223: anchor not found in midway_referral_on_verified';
+  END IF;
+  EXECUTE replace(v_def, v_old, v_new);
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p
+     WHERE p.oid = 'smarter_private.midway_referral_on_verified()'::regprocedure
+       AND p.proacl IS NOT DISTINCT FROM v_acl
+  ) THEN
+    RAISE EXCEPTION 'referral-4-owner-alert-20261223: ACL drifted on midway_referral_on_verified';
+  END IF;
+END $edit_referral_triggers$;
 
 -- 5. Fix fn_request_club_agent_from_referrals and fn_review_club_referral_agent_request
 --    so their notifications insert directly into public.notifications (which
@@ -536,6 +554,7 @@ END $edit_agent_rpcs$;
 
 -- @probe-for: public.fn_notification_type_pref_key
 -- @probe-for: smarter_private.notify_owner_on_referral_milestone
+-- @probe-for: smarter_private.notify_owners_for_referred_user
 -- @probe-for: public.fn_request_club_agent_from_referrals
 -- @probe-for: public.fn_review_club_referral_agent_request
 DO $verify$
@@ -561,8 +580,8 @@ BEGIN
       RAISE EXCEPTION 'verify: notify_owner_on_referral_milestone(NULL, NULL) must return false';
     END IF;
 
-    -- Probe both agent RPCs (unauthenticated returns cleanly without mutating state;
-    -- SESSION_REVOKED when no live session is also an expected fail-closed response).
+    PERFORM smarter_private.notify_owners_for_referred_user(NULL);
+
     BEGIN
       v_req_res := public.fn_request_club_agent_from_referrals(NULL);
       IF COALESCE((v_req_res ->> 'success')::boolean, true) IS NOT FALSE THEN
@@ -587,33 +606,18 @@ BEGIN
     IF position('fn_club_invite_notify' in pg_get_functiondef('public.fn_review_club_referral_agent_request(uuid,text,text)'::regprocedure)) > 0 THEN
       RAISE EXCEPTION 'verify: fn_review_club_referral_agent_request still calls fn_club_invite_notify';
     END IF;
-
-    IF NOT EXISTS (
-      SELECT 1 FROM pg_trigger
-       WHERE tgname = 'trg_club_member_referral_milestone_alert'
-         AND NOT tgisinternal
-    ) THEN
-      RAISE EXCEPTION 'verify: trg_club_member_referral_milestone_alert missing';
+    IF position('notify_owners_for_referred_user' in pg_get_functiondef('smarter_private.midway_referral_on_attributed()'::regprocedure)) = 0 THEN
+      RAISE EXCEPTION 'verify: midway_referral_on_attributed missing notify_owners_for_referred_user';
     END IF;
-
-    IF NOT EXISTS (
-      SELECT 1 FROM pg_trigger
-       WHERE tgname = 'trg_profile_referral_milestone_alert'
-         AND NOT tgisinternal
-    ) THEN
-      RAISE EXCEPTION 'verify: trg_profile_referral_milestone_alert missing';
-    END IF;
-
-    IF NOT EXISTS (
-      SELECT 1 FROM public.ca_declared_money_triggers
-       WHERE table_name = 'club_members'
-         AND trigger_name = 'trg_club_member_referral_milestone_alert'
-    ) THEN
-      RAISE EXCEPTION 'verify: trg_club_member_referral_milestone_alert not declared in ca_declared_money_triggers';
+    IF position('notify_owners_for_referred_user' in pg_get_functiondef('smarter_private.midway_referral_on_verified()'::regprocedure)) = 0 THEN
+      RAISE EXCEPTION 'verify: midway_referral_on_verified missing notify_owners_for_referred_user';
     END IF;
 
     IF has_function_privilege('authenticated', 'smarter_private.notify_owner_on_referral_milestone(uuid,uuid)', 'EXECUTE') THEN
       RAISE EXCEPTION 'verify: notify_owner_on_referral_milestone must not be executable by authenticated';
+    END IF;
+    IF has_function_privilege('authenticated', 'smarter_private.notify_owners_for_referred_user(uuid)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'verify: notify_owners_for_referred_user must not be executable by authenticated';
     END IF;
 
     RAISE EXCEPTION 'probe-unwind';
@@ -623,5 +627,22 @@ BEGIN
     END IF;
   END;
 END $verify$;
+
+DO $postimage$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.fn_request_club_agent_from_referrals(uuid)', 'ae294d84dd3473e9f2d736eeffd8607f'),
+    ('public.fn_review_club_referral_agent_request(uuid,text,text)', 'e086d5545bab46df4202e12a5964d1e1'),
+    ('public.fn_notification_type_pref_key(text)', 'cc6bb0a198013e73fd747acd5d8d0a65'),
+    ('smarter_private.midway_referral_on_attributed()', 'fb5193043e57cd1dfe5cb843bfbb2beb'),
+    ('smarter_private.midway_referral_on_verified()', 'ebbddd0bb1d7ce76adc8467da00e07af')
+  ) AS installed(signature, pin) LOOP
+    IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pin THEN
+      RAISE EXCEPTION 'referral-4-owner-alert-20261223: post-image mismatch on %: got %',
+        r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
+    END IF;
+  END LOOP;
+END $postimage$;
 
 COMMIT;

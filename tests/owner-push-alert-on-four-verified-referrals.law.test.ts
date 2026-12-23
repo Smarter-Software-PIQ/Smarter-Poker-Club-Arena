@@ -17,7 +17,7 @@ describe('Law: club owner receives bell + push alert at 4 verified referrals and
       'ALTER TABLE public.club_referral_milestone_alerts ENABLE ROW LEVEL SECURITY'
     );
     expect(sql).toContain(
-      'REVOKE ALL ON TABLE public.club_referral_milestone_alerts FROM PUBLIC, anon, authenticated'
+      'REVOKE ALL ON TABLE public.club_referral_milestone_alerts FROM PUBLIC, anon, authenticated, service_role'
     );
   });
 
@@ -34,11 +34,12 @@ describe('Law: club owner receives bell + push alert at 4 verified referrals and
     );
   });
 
-  it('wires triggers on both club_members (declared as money trigger) and profiles', () => {
-    expect(sql).toContain('CREATE TRIGGER trg_club_member_referral_milestone_alert');
-    expect(sql).toContain('INSERT INTO public.ca_declared_money_triggers');
-    expect(sql).toContain("'trg_club_member_referral_milestone_alert'");
-    expect(sql).toContain('CREATE TRIGGER trg_profile_referral_milestone_alert');
+  it('hooks into existing referral attribution and profile verification trigger functions with zero hot-table DDL locks', () => {
+    expect(sql).toContain('smarter_private.midway_referral_on_attributed()');
+    expect(sql).toContain('smarter_private.midway_referral_on_verified()');
+    expect(sql).toContain('PERFORM smarter_private.notify_owners_for_referred_user(NEW.user_id);');
+    expect(sql).toContain('PERFORM smarter_private.notify_owners_for_referred_user(NEW.id);');
+    expect(sql).not.toMatch(/CREATE\s+TRIGGER\s+.*\s+ON\s+public\.club_members/i);
   });
 
   it('replaces broken fn_club_invite_notify calls in agent request/review RPCs with direct notifications inserts', () => {
