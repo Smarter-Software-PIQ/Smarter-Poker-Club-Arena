@@ -40,6 +40,8 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_cash_player_session_cluster_opened
 
 BEGIN;
 
+SET LOCAL lock_timeout = '5s';
+
 -- Verify concurrent preamble indexes are present and valid (indisvalid = true).
 DO $assert_concurrent_indexes$
 DECLARE
