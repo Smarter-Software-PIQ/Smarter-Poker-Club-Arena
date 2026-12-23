@@ -143,6 +143,21 @@ describe('LAW: Daily Member Rewards read their amounts from the terms', () => {
     );
   });
 
+  // A bare "SELECT 4" is not an amount the scan above can recognise, so the two
+  // functions that decide what is owed must also be seen reading the terms.
+  it('what is owed is read from the terms in the newest definition of each function', () => {
+    const newest = new Map<string, string>();
+    for (const n of migrationNames().filter((name) => name >= NAME))
+      for (const { name, body } of rewardBodies(migrationText(n))) newest.set(name, body);
+    const amount = newest.get('smarter_private.daily_v1_amount') ?? '';
+    expect(amount).toMatch(/smarter_private\.daily_v1_terms\(\s*d\s*\)/);
+    for (const column of ['mission', 'mission_vip', 'checkin', 'checkin_vip'])
+      expect(amount, column).toMatch(new RegExp(`\\bt\\.${column}\\b`));
+    expect(newest.get('smarter_private.daily_v1_owed') ?? '').toContain(
+      'smarter_private.daily_v1_amount('
+    );
+  });
+
   it('the claim surfaces show the numbers the server sends and spell none', () => {
     for (const file of ['MemberRewardCard.tsx', 'memberRewards.ts', 'RewardGateway.tsx']) {
       const source = read('src/components/member-rewards/' + file);
