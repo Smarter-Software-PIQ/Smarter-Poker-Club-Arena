@@ -17,12 +17,15 @@ export default function PromoCampaignCard({
   clubId,
   busy,
   onClaim,
+  onOpenBBJ,
 }: {
   campaign: PromoCampaign;
   clubId: string;
   busy: boolean;
   /** Resolves true when the claim was taken, so the task form can close. */
   onClaim: (c: PromoCampaign, proof?: string) => Promise<boolean>;
+  /** Opens the live Bad Beat Jackpot modal in-place instead of navigating. */
+  onOpenBBJ?: () => void;
 }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -46,6 +49,7 @@ export default function PromoCampaignCard({
       </a>
     );
   }
+  const opensBBJModal = c.state === 'info' && c.destination === 'jackpot' && Boolean(onOpenBBJ);
   const to =
     c.state === 'deposit'
       ? campaignPath('cashier', clubId)
@@ -59,8 +63,10 @@ export default function PromoCampaignCard({
       className={campaignIsAhead(c) ? 'promo-card promo-card--ahead' : 'promo-card'}
       data-action={campaignAction(c)}
       aria-expanded={task ? open : undefined}
-      disabled={busy || (!to && c.state !== 'open')}
-      onClick={() => (to ? navigate(to) : task ? setOpen(!open) : void onClaim(c))}
+      disabled={busy || (!opensBBJModal && !to && c.state !== 'open')}
+      onClick={() =>
+        opensBBJModal ? onOpenBBJ?.() : to ? navigate(to) : task ? setOpen(!open) : void onClaim(c)
+      }
     >
       {face}
     </button>

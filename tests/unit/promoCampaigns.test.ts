@@ -137,6 +137,6 @@ it('shows the operator the server own words and nothing raw', () => {
 });
 
 it('opens a page of the club the player is in', () => {
-  expect(campaignPath('jackpot', 'c1')).toBe('/clubs/c1/jackpot');
+  expect(campaignPath('jackpot', 'c1')).toBe('/clubs/c1?bbj=1');
   expect(campaignPath('rakeback', 'c1')).toBe('/rakeback?club=c1');
 });

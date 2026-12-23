@@ -46,6 +46,7 @@ import {
   type EarnOffer,
 } from '../../lib/earnDiamondsFeed';
 import MicroTaskCard from './MicroTaskCard';
+import ClubBBJModal from '../bbj/ClubBBJModal';
 import './ClubPromotions.css';
 
 interface Props {
@@ -120,6 +121,7 @@ export default function ClubPromotions({
   const [round, setRound] = useState(1);
   const [ownerUnread, setOwnerUnread] = useState(false);
   const [engineUnread, setEngineUnread] = useState(false);
+  const [showBBJInfo, setShowBBJInfo] = useState(false);
   const busy = useRef(false);
   const latest = useRef(0);
 
@@ -257,6 +259,10 @@ export default function ClubPromotions({
       clubId={clubId}
       busy={claiming}
       onClaim={claimCampaign}
+      onOpenBBJ={() => {
+        recordOfferTap(clubId, 'jackpot');
+        setShowBBJInfo(true);
+      }}
     />
   );
   const invites = [
@@ -355,7 +361,10 @@ export default function ClubPromotions({
       type="button"
       className="promo-card"
       data-action="View"
-      onClick={go('jackpot', path + '/jackpot')}
+      onClick={() => {
+        recordOfferTap(clubId, 'jackpot');
+        setShowBBJInfo(true);
+      }}
     >
       <PromoArt banner="bad-beat-jackpot" icon="bad-beat-jackpot" />
       <span className="promo-card__name">Bad Beat Jackpot</span>
@@ -574,6 +583,12 @@ export default function ClubPromotions({
         onSaved={() => void reload()}
       />
       <ReferralOwnerControls round={round} onRead={setOwnerUnread} onSaved={() => void reload()} />
+      <ClubBBJModal
+        isOpen={showBBJInfo}
+        onClose={() => setShowBBJInfo(false)}
+        clubId={clubId}
+        currentUserId={userId}
+      />
     </>
   );
 }
