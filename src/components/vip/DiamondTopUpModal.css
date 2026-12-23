@@ -311,7 +311,7 @@
 }
 
 .diamond-package__bonus {
-  color: var(--checkout-gold);
+  color: #c4ecff;
   font-family: var(--club-font-number, 'Roboto Condensed', 'Arial Narrow', sans-serif);
   font-size: clamp(8px, 2.5cqw, 12px);
   font-weight: 800;

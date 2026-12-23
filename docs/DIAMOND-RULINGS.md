@@ -330,3 +330,9 @@ Dan approved the VIP and diamond rewards plan on 2026-12-22. Its earning section
 5. The monthly 2,000-diamond lifetime grant stops for horses and continues for every other lifetime member. This is the owner's listed exception to `CLAUDE.md` 10.5.
 
 Ruling 21 stands: a budget shared between players refuses nobody.
+
+## The diamond pack bonus (Dan, 2026-12-22; migration 20261223112304; docs/changelog/2026-12-23-a-diamond-pack-pays-one-bonus.md)
+
+1. Everyone gets 5 percent extra on a pack from $25 and 10 percent from $50. A VIP gets 10 percent on every pack. The better of the two, never both.
+2. A person's first card purchase doubles its base diamonds, once, in place of the percentage. The 100-diamond first purchase reward is separate.
+3. The rules are rows of `smarter_private.diamond_pack_bonus_terms`. A change is a new version.

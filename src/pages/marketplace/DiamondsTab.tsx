@@ -245,7 +245,7 @@ export default function DiamondsTab({
           Purchase Diamonds For Cash Games, Tournaments, VIP Perks, Exclusive Rewards, And Premium
           Smarter.Poker Upgrades.
         </p>
-        <p className={styles.promoBonus}>5% Bonus Diamonds On 100+ USD Purchases</p>
+        <p className={styles.promoBonus}>5% Bonus Diamonds From 25 USD, 10% From 50 USD</p>
       </div>
 
       {/* ── Wallet balance ─────────────────────────────────────────────── */}
@@ -274,7 +274,9 @@ export default function DiamondsTab({
             >
               {pkg.popular && <span className={styles.popularBadge}>Popular</span>}
               {pkg.bonus > 0 && (
-                <span className={styles.bonusBadge}>+{pkg.bonus.toLocaleString()} Bonus!</span>
+                <span className={styles.bonusBadge}>
+                  {pkg.bonusLabel ?? `+${pkg.bonus.toLocaleString()} Bonus!`}
+                </span>
               )}
 
               <div className={styles.cardInner}>
