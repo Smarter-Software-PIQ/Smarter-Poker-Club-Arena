@@ -1789,6 +1789,8 @@ const ASK_TO_SHOW_ON_UNCONTESTED_WIN = false;
 
 /** The longest the loading cover waits to hear who is seated (see seatsKnown). */
 const SEATS_MAX_COVER_MS = 3_000;
+/** The longest the loading cover may sit over a player's own running turn. */
+const OWN_TURN_MAX_COVER_MS = 1_000;
 
 /**
  * "384000.00/768000.00" IS NOT A BLIND LEVEL (2026-08-24).
@@ -3267,7 +3269,7 @@ function LiveTablePage({
        been warmed. Its engine state, row and event facts are in memory, so
        the felt starts whole instead of filling in over five repaints. */
     const scene = knownTableScene(tableId);
-    const warmState = lightningRoomRef.current ? null : peekWarmTableState(tableId);
+    const warmState = peekWarmTableState(tableId);
     const live = warmState
       ? mapEngineSnapshot(warmState, cachedAuthUserId() ?? '', scene?.maxPlayers ?? 0)
       : null;
@@ -9423,6 +9425,24 @@ function LiveTablePage({
     Number(engineSnapshot.turn_start_time_ms) > 0 &&
     Number(engineSnapshot.turn_deadline_ms) > serverNow()
   );
+  /* EVERY GAME'S OWN TURN COMES OUT FROM UNDER THE COVER (2026-12-22). Only
+     Lightning did this, so a cash or tournament player who refreshed, or was
+     moved, into their own turn could watch "Loading Table" for up to twelve
+     seconds of their own clock. The art still gets its chance to arrive with
+     everything else (Dan 2026-10-15); the clock is what bounds it here. */
+  const ownTurnLive = Boolean(
+    engineSnapshot &&
+    userId &&
+    userId !== 'guest' &&
+    engineSnapshot.current_player === userId &&
+    Number(engineSnapshot.turn_start_time_ms) > 0
+  );
+  const [ownTurnUnderCover, setOwnTurnUnderCover] = useState(false);
+  useEffect(() => {
+    if (!ownTurnLive || ownTurnUnderCover) return;
+    const id = window.setTimeout(() => setOwnTurnUnderCover(true), OWN_TURN_MAX_COVER_MS);
+    return () => window.clearTimeout(id);
+  }, [ownTurnLive, ownTurnUnderCover]);
   useEffect(() => {
     /* Lightning only. Its engine starts the first clock after its deal budget,
        so if the authoritative turn has arrived, local motion yields at once.
@@ -12159,7 +12179,7 @@ function LiveTablePage({
     themeReady,
     themeScope,
     deckReady,
-    liveLightningDecision
+    liveLightningDecision || ownTurnUnderCover
   );
 
   /**

@@ -69,6 +69,8 @@ export function carryTableScene(
     rememberTableScene(toId, { ...shared, ...own });
     return;
   }
+  // Not the same game after all: nothing assumed about it survives its own row.
+  scenes.delete(toId);
   rememberTableScene(toId, own);
 }
 

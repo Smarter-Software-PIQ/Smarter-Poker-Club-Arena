@@ -527,12 +527,14 @@ const tabIsTournament = (t: TableInstance | undefined): boolean =>
 /**
  * Keep the felt this tab is drawing until the destination is ready. A second
  * move before the first was drawn still holds the felt the player is looking
- * at; a move back to it holds nothing. A Lightning room has no table row and
- * no roster to prepare: it describes itself on mount.
+ * at; a move back to it holds nothing. A Lightning room is prepared like any
+ * other destination (2026-12-22): it used to open on six empty chairs and
+ * "?/?" and fill in over five repaints. Leaving a room is the player's own
+ * button, on a room that has already closed: nothing is held.
  */
 const leaveFelt = (current: TableInstance, dest: string): Partial<TableInstance> => {
   const shown = current.leavingFelt ?? current.id;
-  if (shown === dest || isPageTab(current) || getLightningPoolSession(dest)) return {};
+  if (shown === dest || isPageTab(current)) return {};
   if (getLightningPoolSession(shown)) return {};
   return { leavingFelt: shown, movedFromId: current.id };
 };

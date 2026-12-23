@@ -18,6 +18,9 @@ const h = vi.hoisted(() => ({
   roster: Promise.resolve([]) as Promise<unknown>,
   warm: vi.fn(),
   report: vi.fn(),
+  actor: null as string | null,
+  state: null as Record<string, unknown> | null,
+  rooms: new Map<string, { clusterId: string }>(),
 }));
 vi.mock('../src/lib/supabase', () => {
   const q = {
@@ -31,9 +34,14 @@ vi.mock('../src/services/tableWarmup', () => ({
   warmTable: h.warm,
   waitForWarmTableState: () => h.engine,
   warmSeatsPromise: () => h.roster,
-  peekWarmTableState: () => null,
+  peekWarmTableState: () => h.state,
+  warmTableActor: () => h.actor,
   peekWarmSeats: () => null,
 }));
+vi.mock('../src/lightning/lightningSession', () => ({
+  getLightningPoolSession: (id: string) => h.rooms.get(id) ?? null,
+}));
+vi.mock('../src/lib/cachedIdentity', () => ({ cachedAuthUserId: () => 'hero' }));
 vi.mock('../src/utils/errorReporter', () => ({ reportError: h.report }));
 
 import { prepareSeatMove, SEAT_MOVE_HOLD_MAX_MS } from '../src/services/seatMoveHandover';
@@ -60,6 +68,9 @@ beforeEach(() => {
   h.rowError = null;
   h.engine = Promise.resolve();
   h.roster = Promise.resolve([]);
+  h.actor = null;
+  h.state = null;
+  h.rooms.clear();
   h.warm.mockClear();
   h.report.mockClear();
 });
@@ -202,5 +213,83 @@ describe('cause 5: a short answer about names un-named the table', () => {
       table.match(/\.\.\.restoredFace\(profile, prev\.players, seat\.user_id\)/g)
     ).toHaveLength(2);
     expect(table).toMatch(/known\?\.name \|\| playerDisplayName\(profile\)/);
+  });
+});
+
+describe('cause 6: the hold did not know the new table was waiting on the player', () => {
+  it('their own turn ends the hold at once, whatever has not answered', async () => {
+    vi.useFakeTimers();
+    h.engine = new Promise(() => {});
+    let done = false;
+    void prepareSeatMove('a', 'b', new AbortController().signal).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(300);
+    h.actor = 'somebody else';
+    await vi.advanceTimersByTimeAsync(300);
+    expect(done).toBe(false);
+    h.actor = 'hero';
+    await vi.advanceTimersByTimeAsync(60);
+    expect(done).toBe(true);
+    // Nothing is left ticking once the tables have changed places.
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('cause 7: a slow table row left the new felt not knowing its own game', () => {
+  it('a chair moves inside one game, so the game is known before anything answers', () => {
+    h.engine = new Promise(() => {});
+    rememberTableScene('a', {
+      tournamentId: 't1',
+      tournamentFormat: 'mtt',
+      tableName: 'Table 13',
+      maxPlayers: 6,
+    });
+    const owner = new AbortController();
+    void prepareSeatMove('a', 'b', owner.signal);
+    expect(knownTableScene('b')).toEqual({ tournamentId: 't1', tournamentFormat: 'mtt' });
+    owner.abort();
+  });
+
+  it("the destination's own row has the last word", () => {
+    rememberTableScene('a', { tournamentId: 't1', clubName: 'Kings Club' });
+    carryTableScene('a', 'b', { tournamentId: 't1' });
+    carryTableScene('a', 'b', { tournamentId: 't2', tableName: 'X' });
+    expect(knownTableScene('b')).toEqual({ tournamentId: 't2', tableName: 'X' });
+  });
+});
+
+describe('cause 8: a Lightning room was opened before it could be drawn', () => {
+  it('is prepared like any destination, from the engine state it does have', async () => {
+    h.rooms.set('room', { clusterId: 'c1' });
+    h.rowError = new Error('a room has no tables row to read');
+    h.state = {
+      table_id: 'room',
+      max_seats: 9,
+      players: [],
+      lightning: { small_blind: 0.25, big_blind: 0.5, variant: 'plo5' },
+    };
+    rememberTableScene('a', { clusterId: 'c1', clubName: 'Kings Club', maxPlayers: 6 });
+    await prepareSeatMove('a', 'room', new AbortController().signal);
+    expect(h.report).not.toHaveBeenCalled();
+    expect(knownTableScene('room')).toMatchObject({
+      clubName: 'Kings Club',
+      maxPlayers: 9,
+      blinds: '0.25/0.5',
+      gameType: 'plo5',
+    });
+  });
+
+  it('no destination is exempt from the hold', () => {
+    const at = multi.indexOf('const leaveFelt =');
+    expect(multi.slice(at, multi.indexOf('};', at))).not.toMatch(/getLightningPoolSession\(dest\)/);
+    expect(table).toMatch(/const warmState = peekWarmTableState\(tableId\);/);
+  });
+});
+
+describe('cause 9: only Lightning took the cover off a running turn', () => {
+  it('every game uncovers the player whose clock is running, within a second', () => {
+    expect(table).toMatch(/const OWN_TURN_MAX_COVER_MS = 1_000;/);
+    expect(table).toMatch(/liveLightningDecision \|\| ownTurnUnderCover/);
+    const at = table.indexOf('const ownTurnLive =');
+    expect(table.slice(at, table.indexOf(');', at))).not.toMatch(/lightning/i);
   });
 });

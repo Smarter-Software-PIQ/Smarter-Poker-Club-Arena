@@ -15,7 +15,8 @@
  * portraits. Nothing here seats, moves or acts for anybody.
  */
 import { supabase } from '../lib/supabase';
-import { carryTableScene } from '../lib/tableSceneMemory';
+import { getLightningPoolSession } from '../lightning/lightningSession';
+import { carryTableScene, knownTableScene } from '../lib/tableSceneMemory';
 import { rememberTableIsTournament, rememberTableTournamentId } from '../lib/tableKindMemory';
 import { formatGameTitle } from '../utils/formatGameTitle';
 import { getAvatarWithFallback } from '../utils/avatarGenerator';
@@ -28,6 +29,7 @@ import {
   waitForWarmTableState,
   warmSeatsPromise,
   warmTable,
+  warmTableActor,
 } from './tableWarmup';
 
 /**
@@ -37,11 +39,65 @@ import {
 export const SEAT_MOVE_HOLD_MAX_MS = 2_000;
 /** Portraits may use what is left of the hold, up to this. */
 const PORTRAIT_WAIT_MS = 400;
+/** How often the hold asks whether the new table is waiting on this player. */
+const OWN_TURN_CHECK_MS = 50;
 
 const figure = (v: unknown) => {
   const n = Number(v);
   return Number.isFinite(n) ? String(n) : String(v ?? '?');
 };
+
+/**
+ * The chair moved inside one game, so the new felt is told which game before
+ * anything answers (2026-12-22). A slow `tables` read used to leave it not
+ * knowing: a tournament's felt waits for the event's format, so the loading
+ * cover came back over a table that was already dealing. The destination's own
+ * row still has the last word (readScene).
+ */
+function carrySameGame(fromId: string, toId: string): void {
+  const from = knownTableScene(fromId);
+  if (!from || knownTableScene(toId)) return;
+  const { tournamentId, clusterId } = from;
+  if (!tournamentId && !clusterId) return;
+  rememberTableIsTournament(toId, !!tournamentId);
+  if (tournamentId) rememberTableTournamentId(toId, tournamentId);
+  carryTableScene(fromId, toId, { tournamentId, clusterId });
+}
+
+/** Resolves when the destination is waiting on this player to act. */
+function ownTurn(tableId: string, signal: AbortSignal): Promise<void> {
+  const heroId = cachedAuthUserId();
+  return new Promise((done) => {
+    if (!heroId) return;
+    const timer = setInterval(() => {
+      if (warmTableActor(tableId) === heroId) finish();
+    }, OWN_TURN_CHECK_MS);
+    const finish = () => {
+      clearInterval(timer);
+      done();
+    };
+    signal.addEventListener('abort', finish, { once: true });
+  });
+}
+
+/**
+ * A Lightning room has no `tables` row: its engine state says how many chairs
+ * it has and what it plays for.
+ */
+function readRoomScene(fromId: string, toId: string): void {
+  const live = peekWarmTableState(toId) as {
+    max_seats?: unknown;
+    lightning?: Record<string, unknown> | null;
+  } | null;
+  if (!live?.lightning) return;
+  const { small_blind: small, big_blind: big, variant } = live.lightning;
+  carryTableScene(fromId, toId, {
+    clusterId: getLightningPoolSession(toId)?.clusterId,
+    maxPlayers: Number(live.max_seats) || undefined,
+    blinds: small != null && big != null ? `${figure(small)}/${figure(big)}` : undefined,
+    ...(typeof variant === 'string' && variant ? { gameType: variant } : {}),
+  });
+}
 
 async function readScene(fromId: string, toId: string): Promise<void> {
   const { data, error } = await supabase
@@ -120,6 +176,8 @@ export async function prepareSeatMove(
   signal: AbortSignal,
   maxMs = SEAT_MOVE_HOLD_MAX_MS
 ): Promise<void> {
+  carrySameGame(fromId, toId);
+  const hold = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<void>((done) => {
     timer = setTimeout(done, maxMs);
@@ -130,12 +188,18 @@ export async function prepareSeatMove(
   // The engine's state seats everybody. Only without it (a refused or silent
   // socket) is the roster read worth waiting for.
   const players = waitForWarmTableState(toId, signal).catch(() => warmSeatsPromise(toId));
-  const ready = Promise.allSettled([players, readScene(fromId, toId)])
+  const scene = getLightningPoolSession(toId)
+    ? players.then(() => readRoomScene(fromId, toId))
+    : readScene(fromId, toId);
+  const ready = Promise.allSettled([players, scene])
     .then(() => readyPortraits(toId))
     .catch(() => undefined);
   try {
-    await Promise.race([ready, deadline]);
+    /* The engine's clock does not wait for a complete picture: a player moved
+       into their own turn is shown it the moment it is known. */
+    await Promise.race([ready, deadline, ownTurn(toId, hold.signal)]);
   } finally {
     clearTimeout(timer);
+    hold.abort();
   }
 }
