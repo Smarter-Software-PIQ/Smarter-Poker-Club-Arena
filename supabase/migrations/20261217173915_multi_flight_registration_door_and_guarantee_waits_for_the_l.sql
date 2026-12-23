@@ -86,6 +86,8 @@ SET LOCAL lock_timeout = '1s';
 -- and not on another. Only functions are replaced, so no table lock is held
 -- (tests/a-rematch-rederiving-migration-has-the-time-it-needs.law.test.ts).
 SET LOCAL statement_timeout = '0';
+CREATE TABLE public.zz_door_timing (step text, at timestamptz);
+INSERT INTO public.zz_door_timing VALUES ('start', clock_timestamp());
 
 DO $pre$
 BEGIN
@@ -99,6 +101,7 @@ BEGIN
   END IF;
 END
 $pre$;
+INSERT INTO public.zz_door_timing VALUES ('after pre', clock_timestamp());
 
 -- ---------------------------------------------------------------------------
 -- 1. THE HELPERS.
@@ -250,6 +253,7 @@ REVOKE ALL ON FUNCTION public.fn_flight_membership_from_funding_receipt() FROM P
 GRANT EXECUTE ON FUNCTION public.fn_flight_registration_open(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.fn_flight_entry_stage(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.fn_multi_flight_entry_period_pending(uuid) TO service_role;
+INSERT INTO public.zz_door_timing VALUES ('after creates', clock_timestamp());
 
 -- ---------------------------------------------------------------------------
 -- 2. THE SIX PINNED BODIES, each one exact replacement.
@@ -326,6 +330,7 @@ BEGIN
   END LOOP;
 END
 $patch$;
+INSERT INTO public.zz_door_timing VALUES ('after patch', clock_timestamp());
 
 -- An event with no flight plan has no entry flight.
 
@@ -340,6 +345,7 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END
 $probe$;
+INSERT INTO public.zz_door_timing VALUES ('after probe', clock_timestamp());
 
 -- The registration door rewrites two pinned sources of the heads-up rematch
 -- copies (fn_register_for_tournament_before_atomic_capacity_20260907 and
@@ -351,6 +357,7 @@ BEGIN
   PERFORM smarter_private.heads_up_rematch_rederive();
 END
 $rederive$;
+INSERT INTO public.zz_door_timing VALUES ('after rederive', clock_timestamp());
 
 -- A re-derived rematch copy can gain or lose a lane call with its source, so
 -- the settlement lane doctrine must still hold before this commits.
@@ -363,5 +370,7 @@ BEGIN
   END IF;
 END
 $verify$;
+INSERT INTO public.zz_door_timing VALUES ('after verify', clock_timestamp());
 
+INSERT INTO public.zz_door_timing VALUES ('before commit', clock_timestamp());
 COMMIT;
