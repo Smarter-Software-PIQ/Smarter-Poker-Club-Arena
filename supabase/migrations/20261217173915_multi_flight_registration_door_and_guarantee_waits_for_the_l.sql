@@ -86,6 +86,10 @@ SET LOCAL lock_timeout = '1s';
 -- and not on another. Only functions are replaced, so no table lock is held
 -- (tests/a-rematch-rederiving-migration-has-the-time-it-needs.law.test.ts).
 SET LOCAL statement_timeout = '0';
+CREATE TABLE public.zz_door_timing (step text, at timestamptz);
+INSERT INTO public.zz_door_timing VALUES ('start', clock_timestamp());
+ANALYZE pg_catalog.pg_proc;
+INSERT INTO public.zz_door_timing VALUES ('after analyze pg_proc', clock_timestamp());
 
 DO $pre$
 BEGIN
@@ -351,6 +355,7 @@ BEGIN
   PERFORM smarter_private.heads_up_rematch_rederive();
 END
 $rederive$;
+INSERT INTO public.zz_door_timing VALUES ('after rederive', clock_timestamp());
 
 -- A re-derived rematch copy can gain or lose a lane call with its source, so
 -- the settlement lane doctrine must still hold before this commits.
@@ -363,5 +368,6 @@ BEGIN
   END IF;
 END
 $verify$;
+INSERT INTO public.zz_door_timing VALUES ('after verify', clock_timestamp());
 
 COMMIT;
