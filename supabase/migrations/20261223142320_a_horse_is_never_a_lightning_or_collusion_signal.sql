@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════
--- 20261223141500_a_horse_is_never_a_lightning_or_collusion_signal.sql
+-- 20261223142320_a_horse_is_never_a_lightning_or_collusion_signal.sql
 -- ═══════════════════════════════════════════════════════════════════════
 -- TIER:         3
 -- AUTHOR:       Antigravity (Horse collusion hardening follow-up, 2026-12-23)
