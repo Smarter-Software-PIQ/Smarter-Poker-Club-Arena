@@ -412,10 +412,13 @@ for (const width of [390, 1440]) {
       await press(page.getByRole('button', { name: 'Open Menu', exact: true }));
       await watchInstall(mobile ? 'iPhone' : 'Android');
       await expect(page).toHaveURL(before);
-      await expect(promotions).toContainText('View Offers And Bonuses');
+      // The pill says how many rewards wait, or its ordinary words when none do.
+      await expect(promotions).toContainText(/View Offers And Bonuses|\d+ Rewards? Ready/);
       await press(promotions);
       await expect(page).toHaveURL((url) => url.pathname.endsWith(`/clubs/${CLUB_ID}/promotions`));
-      await expect(page.getByRole('region', { name: 'More Ways To Earn', exact: true })).toBeVisible({
+      await expect(
+        page.getByRole('region', { name: 'More Ways To Earn', exact: true })
+      ).toBeVisible({
         timeout: 30_000,
       });
       const offers = page.url();

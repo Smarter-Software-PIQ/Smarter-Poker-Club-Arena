@@ -13,6 +13,17 @@ const listRead = (response: Response) => {
   );
 };
 
+/** The whole-list count is its own HEAD read, sent only when the first page is full. */
+const wholeListCount = (response: Response) => {
+  const url = new URL(response.url());
+  return (
+    response.request().method() === 'HEAD' &&
+    url.pathname === '/rest/v1/tournaments' &&
+    url.searchParams.get('tournament_type') === 'in.(MTT,XMTT)' &&
+    !url.searchParams.has('status')
+  );
+};
+
 test('XMTT reads a bounded visible page and retains authoritative event counts', async ({
   page,
 }, info) => {
@@ -28,7 +39,9 @@ test('XMTT reads a bounded visible page and retains authoritative event counts',
   expect(fixture.email).toMatch(/^ca-customization-cert-postdeploy-.*@example\.invalid$/);
   expect(fixture.id).toMatch(/^[0-9a-f-]{36}$/i);
   const positions: Response[] = [];
+  const counts: Response[] = [];
   page.on('response', (response) => {
+    if (wholeListCount(response)) counts.push(response);
     const url = new URL(response.url());
     if (
       response.request().method() === 'GET' &&
@@ -41,10 +54,15 @@ test('XMTT reads a bounded visible page and retains authoritative event counts',
   await page.goto(`xmtt?club=${clubId}`, { waitUntil: 'domcontentloaded' });
   const response = await initial;
   expect(response.ok()).toBe(true);
-  const range = response.headers()['content-range'];
-  expect(range).toMatch(/^\d+-\d+\/\d+$/);
-  const total = Number(range.split('/')[1]);
   const rows = await response.json();
+  let total = rows.length;
+  if (rows.length === 50) {
+    await expect.poll(() => counts.length).toBeGreaterThan(0);
+    expect(counts[0].ok()).toBe(true);
+    const range = counts[0].headers()['content-range'];
+    expect(range).toMatch(/\/\d+$/);
+    total = Number(range.split('/')[1]);
+  }
   expect(rows.length).toBe(Math.min(50, total));
   expect(
     rows.length,

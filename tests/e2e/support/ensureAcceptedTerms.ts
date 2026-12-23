@@ -3,6 +3,24 @@ import { TERMS_REVISION } from '../../../src/components/legal/legalDates';
 
 type TermsGateStatus = 'accepted' | 'not_accepted' | 'unknown';
 
+/**
+ * True for a read that carries the player's Terms acceptance. The guard asks
+ * `profiles` for the two columns itself, or shares the whole own-profile read
+ * (`get_my_full_profile`) when that one is already in flight (src/lib/ownProfile.ts).
+ */
+export function isTermsRead(method: string, address: string): boolean {
+  const url = new URL(address);
+  const columns = (url.searchParams.get('select') ?? '').split(',').map((column) => column.trim());
+  const carriesTerms = ['club_arena_tos_accepted_at', 'club_arena_tos_revision'].every((column) =>
+    columns.includes(column)
+  );
+  if (!carriesTerms) return false;
+  return (
+    (method === 'GET' && url.pathname === '/rest/v1/profiles') ||
+    (method === 'POST' && url.pathname === '/rest/v1/rpc/get_my_full_profile')
+  );
+}
+
 const DECIDED_TERMS_SELECTOR = '[data-tos-gate-status]:not([data-tos-gate-status="checking"])';
 
 async function waitForTermsDecision(page: Page, timeout = 60_000): Promise<TermsGateStatus> {
@@ -82,20 +100,7 @@ export async function ensureAcceptedTerms(page: Page): Promise<boolean> {
   const verification = await page.context().newPage();
   try {
     const canonicalRead = verification.waitForResponse(
-      (result) => {
-        const url = new URL(result.url());
-        const columns = url.searchParams
-          .get('select')
-          ?.split(',')
-          .map((column) => column.trim())
-          .sort()
-          .join(',');
-        return (
-          result.request().method() === 'GET' &&
-          url.pathname === '/rest/v1/profiles' &&
-          columns === 'club_arena_tos_accepted_at,club_arena_tos_revision'
-        );
-      },
+      (result) => isTermsRead(result.request().method(), result.url()),
       { timeout: remaining() }
     );
     const [, profileResponse] = await Promise.all([
