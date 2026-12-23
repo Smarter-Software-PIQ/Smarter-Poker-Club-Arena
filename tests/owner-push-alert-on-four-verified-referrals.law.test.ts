@@ -47,10 +47,10 @@ describe('Law: club owner receives bell + push alert at 4 verified referrals and
     expect(sql).toContain("'agent_upgrade_approved'");
     expect(sql).toContain("'agent_upgrade_declined'");
     expect(sql).toContain(
-      "position('fn_club_invite_notify' in pg_get_functiondef('public.fn_request_club_agent_from_referrals(uuid)'::regprocedure)) = 0"
+      "position('INSERT INTO public.notifications' in pg_get_functiondef('public.fn_request_club_agent_from_referrals(uuid)'::regprocedure)) = 0"
     );
     expect(sql).toContain(
-      "position('fn_club_invite_notify' in pg_get_functiondef('public.fn_review_club_referral_agent_request(uuid,text,text)'::regprocedure)) = 0"
+      "position('INSERT INTO public.notifications' in pg_get_functiondef('public.fn_review_club_referral_agent_request(uuid,text,text)'::regprocedure)) = 0"
     );
   });
 

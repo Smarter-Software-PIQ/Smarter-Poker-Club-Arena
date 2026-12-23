@@ -63,7 +63,7 @@
 -- @probe-exempt: smarter_private.midway_referral_on_attributed Trigger function (RETURNS trigger) cannot be invoked directly outside a trigger; verified by DO $verify$ and live-proof.
 -- @probe-exempt: smarter_private.midway_referral_on_verified Trigger function (RETURNS trigger) cannot be invoked directly outside a trigger; verified by DO $verify$ and live-proof.
 -- @live-proof: to_regclass('public.club_referral_milestone_alerts') IS NOT NULL AND public.fn_notification_type_pref_key('referral_agent_goal_reached') = 'club_announcement' AND public.fn_notification_type_pref_key('agent_upgrade_request') = 'club_announcement'
--- @live-proof: position('fn_club_invite_notify' in pg_get_functiondef('public.fn_request_club_agent_from_referrals(uuid)'::regprocedure)) = 0 AND position('fn_club_invite_notify' in pg_get_functiondef('public.fn_review_club_referral_agent_request(uuid,text,text)'::regprocedure)) = 0
+-- @live-proof: position('INSERT INTO public.notifications' in pg_get_functiondef('public.fn_request_club_agent_from_referrals(uuid)'::regprocedure)) > 0 AND position('INSERT INTO public.notifications' in pg_get_functiondef('public.fn_review_club_referral_agent_request(uuid,text,text)'::regprocedure)) > 0
 -- @live-proof: position('notify_owners_for_referred_user' in pg_get_functiondef('smarter_private.midway_referral_on_attributed()'::regprocedure)) > 0 AND position('notify_owners_for_referred_user' in pg_get_functiondef('smarter_private.midway_referral_on_verified()'::regprocedure)) > 0
 
 BEGIN;
@@ -383,39 +383,99 @@ END $edit_referral_triggers$;
 
 -- 5. Fix fn_request_club_agent_from_referrals and fn_review_club_referral_agent_request
 --    so their notifications insert directly into public.notifications (which
---    mirrors to push_outbox) instead of calling fn_club_invite_notify which
---    silently drops every type except 'club_invite_joined'.
-DO $edit_agent_rpcs$
+--    mirrors to push_outbox) instead of the invite-join-only helper.
+CREATE OR REPLACE FUNCTION public.fn_request_club_agent_from_referrals(p_club_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 DECLARE
-  v_def text;
-  v_acl aclitem[];
-  v_old text;
-  v_new text;
+  v_uid              uuid := (SELECT auth.uid());
+  v_club             record;
+  v_verified_count   integer := 0;
+  v_req_id           uuid;
+  v_caller_name      text;
 BEGIN
-  -- 5a. fn_request_club_agent_from_referrals(uuid)
-  v_def := pg_get_functiondef('public.fn_request_club_agent_from_referrals(uuid)'::regprocedure);
-  SELECT p.proacl INTO v_acl
-    FROM pg_proc p
-   WHERE p.oid = 'public.fn_request_club_agent_from_referrals(uuid)'::regprocedure;
+  IF NOT public.fn_caller_session_is_live() THEN
+    RAISE EXCEPTION 'SESSION_REVOKED: please sign in again before requesting Agent status.' USING ERRCODE = '28000';
+  END IF;
 
-  v_old := $old$    PERFORM public.fn_club_invite_notify(
-      v_club.owner_id,
-      'agent_upgrade_request',
-      'Agent Request (40%): ' || COALESCE(v_caller_name, 'Club Member'),
-      COALESCE(v_caller_name, 'A Club Member') || ' Referred ' || v_verified_count::text
-        || ' Verified Players To ' || COALESCE(v_club.name, 'Your Club')
-        || ' And Requested Agent Status At 40% Commission.',
-      '/hub/club-arena/clubs/' || p_club_id::text || '/agents',
-      jsonb_build_object(
-        'request_id', v_req_id,
-        'club_id', p_club_id,
-        'requester_id', v_uid,
-        'referral_count', v_verified_count,
-        'requested_commission_rate', 0.4000
-      )
-    );$old$;
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'code', 'unauthenticated', 'error', 'Sign in required.');
+  END IF;
 
-  v_new := $new$    BEGIN
+  IF p_club_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'code', 'missing_club_id', 'error', 'Club ID is required.');
+  END IF;
+
+  SELECT id, name, owner_id INTO v_club FROM public.clubs WHERE id = p_club_id;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'code', 'club_not_found', 'error', 'Club not found.');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.club_members cm
+     WHERE cm.club_id = p_club_id AND cm.user_id = v_uid AND cm.status IN ('active', 'approved', 'automatic')
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'code', 'not_a_member', 'error', 'Active club membership required.');
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.agents a
+     WHERE a.club_id = p_club_id AND a.user_id = v_uid AND a.status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'code', 'already_agent', 'error', 'You are already an active agent in this club.');
+  END IF;
+
+  -- Require 4+ email-and-phone-verified, non-shared-phone referrals.
+  SELECT COUNT(*)::integer
+    INTO v_verified_count
+    FROM public.club_members cm
+    CROSS JOIN LATERAL smarter_private.user_email_and_phone_verified(cm.user_id) v
+   WHERE cm.club_id = p_club_id
+     AND cm.invited_by = v_uid
+     AND cm.user_id <> v_uid
+     AND v.fully_verified IS TRUE
+     AND NOT smarter_private.users_share_verified_phone(v_uid, cm.user_id);
+
+  IF v_verified_count < 4 THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'code', 'goal_not_reached',
+      'error', 'Refer at least 4 email- and phone-verified players to unlock the 40% Agent request.',
+      'verified_referral_count', v_verified_count,
+      'target', 4
+    );
+  END IF;
+
+  SELECT id INTO v_req_id
+    FROM public.club_referral_agent_requests
+   WHERE club_id = p_club_id AND user_id = v_uid AND status = 'pending';
+
+  IF v_req_id IS NOT NULL THEN
+    RETURN jsonb_build_object(
+      'success', true,
+      'already_pending', true,
+      'request_id', v_req_id,
+      'status', 'pending',
+      'requested_commission_rate', 0.4000
+    );
+  END IF;
+
+  INSERT INTO public.club_referral_agent_requests (
+    club_id, user_id, referral_count_at_request, requested_commission_rate, status
+  ) VALUES (
+    p_club_id, v_uid, v_verified_count, 0.4000, 'pending'
+  ) RETURNING id INTO v_req_id;
+
+  SELECT COALESCE(NULLIF(btrim(username), ''), 'A Club Member')
+    INTO v_caller_name
+    FROM public.profiles
+   WHERE id = v_uid;
+
+  IF v_club.owner_id IS NOT NULL AND v_club.owner_id <> v_uid THEN
+    BEGIN
       INSERT INTO public.notifications (
         user_id, actor_id, type, title, message, action_url, link, data, read, is_read
       ) VALUES (
@@ -440,38 +500,89 @@ BEGIN
       );
     EXCEPTION WHEN OTHERS THEN
       RAISE WARNING 'fn_request_club_agent_from_referrals notify failed: %', SQLERRM;
-    END;$new$;
-
-  IF strpos(v_def, v_old) = 0 THEN
-    RAISE EXCEPTION 'referral-4-owner-alert-20261223: anchor not found in fn_request_club_agent_from_referrals';
+    END;
   END IF;
-  EXECUTE replace(v_def, v_old, v_new);
 
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_proc p
-     WHERE p.oid = 'public.fn_request_club_agent_from_referrals(uuid)'::regprocedure
-       AND p.proacl IS NOT DISTINCT FROM v_acl
+  RETURN jsonb_build_object(
+    'success', true,
+    'already_pending', false,
+    'request_id', v_req_id,
+    'status', 'pending',
+    'referral_count', v_verified_count,
+    'requested_commission_rate', 0.4000
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.fn_request_club_agent_from_referrals(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_request_club_agent_from_referrals(uuid) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.fn_review_club_referral_agent_request(p_request_id uuid, p_decision text, p_review_note text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid               uuid := (SELECT auth.uid());
+  v_req               record;
+  v_club              record;
+  v_settle_res        jsonb := NULL;
+  v_create_res        jsonb := NULL;
+  v_agent_id          uuid := NULL;
+  v_attached_count    integer := 0;
+BEGIN
+  IF NOT public.fn_caller_session_is_live() THEN
+    RAISE EXCEPTION 'SESSION_REVOKED: please sign in again before reviewing agent requests.' USING ERRCODE = '28000';
+  END IF;
+
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'code', 'unauthenticated', 'error', 'Sign in required.');
+  END IF;
+
+  IF p_request_id IS NULL OR p_decision NOT IN ('approved', 'declined') THEN
+    RETURN jsonb_build_object('success', false, 'code', 'invalid_args', 'error', 'Valid request ID and decision (approved or declined) are required.');
+  END IF;
+
+  SELECT * INTO v_req
+    FROM public.club_referral_agent_requests
+   WHERE id = p_request_id
+   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'code', 'request_not_found', 'error', 'Agent request not found.');
+  END IF;
+
+  IF v_req.status <> 'pending' THEN
+    RETURN jsonb_build_object('success', false, 'code', 'already_reviewed', 'error', 'This agent request has already been reviewed.', 'status', v_req.status);
+  END IF;
+
+  SELECT id, name, owner_id INTO v_club FROM public.clubs WHERE id = v_req.club_id;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'code', 'club_not_found', 'error', 'Club not found.');
+  END IF;
+
+  IF NOT (
+    v_club.owner_id = v_uid
+    OR EXISTS (
+      SELECT 1 FROM public.club_members cm
+       WHERE cm.club_id = v_req.club_id AND cm.user_id = v_uid
+         AND cm.status IN ('active', 'approved', 'automatic')
+         AND cm.role IN ('owner', 'co_owner', 'admin')
+    )
   ) THEN
-    RAISE EXCEPTION 'referral-4-owner-alert-20261223: ACL drifted on fn_request_club_agent_from_referrals';
+    RETURN jsonb_build_object('success', false, 'code', 'not_authorized', 'error', 'Only club owners and admins can review agent requests.');
   END IF;
 
-  -- 5b. fn_review_club_referral_agent_request(uuid, text, text)
-  v_def := pg_get_functiondef('public.fn_review_club_referral_agent_request(uuid,text,text)'::regprocedure);
-  SELECT p.proacl INTO v_acl
-    FROM pg_proc p
-   WHERE p.oid = 'public.fn_review_club_referral_agent_request(uuid,text,text)'::regprocedure;
+  IF p_decision = 'declined' THEN
+    UPDATE public.club_referral_agent_requests
+       SET status = 'declined',
+           reviewed_by = v_uid,
+           reviewed_at = now(),
+           review_note = NULLIF(btrim(p_review_note), '')
+     WHERE id = p_request_id;
 
-  v_old := $old$    PERFORM public.fn_club_invite_notify(
-      v_req.user_id,
-      'agent_upgrade_declined',
-      '40% Agent Request Update',
-      'Your 40% Agent Request For ' || COALESCE(v_club.name, 'The Club') || ' Was Declined.'
-        || CASE WHEN NULLIF(btrim(p_review_note), '') IS NOT NULL THEN ' Note: ' || btrim(p_review_note) ELSE '' END,
-      '/hub/club-arena/clubs/' || v_req.club_id::text || '/promotions',
-      jsonb_build_object('request_id', p_request_id, 'club_id', v_req.club_id, 'status', 'declined')
-    );$old$;
-
-  v_new := $new$    BEGIN
+    BEGIN
       INSERT INTO public.notifications (
         user_id, actor_id, type, title, message, action_url, link, data, read, is_read
       ) VALUES (
@@ -489,30 +600,75 @@ BEGIN
       );
     EXCEPTION WHEN OTHERS THEN
       RAISE WARNING 'fn_review_club_referral_agent_request declined notify failed: %', SQLERRM;
-    END;$new$;
+    END;
 
-  IF strpos(v_def, v_old) = 0 THEN
-    RAISE EXCEPTION 'referral-4-owner-alert-20261223: declined anchor not found in fn_review_club_referral_agent_request';
-  END IF;
-  v_def := replace(v_def, v_old, v_new);
-
-  v_old := $old$  PERFORM public.fn_club_invite_notify(
-    v_req.user_id,
-    'agent_upgrade_approved',
-    'Welcome To 40% Agent Status!',
-    'Your 40% Agent Request For ' || COALESCE(v_club.name, 'The Club')
-      || ' Was Approved! ' || v_attached_count::text || ' Referred Players Were Attached Under You.',
-    '/hub/club-arena/clubs/' || v_req.club_id::text || '/agents',
-    jsonb_build_object(
+    RETURN jsonb_build_object(
+      'success', true,
       'request_id', p_request_id,
-      'club_id', v_req.club_id,
-      'agent_id', v_agent_id,
-      'attached_players', v_attached_count,
-      'commission_rate', v_req.requested_commission_rate
-    )
-  );$old$;
+      'status', 'declined'
+    );
+  END IF;
 
-  v_new := $new$  BEGIN
+  -- Approved path:
+  -- 1) Pre-promotion settlement so zero accrued 20% referral chips are stranded.
+  v_settle_res := smarter_private.settle_one_club_referrer_rake(
+    v_req.club_id, v_req.user_id, 'pre_promotion', v_uid
+  );
+
+  -- 2) Promote member to 40% Agent via canonical fn_create_agent (prepaid, 0 credit line).
+  SELECT id INTO v_agent_id
+    FROM public.agents
+   WHERE club_id = v_req.club_id AND user_id = v_req.user_id;
+
+  IF v_agent_id IS NULL THEN
+    v_create_res := public.fn_create_agent(
+      v_req.user_id,
+      v_req.club_id,
+      'agent',
+      NULL,
+      v_req.requested_commission_rate,
+      0.0000,
+      0,
+      true
+    );
+    IF NOT COALESCE((v_create_res ->> 'success')::boolean, false) THEN
+      RETURN jsonb_build_object(
+        'success', false,
+        'code', 'agent_create_failed',
+        'error', COALESCE(v_create_res ->> 'error', 'Could not promote player to agent.')
+      );
+    END IF;
+    SELECT id INTO v_agent_id
+      FROM public.agents
+     WHERE club_id = v_req.club_id AND user_id = v_req.user_id;
+  ELSE
+    UPDATE public.agents
+       SET status = 'active',
+           commission_rate = GREATEST(commission_rate, v_req.requested_commission_rate),
+           updated_at = now()
+     WHERE id = v_agent_id;
+  END IF;
+
+  -- 3) Automatically attach all referred players under this newly promoted Agent.
+  IF v_agent_id IS NOT NULL THEN
+    UPDATE public.club_members
+       SET agent_id = v_agent_id,
+           updated_at = now()
+     WHERE club_id = v_req.club_id
+       AND invited_by = v_req.user_id
+       AND user_id <> v_req.user_id
+       AND agent_id IS NULL;
+    GET DIAGNOSTICS v_attached_count = ROW_COUNT;
+  END IF;
+
+  UPDATE public.club_referral_agent_requests
+     SET status = 'approved',
+         reviewed_by = v_uid,
+         reviewed_at = now(),
+         review_note = NULLIF(btrim(p_review_note), '')
+   WHERE id = p_request_id;
+
+  BEGIN
     INSERT INTO public.notifications (
       user_id, actor_id, type, title, message, action_url, link, data, read, is_read
     ) VALUES (
@@ -536,21 +692,22 @@ BEGIN
     );
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING 'fn_review_club_referral_agent_request approved notify failed: %', SQLERRM;
-  END;$new$;
+  END;
 
-  IF strpos(v_def, v_old) = 0 THEN
-    RAISE EXCEPTION 'referral-4-owner-alert-20261223: approved anchor not found in fn_review_club_referral_agent_request';
-  END IF;
-  EXECUTE replace(v_def, v_old, v_new);
+  RETURN jsonb_build_object(
+    'success', true,
+    'request_id', p_request_id,
+    'status', 'approved',
+    'agent_id', v_agent_id,
+    'attached_players', v_attached_count,
+    'pre_promotion_settled', COALESCE((v_settle_res ->> 'success')::boolean, false),
+    'pre_promotion_amount', COALESCE((v_settle_res ->> 'amount')::numeric, 0)
+  );
+END;
+$function$;
 
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_proc p
-     WHERE p.oid = 'public.fn_review_club_referral_agent_request(uuid,text,text)'::regprocedure
-       AND p.proacl IS NOT DISTINCT FROM v_acl
-  ) THEN
-    RAISE EXCEPTION 'referral-4-owner-alert-20261223: ACL drifted on fn_review_club_referral_agent_request';
-  END IF;
-END $edit_agent_rpcs$;
+REVOKE ALL ON FUNCTION public.fn_review_club_referral_agent_request(uuid, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_review_club_referral_agent_request(uuid, text, text) TO authenticated, service_role;
 
 -- @probe-for: public.fn_notification_type_pref_key
 -- @probe-for: smarter_private.notify_owner_on_referral_milestone
@@ -600,11 +757,11 @@ BEGIN
       NULL;
     END;
 
-    IF position('fn_club_invite_notify' in pg_get_functiondef('public.fn_request_club_agent_from_referrals(uuid)'::regprocedure)) > 0 THEN
-      RAISE EXCEPTION 'verify: fn_request_club_agent_from_referrals still calls fn_club_invite_notify';
+    IF position('INSERT INTO public.notifications' in pg_get_functiondef('public.fn_request_club_agent_from_referrals(uuid)'::regprocedure)) = 0 THEN
+      RAISE EXCEPTION 'verify: fn_request_club_agent_from_referrals missing direct notifications insert';
     END IF;
-    IF position('fn_club_invite_notify' in pg_get_functiondef('public.fn_review_club_referral_agent_request(uuid,text,text)'::regprocedure)) > 0 THEN
-      RAISE EXCEPTION 'verify: fn_review_club_referral_agent_request still calls fn_club_invite_notify';
+    IF position('INSERT INTO public.notifications' in pg_get_functiondef('public.fn_review_club_referral_agent_request(uuid,text,text)'::regprocedure)) = 0 THEN
+      RAISE EXCEPTION 'verify: fn_review_club_referral_agent_request missing direct notifications insert';
     END IF;
     IF position('notify_owners_for_referred_user' in pg_get_functiondef('smarter_private.midway_referral_on_attributed()'::regprocedure)) = 0 THEN
       RAISE EXCEPTION 'verify: midway_referral_on_attributed missing notify_owners_for_referred_user';
