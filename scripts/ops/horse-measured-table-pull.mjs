@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pullSql as nlhActionsSql } from './holdem-people-river-fold-fit.mjs';
 import { multiwayRiverFoldSql } from './omaha-multiway-river-fold-fit.mjs';
+import { cashPreflopSql } from './holdem-cash-preflop-jam-fit.mjs';
 import { buildHandsSql } from './horse-hand-audit-holdem-lib.mjs';
 import { horseOwnCardsSql } from './horse-audit-own-cards.mjs';
 
@@ -97,6 +98,13 @@ export const PULL_KINDS = Object.freeze({
         "AND h.game_variant = 'nlh'",
         "AND h.game_variant = 'nlh' AND h.has_human"
       ),
+    rows: unwrap('hand'),
+    pageHours: 24,
+    cards: 'shown',
+  },
+  'nlh-cash-preflop': {
+    what: 'NLH cash hands with a person seated: preflop public actions and nodes, and the cards of showdown entries with mucked = false (holdem-cash-preflop-jam-fit.mjs)',
+    sql: (a, b) => cashPreflopSql(a, b),
     rows: unwrap('hand'),
     pageHours: 24,
     cards: 'shown',

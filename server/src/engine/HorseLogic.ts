@@ -1546,6 +1546,7 @@ import {
   openerReraiseOwns,
   openerReraiseUnpricedOfLastDecision,
 } from './HorseHoldemTournamentOpenerReraise.js';
+import { holdemCashPreflopAllInReference } from './HorseHoldemCashPreflopAllInCall.js';
 import {
   clearReraisedOpenerAllIn,
   holdemReraisedOpenerAllInReference,
@@ -16480,6 +16481,66 @@ function holdemOpenerReraiseFinal(
   return out;
 }
 
+/**
+ * holdemCashPreflopAllInCallIsPriced (default OFF; HorseHoldemCashPreflopAllInCall; cashjam24, 2026-12-22): the LAST step
+ * of the decision, after every rule and arbiter has answered. No Limit Hold'em cash tables (not Lightning), 3 or more dealt in, last to act
+ * against one player who moved all in before the flop and whose PUBLIC record is loose: the answer is a call when the
+ * Horse's equity against what loose people show in that role beats the exact price by 3 points, else a fold, whatever
+ * answer was handed in (no strength bar, no stack cap, no draw). Everywhere else the handed answer passes through
+ * untouched. The per-hand receipt names every changed answer. Off: the decision it was given, untouched.
+ */
+function holdemCashPreflopAllInFinal(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.holdemCashPreflopAllInCallIsPriced !== true) return decision;
+  const vi = variantInfo(gs.gameVariant);
+  const { decision: out, verdict } = holdemCashPreflopAllInReference(decision, player, gs, opts, {
+    inScope:
+      gs.stage === 'preflop' &&
+      !isTournamentMode(gs) &&
+      gs.allInOrFold !== true &&
+      String(gs.gameVariant ?? '').toLowerCase() === 'nlh' &&
+      !vi.isPotLimit &&
+      !vi.isFixedLimit &&
+      gs.straddleActive !== true &&
+      gs.bombPot !== true &&
+      (gs.boardCount ?? 1) === 1 &&
+      !(gs.communityCards2?.length ?? 0) &&
+      !(gs.communityCards3?.length ?? 0),
+    dealt: dealtHorseTableSize(gs, player.seat),
+    recordOf: (userId) => (opts.mind === false ? null : HorseMind.publicEntryRecordOf(userId)),
+    priced: (answer, thinkTime) =>
+      answer === 'call' ? holdemPricedCall(player, gs, thinkTime) : { action: 'fold', thinkTime },
+  });
+  if (verdict === null || !telemetryOn(opts)) return out;
+  // Literal keys: the ledger contract finds each receipt by its noteFire call.
+  if (verdict.kind === 'stands_down') {
+    if (verdict.why === 'not_loose') noteFire('holdem_cash_preflop_all_in_not_loose_seen');
+    else if (verdict.why === 'thin_record') noteFire('holdem_cash_preflop_all_in_thin_record_seen');
+    else if (verdict.why === 'unpriced') noteFire('holdem_cash_preflop_all_in_unpriced_seen');
+    else noteFire('holdem_cash_preflop_all_in_unmeasured_seen');
+    return out;
+  }
+  noteFire('holdem_cash_preflop_all_in_priced_seen');
+  if (out === decision) {
+    noteFire('holdem_cash_preflop_all_in_kept_seen');
+    return out;
+  }
+  if (verdict.answer === 'fold') noteFire('holdem_cash_preflop_all_in_fold');
+  else noteFire('holdem_cash_preflop_all_in_call');
+  noteDecisionRuleReceipt(
+    verdict.answer === 'fold'
+      ? 'holdem_cash_preflop_all_in_fold'
+      : 'holdem_cash_preflop_all_in_call',
+    { action: decision.action, amount: decision.amount ?? null },
+    { action: out.action, amount: out.amount ?? null }
+  );
+  return out;
+}
+
 /** The outer safety net for the hold'em premium rule (#8122), as below; then the out-of-position re-raise range
  *  stage in the same slot as inside wager_rules (it returns its input outside a routed decision). */
 function holdemPremiumAggressionOutsideGraph(
@@ -29978,7 +30039,12 @@ export class HorseLogic {
             ),
             opts
           );
-          return holdemOpenerReraiseFinal(depthDecided, player, gameState, opts);
+          return holdemCashPreflopAllInFinal(
+            holdemOpenerReraiseFinal(depthDecided, player, gameState, opts),
+            player,
+            gameState,
+            opts
+          );
         } finally {
           setEquityDepth(1);
           plo6EquityBudgetActive = false;
@@ -30022,7 +30088,12 @@ export class HorseLogic {
         ),
         opts
       );
-      return holdemOpenerReraiseFinal(plainDecided, player, gameState, opts);
+      return holdemCashPreflopAllInFinal(
+        holdemOpenerReraiseFinal(plainDecided, player, gameState, opts),
+        player,
+        gameState,
+        opts
+      );
     } catch (err) {
       planReadCapture?.refuse();
       // Absolute safety net: never let a horse hang the table.

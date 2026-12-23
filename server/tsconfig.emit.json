@@ -5,6 +5,7 @@
     "src/engine/GtoPublicHist215FeatureDescriptorV2.json",
     "src/engine/HorseHoldemChangeAwareReadTables.json",
     "src/engine/HorseHoldemFacingBetPeoplePriorTables.json",
+    "src/engine/HorseHoldemCashPreflopJamRanges.json",
     "src/engine/HorseHoldemFlopFirstBetPeopleFold.json",
     "src/engine/HorseHoldemPeopleFlopFoldTables.json",
     "src/engine/HorseHoldemPeopleRiverFoldTables.json",
