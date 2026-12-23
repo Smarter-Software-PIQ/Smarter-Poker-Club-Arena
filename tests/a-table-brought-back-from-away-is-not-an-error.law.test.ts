@@ -10,7 +10,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const reportError = vi.fn();
 vi.mock('../src/utils/errorReporter', () => ({ reportError }));
@@ -45,6 +45,14 @@ const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
+/* The report loads two files on first use. A busy runner took longer over that
+   than the few ticks `flush` waits, and the law failed two publishes in a row
+   (2026-12-23). Loaded here, both answers are the code's and not the disk's. */
+beforeAll(async () => {
+  await import('../src/utils/errorReporter');
+  await import('../src/lib/longFrameWatch');
+});
+
 afterEach(() => reportError.mockReset());
 
 describe('LAW: a table brought back from away is not an error (behaviour)', () => {
@@ -61,6 +69,7 @@ describe('LAW: a table brought back from away is not an error (behaviour)', () =
     const c = clientWithBacklog(5_000);
     c.lastPageAwayAt = Date.now() - 60_000;
     c.skipToPresent();
+    await vi.waitFor(() => expect(reportError).toHaveBeenCalled());
     await flush();
     expect(c.inbox).toHaveLength(0);
     expect(reportError).toHaveBeenCalledTimes(1);
