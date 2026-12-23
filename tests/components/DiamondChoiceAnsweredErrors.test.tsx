@@ -18,6 +18,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import DiamondChoicePage from '../../src/pages/DiamondChoicePage';
 import { useLiveBonusGuard } from '../../src/hooks/useLiveBonusGuard';
+import { selfHealDoor } from '../../src/hooks/useSelfHeal';
+/** The page's one automatic refresh, watched instead of taken. */
+const reloads = vi.fn();
+beforeEach(() => {
+  reloads.mockClear();
+  selfHealDoor.reload = reloads;
+});
 import {
   BONUS_NOT_SAVED,
   BONUS_NOT_TAKEN,
@@ -353,7 +360,7 @@ describe('a lost answer is still replayed, but never from a background tab', () 
 });
 
 describe('an answer this browser cannot verify', () => {
-  it('stops after three, keeps the saved wager, lets the player go and reads the game again', async () => {
+  it('stops sending after three, keeps the saved wager, refreshes itself once, lets the player go and keeps reading', async () => {
     const wager = saveWager();
     startAnswer = () => ({ data: { ok: true }, error: null });
     render(<DiamondChoicePage game="crossing" />);
@@ -369,19 +376,19 @@ describe('an answer this browser cannot verify', () => {
     // Stopped: no fourth send, however long the page stays open.
     await advance(120_000);
     expect(starts()).toHaveLength(3);
-    // Money may have moved, so the saved wager stays for the next visit...
+    // Money may have moved, so the saved wager stays...
     expect(JSON.parse(sessionStorage.getItem(SAVED_KEY)!)).toEqual(wager);
-    // ...nothing is in flight, so nothing holds the player...
+    // ...the page refreshes itself, once, to mend it (owner ruling 2026-12-22):
+    // a newer build replays the same saved wager against the same ticket...
+    expect(reloads).toHaveBeenCalledTimes(1);
+    // ...a plate that is shut cannot hold the player...
     expect(guardHolds()).toBe(false);
-    // ...the game is read again, and the status says the round is saved.
+    // ...and the page keeps reading the game by itself and says what it is doing.
     expect(backend.state.mock.calls.length).toBeGreaterThan(reads);
     expect(backend.awardState.mock.calls.length).toBeGreaterThan(awardReads);
-    expect(
-      Array.from(document.querySelectorAll('[aria-live] p')).some(
-        (node) => node.textContent === BONUS_SAVED
-      )
-    ).toBe(true);
-    expect(screen.queryByText('Settling')).toBeNull();
+    expect(screen.getByText('Resuming Your Game')).toBeInTheDocument();
+    expect(screen.queryByText(BONUS_SAVED)).toBeNull();
+    expect(screen.queryByText(/Reload|Refresh|Try Again|Next Visit/)).toBeNull();
     // No ticket is dealt over it, and no new round is started on top of it.
     expect(backend.rpc.mock.calls.filter(([fn]) => fn === 'fn_diamond_game_commit')).toHaveLength(
       0
@@ -407,5 +414,9 @@ describe('an answer this browser cannot verify', () => {
     expect(starts()).toHaveLength(4);
     expect(guardHolds()).toBe(false);
     expect(sessionStorage.getItem(SAVED_KEY)).not.toBeNull();
+    // The refresh was spent on the first visit: never a reload loop. The page
+    // says plainly that it cannot reach the game and keeps trying by itself.
+    expect(reloads).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Cannot Be Reached Right Now')).toBeInTheDocument();
   });
 });

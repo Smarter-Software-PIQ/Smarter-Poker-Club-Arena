@@ -8,7 +8,9 @@
   align-content: start;
   gap: 8px;
   max-width: 680px;
-  --lobby-icon: url('../components/lobby/console-art/diamond.webp');
+  /* The lobby's diamond with its laurel in chrome: no yellow or gold is used on
+     smarter.poker (owner ruling 2026-12-17). */
+  --lobby-icon: url('../components/lobby/console-art/diamond-chrome-laurel.webp');
 }
 .diamondBalance {
   display: grid;
@@ -77,7 +79,7 @@
   color: var(--lobby-signal);
 }
 .page[data-lobby-view] .rowValue[data-ink='gold'] {
-  color: #ffd700;
+  color: #a0e6ff;
 }
 .page[data-lobby-view] .rowValue[data-ink='red'] {
   color: #ff5a6a;
@@ -86,4 +88,12 @@
   display: block;
   color: #c8dfef;
   font-size: 13px;
+}
+
+/* The mast of the Diamond Spins lobby: the sapphire spade, the approved blue
+   and chrome membership art. The detail view's default mast is the golden
+   eagle, and no yellow or gold is used on smarter.poker (owner ruling
+   2026-12-17). */
+.page.page[data-lobby-view] {
+  --lobby-mast: url('../components/lobby/console-art/membership-obsidian-spade.webp');
 }

@@ -519,13 +519,13 @@ async function reviewHistoricalPaidRun(prizes = [bonusSample]) {
   return { read, paid };
 }
 describe('previously committed prepaid runs', () => {
-  it('presents the remaining saved prizes after Not Now without placing a spin', async () => {
+  it('presents the remaining saved prizes after Keep Spinning without placing a spin', async () => {
     await reviewHistoricalPaidRun();
     await land();
     const offer = screen.getByRole('dialog', { name: 'Bonus Game Won' });
     await tick(1200);
     expect(backend.spin).not.toHaveBeenCalled();
-    fireEvent.click(within(offer).getByRole('button', { name: 'Not Now' }));
+    fireEvent.click(within(offer).getByRole('button', { name: 'Keep Spinning' }));
     await tick(1200);
     for (let index = 1; index < 5; index++) {
       await land();
@@ -550,7 +550,7 @@ describe('previously committed prepaid runs', () => {
       if (prize.bonus) {
         fireEvent.click(
           within(screen.getByRole('dialog', { name: 'Bonus Game Won' })).getByRole('button', {
-            name: 'Not Now',
+            name: 'Keep Spinning',
           })
         );
       }

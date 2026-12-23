@@ -1,12 +1,23 @@
+import { choiceLossGuarantee, roadSurvivesV5 } from '../utils/choiceProgressiveGuarantee';
+import GameStanding from '../components/games/GameStanding';
+import { useSelfHeal, HEAL_RELOAD_AFTER } from '../hooks/useSelfHeal';
 import {
-  choiceNextOdds,
-  choiceLossGuarantee,
-  roadSurvivesV5,
-} from '../utils/choiceProgressiveGuarantee';
-import GameLifetimeAverages from '../components/games/GameLifetimeAverages';
+  mustPlayHold,
+  markAwardUnplayable,
+  clearAwardUnplayable,
+  PLAY_TO_CONTINUE,
+  RESUMING_TITLE,
+  RESUMING_DETAIL,
+  UNREACHABLE_DETAIL,
+  SAVED_DETAIL,
+} from '../utils/diamondSpinsHold';
 import PageHelp from '../components/help/PageHelp';
 import { useLiveBonusGuard } from '../hooks/useLiveBonusGuard';
-import { pendingBonus, PriorBonusPending } from '../services/diamondBonusRecovery';
+import {
+  pendingBonus,
+  clearPendingBonus,
+  PriorBonusPending,
+} from '../services/diamondBonusRecovery';
 import { useBonusBudget } from '../hooks/useBonusBudget';
 import { useEarnedBonus } from '../hooks/useEarnedBonus';
 import DiamondSpinsTabs from '../components/games/DiamondSpinsTabs';
@@ -31,7 +42,6 @@ import {
   DiamondBonusService,
   BonusRefusal,
   BonusUnreadable,
-  BONUS_SAVED,
   type BonusStart,
 } from '../services/DiamondBonusService';
 import ChoiceScene from '../components/games/ChoiceScene';
@@ -96,7 +106,7 @@ const CALM = new Set([
   'Settling Your Round',
   'Settling Your Previous Round First',
   'Confirming Your Move',
-  BONUS_SAVED,
+  PLAY_TO_CONTINUE,
 ]);
 /** What the rules say about the one setting, from the same constants the server mirrors. */
 const ONE_SETTING = {
@@ -159,8 +169,10 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
   const [settleAttempts, setSettleAttempts] = useState(0);
   // The server answered the saved wager BONUS_SENDS_PER_REQUEST times and this
   // browser could verify none of the answers. It stays saved (money may have
-  // moved) and is sent again on the next visit; on this one nothing more is
-  // sent for it and nothing holds the player.
+  // moved) and nothing more is sent for it from this document. The page mends
+  // it by itself (owner ruling 2026-12-22): it refreshes once, which brings a
+  // newer build and replays the saved wager against its own ticket, and after
+  // that it reads the game until the server's own round answers.
   const [saved, setSaved] = useState(false);
   // The server refused a ticket that could no longer open a round and charged
   // nothing, so the same wager goes again on a fresh ticket - once per press.
@@ -352,12 +364,13 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
     return true;
   });
 
-  /** Stop sending a saved wager whose answers will not verify, let the player
-   * go, and read the game again: the read shows any round the wager opened. */
+  /** Stop sending a saved wager whose answers will not verify and read the
+   * game again: the read shows any round the wager opened. The page then mends
+   * it by itself: see `saved` above. */
   const keepForNextVisit = (id: string) => {
     setPendingMine(null);
     setSaved(true);
-    setError(BONUS_SAVED);
+    setError(null);
     void earned.refresh();
     void load(id).catch((readError) => reportError(readError, 'DiamondChoicePage.saved'));
   };
@@ -737,11 +750,50 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
     restarts.current += 1;
     void startRef.current(wager);
   }, [restartOwed, ticket, uncertain, busy, round?.status, refuseAward, game, mineIntentKey]);
-  // Games paused by the platform come back by themselves after the break.
-  useStandingRefresh(Boolean(state?.frozen) && !busy && !uncertain && !sceneBusy, () => {
-    void earned.refresh();
-    setLoadTry((count) => count + 1);
-  });
+  // THE GAME THIS PAGE OWES CANNOT START RIGHT NOW, by the server's own state.
+  // The page says so plainly, lets go of the player, and reads again by itself
+  // until it can (owner ruling 2026-12-22).
+  const gameName = diamondGameTitle(game);
+  const cannotReason =
+    !earned.award || round || !state
+      ? null
+      : state.frozen
+        ? 'Paused For The Maintenance Break'
+        : !state.available
+          ? `${gameName} Is Not Open Right Now`
+          : !state.is_member
+            ? 'Join The Club To Play'
+            : state.diamonds < bonusWalletDebit(budget)
+              ? 'Waiting On Diamonds'
+              : state.max_steps < 1
+                ? `${gameName} Is Waiting On Its Prize Pool`
+                : null;
+  // The longest run of failed tries. Past HEAL_RELOAD_AFTER the page refreshes
+  // itself once, and after that says plainly that it cannot reach the game.
+  const releaseHold = useRef<(() => void) | undefined>(undefined);
+  const heal = useSelfHeal(
+    `${game}:${clubId ?? ''}`,
+    Math.max(
+      loadFailures,
+      ticketFailures,
+      settleAttempts,
+      earned.failures,
+      saved ? HEAL_RELOAD_AFTER : 0
+    ),
+    () => releaseHold.current?.()
+  );
+  // A paused game comes back by itself: after the break, when the game opens
+  // again, when the connection returns, and when a saved wager is answered.
+  useStandingRefresh(
+    (Boolean(state?.frozen) || Boolean(cannotReason) || saved || heal.unreachable) &&
+      !busy &&
+      !sceneBusy &&
+      (!uncertain || saved),
+    () => {
+      void earned.refresh();
+      setLoadTry((count) => count + 1);
+    }
+  );
   // A move the server refused stays on screen until it no longer applies: the
   // next move takes it down, and so does the end of the break, which the reads
   // above see without anyone pressing anything.
@@ -762,7 +814,10 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
   // replays an old round on entry, and an open round is the game read's.
   const recovered = earned.recoveredResult;
   useEffect(() => {
-    if (!recovered || !uuid || !linkedAward || currentRound.current || uncertain) return;
+    // A wager still being replayed answers for itself. One the page has
+    // stopped sending is answered here, by the server's own finished round.
+    if (!recovered || !uuid || !linkedAward || currentRound.current || (uncertain && !saved))
+      return;
     let finished: ChoiceRound;
     try {
       finished = parseChoiceRound(recovered);
@@ -777,10 +832,20 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
       finished.club_id !== uuid
     )
       return;
+    const kept = heldStart.current;
+    if (saved && kept) {
+      if (kept.budget.award?.id !== finished.award_id) return;
+      clearPendingBonus(user?.id ?? '', kept);
+      heldStart.current = null;
+      uncertainTicket.current = null;
+      setUncertain(false);
+      setSaved(false);
+      setSettleAttempts(0);
+    }
     currentRound.current = finished;
     setRound(finished);
     setCompletionId(finished.id);
-  }, [recovered, uuid, linkedAward, uncertain, game]);
+  }, [recovered, uuid, linkedAward, uncertain, saved, game, user?.id]);
   const open = round?.status === 'open';
   // A won game starts itself: a short visible countdown, then the same Start
   // the button would have pressed. A finished round still on the scene keeps
@@ -956,25 +1021,53 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
                 ? `Hit At Street ${picks}`
                 : 'Round Over'
               : 'Ready';
-  // Money in flight holds the page. A won game holds it only while it can
-  // actually start: an award this page cannot start (daily limit, a closed or
-  // frozen game, a cooldown, no ticket dealt yet) never traps the player on
-  // it, and neither does the next award while a finished round's receipt is
-  // waiting to take them back to the wheel.
-  // A wager kept for the next visit has nothing in flight: it holds nothing.
-  const releaseGuard = useLiveBonusGuard(
-    !saved &&
-      ((Boolean(earned.award) &&
-        !blocked &&
-        Boolean(ticket) &&
-        !finishedOnScene &&
-        !refusal.refused) ||
-        busy ||
-        uncertain ||
-        open ||
-        sceneBusy),
-    () => setError('Finish Your Bonus Game Before Leaving.')
-  );
+  // A WON GAME IS PLAYED BEFORE THE PLAYER LEAVES (owner ruling 2026-12-22).
+  // The hold is on from the moment the page opens until it knows there is no
+  // game owed: while the award is being read, while a ticket is being dealt,
+  // while the page reconnects, and for as long as the game is unplayed or in
+  // flight. It lets go only when the game cannot start (cannotReason, or an
+  // award the server refused), or when the page has refreshed itself and still
+  // cannot reach the game: a player is never trapped on a game that cannot be
+  // played. A finished round's receipt takes the player back to the wheel, so
+  // the next award does not hold while that receipt is on the scene.
+  // Until the award is read, a page opened from the wheel's Play Game holds:
+  // the address names the game it owes. A plain visit holds once it knows.
+  const awardOwed =
+    (Boolean(earned.award) && !finishedOnScene) ||
+    (earned.requested && !round && (earned.loading || Boolean(earned.error)));
+  // A wager the page has stopped sending keeps the plate shut, so it cannot
+  // hold the player either: that game cannot be played from this document.
+  const cannotPlay = Boolean(cannotReason) || refusal.refused || saved;
+  const holding = mustPlayHold({
+    inFlight: busy || open || sceneBusy || (uncertain && !saved),
+    owed: awardOwed,
+    cannotPlay,
+    unreachable: heal.unreachable,
+  });
+  const releaseGuard = useLiveBonusGuard(holding, () => setError(PLAY_TO_CONTINUE));
+  releaseHold.current = releaseGuard;
+  // The wheel holds its own exits for this award; it reads here whether the
+  // game can be played at all.
+  const awardId = earned.award?.id;
+  useEffect(() => {
+    if (!awardId) return;
+    if (cannotPlay || heal.unreachable) markAwardUnplayable(awardId);
+    else clearAwardUnplayable(awardId);
+  }, [awardId, cannotPlay, heal.unreachable]);
+  const standing =
+    open || sceneBusy || finishedOnScene
+      ? null
+      : heal.unreachable
+        ? {
+            tone: 'paused' as const,
+            title: 'Cannot Be Reached Right Now',
+            detail: UNREACHABLE_DETAIL,
+          }
+        : cannotReason
+          ? { tone: 'paused' as const, title: cannotReason, detail: SAVED_DETAIL }
+          : uncertain || saved || restartOwed || heal.resuming
+            ? { tone: 'resuming' as const, title: RESUMING_TITLE, detail: RESUMING_DETAIL }
+            : null;
   /** The setup's own exits (the wheel, the marketplace, Earn Diamonds) let go of
    * the hold and leave. The setup is disabled while a start, a replay or a
    * re-send is out and is off screen while a round is on the board, so no exit
@@ -1041,23 +1134,6 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
       ? Number(boardRound.wheel_minimum_payout_chips)
       : 0;
   const guaranteedChips = gameFloor === null ? null : Math.max(gameFloor, sealedWheelFloor);
-  const nextOdds =
-    (!view || viewOpen) && prizes.length
-      ? choiceNextOdds(
-          game,
-          picks,
-          prizes,
-          boardRound?.minimum_payout_chips ??
-            earned.quote?.gameMinimumPayoutChips ??
-            earned.quote?.minimumPayoutChips ??
-            standardFloor ??
-            0,
-          // The round on the board names its own contract; before Start, the
-          // quote names the one a new round will be sealed under.
-          boardRound?.payout_version ?? state?.payout_version ?? 5,
-          Number(boardRound?.mode ?? mode)
-        )
-      : null;
   const guaranteedSuper = boardRound ? upgraded : earned.quote?.guarantee === 'super';
   const promise = earned.quote ? guaranteeCopy(game, earned.quote) : null;
   // The finished round's receipt is on screen, taking the player back to the
@@ -1099,14 +1175,17 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
       className={`${styles.page} ${styles.fullscreenPage} ${styles.choicePage}`}
       data-choice-game={game}
     >
-      <button
-        type="button"
-        className={styles.back}
-        onClick={() => navigate(`/clubs/${clubId}/diamond-games`)}
-      >
-        ‹ Diamond Spins
-      </button>
-      <DiamondSpinsTabs clubId={clubId ?? ''} />
+      {/* No exit is printed while a game is owed or in flight. */}
+      {!holding && (
+        <button
+          type="button"
+          className={styles.back}
+          onClick={() => navigate(`/clubs/${clubId}/diamond-games`)}
+        >
+          ‹ Diamond Spins
+        </button>
+      )}
+      {!holding && <DiamondSpinsTabs clubId={clubId ?? ''} />}
       <GameConsole
         game={game}
         collapseSetup
@@ -1129,6 +1208,7 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
               disabled={busy || uncertain || restartOwed}
               clubId={clubId ?? ''}
               leave={leave}
+              held={holding}
             />
           )
         }
@@ -1155,14 +1235,6 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
                 body: 'Your Entry, The Guaranteed Minimum And The Prize So Far, Updated As You Play.',
                 target: '[data-game-console] dl',
               },
-              ...(game === 'crossing' && nextOdds
-                ? [
-                    {
-                      title: 'Crossing Odds',
-                      body: `The Next Street Has A ${nextOdds.safe.toFixed(1)}% Chance Of A Safe Crossing.${guaranteedChips === null ? '' : ` A Hit Pays At Least ${gameChips(guaranteedChips)} Chips.`}`,
-                    },
-                  ]
-                : []),
               {
                 title: 'Play',
                 body:
@@ -1174,10 +1246,6 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
             ]}
           >
             {promise && <p className="sc-copy">{promise}</p>}
-            <GameLifetimeAverages
-              clubId={uuid}
-              revision={round ? `${round.id}:${round.status}` : null}
-            />
             <GamePanel title="Your Game" pill="Rules" foot="foot">
               <p className="sc-copy">
                 {game === 'mines'
@@ -1187,11 +1255,7 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
               {game === 'crossing' ? (
                 <p className="sc-copy">
                   {coinRoad
-                    ? (round?.payout_version ?? state?.payout_version) === 6
-                      ? 'Every Street Is A Fair Coin Flip: Exactly A 50% Chance To Cross Safely, Street One Included. Each Coin Is Sealed Before You Start, And When You Book The Win You See How Far You Would Have Got.'
-                      : (round?.payout_version ?? state?.payout_version) === 8
-                        ? 'Street One Is Always Safe. Streets Two Through Four Each Have An 87.5% Chance Of A Safe Crossing. From Street Five, Each Crossing Has A 50% Chance. After You Book Your Win, The Sealed Coins Show How Far You Would Have Gone.'
-                        : 'Street One Is Always Safe. Every Street After It Is A Fair Coin Flip: Exactly A 50% Chance To Cross Safely. Each Coin Is Sealed Before You Start, And When You Book The Win You See How Far You Would Have Got.'
+                    ? 'Every Street Is Sealed Before You Start. When You Book The Win You See How Far You Would Have Got.'
                     : 'Where The Donkey Would Be Hit Is Sealed Before You Start; Your Only Choice Is When To Book.'}
                 </p>
               ) : null}
@@ -1373,6 +1437,7 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
               }
         }
       >
+        {standing && <GameStanding {...standing} />}
         <ChoiceScene
           game={game}
           roundId={sceneRound?.id}
