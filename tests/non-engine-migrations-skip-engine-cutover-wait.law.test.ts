@@ -1,0 +1,291 @@
+/**
+ * LAW: NON-ENGINE MIGRATIONS DO NOT WAIT FOR ENGINE CUTOVERS (2026-12-22, owner direction).
+ *
+ * Owner direction (2026-12-22): ONLY upgrades and fixes that directly affect
+ * the poker engine wait for engine cutovers; everything else pushes, merges,
+ * installs and publishes in order as it is ready.
+ *
+ * Pins all four layers + JS/Python parity + zero-engine-reference premise:
+ *   1. PREMISE: No non-test file in server/src/** queries (.from) or calls (.rpc)
+ *      any object in NON_ENGINE_DOMAIN_PATTERNS.
+ *   2. PARITY: scripts/ci/non-engine-migration.mjs and
+ *      server/scripts/engine-release-installed-migrations.py (engine_inert) agree
+ *      on every non-engine domain case and every engine/ambiguous/attack case.
+ *   3. MERGE GATE: migration-merge-window.mjs returns success immediately for
+ *      non-engine migration PRs inside both 3-hourly holds and nightly freezes,
+ *      while still holding engine-affecting migrations and release controls.
+ *   4. DISPATCHER: merged-migration-dispatch.mjs dispatches non-engine
+ *      migrations immediately inside 3-hourly holds and nightly freezes (while
+ *      still avoiding the active :50-:03 / 03:50-04:10 live table break).
+ *   5. APPLIER: release-freeze-admission.mjs admits nonEngine=true immediately
+ *      inside 3-hourly holds and nightly freezes, and apply-recorded-migration.mjs
+ *      wires isNonEngineMigration(sql) into both call sites.
+ */
+import { spawnSync } from 'node:child_process';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  NON_ENGINE_DOMAIN_PATTERNS,
+  isNonEngineMigration,
+} from '../scripts/ci/non-engine-migration.mjs';
+import { mergeWindowVerdict, ordinaryMigrations } from '../scripts/ci/migration-merge-window.mjs';
+import { admissibleAt, planDispatch } from '../scripts/ci/merged-migration-dispatch.mjs';
+import { releaseFreezeAdmission } from '../scripts/ci/release-freeze-admission.mjs';
+
+const ROOT = resolve(__dirname, '..');
+const PY_HELPER = join(ROOT, 'server/scripts/engine-release-installed-migrations.py');
+const at = (iso: string) => Date.parse(iso);
+
+function walkTs(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) {
+      if (name !== 'node_modules' && name !== '__tests__') walkTs(full, out);
+    } else if (/\.(ts|js|mjs|cjs)$/.test(name) && !/\.test\.|\.spec\./.test(name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function classifyPython(texts: string[]): boolean[] {
+  const py = [
+    'import importlib.util, json, sys',
+    `spec = importlib.util.spec_from_file_location('m', ${JSON.stringify(PY_HELPER)})`,
+    'm = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)',
+    'print(json.dumps([m.engine_inert(t) for t in json.load(sys.stdin)]))',
+  ].join('\n');
+  const res = spawnSync('python3', ['-B', '-c', py], {
+    input: JSON.stringify(texts),
+    encoding: 'utf8',
+  });
+  expect(res.status, res.stderr).toBe(0);
+  return JSON.parse(res.stdout) as boolean[];
+}
+
+const NON_ENGINE_CASES: Record<string, string> = {
+  'Home Games review stars + recap function + probe': `
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+ALTER TABLE public.commander_home_game_reviews ADD COLUMN IF NOT EXISTS game_quality SMALLINT;
+CREATE OR REPLACE FUNCTION public.fn_home_game_recap_prompt() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN NULL; END;
+$$;
+CREATE OR REPLACE FUNCTION public.fn_enforce_home_game_reviews_edit_integrity() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RETURN NEW; END;
+$$;
+DO $probe$ BEGIN PERFORM public.fn_home_game_recap_prompt(); END $probe$;
+COMMIT;
+`,
+  'Referrals signup settlement function + revoke + probe': `
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+CREATE OR REPLACE FUNCTION smarter_private.referral_settle_if_waiting(p_user_id uuid) RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN RETURN false; END;
+$$;
+REVOKE ALL ON FUNCTION smarter_private.referral_settle_if_waiting(uuid) FROM PUBLIC;
+DO $probe$ BEGIN PERFORM smarter_private.referral_settle_if_waiting(gen_random_uuid()); END $probe$;
+COMMIT;
+`,
+  'Promo refund and integrity release notice wording': `
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+CREATE OR REPLACE FUNCTION public.fn_ca_promo_emit_refund_notice(p_id uuid) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN NULL; END;
+$$;
+CREATE OR REPLACE FUNCTION public.fn_ca_promo_integrity_release_notice() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN NULL; END;
+$$;
+CREATE OR REPLACE FUNCTION public.fn_ca_promo_notice_support_override(p_grant uuid) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN NULL; END;
+$$;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_emit_refund_notice(uuid) FROM PUBLIC;
+COMMIT;
+`,
+  'Daily digest metrics compute function': `
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+CREATE OR REPLACE FUNCTION public.fn_sp_daily_metrics_compute(p_day date) RETURNS jsonb LANGUAGE plpgsql AS $$
+BEGIN RETURN '{}'::jsonb; END;
+$$;
+UPDATE public.sp_daily_metrics SET updated_at = now() WHERE day = CURRENT_DATE;
+COMMIT;
+`,
+  'Home game direct write guard triggers': `
+BEGIN;
+CREATE FUNCTION public.hg_direct_member_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
+CREATE TRIGGER aa_hg_direct_write BEFORE INSERT ON public.commander_home_members FOR EACH ROW EXECUTE FUNCTION public.hg_direct_member_insert();
+COMMIT;
+`,
+  'Wave B-2 UI table': `
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS public.ui_feature_flags (slug TEXT PRIMARY KEY);
+COMMIT;
+`,
+  'O33 horse option register': `
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SELECT public.fn_ca_horse_option_register('testOptionName', 'plain', false, 'none', '20261222000000_test_option');
+COMMIT;
+`,
+};
+
+const ENGINE_OR_AMBIGUOUS_CASES: Record<string, string> = {
+  'generic SELECT 1': 'BEGIN;\nSELECT 1;\nCOMMIT;\n',
+  'standalone DO block': 'DO $$ BEGIN PERFORM 1; END $$;',
+  'alters tournaments': 'ALTER TABLE public.tournaments ADD COLUMN IF NOT EXISTS note TEXT;',
+  'alters hand_history': 'CREATE INDEX IF NOT EXISTS idx_hh ON public.hand_history (created_at);',
+  'alters clubs': 'ALTER TABLE public.clubs ADD COLUMN IF NOT EXISTS badge TEXT;',
+  'alters profiles': 'ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS x TEXT;',
+  'alters chip_ledger': 'ALTER TABLE public.chip_ledger ADD COLUMN IF NOT EXISTS note TEXT;',
+  'touches schema-evidence function': `
+CREATE OR REPLACE FUNCTION public.fn_ca_guarantee_funding(p_id uuid) RETURNS void LANGUAGE plpgsql AS $$ BEGIN NULL; END; $$;
+`,
+  'creates event trigger': `
+CREATE EVENT TRIGGER trg_bad ON ddl_command_end EXECUTE FUNCTION public.fn_home_game_recap_prompt();
+`,
+  'daily-maintenance window file': `
+-- @install-window: daily-maintenance
+ALTER TABLE public.commander_home_game_reviews ADD COLUMN IF NOT EXISTS x TEXT;
+`,
+  'mixed non-engine + engine': `
+ALTER TABLE public.commander_home_game_reviews ADD COLUMN IF NOT EXISTS x TEXT;
+ALTER TABLE public.tournaments ADD COLUMN IF NOT EXISTS y TEXT;
+`,
+  'unknown public table': 'CREATE TABLE IF NOT EXISTS public.mystery_table (id INT);',
+};
+
+describe('non-engine migrations skip engine cutover wait across all 4 layers', () => {
+  it('PREMISE: no non-test poker engine file in server/src/** queries or calls any NON_ENGINE_DOMAIN_PATTERNS object', () => {
+    const refRe = /\.(?:from|rpc)\(\s*['"`]([a-zA-Z0-9_]+)['"`]/g;
+    const hits: string[] = [];
+    for (const file of walkTs(join(ROOT, 'server/src'))) {
+      const src = readFileSync(file, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/(^|[^:])\/\/.*$/gm, '$1');
+      let m: RegExpExecArray | null;
+      while ((m = refRe.exec(src))) {
+        const sym = m[1].toLowerCase();
+        if (NON_ENGINE_DOMAIN_PATTERNS.some((p) => p.test(sym))) {
+          hits.push(`${file}: ${sym}`);
+        }
+      }
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it('JS and Python classifiers agree on every non-engine and engine/ambiguous case', () => {
+    const nonEngineLabels = Object.keys(NON_ENGINE_CASES);
+    const nonEngineSqls = Object.values(NON_ENGINE_CASES);
+    const pyNonEngine = classifyPython(nonEngineSqls);
+    nonEngineLabels.forEach((label, i) => {
+      expect(isNonEngineMigration(nonEngineSqls[i]), `JS should classify non-engine: ${label}`).toBe(
+        true
+      );
+      expect(pyNonEngine[i], `Python should classify non-engine: ${label}`).toBe(true);
+    });
+
+    const engineLabels = Object.keys(ENGINE_OR_AMBIGUOUS_CASES);
+    const engineSqls = Object.values(ENGINE_OR_AMBIGUOUS_CASES);
+    const pyEngine = classifyPython(engineSqls);
+    engineLabels.forEach((label, i) => {
+      expect(isNonEngineMigration(engineSqls[i]), `JS should fail closed: ${label}`).toBe(false);
+      expect(pyEngine[i], `Python should fail closed: ${label}`).toBe(false);
+    });
+  });
+
+  it('Layer 1 (Merge Gate): non-engine migration PRs pass Migration merge window 24/7 while engine migrations still wait', () => {
+    // 18:30 CST (inside the 19:00 3-hourly cutover hold) and 01:30 CST (inside nightly 23:45-04:15 freeze)
+    const times = [at('2026-12-23T00:30:00Z'), at('2026-12-23T07:30:00Z')];
+    for (const nowMs of times) {
+      const nonEngineFiles = [
+        {
+          path: 'supabase/migrations/20261223000714_home_game_review_category_stars.sql',
+          changeType: 'ADDED',
+          sql: NON_ENGINE_CASES['Home Games review stars + recap function + probe'],
+        },
+      ];
+      expect(ordinaryMigrations(nonEngineFiles)).toEqual([]);
+      const ok = mergeWindowVerdict({
+        nowMs,
+        cadence: 'three-hourly',
+        baseRef: 'main',
+        files: nonEngineFiles,
+        labels: [],
+        body: '',
+      });
+      expect(ok.state).toBe('success');
+      expect(ok.description).toContain('Non-engine');
+
+      const engineFiles = [
+        {
+          path: 'supabase/migrations/20261223000715_engine_tournament_change.sql',
+          changeType: 'ADDED',
+          sql: ENGINE_OR_AMBIGUOUS_CASES['alters tournaments'],
+        },
+      ];
+      expect(ordinaryMigrations(engineFiles)).toEqual([engineFiles[0].path]);
+      const held = mergeWindowVerdict({
+        nowMs,
+        cadence: 'three-hourly',
+        baseRef: 'main',
+        files: engineFiles,
+        labels: [],
+        body: '',
+      });
+      expect(held.state).toBe('failure');
+    }
+  });
+
+  it('Layer 2 (Dispatcher): non-engine migrations dispatch immediately during 3-hourly holds and nightly freezes (still avoiding :50-:03)', () => {
+    const migPath = 'supabase/migrations/20261223000714_home_game_review_category_stars.sql';
+    const sql = NON_ENGINE_CASES['Home Games review stars + recap function + probe'];
+    // Inside 3-hourly hold (18:30 CST = 00:30 UTC, outside :50-:03)
+    const daytimeHold = planDispatch([migPath], () => sql, at('2026-12-23T00:30:00Z'), [], 'three-hourly');
+    expect(daytimeHold.nonEngineOnly).toBe(true);
+    expect(daytimeHold.waitSeconds).toBe(0);
+    expect(daytimeHold.heldForThreeHourlyCutover).toBe(false);
+    expect(daytimeHold.heldForDailyRelease).toBe(false);
+
+    // Inside nightly freeze (01:30 CST = 07:30 UTC, outside :50-:03)
+    const nightlyFreeze = planDispatch([migPath], () => sql, at('2026-12-23T07:30:00Z'), [], 'three-hourly');
+    expect(nightlyFreeze.nonEngineOnly).toBe(true);
+    expect(nightlyFreeze.waitSeconds).toBe(0);
+    expect(nightlyFreeze.heldForDailyRelease).toBe(false);
+    expect(nightlyFreeze.heldForThreeHourlyCutover).toBe(false);
+
+    // Still avoids the short :50-:03 active live table break (00:55 UTC -> waits 9 min to 01:04 UTC)
+    expect(admissibleAt(at('2026-12-23T00:55:00Z'), 1, false, 'three-hourly', { nonEngineOnly: true })).toBe(false);
+    expect(admissibleAt(at('2026-12-23T01:04:00Z'), 1, false, 'three-hourly', { nonEngineOnly: true })).toBe(true);
+  });
+
+  it('Layer 3 (Applier): releaseFreezeAdmission admits nonEngine=true inside holds/freezes and apply-recorded-migration wires it', () => {
+    expect(
+      releaseFreezeAdmission({
+        nowMs: at('2026-12-23T00:30:00Z'),
+        cadence: 'three-hourly',
+        nonEngine: true,
+      })
+    ).toEqual({ admit: true, basis: 'non_engine_migration' });
+    expect(
+      releaseFreezeAdmission({
+        nowMs: at('2026-12-23T07:30:00Z'),
+        cadence: 'three-hourly',
+        nonEngine: true,
+      })
+    ).toEqual({ admit: true, basis: 'non_engine_migration' });
+    expect(
+      releaseFreezeAdmission({
+        nowMs: at('2026-12-23T00:30:00Z'),
+        cadence: 'three-hourly',
+        nonEngine: false,
+      }).admit
+    ).toBe(false);
+
+    const applierSrc = readFileSync(join(ROOT, 'scripts/ci/apply-recorded-migration.mjs'), 'utf8');
+    expect(applierSrc).toContain('isNonEngineMigration(sql)');
+    expect(applierSrc).toContain('nonEngine: IS_NON_ENGINE_MIGRATION');
+  });
+});
