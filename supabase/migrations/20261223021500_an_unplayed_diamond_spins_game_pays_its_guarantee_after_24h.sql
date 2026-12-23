@@ -90,16 +90,20 @@ BEGIN
 END
 $pre$;
 
+-- Two phases: added NOT VALID, then validated. Every existing row passed the
+-- narrower rules these replace, so the validation finds nothing.
 ALTER TABLE public.wheel_bonus_awards
   DROP CONSTRAINT wheel_bonus_awards_status_check,
   ADD CONSTRAINT wheel_bonus_awards_status_check
-    CHECK (status = ANY (ARRAY['pending'::text, 'starting'::text, 'redeemed'::text, 'expired'::text])),
+    CHECK (status = ANY (ARRAY['pending'::text, 'starting'::text, 'redeemed'::text, 'expired'::text])) NOT VALID,
   DROP CONSTRAINT wheel_bonus_awards_check2,
   ADD CONSTRAINT wheel_bonus_awards_check2 CHECK (
        (status = 'pending'  AND commit_id IS NULL     AND request IS NULL     AND result IS NULL)
     OR (status = 'starting' AND commit_id IS NOT NULL AND request IS NOT NULL AND result IS NULL)
     OR (status = 'redeemed' AND commit_id IS NOT NULL AND request IS NOT NULL AND result IS NOT NULL)
-    OR (status = 'expired'  AND commit_id IS NULL     AND request IS NULL     AND result IS NULL));
+    OR (status = 'expired'  AND commit_id IS NULL     AND request IS NULL     AND result IS NULL)) NOT VALID;
+ALTER TABLE public.wheel_bonus_awards VALIDATE CONSTRAINT wheel_bonus_awards_status_check;
+ALTER TABLE public.wheel_bonus_awards VALIDATE CONSTRAINT wheel_bonus_awards_check2;
 
 CREATE TABLE public.diamond_spins_unplayed_settlements (
   ref_id        uuid PRIMARY KEY,

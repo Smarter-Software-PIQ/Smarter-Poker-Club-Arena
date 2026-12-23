@@ -157,6 +157,12 @@ describe('an unplayed Diamond Spins game pays its guarantee after a day', () => 
 
   it('an expired award is a legal, empty end state', () => {
     expect(sql).toContain("'redeemed'::text, 'expired'::text");
+    // Added NOT VALID and validated in the same migration: no rule is left unchecked.
+    for (const constraint of ['wheel_bonus_awards_status_check', 'wheel_bonus_awards_check2']) {
+      expect(sql).toContain(
+        `ALTER TABLE public.wheel_bonus_awards VALIDATE CONSTRAINT ${constraint};`
+      );
+    }
     expect(sql).toMatch(
       /status = 'expired'\s+AND commit_id IS NULL\s+AND request IS NULL\s+AND result IS NULL/
     );
