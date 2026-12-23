@@ -1,0 +1,8 @@
+{
+  "branch": "agent/claude/the-engine-profiler-reads-its-own-close",
+  "feature": "engine profiler health retry",
+  "holder": "claude-cloud-mtt-balance-takeover-20261222",
+  "claimedAt": "2026-12-23T04:18:51.751Z",
+  "renewedAt": "2026-12-23T04:18:51.751Z",
+  "expiresAt": "2026-12-23T08:18:51.751Z"
+}
