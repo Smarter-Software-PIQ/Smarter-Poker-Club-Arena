@@ -221,7 +221,8 @@ describe('the fits and the refit proposal', () => {
     // + the folded-to short stack's small raise (firstin24)
     // + the Omaha paired-board fold price (pairedfold25)
     // + the NLH cash turn-wager ranges (cashtwo25)
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(26);
+    // + the NLH cash 4-bet ranges (cashtwo25)
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(27);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();

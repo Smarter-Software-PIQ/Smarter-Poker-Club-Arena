@@ -28,6 +28,7 @@ import { turnWagerRangeCells } from './holdem-cash-turn-wager-range-fit.mjs';
 import { gzipSync } from 'node:zlib';
 import { jamReferenceCells, jamReferenceRecent } from './holdem-cash-preflop-jam-fit.mjs';
 import { observedCells } from './measured-table-observations.mjs';
+import { fourBetRangeCells } from './holdem-cash-four-bet-range-fit.mjs';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const REPRODUCTIONS_FILE = 'docs/horse-measured-table-reproductions.json';
@@ -664,6 +665,34 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     ],
     output: 'out.data.ts',
     cells: (m) => leafCells(m.HOLDEM_TOURNAMENT_RAISE_DEFENCE_PRIORS, ['p']),
+    recent: (ctx, refit, cells) => byHand(cells),
+  },
+  'holdem-cash-four-bet-ranges': {
+    table: 'src/engine/HorseHoldemCashFourBetRanges.json',
+    kind: 'nlh-cash-horse-cards',
+    unit: 'hand',
+    generator: 'scripts/ops/holdem-cash-four-bet-range-fit.mjs',
+    originalWindow: {
+      from: '2026-12-04T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'the window the table was pulled on (Dec 4 00:00 to Dec 21 end, Chicago; hand_history keeps no Horse-only hand before Dec 4); source.from / source.to are the first and last hand read',
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      nodeTsx([
+        '../scripts/ops/holdem-cash-four-bet-range-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => fourBetRangeCells(t),
     recent: (ctx, refit, cells) => byHand(cells),
   },
   'omaha-defend-prior': {
