@@ -2905,17 +2905,24 @@ export class HorseFleetManager {
       // We NO LONGER check for 'available' status because horses can multi-table.
       // 2026-08-20: paged, same reason as the seat read above — the fleet is
       // 574 horses and a truncated pool silently shrinks who can ever be seated.
+      // Wave 5 CPU optimization: fetch the full horse fleet ONCE per seeding cycle
+      // (`id, display_name, username, horse_status, diamonds`) and derive `validHorses`,
+      // Diamond Arena rolls, and `horseIdSet` in memory instead of scanning `profiles`
+      // 3 separate times per cycle. Preserves exact SQL `.neq('horse_status', 'disabled')`
+      // 3-valued logic (excluding NULL and 'disabled' from `validHorses`, while retaining
+      // all `is_horse = true` rows in `allHorseProfiles` for `diamondRolls` and `horseIdSet`).
       const horsePage = await fetchAllRows<{
         id: string;
         display_name: string | null;
         username: string | null;
+        horse_status?: string | null;
+        diamonds?: number | string | null;
       }>(
         (cursor, want) => {
           let q = supabase
             .from('profiles')
-            .select('id, display_name, username')
+            .select('id, display_name, username, horse_status, diamonds')
             .eq('is_horse', true)
-            .neq('horse_status', 'disabled') // 'disabled' is the only status that prevents playing
             .order('id', { ascending: true })
             .limit(want);
           if (cursor) q = q.gt('id', cursor);
@@ -2929,7 +2936,12 @@ export class HorseFleetManager {
         console.warn('[HorseFleet] Seeding cycle SKIPPED - the horse pool came back incomplete.');
         return;
       }
-      const validHorses = horsePage.rows;
+      const allHorseProfiles = horsePage.rows;
+      const validHorses = allHorseProfiles.filter((h) =>
+        'horse_status' in h
+          ? h.horse_status !== null && h.horse_status !== undefined && h.horse_status !== 'disabled'
+          : true
+      );
 
       /**
        * BANKROLLS (Dan 2026-08-31). A horse's `club_members.chip_balance` is
@@ -3131,19 +3143,32 @@ export class HorseFleetManager {
               }
               for (const m of memberPage.rows) arenaHorseIds.add(String(m.user_id));
             }
-            const rollPage = await fetchAllRows<{ id: string; diamonds: number | string | null }>(
-              (cursor, want) => {
-                let q = supabase
-                  .from('profiles')
-                  .select('id, diamonds')
-                  .eq('is_horse', true)
-                  .order('id', { ascending: true })
-                  .limit(want);
-                if (cursor) q = q.gt('id', cursor);
-                return q;
-              },
-              { label: 'HorseFleet.diamondRolls', maxRows: 50_000, shouldContinue: readIsCurrent }
-            );
+            const rollPage =
+              allHorseProfiles.length > 0 && 'diamonds' in allHorseProfiles[0]!
+                ? {
+                    complete: horsePage.complete,
+                    rows: allHorseProfiles.map((h) => ({
+                      id: h.id,
+                      diamonds: h.diamonds ?? null,
+                    })),
+                  }
+                : await fetchAllRows<{ id: string; diamonds: number | string | null }>(
+                    (cursor, want) => {
+                      let q = supabase
+                        .from('profiles')
+                        .select('id, diamonds')
+                        .eq('is_horse', true)
+                        .order('id', { ascending: true })
+                        .limit(want);
+                      if (cursor) q = q.gt('id', cursor);
+                      return q;
+                    },
+                    {
+                      label: 'HorseFleet.diamondRolls',
+                      maxRows: 50_000,
+                      shouldContinue: readIsCurrent,
+                    }
+                  );
             if (!readIsCurrent()) return;
             if (arenaMembersComplete && rollPage.complete) {
               const arena = diamondArenaId;
@@ -3490,28 +3515,14 @@ export class HorseFleetManager {
       // horse seats — humans get rescue priority below.
       // Paged: a horse missing from this set reads as a HUMAN, which triggers
       // the short-handed-human rescue path and reorders the whole seeding queue.
-      const idPage = await fetchAllRows<{ id: string }>(
-        (cursor, want) => {
-          let q = supabase
-            .from('profiles')
-            .select('id')
-            .eq('is_horse', true)
-            .order('id', { ascending: true })
-            .limit(want);
-          if (cursor) q = q.gt('id', cursor);
-          return q;
-        },
-        { label: 'HorseFleet.horseIds', maxRows: 50_000, shouldContinue: readIsCurrent }
-      );
-      if (!readIsCurrent()) return;
-      // A horse missing from this set reads as a HUMAN, which triggers the
-      // short-handed-human rescue path and reorders the whole seeding queue.
-      if (!idPage.complete) {
+      // Reuse `allHorseProfiles` already loaded whole at the start of this cycle
+      // (`horsePage.complete` verified above).
+      if (!horsePage.complete) {
         beat.reason = 'horse_ids_incomplete';
         console.warn('[HorseFleet] Seeding cycle SKIPPED - the horse id set came back incomplete.');
         return;
       }
-      const horseIdSet = new Set(idPage.rows.map((h) => h.id));
+      const horseIdSet = new Set(allHorseProfiles.map((h) => h.id));
       publishActiveHorseIds(horseIdSet);
       const hourUTC = new Date().getUTCHours();
 

@@ -868,6 +868,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       this.noteEliminationSweepStep('resumeCommittedTerminalCleanup');
       if (await this.resumeCommittedTerminalCleanup()) return;
       if (sweepStopped()) return;
+      // A table already parked for its break or its balance move is served
+      // before this sweep reads anything of its own (2026-12-22).
+      await this.serveParkedBoundaryBalanceWithinSweep?.();
+      if (sweepStopped()) return;
 
       // Realtime is a delivery hint, not custody of committed work. Read the
       // original event's pending receipts in its existing business admission,
@@ -3303,28 +3307,55 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     pendingPurchase: Promise<'purchased' | 'declined' | 'unresolved'>,
     sweepStartedAtMs?: number
   ): Promise<'purchased' | 'declined' | 'unresolved' | 'timed_out'> {
-    const budgetMs = this.shouldYieldSweepForParkedBoundaryBalance()
-      ? TournamentManagerEliminations.HORSE_REBUY_SWEEP_WAIT_PARKED_MS
-      : TournamentManagerEliminations.HORSE_REBUY_SWEEP_WAIT_MS;
-    const remainingMs =
-      sweepStartedAtMs === undefined
-        ? budgetMs
-        : Math.max(0, sweepStartedAtMs + budgetMs - Date.now());
-    if (remainingMs <= 0) {
+    const waitStartedAtMs = sweepStartedAtMs ?? Date.now();
+    const remainingMs = (): number =>
+      Math.max(
+        0,
+        waitStartedAtMs +
+          (this.parkedTableAwaitsThisSweep()
+            ? TournamentManagerEliminations.HORSE_REBUY_SWEEP_WAIT_PARKED_MS
+            : TournamentManagerEliminations.HORSE_REBUY_SWEEP_WAIT_MS) -
+          Date.now()
+      );
+    if (remainingMs() <= 0) {
       return Promise.race([pendingPurchase, Promise.resolve<'timed_out'>('timed_out')]);
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let onPark: (() => void) | undefined;
+    const waits = (this.rebuyWaitsToShortenOnPark ??= new Set());
     try {
       return await Promise.race([
         pendingPurchase,
         new Promise<'timed_out'>((resolve) => {
-          timer = setTimeout(() => resolve('timed_out'), remainingMs);
-          (timer as { unref?: () => void }).unref?.();
+          const arm = (): void => {
+            if (timer !== undefined) clearTimeout(timer);
+            const left = remainingMs();
+            if (left <= 0) return resolve('timed_out');
+            timer = setTimeout(() => resolve('timed_out'), left);
+            (timer as { unref?: () => void }).unref?.();
+          };
+          onPark = arm;
+          waits.add(arm);
+          arm();
         }),
       ]);
     } finally {
       if (timer !== undefined) clearTimeout(timer);
+      if (onPark) waits.delete(onPark);
     }
+  }
+
+  /**
+   * A TABLE THAT PARKS SHORTENS THE WAIT IT PARKED BEHIND (2026-12-22). The
+   * ceiling was chosen once, when the wait began, and only from the
+   * single-seat balance sources. A table that reached its boundary a moment
+   * later, and every table parked to break, sat between hands for the whole
+   * second. The park edge itself now asks the running waits again.
+   */
+  private rebuyWaitsToShortenOnPark?: Set<() => void>;
+
+  protected override onManagedTableParked(): void {
+    for (const shorten of [...(this.rebuyWaitsToShortenOnPark ?? [])]) shorten();
   }
 
   private async tryTournamentRebuys(
@@ -5526,12 +5557,21 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
    * broadcast is a knockout with no animation; a reserve that throws would
    * stop the sweep processing every other bustout in the event.
    */
-  private async mysteryAwardSettlementProven(awardId: string): Promise<boolean> {
-    const { data: award, error: awardErr } = await supabase
-      .from('tournament_bounty_awards')
-      .select('status,bounty_obligation_id')
-      .eq('id', awardId)
-      .maybeSingle();
+  private async mysteryAwardSettlementProven(
+    awardId: string,
+    preloadedAward?: { status?: string | null; bounty_obligation_id?: string | null } | null
+  ): Promise<boolean> {
+    let award = preloadedAward;
+    let awardErr: unknown = null;
+    if (award === undefined) {
+      const res = await supabase
+        .from('tournament_bounty_awards')
+        .select('status,bounty_obligation_id')
+        .eq('id', awardId)
+        .maybeSingle();
+      award = res.data;
+      awardErr = res.error;
+    }
     if (awardErr || award?.status !== 'completed' || !award?.bounty_obligation_id) {
       return false;
     }
@@ -6199,7 +6239,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         .maybeSingle();
       const settlementProven =
         !awardErr && award?.status === 'completed'
-          ? await this.mysteryAwardSettlementProven(awardId)
+          ? await this.mysteryAwardSettlementProven(awardId, award)
           : false;
       const recoveredLostPayResponse = !!payErr && settlementProven;
       if (
@@ -8742,6 +8782,11 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
   // ── Implemented by TournamentManager (layer 3/3) ──
   protected shouldYieldSweepForParkedBoundaryBalance(): boolean {
     return false;
+  }
+
+  /** Any table between hands that only this sweep can move on: a balance source or a break. */
+  protected parkedTableAwaitsThisSweep(): boolean {
+    return this.shouldYieldSweepForParkedBoundaryBalance?.() ?? false;
   }
 
   /**

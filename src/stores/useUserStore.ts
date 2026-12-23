@@ -360,3 +360,6 @@ export const useUserStore = create<UserState>()(
     }
   )
 );
+
+(globalThis as { __caOwnProfileUserIdReader?: () => string | null }).__caOwnProfileUserIdReader =
+  () => useUserStore.getState().user?.id ?? null;

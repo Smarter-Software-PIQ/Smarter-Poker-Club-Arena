@@ -1,5 +1,5 @@
 import React from 'react';
-import { TABLE_BACKGROUNDS, TABLE_SKINS } from '../../assets/tableAssets';
+import { DEFAULT_TABLE_SKIN_ID, TABLE_BACKGROUNDS, TABLE_SKINS } from '../../assets/tableAssets';
 import { normalizeFaceDeckId, type FaceDeckId } from '../../lib/faceDeck';
 import { normalizeBackgroundId, normalizeFeltId } from '../../lib/tableTheme';
 import { CardBack, CardImage, normalizeCardBack, type Card } from './CardImage';
@@ -45,7 +45,7 @@ export function TableStudioGameplayPreview({ selection, avatarUrls, finalTable }
       TABLE_BACKGROUNDS.midnight;
   const table = finalTable
     ? TABLE_SKINS.final_table
-    : TABLE_SKINS[normalizeFeltId(selection.table_id)] || TABLE_SKINS.classic_green;
+    : TABLE_SKINS[normalizeFeltId(selection.table_id)] || TABLE_SKINS[DEFAULT_TABLE_SKIN_ID];
 
   return (
     <div

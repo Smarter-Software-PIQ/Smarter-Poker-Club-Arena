@@ -29,6 +29,7 @@ import {
   movesPlannedGeneration,
   tableMovesPlannedGeneration,
 } from '../cluster/seatBoundarySignals.js';
+import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
 import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
@@ -877,23 +878,25 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           this.detachTableWork(
             'rabbit_hunt_offer_persist',
             bindToProcessRoot(async () => {
-              try {
-                const { error: offerPersistError } = await supabase
-                  .from('rabbit_hunt_offers')
-                  .upsert(
-                    {
-                      table_id: this.tableId,
-                      hand_number: persistedHand,
-                      cards: persisted.cards,
-                      board_len: persisted.boardLength,
-                      eligible_user_ids: Array.from(persisted.eligible),
-                    },
-                    { onConflict: 'table_id,hand_number' }
-                  );
-                if (offerPersistError) throw offerPersistError;
-              } catch (err) {
-                reportError(err, 'ServerTableEngine.rabbit_hunt_offer_persist_error');
-              }
+              await runInBackgroundDbLane('rabbit_hunt_offers', async () => {
+                try {
+                  const { error: offerPersistError } = await supabase
+                    .from('rabbit_hunt_offers')
+                    .upsert(
+                      {
+                        table_id: this.tableId,
+                        hand_number: persistedHand,
+                        cards: persisted.cards,
+                        board_len: persisted.boardLength,
+                        eligible_user_ids: Array.from(persisted.eligible),
+                      },
+                      { onConflict: 'table_id,hand_number' }
+                    );
+                  if (offerPersistError) throw offerPersistError;
+                } catch (err) {
+                  reportError(err, 'ServerTableEngine.rabbit_hunt_offer_persist_error');
+                }
+              });
             })()
           );
         }

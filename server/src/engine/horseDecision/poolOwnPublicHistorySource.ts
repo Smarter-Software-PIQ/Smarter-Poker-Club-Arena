@@ -19,7 +19,7 @@ import {
   type HorseOwnPublicHistoryLoader,
 } from './ownPublicHistoryProvenance.js';
 
-export const POOL_OWN_PUBLIC_HISTORY_MAX_ENTRIES = 4_000;
+export const POOL_OWN_PUBLIC_HISTORY_MAX_ENTRIES = 16_384;
 export const POOL_OWN_PUBLIC_HISTORY_MAX_BYTES = 64 * 1024 * 1024;
 export const POOL_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS = 15 * 60_000;
 export const POOL_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS = 10 * 60_000;
@@ -69,7 +69,7 @@ export interface PoolOwnPublicHistorySource {
 }
 
 function baseKeyOf(context: HorseObserverReadContext): string {
-  return `${context.observerId.toLowerCase()}|${context.variant}|${context.format}|${context.dealtCount}`;
+  return `${context.observerId.trim().toLowerCase()}|${context.variant}|${context.format}|${context.dealtCount}`;
 }
 
 function scopedKeyOf(context: HorseObserverReadContext): string {
@@ -416,8 +416,10 @@ export function createPoolOwnPublicHistorySource(
       noteBaseCommitted(baseKeyOf(context));
     },
     noteObserverHandCommitted(observerId: string): void {
-      if (disposed || typeof observerId !== 'string' || observerId.length === 0) return;
-      const prefix = `${observerId.toLowerCase()}|`;
+      if (disposed || typeof observerId !== 'string') return;
+      const trimmed = observerId.trim().toLowerCase();
+      if (trimmed.length === 0) return;
+      const prefix = `${trimmed}|`;
       for (const baseKey of Array.from(keysByBase.keys())) {
         if (baseKey.startsWith(prefix)) noteBaseCommitted(baseKey);
       }

@@ -65,6 +65,7 @@
 import { randomUUID } from 'node:crypto';
 import { supabase } from './supabase/client.js';
 import { reportError } from './errorReporter.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { bindToProcessRoot } from './supabase/dataActorContext.js';
 import { personaHash } from '../engine/HorsePersona.js';
 import { readHorsePostModeGate, TABLE_GESTURES_MODE } from './HorseTableTalkGate.js';
@@ -625,62 +626,63 @@ export async function sendReaction(
  * Fire-and-forget from settlement.
  */
 export const gestureAfterHand = bindToProcessRoot(
-  async (input: TableTalkInput | null): Promise<GestureOutcome> => {
-    if (!input) return 'no_gesture';
-    try {
-      // A throw is an animation with no history: with nobody watching it is
-      // only writes. Measured 2026-10-22: 1,470 horse throws in one hour.
-      if (!hasAudience(input.table.tableId)) return 'no_audience';
-      const pick = detectAfterHand(input);
-      if (!pick) return 'no_gesture';
-      const now = Date.now();
-      if (!withinLimits(input.table.tableId, pick.horse.userId, now)) return 'limited';
-      const gate = await readHorsePostModeGate(TABLE_GESTURES_MODE, now);
-      if (!gate.allowed) return 'gate_closed';
-      noteGesture(input.table.tableId, pick.horse.userId, now);
-      const voice = voiceFor(pick.horse.horseProfile, pick.horse.userId);
-      const item = pickItem(pick.moment, voice, pick.horse.userId, input.handNumber);
-      await humanBeat(
-        humanBeatMs(`${pick.horse.userId}|${input.handNumber}|${pick.moment}`, 'tap')
-      );
-      // Reactions used to exist only on the uncommon all-in path. Ordinary
-      // showdowns should sometimes get the same quick reaction a person taps.
-      // An annoy needle is always a throw: a reaction floating over the
-      // horse's own seat annoys nobody in particular.
-      if (
-        pick.moment !== 'annoy' &&
-        afterHandForm(pick.horse.userId, input.handNumber) === 'reaction'
-      ) {
-        const pool = pick.moment === 'lost' ? LOST_REACTIONS : WON_REACTIONS;
-        const glyph =
-          pool[
-            personaHash(`${pick.horse.userId}|${input.handNumber}|after_hand|glyph`) % pool.length
-          ];
-        return await sendReaction(
+  (input: TableTalkInput | null): Promise<GestureOutcome> =>
+    runInBackgroundDbLane('horse_table_gestures', async () => {
+      if (!input) return 'no_gesture';
+      try {
+        // A throw is an animation with no history: with nobody watching it is
+        // only writes. Measured 2026-10-22: 1,470 horse throws in one hour.
+        if (!hasAudience(input.table.tableId)) return 'no_audience';
+        const pick = detectAfterHand(input);
+        if (!pick) return 'no_gesture';
+        const now = Date.now();
+        if (!withinLimits(input.table.tableId, pick.horse.userId, now)) return 'limited';
+        const gate = await readHorsePostModeGate(TABLE_GESTURES_MODE, now);
+        if (!gate.allowed) return 'gate_closed';
+        noteGesture(input.table.tableId, pick.horse.userId, now);
+        const voice = voiceFor(pick.horse.horseProfile, pick.horse.userId);
+        const item = pickItem(pick.moment, voice, pick.horse.userId, input.handNumber);
+        await humanBeat(
+          humanBeatMs(`${pick.horse.userId}|${input.handNumber}|${pick.moment}`, 'tap')
+        );
+        // Reactions used to exist only on the uncommon all-in path. Ordinary
+        // showdowns should sometimes get the same quick reaction a person taps.
+        // An annoy needle is always a throw: a reaction floating over the
+        // horse's own seat annoys nobody in particular.
+        if (
+          pick.moment !== 'annoy' &&
+          afterHandForm(pick.horse.userId, input.handNumber) === 'reaction'
+        ) {
+          const pool = pick.moment === 'lost' ? LOST_REACTIONS : WON_REACTIONS;
+          const glyph =
+            pool[
+              personaHash(`${pick.horse.userId}|${input.handNumber}|after_hand|glyph`) % pool.length
+            ];
+          return await sendReaction(
+            input.table.tableId,
+            pick.horse.userId,
+            glyph,
+            pick.horse.seat,
+            input.table.hidesIdentity
+          );
+        }
+        noteTargetHit(
+          pick.horse.userId,
+          input.seated.find((x) => x.seat === pick.targetSeat)?.userId,
+          Date.now()
+        );
+        return await throwItem(
           input.table.tableId,
           pick.horse.userId,
-          glyph,
-          pick.horse.seat,
+          item,
+          pick.targetSeat,
           input.table.hidesIdentity
         );
+      } catch (err) {
+        reportError(err, 'HorseTableGestures.afterHand', { tableId: input.table.tableId });
+        return 'failed';
       }
-      noteTargetHit(
-        pick.horse.userId,
-        input.seated.find((x) => x.seat === pick.targetSeat)?.userId,
-        Date.now()
-      );
-      return await throwItem(
-        input.table.tableId,
-        pick.horse.userId,
-        item,
-        pick.targetSeat,
-        input.table.hidesIdentity
-      );
-    } catch (err) {
-      reportError(err, 'HorseTableGestures.afterHand', { tableId: input.table.tableId });
-      return 'failed';
-    }
-  }
+    })
 );
 
 export interface AllInGestureInput {
