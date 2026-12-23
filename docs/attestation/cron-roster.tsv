@@ -4,8 +4,11 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-16T11:45:00Z
-# active: 204
+# active: 205
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
+# 2026-12-22: 204 -> 205. collusion-horse-rows-close-once (6-48/2 * * * *) scheduled by
+# migration 20261222195000. Temporary: it unschedules itself when no open
+# collusion row names a Horse, and the count then returns to 204.
 # 2026-12-22: 202 -> 204. lightning-orphan-session-reap-15m (4,19,34,49 * * * *)
 # and lightning-morning-digest-daily (18 14 * * *) scheduled by migration
 # 20261222061318_lightning_wave3_audit_fixes_and_crons.sql.
@@ -415,6 +418,7 @@ cleanup-hole-cards	23 */6 * * *
 client-error-events-prune	16 * * * *
 club-rake-rollup-catchup	25 * * * *
 club-tournament-leaderboard-fold	12,42 * * * *
+collusion-horse-rows-close-once	6-48/2 * * * *
 commander-audit-chain-nightly	35 4 * * *
 commander-purge-expired-exports	23 * * * *
 commander-test-week-auto-runner	1-59/2 * * * *
