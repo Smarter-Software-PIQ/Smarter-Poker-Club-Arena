@@ -116,6 +116,7 @@ DECLARE
   v_pass     record;
   v_profile  record;
   v_active   record;
+  v_answers  regproc;
   v_state    text;
   v_deduct   jsonb;
   v_expires  timestamptz;
@@ -170,10 +171,11 @@ BEGIN
 
   -- Whoever already has the features is never sold them. fn_vip_entitlement
   -- (20261223065216) is the one answer to who that is and also knows the free first
-  -- week. It installs separately, in either order, so it is asked by name once it
-  -- is there; until then the profile answers.
-  IF to_regprocedure('public.fn_vip_entitlement(uuid,timestamptz)') IS NOT NULL THEN
-    EXECUTE 'SELECT e.state FROM public.fn_vip_entitlement($1, now()) e' INTO v_state USING p_user_id;
+  -- week. It installs separately, in either order, so it is looked up
+  -- in the catalog; until then the profile answers.
+  v_answers := to_regprocedure('public.fn_vip_entitlement(uuid,timestamptz)')::regproc;
+  IF v_answers IS NOT NULL THEN
+    EXECUTE format('SELECT e.state FROM %s($1, now()) e', v_answers) INTO v_state USING p_user_id;
   END IF;
   IF v_state IN ('lifetime', 'vip')
      OR (v_profile.is_vip IS TRUE
