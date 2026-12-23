@@ -129,44 +129,16 @@ export function findVolatilePredicateHelperViolations(sql: string): string[] {
   return hits;
 }
 
+import { scanUnindexedParentFks } from './helpers/sqlCpuHygieneParsers';
+
 export function findUnindexedHotParentFkViolations(sql: string): string[] {
-  if (/^--\s*@fk-index-exists:\s*\S.{9,}/m.test(sql)) return [];
-  const cleaned = stripSqlLineAndBlockComments(sql);
-  const hits: string[] = [];
-
-  // Collect all leading indexed columns declared in this migration: table -> Set<firstCol>
-  const indexed = new Map<string, Set<string>>();
-  const addIdx = (tbl: string, col: string) => {
-    const key = tbl
-      .replace(/^public\./i, '')
-      .replace(/"/g, '')
-      .toLowerCase();
-    const c = col.replace(/"/g, '').trim().split(/\s+/)[0].toLowerCase();
-    if (!indexed.has(key)) indexed.set(key, new Set());
-    indexed.get(key)!.add(c);
-  };
-
-  const createIdxRe =
-    /CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?[A-Za-z0-9_"]+\s+ON\s+(?:ONLY\s+)?([A-Za-z0-9_."]+)\s*(?:USING\s+\w+\s*)?\(\s*([A-Za-z0-9_"]+)/gi;
-  for (const m of cleaned.matchAll(createIdxRe)) {
-    addIdx(m[1], m[2]);
-  }
-
-  // Check ALTER TABLE <child> ADD CONSTRAINT ... FOREIGN KEY (<col>) REFERENCES public.(clubs|profiles|tournaments|tables|hand_history)
-  const alterFkRe =
-    /ALTER\s+TABLE\s+(?:ONLY\s+)?([A-Za-z0-9_."]+)[\s\S]*?FOREIGN\s+KEY\s*\(\s*([A-Za-z0-9_"]+)\s*\)\s*REFERENCES\s+(?:public\.)?(clubs|profiles|tournaments|tables|hand_history)\b/gi;
-  for (const m of cleaned.matchAll(alterFkRe)) {
-    const child = m[1]
-      .replace(/^public\./i, '')
-      .replace(/"/g, '')
-      .toLowerCase();
-    const col = m[2].replace(/"/g, '').toLowerCase();
-    const parent = m[3].toLowerCase();
-    if (!indexed.get(child)?.has(col)) {
-      hits.push(`${child}.${col} -> ${parent}: missing leading index in migration`);
-    }
-  }
-  return hits;
+  return scanUnindexedParentFks(sql, [
+    'clubs',
+    'profiles',
+    'tournaments',
+    'tables',
+    'hand_history',
+  ]);
 }
 
 describe('LAW: Supabase CPU, catalog, RLS InitPlan, FK index, and TOAST hygiene', () => {

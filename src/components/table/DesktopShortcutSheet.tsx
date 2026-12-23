@@ -57,7 +57,6 @@ const REFERENCE_SHORTCUTS: readonly { keys: string; desc: string }[] = [
   { keys: 'Hover Or Focus Plate', desc: 'Quick-Inspect Full Name, Stack In BB, And Bounty' },
   { keys: 'Tab / Shift+Tab', desc: 'Cycle Open Tables From Felt, Or Move Focus Inside Controls' },
   { keys: 'Alt+Shift+Arrow Left / Right', desc: 'Reorder Active Table Tab' },
-  { keys: 'Alt+U', desc: 'Jump To Most Urgent Waiting Table' },
   { keys: 'Alt+T', desc: 'Toggle Tournament Info Dock' },
   { keys: 'Alt+B', desc: 'Minimize Or Expand Tournament Break Screen' },
   { keys: 'Alt+0', desc: 'Fix Display And Reset View Without Reloading' },

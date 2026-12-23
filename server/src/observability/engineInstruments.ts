@@ -1328,7 +1328,7 @@ for (const reason of FINISH_REFUSAL_REASONS) {
  */
 export const tournamentAddOnBreakUnservedTotal: Counter = alwaysOnRegistry.counter(
   'poker_tournament_addon_break_unserved_total',
-  'Horses selected for the add-on that the 60-second add-on break closed on before their purchase was made'
+  'Horses selected for the add-on that the add-on break closed on before their purchase was made'
 );
 tournamentAddOnBreakUnservedTotal.inc(0);
 
@@ -1743,6 +1743,7 @@ export const NEXT_HAND_CADENCE_TRACKED_STAGES: ReadonlySet<string> = new Set([
   'load_next_hand_inputs',
   'deal_allocate',
   'deal_manifest',
+  'deal_retain_original',
   'deal_retain_start',
   'deal_time_bank_reads',
   'tournament_move_pause',
@@ -1752,6 +1753,10 @@ export const NEXT_HAND_CADENCE_TRACKED_STAGES: ReadonlySet<string> = new Set([
   'leave_pending',
   'operator_floor_boundary',
   'announce_seat_moves',
+  'await_post_hand_tasks',
+  'sit_out_eviction',
+  'allocate_hand_number',
+  'refresh_blinds',
 ]);
 
 export const nextHandCadenceOverBudgetTotal: Counter = alwaysOnRegistry.counter(

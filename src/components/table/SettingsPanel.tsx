@@ -18,6 +18,7 @@ import { ThemeSettingsModal } from './ThemeSettingsModal';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { supabase } from '../../lib/supabase';
+import * as ownProfileMod from '../../lib/ownProfile';
 import { reportError } from '../../utils/errorReporter';
 import { resolveAvatarDisplay } from '../../utils/avatarUtils';
 import { handleAvatarImageError } from '../../utils/avatarGenerator';
@@ -185,18 +186,23 @@ export function SettingsPanel({
     const id = authUser?.id || userId;
     if (!isOpen || !id) return;
     let cancelled = false;
-    supabase
-      .from('profiles')
-      .select('is_vip, tier')
-      .eq('id', id)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (error) {
-          reportError(error, 'SettingsPanel.vipRead');
-          return;
-        }
-        if (!cancelled && data) setResolvedVip(data.is_vip === true || data.tier === 'vip');
-      });
+    void (async () => {
+      const cached =
+        typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+          ? await ownProfileMod.readCachedOrInFlightOwnProfile<{
+              is_vip?: boolean | null;
+              tier?: string | null;
+            }>(id, 'is_vip, tier')
+          : null;
+      const { data, error } =
+        cached ??
+        (await supabase.from('profiles').select('is_vip, tier').eq('id', id).maybeSingle());
+      if (error) {
+        reportError(error, 'SettingsPanel.vipRead');
+        return;
+      }
+      if (!cancelled && data) setResolvedVip(data.is_vip === true || data.tier === 'vip');
+    })();
     return () => {
       cancelled = true;
     };

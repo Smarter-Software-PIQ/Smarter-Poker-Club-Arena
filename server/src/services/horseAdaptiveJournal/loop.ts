@@ -103,6 +103,7 @@ export const ADAPTIVE_RETIREMENT_BACKLOG_DELAY_MS = 1000;
  * swept per window; resets immediately to 0 whenever any row is retired or expired.
  */
 export const ADAPTIVE_RETIREMENT_MAX_ZERO_PROGRESS_STREAK = 8;
+export const ADAPTIVE_RETIREMENT_ZERO_PROGRESS_BACKOFF_MS = COMMITMENT_AUDIT_SETTLED_DELAY_MS;
 
 /** A single serial consumer. One claim and at most one bounded prune per
  * cycle; never imports this loop into the table's action or decision worker. */
@@ -339,6 +340,7 @@ export async function runJournalLoop(signal: AbortSignal, d: Dependencies): Prom
             Number(rRec.batches ?? 0) === 0 &&
             Number(rRec.observations ?? 0) === 0 &&
             Number(rRec.statisticsExpired ?? 0) === 0 &&
+            Number(rRec.membershipsRegistered ?? 0) === 0 &&
             r.budgetReached !== true &&
             r.membershipPending !== true;
           zeroProgressRetirementStreak =
@@ -346,9 +348,15 @@ export async function runJournalLoop(signal: AbortSignal, d: Dependencies): Prom
         } else if (duePrune === 0) {
           zeroProgressRetirementStreak = 0;
         }
-        const todayDelay =
+        const hitZeroProgressBackoff =
           retirementBacklog &&
-          zeroProgressRetirementStreak < ADAPTIVE_RETIREMENT_MAX_ZERO_PROGRESS_STREAK
+          zeroProgressRetirementStreak >= ADAPTIVE_RETIREMENT_MAX_ZERO_PROGRESS_STREAK;
+        if (hitZeroProgressBackoff) {
+          zeroProgressRetirementStreak = 0;
+        }
+        const todayDelay = hitZeroProgressBackoff
+          ? ADAPTIVE_RETIREMENT_ZERO_PROGRESS_BACKOFF_MS
+          : retirementBacklog
             ? ADAPTIVE_RETIREMENT_BACKLOG_DELAY_MS
             : atLimit && !retirementBacklog
               ? 5000

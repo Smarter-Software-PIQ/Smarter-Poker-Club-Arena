@@ -1,4 +1,5 @@
 import DiamondSpinsTabs from '../components/games/DiamondSpinsTabs';
+import UnplayedGameNotice from '../components/games/UnplayedGameNotice';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  DIAMOND GAMES - the lobby: Wheel, Plinko, Crash, Donkey Cross, Mines
@@ -17,22 +18,16 @@ import DiamondSpinsTabs from '../components/games/DiamondSpinsTabs';
  * guaranteed minimum shipped. A number written twice drifts; a number imported
  * cannot.
  *
- * AND SO ARE THE CRASH ODDS (fairness audit, 2026-09-22). "Instant Crash
- * 1 In 5" was typed here when a crash paid nothing. Every live round now funds
- * a guaranteed minimum out of its own odds, so it ends before cash out opens 1 in 1.9 to
- * 4.3 of the time on an ordinary award and 1 in 2.4 on a Super one, and both
- * figures are computed here from the server's own minimum rule
- * (fn_diamond_bonus_minimum, mirrored by diamondBonusMinimum) across every
- * stake an award can be played at. "Up To" is the largest multiplier the
- * server is quoting for this game right now, not the configured ceiling: the
- * cap a round gets is set by the award it starts from.
  *
- * CONTRACT 5 (Dan, 2026-10-12): Crash never ends before 1.25x, flies to 20x and
- * averages 2.9x, each round's return chosen for that average (0.95 to 1.20).
- * The server says which contract it deals (config.payout_version) and every
- * crash figure here is priced by THAT contract, so the lobby is right before
- * and after the database moves: the odds, and the average crash
- * (awardAverageCrash, 2.9x on every award), are never typed.
+ * THE ODDS ARE NOT ON THIS PAGE (owner ruling 2026-12-22: "you don't need to
+ * show the odds of the game. thats internal use only."). The lobby prints what
+ * a game costs and the most it can pay, both from the server. It prints no
+ * chance, no average and no crash point; those stay in the fairness utilities
+ * and the operator pages.
+ *
+ * IT MENDS ITSELF (same ruling). A load that fails is read again by the page
+ * on a widening schedule, and past that the page refreshes itself once. Nobody
+ * is asked to press Retry.
  *
  * THE PICTURE (#ClubArenaConsole). A balances console that only closes, the
  * week's biggest wins, then one plated console per game: the figures on the
@@ -45,7 +40,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useIsMounted } from '../hooks/useIsMounted';
 import PageSkeleton from '../components/common/PageSkeleton';
-import { ErrorState } from '../components/common/EmptyState';
+import { LoadingState } from '../components/common/EmptyState';
+import { useAutoSettle } from '../hooks/useAutoSettle';
+import { useSelfHeal } from '../hooks/useSelfHeal';
+import { UNREACHABLE_DETAIL } from '../utils/diamondSpinsHold';
 import type { ConsoleInk } from '../components/console/SpadeConsole';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { ClubPageSection } from '../components/club/ClubPageSection';
@@ -54,17 +52,7 @@ import DiamondWheelService, {
   type WheelState,
 } from '../services/DiamondWheelService';
 import DiamondGamesService, { type GameState } from '../services/DiamondGamesService';
-import {
-  CRASH_CAP_CENTS,
-  CRASH_FLOORED_VERSION,
-  awardAverageCrash,
-  awardInstantCrashChances,
-  canonicalAwardTerms,
-  crashPointFloorCents,
-  averageRangeLabel,
-  multiplierLabel,
-  oneInRangeLabel,
-} from '../utils/diamondGamesFairness';
+import { multiplierLabel } from '../utils/diamondGamesFairness';
 import { compactChips, formatWalletChips, formatWalletDiamonds } from '../utils/format';
 import FloorFeed, { BiggestWins } from '../components/games/FloorFeed';
 import { useGameFloor } from '../hooks/useGameFloor';
@@ -161,6 +149,9 @@ export default function DiamondGamesPage() {
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // A failed load is read again by the page itself; nobody presses Retry.
+  const [loadFailures, setLoadFailures] = useState(0);
+  const [loadTry, setLoadTry] = useState(0);
   const [wheel, setWheel] = useState<WheelState | null>(null);
   const [wheelWelcome, setWheelWelcome] = useState<WheelWelcomeState | null>(null);
   const [plinko, setPlinko] = useState<GameState | null>(null);
@@ -175,8 +166,8 @@ export default function DiamondGamesPage() {
     let cancelled = false;
     (async () => {
       if (!routeClubId) return;
-      setLoading(true);
-      setLoadError(null);
+      // A retry keeps its reconnecting screen up until it has an answer.
+      if (loadTry === 0) setLoading(true);
       try {
         const uuid = await resolveClubUUID(routeClubId);
         if (cancelled || !live()) return;
@@ -215,10 +206,17 @@ export default function DiamondGamesPage() {
         setCrash(c);
         setCrossing(road);
         setMines(mine);
-        if (!w && !p && !c) setLoadError('The Diamond Games Could Not Be Loaded');
+        if (w || p || c) setLoadError(null);
+        if (!w && !p && !c) {
+          setLoadError('Reconnecting To Diamond Spins');
+          setLoadFailures((count) => count + 1);
+        } else setLoadFailures(0);
       } catch (err) {
         reportError(err, 'DiamondGamesPage.load');
-        if (!cancelled && live()) setLoadError('The Diamond Games Could Not Be Loaded');
+        if (!cancelled && live()) {
+          setLoadError('Reconnecting To Diamond Spins');
+          setLoadFailures((count) => count + 1);
+        }
       } finally {
         if (!cancelled && live()) setLoading(false);
       }
@@ -226,13 +224,20 @@ export default function DiamondGamesPage() {
     return () => {
       cancelled = true;
     };
-  }, [routeClubId, live]);
+  }, [routeClubId, live, loadTry]);
+  useAutoSettle(loadFailures > 0, loadFailures, async () => {
+    setLoadTry((count) => count + 1);
+    return true;
+  });
+  // Past its own retries the page refreshes itself once, then says plainly
+  // that it cannot reach the games and keeps trying.
+  const heal = useSelfHeal(`lobby:${routeClubId ?? ''}`, loadFailures, () => {});
 
   if (loading) return <PageSkeleton />;
   if (loadError) {
     return (
       <div className={styles.page}>
-        <ErrorState message={loadError} onRetry={() => window.location.reload()} />
+        <LoadingState message={heal.unreachable ? UNREACHABLE_DETAIL : loadError} />
       </div>
     );
   }
@@ -252,39 +257,12 @@ export default function DiamondGamesPage() {
     ? Math.max(...plinko.tables.map((t) => t.max_multiplier_cents))
     : 100000;
   /**
-   * THE CRASH FIGURES ARE THE SERVER'S, OR THEY ARE NOT SHOWN (2026-09-22).
-   * The largest multiplier the server quotes on a playable bet right now, and
-   * the instant-crash odds of the minimum it would seal on an ordinary and on a
-   * Super award. The lobby holds no award of its own, so both odds are derived
-   * from the game's configured bridge rate and the server's minimum rule, and
-   * each is labelled for the award it belongs to.
+   * THE CRASH CAP IS THE SERVER'S, OR IT IS NOT SHOWN (2026-09-22). The
+   * largest multiplier the server quotes on a playable bet right now, never
+   * the configured ceiling. No odds are printed here (owner ruling 2026-12-22).
    */
   const crashQuotes = (crash?.bets ?? []).filter((b) => b.playable).map((b) => b.cap_cents);
   const crashTop = crashQuotes.length ? Math.max(...crashQuotes) : null;
-  const crashRate = crash?.config?.diamonds_per_chip ?? 0;
-  // The contract the server deals Crash under: it states 5 from 2026-10-12, and
-  // a server that states nothing is still dealing contract 4.
-  const crashContract = crash?.config?.payout_version ?? CRASH_FLOORED_VERSION;
-  const crashOdds =
-    crashRate && crashContract < 6
-      ? {
-          ordinary: oneInRangeLabel(awardInstantCrashChances(1, crashRate, crashContract)),
-          super: oneInRangeLabel(awardInstantCrashChances(2, crashRate, crashContract)),
-        }
-      : null;
-  // Every award flight under contract 5 is sealed at exactly 20x (an award that
-  // cannot cover it is refused), so that is the cap its average is priced at;
-  // an older contract is priced at the cap the server quotes.
-  const crashAverageCap = crashContract >= 5 ? CRASH_CAP_CENTS : crashTop;
-  const crashAverage =
-    crashRate && crashAverageCap !== null
-      ? {
-          ordinary: averageRangeLabel(
-            awardAverageCrash(1, crashRate, crashContract, crashAverageCap)
-          ),
-          super: averageRangeLabel(awardAverageCrash(2, crashRate, crashContract, crashAverageCap)),
-        }
-      : null;
   const welcomeReady = Boolean(wheel?.available && !wheel?.frozen && wheelWelcome?.available);
   const wheelPill = welcomeReady
     ? { pill: 'Welcome Spin', ink: 'gold' as ConsoleInk }
@@ -346,6 +324,7 @@ export default function DiamondGamesPage() {
           />
         </div>
       </section>
+      <UnplayedGameNotice clubId={clubUuid} />
       <DiamondSpinsTabs arena clubId={routeClubId ?? ''} />
       <section className="arena-case arena-ops-case" aria-label="Games">
         <h2 className="arena-section-title">Games</h2>
@@ -443,8 +422,8 @@ export default function DiamondGamesPage() {
                 You Choose How Many Diamonds Each Drop Plays, So Your Entry Becomes{' '}
                 {PLINKO_MIN_DROPS} To {PLINKO_MAX_DROPS} Equal Drops On One Board. That Board Is The{' '}
                 {ORDINARY_TABLE.name} Board, {TABLE_ROWS} Rows Of Pegs Above {TABLE_SLOTS.length}{' '}
-                Slots, And The Ball Goes Left Or Right At Every Peg With Equal Odds. Every Slot Pays
-                Something, From {multiplierCopy(Math.min(...TABLE_SLOTS))} In The Middle Up To{' '}
+                Slots, And The Ball Falls Left Or Right At Every Peg. Every Slot Pays Something,
+                From {multiplierCopy(Math.min(...TABLE_SLOTS))} In The Middle Up To{' '}
                 {multiplierCopy(Math.max(...TABLE_SLOTS))} Per Drop On The Outer Slots.{' '}
                 {GUARANTEE_COPY}
               </p>
@@ -487,44 +466,11 @@ export default function DiamondGamesPage() {
                   meta="Set By Your Award"
                 />
               )}
-              {crashAverage ? (
-                <Row
-                  label="Average Crash"
-                  value={crashAverage.ordinary}
-                  ink="white"
-                  meta="On An Ordinary Award"
-                />
-              ) : null}
-              {crashContract >= 7 && crashRate ? (
-                <Row
-                  label="Earliest Crash"
-                  value={`${(
-                    crashPointFloorCents(crashContract, canonicalAwardTerms(1, crashRate)) / 100
-                  ).toFixed(2)}×`}
-                  ink="silver"
-                  meta="On An Ordinary Award"
-                />
-              ) : crashContract === 6 ? (
-                <Row label="Earliest Crash" value="2.50×" ink="silver" meta="Every Flight" />
-              ) : crashOdds ? (
-                <Row
-                  label="Instant Crash"
-                  value={crashOdds.ordinary}
-                  ink="silver"
-                  meta="On An Ordinary Award"
-                />
-              ) : null}
             </div>
             {explained === 'crash' ? (
               <p className="arena-ops-copy">
                 The Multiplier Climbs Until It Crashes. Cash Out First, By Hand Or On Auto, And The
                 Round Pays Exactly Where You Cashed Out. {GUARANTEE_COPY}
-                {crashOdds
-                  ? ` That Minimum Is Paid For Out Of The Odds, So A Round Ends Before Cash Out Opens ${crashOdds.ordinary} On An Ordinary Award And ${crashOdds.super} On A Super Award.`
-                  : ''}
-                {crashAverage
-                  ? ` The Average Crash Is ${crashAverage.ordinary} On An Ordinary Award And ${crashAverage.super} On A Super Award.`
-                  : ''}
               </p>
             ) : null}
           </ClubPageSection>

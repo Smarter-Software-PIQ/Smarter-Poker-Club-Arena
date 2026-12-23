@@ -1,0 +1,3 @@
+# server/src/observability/primeTimeDealingWaterfallAndEventLoopHardening.law.test.ts
+
+Guards Prime-Time between-hands dealing budgets against EventDatabaseBulkhead demoting high-priority between-hands calls behind midhand continuations or delaying normal anti-starvation behind midhand bursts, unprewarmed tournament fold holds (1850 ms) and late-settling post-hand tasks or operator-floor reads, lost post-rest and multi-pass retry cadence top_phase attribution, O(N^2) main-thread F06 public-node cloning and JS-replacer serialization stalls, redundant cash post-hand leave_pending table_seats queries after committed zero-leave stack reads, and uncached sub-second /health and /metrics gap percentile re-sorts.

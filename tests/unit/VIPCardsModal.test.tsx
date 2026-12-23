@@ -3,8 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../src/services/VIPService', () => ({
   VIP_MONTHLY_ALLOWANCES: {
-    rabbitHunts: 100,
-    timeBankSeconds: 120,
+    rabbitHunts: 500,
+    timeBankSeconds: 4000,
+    timeBanks: 200,
     emojis: 1200,
     tags: 1000,
     throwables: 500,

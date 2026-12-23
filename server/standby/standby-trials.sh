@@ -657,6 +657,12 @@ ensure_rig_auth() {
   return 1
 }
 
+# AND NEVER AT A TABLE WHOSE OWN DEALING IS HALTED (2026-12-23). A Lightning host
+# table is halted while its Cluster plays in private rooms, yet every Lightning
+# hand is recorded against it (54 and 52 hands in five minutes on the copy, 7 at
+# the next table), so it always won "most hands". Its player holds the seat and
+# its socket shows no hand, so the build was refused, untested, as
+# player_session_unavailable.
 # THE WITNESS SITS AT THE TABLE THAT IS DEALING MOST STEADILY (2026-12-07).
 # The pick used to be the first horse seat by table id among tables that dealt
 # in the last five minutes. On run 47763676598 that was a cash table the fleet
@@ -667,8 +673,8 @@ ensure_rig_auth() {
 # a stable answer. This lowers the odds; it cannot see a closure the fleet has
 # not decided yet, which is what await_player_witness below is for. The horse
 # flag only identifies an account the rig may sign in as (CLAUDE.md 10.5).
-player_witness_pick() {
-  psql_db -At <<'SQL_WITNESS_PICK'
+player_witness_pick() {  # comma-separated tables already tried
+  psql_db -At -v tried_tables="${1:-}" <<'SQL_WITNESS_PICK'
 \set QUIET on
 SET statement_timeout='10s';
 select s.table_id, s.user_id, s.seat_number
@@ -680,10 +686,11 @@ select s.table_id, s.user_id, s.seat_number
       from public.hand_history h
      where h.table_id = s.table_id and h.created_at > now() - interval '5 minutes'
   ) dealt on dealt.hands > 0
- where p.is_horse and s.left_at is null
+ where p.is_horse and s.left_at is null and t.dealing_halted_at is null
    and t.status is distinct from 'closed'
    and t.is_deleted is not true
    and coalesce(t.lifecycle, 'live') not in ('breaking', 'closed')
+   and s.table_id <> all (coalesce(string_to_array(nullif(:'tried_tables', ''), ',')::uuid[], '{}'))
  order by dealt.hands desc, dealt.last_hand desc, s.table_id, s.seat_number
  limit 1;
 SQL_WITNESS_PICK
@@ -788,30 +795,63 @@ print(json.dumps(verdict, separators=(",", ":")))
 PY_WITNESS_VERDICT
 }
 
+# A PLAYER WHO MOVED BEFORE THE FIRST LOOK IS NOT A FAILED BUILD (2026-12-23).
+# Three builds were refused in one evening as "player_session_unavailable" (runs
+# 51226153996, 51238828447 and 51245875925) while the same engine code
+# certified an hour later. The two whose log times were read each gave up
+# 45 seconds after the pick, with the sign-in healthy: the witness was
+# connected and its player was never at the seat. Nothing has been swapped when the
+# witness starts, so a seat that emptied says nothing about the build and
+# another player is picked, at another table, WITNESS_START_TRIES times at most.
+# Only a seat the copy reads "left" twice earns that. A held seat the engine
+# does not show, a refused sign-in or a dropped socket still ends the trial,
+# and every ending is now logged in the witness's own words.
+WITNESS_START_SECONDS=${WITNESS_START_SECONDS:-75}
+WITNESS_START_TRIES=${WITNESS_START_TRIES:-3}
 start_player_witness() {
-  local from=$1 to=$2 row table user seat script=/usr/local/share/club-arena-standby/player-reconnect.mjs
-  row=$(player_witness_pick) || return 1
-  IFS='|' read -r table user seat <<< "$row"
-  [[ "$table" =~ ^[a-f0-9-]{36}$ && "$user" =~ ^[a-f0-9-]{36}$ && "$seat" =~ ^[0-9]+$ ]] || return 1
-  # certified_player_swap reads these to know whose seat to keep an eye on.
-  witness_table=$table; witness_user=$user; witness_seat=$seat
-  # The signer stays inside the current isolated engine. Its client's only
-  # credential is the normal player session passed over stdin.
-  (
-    set -o pipefail
-    docker exec -i "$CONTAINER" node --input-type=module - session "$table" "$user" < "$script" |
-      docker run --rm -i --name "$witness_name" --network "$NETWORK" --read-only --cap-drop ALL \
-        --log-driver json-file --log-opt max-size=50m --log-opt max-file=3 \
-        --user "$(id -u):$(id -g)" --mount "type=bind,source=$script,target=/probe.mjs,readonly" \
-        --mount "type=bind,source=$witness_dir,target=/proof" --entrypoint node "$IMAGE_REPO:$from" \
-        /probe.mjs witness "$table" "$user" "$seat" "$from" "$to"
-  ) > "$witness_dir/verdict" &
-  witness_pid=$!
-  local end=$((SECONDS + 45))
-  until [ -f "$witness_dir/connected" ]; do
-    kill -0 "$witness_pid" 2>/dev/null && (( SECONDS < end )) || return 1
-    sleep 0.2
+  local from=$1 to=$2 row table user seat tried='' attempt said script=/usr/local/share/club-arena-standby/player-reconnect.mjs
+  for (( attempt = 1; attempt <= WITNESS_START_TRIES; attempt++ )); do
+    row=$(player_witness_pick "$tried") || { log "witness: the copy could not be asked for a seated player"; return 1; }
+    IFS='|' read -r table user seat <<< "$row"
+    [[ "$table" =~ ^[a-f0-9-]{36}$ && "$user" =~ ^[a-f0-9-]{36}$ && "$seat" =~ ^[0-9]+$ ]] || { log "witness: no seated player at a dealing table (attempt $attempt)"; return 1; }
+    # certified_player_swap reads these to know whose seat to keep an eye on.
+    witness_table=$table; witness_user=$user; witness_seat=$seat
+    # The signer stays inside the current isolated engine. Its client's only
+    # credential is the normal player session passed over stdin.
+    (
+      set -o pipefail
+      docker exec -i "$CONTAINER" node --input-type=module - session "$table" "$user" < "$script" |
+        docker run --rm -i --name "$witness_name" --network "$NETWORK" --read-only --cap-drop ALL \
+          --log-driver json-file --log-opt max-size=50m --log-opt max-file=3 \
+          --user "$(id -u):$(id -g)" --mount "type=bind,source=$script,target=/probe.mjs,readonly" \
+          --mount "type=bind,source=$witness_dir,target=/proof" --entrypoint node "$IMAGE_REPO:$from" \
+          /probe.mjs witness "$table" "$user" "$seat" "$from" "$to"
+    ) > "$witness_dir/verdict" &
+    witness_pid=$!
+    local end=$((SECONDS + WITNESS_START_SECONDS))
+    until [ -f "$witness_dir/connected" ]; do
+      kill -0 "$witness_pid" 2>/dev/null && (( SECONDS < end )) || break
+      sleep 0.2
+    done
+    if [ -f "$witness_dir/connected" ]; then return 0; fi
+    said=$(sed -n 's/.*"witnessFailed":"\([^"]*\)".*/\1/p' "$witness_dir/verdict" 2>/dev/null | head -n 1)
+    [ -n "$said" ] || said="no answer from the witness"
+    log "witness: attempt $attempt of $WITNESS_START_TRIES did not see its player ($said)"
+    witness_seat_left_for_good "$table" "$user" "$seat" || return 1
+    docker rm -f "$witness_name" >/dev/null 2>&1 || true
+    kill "$witness_pid" 2>/dev/null || true
+    wait "$witness_pid" 2>/dev/null || true
+    witness_pid=''
+    log "witness: that player had left the seat, which is not evidence about the build; picking another"
+    tried="${tried:+$tried,}$table"
   done
+  return 1
+}
+# Two reads, both "left". "held" and "unknown" are not (CLAUDE.md 10.86).
+witness_seat_left_for_good() {  # table user seat
+  [ "$(witness_seat_status "$1" "$2" "$3")" = left ] || return 1
+  sleep "${WITNESS_SEAT_POLL_SECONDS:-5}"
+  [ "$(witness_seat_status "$1" "$2" "$3")" = left ]
 }
 
 _cleanup_certified_player_swap() {

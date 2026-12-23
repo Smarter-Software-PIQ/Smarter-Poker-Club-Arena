@@ -6,6 +6,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  ENTRY_RETRIES,
   EVENT_COALESCE_MS,
   RETURN_FRESH_MS,
   useDiamondGamesEntry,
@@ -87,5 +88,64 @@ describe('the entry read is not spent on news it already has', () => {
     unmount();
     await settle(EVENT_COALESCE_MS + 50);
     expect(state.read).toHaveBeenCalledTimes(1);
+  });
+});
+
+/* A FAILED READ IS READ AGAIN BY ITSELF (owner ruling 2026-12-22). The hook
+   used to turn a failure into "no entry" and wait for the player to do
+   something. It now retries on a widening schedule and stops after
+   ENTRY_RETRIES, so a server that stays down is not read for ever. */
+describe('a failed entry read mends itself', () => {
+  it('reads again after a second, and shows the entry the moment it answers', async () => {
+    vi.useFakeTimers();
+    try {
+      state.read
+        .mockRejectedValueOnce(new Error('Offline'))
+        .mockResolvedValue({ ok: true, bust_prompt: false, member_chips: 10 });
+      const view = renderHook(() => useDiamondGamesEntry('club-a'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(state.read).toHaveBeenCalledTimes(1);
+      expect(view.result.current.entry).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(999);
+      });
+      expect(state.read).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(state.read).toHaveBeenCalledTimes(2);
+      expect(view.result.current.entry).toMatchObject({ member_chips: 10 });
+      // Mended: nothing more is read on a clock.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(state.read).toHaveBeenCalledTimes(2);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops after its retries while the server stays down: bounded, never a loop', async () => {
+    vi.useFakeTimers();
+    try {
+      state.read.mockRejectedValue(new Error('Offline'));
+      const view = renderHook(() => useDiamondGamesEntry('club-a'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      // 1s, 2s, 4s, 8s, 8s: five retries, then it stops however long it waits.
+      for (const wait of [1000, 2000, 4000, 8000, 8000, 8000, 8000, 60_000])
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(wait);
+        });
+      // The first read, then one retry for each failure up to the limit.
+      expect(state.read).toHaveBeenCalledTimes(1 + ENTRY_RETRIES);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

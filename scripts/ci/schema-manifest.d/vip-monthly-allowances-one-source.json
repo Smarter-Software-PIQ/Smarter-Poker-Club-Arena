@@ -1,0 +1,4 @@
+{
+  "_owner": "20261223044912_vip_monthly_allowances_have_one_server_source.sql",
+  "functions": ["fn_vip_monthly_allowances", "fn_vip_monthly_allowance"]
+}

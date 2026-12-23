@@ -113,6 +113,7 @@ import {
 } from '../src/benchmark/MemoryOnRealNodeReplay.js';
 import { trafficBandMapsOf } from '../src/benchmark/ReplayTrafficBand.js';
 import { ReplayEntryReadFloor } from '../src/benchmark/ReplayEntryReadFloor.js';
+import { ReplayOneOpponentMemory } from '../src/benchmark/ReplayOneOpponentMemory.js';
 import {
   ReplayStyleEvidenceArms,
   type FloorHandRow,
@@ -306,6 +307,7 @@ if (se) {
 // entry-read floor's windows as of the decision (src/benchmark/ReplayEntryReadFloor.ts), and an arm whose options turn
 // preflopRaiseReadsTheFloorRecordWindowed on reads the same floor's pfr windows.
 let entryFloor: ReplayEntryReadFloor | null = null;
+let oneMemory: ReplayOneOpponentMemory | null = null;
 const ef = opt('entry-floor');
 if (ef) {
   if (!history) throw new Error('--entry-floor needs --history');
@@ -319,6 +321,8 @@ if (ef) {
       if (l.trim()) rows.push(JSON.parse(l) as FloorHandRow);
   if (rows.length === 0) throw new Error('--entry-floor: no floor hand rows');
   entryFloor = new ReplayEntryReadFloor(rows);
+  // horseHoldsOneMemoryOfAnOpponent reads the same floor hands, each Horse the ones it was dealt into
+  oneMemory = new ReplayOneOpponentMemory(rows);
   console.error(
     `entry-read floor hands ${entryFloor.size} (${entryFloor.skipped} rows without a time)`
   );
@@ -381,6 +385,7 @@ const { meta } = replayJob(job, rows, {
     bounty,
     styleEvidence,
     entryFloor,
+    oneMemory,
     observer,
   },
   bands,
