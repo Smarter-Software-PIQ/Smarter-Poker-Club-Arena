@@ -76,6 +76,10 @@ try {
   );
   await root.query(await slurp('scripts/ci/fixtures/streak-protection/live-20261223.sql'));
 
+  await root.query(
+    await slurp('supabase/migrations/20261223120116_the_free_week_pays_the_daily_double.sql')
+  );
+
   const migration = await slurp('supabase/migrations/' + NAME + '.sql');
   const pins = [...migration.matchAll(/^-- @replaces-md5: (\S+)=([0-9a-f]{32})$/gm)];
   assert.equal(pins.length, 4);
@@ -301,7 +305,7 @@ try {
     const funded = await m.balance(),
       visit = await m.visit();
     assert.equal(visit.terms.streakDay, 4);
-    assert.equal(visit.receipt.diamonds, who.vip ? 20 : 10);
+    assert.equal(visit.receipt.diamonds, 20, 'the free week pays the VIP double');
     assert.equal(
       (await m.balance()) - funded,
       visit.receipt.diamonds,

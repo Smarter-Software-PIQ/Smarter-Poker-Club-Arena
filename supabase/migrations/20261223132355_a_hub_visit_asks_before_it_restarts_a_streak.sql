@@ -25,7 +25,7 @@
 -- @replaces-md5: public.sp_daily_rewards_v1(text,text,date,text,integer,text)=de175aceffc7d2202e291f4ea6fc797f
 -- @replaces-md5: smarter_private.daily_v1_status(uuid,text,date)=775363a0ad1cf9521a604877bf0ec5f5
 -- @replaces-md5: smarter_private.daily_v1_settle_checkin(uuid,date,text)=83786362d782d9058910d638d734dc20
--- @replaces-md5: public.award_diamonds_v2(uuid,text,text,text,jsonb)=559ea1fa45916a80ef2262879aa1837c
+-- @replaces-md5: public.award_diamonds_v2(uuid,text,text,text,jsonb)=9cefd30703f5d71fd47e0fd1a58ca7cd
 -- @replaces-md5: smarter_private.diamond_activity_kind(text,text,text)=005c01a16f70e765c38e098b8bbe1499
 -- @live-proof: position('daily_v1_waits_for_choice' in pg_get_functiondef('public.sp_daily_rewards_v1(text,text,date,text,integer,text)'::regprocedure)) > 0 AND position('waitsForChoice' in pg_get_functiondef('smarter_private.daily_v1_status(uuid,text,date)'::regprocedure)) > 0
 -- @live-proof: position('daily_v1_waited_reference' in pg_get_functiondef('public.award_diamonds_v2(uuid,text,text,text,jsonb)'::regprocedure)) > 0 AND position('diamond_activity_record' in pg_get_functiondef('smarter_private.daily_v1_settle_checkin(uuid,date,text)'::regprocedure)) > 0 AND NOT has_table_privilege('authenticated','smarter_private.daily_v1_waiting_checkins','SELECT')
@@ -41,7 +41,7 @@ BEGIN
   ('public.sp_daily_rewards_v1(text,text,date,text,integer,text)','de175aceffc7d2202e291f4ea6fc797f'),
   ('smarter_private.daily_v1_status(uuid,text,date)','775363a0ad1cf9521a604877bf0ec5f5'),
   ('smarter_private.daily_v1_settle_checkin(uuid,date,text)','83786362d782d9058910d638d734dc20'),
-  ('public.award_diamonds_v2(uuid,text,text,text,jsonb)','559ea1fa45916a80ef2262879aa1837c'),
+  ('public.award_diamonds_v2(uuid,text,text,text,jsonb)','9cefd30703f5d71fd47e0fd1a58ca7cd'),
   ('smarter_private.diamond_activity_kind(text,text,text)','005c01a16f70e765c38e098b8bbe1499')
  ) AS reviewed(signature,pin) LOOP
   IF md5(pg_get_functiondef(r.signature::regprocedure)) <> r.pin THEN
@@ -332,7 +332,7 @@ BEGIN
   ('public.sp_daily_rewards_v1(text,text,date,text,integer,text)','c31b6a7e71de1bf547a528e573dc122e'),
   ('smarter_private.daily_v1_status(uuid,text,date)','ee3c0c53ad6e3989c6e900f013fc5098'),
   ('smarter_private.daily_v1_settle_checkin(uuid,date,text)','d24cf7096c33207dafa385529a315b9c'),
-  ('public.award_diamonds_v2(uuid,text,text,text,jsonb)','57f5addce560d60af3fb62a31b5e1d0d'),
+  ('public.award_diamonds_v2(uuid,text,text,text,jsonb)','2940684b3bc7f21997989a87d7c150e5'),
   ('smarter_private.diamond_activity_kind(text,text,text)','587b45ae807729f7dd4faeecc29ffd75')
  ) AS installed(signature,post) LOOP
   IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
