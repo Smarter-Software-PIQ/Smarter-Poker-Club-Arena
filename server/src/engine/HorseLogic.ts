@@ -1547,6 +1547,12 @@ import {
   openerReraiseUnpricedOfLastDecision,
 } from './HorseHoldemTournamentOpenerReraise.js';
 import {
+  clearReraisedOpenerAllIn,
+  holdemReraisedOpenerAllInReference,
+  reraisedOpenerAllInOfLastDecision,
+  reraisedOpenerAllInUnpricedOfLastDecision,
+} from './HorseHoldemTournamentReraisedOpenerAllIn.js';
+import {
   measuredRejamRange,
   rejamCallRange,
   rejamOwnScale,
@@ -16292,6 +16298,9 @@ function cashThreeBetSizingSpot(
  * untouched, whatever it is) where the engine's own 4-bet line is measured to be worth more than the best priced answer.
  * The third successor holdemTournamentReraisedOpenerIsPricedByHandClass (default OFF, lead-24 rangeclass24) runs here
  * too: the second's node and answers, priced against per-hand-class ranges (exact opener position, opener-hand association).
+ * The narrower successor holdemTournamentReraisedOpenerAllInIsRobustlyPriced (default OFF, reraise25;
+ * HorseHoldemTournamentReraisedOpenerAllIn) runs here first and alone where it is on: only the all-in 4-bet, made only where
+ * it beats folding and calling both when the re-raiser answers as Horses do and when he answers as people do.
  */
 function holdemOpenerReraiseFinal(
   decision: HorseDecision,
@@ -16299,6 +16308,44 @@ function holdemOpenerReraiseFinal(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): HorseDecision {
+  if (opts.holdemTournamentReraisedOpenerAllInIsRobustlyPriced === true) {
+    const answer = holdemReraisedOpenerAllInReference(decision, player, gs, opts, {
+      inScope: holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)),
+      pairwiseFactor: (opponent, risk) =>
+        withOpponentPrizeEquity(true, () =>
+          opponentPayJumpFactor(
+            gs,
+            player.user_id,
+            player.stack + player.bet,
+            { userId: opponent.user_id, chips: opponent.stack + opponent.bet },
+            risk
+          )
+        ),
+    });
+    if (telemetryOn(opts)) {
+      // Literal keys: the ledger contract finds each receipt by its noteFire call.
+      const unpriced = reraisedOpenerAllInUnpricedOfLastDecision();
+      if (unpriced === 'unpriced') noteFire('holdem_reraised_opener_robust_unpriced_seen');
+      if (unpriced === 'strong_hand') noteFire('holdem_reraised_opener_robust_strong_hand_seen');
+      const v = reraisedOpenerAllInOfLastDecision();
+      if (v) {
+        noteFire('holdem_reraised_opener_robust_priced_seen');
+        if (v.bubble > 1) noteFire('holdem_reraised_opener_robust_prize_zone_seen');
+        if (!v.allIn) noteFire('holdem_reraised_opener_robust_stood_seen');
+        if (!v.allIn && v.horse > Math.max(0, v.call) && v.people <= Math.max(0, v.call))
+          noteFire('holdem_reraised_opener_robust_people_refused_seen');
+        if (v.changed) {
+          noteFire('holdem_reraised_opener_robust_all_in');
+          noteDecisionRuleReceipt(
+            'holdem_reraised_opener_robust_all_in',
+            { action: decision.action, amount: decision.amount ?? null },
+            { action: answer.action, amount: answer.amount ?? null }
+          );
+        }
+      }
+    }
+    return answer;
+  }
   // The successor (holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer) prices every answer at the node and fires
   // its own receipts; it takes precedence where both switches are on.
   // The second successor (holdemTournamentReraisedOpenerIsPricedBySize) takes precedence over both and fires its own
@@ -30132,6 +30179,7 @@ export class HorseLogic {
     holdemAllInCallVerdictPending = null;
     clearHoldemRaiseDefencePending();
     clearOpenerReraisePending();
+    clearReraisedOpenerAllIn();
     // omahaVpipFloorByLimp's pending fold is per decision: a decision that
     // threw between setting and reading it must not hand it to the next one.
     vpipFloorLimpFoldPending = false;

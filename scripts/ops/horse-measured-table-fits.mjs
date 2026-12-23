@@ -255,6 +255,47 @@ export function reshoveOcCells(m) {
   return out;
 }
 
+/** HorseHoldemTournamentReraisedOpenerAllIn.data.ts as one number per cell: each range weight, each realisation rate, the
+ *  answer's coefficients, beta and the people's fold rate (count 1: one fitted number for the whole table). */
+export function reraisedAllInCells(m) {
+  const out = {};
+  for (const [k, c] of Object.entries(m.RERAISED_OPENER_ALL_IN_RANGES ?? {}))
+    (c.w ?? []).forEach((v, i) => {
+      out[`range:${k}#${m.RERAISED_OPENER_ALL_IN_CLASSES[i]}`] = { value: v, n: c.hands };
+    });
+  for (const [k, c] of Object.entries(m.RERAISED_OPENER_ALL_IN_REALISATION ?? {}))
+    out[`realisation:${k}`] = { value: c.r, n: c.calls };
+  (m.RERAISED_OPENER_ALL_IN_ANSWER ?? []).forEach((v, i) => {
+    out[`answer:${i}`] = { value: v, n: 1 };
+  });
+  out['beta:0'] = { value: m.RERAISED_OPENER_ALL_IN_BETA, n: 1 };
+  out['people:0'] = { value: m.RERAISED_OPENER_ALL_IN_PEOPLE_FOLD, n: 1 };
+  return out;
+}
+
+/** Each refitted cell's error: the realisation's own (a bootstrap over openers, fit7.json); a class weight and a table-wide
+ *  coefficient carry none (the range is read as a whole: the calibration law of the option checks it). */
+export function reraisedAllInRecent(cells, fit) {
+  return Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const [part, rest] = k.split(':');
+      const r = part === 'realisation' ? fit.realisation[rest] : null;
+      const cell = part === 'range' ? fit.ranges[rest.split('#')[0]] : null;
+      return [
+        k,
+        {
+          n: c.n,
+          players: r?.players ?? cell?.players ?? 0,
+          value: c.value,
+          se: r?.se ?? null,
+          unit: 'person',
+          ...(r ? {} : { why: 'no per-number error: read as a whole table' }),
+        },
+      ];
+    })
+  );
+}
+
 /** Each refitted cell's error from the refit's fit22.json: the per-player SE and players the fit measured (each player
  *  once), its largest player's share (top) and the one-player rule; range shares and the computed multiway cells carry
  *  no per-cell SE (a range's error is on its mean strength place; a multiway share is not measured). */
@@ -935,6 +976,40 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (m) => reshoveOcCells(m),
     recent: (ctx, refit, cells) =>
       reshoveOcRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit22.json'), 'utf8'))),
+  },
+  'holdem-tournament-reraised-opener-all-in': {
+    table: 'src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts',
+    kind: 'nlh-tournament-reraise',
+    unit: "person (each Horse counted once in a cell, the 30% one-player rule); the people's fold rate is a declared count",
+    generator: 'server/scripts/holdem-tournament-reraised-opener-fit/refit7.py',
+    originalWindow: {
+      from: '2026-12-04T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'the stored table is the output of this fit on this window (Dec 4 .. Dec 22 00:00 Chicago; its header records the window); hand_history holds no Horse-only hand before 2026-12-04',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-tournament-reraised-opener-fit/refit7.py',
+          '--pages',
+          ctx.pages,
+          '--work',
+          ctx.work,
+          '--from',
+          ctx.from,
+          '--to',
+          ctx.to,
+          '--repo',
+          REPO_ROOT,
+        ],
+      },
+    ],
+    output: 'out.data.ts',
+    cells: (m) => reraisedAllInCells(m),
+    recent: (ctx, refit, cells) =>
+      reraisedAllInRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit7.json'), 'utf8'))),
   },
   'holdem-tournament-all-in-answers': {
     table: 'src/engine/HorseHoldemTournamentAllInAnswers.data.ts',

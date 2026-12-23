@@ -149,6 +149,13 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 3,
     cards: 'horse-own',
   },
+  'nlh-tournament-reraise': {
+    what: "NLH tournament hands, 3+ dealt, preflop folds, a first-in raise, folds, a second raise: compact public rows, per-seat results and a Horse's own class and cards only (server/scripts/holdem-tournament-reraised-opener-fit/reraise-all-in-export.sql; people's cards never selected)",
+    sql: (a, b) => reraiseSql(a, b),
+    rows: unwrap('j'),
+    pageHours: 3,
+    cards: 'horse-own',
+  },
   'nlh-tournament-all-in-answers': {
     what: 'NLH tournament hands (no satellite, no All-In-Or-Fold, entry closed) with a preflop all in: stacks, preflop actions and the recorded equity of players all in preflop (server/scripts/holdem-tournament-all-in-answer-fit/all-in-answers-export.sql; no hole card)',
     sql: (a, b) =>
@@ -177,6 +184,14 @@ export const PULL_KINDS = Object.freeze({
     cards: 'horse-own',
   },
 });
+
+/** The re-raised opener's export (HorseHoldemTournamentReraisedOpenerAllIn.data.ts), like reshoveSql below. */
+export function reraiseSql(from, to) {
+  return sqlFile('server/scripts/holdem-tournament-reraised-opener-fit/reraise-all-in-export.sql')
+    .replaceAll('__FROM__', from)
+    .replaceAll('__TO__', to)
+    .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));
+}
 
 /** The reshove fit's export (HorseHoldemTournamentShortStackReshoveOverCalls.data.ts): the template with the page window
  *  and the Horse-own-cards expression of horse-audit-own-cards.mjs (profiles.is_horse re-joined) put in. */

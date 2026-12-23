@@ -30,6 +30,7 @@ import {
 import type { HorseDecision, SeatPlayer } from '../types.js';
 import { HOLDEM_CLASSES } from './HorseHoldemTournamentAllInCall.js';
 import { holdemOpenerReraiseReference } from './HorseHoldemTournamentOpenerReraise.js';
+import { holdemReraisedOpenerAllInReference } from './HorseHoldemTournamentReraisedOpenerAllIn.js';
 import { holdemShortStackReshoveReference } from './HorseHoldemTournamentShortStackReshove.js';
 import { holdemShortStackReshoveOverCallsReference } from './HorseHoldemTournamentShortStackReshoveOverCalls.js';
 import {
@@ -242,6 +243,12 @@ const FINAL_STEP_OPTIONS: FinalStepOption[] = [
     wrapper: 'holdemOpenerReraiseFinal',
     option: 'holdemTournamentReraisedOpenerIsPricedByHandClass',
     reference: (d, p, gs, o) => holdemOpenerReraiseReference(d, p, gs, o, openerHost),
+    spots: [...OPENER_SPOTS, ...RESHOVE_SPOTS.slice(0, 20)],
+  },
+  {
+    wrapper: 'holdemOpenerReraiseFinal',
+    option: 'holdemTournamentReraisedOpenerAllInIsRobustlyPriced',
+    reference: (d, p, gs, o) => holdemReraisedOpenerAllInReference(d, p, gs, o, openerHost),
     spots: [...OPENER_SPOTS, ...RESHOVE_SPOTS.slice(0, 20)],
   },
   {
