@@ -51,5 +51,8 @@ describe('a club lobby surfaces pending KINGS CLUB ad offers cleanly', () => {
       'You Already Have Another Account On This Device And Are Not Eligible For Free Chips.'
     );
     expect(src).toContain('Club Messenger');
+    // Hardening: dismissal is user-scoped (never collides on shared devices) and unlocked state requires issued status
+    expect(src).toContain('denialDismissStorageKey(userId)');
+    expect(src).toContain('isIssuedAdOffer(data.adOffer)');
   });
 });

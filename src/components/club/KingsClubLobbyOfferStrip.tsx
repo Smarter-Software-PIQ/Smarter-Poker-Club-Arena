@@ -16,8 +16,12 @@ import styles from './KingsClubLobbyOfferStrip.module.css';
 export const KINGS_CLUB_UUID = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 export const KINGS_CLUB_NUMBER = 25450;
 const DISMISS_KEY = 'ca_kc_lobby_offer_strip_dismissed';
-const DENIAL_DISMISS_KEY = 'sp_kc_dup_denied_dismissed_v1';
+const DENIAL_DISMISS_PREFIX = 'sp_kc_dup_denied_dismissed_v1';
 const DUPLICATE_DENIAL_REASONS = new Set(['duplicate_device', 'duplicate_identity']);
+
+function denialDismissStorageKey(userId?: string | null): string {
+  return userId ? `${DENIAL_DISMISS_PREFIX}:${userId}` : DENIAL_DISMISS_PREFIX;
+}
 
 function isDuplicateDenial(
   offer?: { status?: string; holdReason?: string | null; reason?: string | null } | null
@@ -26,6 +30,12 @@ function isDuplicateDenial(
   const st = String(offer.status || '').toLowerCase();
   const reason = String(offer.holdReason || offer.reason || '').toLowerCase();
   return st === 'declined' && DUPLICATE_DENIAL_REASONS.has(reason);
+}
+
+function isIssuedAdOffer(adOffer?: { success?: boolean; status?: string } | null): boolean {
+  if (!adOffer) return false;
+  const st = String(adOffer.status || '').toLowerCase();
+  return adOffer.success === true && (st === 'auto_issued' || st === 'already_issued');
 }
 
 /** World Hub `/api/*` routes are same-origin on smarter.poker (not on static CDN `ca-static.*`). */
@@ -71,6 +81,7 @@ interface UnlockedPayload {
   ok: boolean;
   playUrl?: string;
   adOffer?: {
+    success?: boolean;
     offerType?: 'chips25' | 'ticket35';
     status?: string;
     reason?: string | null;
@@ -136,13 +147,7 @@ export default function KingsClubLobbyOfferStrip({
   }, []);
 
   useEffect(() => {
-    if (
-      !isKingsClub ||
-      !userId ||
-      dismissed ||
-      typeof fetch !== 'function' ||
-      !isWorldHubApiAvailable()
-    ) {
+    if (!isKingsClub || !userId || typeof fetch !== 'function' || !isWorldHubApiAvailable()) {
       return undefined;
     }
     let cancelled = false;
@@ -158,6 +163,24 @@ export default function KingsClubLobbyOfferStrip({
         if (!res.ok || cancelled) return;
         const json = (await res.json().catch(() => null)) as OfferStatusResponse | null;
         if (!json?.ok || !json.offer || cancelled) return;
+        if (json.deniedDuplicateAccount || isDuplicateDenial(json.offer)) {
+          const storageKey = denialDismissStorageKey(userId);
+          let alreadyDismissed = false;
+          try {
+            alreadyDismissed = localStorage.getItem(storageKey) === '1';
+          } catch {
+            /* storage unavailable */
+          }
+          if (!alreadyDismissed) {
+            setStatusData(json);
+            setDeniedModal({
+              offerType: json.offer.offerType || 'chips25',
+              reason: json.offer.holdReason || 'duplicate_device',
+            });
+          }
+          return;
+        }
+        if (dismissed) return;
         if (json.autoUnlocked && json.adOffer?.status === 'auto_issued') {
           setStatusData(json);
           setUnlocked({
@@ -172,22 +195,6 @@ export default function KingsClubLobbyOfferStrip({
               : 'Unlocked! Your 25 Free Bankroll Builder Chips Are In Your KINGS CLUB Wallet.'
           );
           masterBus.emit('BALANCE_UPDATED', { source: 'kings_club_ad_offer', userId });
-          return;
-        }
-        if (json.deniedDuplicateAccount || isDuplicateDenial(json.offer)) {
-          let alreadyDismissed = false;
-          try {
-            alreadyDismissed = localStorage.getItem(DENIAL_DISMISS_KEY) === '1';
-          } catch {
-            /* storage unavailable */
-          }
-          if (!alreadyDismissed) {
-            setStatusData(json);
-            setDeniedModal({
-              offerType: json.offer.offerType || 'chips25',
-              reason: json.offer.holdReason || 'duplicate_device',
-            });
-          }
           return;
         }
         if (
@@ -251,13 +258,18 @@ export default function KingsClubLobbyOfferStrip({
           });
           return;
         }
-        setUnlocked(data);
-        setOkMsg(
-          data.adOffer?.offerType === 'ticket35'
-            ? 'Unlocked! Your 35 Free Tournament Ticket Is In Your KINGS CLUB Cashier.'
-            : 'Unlocked! Your 25 Free Bankroll Builder Chips Are In Your KINGS CLUB Wallet.'
-        );
-        masterBus.emit('BALANCE_UPDATED', { source: 'kings_club_ad_offer', userId });
+        if (isIssuedAdOffer(data.adOffer)) {
+          setUnlocked(data);
+          setOkMsg(
+            data.adOffer?.offerType === 'ticket35'
+              ? 'Unlocked! Your 35 Free Tournament Ticket Is In Your KINGS CLUB Cashier.'
+              : 'Unlocked! Your 25 Free Bankroll Builder Chips Are In Your KINGS CLUB Wallet.'
+          );
+          masterBus.emit('BALANCE_UPDATED', { source: 'kings_club_ad_offer', userId });
+        } else {
+          setStatusData((prev) => (prev ? { ...prev, emailVerified: true } : prev));
+          setOkMsg('Email Verified! Finish Any Remaining Step Above To Release Your Reward.');
+        }
       } catch (err: unknown) {
         setErrMsg(err instanceof Error ? err.message : 'Could Not Verify Code');
       } finally {
@@ -323,11 +335,11 @@ export default function KingsClubLobbyOfferStrip({
     setDeniedModal(null);
     setDismissed(true);
     try {
-      localStorage.setItem(DENIAL_DISMISS_KEY, '1');
+      localStorage.setItem(denialDismissStorageKey(userId), '1');
     } catch {
       /* ignore */
     }
-  }, []);
+  }, [userId]);
 
   if (deniedModal) {
     return (

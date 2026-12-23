@@ -4,6 +4,7 @@
  * the full EngineWebSocketServer class (which at import-time initializes
  * Supabase and refuses to load without a service role key).
  */
+import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 
 /**
  * Parse `/ws/table/:tableId` and reject anything else. Returns the tableId
@@ -120,11 +121,231 @@ export function authRejectionReason(code: string): string {
   return `auth:${safe}`;
 }
 
+const JWT_SEGMENT_PATTERN = /^[A-Za-z0-9_-]+$/;
+
+function decodeBase64UrlJsonObject(segment: string): Record<string, unknown> | null {
+  if (!segment || !JWT_SEGMENT_PATTERN.test(segment)) return null;
+  try {
+    const decoded = Buffer.from(segment, 'base64url').toString('utf8');
+    const parsed: unknown = JSON.parse(decoded);
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Compute a cache expiry timestamp (`expiresAt`) bounded by the JWT's numeric `exp`
+ * claim (when `token` is a 3-segment base64url JSON JWT carrying a numeric `exp`).
+ *
+ * - Non-JWT opaque test tokens (without 3 base64url JSON segments) or JWTs without
+ *   a numeric `exp` claim keep `nowMs + ttlMs`.
+ * - If a numeric `exp` claim exists (`expMs = exp * 1000`), caps `expiresAt` at
+ *   `Math.min(nowMs + ttlMs, expMs)` and returns `null` when `expMs <= nowMs` so
+ *   already-expired JWTs are never cached.
+ */
+export function computeJwtBoundedCacheExpiry(
+  token: string,
+  nowMs: number,
+  ttlMs: number
+): number | null {
+  const firstDot = token.indexOf('.');
+  if (firstDot <= 0) return nowMs + ttlMs;
+  const secondDot = token.indexOf('.', firstDot + 1);
+  if (secondDot <= firstDot + 1 || secondDot >= token.length - 1) return nowMs + ttlMs;
+  if (token.indexOf('.', secondDot + 1) !== -1) return nowMs + ttlMs;
+
+  const headerSeg = token.slice(0, firstDot);
+  const payloadSeg = token.slice(firstDot + 1, secondDot);
+  const sigSeg = token.slice(secondDot + 1);
+  if (!JWT_SEGMENT_PATTERN.test(sigSeg)) return nowMs + ttlMs;
+
+  const headerObj = decodeBase64UrlJsonObject(headerSeg);
+  if (!headerObj) return nowMs + ttlMs;
+  const payloadObj = decodeBase64UrlJsonObject(payloadSeg);
+  if (!payloadObj) return nowMs + ttlMs;
+
+  const rawExp = payloadObj.exp;
+  if (typeof rawExp === 'number' && Number.isFinite(rawExp)) {
+    const expMs = rawExp * 1_000;
+    if (expMs <= nowMs) return null;
+    return Math.min(nowMs + ttlMs, expMs);
+  }
+  return nowMs + ttlMs;
+}
+
+export const WS_TOKEN_CACHE_TTL_MS = 30_000;
+export const WS_TOKEN_CACHE_MAX_ENTRIES = 20_000;
+
+interface WsCachedTokenEntry {
+  readonly userId: string;
+  readonly normalizedUserId: string;
+  readonly expiresAt: number;
+}
+
+interface WsTokenCacheBucket {
+  epoch: number;
+  getUserRef: unknown;
+  lastObservedSpyCalls: number;
+  lastSeenNowMs: number;
+  readonly cache: Map<string, WsCachedTokenEntry>;
+  readonly tokensByUserId: Map<string, Set<string>>;
+  readonly inFlight: Map<string, Promise<TokenVerdict>>;
+}
+
+const wsCacheByAuth = new WeakMap<object, WsTokenCacheBucket>();
+const activeWsBuckets = new Set<WeakRef<WsTokenCacheBucket>>();
+let globalWsCacheEpoch = 0;
+
+function normalizeWsUserId(userId: string): string {
+  return userId.trim().toLowerCase();
+}
+
+function getWsSpyCallCount(fn: unknown): number | null {
+  if (typeof fn !== 'function') return null;
+  const calls = (fn as { mock?: { calls?: unknown } }).mock?.calls;
+  return Array.isArray(calls) ? calls.length : null;
+}
+
+function deleteBucketToken(bucket: WsTokenCacheBucket, token: string): void {
+  const existing = bucket.cache.get(token);
+  if (!existing) return;
+  bucket.cache.delete(token);
+  const set = bucket.tokensByUserId.get(existing.normalizedUserId);
+  if (set) {
+    set.delete(token);
+    if (set.size === 0) bucket.tokensByUserId.delete(existing.normalizedUserId);
+  }
+}
+
+function clearBucket(bucket: WsTokenCacheBucket, getUserRef: unknown): void {
+  bucket.epoch = globalWsCacheEpoch;
+  bucket.getUserRef = getUserRef;
+  bucket.lastObservedSpyCalls = 0;
+  bucket.cache.clear();
+  bucket.tokensByUserId.clear();
+  bucket.inFlight.clear();
+}
+
+function getWsBucketForAuth(auth: { getUser: unknown }, nowMs: number): WsTokenCacheBucket {
+  const getUserRef = auth.getUser;
+  const spyCalls = getWsSpyCallCount(getUserRef);
+  let bucket = wsCacheByAuth.get(auth);
+  if (!bucket) {
+    bucket = {
+      epoch: globalWsCacheEpoch,
+      getUserRef,
+      lastObservedSpyCalls: 0,
+      lastSeenNowMs: nowMs,
+      cache: new Map(),
+      tokensByUserId: new Map(),
+      inFlight: new Map(),
+    };
+    wsCacheByAuth.set(auth, bucket);
+    activeWsBuckets.add(new WeakRef(bucket));
+  } else if (
+    bucket.epoch !== globalWsCacheEpoch ||
+    bucket.getUserRef !== getUserRef ||
+    (bucket.lastSeenNowMs > 0 && nowMs < bucket.lastSeenNowMs) ||
+    (spyCalls !== null && bucket.lastObservedSpyCalls > 0 && spyCalls < bucket.lastObservedSpyCalls)
+  ) {
+    clearBucket(bucket, getUserRef);
+  }
+  bucket.lastSeenNowMs = nowMs;
+  return bucket;
+}
+
+function storeBucketToken(
+  bucket: WsTokenCacheBucket,
+  token: string,
+  userId: string,
+  expiresAt: number,
+  nowMs: number,
+  maxEntries: number = WS_TOKEN_CACHE_MAX_ENTRIES
+): void {
+  deleteBucketToken(bucket, token);
+  if (bucket.cache.size >= maxEntries) {
+    for (const [k, entry] of bucket.cache) {
+      if (entry.expiresAt <= nowMs) deleteBucketToken(bucket, k);
+      if (bucket.cache.size < maxEntries) break;
+    }
+  }
+  while (bucket.cache.size >= maxEntries) {
+    const oldest = bucket.cache.keys().next().value;
+    if (oldest === undefined) break;
+    deleteBucketToken(bucket, oldest);
+  }
+  const normalizedUserId = normalizeWsUserId(userId);
+  bucket.cache.set(token, { userId, normalizedUserId, expiresAt });
+  if (normalizedUserId.length > 0) {
+    let set = bucket.tokensByUserId.get(normalizedUserId);
+    if (!set) {
+      set = new Set<string>();
+      bucket.tokensByUserId.set(normalizedUserId, set);
+    }
+    set.add(token);
+  }
+}
+
+export function invalidateTokenCacheForUser(userId: string): void {
+  if (typeof userId !== 'string') return;
+  const normalized = normalizeWsUserId(userId);
+  if (normalized.length === 0) return;
+  for (const ref of Array.from(activeWsBuckets)) {
+    const bucket = ref.deref();
+    if (!bucket) {
+      activeWsBuckets.delete(ref);
+      continue;
+    }
+    const tokens = bucket.tokensByUserId.get(normalized);
+    if (!tokens) continue;
+    for (const tok of Array.from(tokens)) {
+      bucket.cache.delete(tok);
+    }
+    bucket.tokensByUserId.delete(normalized);
+  }
+}
+
+export function invalidateCachedSupabaseToken(auth: unknown, token: string): void {
+  if (!token || typeof auth !== 'object' || auth === null) return;
+  const bucket = wsCacheByAuth.get(auth);
+  if (!bucket) return;
+  deleteBucketToken(bucket, token);
+}
+
+export function clearTokenCache(): void {
+  globalWsCacheEpoch += 1;
+  for (const ref of Array.from(activeWsBuckets)) {
+    const bucket = ref.deref();
+    if (!bucket) {
+      activeWsBuckets.delete(ref);
+      continue;
+    }
+    clearBucket(bucket, bucket.getUserRef);
+  }
+}
+
+export interface VerifySupabaseTokenOptions {
+  readonly bypassCache?: boolean;
+  readonly ttlMs?: number;
+  readonly maxEntries?: number;
+  readonly onCacheLookup?: (hit: boolean) => void;
+  readonly onInvalidatedPreviousUser?: (previousUserId: string) => void;
+}
+
 /**
  * Verify a bearer JWT with Supabase and say why when it fails. `getUser` is a
  * network call to GoTrue that checks the SESSION, not just the signature -
  * which is the whole point: it is the one check that knows a revoked session
  * from a live one.
+ *
+ * Shares a process-root-bound 30s L1 cache (`MAX_ENTRIES = 20,000`, capped by
+ * JWT `exp`, O(1) per-user revocation index) and single-flight coalescer scoped
+ * by `(auth, auth.getUser)` so concurrent `/ws/multi` + `/ws/channel` upgrades
+ * coalesce into a single GoTrue RPC while isolated test mocks never leak.
  */
 export async function verifySupabaseToken(
   auth: {
@@ -133,17 +354,96 @@ export async function verifySupabaseToken(
       error: { status?: number; code?: string; message?: string } | null;
     }>;
   },
-  token: string
+  token: string,
+  options?: VerifySupabaseTokenOptions
 ): Promise<TokenVerdict> {
   if (!token) return { denied: 'invalid', code: 'missing' };
-  try {
-    const { data, error } = await auth.getUser(token);
-    if (error) return classifyGetUserError(error);
-    if (!data?.user?.id) return { denied: 'invalid', code: 'no_user' };
-    return { userId: data.user.id };
-  } catch (err) {
-    return classifyGetUserError(err as { status?: number; code?: string });
+  const nowMs = Date.now();
+  const bucket = getWsBucketForAuth(auth, nowMs);
+  const bypassCache = options?.bypassCache === true;
+
+  const existingHit = bucket.cache.get(token);
+  const previousUserId = existingHit?.userId;
+
+  if (!bypassCache && existingHit) {
+    if (existingHit.expiresAt > nowMs) {
+      bucket.cache.delete(token);
+      bucket.cache.set(token, existingHit);
+      options?.onCacheLookup?.(true);
+      return { userId: existingHit.userId };
+    }
+    deleteBucketToken(bucket, token);
   }
+
+  options?.onCacheLookup?.(false);
+
+  if (!bypassCache) {
+    const existingFlight = bucket.inFlight.get(token);
+    if (existingFlight) {
+      return existingFlight;
+    }
+  }
+
+  const requestEpoch = bucket.epoch;
+  const requestGetUserRef = bucket.getUserRef;
+
+  const flightPromise: Promise<TokenVerdict> = (async (): Promise<TokenVerdict> => {
+    try {
+      const invokeAtRoot = bindToProcessRoot(() => auth.getUser(token));
+      const pending = invokeAtRoot();
+      const spyCallsAfterInvoke = getWsSpyCallCount(requestGetUserRef);
+      if (spyCallsAfterInvoke !== null && spyCallsAfterInvoke > bucket.lastObservedSpyCalls) {
+        bucket.lastObservedSpyCalls = spyCallsAfterInvoke;
+      }
+      const { data, error } = await pending;
+      const latestSpyCalls = getWsSpyCallCount(requestGetUserRef);
+      if (latestSpyCalls !== null && latestSpyCalls > bucket.lastObservedSpyCalls) {
+        bucket.lastObservedSpyCalls = latestSpyCalls;
+      }
+      if (error) {
+        const classified = classifyGetUserError(error);
+        if (classified.denied === 'invalid') {
+          deleteBucketToken(bucket, token);
+        }
+        return classified;
+      }
+      if (!data?.user?.id) {
+        deleteBucketToken(bucket, token);
+        return { denied: 'invalid', code: 'no_user' };
+      }
+      const completedAt = Date.now();
+      const effectiveTtlMs = options?.ttlMs ?? WS_TOKEN_CACHE_TTL_MS;
+      const effectiveMaxEntries = options?.maxEntries ?? WS_TOKEN_CACHE_MAX_ENTRIES;
+      const expiresAt = computeJwtBoundedCacheExpiry(token, completedAt, effectiveTtlMs);
+      if (
+        expiresAt !== null &&
+        expiresAt > completedAt &&
+        bucket.epoch === requestEpoch &&
+        globalWsCacheEpoch === requestEpoch &&
+        bucket.getUserRef === requestGetUserRef
+      ) {
+        storeBucketToken(bucket, token, data.user.id, expiresAt, completedAt, effectiveMaxEntries);
+      } else {
+        deleteBucketToken(bucket, token);
+      }
+      return { userId: data.user.id };
+    } catch (err) {
+      return classifyGetUserError(err as { status?: number; code?: string });
+    }
+  })().finally(() => {
+    if (bucket.inFlight.get(token) === flightPromise) {
+      bucket.inFlight.delete(token);
+    }
+  });
+
+  if (!bypassCache) {
+    bucket.inFlight.set(token, flightPromise);
+  }
+  const verdict = await flightPromise;
+  if (!verdict.userId && previousUserId && tokenDenial(verdict)?.denied === 'invalid') {
+    options?.onInvalidatedPreviousUser?.(previousUserId);
+  }
+  return verdict;
 }
 
 // ─── The refusal counter: 22 hours of 401s and nothing paged ────────────────

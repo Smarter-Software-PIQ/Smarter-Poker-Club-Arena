@@ -43,6 +43,7 @@ function evictSessionVerdictCache(userId: string): void {
 }
 import { noteRefusedCredential, requestAddress } from '../security/decoyCredentials.js';
 import { failedTokenGuard } from './failedTokenGuard.js';
+import { computeJwtBoundedCacheExpiry } from '../transport/wsHelpers.js';
 
 const AUTH_CACHE_TTL_MS = 60_000; // 60s — tradeoff: faster response vs less-fresh revocation
 export const AUTH_CACHE_MAX_ENTRIES = 10_000;
@@ -53,25 +54,73 @@ export const AUTH_CACHE_MAX_ENTRIES = 10_000;
  * address is sending made-up tokens.
  */
 const KNOWN_TOKEN_TTL_MS = 10 * 60_000;
-const authCache = new Map<string, { userId: string; expiresAt: number; knownUntil: number }>();
+interface HttpAuthCacheEntry {
+  userId: string;
+  normalizedUserId: string;
+  expiresAt: number;
+  knownUntil: number;
+}
+const authCache = new Map<string, HttpAuthCacheEntry>();
+const tokensByUserId = new Map<string, Set<string>>();
 // Coalesce concurrent verifications of the same token (single-flight).
 const inFlight = new Map<string, Promise<TokenCheck>>();
+
+function normalizeHttpAuthUserId(userId: string): string {
+  return userId.trim().toLowerCase();
+}
+
+function deleteHttpAuthToken(token: string): void {
+  const existing = authCache.get(token);
+  if (!existing) return;
+  authCache.delete(token);
+  const set = tokensByUserId.get(existing.normalizedUserId);
+  if (set) {
+    set.delete(token);
+    if (set.size === 0) tokensByUserId.delete(existing.normalizedUserId);
+  }
+}
+
+function setHttpAuthToken(token: string, entry: HttpAuthCacheEntry): void {
+  deleteHttpAuthToken(token);
+  authCache.set(token, entry);
+  if (entry.normalizedUserId.length > 0) {
+    let set = tokensByUserId.get(entry.normalizedUserId);
+    if (!set) {
+      set = new Set<string>();
+      tokensByUserId.set(entry.normalizedUserId, set);
+    }
+    set.add(token);
+  }
+}
 
 function boundAuthCacheBeforeInsert(now: number): void {
   if (authCache.size < AUTH_CACHE_MAX_ENTRIES) return;
   for (const [key, entry] of authCache) {
-    if (entry.knownUntil <= now) authCache.delete(key);
+    if (entry.knownUntil <= now) deleteHttpAuthToken(key);
     if (authCache.size < AUTH_CACHE_MAX_ENTRIES) return;
   }
   while (authCache.size >= AUTH_CACHE_MAX_ENTRIES) {
     const oldest = authCache.keys().next().value;
     if (oldest === undefined) break;
-    authCache.delete(oldest);
+    deleteHttpAuthToken(oldest);
   }
+}
+
+export function invalidateHttpAuthCacheForUser(userId: string): void {
+  if (typeof userId !== 'string') return;
+  const normalized = normalizeHttpAuthUserId(userId);
+  if (normalized.length === 0) return;
+  const tokens = tokensByUserId.get(normalized);
+  if (!tokens) return;
+  for (const token of Array.from(tokens)) {
+    authCache.delete(token);
+  }
+  tokensByUserId.delete(normalized);
 }
 
 export function clearHttpAuthCacheForTests(): void {
   authCache.clear();
+  tokensByUserId.clear();
   inFlight.clear();
 }
 
@@ -94,13 +143,17 @@ async function verifyWithGoTrue(token: string): Promise<TokenCheck> {
     }
     if (!data?.user?.id) return 'refused';
     const at = Date.now();
-    authCache.delete(token);
-    boundAuthCacheBeforeInsert(at);
-    authCache.set(token, {
-      userId: data.user.id,
-      expiresAt: at + AUTH_CACHE_TTL_MS,
-      knownUntil: at + KNOWN_TOKEN_TTL_MS,
-    });
+    deleteHttpAuthToken(token);
+    const expiresAt = computeJwtBoundedCacheExpiry(token, at, AUTH_CACHE_TTL_MS);
+    if (expiresAt !== null && expiresAt > at) {
+      boundAuthCacheBeforeInsert(at);
+      setHttpAuthToken(token, {
+        userId: data.user.id,
+        normalizedUserId: normalizeHttpAuthUserId(data.user.id),
+        expiresAt,
+        knownUntil: Math.max(expiresAt, at + KNOWN_TOKEN_TTL_MS),
+      });
+    }
     return { userId: data.user.id };
   } catch {
     return 'unknown';
@@ -154,7 +207,7 @@ export async function authenticateRequest(
   if (check === 'refused') {
     failedTokenGuard.noteRefusal(address);
     if (cached?.userId) {
-      authCache.delete(token);
+      deleteHttpAuthToken(token);
       evictSessionVerdictCache(cached.userId);
     }
   }
@@ -179,6 +232,6 @@ setInterval(() => {
   const now = Date.now();
   for (const [token, entry] of authCache) {
     // Kept past its trust (expiresAt) only as a known token; never served from here once expired.
-    if (entry.knownUntil <= now) authCache.delete(token);
+    if (entry.knownUntil <= now) deleteHttpAuthToken(token);
   }
 }, 30_000).unref();

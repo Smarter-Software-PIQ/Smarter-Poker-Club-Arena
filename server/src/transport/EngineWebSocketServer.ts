@@ -78,6 +78,9 @@ import {
   parseTableIdFromPath,
   extractBearerToken,
   verifySupabaseToken,
+  invalidateTokenCacheForUser,
+  invalidateCachedSupabaseToken,
+  clearTokenCache,
   authRejectionReason,
   tokenDenial,
   recordWsAuthRefusal,
@@ -94,6 +97,7 @@ import {
   type TokenVerdict,
   type TokenDenial,
 } from './wsHelpers.js';
+import { invalidateHttpAuthCacheForUser } from '../http/auth.js';
 import { EngineTelemetry } from '../engine/EngineTelemetry.js';
 import { noteRefusedCredential } from '../security/decoyCredentials.js';
 import {
@@ -106,7 +110,7 @@ export const SHUTDOWN_CLOSE_GRACE_MS = 3_000;
 
 // Re-export helpers so existing imports keep working. Tests pull them from
 // wsHelpers.js directly to avoid the Supabase-at-import-time side effect.
-export { parseTableIdFromPath, extractBearerToken };
+export { parseTableIdFromPath, extractBearerToken, invalidateTokenCacheForUser, clearTokenCache };
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -486,56 +490,35 @@ const TABLE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
  */
 const TOKEN_CACHE_TTL_MS = 30_000;
 const TOKEN_CACHE_MAX = 20_000;
-const tokenCache = new Map<string, { userId: string; verifiedAt: number }>();
 
-export function invalidateTokenCacheForUser(userId: string): void {
-  for (const [token, entry] of Array.from(tokenCache.entries())) {
-    if (entry.userId === userId) tokenCache.delete(token);
-  }
-}
-
-function cacheToken(token: string, userId: string): void {
-  // Bounded: drop the oldest insertion when full. Map preserves insertion order,
-  // so the first key is the coldest. Without this a long-lived process with
-  // rotating tokens grows this map without limit.
-  if (tokenCache.size >= TOKEN_CACHE_MAX) {
-    const oldest = tokenCache.keys().next().value;
-    if (oldest !== undefined) tokenCache.delete(oldest);
-  }
-  tokenCache.set(token, { userId, verifiedAt: Date.now() });
-}
-
-async function defaultVerifyToken(token: string): Promise<TokenVerdict> {
+async function defaultVerifyToken(
+  token: string,
+  options?: { bypassCache?: boolean }
+): Promise<TokenVerdict> {
   if (!token) return { denied: 'invalid', code: 'missing' };
-  const hit = tokenCache.get(token);
-  if (hit && Date.now() - hit.verifiedAt < TOKEN_CACHE_TTL_MS) {
-    EngineTelemetry.recordCacheHit();
-    const session = await playerSessionVerdict(hit.userId, token);
-    return session === 'alive'
-      ? { userId: hit.userId }
-      : {
-          denied: session === 'revoked' ? 'invalid' : 'unavailable',
-          code: session === 'revoked' ? 'session_not_found' : 'session_check_unavailable',
-        };
-  }
-  EngineTelemetry.recordCacheMiss();
-  const previousUserId = hit?.userId;
-  if (hit) tokenCache.delete(token);
-  // 2026-09-04: the verdict says WHY (see wsHelpers). Only successes are
-  // cached, as before - a 30s cache of "invalid" would lock a player out for
-  // 30s after they sign back in.
-  const verdict = await verifySupabaseToken(supabase.auth, token);
-  if (!verdict.userId && previousUserId && tokenDenial(verdict)?.denied === 'invalid') {
-    evictSessionVerdictCache(previousUserId);
-  }
+  const verdict = await verifySupabaseToken(supabase.auth, token, {
+    bypassCache: options?.bypassCache,
+    ttlMs: TOKEN_CACHE_TTL_MS,
+    maxEntries: TOKEN_CACHE_MAX,
+    onCacheLookup: (hit) => {
+      if (hit) EngineTelemetry.recordCacheHit();
+      else EngineTelemetry.recordCacheMiss();
+    },
+    onInvalidatedPreviousUser: (previousUserId) => {
+      evictSessionVerdictCache(previousUserId);
+    },
+  });
   if (verdict.userId) {
     const session = await playerSessionVerdict(verdict.userId, token);
-    if (session !== 'alive')
+    if (session !== 'alive') {
+      if (session === 'revoked') {
+        invalidateCachedSupabaseToken(supabase.auth, token);
+      }
       return {
         denied: session === 'revoked' ? 'invalid' : 'unavailable',
         code: session === 'revoked' ? 'session_not_found' : 'session_check_unavailable',
       };
-    cacheToken(token, verdict.userId);
+    }
   }
   return verdict;
 }
@@ -2284,11 +2267,15 @@ export class EngineWebSocketServer {
       now,
       connections: this.connections,
       path: (conn) => (conn.isMux ? 'multi' : 'table'),
-      verify: (token) => this.verifyToken(token),
+      verify: (token) =>
+        this.verifyToken === defaultVerifyToken
+          ? defaultVerifyToken(token, { bypassCache: true })
+          : this.verifyToken(token),
       close: (ws, code, reason) => {
         const conn = this.connections.get(ws);
         if (conn?.userId) {
           invalidateTokenCacheForUser(conn.userId);
+          invalidateHttpAuthCacheForUser(conn.userId);
           evictSessionVerdictCache(conn.userId);
         }
         try {

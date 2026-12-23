@@ -122,6 +122,11 @@ import {
   smallerFieldApplies,
 } from './humanDemandHorseSupply.js';
 import { tournamentHumanEntered } from './tournamentHumanEntry.js';
+import {
+  bountyGuaranteeArrivals,
+  isGuaranteedBountyMtt,
+  paidGuaranteeEntries,
+} from './bountyFieldCountsEveryPaidEntry.js';
 import { engineRuntimeSettings } from '../engine/runtimeSettings/index.js';
 
 /** Midway Union — the union Club JAQK and Shark Club belong to. */
@@ -523,6 +528,11 @@ interface LateRegRow {
   min_players?: number | null;
   satellite_target_id?: string | null;
   satellite_target?: string | null;
+  variant?: string | null;
+  tournament_type?: string | null;
+  is_bounty?: boolean | null;
+  is_pko?: boolean | null;
+  is_mystery_bounty?: boolean | null;
 }
 
 /** One roster count: every entry, the live field, or entries after `afterIso`. */
@@ -570,7 +580,7 @@ export async function lateRegisterHorsesOnce(
     const { data: rows, error } = await supabase
       .from('tournaments')
       .select(
-        'id, name, status, format_contract, start_time, started_at, current_level, late_reg_levels, rebuy_levels, late_reg_mins, buy_in_amount, buy_in_fee, bounty_amount, guaranteed_prize, blind_structure, max_players, prize_pool_finalized, level_started_at, on_break, break_started_at, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, is_pinned, free_buy, min_players, satellite_target_id, satellite_target'
+        'id, name, status, format_contract, start_time, started_at, current_level, late_reg_levels, rebuy_levels, late_reg_mins, buy_in_amount, buy_in_fee, bounty_amount, guaranteed_prize, blind_structure, max_players, prize_pool_finalized, level_started_at, on_break, break_started_at, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, is_pinned, free_buy, min_players, satellite_target_id, satellite_target, variant, tournament_type, is_bounty, is_pko, is_mystery_bounty'
       )
       .eq('status', 'RUNNING')
       .eq('prize_pool_finalized', false)
@@ -637,6 +647,8 @@ export async function lateRegisterHorsesOnce(
          published (markGuaranteeShort) whether or not a new entry is legal. */
       const entryAmount = mttGuaranteeEntryAmount(t);
       let missing = 0;
+      // Whole entries already paid toward the guarantee; null is "could not tell".
+      let paidEntries: number | null = null;
       if (Number(t.guaranteed_prize) > 0) {
         const { data: funding, error: fundingError } = await supabase.rpc(
           'fn_ca_guarantee_funding',
@@ -647,6 +659,7 @@ export async function lateRegisterHorsesOnce(
           if (fundingError) throw new Error(fundingError.message);
           missing = horseOverlayRescueEntries(funding, mttGuaranteeEntryAmount(t));
           markGuaranteeShort(t.id, missing, nowMs);
+          paidEntries = paidGuaranteeEntries(funding, entryAmount);
         } catch (error) {
           reportError(error, 'HorseOverlayGuard.net_overlay_funding_unreadable');
           // An unavailable rescue read cannot cancel ordinary legal arrivals.
@@ -695,7 +708,7 @@ export async function lateRegisterHorsesOnce(
           ? null
           : await tournamentHumanEntered(t.id);
       if (!shouldContinue() || isMaintenanceFrozen()) return added;
-      let want = lateRegArrivalsFor({
+      const arrival: LateRegEvent = {
         registrationOpen: true,
         maxPlayers: t.max_players,
         tournament_id: t.id,
@@ -718,7 +731,30 @@ export async function lateRegisterHorsesOnce(
           Number(t.late_reg_levels ?? t.rebuy_levels ?? 0)
         ),
         lateEntries: late,
-      });
+      };
+      let want = lateRegArrivalsFor(arrival);
+      /* Owner December 22 (bountyFieldCountsEveryPaidEntry.ts): a bounty
+         event's guarantee counts every paid entry, rebuys and add-ons
+         included, so it asks for entrants only until those cover it. This can
+         only lower the ordinary count; the cover and rescue below still apply. */
+      if (!attendanceFloors.has(t.id) && isGuaranteedBountyMtt({ ...t })) {
+        const windowMs = Math.min(
+          arrival.lateRegMins > 0 ? arrival.lateRegMins * 60_000 : Infinity,
+          arrival.levelWindowMs && arrival.levelWindowMs > 0 ? arrival.levelWindowMs : Infinity
+        );
+        want = bountyGuaranteeArrivals({
+          ordinary: want,
+          unguaranteed: lateRegArrivalsFor({
+            ...arrival,
+            plannedField: mttPlannedField(0, entryAmount, t.id),
+          }),
+          coveringEntries: guaranteeCoveringEntries(t.guaranteed_prize, entryAmount),
+          paidEntries,
+          progress: lateRegProgress(arrival),
+          windowMs: Number.isFinite(windowMs) ? windowMs : undefined,
+          cycleMs: CYCLE_MS,
+        });
+      }
       /* Owner November 13 (after a 7,295 overlay on the Nightly 20K): while a
          guarantee is not covered by net entries, every horse is on call for
          it - off shift and rest day included (overlayCover) - and in the final
