@@ -46,8 +46,9 @@ Each of these now mends itself: bounded backoff (1s, 2s, 4s, 8s), then one autom
 ## 7. First paint was over its budget on main
 
 - **Broke:** the `Production Build` check refused every client change: main itself measured 320.5 kB gzipped against 320 kB (this work adds 0.15 kB).
-- **Change:** `ClubAnnouncementBanner` loads after first paint. It reads its own announcements when it mounts and prints nothing until they answer, so nothing a player sees changes. The entry is 317.6 kB; the limit was not raised.
-- **Guard:** the banner is removed from `entry-chunk-baseline.json`, so a static import of it fails `entry-chunk-delta.mjs`.
+- **Change:** `ClubArenaWelcomeModal` loads only for a player who has not accepted it yet. Its decision (`useClubArenaWelcome`) stays at boot, in its own file, the way `useCompleteProfile` already works. The entry is 319 kB; the limit was not raised.
+- **Tried first and withdrawn:** deferring `ClubAnnouncementBanner` moved `titleCase` and `useIsMounted` into chunks of their own, which put the Stats Analysis tab 10 bytes over its 7 KB budget. `check:stats-budgets` caught it.
+- **Guard:** the modal is removed from `entry-chunk-baseline.json`, so a static import of it fails `entry-chunk-delta.mjs`.
 
 ## Not changed, and why
 
