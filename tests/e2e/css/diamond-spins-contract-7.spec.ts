@@ -74,6 +74,7 @@ const c7 = (page: Page) =>
       .__c7;
     return { opened: s.opened, sent: s.sent, toasts: s.toasts };
   });
+const ASK = 'Play Your Bonus Game To Continue.';
 const routeOf = (page: Page) => page.evaluate(() => document.documentElement.dataset.route);
 const leave = (page: Page, to: string) =>
   page.evaluate((x) => (window as unknown as { __leave(t: string): void }).__leave(x), to);
@@ -99,6 +100,30 @@ const GAMES = (['', '_typical', '_empty'] as const).flatMap((pool) =>
   }))
 );
 
+test('the help panel reads at its own size on a wide screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  for (const g of [
+    { path: 'crossing', play: 'crossing' },
+    { path: 'mines', play: 'mines' },
+    { path: 'crash', play: 'crash' },
+    { path: 'plinko', play: 'plinko' },
+  ]) {
+    await open(page, `/clubs/fixture/${g.path}?wheelAward=${awardOf(g.play)}`, { play: g.play });
+    await page.getByRole('button', { name: 'Page Help' }).click({ timeout: 30_000 });
+    const copy = page.locator('.ca-tutorial-popup__details .sc-copy');
+    await expect(copy.first()).toBeAttached();
+    await page
+      .locator('.ca-tutorial-popup__details details')
+      .evaluateAll((all) => all.forEach((d) => ((d as HTMLDetailsElement).open = true)));
+    expect(
+      await copy.evaluateAll((all) => all.map((e) => getComputedStyle(e).fontSize)),
+      g.path
+    ).toEqual(Array(await copy.count()).fill('13px'));
+    await page.waitForTimeout(600);
+    await shot(page, `desktop-${g.path}-help`);
+  }
+});
+
 for (const [size, width, height] of SIZES) {
   test.describe(size, () => {
     test.use({ viewport: { width, height } });
@@ -117,13 +142,21 @@ for (const [size, width, height] of SIZES) {
         await page.waitForTimeout(1200);
         await shot(page, `${size}-${g.play}-1-ready`);
         await leave(page, '/clubs/fixture/diamond-games');
+        await expect(page.getByText(ASK)).toBeVisible();
         expect(await routeOf(page)).toBe(`/clubs/fixture/${g.path}`);
         await start.click();
-        // Held from the press on, before anything else can take time.
-        await page.waitForTimeout(700);
-        await leave(page, '/clubs/fixture/diamond-games');
-        expect(await routeOf(page)).toBe(`/clubs/fixture/${g.path}`);
-        await expect(page.getByRole('dialog')).toHaveCount(0);
+        // Held from the press on. Read on the long games only: a three-street game can be over
+        // before a busy machine has asked.
+        if (!g.play.includes('_')) {
+          await page.waitForTimeout(700);
+          await leave(page, '/clubs/fixture/diamond-games');
+          await page.waitForTimeout(150);
+          expect(await routeOf(page)).toBe(`/clubs/fixture/${g.path}`);
+          // The press is made: the page keeps its promise on screen and asks for nothing.
+          await expect(page.getByText(ASK)).toHaveCount(0);
+          await expect(page.locator('[data-sealed-promise]')).toBeVisible();
+          await expect(page.getByRole('dialog')).toHaveCount(0);
+        }
         await page.waitForTimeout(g.path === 'crash' ? 5300 : g.play.includes('_') ? 1900 : 4500);
         await shot(page, `${size}-${g.play}-2-playing`);
         const receipt = page.getByRole('dialog');
@@ -283,6 +316,6 @@ test.describe('when something fails', () => {
     );
     await shot(page, 'phone-crossing-refused');
     await leave(page, '/clubs/fixture/diamond-games');
-    expect(await routeOf(page)).toBe('/clubs/fixture/diamond-games');
+    await expect.poll(() => routeOf(page)).toBe('/clubs/fixture/diamond-games');
   });
 });

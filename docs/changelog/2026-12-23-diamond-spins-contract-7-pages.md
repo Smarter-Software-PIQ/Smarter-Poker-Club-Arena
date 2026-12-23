@@ -9,3 +9,7 @@ The pages for wheel contract 7, approved by the owner on 2026-12-23. **While `di
 - **Returns** on the wheel's operator page: collected, paid and returned, per game and per day, with paid, free and horse spins apart, the prize pool, and the horses' daily limit.
 
 Tests: `tests/e2e/css/diamond-spins-contract-7.spec.ts` plays every game on the shipping pages with an empty, a typical and a full pool, on receipts the real SQL functions wrote; `tests/components/diamondSpinsContract7Controls.test.tsx`; and the contract 6 journeys in `diamond-spins-must-play-self-heal.spec.ts`, unchanged.
+
+The held-exit line asks for a press only before the press: while a sealed game plays itself the
+page keeps the pool-honest promise on screen. The help panel of all four games reads at its own size
+(13px) on a wide screen; its last paragraph was sized to the window, 47px at 1280.

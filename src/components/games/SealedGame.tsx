@@ -322,7 +322,12 @@ export default function SealedGame({
     cannotPlay,
     unreachable: heal.unreachable,
   });
-  release.current = useLiveBonusGuard(holding, () => setNotice(PLAY_TO_CONTINUE));
+  // The line asks for the one press. Once it is made the game is playing itself,
+  // so a held exit has nothing to ask for and the promise stays on screen.
+  const pressed = round !== null || starting || unsettled;
+  release.current = useLiveBonusGuard(holding, () => {
+    if (!pressed) setNotice(PLAY_TO_CONTINUE);
+  });
   const awardId = award?.id;
   useEffect(() => {
     if (!awardId) return;
@@ -514,7 +519,7 @@ export default function SealedGame({
           />
         )}
         <div className={styles.readout} role="status" aria-live="polite">
-          {notice && holding ? (
+          {notice && holding && !pressed ? (
             <span className="sc-copy">{notice}</span>
           ) : (
             <>
