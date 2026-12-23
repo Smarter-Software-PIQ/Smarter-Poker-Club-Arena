@@ -79,7 +79,11 @@ import PersistentTableLayer from './components/table/PersistentTableLayer';
 import BusToastBridge from './components/common/BusToastBridge';
 import { ConfirmHost } from './components/common/confirmDialog';
 import { SignUpHost } from './components/tournament/signUpDialog';
-import { MaintenanceBreakDialogHost } from './components/tournament/maintenanceBreakDialog';
+const MaintenanceBreakDialogHost = lazyWithRetry(() =>
+  import('./components/tournament/maintenanceBreakDialog').then((m) => ({
+    default: m.MaintenanceBreakDialogHost,
+  }))
+);
 import { GlobalBalanceSync } from './core/useGlobalBalanceSync';
 import { HeaderAppearanceSync } from './hooks/useHeaderAppearanceSync';
 const ProfileAccountSync = lazyWithRetry(() =>
@@ -746,7 +750,9 @@ function FullApp() {
           and it must be reachable from the club lobby, the tournament page, XMTT
           and union games alike, not only from the tournament details route. */}
         <SignUpHost />
-        <MaintenanceBreakDialogHost />
+        <Suspense fallback={null}>
+          <MaintenanceBreakDialogHost />
+        </Suspense>
         {/* Dan 2026-08-18: Session Complete now pops in the LOBBY, so its host
           lives outside <Routes> - it has to survive the navigate() off the
           table, and "the lobby" is HomePage OR ClubHomePage (which now serves

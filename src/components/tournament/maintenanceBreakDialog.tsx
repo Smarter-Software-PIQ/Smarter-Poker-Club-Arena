@@ -33,15 +33,21 @@ interface ActiveDialog {
 }
 
 let openDialog: ((req: ActiveDialog) => void) | null = null;
+let pendingDialog: ActiveDialog | null = null;
 let counter = 0;
 
 /**
  * Open the maintenance break popup with live countdown timer.
- * Safe no-op when the host is not mounted (e.g. isolated hook unit tests).
+ * Safe no-op when the host is not mounted (e.g. isolated hook unit tests);
+ * if the lazy host is still mounting, holds the request until it attaches.
  */
 export function showMaintenanceBreakDialog(opts: MaintenanceBreakDialogOptions = {}): void {
-  if (!openDialog) return;
-  openDialog({ id: ++counter, opts });
+  const req: ActiveDialog = { id: ++counter, opts };
+  if (openDialog) {
+    openDialog(req);
+  } else {
+    pendingDialog = req;
+  }
 }
 
 export function MaintenanceBreakDialogHost() {
@@ -51,6 +57,11 @@ export function MaintenanceBreakDialogHost() {
 
   useEffect(() => {
     openDialog = (req) => setActive(req);
+    if (pendingDialog) {
+      const queued = pendingDialog;
+      pendingDialog = null;
+      setActive(queued);
+    }
     return () => {
       openDialog = null;
     };

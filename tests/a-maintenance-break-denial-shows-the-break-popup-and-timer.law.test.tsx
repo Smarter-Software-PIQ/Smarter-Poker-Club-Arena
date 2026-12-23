@@ -217,7 +217,7 @@ describe('anti-regression source invariants', () => {
 
   it('SignUpDialog shows the live maintenance break notice and disables Confirm when frozen', () => {
     const signup = src('src/components/tournament/signUpDialog.tsx');
-    expect(signup).toContain('useEntryFreeze()');
+    expect(signup).toContain("import('../../hooks/useEntryFreeze')");
     expect(signup).toContain('signup-maintenance-break-notice');
     expect(signup).toContain('We Are On A 5-Minute Maintenance Break.');
     expect(signup).toContain('disabled: short || missingCurrency || isMaintenanceFrozen');

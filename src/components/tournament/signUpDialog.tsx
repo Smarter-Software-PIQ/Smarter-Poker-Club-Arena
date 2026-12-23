@@ -84,8 +84,6 @@ import { SpadeConsole } from '../console/SpadeConsole';
 import { formatBuyIn, money, moneyExact, totalBuyIn } from '../../utils/buyIn';
 import { reportError } from '../../utils/errorReporter';
 import { freeBuyTicketCardValue, type FreeBuyTicketBook } from '../../utils/freeBuyTickets';
-import { useEntryFreeze } from '../../hooks/useEntryFreeze';
-import { formatClock } from '../../utils/entryFreeze';
 import { formatPrizeAtUnit, moneyWordAtUnit } from '../../utils/format';
 import { CHIP_UNIT_CENTS, DIAMOND_UNIT_CENTS } from '../../../server/src/tournament/tournamentUnit';
 import {
@@ -494,8 +492,53 @@ function SignUpDialogCard({
   pricedInDiamonds: boolean;
   pricedInChips: boolean;
 }) {
-  const entryFreeze = useEntryFreeze();
-  const isMaintenanceFrozen = entryFreeze.freeze.frozen;
+  const [entryFreeze, setEntryFreeze] = useState<{
+    frozen: boolean;
+    label: string | undefined;
+    clock: string | null;
+  }>({ frozen: false, label: undefined, clock: null });
+
+  useEffect(() => {
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+    let tick: ReturnType<typeof setInterval> | null = null;
+
+    void Promise.all([
+      import('../../hooks/useEntryFreeze'),
+      import('../../utils/entryFreeze'),
+      import('../../utils/serverClock'),
+    ])
+      .then(([freezeMod, utilMod, clockMod]) => {
+        if (cancelled) return;
+        const sync = () => {
+          const freeze = freezeMod.getEntryFreeze();
+          const now = clockMod.serverNow();
+          const secondsLeft =
+            freeze.frozen && freeze.endsAtMs !== null && freeze.endsAtMs > now
+              ? utilMod.secondsUntil(freeze.endsAtMs, now)
+              : null;
+          setEntryFreeze({
+            frozen: freeze.frozen,
+            label: utilMod.entryFreezeLabel(freeze, now),
+            clock: secondsLeft !== null ? utilMod.formatClock(secondsLeft) : null,
+          });
+        };
+        unsub = freezeMod.subscribeEntryFreeze(sync);
+        sync();
+        tick = setInterval(sync, 1000);
+      })
+      .catch(() => {
+        /* entry freeze guard is still enforced server-side */
+      });
+
+    return () => {
+      cancelled = true;
+      unsub?.();
+      if (tick) clearInterval(tick);
+    };
+  }, []);
+
+  const isMaintenanceFrozen = entryFreeze.frozen;
   const o = current.opts;
   const id = current.id;
   const balance = wallet?.id === id ? wallet.balance : null;
@@ -674,8 +717,8 @@ function SignUpDialogCard({
               role="alert"
               data-testid="signup-maintenance-break-notice"
             >
-              {entryFreeze.secondsLeft !== null
-                ? `We Are On A 5-Minute Maintenance Break. You Can Register In ${formatClock(entryFreeze.secondsLeft)}.`
+              {entryFreeze.clock !== null
+                ? `We Are On A 5-Minute Maintenance Break. You Can Register In ${entryFreeze.clock}.`
                 : 'We Are On A Short Maintenance Break. Registration Will Reopen Shortly.'}
             </p>
           )}
