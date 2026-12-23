@@ -408,7 +408,7 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.fn_ca_signup_bonus(uuid)', '3f82e89ea6036e961a494e77c2e0b78f'),
-    ('public.fn_sp_vip_signup_promo_claim_chips(uuid)', 'cc9a531ceb2b2759b0c67242c3bee171'),
+    ('public.fn_sp_vip_signup_promo_claim_chips(uuid)', 'c554f2cd7cf54128bfae5a6dffd3da95'),
     ('public.fn_ca_kingfish_signup_bonus_on_event()', 'd6c32fdc3c9fa9cdb3bf76f1bfafee81'),
     ('public.fn_ca_signup_bonus_on_member()', 'b887ec3a7f790344e7ec3d94f69cf49f'),
     ('public.fn_bankroll_challenge_my_status()', '5b1d4603bb5e96daaa9fec8398e76e8f')
