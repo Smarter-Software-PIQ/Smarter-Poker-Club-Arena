@@ -18,7 +18,8 @@
 --   day_5, day_6, day_7   while the week runs, on its 5th, 6th and 7th day (24-hour
 --                         days from the first seat), one a Chicago date at most
 --   ended                 the first visit after it ended, whenever that is
---   day_14                once, during the 14th day, to somebody shown 'ended' before it
+--   day_14                one reminder, on the first visit from day 14 to the end of day 21,
+--                         to somebody shown 'ended' before day 14
 --   and nothing after that
 --
 -- NOT DUE: the free week is switched off; the player has VIP or a running pass; a card
@@ -119,10 +120,11 @@ BEGIN
     RETURN;
   ELSIF NOT EXISTS (SELECT 1 FROM public.vip_week_offers o WHERE o.user_id = p_user_id AND o.moment = 'ended') THEN
     v_next := 'ended';
-  ELSIF p_at >= v_week.s + interval '312 hours' AND p_at < v_week.s + interval '336 hours'
+  ELSIF p_at >= v_week.s + interval '312 hours' AND p_at < v_week.s + interval '504 hours'
     AND NOT EXISTS (SELECT 1 FROM public.vip_week_offers o
                      WHERE o.user_id = p_user_id
-                       AND (o.moment = 'day_14' OR o.shown_at >= v_week.s + interval '312 hours')) THEN
+                       AND (o.moment = 'day_14'
+                            OR (o.moment = 'ended' AND o.shown_at >= v_week.s + interval '312 hours'))) THEN
     v_next := 'day_14';
   END IF;
   IF v_next IS NULL THEN

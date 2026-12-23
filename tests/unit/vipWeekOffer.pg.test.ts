@@ -26,8 +26,8 @@ const OFFER = named('the_free_week_ends_with_one_offer_shown_when_due');
 
 /**
  * Owner, December 23, 2026: put the $1 card in front of a player when the free week expires, in the
- * app only. Days 5, 6 and 7, once a day; the first visit after it ends; one reminder on day 14; then
- * nothing. Never to a VIP, never in a seat, never while the free week is off, and the server keeps
+ * app only. Days 5, 6 and 7, once a day; the first visit after it ends; one reminder on the first visit from
+ * day 14 to day 21; then nothing. Never to a VIP, never in a seat, never while the free week is off, and the server keeps
  * what was shown.
  *
  * Runs the real migrations on a private PostgreSQL server and moves the player's week, not the clock.
@@ -103,6 +103,11 @@ it('shows the card when the week runs out, once each time, and to nobody else', 
       `UPDATE public.vip_week_offers SET shown_on = shown_on - 1, shown_at = shown_at - interval '1 day' WHERE user_id = '${id}'`
     );
 
+  /** They were shown the ended state two hours after their week, whenever that week was. */
+  const endedOnDay8 = (id: string) =>
+    sql(`UPDATE public.vip_week_offers o SET shown_at = t.started_at + interval '170 hours'
+      FROM public.vip_trials t WHERE t.user_id = o.user_id AND o.user_id = '${id}' AND o.moment = 'ended'`);
+
   let started = false;
   try {
     run('initdb', ['-D', data, '-A', 'trust']);
@@ -176,11 +181,20 @@ it('shows the card when the week runs out, once each time, and to nobody else', 
     expect(due(first), 'day 13').toBe('- nothing_due');
     since(first, '313 hours');
     expect(due(first)).toBe('day_14 due');
-    since(first, '336 hours 1 minute');
-    expect(due(first), 'day 15, never seen on day 14').toBe('- nothing_due');
-    since(first, '313 hours');
+    // Missed on day 14: the first visit up to the end of day 21, then never.
+    for (const [ago, answer] of [
+      ['336 hours 1 minute', 'day_14 due'],
+      ['503 hours 59 minutes', 'day_14 due'],
+      ['504 hours 1 minute', '- nothing_due'],
+    ]) {
+      since(first, ago);
+      endedOnDay8(first);
+      expect(due(first), ago).toBe(answer);
+    }
+    since(first, '400 hours');
+    endedOnDay8(first);
     expect(show(first, 'day_14')).toBe('day_14');
-    for (const ago of ['314 hours', '337 hours', '90 days']) {
+    for (const ago of ['401 hours', '430 hours', '503 hours', '90 days']) {
       nextDate(first);
       since(first, ago);
       expect(due(first), `nothing after day 14: ${ago}`).toBe('- nothing_due');

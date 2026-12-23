@@ -7,7 +7,7 @@ decides when a player is shown the VIP card at the end of the free week, and wri
 
 - Days 5, 6 and 7 of the week, by the player's own clock, at most one a Chicago date.
 - The first visit after it ended.
-- One reminder during day 14. Nothing after that. A player not seen that day is not chased.
+- One reminder, on the first visit from day 14 to the end of day 21. Nothing after that.
 
 Not due: the free week is off, the player has VIP or a running pass, a card payment is open or
 unsettled, they are in a seat or a Lightning pool, or they were a VIP after the week ended. None of
