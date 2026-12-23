@@ -17,6 +17,7 @@ import {
   useRef,
   useCallback,
   Suspense,
+  lazy,
   Component,
   useMemo,
   type ReactNode,
@@ -82,6 +83,11 @@ const CreateClubModal = lazyWithRetry(() => import('../components/modals/CreateC
 const JoinClubModal = lazyWithRetry(() => import('../components/modals/JoinClubModal'));
 const DailyBonusEntry = lazyWithRetry(() => import('../components/daily-bonus/DailyBonusEntry'));
 const FindPlayerModal = lazyWithRetry(() => import('../components/modals/FindPlayerModal'));
+/* The VIP card at the end of the free week. Optional: a chunk that will not load shows nothing,
+   and never costs the lobby a reload. */
+const VipWeekOffer = lazy(() =>
+  import('../components/vip/VipWeekOffer').catch(() => ({ default: () => null }))
+);
 
 const SWR_CACHE_TTL = 60 * 60 * 1000; // 1 hour — skip stale cache from old sessions
 
@@ -1772,6 +1778,9 @@ export default function HomePage() {
     <HomePageErrorBoundary>
       <PendingInviteForward />
       <HomePageInner />
+      <Suspense fallback={null}>
+        <VipWeekOffer />
+      </Suspense>
     </HomePageErrorBoundary>
   );
 }
