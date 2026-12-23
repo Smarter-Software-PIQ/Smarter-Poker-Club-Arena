@@ -120,10 +120,15 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
           onDismissRef.current();
         }, 500); // Wait for fade-out
       },
-      // Dan 2026-08-23: a level change is INFORMATION, not an event. It gets
-      // the short banner treatment and gets out of the way; the moments that
-      // genuinely deserve the table's full attention keep the long beat.
-      type === 'level_up' ? 2600 : type === 'mystery_bounty_revealed' ? 5000 : 4000
+      // Dan 2026-08-23 / 2026-12-23: level changes and hand-for-hand notices
+      // are top-of-page banners that get out of the way during live hands.
+      type === 'level_up'
+        ? 2600
+        : type === 'hand_for_hand'
+          ? 3000
+          : type === 'mystery_bounty_revealed'
+            ? 5000
+            : 4000
     );
     return () => {
       // (b) BOTH timers. The cleanup used to clear only the outer one, so a
@@ -260,7 +265,10 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
    * forming, a mystery bounty opening - keep the cinematic treatment, because
    * those happen once.
    */
-  const compact = type === 'level_up';
+  // Dan 2026-08-23 & 2026-12-23: level changes AND hand-for-hand notices must
+  // NEVER cover or blur the live felt. Both ride in as a compact top-of-page
+  // banner with pointer-events: none.
+  const compact = type === 'level_up' || type === 'hand_for_hand';
 
   return (
     <div

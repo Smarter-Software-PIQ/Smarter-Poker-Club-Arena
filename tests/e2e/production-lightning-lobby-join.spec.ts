@@ -1,3 +1,4 @@
+import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { openLobbyGameSection } from './support/lobbyGameSections';
 import { lobbyTabLabel } from './support/lobbyGameTabs';
 /**
@@ -18,6 +19,13 @@ import { expect, test } from '@playwright/test';
 import { CLUB_ENTRY_MESSAGE_NAME, prepareCashLobbyActions } from './support/cashLobbyOverlays';
 import { diamondEntryRead, settleDiamondSpinsOffer } from './support/diamondInvitationOffer';
 import { expectLightningLobbyRows, watchLightningLobby } from './support/lightningLobbyRows';
+
+test.beforeAll(async () => {
+  if (process.env.E2E_REQUIRE_AUTH === '1') {
+    test.setTimeout(TABLE_READINESS_TIMEOUT);
+    await requirePlayableTables();
+  }
+});
 
 const club = process.env.E2E_LIGHTNING_CLUB_ID || '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3';
 const MONEY_RPCS = new Set([

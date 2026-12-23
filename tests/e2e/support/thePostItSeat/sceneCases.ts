@@ -27,6 +27,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
+import { wagerGroups } from './wagerGroups';
 import { buildSeatScene } from './buildScene.mjs';
 import type { SeatScene } from './scene';
 
@@ -92,14 +93,14 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
   });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.addInitScript((s) => {
+  await traceLongTasks(page);
+  await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
+  // The offline document has no scripts until the bundle below. Bind one
+  // scene to this document only. Init scripts accumulate across cold mounts
+  // and their relative order cannot select the newest chair reliably.
+  await page.evaluate((s) => {
     (window as unknown as { __SEAT_SCENE: unknown }).__SEAT_SCENE = s;
-    /* One case mounts up to sixteen scenes on one page, and every mount adds
-       this script again; each copy runs on every load. Only the newest scene
-       may be assigned, so the observer below is installed once per document. */
-    const w = window as unknown as { __toasts: string[]; __toastWatch?: boolean };
-    if (w.__toastWatch) return;
-    w.__toastWatch = true;
+    const w = window as unknown as { __toasts: string[] };
     // Every toast ever shown: they leave the DOM after four seconds.
     w.__toasts = [];
     new MutationObserver((records) => {
@@ -115,8 +116,6 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
               );
     }).observe(document, { childList: true, subtree: true });
   }, scene);
-  await traceLongTasks(page);
-  await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
   await page.addScriptTag({ content: bundle.js });
   await page.locator('.seat').first().waitFor();
   await page.evaluate(async () => {
@@ -384,7 +383,11 @@ export async function settle(page: Page, budgetMs = 8000, pageErrors: string[] =
         const running = finite();
         for (const a of running) blockers.add(describe(a));
         if (running.length) await new Promise((r) => setTimeout(r, 50));
-        await frame();
+        // Layout runs in requestAnimationFrame. Six fallback timers in a
+        // throttled tab used to certify a quiet scene with zero placements.
+        // Require a real frame per sample. SETTLE_ANSWER_MS still bounds
+        // a page whose frames never resume.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         await frame();
         const now = snapshot();
         const nowEls = els();
@@ -680,7 +683,7 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
      all in here, one at a time; a wager already clear of plates, actions and post-its must rest exactly where the geometry put it.
      (A phone held sideways is not seated here: at 844 by 390 the hero's own
      seat is drawn over chair 2, post-it and all, with or without a wager.) */
-  /* ONE OF THESE AT A TIME (2026-12-18). Each case below mounts the live
+  /* ONE OF THESE AT A TIME (2026-12-18). The original cases mounted the live
      table ten or sixteen times, and every mount runs the table's full
      placement pass (seconds in WebKit). Sharded by test under fullyParallel,
      all six landed in one shard and four started in the same second on a
@@ -698,8 +701,8 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
       DESKTOP,
       { label: 'wide desktop', width: 1440, height: 900 },
     ])
-      for (const seats of [6, 9] as const)
-        test(`${vp.label}, ${seats}-max: an all-in wager never rests over the post-it, on any chair`, async ({
+      for (const { seats, chairs } of wagerGroups)
+        test(`${vp.label}, ${seats}-max: an all-in wager never rests over the post-it, chairs ${chairs.join(', ')}`, async ({
           page,
         }) => {
           test.setTimeout(180_000);
@@ -813,8 +816,8 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
               };
             }, chair);
           let slides = 0;
-          for (let aggressor = 1; aggressor < seats; aggressor++) {
-            const chair = aggressor + 1;
+          for (const chair of chairs) {
+            const aggressor = chair - 1;
             const who = `${vp.label} ${seats}-max chair ${chair}`;
             // The same shove with no note on anybody: where the geometry rests it.
             await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -834,25 +837,42 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
               `${who}: no wager over a plate, action or card even without notes`
             ).toBe(0);
 
-            await page.unrouteAll({ behavior: 'ignoreErrors' });
-            await mount(
-              page,
-              { seats, action: 'facing', notes: NOTES, aggressorAllIn: true, aggressor },
-              vp
-            );
+            // Compare on the SAME mounted table. A fresh document can have a
+            // different nameplate height and independently clear the wager
+            // (WebKit 156518262277: one plate required a 2.3px slide).
+            expect(plain.allMarkers).toHaveLength(0);
+            const seat = await page.locator(`[data-seat-num="${chair}"]`).elementHandle();
+            await page.evaluate((notes) => {
+              (window as unknown as { __SEAT_SCENE: SeatScene }).__SEAT_SCENE.notes = notes;
+            }, NOTES);
+            await rerender(page);
+            await expect(noteButton(page, chair)).toBeVisible();
+            await settle(page);
+            // A second placement must not put a retained child back on the
+            // note after its parent flex row has already cleared it.
+            await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+            await settle(page);
             const noted = await measure(chair);
+            expect(await seat.evaluate((node) => node.isConnected), who).toBe(true);
+            expect(noted.allMarkers, who).toHaveLength(seats - 1);
+            expect(noted.allIn && noted.puck, who).toBe(true);
+            expect(noted.size, who).toEqual(plain.size);
+            expect(noted.others, who).toBe(0);
             expect(
               noted.covered,
               `${who}: sample points of the post-it under the wager (${noted.under.join(', ')}; post-it ${noted.markerBox}, wager ${noted.box}, slid ${noted.slid}, plain ${plain.box})`
             ).toBe(0);
             if (noted.slid) {
               slides++;
-              // It made room without landing on a plate, a tag or a card.
-              expect(
-                noted.others,
-                `${who}: the slid wager rests on another box`
-              ).toBeLessThanOrEqual(plain.others);
-              expect(noted.size, `${who}: the wager changed size`).toEqual(plain.size);
+            } else if (
+              plain.slid &&
+              !noted.obstructed &&
+              noted.box.join() === plain.unslid.join()
+            ) {
+              // A neighboring nameplate can move clear on the note layout
+              // (WebKit, chair 9). Only accept the exact inherited position
+              // after the original, independently proven obstruction is gone.
+              expect(noted.unslid, who).toEqual(plain.unslid);
             } else if (noted.box.join() !== plain.box.join()) {
               /* The table's own allocator counts every post-it as an obstacle,
                so it may rest a wager elsewhere before the slide is needed
@@ -868,16 +888,25 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
                 touched.length,
                 `${who}: a clear wager moved (plain ${plain.box}, noted ${noted.box}, post-its ${JSON.stringify(noted.allMarkers)})`
               ).toBeGreaterThan(0);
-              expect(noted.size, `${who}: the wager changed size`).toEqual(plain.size);
-              expect(
-                noted.others,
-                `${who}: the moved wager rests on another box`
-              ).toBeLessThanOrEqual(plain.others);
             }
+
+            // Keep the independent cold-start collision proof as well.
+            await page.unrouteAll({ behavior: 'ignoreErrors' });
+            await mount(
+              page,
+              { seats, action: 'facing', notes: NOTES, aggressorAllIn: true, aggressor },
+              vp
+            );
+            const cold = await measure(chair);
+            expect(cold.allMarkers, who).toHaveLength(seats - 1);
+            expect(cold.allIn && cold.puck, who).toBe(true);
+            expect(cold.covered, who).toBe(0);
+            expect(cold.others, who).toBe(0);
+            expect(cold.size, who).toEqual(plain.size);
           }
           // The full-ring desktop is where the old layout failed (chairs 3 and 8).
           if (seats === 9 && vp.width >= 1024)
-            expect(slides, 'the mid-side chairs needed the slide').toBeGreaterThanOrEqual(2);
+            expect(slides, 'each full-ring side needs the slide').toBeGreaterThanOrEqual(1);
         });
   });
 

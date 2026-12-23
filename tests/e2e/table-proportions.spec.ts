@@ -45,6 +45,7 @@ import { installRealtimeSessionGuard } from './support/realtimeSessionGuard';
 import {
   certifyMobileLiveTableLayout,
   readMobileTableLayout,
+  waitForMobileAvatarGrowth,
 } from './support/mobileLiveTableLayout';
 import { test, expect } from '@playwright/test';
 import { chromium } from 'playwright';
@@ -67,6 +68,27 @@ import {
 // assets/buttons/black/icon-*.webp objects, icons copied byte for byte 2026-10-21; avatar fixtures match the measured artwork revision.
 const tableArtFixture = (name: string) =>
   resolve(process.cwd(), 'tests/e2e/fixtures/table-art', name);
+
+// Executed inside the browser after mounting the real table.
+async function settleFiniteCardLayout() {
+  const pending = () =>
+    document
+      .getAnimations()
+      .filter(
+        (animation) =>
+          (animation.playState === 'running' || animation.pending) &&
+          !(animation as CSSAnimation).animationName?.startsWith('spTimer') &&
+          animation.effect?.getComputedTiming().iterations !== Infinity
+      );
+  for (let phase = 0; phase < 3; phase++) {
+    await Promise.all(pending().map((animation) => animation.finished.catch(() => {})));
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    );
+    if (!pending().length) return;
+  }
+  throw new Error('Finite Card Layout Animation Did Not Settle');
+}
 
 /* process.cwd(), not __dirname: importing the .mjs harness puts this file in ES
    module scope, where __dirname does not exist. hero-card-row.spec.ts resolves
@@ -1165,25 +1187,7 @@ for (const [width, heightOverride] of occupiedViewports)
         // Metadata can legitimately start the existing reveal-size transition.
         // Observe its actual completion after artwork placement; never measure
         // an intermediate card width or suppress an owed animation.
-        await page.evaluate(async () => {
-          const pending = () =>
-            document
-              .getAnimations()
-              .filter(
-                (animation) =>
-                  (animation.playState === 'running' || animation.pending) &&
-                  !(animation as CSSAnimation).animationName?.startsWith('spTimer') &&
-                  animation.effect?.getComputedTiming().iterations !== Infinity
-              );
-          for (let phase = 0; phase < 3; phase++) {
-            await Promise.all(pending().map((animation) => animation.finished.catch(() => {})));
-            await new Promise<void>((resolve) =>
-              requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-            );
-            if (!pending().length) return;
-          }
-          throw new Error('Finite Card Layout Animation Did Not Settle');
-        });
+        await page.evaluate(settleFiniteCardLayout);
         const art = await page.locator('.seat:not(.seat--empty)').evaluateAll((seats) =>
           seats.map((seat) => ({
             hero: seat.classList.contains('seat--hero'),
@@ -3160,7 +3164,10 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
             // A chair never leaves its own station sideways, whatever the
             // seat count (the heads-up cap once landed 806px away).
             const station = wrapper.getBoundingClientRect();
-            if (Math.abs(box.left + box.width / 2 - (station.left + station.width / 2)) > box.width / 5)
+            if (
+              Math.abs(box.left + box.width / 2 - (station.left + station.width / 2)) >
+              box.width / 5
+            )
               return [name];
             if (!fullRing) return [];
             if (wrapper.matches('.seat-wrapper--cap')) return box.top > felt.top + 1 ? [name] : [];
@@ -5929,6 +5936,144 @@ test.describe('cold observer canvases (2-9 seats)', () => {
             }
             await page.unroute('http://spectator.fixture/');
           }
+          if (spectatorSeats === 9 && spectatorBatch === 'viewport 4') {
+            // A decoded portrait may still refuse the separate canvas read.
+            // One such chair once left the entire ring without its paint.
+            await page.setViewportSize({ width: 600, height: 1189 });
+            const names = [...Array(8).fill('vip_wolf@2x.webp'), 'free_fox@2x.webp'];
+            let refused = false;
+            page.on('requestfailed', (request) => {
+              if (request.url().includes('/avatars/table/free_fox')) refused = true;
+            });
+            await page.route('**/avatars/table/free_fox*', (route) => {
+              return route.fulfill({
+                body: avatar,
+                contentType: 'image/webp',
+                headers: { 'access-control-allow-origin': 'https://different.invalid' },
+              });
+            });
+            await page.route('http://spectator.fixture/', (route) =>
+              route.fulfill({
+                contentType: 'text/html',
+                body: `<html data-spectator="true" data-seats="9" data-cards="2" data-villain-cards="2" data-revealed="false" data-avatar-names="${names.join(',')}" data-action-pills="none" data-bets="none"><head><style>${realCss}</style></head><body><div id="root"></div></body></html>`,
+              })
+            );
+            await page.goto('http://spectator.fixture/');
+            await page.addScriptTag({
+              content: built.outputFiles.find((f) => f.path.endsWith('.js'))!.text,
+            });
+            await expect(page.locator('.seat__avatar-img')).toHaveCount(9);
+            await expect(
+              page.locator('.seat__avatar--bust[style*="--sp-mobile-art-scale"]')
+            ).toHaveCount(9);
+            expect(refused).toBe(true);
+            await waitForMobileAvatarGrowth(page);
+          }
+          if (spectatorSeats === 6) {
+            // A 320 x 568 spectator uses a 600 x 1065 layout viewport.
+            // The board grew to two runs AFTER the all-in rows were fixed.
+            await page.setViewportSize({ width: 600, height: 1065 });
+            for (const count of [2, 4, 5, 6]) {
+              await page.route('http://spectator.fixture/', (route) =>
+                route.fulfill({
+                  contentType: 'text/html',
+                  body: `<html data-seats="6" data-spectator="true" data-occupied-seats="0,1,3,4,5" data-all-in="true" data-show-all="true" data-revealed="true" data-cards="${count}" data-villain-cards="${count}" data-jackpot="mini" data-action-pills="none" data-bets="none"><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${realCss}</style></head><body><div id="root"></div></body></html>`,
+                })
+              );
+              await page.goto('http://spectator.fixture/');
+              await page.addScriptTag({
+                content: built.outputFiles.find((f) => f.path.endsWith('.js'))!.text,
+              });
+              const hands = page.locator('.seat__cards--revealed .seat__card');
+              await expect(hands).toHaveCount(5 * count);
+              await page.evaluate(async () => {
+                await document.fonts.ready;
+                await Promise.all(
+                  [...document.querySelectorAll<HTMLImageElement>('.seat__avatar-img')].map(
+                    (image) => image.decode()
+                  )
+                );
+                await Promise.allSettled(
+                  document
+                    .getAnimations()
+                    .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+                    .map((a) => a.finished)
+                );
+                await new Promise<void>((done) =>
+                  requestAnimationFrame(() => requestAnimationFrame(() => done()))
+                );
+              });
+              const settledHands = () =>
+                page.waitForFunction(() =>
+                  Array.from(
+                    document.querySelectorAll<HTMLElement>('.seat__cards--revealed')
+                  ).every(
+                    (row) =>
+                      row.dataset.baseCardW &&
+                      !row
+                        .getAnimations({ subtree: true })
+                        .some(
+                          (a) =>
+                            a.playState === 'running' &&
+                            a.effect?.getTiming().iterations !== Infinity
+                        )
+                  )
+                );
+              await settledHands();
+              const measureHands = () =>
+                hands.evaluateAll((elements) => {
+                  const board = document.querySelector('.community-area')!.getBoundingClientRect();
+                  return elements.map((card) => {
+                    const rect = card.getBoundingClientRect();
+                    return {
+                      seat: card.closest('.seat')!.getAttribute('data-seat-num'),
+                      x: Math.round(rect.x),
+                      y: Math.round(rect.y),
+                      overlaps:
+                        rect.left < board.right - 0.5 &&
+                        rect.right > board.left + 0.5 &&
+                        rect.top < board.bottom - 0.5 &&
+                        rect.bottom > board.top + 0.5,
+                    };
+                  });
+                });
+              const before = await measureHands();
+              expect(before.filter((r) => r.overlaps)).toEqual([]);
+              const felt = await page.locator('.table-surface').boundingBox();
+              for (const stage of ['double', 'runs', '']) {
+                await page.evaluate((stage) => {
+                  document.documentElement.dataset.secondBoard = stage;
+                  document.dispatchEvent(new Event('fixture-runout'));
+                }, stage);
+                await expect(page.locator('.community-cards__card')).toHaveCount(stage ? 10 : 5);
+                await expect(page.locator('.community-area__run-header')).toHaveCount(
+                  stage === 'runs' ? 2 : 0
+                );
+                await settledHands();
+                await page.evaluate(
+                  () =>
+                    new Promise<void>((done) =>
+                      requestAnimationFrame(() => requestAnimationFrame(() => done()))
+                    )
+                );
+                const after = await measureHands();
+                expect(
+                  after.filter((r) => r.overlaps),
+                  `PLO${count} must clear ${stage || 'a single board'}`
+                ).toEqual([]);
+                expect(after, 'The extra board cannot move a shown hand').toEqual(before);
+                const stack = await page.locator('.community-area').boundingBox();
+                expect(stack!.width).toBeGreaterThan(0);
+                expect(stack!.x + stack!.width / 2).toBeCloseTo(felt!.x + felt!.width / 2, 1);
+              }
+              expect(
+                await page
+                  .locator('.community-area')
+                  .evaluate((e) => [e.style.scale, e.style.translate])
+              ).toEqual(['', '']);
+              await page.unroute('http://spectator.fixture/');
+            }
+          }
         });
     });
   }
@@ -7131,6 +7276,9 @@ test.describe('cold scaled phone full ring and dealer geometry', () => {
                 requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
               );
             });
+            // Two frames can land mid-deal and partway through the
+            // action panel's 12px entrance. Compare the actual resting edges.
+            await page.evaluate(settleFiniteCardLayout);
             const measure = () =>
               page.evaluate(() => {
                 const box = (selector: string) =>

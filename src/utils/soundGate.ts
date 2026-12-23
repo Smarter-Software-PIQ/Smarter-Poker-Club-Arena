@@ -41,6 +41,71 @@ const soundGateSenderId =
 
 let soundSyncChannel: BroadcastChannel | null = null;
 let fallbackBroadcastSoundAllowed: boolean | null = null;
+let cachedSoundAllowed: boolean | null = null;
+
+const STORAGE_INVALIDATORS_KEY = Symbol.for('ca.localStorageMutationInvalidators');
+
+function registerLocalStorageInvalidator(invalidate: (changedKey: string | null) => void): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const ls = window.localStorage;
+    const target =
+      ls && Object.prototype.hasOwnProperty.call(ls, 'setItem')
+        ? ls
+        : (ls && Object.getPrototypeOf(ls)) ||
+          (typeof Storage !== 'undefined' ? Storage.prototype : null);
+    if (!target) return;
+    const host = target as Record<symbol, Set<(changedKey: string | null) => void> | undefined> &
+      Storage;
+    let listeners = host[STORAGE_INVALIDATORS_KEY];
+    if (!listeners) {
+      listeners = new Set<(changedKey: string | null) => void>();
+      host[STORAGE_INVALIDATORS_KEY] = listeners;
+      const notify = (changedKey: string | null) => {
+        for (const fn of listeners!) {
+          try {
+            fn(changedKey);
+          } catch {
+            /* ignore */
+          }
+        }
+      };
+      const origSetItem = target.setItem;
+      const origRemoveItem = target.removeItem;
+      const origClear = target.clear;
+      if (typeof origSetItem === 'function') {
+        target.setItem = function (this: Storage, key: string, value: string): void {
+          try {
+            return origSetItem.call(this, key, value);
+          } finally {
+            notify(String(key));
+          }
+        };
+      }
+      if (typeof origRemoveItem === 'function') {
+        target.removeItem = function (this: Storage, key: string): void {
+          try {
+            return origRemoveItem.call(this, key);
+          } finally {
+            notify(String(key));
+          }
+        };
+      }
+      if (typeof origClear === 'function') {
+        target.clear = function (this: Storage): void {
+          try {
+            return origClear.call(this);
+          } finally {
+            notify(null);
+          }
+        };
+      }
+    }
+    listeners.add(invalidate);
+  } catch {
+    /* private mode / restricted prototype */
+  }
+}
 
 function ensureSoundSyncChannel(): void {
   if (soundSyncChannel || typeof BroadcastChannel !== 'function' || typeof window === 'undefined') {
@@ -53,6 +118,7 @@ function ensureSoundSyncChannel(): void {
       if (!msg || typeof msg !== 'object' || msg.senderId === soundGateSenderId) return;
       if (typeof msg.enabled !== 'boolean') return;
       fallbackBroadcastSoundAllowed = msg.enabled;
+      cachedSoundAllowed = null;
       try {
         window.dispatchEvent(new Event(SOUND_PREFERENCE_EVENT));
       } catch {
@@ -67,19 +133,38 @@ function ensureSoundSyncChannel(): void {
 
 if (typeof window !== 'undefined') {
   ensureSoundSyncChannel();
+  registerLocalStorageInvalidator((changedKey) => {
+    if (changedKey === null || changedKey === IN_TABLE_KEY || changedKey === SETTINGS_KEY) {
+      cachedSoundAllowed = null;
+    }
+  });
+  try {
+    window.addEventListener('storage', (event: StorageEvent) => {
+      if (event.key === null || event.key === IN_TABLE_KEY || event.key === SETTINGS_KEY) {
+        cachedSoundAllowed = null;
+      }
+    });
+  } catch {
+    /* ignore */
+  }
 }
 
 /** True when the player has not switched sound off in either place. */
 export function isSoundAllowed(): boolean {
+  if (cachedSoundAllowed !== null) {
+    return cachedSoundAllowed;
+  }
   try {
     const inTable = localStorage.getItem(IN_TABLE_KEY);
     const settings = localStorage.getItem(SETTINGS_KEY);
-    if (inTable === 'false') return false;
-    if (settings === 'false') return false;
-    if (inTable === null && settings === null && fallbackBroadcastSoundAllowed !== null) {
-      return fallbackBroadcastSoundAllowed;
+    let allowed = true;
+    if (inTable === 'false' || settings === 'false') {
+      allowed = false;
+    } else if (inTable === null && settings === null && fallbackBroadcastSoundAllowed !== null) {
+      allowed = fallbackBroadcastSoundAllowed;
     }
-    return true;
+    cachedSoundAllowed = allowed;
+    return allowed;
   } catch {
     // localStorage unavailable (private mode, embedded webview): honor last
     // BroadcastChannel sync state if received, else default to audible.
@@ -101,6 +186,8 @@ export function persistSoundPreference(enabled: boolean): void {
   } catch {
     /* unavailable */
   }
+  fallbackBroadcastSoundAllowed = enabled;
+  cachedSoundAllowed = enabled;
   ensureSoundSyncChannel();
   if (soundSyncChannel) {
     try {
@@ -118,6 +205,12 @@ export function persistSoundPreference(enabled: boolean): void {
   } catch {
     /* no window (tests, workers): nothing is mounted to tell */
   }
+}
+
+/** Test-only: clear the in-memory sound preference cache. */
+export function __resetSoundGateCacheForTests(): void {
+  cachedSoundAllowed = null;
+  fallbackBroadcastSoundAllowed = null;
 }
 
 /** Fired on `window` whenever the persisted sound preference is written. */

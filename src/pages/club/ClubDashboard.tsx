@@ -29,6 +29,7 @@ import {
 } from 'react';
 import { isClubStaff, type ClubRole } from '../../types/clubRoles';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
+import { useReturnToPlace } from '../../hooks/useReturnToPlace';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
 import { useAuthUser } from '../../hooks/useAuthUser';
@@ -272,6 +273,7 @@ const CLUB_DASHBOARD_REFRESH_FLOOR_MS = 30_000;
 type MemberSortId = 'hands' | 'profit' | 'name' | 'joined' | 'last_active';
 
 export default function ClubDashboard() {
+  useReturnToPlace();
   const [searchParams, setSearchParams] = useSearchParams();
   const { clubId: routeClubId } = useParams<{ clubId?: string }>();
   const clubId = routeClubId || searchParams.get('club') || undefined;
@@ -325,10 +327,7 @@ export default function ClubDashboard() {
   const [members, setMembers] = useState<ClubMemberRow[]>([]);
   const [memberTotal, setMemberTotal] = useState(0);
   const [memberPage, setMemberPage] = useState(0);
-  const [memberSearch, setMemberSearch] = usePlayerPreference(
-    'club/ClubDashboard:memberSearch',
-    ''
-  );
+  const [memberSearch, setMemberSearch] = useState('');
   const [membersLoading, setMembersLoading] = useState(false);
   const [membersError, setMembersError] = useState(false);
   const membersReadyRef = useRef(false);
@@ -381,6 +380,8 @@ export default function ClubDashboard() {
   useEffect(() => {
     const urlTab = searchParams.get('tab');
     if (urlTab && VALID_TABS.includes(urlTab as TabId) && urlTab !== activeTab) {
+      setMemberSearch('');
+      setMemberPage(0);
       setActiveTab(urlTab as TabId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -388,7 +389,13 @@ export default function ClubDashboard() {
 
   const switchTab = useCallback(
     (tab: TabId) => {
-      setActiveTab(tab);
+      setActiveTab((prev) => {
+        if (prev !== tab) {
+          setMemberSearch('');
+          setMemberPage(0);
+        }
+        return tab;
+      });
       const next = new URLSearchParams(searchParams);
       next.set('tab', tab);
       setSearchParams(next, { replace: true });
@@ -1020,7 +1027,11 @@ export default function ClubDashboard() {
 
   if (notAMember) {
     return (
-      <div className={`arena-workspace ${styles.dashboard}`} data-arena-surface="club-dashboard">
+      <div
+        className={`arena-workspace ${styles.dashboard}`}
+        data-arena-surface="club-dashboard"
+        data-lobby-view="cards"
+      >
         <section className={`arena-case arena-ops-case ${styles.notice}`}>
           <ArenaState
             tone="empty"
@@ -1035,7 +1046,11 @@ export default function ClubDashboard() {
 
   if (loadError && !loading && !club) {
     return (
-      <div className={`arena-workspace ${styles.dashboard}`} data-arena-surface="club-dashboard">
+      <div
+        className={`arena-workspace ${styles.dashboard}`}
+        data-arena-surface="club-dashboard"
+        data-lobby-view="cards"
+      >
         <section className={`arena-case arena-ops-case ${styles.notice}`}>
           <ArenaState
             tone="error"
@@ -1053,7 +1068,11 @@ export default function ClubDashboard() {
 
   if (!club) {
     return (
-      <div className={`arena-workspace ${styles.dashboard}`} data-arena-surface="club-dashboard">
+      <div
+        className={`arena-workspace ${styles.dashboard}`}
+        data-arena-surface="club-dashboard"
+        data-lobby-view="cards"
+      >
         <section className={`arena-case arena-ops-case ${styles.notice}`}>
           <ArenaState
             tone="empty"
@@ -1067,24 +1086,40 @@ export default function ClubDashboard() {
 
   const rangeLabel = rangeLabelFor(dateRange);
   const hasInsurance = !!revenue?.insurance && revenue.insurance.contracts > 0;
-  const headerContext = club.levelInfo
-    ? `Club Dashboard · Level ${club.levelInfo.level}`
-    : 'Club Dashboard';
-  const headerSubtitle =
-    `${formatInt(club.memberCount)} Members • ${club.tableCount} Active ` +
-    `${club.tableCount === 1 ? 'Table' : 'Tables'}` +
-    (dashStats && dashStats.seatedNow > 0 ? ` • ${formatInt(dashStats.seatedNow)} Seated Now` : '');
+  const headerSubtitle = (
+    <>
+      <span>
+        {club.levelInfo
+          ? `Level ${club.levelInfo.level}`
+          : `${formatInt(club.memberCount)} Members`}
+      </span>
+      <span>At The Tables</span>
+    </>
+  );
+  const tableCard = (t: ClubTable) => (
+    <Link key={t.id} to={`/table/${t.id}`} className="lobby-row">
+      <strong>{t.name}</strong>
+      <span>
+        {(t.gameVariant || t.gameType || 'NLH').toUpperCase()} ·{' '}
+        {t.stakes || `${formatChips(t.smallBlind)}/${formatChips(t.bigBlind)}`} ·{' '}
+        {tableStatusLabel(t.status)}
+      </span>
+      <b>
+        {t.currentPlayers}/{t.maxPlayers} Seated
+      </b>
+    </Link>
+  );
 
   return (
-    <div className={`arena-workspace ${styles.dashboard}`} data-arena-surface="club-dashboard">
-      {/* #SmarterDesign (Dan 2026-11-27): the club's identity sits in the arena
-          mast, its logo in the medallion and its level in the context line.
-          The explanation stays behind the mast's "?" so the club name is the
-          page's one visible heading. */}
+    <div
+      className={`arena-workspace ${styles.dashboard}`}
+      data-arena-surface="club-dashboard"
+      data-lobby-view="cards"
+    >
       <ArenaWorkspaceHeader
         area="dashboard"
-        title={club.name}
-        context={headerContext}
+        title="Club Dashboard"
+        context={club.name}
         subtitle={headerSubtitle}
         helpTitle="Club Dashboard"
         emblem={
@@ -1114,31 +1149,15 @@ export default function ClubDashboard() {
         titleAs={false}
         showHelp={false}
         metrics={[
-          { label: 'Members', value: formatInt(club.memberCount) },
           {
-            label: 'Online',
-            value: dashStats ? formatInt(dashStats.onlineNow) : '--',
+            label: 'Hands Today',
+            value: dashStats ? formatInt(dashStats.handsToday) : '--',
             tone: 'live',
           },
           { label: 'Live Tables', value: formatInt(club.tableCount) },
           { label: 'Seated', value: dashStats ? formatInt(dashStats.seatedNow) : '--' },
         ]}
       />
-
-      <nav
-        className={`arena-switch arena-ops-keys ${styles.quickActions}`}
-        aria-label="Club Quick Actions"
-      >
-        <Link to={`/clubs/${clubId}/create-table`}>New Table</Link>
-        <Link to={`/clubs/${clubId}/financials`}>Financials</Link>
-        <Link to={`/clubs/${clubId}/disputes`}>Disputes</Link>
-        <Link to={`/clubs/${clubId}/announcements`}>Announce</Link>
-        <Link to={`/clubs/${clubId}/settings`}>Settings</Link>
-        {/* No "Recalculate Level" button (2026-10-19): it called
-            recompute_club_levels, which only the service role may run, so it
-            failed for every owner. A club's level is recomputed in the
-            database on every rake and membership change. */}
-      </nav>
 
       {/* Date Range Filter */}
       <div className={styles.filterBar}>
@@ -1220,6 +1239,35 @@ export default function ClubDashboard() {
           Refresh
         </button>
       </div>
+
+      {activeTab === 'overview' && sortedLiveTables.length > 0 && (
+        <section aria-label="Live Table Preview">
+          <h2 className="arena-section-title">
+            Live Tables<small>{formatInt(liveTableCount)} Live</small>
+          </h2>
+          <div className="lobby-rows">{sortedLiveTables.slice(0, 3).map(tableCard)}</div>
+          <div className="arena-switch">
+            <button type="button" onClick={() => switchTab('tables')}>
+              View All Tables
+            </button>
+            <Link to={`/clubs/${clubId}/operations`}>Club Operations</Link>
+          </div>
+        </section>
+      )}
+      <nav
+        className={`arena-switch arena-ops-keys ${styles.quickActions}`}
+        aria-label="Club Quick Actions"
+      >
+        <Link to={`/clubs/${clubId}/create-table`}>New Table</Link>
+        <Link to={`/clubs/${clubId}/financials`}>Financials</Link>
+        <Link to={`/clubs/${clubId}/disputes`}>Disputes</Link>
+        <Link to={`/clubs/${clubId}/announcements`}>Announce</Link>
+        <Link to={`/clubs/${clubId}/settings`}>Settings</Link>
+        {/* No "Recalculate Level" button (2026-10-19): it called
+            recompute_club_levels, which only the service role may run, so it
+            failed for every owner. A club's level is recomputed in the
+            database on every rake and membership change. */}
+      </nav>
 
       {/* Tab Content */}
       <div
@@ -1381,9 +1429,19 @@ export default function ClubDashboard() {
             </div>
 
             <input
+              type="search"
+              autoComplete="off"
+              spellCheck={false}
               className="arena-ops-well"
               value={memberSearch}
               onChange={(e) => setMemberSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && memberSearch) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setMemberSearch('');
+                }
+              }}
               placeholder="Search Members By Name"
               aria-label="Search Members"
             />
@@ -1572,31 +1630,11 @@ export default function ClubDashboard() {
                     </span>
                   )}
                 </h3>
-                <div className={styles.playersList}>
-                  {sortedLiveTables.length === 0 ? (
-                    <ArenaState tone="empty" title="No Table Is Running Right Now" />
-                  ) : (
-                    sortedLiveTables.map((t) => (
-                      <Link
-                        key={t.id}
-                        to={`/table/${t.id}`}
-                        className={`arena-ledger-row ${styles.playerCard}`}
-                      >
-                        <div className={styles.playerInfo}>
-                          <span className={styles.playerName}>{t.name}</span>
-                          <span className={styles.playerStats}>
-                            {(t.gameVariant || t.gameType || 'NLH').toUpperCase()} {'•'}{' '}
-                            {t.stakes || `${formatChips(t.smallBlind)}/${formatChips(t.bigBlind)}`}{' '}
-                            {'•'} {t.currentPlayers}/{t.maxPlayers} Seated
-                          </span>
-                        </div>
-                        <span className={`${styles.statusPill} ${styles.statusLive}`}>
-                          {tableStatusLabel(t.status)}
-                        </span>
-                      </Link>
-                    ))
-                  )}
-                </div>
+                {sortedLiveTables.length === 0 ? (
+                  <ArenaState tone="empty" title="No Table Is Running Right Now" />
+                ) : (
+                  <div className="lobby-rows">{sortedLiveTables.map(tableCard)}</div>
+                )}
 
                 <h3 className={styles.subTitle}>
                   Recently Closed ({formatInt(recentTables.length)})

@@ -1,6 +1,10 @@
 import './DiamondWalletModal.css';
 import { useEffect, useRef, useState } from 'react';
+import PromoPlayThroughHelp from './PromoPlayThroughHelp';
+import './PromoChipRulesHelp.css';
 import { supabase } from '../../lib/supabase';
+import { invalidateOwnProfileCache } from '../../lib/ownProfile';
+import { masterBus } from '../../core/MasterBus';
 import { playerDisplayName } from '../../utils/playerDisplayName';
 import { reportError } from '../../utils/errorReporter';
 import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
@@ -217,6 +221,26 @@ export default function DiamondWalletTransfer({
         throw new Error('Transfer Receipt Does Not Match');
       }
       retireOriginalRequest(next.key);
+      invalidateOwnProfileCache(userId);
+      const nextBalance =
+        typeof data.sender_balance === 'number'
+          ? data.sender_balance
+          : typeof data.new_balance === 'number'
+            ? data.new_balance
+            : null;
+      if (nextBalance !== null && Number.isFinite(nextBalance)) {
+        masterBus.emit('DIAMOND_BALANCE_CHANGED', {
+          userId,
+          newBalance: nextBalance,
+          delta: -next.amount,
+          source: 'diamond_wallet_transfer',
+        });
+      } else {
+        masterBus.emit('BALANCE_UPDATED', {
+          source: 'diamond_wallet_transfer',
+          userId,
+        });
+      }
       setRequest(null);
       setReview(null);
       setMessage(next.amount.toLocaleString() + ' Diamonds Sent To ' + next.name + '.');
@@ -260,9 +284,15 @@ export default function DiamondWalletTransfer({
       </button>
       {open && (
         <>
-          <p>
-            Send To An Accepted Friend. Game Custody And Purchased Refund Collateral Stay Protected.
-          </p>
+          <div className="promo-chip-rules">
+            <span>Accepted Friends Only</span>
+            <PromoPlayThroughHelp label="Who Can Receive Diamonds">
+              <p>
+                Send To An Accepted Friend. Game Custody And Purchased Refund Collateral Stay
+                Protected.
+              </p>
+            </PromoPlayThroughHelp>
+          </div>
           {confirmation ? (
             <div>
               <p>

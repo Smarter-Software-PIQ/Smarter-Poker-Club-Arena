@@ -117,5 +117,48 @@ class BackupStepHelpersTests(unittest.TestCase):
         self.assertEqual(r_no.returncode, 1)
 
 
+    # A HOST THAT STOPS ANSWERING IS NO VERDICT (2026-12-18, run 50274149704).
+    def _host_lost(self, session: str, rc: str) -> str:
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "certificate.out"
+            path.write_text(session, encoding="utf-8")
+            r = run_helper("host-lost", str(path), rc)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return r.stdout.strip()
+
+    DEC18_TAIL = (
+        "[2026-12-18T10:44:17Z] run: f1247e4cc4e86cf2d3891c7ec7f651171cdaf567\n"
+        "[2026-12-18T10:49:57Z] certify f1247e4cc4e8: forward rehearsal ok in 505s (adopt=16s)\n"
+        "Timeout, server 49.13.232.218 not responding.\n"
+    )
+
+    def test_host_lost_mid_soak_is_no_verdict(self) -> None:
+        self.assertEqual(self._host_lost(self.DEC18_TAIL, "255"), "hostlost")
+
+    def test_connect_timeout_before_anything_ran_is_no_verdict(self) -> None:
+        session = "ssh: connect to host 49.13.232.218 port 22: Connection timed out\n"
+        self.assertEqual(self._host_lost(session, "255"), "hostlost")
+
+    def test_a_refusal_from_the_host_is_never_host_lost(self) -> None:
+        # standby-engine exits 1 with a certificate: the build was judged.
+        session = 'standby-engine: FAIL soak\n{"schema": "club-arena-standby-certificate/v1", "reasons": ["soak_failed"]}\n'
+        self.assertEqual(self._host_lost(session, "1"), "")
+
+    def test_a_certificate_then_a_dropped_session_is_still_a_verdict(self) -> None:
+        session = '{"schema": "club-arena-standby-certificate/v1", "reasons": ["soak_failed"]}\nConnection closed by 49.13.232.218 port 22\n'
+        self.assertEqual(self._host_lost(session, "255"), "")
+
+    def test_remote_failure_text_with_a_nonssh_exit_is_not_host_lost(self) -> None:
+        # The remote command's own exit status reaches us unchanged; only 255 is ssh's.
+        session = "curl: (28) Connection timed out after 5000 milliseconds\n"
+        self.assertEqual(self._host_lost(session, "1"), "")
+
+    def test_unreadable_inputs_fail_closed_to_a_refusal(self) -> None:
+        r = run_helper("host-lost", "/nonexistent/certificate.out", "255")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "")
+        self.assertEqual(self._host_lost("Timeout, server x not responding.\n", "abc"), "")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import KK from '../engine/horseComplaints/kk-three-bettor-folds-to-a-4-bet.fixture.json';
+import { holdemBetReadOf } from '../engine/HorseHoldemBetRead.js';
 import type { ComplaintAction, ExtractedHand } from '../engine/HorseComplaintReplay.js';
 import { AsOfOpponentMemory, type HistoryHand } from './ReplayOpponentMemory.js';
 import {
@@ -87,8 +88,44 @@ describe('the bet-read learner is fed as production feeds it: every hand, not on
     expect(br.learnThrough(D0 + 3 * DAY)).toBe(2);
   });
 
-  it("a game the learner does not read (hold'em) is not offered", () => {
-    expect(productionBetReadHandOf({ ...giveUp(20), gv: 'nlh' })).toBeNull();
+  it('a game no bet-read learner reads is not offered', () => {
+    expect(productionBetReadHandOf({ ...giveUp(20), gv: 'plo6' })).toBeNull();
+  });
+
+  it("an NLH hand goes to the Hold'em learner of the same worker call, and the record restarts at a boot", () => {
+    // seat 2 bets the river heads-up, is called and shows: one shown river first bet in his record
+    const nlh = (i: number): PeopleExportHand => {
+      const h = mucked(i);
+      h.gv = 'nlh';
+      h.cc = ['Ahearts', '7diamonds', '2clubs', 'Kspades', '9hearts'];
+      h.shown = {
+        'person-a': ['Aspades', 'Kdiamonds'],
+        'horse-b': ['9clubs', '9diamonds'],
+      };
+      return h;
+    };
+    const at = new Map([
+      [uuid(30), D0 + 1000],
+      [uuid(31), D0 + 2000],
+      [uuid(32), D0 + 3000],
+    ]);
+    const boot = D0 + 100 * 3_600_000; // 72 h before it lies after all three hands
+    const br = new AsOfBetRead(
+      [{ dayMs: D0, hands: [nlh(30), nlh(31), { ...nlh(32), cc2: true }] }],
+      at,
+      [D0, boot]
+    );
+    const line = (['b', 'c', 'x'] as const).find((l) => {
+      br.learnThrough(D0 + 2500);
+      return holdemBetReadOf('horse-b', l, 0.7) !== null;
+    });
+    expect(line).toBeDefined();
+    expect(br.nlhLearned).toBe(2);
+    expect(br.hands).toBe(0); // the PLO figures count PLO hands only
+    br.learnThrough(D0 + 4000);
+    expect(br.nlhLearned).toBe(2); // a two-board hand is never read
+    br.learnThrough(boot + 1);
+    expect(holdemBetReadOf('horse-b', line!, 0.7)).toBeNull();
   });
 });
 

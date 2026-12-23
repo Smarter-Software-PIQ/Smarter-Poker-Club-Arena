@@ -19,14 +19,13 @@ import pkoArt from './console-art/pko.webp';
 import rebuyArt from './console-art/rebuy.webp';
 import satelliteArt from './console-art/satellite.webp';
 import sngArt from './console-art/sng.webp';
-import spinArt from './console-art/spin.webp';
+import spinArt from './console-art/spin-chip.webp';
 import turboArt from './console-art/turbo.webp';
 import freerollPlate from './console-art/plaque-freeroll.webp';
 import freezeoutPlate from './console-art/plaque-freezeout.webp';
 import turboPlate from './console-art/plaque-turbo.webp';
 import pkoPlate from './console-art/plaque-pko.webp';
 import mysteryPlate from './console-art/plaque-mystery.webp';
-import spinPlate from './console-art/plaque-spin.webp';
 import sngPlate from './console-art/plaque-sng.webp';
 import satellitePlate from './console-art/plaque-satellite.webp';
 
@@ -36,7 +35,6 @@ const plaques = {
   turbo: { src: turboPlate, label: 'Turbo' },
   pko: { src: pkoPlate, label: 'Progressive Knockout' },
   mystery: { src: mysteryPlate, label: 'Mystery Bounty' },
-  spin: { src: spinPlate, label: 'Diamond Spin' },
   sng: { src: sngPlate, label: 'Sit & Go' },
   satellite: { src: satellitePlate, label: 'Satellite' },
 } as const;

@@ -223,7 +223,7 @@ test('a live table proves tournament-wide add-on count and its public minute', a
             } catch {
               /* refused */
             }
-            if (!isReadOnlySpectatorSocketType(type)) {
+            if (!isReadOnlySpectatorSocketType(type, message)) {
               blocked.push({ tableId, transport: 'websocket', operation: type || 'unreadable' });
               return;
             }

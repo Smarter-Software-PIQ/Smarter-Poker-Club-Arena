@@ -196,7 +196,24 @@
 }
 .tournActions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Fit all three labels when possible. Let longer pending labels take another
+   line rather than clipping a button at the edge of the board. */
+.tournActions > :is(.btnGhost, .btnRegister) {
+  flex: 1 1 max-content;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 /* Table Grid */

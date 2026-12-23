@@ -37,6 +37,13 @@ export function registerGameLobbyCardCases() {
         page.on('pageerror', (error) => errors.push(error.message));
         await page.route('**/*', async (route) => {
           const url = new URL(route.request().url());
+          if (
+            url.hostname === 'game-card.fixture' &&
+            url.pathname === '/console-art/poker-spin-nlh.webp'
+          )
+            return route.fulfill({
+              path: resolve('src/components/lobby/console-art/poker-spin-nlh.webp'),
+            });
           if (kind === 'cash-nlh') {
             if (url.pathname === '/rest/v1/rpc/fn_cash_game_lobby')
               return route.fulfill({
@@ -159,6 +166,20 @@ export function registerGameLobbyCardCases() {
           await expect(card.locator('[data-zone=primaryAction]')).toContainText('11 Chips');
           await expect(card.locator('.es-invite')).toBeVisible();
           await expect(card.locator('.es-banner h2')).toHaveCSS('text-shadow', 'none');
+          if (kind === 'spin') {
+            await expect(card.locator('.es-banner h2')).toHaveAccessibleName('Poker Spins');
+            await expect(card.locator('.es-banner')).toHaveCSS(
+              'background-image',
+              /poker-spin-nlh/
+            );
+            await card.locator('.es-banner').evaluate(async (banner) => {
+              const image = new Image();
+              image.src = getComputedStyle(banner).backgroundImage.match(/url\("([^"]+)"\)/)![1];
+              await image.decode();
+            });
+            await expect(card.locator('.es-people span > img')).toHaveCount(1);
+            await expect(card.locator('.es-people svg')).toHaveCount(0);
+          }
           await page.locator('.es-details summary').click();
           await expect(page.locator('.es-details')).toHaveAttribute('open', '');
         }

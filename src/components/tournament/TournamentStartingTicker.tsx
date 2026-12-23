@@ -132,6 +132,94 @@ interface Scope {
   userId: string | null;
 }
 
+function isTickerDocumentVisible(): boolean {
+  if (typeof document === 'undefined') return true;
+  if (document.hidden) return false;
+  return typeof document.visibilityState !== 'string' || document.visibilityState === 'visible';
+}
+
+const managedScopeLookupInFlight = new Map<
+  string,
+  {
+    signal: AbortSignal;
+    promise: Promise<{ clubId: string | null; unionId: string | null; exists: boolean }>;
+  }
+>();
+
+function readClubUnionDeduped(
+  clubUuid: string,
+  signal: AbortSignal
+): Promise<{ clubId: string | null; unionId: string | null; exists: boolean }> {
+  const key = `club:${clubUuid}`;
+  const existing = managedScopeLookupInFlight.get(key);
+  if (existing && !existing.signal.aborted) return existing.promise;
+  const onAbort = () => {
+    if (managedScopeLookupInFlight.get(key)?.signal === signal) {
+      managedScopeLookupInFlight.delete(key);
+    }
+  };
+  signal.addEventListener('abort', onAbort, { once: true });
+  const promise = Promise.resolve(
+    supabase.from('clubs').select('union_id').eq('id', clubUuid).abortSignal(signal).maybeSingle()
+  )
+    .then(({ data, error }) => {
+      if (error) throw error;
+      return {
+        clubId: clubUuid,
+        unionId: (data as { union_id?: string | null } | null)?.union_id || null,
+        exists: Boolean(data),
+      };
+    })
+    .finally(() => {
+      signal.removeEventListener('abort', onAbort);
+      if (managedScopeLookupInFlight.get(key)?.signal === signal) {
+        managedScopeLookupInFlight.delete(key);
+      }
+    });
+  managedScopeLookupInFlight.set(key, { signal, promise });
+  return promise;
+}
+
+function readTableScopeDeduped(
+  tableUuid: string,
+  signal: AbortSignal
+): Promise<{ clubId: string | null; unionId: string | null; exists: boolean }> {
+  const key = `table:${tableUuid}`;
+  const existing = managedScopeLookupInFlight.get(key);
+  if (existing && !existing.signal.aborted) return existing.promise;
+  const onAbort = () => {
+    if (managedScopeLookupInFlight.get(key)?.signal === signal) {
+      managedScopeLookupInFlight.delete(key);
+    }
+  };
+  signal.addEventListener('abort', onAbort, { once: true });
+  const promise = Promise.resolve(
+    supabase
+      .from('tables')
+      .select('club_id,union_id')
+      .eq('id', tableUuid)
+      .abortSignal(signal)
+      .maybeSingle()
+  )
+    .then(({ data, error }) => {
+      if (error) throw error;
+      const row = data as { club_id?: string | null; union_id?: string | null } | null;
+      return {
+        clubId: row?.club_id || null,
+        unionId: row?.union_id || null,
+        exists: Boolean(data),
+      };
+    })
+    .finally(() => {
+      signal.removeEventListener('abort', onAbort);
+      if (managedScopeLookupInFlight.get(key)?.signal === signal) {
+        managedScopeLookupInFlight.delete(key);
+      }
+    });
+  managedScopeLookupInFlight.set(key, { signal, promise });
+  return promise;
+}
+
 function isCanceledTickerRequest(error: unknown, signal?: AbortSignal): boolean {
   if (signal?.aborted) return true;
   if (!error || typeof error !== 'object') return false;
@@ -236,7 +324,13 @@ function TickerHost() {
     };
 
     const loadManaged = async () => {
-      if (cancelled || document.hidden || epoch !== scopeEpochRef.current) return;
+      if (
+        cancelled ||
+        document.hidden ||
+        !isTickerDocumentVisible() ||
+        epoch !== scopeEpochRef.current
+      )
+        return;
       if (!settingsOutage.ready()) return;
       if (inFlight) {
         pending = true;
@@ -266,15 +360,9 @@ function TickerHost() {
               if (signal.aborted) return;
               if (isUUID(resolved)) {
                 clubUuid = resolved;
-                const { data, error } = await supabase
-                  .from('clubs')
-                  .select('union_id')
-                  .eq('id', clubUuid)
-                  .abortSignal(signal)
-                  .maybeSingle();
-                if (error) throw error;
-                if (!data) warnOnce(`club:${clubUuid}`, 'noSuchClub', clubMatch[1]);
-                unionUuid = data?.union_id || null;
+                const lookup = await readClubUnionDeduped(clubUuid, signal);
+                if (!lookup.exists) warnOnce(`club:${clubUuid}`, 'noSuchClub', clubMatch[1]);
+                unionUuid = lookup.unionId;
               } else {
                 warnOnce(`club:${clubMatch[1]}`, 'unresolvedSegment', clubMatch[1]);
               }
@@ -289,13 +377,7 @@ function TickerHost() {
              without the round trip and without filing anything. Fail at the
              boundary once, not once per poll in Postgres. */
               if (isUUID(tableMatch[1])) {
-                const { data, error } = await supabase
-                  .from('tables')
-                  .select('club_id,union_id')
-                  .eq('id', tableMatch[1])
-                  .abortSignal(signal)
-                  .maybeSingle();
-                if (error) throw error;
+                const lookup = await readTableScopeDeduped(tableMatch[1], signal);
                 /* .maybeSingle() answers {data: null, error: null} for a well-formed
                uuid with no row a viewer may read - no row, no error, no report,
                and the rail silently served platform defaults instead of the
@@ -303,9 +385,10 @@ function TickerHost() {
                flood and it was found beside it; it is a warning rather than an
                error because RLS makes it reachable without anything being
                broken. warnOnce keeps it from becoming the next flood. */
-                if (!data) warnOnce(`table:${tableMatch[1]}`, 'noSuchTable', tableMatch[1]);
-                clubUuid = data?.club_id || null;
-                unionUuid = data?.union_id || null;
+                if (!lookup.exists)
+                  warnOnce(`table:${tableMatch[1]}`, 'noSuchTable', tableMatch[1]);
+                clubUuid = lookup.clubId;
+                unionUuid = lookup.unionId;
               } else {
                 warnOnce(`table:${tableMatch[1]}`, 'unresolvedSegment', tableMatch[1]);
               }
@@ -344,12 +427,12 @@ function TickerHost() {
       }
     };
 
-    void loadManaged();
+    if (isTickerDocumentVisible()) void loadManaged();
     const poll = setInterval(() => {
-      if (!document.hidden) void loadManaged();
+      if (!document.hidden && isTickerDocumentVisible()) void loadManaged();
     }, POLL_MS);
     const onVisibility = () => {
-      if (document.hidden) return;
+      if (document.hidden || !isTickerDocumentVisible()) return;
       settingsOutage.wake();
       void loadManaged();
     };
@@ -368,6 +451,11 @@ function TickerHost() {
   const [now, setNow] = useState(() => Date.now());
   const [dismissed, setDismissed] = useState<Set<string>>(() => readDismissed());
   const scopeRef = useRef<Scope | null>(null);
+  const scopeInFlightRef = useRef<{
+    key: string;
+    signal: AbortSignal;
+    promise: Promise<Scope | null>;
+  } | null>(null);
   const notifiedRef = useRef<Record<string, { fiveMin: boolean; ninetySec: boolean }>>({});
   const itemsRef = useRef(items);
 
@@ -402,6 +490,7 @@ function TickerHost() {
       // response must not repopulate either the scope or the previous viewer's rail.
       scopeEpochRef.current += 1;
       scopeRef.current = null;
+      scopeInFlightRef.current = null;
       itemsRef.current = [];
       notifiedRef.current = {};
       setItems([]);
@@ -432,32 +521,51 @@ function TickerHost() {
       scopeRef.current = { clubIds: [], fetchedAt: Date.now(), userId: null };
       return scopeRef.current;
     }
-    try {
-      const { data, error } = await supabase
-        .from('club_members')
-        .select('club_id')
-        .eq('user_id', uid)
-        .in('status', ['active', 'approved'])
-        .abortSignal(signal);
-      if (error) throw error;
-      if (
-        signal.aborted ||
-        epoch !== scopeEpochRef.current ||
-        (readLocalSession()?.userId || null) !== uid
-      ) {
-        return null;
-      }
-      const ids = (data || []).map((r: { club_id: string }) => r.club_id).filter(Boolean);
-      scopeRef.current = { clubIds: ids, fetchedAt: Date.now(), userId: uid };
-      return scopeRef.current;
-    } catch (e) {
-      if (!isCanceledTickerRequest(e, signal)) {
-        reportError(e, 'TournamentStartingTicker.loadScope');
-      }
-      // An error is not an authoritative empty membership list. Retry on the
-      // next tick without poisoning the five-minute cache or borrowing a user.
-      return null;
+    const flightKey = `${epoch}:${uid}`;
+    if (scopeInFlightRef.current?.key === flightKey && !scopeInFlightRef.current.signal.aborted) {
+      return scopeInFlightRef.current.promise;
     }
+    const onScopeAbort = () => {
+      if (scopeInFlightRef.current?.signal === signal) {
+        scopeInFlightRef.current = null;
+      }
+    };
+    signal.addEventListener('abort', onScopeAbort, { once: true });
+    const promise = (async (): Promise<Scope | null> => {
+      try {
+        const { data, error } = await supabase
+          .from('club_members')
+          .select('club_id')
+          .eq('user_id', uid)
+          .in('status', ['active', 'approved'])
+          .abortSignal(signal);
+        if (error) throw error;
+        if (
+          signal.aborted ||
+          epoch !== scopeEpochRef.current ||
+          (readLocalSession()?.userId || null) !== uid
+        ) {
+          return null;
+        }
+        const ids = (data || []).map((r: { club_id: string }) => r.club_id).filter(Boolean);
+        scopeRef.current = { clubIds: ids, fetchedAt: Date.now(), userId: uid };
+        return scopeRef.current;
+      } catch (e) {
+        if (!isCanceledTickerRequest(e, signal)) {
+          reportError(e, 'TournamentStartingTicker.loadScope');
+        }
+        // An error is not an authoritative empty membership list. Retry on the
+        // next tick without poisoning the five-minute cache or borrowing a user.
+        return null;
+      } finally {
+        signal.removeEventListener('abort', onScopeAbort);
+        if (scopeInFlightRef.current?.signal === signal) {
+          scopeInFlightRef.current = null;
+        }
+      }
+    })();
+    scopeInFlightRef.current = { key: flightKey, signal, promise };
+    return promise;
   }, []);
 
   const sources = managedTicker.sources;
@@ -474,7 +582,13 @@ function TickerHost() {
     const epoch = scopeEpochRef.current;
 
     const fetchFeed = async () => {
-      if (cancelled || document.hidden || epoch !== scopeEpochRef.current) return;
+      if (
+        cancelled ||
+        document.hidden ||
+        !isTickerDocumentVisible() ||
+        epoch !== scopeEpochRef.current
+      )
+        return;
       if (!feedOutage.ready()) return;
       if (inFlight) {
         pending = true;
@@ -566,7 +680,7 @@ function TickerHost() {
               ? supabase
                   .from('tournaments')
                   .select(
-                    'format_contract, id, name, status, start_time, guaranteed_prize, prize_pool, bounty_pool, total_rake, current_players, buy_in_amount, buy_in_fee, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, started_at, current_level, max_players'
+                    'format_contract, id, name, status, start_time, guaranteed_prize, prize_pool, bounty_pool, total_rake, current_players, buy_in_amount, buy_in_fee, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, started_at, current_level, max_players'
                   )
                   .in('club_id', clubIds)
                   .eq('tournament_type', 'MTT')
@@ -589,7 +703,7 @@ function TickerHost() {
               ? supabase
                   .from('tournaments')
                   .select(
-                    'format_contract,id,name,status,start_time,started_at,ended_at,updated_at,guaranteed_prize,prize_pool,bounty_pool,current_players,late_reg_levels,late_reg_mins,rebuy_levels,prize_pool_finalized,current_level,blind_structure,level_started_at,max_players'
+                    'format_contract,id,name,status,start_time,started_at,ended_at,updated_at,guaranteed_prize,prize_pool,bounty_pool,current_players,late_reg_levels,late_reg_mins,rebuy_levels,prize_pool_finalized,add_on_available,addon_from_start,addon_period_started_at,addon_period_ends_at,current_level,blind_structure,level_started_at,max_players'
                   )
                   .in('club_id', clubIds)
                   // Completed results only render for ten minutes. Exclude older
@@ -822,7 +936,7 @@ function TickerHost() {
       poll = null;
     };
     const onVisibility = () => {
-      if (document.hidden) {
+      if (document.hidden || !isTickerDocumentVisible()) {
         stopPoll();
       } else {
         feedOutage.wake();
@@ -831,7 +945,7 @@ function TickerHost() {
       }
     };
 
-    if (!document.hidden) {
+    if (!document.hidden && isTickerDocumentVisible()) {
       void fetchFeed();
       startPoll();
     }
@@ -905,10 +1019,17 @@ function TickerHost() {
   useEffect(() => {
     if (!hasClock && lane.length === 0) return undefined;
     const tick = setInterval(() => {
-      const currentNow = Date.now();
-      setNow(currentNow);
+      if (!isTickerDocumentVisible()) return;
+      setNow(Date.now());
     }, 1000);
-    return () => clearInterval(tick);
+    const onClockVisible = () => {
+      if (isTickerDocumentVisible()) setNow(Date.now());
+    };
+    document.addEventListener('visibilitychange', onClockVisible);
+    return () => {
+      clearInterval(tick);
+      document.removeEventListener('visibilitychange', onClockVisible);
+    };
   }, [hasClock, lane.length]);
 
   /* The two toasts a REGISTERED player gets, which are separate from the bar:
@@ -926,6 +1047,7 @@ function TickerHost() {
   useEffect(() => {
     if (upcomingForToasts.length === 0) return undefined;
     const tick = setInterval(() => {
+      if (!isTickerDocumentVisible()) return;
       const currentNow = Date.now();
       itemsRef.current.forEach((entry) => {
         if (entry.kind !== 'starting_soon' || typeof entry.deadlineMs !== 'number') return;

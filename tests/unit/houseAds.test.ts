@@ -846,7 +846,7 @@ describe('the referral funnel the ads point at does not drop the referral', () =
   const DASH = read('src/components/social/ReferralDashboard.tsx');
 
   it('shares a url that carries the code', () => {
-    expect(DASH).toMatch(/\?ref=\$\{encodeURIComponent\(stats\.code\)\}/);
+    expect(DASH).toMatch(/\/auth\/signup\?ref=\$\{encodeURIComponent\(stats\.code\)\}/);
     const share = DASH.slice(DASH.indexOf('const handleShare'), DASH.indexOf('if (loading)'));
     expect(share).toMatch(/const url = referralUrl\(\)/);
     expect(share).toMatch(/^\s*url,$/m);

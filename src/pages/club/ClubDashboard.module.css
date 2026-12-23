@@ -292,3 +292,14 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.dashboard[data-lobby-view] .quickActions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(94px, 100%), 1fr));
+}
+
+@media (min-width: 840px) {
+  .dashboard[data-lobby-view] :global(.lobby-rows) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

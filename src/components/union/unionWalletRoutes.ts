@@ -27,6 +27,23 @@ export const UNION_WALLET_COLUMN: Record<UnionWalletKey, string> = {
   spin_reserve: 'spin_reserve_wallet',
 };
 
+/**
+ * THE WALLET A SEND ACTUALLY SPENDS (2026-12-22), which is not always the one
+ * that is open. fn_union_send_to_member takes Promo from promo_wallet whatever
+ * wallet the desk shows, and draws Chips for the BBJ desk on the union bank.
+ * The sheet used to cap and project every send against the open wallet, so a
+ * Promo send from a union bank holding 10 was refused beside 5,000 of promo.
+ */
+export function unionSendSource(
+  walletKey: UnionWalletKey,
+  kind: UnionSendKind,
+  target: 'member' | 'club'
+): UnionWalletKey {
+  if (kind === 'promo' || walletKey === 'promo') return 'promo';
+  if (walletKey === 'rake' && target === 'member') return 'rake';
+  return 'chips';
+}
+
 export type ClubSendRoute =
   | { kind: 'promo' }
   | { kind: 'bank' }

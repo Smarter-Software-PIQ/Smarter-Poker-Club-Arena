@@ -122,7 +122,7 @@ export default function FindPlayerModal({
 }: FindPlayerModalProps) {
   const navigate = useNavigate();
   const trapRef = useFocusTrap(isOpen);
-  const [searchQuery, setSearchQuery] = usePlayerPreference('findPlayer.search', '', 'global');
+  const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState<PlayerSearchResult[]>([]);
   const [suggestions, setSuggestions] = useState<PlayerSearchResult[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -241,7 +241,17 @@ export default function FindPlayerModal({
   );
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setSearchQuery('');
+      setResults([]);
+      setSuggestions([]);
+      setShowSuggestions(false);
+      setHighlightedIndex(-1);
+      setHasMore(false);
+      setTotal(0);
+      setError(null);
+      return;
+    }
     watchScope.current = { open: true, generation: watchScope.current.generation + 1 };
     setVerifyingTableId(null);
     ClubEntryTrustService.track('find', 'opened', { outcome: 'viewed' });
@@ -512,6 +522,8 @@ export default function FindPlayerModal({
               <input
                 id="find-player-query"
                 type="search"
+                autoComplete="off"
+                spellCheck={false}
                 className={styles.input}
                 placeholder="Name, Alias Or Player Number"
                 maxLength={QUERY_MAX_CHARS}

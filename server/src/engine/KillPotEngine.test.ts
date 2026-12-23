@@ -110,7 +110,9 @@ function fixture(opts: { count?: number; table?: Record<string, unknown> } = {})
   engine.seatedPlayers = seats;
   engine.dealtInUserIds = new Set(seats.map((s) => s.user_id));
   engine.lastButtonSeat = count; // next button: seat 1 -> SB 2, BB 3, UTG 4
-  engine.takePreparedHandNumber = () => 5000 + engine.handsDealtThisSession;
+  // The sequence consumes a number even when a prepared hand never starts.
+  let nextHandNumber = 5000;
+  engine.takePreparedHandNumber = () => nextHandNumber++;
   engine.bombPotSchedPersistedJson = 'null';
   engine.eventShadowEnabled = false;
   engine.hub = { emitEvent: vi.fn() };

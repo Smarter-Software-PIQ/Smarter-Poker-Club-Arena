@@ -215,7 +215,10 @@ describe('share & invite deep sweep', () => {
   beforeEach(() => window.localStorage.clear());
 
   it('asks the database about a pending invite at most once per browser session', () => {
-    const fwd = src('src/components/home/PendingInviteForward.tsx');
+    const fwd = src('src/components/home/PendingInviteForward.tsx')
+      .replace(/\(\s+/g, '(')
+      .replace(/\s+\)/g, ')')
+      .replace(/,\s+/g, ', ');
     // The slot is spent on a real answer (pending or not), never on a failed read.
     const spend = fwd.indexOf(
       "window.sessionStorage.setItem(PENDING_INVITE_SHOWN_KEY, pending ? pending.clubId : 'checked')"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isClubMemberOwnerJoin } from '../e2e/support/rowChannelOwner';
+import { isClubMemberOwnerJoin, isExpectedMemberUpdate } from '../e2e/support/rowChannelOwner';
 const club = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 const binding = {
   schema: 'public',
@@ -56,5 +56,43 @@ describe('per-view club row owner admission', () => {
         club
       )
     ).toBe(false);
+  });
+});
+
+describe('reserved row delivery attribution', () => {
+  const first = { clubId: club, userId: 'target', nickname: 'Row Owner First 100' };
+  const remaining = { ...first, nickname: 'Row Owner Remaining 200' };
+  const row = { club_id: club, user_id: first.userId, nickname: first.nickname };
+  const change = { schema: 'public', table: 'club_members', type: 'UPDATE', record: row };
+  const matches = (data: unknown) => isExpectedMemberUpdate('postgres_changes', { data }, first);
+
+  it('requires a distinct armed write before and after unmount', () => {
+    expect(matches(change)).toBe(true);
+    expect(isExpectedMemberUpdate('postgres_changes', { data: change }, null)).toBe(false);
+    expect(isExpectedMemberUpdate('postgres_changes', { data: change }, remaining)).toBe(false);
+    const data = { ...change, record: { ...row, nickname: remaining.nickname } };
+    expect(isExpectedMemberUpdate('postgres_changes', { data }, remaining)).toBe(true);
+    expect(matches(data)).toBe(false);
+  });
+
+  it('refuses joins, broadcasts and malformed payloads', () => {
+    for (const event of ['phx_reply', 'broadcast'])
+      expect(isExpectedMemberUpdate(event, { data: change }, first)).toBe(false);
+    for (const value of [null, {}, { data: null }, { data: {} }])
+      expect(isExpectedMemberUpdate('postgres_changes', value, first)).toBe(false);
+  });
+
+  it.each([
+    { schema: 'other' },
+    { table: 'profiles' },
+    { type: 'INSERT' },
+    { type: 'DELETE' },
+    { record: null },
+    { record: { ...row, user_id: 'other' } },
+    { record: { ...row, club_id: 'other' } },
+    { record: { ...row, nickname: null } },
+    { record: { ...row, nickname: 'Row Owner First 101' } },
+  ])('rejects unrelated change %#', (override) => {
+    expect(matches({ ...change, ...override })).toBe(false);
   });
 });

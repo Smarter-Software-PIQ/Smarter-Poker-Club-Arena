@@ -16,6 +16,7 @@ import { versionedTableAvatarArt } from '../lib/avatarArtRevision';
  */
 
 import { supabase } from '../lib/supabase';
+import { invalidateOwnProfileCache, readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { reportError, reportWarning } from '../utils/errorReporter';
 import {
   getAvatarWithFallback,
@@ -532,11 +533,16 @@ class AvatarServiceClass {
    */
   async getUserAvatarUrl(userId: string): Promise<string> {
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select(`avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}`)
-        .eq('id', userId)
-        .maybeSingle();
+      const { data, error } =
+        (await readCachedOrInFlightOwnProfile<any>(
+          userId,
+          `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}`
+        )) ??
+        (await supabase
+          .from('profiles')
+          .select(`avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}`)
+          .eq('id', userId)
+          .maybeSingle());
 
       if (error || !data?.avatar_url) {
         return getAvatarWithFallback(null, userId, playerDisplayName(data));
@@ -625,6 +631,7 @@ class AvatarServiceClass {
           reportError(profileError, 'AvatarService.Profile_update_failed');
           return false;
         }
+        invalidateOwnProfileCache(userId);
 
         // Also upsert into user_avatars for history tracking and Hub parity.
         // Standard library presets (/avatars/table/(free|vip)_<slug>@2x.webp)
@@ -705,11 +712,13 @@ class AvatarServiceClass {
    */
   async hasVipAccess(userId: string): Promise<boolean> {
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('is_vip, vip_tier, vip_expires_at')
-        .eq('id', userId)
-        .maybeSingle();
+      const { data, error } =
+        (await readCachedOrInFlightOwnProfile<any>(userId, 'is_vip, vip_tier, vip_expires_at')) ??
+        (await supabase
+          .from('profiles')
+          .select('is_vip, vip_tier, vip_expires_at')
+          .eq('id', userId)
+          .maybeSingle());
 
       if (error) {
         reportWarning('VIP status read failed', 'AvatarService.hasVipAccess', {
@@ -749,11 +758,13 @@ class AvatarServiceClass {
   ): Promise<{ frame: string | null; aura: string | null; ok: boolean }> {
     if (!userId) return { frame: null, aura: null, ok: false };
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('equipped_frame, equipped_aura')
-        .eq('id', userId)
-        .maybeSingle();
+      const { data, error } =
+        (await readCachedOrInFlightOwnProfile<any>(userId, 'equipped_frame, equipped_aura')) ??
+        (await supabase
+          .from('profiles')
+          .select('equipped_frame, equipped_aura')
+          .eq('id', userId)
+          .maybeSingle());
 
       if (error) {
         reportWarning('profiles cosmetics read failed', 'AvatarService.getCosmetics', {
@@ -811,11 +822,13 @@ class AvatarServiceClass {
     let ledgerOk = true;
 
     const vipPromise = (async () => {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('is_vip, vip_tier, vip_expires_at')
-        .eq('id', userId)
-        .maybeSingle();
+      const { data, error } =
+        (await readCachedOrInFlightOwnProfile<any>(userId, 'is_vip, vip_tier, vip_expires_at')) ??
+        (await supabase
+          .from('profiles')
+          .select('is_vip, vip_tier, vip_expires_at')
+          .eq('id', userId)
+          .maybeSingle());
       if (error) {
         vipOk = false;
         reportWarning('is_vip read failed', 'AvatarService.getCosmeticCatalog', {
@@ -932,6 +945,7 @@ class AvatarServiceClass {
             reason: profileError.code === '23514' ? 'not-owned' : 'write-failed',
           };
         }
+        invalidateOwnProfileCache(userId);
 
         const { error: mirrorError } = await supabase
           .from('user_avatars')

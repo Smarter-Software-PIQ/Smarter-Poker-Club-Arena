@@ -96,3 +96,57 @@ describe('the Club Message door in the menu and its one editor', () => {
     expect(HOST).toContain('recordSaved(clubId');
   });
 });
+
+describe('texting a number in the Club Message', () => {
+  it.each([false, true])('opens SMS independently of staff editing (staff %s)', (canEdit) => {
+    render(
+      <LobbyClubMessageRow clubId="kings" message="Text me at 708-555-0172." canEdit={canEdit} />
+    );
+    const link = screen.getByRole('link', { name: 'Text 708-555-0172' });
+    expect(link.getAttribute('href')).toBe('sms:+17085550172');
+    expect(link.closest('button')).toBeNull();
+    link.addEventListener('click', (event) => event.preventDefault());
+    fireEvent.click(link);
+    expect(useClubMessageStore.getState().editor).toBeNull();
+    if (canEdit) {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit Club Message' }));
+      expect(useClubMessageStore.getState().editor?.clubId).toBe('kings');
+    } else expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('updates destinations after edits, preserving formatting and punctuation', () => {
+    const { rerender } = render(<LobbyClubMessageRow clubId="c" message="Text (312) 555-0123" />);
+    expect(screen.getByRole('link').getAttribute('href')).toBe('sms:+13125550123');
+    useClubMessageStore.getState().recordSaved('c', 'Text +1 773.555.0100 or 3125550199!');
+    rerender(<LobbyClubMessageRow clubId="c" message="Old" />);
+    expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
+      'sms:+17735550100',
+      'sms:+13125550199',
+    ]);
+    expect(screen.getByRole('note').textContent).toContain('3125550199!');
+  });
+
+  it('leaves amounts, IDs, URLs and partial numbers alone', () => {
+    render(
+      <LobbyClubMessageRow
+        clubId="c"
+        message="12345 123456789012 A3125550100 https://site.test/3125550100 4,769.44"
+      />
+    );
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+});
+
+it('reserves a full touch target for each SMS link above the staff edit surface', () => {
+  const css = readFileSync(resolve('src/components/lobby/LobbyClubMessageRow.css'), 'utf8');
+  expect(css).toMatch(
+    /@media \(any-pointer: coarse\)\s*{\s*\.lobby-club-message__sms\s*{[^}]*min-height:\s*44px;/
+  );
+  render(
+    <LobbyClubMessageRow clubId="kings" message="Text 708-886-3172 or 312-555-0123" canEdit />
+  );
+  expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
+    'sms:+17088863172',
+    'sms:+13125550123',
+  ]);
+});

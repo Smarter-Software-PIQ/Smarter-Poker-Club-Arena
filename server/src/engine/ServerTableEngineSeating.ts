@@ -314,6 +314,10 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     }
   }
 
+  // Only the dealer sleeping on an existing cash manifest may listen.
+  // A queued debit or an unchanged replay has no new starting stack.
+  protected wakeCashRestForCredit?: (seat: SeatedPlayer) => void;
+
   private lightningTopUpRefresh = new Map<string, symbol>();
 
   /** Historical receipts trigger a current custody read, never a stack write from history. */
@@ -360,6 +364,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     const stack = Number(data.stack);
     if (!Number.isFinite(stack) || stack < 0) return;
     player.stack = stack;
+    if (stack !== stackAtIssue) this.wakeCashRestForCredit?.(player);
     this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
   }
 
@@ -401,8 +406,11 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
         !midHand &&
         !this.handController &&
         !this.hasSettlementInFlight()
-      )
+      ) {
+        const changed = player.stack !== receipt.stack;
         player.stack = receipt.stack;
+        if (changed) this.wakeCashRestForCredit?.(player);
+      }
       this.pendingAddOns.set(userId, receipt.pending);
       if (receipt.pending > 0) this.requestPendingAddOnSweep();
       this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
@@ -591,6 +599,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
       // same sum; this was the one add-on branch that did not, so a repeated
       // top-up drifted the in-memory stack away from the row the RPC wrote.
       player.stack = Math.round((player.stack + applied) * 100) / 100;
+      this.wakeCashRestForCredit?.(player);
       // CHIP CONTINUITY (I3): the database raised the baseline with the chips;
       // refresh the mirror so the countdown and the leave lock agree with it.
       void this.chipContinuity
@@ -649,8 +658,11 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
           code: 'TRANSPORT',
         };
       if (!receipt) return null;
-      if (!midHand && !this.handController && !this.hasSettlementInFlight())
+      if (!midHand && !this.handController && !this.hasSettlementInFlight()) {
+        const changed = player.stack !== receipt.stack;
         player.stack = receipt.stack;
+        if (changed) this.wakeCashRestForCredit?.(player);
+      }
       this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
       return { success: true, applied: receipt.amount, replayed };
     };
@@ -754,7 +766,9 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
         const rawStack = (data as { stack?: unknown } | null)?.stack;
         const written = typeof rawStack === 'number' ? rawStack : NaN;
         if (!Number.isSafeInteger(written) || written < 0) break;
+        const changed = player.stack !== written;
         player.stack = written;
+        if (changed) this.wakeCashRestForCredit?.(player);
         this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
         return { success: true, applied };
       }
@@ -2041,7 +2055,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
    * horses' hourly shift change, and the wave after every maintenance break
    * and engine cutover, turned that into the slow first hands after a restart.
    *
-   * The cash-out now starts as soon as the departure is durable and this
+   * Without a competing deal, cash-out starts once the leave is durable and this
    * hand's settlement has persisted the final stack (the same barrier the
    * between-hands leave waits on), while the pot is still being pushed. Only
    * the money moves early: the chair, seat_left and the teardown still wait
@@ -2054,6 +2068,10 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
   protected startHeldDepartureCashout(userId: string, occupancyId: string): void {
     if (this.isTournamentTable()) return;
     if (this.tableInfo?.cluster_id && this.clusterLightningEnabled !== false) return;
+    // A cash-out locks tables FOR NO KEY UPDATE. Starting one during
+    // the push can stall the next manifest's FOR SHARE even after the wait
+    // expires. A continuing table gives that manifest first use of the row.
+    if (this.canPrioritizeCashManifest(userId)) return;
     if (!(this.heldDepartureCashouts instanceof Map)) this.heldDepartureCashouts = new Map();
     if (this.heldDepartureCashouts.has(occupancyId)) return;
     const stillHeld = () =>
@@ -2503,6 +2521,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
                 await pending;
                 if (this.postHandTasksPromise === pending) break;
               }
+              await this.awaitInFlightChipContinuity();
               if (this.isTournamentTable()) return stale();
               // A reserved seat can be absent from the in-memory roster. Do
               // not let that fallback bypass the Horse profit floor. Wait for
@@ -2751,6 +2770,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
           // Lightning anchor's count moves at every Lightning settlement (a
           // database trigger), which this engine's mirror does not see, so it
           // is read fresh first.
+          await this.awaitInFlightChipContinuity();
           if (
             !opts.forced &&
             (this.isLightningAnchorNow() ||

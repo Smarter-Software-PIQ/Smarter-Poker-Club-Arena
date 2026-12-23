@@ -1,0 +1,3 @@
+# A multiway betting bar never rises with the number of opponents
+
+No Horse decision changes. A new law reads every equity bar in `HorseLogic.ts` that depends on the number of opponents and refuses one that is not on the opponent-count scale; the two known raw bars that act in multiway pots are named in it as defects. The authority record of `holdemTournamentAggressionIsPriced` now carries a real-hand reading: it keeps the random rolls, its own bar still rises with opponents, and it treats an all-in player as able to fold. It stays OFF, and its successor is specified in `docs/horse-root-causes.d/`.

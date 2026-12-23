@@ -70,7 +70,7 @@ beforeEach(() => {
   remote.fail = false;
   remote.read = null;
 });
-it('restores the complete account workspace on an empty second device without writing defaults or exposing another account', async () => {
+it('restores account filter, sort and columns on an empty second device while always resetting typed search to empty', async () => {
   const workspace = {
     ...defaultRosterWorkspace(),
     search: 'Ada',
@@ -79,17 +79,21 @@ it('restores the complete account workspace on an empty second device without wr
     columns: ['fees'] as const,
   };
   const chosen = { ...workspace, columns: [...workspace.columns] };
+  const expectedStored = { ...chosen, search: '' };
   signIn('roster-a');
   expect(await loadRosterWorkspace('roster-a', 'club-x')).toEqual(defaultRosterWorkspace());
   writeRosterWorkspace('roster-a', 'club-x', defaultRosterWorkspace());
   expect(remote.writes).toHaveLength(0);
   writeRosterWorkspace('roster-a', 'club-x', chosen);
   await vi.waitFor(() =>
-    expect(remote.rows.get('roster-a/roster:workspace:club-x')).toEqual({ ...chosen, version: 3 })
+    expect(remote.rows.get('roster-a/roster:workspace:club-x')).toEqual({
+      ...expectedStored,
+      version: 3,
+    })
   );
   sessionStorage.clear();
   localStorage.clear();
-  expect(await loadRosterWorkspace('roster-a', 'club-x')).toEqual(chosen);
+  expect(await loadRosterWorkspace('roster-a', 'club-x')).toEqual(expectedStored);
   signIn('roster-b');
   expect(await loadRosterWorkspace('roster-b', 'club-x')).toEqual(defaultRosterWorkspace());
   signIn('roster-a');
@@ -97,7 +101,11 @@ it('restores the complete account workspace on an empty second device without wr
   expect(remote.writes).toHaveLength(1);
 });
 it('retains the original failed account write through logout and restores it on that account only', async () => {
-  const chosen = { ...defaultRosterWorkspace(), search: 'Pending', sort: 'wallet' as const };
+  const chosen = {
+    ...defaultRosterWorkspace(),
+    filter: 'agents' as const,
+    sort: 'wallet' as const,
+  };
   signIn('roster-c');
   await loadRosterWorkspace('roster-c', 'club-x');
   remote.fail = true;
@@ -126,9 +134,12 @@ it('an older server workspace cannot replace a newer gesture while loading', asy
   });
   signIn('roster-e');
   const load = loadRosterWorkspace('roster-e', 'club-x');
-  const chosen = { ...defaultRosterWorkspace(), search: 'Newest' };
+  const chosen = { ...defaultRosterWorkspace(), filter: 'online' as const, sort: 'fees' as const };
   writeRosterWorkspace('roster-e', 'club-x', chosen);
-  resolve({ data: { value: { ...defaultRosterWorkspace(), search: 'Old' } }, error: null });
+  resolve({
+    data: { value: { ...defaultRosterWorkspace(), search: 'Old', filter: 'agents', sort: 'name' } },
+    error: null,
+  });
   expect(await load).toEqual(chosen);
   expect(readRosterWorkspace('roster-e', 'club-x')).toEqual(chosen);
 });

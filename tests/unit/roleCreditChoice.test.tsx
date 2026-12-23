@@ -29,7 +29,7 @@ vi.mock('../../src/components/agent/ChipTransferModal', () => ({
     </div>
   ),
 }));
-import { RoleSection } from '../../src/pages/MemberManagementPage';
+import { RoleSection, MemberCashierActions } from '../../src/pages/MemberManagementPage';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -205,4 +205,24 @@ describe('credit editing entry point', () => {
     await screen.findByText('Sub Agent (Current)', { exact: true });
     expect(screen.queryByRole('button', { name: 'Edit Credit Line' })).toBeNull();
   });
+});
+
+it('pins a record transfer to its verified member, drops it on change, and only navigates for Cashier', () => {
+  const openCashier = vi.fn();
+  const refresh = vi.fn();
+  const props = { clubId: 'club', memberId: 'member', onCashier: openCashier, onRefresh: refresh };
+  const view = render(<MemberCashierActions {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Cashier' }));
+  expect(openCashier).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Send Chips' }));
+  expect(screen.getByText('club/member')).toBeTruthy();
+  expect(mocks.rpc).not.toHaveBeenCalled();
+  view.rerender(<MemberCashierActions {...props} memberId="other" />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Send Chips' }));
+  expect(screen.getByText('club/other')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(refresh).not.toHaveBeenCalled();
 });

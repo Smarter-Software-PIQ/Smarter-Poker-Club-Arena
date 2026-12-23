@@ -1,4 +1,3 @@
-import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  CLUB ARENA — Hand History Panel  #ClubArenaConsole
@@ -640,7 +639,7 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
    * word from a note - because a player at a table remembers "the one against
    * KingFish", not its position in a list.
    */
-  const [search, setSearch] = usePlayerPreference('handHistoryPanel.search', '', 'global');
+  const [search, setSearch] = useState('');
   /**
    * THE VIEWER'S OWN NOTES ON THESE HANDS, because the box beside this says it
    * searches tags and it could not: the panel never loaded a note, so
@@ -746,6 +745,7 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
       setSavedByHandId({});
     }
     if (!isOpen) {
+      setSearch('');
       checkedSavedIdsRef.current.clear();
       return;
     }

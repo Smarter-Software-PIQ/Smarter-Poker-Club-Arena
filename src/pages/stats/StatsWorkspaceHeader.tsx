@@ -81,24 +81,45 @@ export const sharedStatsHelp =
 export default function StatsWorkspaceHeader({
   context,
   shared = false,
+  rangeLabel,
+  alias,
+  section,
 }: {
   context: string;
   shared?: boolean;
+  rangeLabel?: string;
+  alias?: string;
+  section?: string;
 }) {
   const [params] = useSearchParams();
-  const tour =
-    statsGameMode(params.get('gameMode')) === 'tournament' ? TOURNAMENT_TOUR : STATS_TOUR;
+  const tournament = statsGameMode(params.get('gameMode')) === 'tournament';
+  const tour = tournament ? TOURNAMENT_TOUR : STATS_TOUR;
+  const mast = (
+    <ArenaWorkspaceHeader
+      area="stats"
+      title={section ?? 'Player Stats'}
+      context={context}
+      id="stats-page-title"
+      helpTitle="Player Intelligence"
+      summary={shared ? sharedStatsHelp : undefined}
+      steps={shared ? undefined : tour}
+    />
+  );
   return (
     <>
-      <ArenaWorkspaceHeader
-        area="stats"
-        title="Player Stats"
-        context={context}
-        id="stats-page-title"
-        helpTitle="Player Intelligence"
-        summary={shared ? sharedStatsHelp : undefined}
-        steps={shared ? undefined : tour}
-      />
+      {shared ? (
+        mast
+      ) : (
+        <div className="stats-wolf">
+          {mast}
+          <div className="stats-wolf-meta">
+            <b title={alias}>{alias}</b>
+            <span>
+              {tournament ? 'Tournaments' : 'Cash Games'} · {rangeLabel}
+            </span>
+          </div>
+        </div>
+      )}
       <StatsGameModeControl />
     </>
   );

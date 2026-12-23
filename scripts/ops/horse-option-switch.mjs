@@ -71,6 +71,23 @@ import {
 } from './horse-option-switch-lib.mjs';
 import { declaredReleaseDefault } from './horse-option-declarations.mjs';
 import { boundedReadTimeoutMs } from './read-only-query-lib.mjs';
+import {
+  SOURCE_FIXES_FILE,
+  gradePredatesFixReason,
+  parseSourceFixes,
+} from './horse-source-fix-lib.mjs';
+import {
+  MEASURED_TABLES_FILE,
+  allMeasuredTables,
+  declaredMeasuredTables,
+  parseMeasuredTables,
+  staleTablesOfOption,
+} from './horse-measured-tables-lib.mjs';
+import {
+  PREEMPTION_FILE,
+  parsePreemptionRecord,
+  switchNeighbours,
+} from './horse-option-preemption-lib.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -91,6 +108,12 @@ export const USAGE = `Usage:
   set opens that records PR itself after every verified write (records always run on an executed write)
   set on / on_shadow first has the database read the authority file (fn_ca_horse_option_switch_record_authority,
   20261201101524): the database refuses an on write whose cited file it has not found "Evidence MET" in
+  preflight / set to shadow, on_shadow or on (check 11c): a measured table the option prices on that was fitted before
+  the newest recorded change to the play it measures (or whose fit window is unknown) is a warning and refuses the
+  switch until --ack-stale-table <table>[,<table>] names it (read its drift first: scripts/ops/horse-measured-table-drift.mjs)
+  preflight / set (check 11d, docs/horse-option-preemption.json): switching an option off or rolling it back names every
+  ON option it pre-empts (it wakes at once) and refuses when a woken option prices on a table 11c flags, until
+  --ack-wake <option>[,<option>] names it; switching one on names the ON options it will fully pre-empt
   node scripts/ops/horse-option-switch.mjs verify-pickup <option> <off|shadow|on_shadow|on> [--baseline <n>] [--min-workers <n>] [--alarm-baseline <json>]
 
 Legal states: ${LEGAL_STATES.join(', ')}
@@ -226,7 +249,11 @@ function declaredOnOf(readDeclaredOn) {
   }
 }
 
-function resolveReleaseDefaultOn(option, readFile, readDeclaredOn = defaultReadDeclaredReleaseDefaultOn) {
+function resolveReleaseDefaultOn(
+  option,
+  readFile,
+  readDeclaredOn = defaultReadDeclaredReleaseDefaultOn
+) {
   if (declaredOnOf(readDeclaredOn).has(option)) return true;
   try {
     const resolved = resolve(REPO_ROOT, HORSE_OPTION_SWITCH_SOURCE_PATH);
@@ -262,6 +289,81 @@ function resolveAuthorityEvidence(flags, readFileBuffer) {
   }
 }
 
+/** check 11b: { reason } (null = the option's grade is not older than any recorded fix to its code) or { unreadable }. */
+export function resolveSourceFix(option, readFile) {
+  let fixes;
+  try {
+    fixes = parseSourceFixes(readFile(SOURCE_FIXES_FILE));
+  } catch (e) {
+    return {
+      reason: null,
+      unreadable: `${SOURCE_FIXES_FILE} could not be read (${String(e?.message ?? e).slice(0, 160)}): grades were not checked against recorded source fixes`,
+    };
+  }
+  let doc = '';
+  try {
+    doc = readFile(`docs/horse-option-authority.d/${option}.md`);
+  } catch {
+    doc = '';
+  }
+  return { reason: gradePredatesFixReason(option, doc, fixes) };
+}
+
+/** The newest switch change of every option (check 11c reads it against each table's playChangedBy). */
+export const NEWEST_SWITCH_CHANGE_SQL =
+  'SELECT option, max(changed_at) AS changed_at FROM public.ca_horse_style_switch_audit GROUP BY option;';
+
+/**
+ * check 11c: { rows: [{ table, reason }], ack } for the tables the option prices on that were fitted before the newest
+ * recorded change to the play they measure (or whose window is unknown), or { unreadable } when the records or the
+ * switch audit could not be read. `listDeclared` returns [{ file, json }] of the option declarations.
+ */
+export function resolveStaleTables(option, { readFile, queryDb, listDeclared, ack = [] }) {
+  let tables;
+  let fixes = [];
+  try {
+    tables = allMeasuredTables(
+      parseMeasuredTables(readFile(MEASURED_TABLES_FILE)),
+      declaredMeasuredTables(listDeclared())
+    );
+  } catch (e) {
+    return {
+      rows: [],
+      ack,
+      unreadable: `the measured-table records could not be read (${String(e?.message ?? e).slice(0, 160)}): no table was checked against the play it measures`,
+    };
+  }
+  try {
+    fixes = parseSourceFixes(readFile(SOURCE_FIXES_FILE));
+  } catch {
+    fixes = [];
+  }
+  let auditNewest;
+  try {
+    auditNewest = queryDb(NEWEST_SWITCH_CHANGE_SQL);
+    if (!Array.isArray(auditNewest)) throw new Error('no rows');
+  } catch (e) {
+    const rows = staleTablesOfOption(option, { tables, auditNewest: [], sourceFixes: fixes });
+    return {
+      rows,
+      ack,
+      unreadable: `the switch audit could not be read (${String(e?.message ?? e).slice(0, 120)}): only recorded source fixes and unknown windows were checked`,
+    };
+  }
+  return { rows: staleTablesOfOption(option, { tables, auditNewest, sourceFixes: fixes }), ack };
+}
+
+function defaultListDeclared() {
+  const dir = 'server/src/engine/horseOptions/declared';
+  return readdirSync(resolve(REPO_ROOT, dir))
+    .filter((x) => x.endsWith('.json'))
+    .sort()
+    .map((x) => ({
+      file: `${dir}/${x}`,
+      json: JSON.parse(readFileSync(resolve(REPO_ROOT, dir, x), 'utf8')),
+    }));
+}
+
 function resolveEvidenceSha(flags, readFileBuffer) {
   if (flags.evidenceSha) return flags.evidenceSha.trim().toLowerCase();
   if (!flags.authority) return '';
@@ -285,7 +387,10 @@ async function handleStatus(flags, deps) {
   const dbMaintenance = loadDbMaintenance(deps.queryDb);
   const recentConfigAlarms = deps.queryDb(queries.recentConfigAlarms);
   // the style holder counts its own receipts (style_switch_config_*), including its hold receipts
-  const styleConfig = summarizeStyleConfigReceipts(deps.queryDb(buildStyleConfigReceiptsSql()), nowUtc);
+  const styleConfig = summarizeStyleConfigReceipts(
+    deps.queryDb(buildStyleConfigReceiptsSql()),
+    nowUtc
+  );
   const engineHealth = await deps.fetchHealth(flags.healthUrl);
   const ownerWindowsConfig = loadOwnerWindows(flags.windowsFile, deps.readFile);
   const inboxText = loadInboxText(flags.inboxFile, deps.readFile);
@@ -453,7 +558,10 @@ async function runPreflightCore(option, targetState, flags, deps) {
     }
     if (perGame && perGame.evidence === 'met' && perGame.games) {
       const settings = deps.queryDb(ACTIVE_RUNTIME_SETTINGS_SQL)[0]?.settings ?? {};
-      const live = liveGamesOf(safeOpt, typeof settings === 'string' ? JSON.parse(settings) : settings);
+      const live = liveGamesOf(
+        safeOpt,
+        typeof settings === 'string' ? JSON.parse(settings) : settings
+      );
       authorityEvidence = live.games.every((g) => perGame.games.includes(g))
         ? 'met'
         : `scope_wider:${live.key}:PLO${perGame.games.join(' and PLO')}:PLO${live.games.join(' and PLO')}`;
@@ -486,6 +594,24 @@ async function runPreflightCore(option, targetState, flags, deps) {
     authorityEvidence,
     whitelistStates,
     perOptionStageCounters,
+    sourceFix: safeState === 'off' ? null : resolveSourceFix(safeOpt, deps.readFile),
+    staleTables:
+      safeState === 'off' || flags.rollback
+        ? null
+        : resolveStaleTables(safeOpt, {
+            readFile: deps.readFile,
+            queryDb: deps.queryDb,
+            listDeclared: deps.listDeclared ?? defaultListDeclared,
+            ack: flags.ackStaleTable ?? [],
+          }),
+    preemption: resolvePreemption(safeOpt, safeState, {
+      isRollback: flags.rollback,
+      currentRows: switchRows,
+      readFile: deps.readFile,
+      queryDb: deps.queryDb,
+      listDeclared: deps.listDeclared ?? defaultListDeclared,
+      ack: flags.ackWake ?? [],
+    }),
   });
 
   return {
@@ -495,6 +621,57 @@ async function runPreflightCore(option, targetState, flags, deps) {
     resolvedEvidenceSha,
     result,
   };
+}
+
+/**
+ * check 11d: what switching `option` does to the options it acts before (docs/horse-option-preemption.json), with each
+ * woken option's stale tables (the 11c reading of that option), or { unreadable } when the record cannot be read.
+ */
+export function resolvePreemption(
+  option,
+  targetState,
+  { isRollback = false, currentRows = [], readFile, queryDb, listDeclared, ack = [] }
+) {
+  let record;
+  try {
+    record = parsePreemptionRecord(readFile(PREEMPTION_FILE));
+  } catch (e) {
+    return {
+      unreadable: `${PREEMPTION_FILE} could not be read (${String(e?.message ?? e).slice(0, 160)}): which ON options this switch wakes or pre-empts was not checked`,
+      ack,
+    };
+  }
+  const state = (o) => currentRows.find((r) => r.option === o)?.state ?? 'off';
+  const onNow = currentRows
+    .filter((r) => r.state === 'on' || r.state === 'on_shadow')
+    .map((r) => r.option);
+  const n = switchNeighbours(record, {
+    option,
+    targetState,
+    isRollback,
+    currentState: state(option),
+    onNow,
+  });
+  const wakes = n.wakes.map((w) => {
+    const st = resolveStaleTables(w.option, { readFile, queryDb, listDeclared });
+    return {
+      ...w,
+      staleRows: st.rows ?? [],
+      ...(st.unreadable ? { staleUnreadable: st.unreadable } : {}),
+    };
+  });
+  return { ...n, wakes, ack };
+}
+
+/**
+ * One preflight warning as a line. Warnings are strings (window, maintenance) or { code, reason } objects (checks 11b,
+ * 11c, 11d, 12); the objects printed as "[object Object]" until dead24 (2026-12-21), so 11b/11c warnings were never
+ * readable on the console.
+ */
+export function formatPreflightWarning(w) {
+  if (w && typeof w === 'object')
+    return `WARN [${w.code ?? 'WARNING'}]: ${w.reason ?? JSON.stringify(w)}`;
+  return `WARN: ${w}`;
 }
 
 async function handlePreflight(positionals, flags, deps) {
@@ -524,7 +701,7 @@ async function handlePreflight(positionals, flags, deps) {
     const lines = [
       `== PREFLIGHT ${option} -> ${targetState} (${nowUtc.toISOString()})`,
       `   current state: ${result.currentState ?? 'default (no row)'}`,
-      ...result.warnings.map((w) => `   WARN: ${w}`),
+      ...result.warnings.map((w) => `   ${formatPreflightWarning(w)}`),
       ...result.failures.map((f) => `   REFUSE [${f.code}]: ${f.reason}`),
       `   VERDICT: ${result.ok ? 'PASS' : 'REFUSED'}`,
     ];
@@ -639,7 +816,9 @@ async function handleSet(positionals, flags, deps) {
           `== SET DRY-RUN (${option}: ${payload.fromState} -> ${targetState})`,
           `   note: ${note}`,
           ...(authoritySql
-            ? [`   authority check first: fn_ca_horse_option_switch_record_authority (${flags.authority})`]
+            ? [
+                `   authority check first: fn_ca_horse_option_switch_record_authority (${flags.authority})`,
+              ]
             : []),
           `   sql:  ${sql}`,
           '   No write was executed (--dry-run).',
@@ -780,7 +959,10 @@ async function handleVerifyPickup(positionals, flags, deps) {
   // the bar is the engine's own decision-worker count unless --min-workers is given (never a fixed 8)
   const bar = resolvePickupMinWorkers({
     flag: flags.minWorkers ?? null,
-    health: flags.minWorkers === null || flags.minWorkers === undefined ? await deps.fetchHealth(flags.healthUrl) : null,
+    health:
+      flags.minWorkers === null || flags.minWorkers === undefined
+        ? await deps.fetchHealth(flags.healthUrl)
+        : null,
   });
 
   const verdict = evaluatePickup({

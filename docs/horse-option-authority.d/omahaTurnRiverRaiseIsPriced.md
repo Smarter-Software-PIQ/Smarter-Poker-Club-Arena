@@ -59,3 +59,13 @@ Found by BLANKET-LOO-1 (HORSE SWITCH lane) and reproduced at f3e99378ccbb: with 
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: LEGACY (as of 2026-11-19 this file records a replay in prose only; it was not written by the scorer's --row, so the scorer commit and the validity of its arms' option sets are not recorded. A row needs a new run)
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: no opponent memory at all.
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 25 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 24 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 23 are the same, 2 disappear, 1 appear, 0 become another action.
+- Chips against people per changed decision, from the decision on: -54.4 +/- 32.0 bb (n 16) then, -54.4 +/- 32.0 bb (n 16) now; without the most frequent person +12.9 +/- 10.3 bb (n 2) then, +12.9 +/- 10.3 bb (n 2) now; against Horses -6.4 +/- 9.4 bb (n 8) now.
+- Against no opponent memory at all (Nov 28 to Dec 21): 32 changes without memory, 19 with what a live Horse holds, 14 the same.
+- Finding: **RESTATE**. About half of the decisions it changed without memory are not changed with it. The value rests on 16 decisions.

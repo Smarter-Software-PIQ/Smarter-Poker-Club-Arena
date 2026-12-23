@@ -1,0 +1,24 @@
+---
+group: Hold'em
+options:
+  [
+    holdemTournamentShortStackReshoveIsPricedWithOverCalls,
+    holdemTournamentShortStackReshoveIsPricedOnEveryAnswer,
+  ]
+guards:
+  [
+    aHoldemTournamentShortStackReshoveIsPricedWithOverCalls.law.test.ts,
+    aFinalStepOptionAnswerIsOneFunctionOfTheState.law.test.ts,
+  ]
+---
+
+### holdemTournamentShortStackReshoveIsPricedOnEveryAnswer (graded 2026-12-21 NOT MET): a grader that values unplayed all ins with a size-blind response can fail a right option or pass a wrong one, and the option's own response table hid a missing key (lane lead-24 reshove22, 2026-12-21)
+
+- Symptom: the grade (hands of Dec 18-20) read B3 +0.070 +/- 0.192 bb (n 493) with the loss in fold -> all in at 15-25 bb (-1.605 +/- 0.371, weak hands -3.06) and a gain at 10 bb or less (+1.193 +/- 0.135); B4 -0.0041 +/- 0.0022 (n 26,018); B6a 2 fixed, 15 newly wrong.
+- Why and how, the GRADER (lane `reshove22/BARS.md`, all on hands dealt up to 2026-12-20): to value an all in production did not play, B3 gave each answerer a call share read from his hand strength alone, pooled over every re-shove size, and followed the first caller only. Against a re-shove adding 15+ bb it assumed 0.307 where the answers called 0.114; under 6 bb 0.265 where they called 0.667; and it never counted an over-call. Checked against the 30,204 re-shoves REALLY played at the node (Dec 4-20) it valued every played jam 1.19 bb too kindly (15-25 bb: 1.65). A valuation that is wrong in a direction that depends on the size can fail a right option (deep jams were charged far too much) or pass a wrong one (short jams were credited, and the over-calls that make them lose were never counted). The size-aware valuation that replaces it (size, price, stack share, role, the opener's seat, players still to answer, bounty, over-calls up to three callers, side pots) is within -0.014 +/- 0.061 bb of the played jams and by depth -0.08 / -0.02 / +0.06; on the failed grade's own rows it reads the predecessor at -0.078 +/- 0.201 bb (deep jams -0.063 +/- 0.483, NOT shown to lose; short jams -0.315 +/- 0.117: they lose).
+- Why and how, the OPTION: (1) its all in priced the first caller only, so a short all in that is over-called was over-priced (the short loss above); (2) its response table was keyed role | chips to add | price with no key for the opener's seat or the answerer's stack share: after a button open the raiser folds 0.197 more than predicted, after an early open 0.093 less (z 15), and by role and by size the two cancel (largest 1.8 SE), so the B4 read by role and size could not see it and only its small net residual failed B4.
+- Common reason none of this was caught before a grade: nothing checked the GRADER's valuation of an unplayed action against what answerers really did, by the dimensions the option prices on, before the bars were hashed; and nothing checked the option's response table against its own fit sample pooled by a dimension it did not key on.
+- Fix (new default-OFF option; the predecessor unchanged): its own tables (the first answer keyed role | opener seat | chips to add | stack share; over-calls; ranges per hand class; measured shrinkage with limited translation), the all in priced with up to three callers and side pots; the grade's B3 values unplayed all ins with the size-aware valuation declared, frozen (hashes) and checked in the bars before any window hand existed; the old valuation is reported beside it.
+- Guards (hardening): `aHoldemTournamentShortStackReshoveIsPricedWithOverCalls.law.test.ts` B9 holds the fit sample (counts and means only, `HorseHoldemTournamentShortStackReshoveOverCalls.calib.json`) and asserts every own cell of every table and the first-answer table pooled by role x opener seat x size class, read through the pricing path, are within 2 SE + 0.003 of it, and that the predecessor's table FAILS the pooled check (12 strata miss): a table that drops the opener-seat key again turns the law red. For the grader, the lane's grade jobs gain `lead21/tools/valuation-gate.py`: a job whose bars value an unplayed action by a model refuses to start unless the model's files match the hashes in the bars and its held-out check (realised answers against predicted, by size class and by role, n >= 300 a class) is inside its declared tolerance, every exception named in the bars.
+- Result: not graded yet (grade window from 2026-12-23 00:00 Chicago).
+- Gaps (open): the grader model's caller role (a flat caller answering the all in) calls 0.051 +/- 0.014 more than predicted (n 711), named as a known limit; four callers and more are counted as three; the multiway table reads each caller as a top-t band of all hands (twice his part's mean strength place), not his range's shape; play between windows drifts (both tables miss the Dec 18-20 answers by about 0.004, the B4 bar is 1 SE).

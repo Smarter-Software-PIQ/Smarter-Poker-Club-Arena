@@ -19,8 +19,15 @@
  * confirmation, through the idempotent award path, never blocking a sign-up or
  * an invite claim, never callable by a browser, and never reading "paid" from
  * a refusal's wording.
+ *
+ * 2026-12-22 (owner): "make sure that before any 'referral bonus' go's out that
+ * the 'new player' has fully verified there email and phone, and has joined the
+ * kings club." Recorded at once as before; paid when all three are true. The
+ * second block pins that, and the two defects found with it: an award refused
+ * under the player's own session, and a phone verification that marked the
+ * unpaid referral completed.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -119,14 +126,9 @@ describe('every referral is recorded and paid when the new player confirms', () 
     expect(settle).toMatch(/self_referral/);
   });
 
-  it('has no qualification gate beyond a confirmed email', () => {
+  it('carries none of the retired login-day, waiting-period or monthly gates', () => {
     expect(settle).toMatch(/email_not_verified/);
-    for (const gate of [
-      /phone_verified/,
-      /interval '7 days'/i,
-      /daily_login/,
-      /20\b.*per month/i,
-    ]) {
+    for (const gate of [/interval '7 days'/i, /daily_login/, /20\b.*per month/i]) {
       expect(settle).not.toMatch(gate);
     }
   });
@@ -178,5 +180,107 @@ describe('every referral is recorded and paid when the new player confirms', () 
     expect(sql).toMatch(/this migration replaces nothing/);
     expect(sql).toMatch(/post-image: installed bodies differ from this file/);
     expect(sql).not.toMatch(/__MD5_[A-Z_]+__/);
+  });
+});
+
+/** The body of a function in the last migration that defines it. */
+function latest(name: string): string {
+  const head = new RegExp(
+    `CREATE (?:OR REPLACE )?FUNCTION ${name.replace('.', '\\.')}\\([\\s\\S]*?AS (\\$\\w*\\$)([\\s\\S]*?)\\1`,
+    'g'
+  );
+  let body = '';
+  for (const file of readdirSync(DIR).sort())
+    if (file.endsWith('.sql'))
+      for (const m of readFileSync(join(DIR, file), 'utf8').matchAll(head)) body = m[2];
+  return body;
+}
+
+describe('a referral reward waits for a verified member, and is really paid (2026-12-22)', () => {
+  const live = latest('public.fn_settle_signup_referral');
+
+  it('records the referral before it asks what is missing, and asks before it pays', () => {
+    const recorded = live.indexOf('INSERT INTO public.referrals');
+    const asked = live.indexOf('smarter_private.referral_waiting_on(p_referee)');
+    const paid = live.indexOf('public.award_diamonds_v2(');
+    expect(recorded).toBeGreaterThan(0);
+    expect(asked).toBeGreaterThan(recorded);
+    expect(paid).toBeGreaterThan(asked);
+  });
+
+  it('waits for the phone, the email and the KINGS CLUB', () => {
+    const waiting = latest('smarter_private.referral_waiting_on');
+    expect(waiting).toMatch(/phone_verified IS NOT TRUE THEN 'phone'/);
+    expect(waiting).toMatch(
+      /email_verified IS TRUE[\s\S]*IN \('google', 'apple'\)[\s\S]*THEN 'email'/
+    );
+    expect(waiting).toMatch(
+      /m\.club_id = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4'\s+AND m\.status IN \('active', 'approved'\)\) THEN 'join'/
+    );
+  });
+
+  it('issues the award as the server and hands the caller back its own identity', () => {
+    const server = live.indexOf(
+      `set_config('request.jwt.claims', '{"role":"service_role"}', true)`
+    );
+    const back = live.indexOf(`set_config('request.jwt.claims', COALESCE(v_claims, ''), true)`);
+    expect(server).toBeGreaterThan(0);
+    expect(live.indexOf('award_diamonds_v2(')).toBeGreaterThan(server);
+    expect(back).toBeGreaterThan(live.lastIndexOf('award_diamonds_v2('));
+  });
+
+  it('completes a referral only where it is paid', () => {
+    expect(live).toMatch(/WHEN v_ok_referrer AND v_ok_referee THEN 'completed'/);
+    expect(latest('public.fn_club_invite_mark_verified')).not.toMatch(/'completed'/);
+  });
+
+  it('settles on the phone, on every live event of the friend, and on the record itself', () => {
+    const call = /smarter_private\.referral_settle_if_waiting\(/;
+    expect(latest('public.trg_club_invite_phone_verified')).toMatch(call);
+    expect(latest('smarter_private.midway_referral_settle_friend')).toMatch(call);
+    expect(latest('public.tr_referral_recorded_settles_referral')).toMatch(
+      /fn_settle_signup_referral\(NEW\.referee_id\)/
+    );
+  });
+
+  it('records a referrer saved on the account on every settling event (2026-12-22)', () => {
+    const event = latest('smarter_private.referral_settle_if_waiting');
+    // Recorded before the pending check, so the same event can pay it.
+    const recorded = event.indexOf('INSERT INTO public.referrals');
+    expect(recorded).toBeGreaterThan(0);
+    expect(event.indexOf("r.status = 'pending'")).toBeGreaterThan(recorded);
+    expect(event).toMatch(/smarter_private\.signup_record_referrer\(u\.id\)/);
+    // Bound by the server, or a new account: an old one cannot name a referrer later.
+    expect(event).toMatch(
+      /raw_app_meta_data \? 'signup_referral' OR u\.created_at > now\(\) - interval '30 days'/
+    );
+    expect(event).toMatch(/a\.inviter_id = p\.id AND a\.status = 'blocked'/);
+  });
+
+  it('tells the friend and the referrer what the bonus waits for, once (2026-12-22)', () => {
+    const tell = latest('public.fn_send_referral_verification_reminders');
+    // The same rule that pays decides who is told.
+    expect(tell).toMatch(/smarter_private\.referral_waiting_on\(x\.referee_id\)/);
+    expect(tell).toContain('Complete Your Verification By Verifying Your Phone Number.');
+    expect(tell).toMatch(
+      /' Needs To Verify Their '[\s\S]*'Phone Number'[\s\S]*Before You Get Your Bonus\./
+    );
+    // Once for ever per friend and step, however often or concurrently it runs.
+    expect(tell).toMatch(/ON CONFLICT \(referee_id, step\) DO NOTHING/);
+    // It tells; it never pays or settles.
+    expect(tell).not.toMatch(
+      /award_diamonds|fn_settle_signup_referral|UPDATE public\.referrals|midway_referral_try/
+    );
+  });
+
+  it('lets no browser write a referral', () => {
+    const files = readdirSync(DIR).filter((f) => f.endsWith('.sql') && f >= '20261222202526');
+    const all = files.map((f) => readFileSync(join(DIR, f), 'utf8')).join('\n');
+    expect(all).toMatch(
+      /REVOKE INSERT, UPDATE, DELETE ON public\.referrals FROM anon, authenticated;/
+    );
+    expect(all).not.toMatch(
+      /GRANT [^;]*(INSERT|UPDATE|DELETE|ALL)[^;]* ON (TABLE )?public\.referrals TO [^;]*(anon|authenticated)/
+    );
   });
 });

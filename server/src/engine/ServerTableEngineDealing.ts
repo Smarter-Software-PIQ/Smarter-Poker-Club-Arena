@@ -55,6 +55,7 @@ import {
   atomicCashout,
   processLeavePending,
   readSeatWalletBalances,
+  type KnownLeavingSeat,
   type LeavePendingTrailingArgs,
 } from '../services/supabase.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
@@ -124,16 +125,21 @@ import {
   lightningUnstampedPoolSessions,
 } from '../services/supabase/lightningAnchor.js';
 import {
+  clearLightningAnchorOnlyPlayer,
   isLightningPlayerConnectedAnywhere,
+  observeLightningAnchorOnlyPlayer,
   readCoalescedUnstampedLightningPoolSessions,
+  reportLightningAnchorOnlyPlayerOverdue,
   reportLightningAnchorPlayerAbsent,
   reportLightningEngineInputDeviceLive,
+  restartLightningAnchorOnlyClocks,
 } from '../lightning/LightningEngineInputDevice.js';
 import { nextHandGap } from './nextHandGapRecorder.js';
 import { isClusterHaltedSample } from './NextHandGap.js';
 import {
   cashDealGap,
   CASH_NEXT_HAND_LIMIT_MS,
+  overNextHandCadence,
   CashNextHandSpan,
   reportCashNextHandBreach,
 } from './CashDealGap.js';
@@ -143,7 +149,12 @@ import {
   bindToProcessRoot,
   currentTournamentDataAuthority,
 } from '../services/supabase/dataActorContext.js';
-import { subscribeSeatBoundaryChange } from '../cluster/seatBoundarySignals.js';
+import {
+  expectedSeatArrivals,
+  seatArrivalGeneration,
+  subscribeSeatBoundaryChange,
+} from '../cluster/seatBoundarySignals.js';
+import { noteHandStartedForMovedPlayers } from '../observability/movedPlayerWait.js';
 
 /**
  * The number of award groups the CLIENT will animate for this hand.
@@ -199,19 +210,34 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    * rest (incident 1e532243).
    */
   protected startPreDealReadOverlap(): void {
-    this.clearPreparedOperatorFloor();
+    const reusePreparedFloor =
+      !this.dealingHaltLock &&
+      this.lifecycleCanMutate() &&
+      this.hasFreshPreparedOperatorFloor(ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS);
+    if (!reusePreparedFloor) {
+      this.clearPreparedOperatorFloor();
+    }
     this.clearPreparedPendingSeatMoves();
     this.clearPreparedNitStatus();
     if (this.dealingHaltLock || !this.lifecycleCanMutate()) return;
-    this.startPreparedOperatorFloor((work) =>
-      this.timeCashPrepareBranch('refresh_operator_floor', work)
-    );
+    if (!reusePreparedFloor) {
+      this.startPreparedOperatorFloor(
+        (work) => this.timeCashPrepareBranch('refresh_operator_floor', work),
+        this.nextHandNotBeforeMs
+      );
+    }
     if (!this.isTournamentTable()) {
       if (!this.hasDeferredBankTheWin()) {
-        this.startPreparedPendingSeatMoves((work) =>
-          this.timeCashPrepareBranch('pending_seat_moves', work)
+        this.startPreparedPendingSeatMoves(
+          (work) => this.timeCashPrepareBranch('pending_seat_moves', work),
+          this.nextHandNotBeforeMs
         );
       }
+      // Pre-warm inFlightRakeRefresh silently under the rest; readNextHandInputs()
+      // wraps refreshRakeConfig() in timeCashPrepareBranch('refresh_rake', ...) once
+      // so CashNextHandSpan.subSpans.refresh_rake measures only the post-rest wait
+      // rather than double-counting both overlap and post-rest join durations.
+      this.startPreparedRakeConfig(undefined, this.nextHandNotBeforeMs);
       if (this.tableInfo?.nit_game === true) {
         this.startPreparedNitStatus((work) => this.timeCashPrepareBranch('nit_status', work));
       }
@@ -523,6 +549,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           (this.handForHandPaused && this.holdBeforeNextHand)
         ) {
           this.setLoopPhase('parked_for_pause');
+          // Pre-warm the roster-independent hand number during a tournament balance
+          // move pause so the post-move deal skips a serial allocate RTT (~160 ms).
+          if (
+            this.isTournamentTable() &&
+            this.tournamentMovePauseOwners.size > 0 &&
+            !this.maintenancePaused &&
+            !this.terminalCloseoutPaused &&
+            !this.finalTableDealPaused &&
+            this.weeklyPayoutPauseOwners.size === 0
+          ) {
+            this.ensurePreparedHandNumber();
+          }
           // 2026-09-04 (audit item 2): the last word on presence before the
           // process dies. Awaited, budgeted by the write itself (one upsert),
           // and never thrown - see persistPresenceForRestart.
@@ -545,6 +583,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         const previousOccupancies: Map<string, SeatedPlayer['occupancy_id']> =
           deferredRosterBeforeArrival ??
           new Map(this.seatedPlayers.map((p) => [p.user_id, p.occupancy_id]));
+        // A moved tournament player already in transit to this table is given
+        // the moment it needs to land (bounded; nothing when none is coming).
+        await this.awaitAnnouncedTournamentArrivals();
+        if (!this.lifecycleCanMutate()) return;
         // Before the read: an arrival committed after this instant is caught by
         // the synchronous last look before dealHand (seatBoundarySignals).
         this.startPreDealReadOverlap();
@@ -565,6 +607,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         // adopted BEFORE the sit-out restore, because that restore registers
         // the player and restoreFsmStates never clobbers a live entry. See
         // ServerTableEngineBase.adoptMovedPresence.
+        this.setLoopPhase('apply_arrival_sitout_intents');
         if (!(await this.adoptMovedPresence())) {
           if (!this.lifecycleCanMutate()) return;
           deferredRosterBeforeArrival = previousOccupancies;
@@ -1428,10 +1471,23 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               ? 'tournament_move_pause'
               : 'terminal_closeout_pause'
           );
+          if (
+            this.isTournamentTable() &&
+            this.tournamentMovePauseOwners.size > 0 &&
+            !this.terminalCloseoutPaused &&
+            !this.maintenancePaused
+          ) {
+            this.ensurePreparedHandNumber();
+          }
           if (this.maintenancePaused) await this.persistPresenceForRestart('parked');
           await this.awaitPauseGate();
           if (!this.running) break;
           continue;
+        }
+
+        if (!this.isTournamentTable()) {
+          await this.refreshChangedCashManifest(activePlayers);
+          if (!this.lifecycleCanMutate()) return;
         }
 
         // THE REST ENDS HERE (Dan 2026-09-07). Everything above this line
@@ -1495,9 +1551,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         // completionPresentation (Seating): the chair stays until its pot is pushed.
         if (!this.running) this.endCompletionPresentation();
         this.consecutiveErrors = 0;
-        // The last look after a rest finished inside dealHand refused the
-        // deal; its reserved permit was released there. Nothing was dealt,
-        // so there is no hand to present: go round. The next iteration's
+        // A refusal anywhere in preparation is not a completed hand. Replaying
+        // the previous display here would also re-arm its rest and run bust
+        // processing twice. Keep the original deadline. The next iteration's
         // pre-deal checks park the table through the owner's gate, so nothing
         // parks here, between dealHand and the hand-free broadcast (law:
         // a-break-never-starts-in-the-middle-of-a-hand).
@@ -1679,7 +1735,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           let rebuyPauseMs = 0;
           const justBustedPlayers = activePlayers.filter((p) => p.stack === 0);
           if (justBustedPlayers.length > 0) {
-            let needsRebuyPause = false;
+            let rebuyCandidates: SeatedPlayer[] = [];
             if (!this.isTournamentTable()) {
               /* THE TWENTY SECONDS START AT THE BUST (Dan 2026-11-09), not at
                  the first sweep that notices the empty stack: that sweep runs
@@ -1709,11 +1765,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                * window off somebody who had the money, and then
                * standUpBustedCashPlayers below removes them for it. Same
                * fail-open reasoning as the tournament branch underneath. */
-              needsRebuyPause = await this.anyBustedPlayerCanAffordARebuy(
+              rebuyCandidates = await this.bustedPlayersOwedRebuyPause(
                 justBustedPlayers,
                 bustWallets
               );
-              if (!needsRebuyPause) {
+              if (rebuyCandidates.length === 0) {
                 console.log(
                   `[ServerTableEngine:${this.tableId}] No rebuy pause - none of ` +
                     `${justBustedPlayers.map((p) => p.username).join(', ')} can cover this ` +
@@ -1779,9 +1835,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               }
             }
 
+            const needsRebuyPause = rebuyCandidates.length > 0;
             if (needsRebuyPause) {
               console.log(
-                `[ServerTableEngine:${this.tableId}] Rebuy pause (<=5s) for: ${justBustedPlayers.map((p) => p.username).join(', ')}`
+                `[ServerTableEngine:${this.tableId}] Rebuy pause (<=5s) for: ${rebuyCandidates.map((p) => p.username).join(', ')}`
               );
               this.setLoopPhase('rebuy_pause');
               // Overlap independent next-hand inputs with the rebuy pause so a
@@ -1809,7 +1866,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                  identical from the outside either way. */
               const rebuyPauseStart = Date.now();
               await this.waitForRebuyDecisions(
-                justBustedPlayers
+                rebuyCandidates
                   .filter((p) => !this.wasBustedSeatReleasedThisHand(p))
                   .map((p) => p.user_id)
                   .filter(Boolean),
@@ -1886,6 +1943,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             ? err.message
             : (err as any)?.message ||
               (typeof err === 'object' ? JSON.stringify(err) : String(err));
+        // The manager has already fenced this table for its durable break.
+        // Reach the pause gate immediately. Sleeping on the error ladder here
+        // delays the very park that the break is waiting for.
+        if (
+          (errMsg === 'f06_source_excluded_by_break' ||
+            errMsg === 'f06_begin_refused:source_excluded') &&
+          this.tournamentMovePauseOwners.size > 0 &&
+          this.f06PermitPhase() === 'none'
+        ) {
+          this.markProgress();
+          continue;
+        }
         // BUG-error reporting-7463185461 FIX: 'fetch failed' is the Node.js wording for
         // a transient Supabase network blip — same as browser's 'Failed to fetch'.
         // Both must be listed or they increment consecutiveErrors and fire error reporting.
@@ -1966,7 +2035,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           this.consecutiveErrors++;
         }
 
-        const backoffMs = Math.min(3000 * Math.pow(2, this.consecutiveErrors - 1), 30000);
+        const backoffMs = Math.min(
+          ServerTableEngineDealing.DEAL_ERROR_BASE_MS * Math.pow(2, this.consecutiveErrors - 1),
+          30000
+        );
 
         if (!isTransient) {
           reportError(
@@ -1994,6 +2066,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         } else {
           await this.sleep(backoffMs);
         }
+      } finally {
+        this.releaseManifestExits?.();
       }
     }
   }
@@ -2033,7 +2107,20 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    */
   protected async waitOneDealHoldSlice(): Promise<void> {
     this.setLoopPhase('spin_reveal_hold');
+    const sliceStartMs = Date.now();
     await this.sleep(Math.max(0, Math.min(this.dealHoldUntilMs - Date.now(), 1000)));
+    const waitedSliceMs = Math.max(0, Date.now() - sliceStartMs);
+    if (
+      waitedSliceMs > 0 &&
+      (this.handsDealtThisSession > 0 ||
+        this.handCount > 0 ||
+        this.activeTournamentRuleHoldKind !== null)
+    ) {
+      this.recordObservedRuleHold(
+        this.activeTournamentRuleHoldKind ?? this.resolveCurrentRuleHoldKind(),
+        waitedSliceMs
+      );
+    }
     if (!this.lifecycleCanMutate()) return;
     this.markProgress();
   }
@@ -2068,11 +2155,49 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
   /** Read fresh hand inputs only after the settlement and pause gates. */
   /**
+   * Before a tournament roster read: give a chair that is already being filled
+   * (announceSeatArrival) the moment it needs to land. Bounded for the whole
+   * hand by TOURNAMENT_ARRIVAL_WAIT_MS, and nothing at all when no move is in
+   * transit here. A pause, a stop or the bound ends the wait at once.
+   */
+  static readonly TOURNAMENT_ARRIVAL_WAIT_MS = 600;
+  protected async awaitAnnouncedTournamentArrivals(): Promise<void> {
+    if (!this.isTournamentTable() || this.nextHandNotBeforeMs === null) return;
+    if (expectedSeatArrivals(this.tableId) === 0) return;
+    const allowed =
+      ServerTableEngineDealing.TOURNAMENT_ARRIVAL_WAIT_MS - (this.tournamentArrivalWaitUsedMs ?? 0);
+    if (allowed <= 0) return;
+    const startedAt = Date.now();
+    this.setLoopPhase('awaiting_seat_arrival');
+    while (
+      this.running &&
+      this.lifecycleCanMutate() &&
+      !this.isNextHandPaused() &&
+      expectedSeatArrivals(this.tableId) > 0
+    ) {
+      const left = allowed - (Date.now() - startedAt);
+      if (left <= 0) break;
+      await new Promise<void>((resolve) => {
+        const unsubscribe = subscribeSeatBoundaryChange({ tableId: this.tableId }, () => done());
+        const timer = this.tableTimeout('tournament_arrival_wait', () => done(), left);
+        const done = (): void => {
+          clearTimeout(timer);
+          unsubscribe();
+          resolve();
+        };
+      });
+    }
+    this.tournamentArrivalWaitUsedMs =
+      (this.tournamentArrivalWaitUsedMs ?? 0) + (Date.now() - startedAt);
+  }
+
+  /**
    * THE REST (Dan 2026-09-07). Armed at the hand-free broadcast, awaited
    * immediately before the next deal. See the note where it is armed.
    */
   protected armNextHandRest(restMs: number): void {
     const now = Date.now();
+    this.resetTournamentArrivalBudget();
     // Absorb hold-timer overshoot into the rest deadline so two consecutive
     // setTimeout sleeps (post_hand_hold + next_hand_rest) cannot stack their
     // event-loop jitter past ENGINE_BETWEEN_HANDS_BUDGET_MS. Never shorten the
@@ -2111,13 +2236,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.handCount,
         this.loopPhase,
         monotonicMs,
-        this.isTournamentTable() ? 'tournament' : 'cash'
+        this.isTournamentTable() ? 'tournament' : 'cash',
+        { restMs, holdOvershootMs }
       );
     } catch {
       this.postHandCompletionStamp = null;
       this.cashBreachSpan = null;
     }
     this.gapPhaseMs = {};
+    this.lastParkedPauseExclusion = null;
     this.gapPhaseName = this.loopPhase;
     this.gapPhaseSinceMs = now;
     this.gapHadRebuyPause = false;
@@ -2196,9 +2323,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    * next_hand_rest sat idle for 730 ms p50.
    */
   static readonly SEQ1_RETAIN_LEAD_MS = 900;
+  // A successful conditional claim belongs to this dealer until a hand starts.
+  // Never infer ownership from a timeout or send the database claim twice.
+  private claimedManualBomb = false;
+  private static readonly DEAL_ERROR_BASE_MS = 3000;
   private restFinishesInsideDeal = false;
   private restBlindRead: Promise<unknown> | null = null;
-  /** Set by dealHand when its post-rest last look refused the deal. */
+  private blindReadOwner: symbol | null = null;
+  /** During preparation: last-look refusal. On return: no controller started. */
   protected dealAbandonedAtRestEnd = false;
   /**
    * THE PREPARED HAND IS SAVED UNDER THE REST (hand delay, 2026-11-19).
@@ -2225,11 +2357,23 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const blindRead = this.restBlindRead;
     this.restBlindReadConsumed = true;
     if (!blindRead) return;
+    const priorPhase =
+      this.loopPhase && this.loopPhase !== 'refresh_blinds' ? this.loopPhase : 'dealing';
+    this.setLoopPhase('refresh_blinds');
     try {
       await blindRead;
     } finally {
-      if (this.restBlindRead === blindRead) this.restBlindRead = null;
+      if (this.restBlindRead === blindRead) this.clearRestBlindRead();
+      if (this.loopPhase === 'refresh_blinds') {
+        this.setLoopPhase(priorPhase);
+      }
     }
+  }
+
+  private clearRestBlindRead(): void {
+    // A timed-out physical read can still resolve after its caller has left.
+    this.blindReadOwner = null;
+    this.restBlindRead = null;
   }
 
   private startRestBlindRead(): void {
@@ -2300,9 +2444,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     let wokeByBoundary = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let resolveCurrentSleep: (() => void) | null = null;
-    const onBoundary = (): void => {
-      if (wokeByBoundary) return;
-      wokeByBoundary = true;
+    const wake = (): void => {
       if (timer !== null) {
         clearTimeout(timer);
         timer = null;
@@ -2310,6 +2452,17 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const resolve = resolveCurrentSleep;
       resolveCurrentSleep = null;
       resolve?.();
+    };
+    const onBoundary = (): void => {
+      wokeByBoundary = true;
+      wake();
+    };
+    const manifest = this.preparedCashManifest;
+    let credited = false;
+    const onCredit = (seat: SeatedPlayer): void => {
+      if (!manifest?.players.includes(seat)) return;
+      credited = true;
+      wake();
     };
     const unsubscribe = subscribeSeatBoundaryChange(
       {
@@ -2337,8 +2490,24 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       if (this.hasPendingSeatBoundaryChange()) return true;
       const left = deadlineMs - Date.now();
       if (left > 0) {
-        await sleepInterruptible(left);
+        // A direct credit changes the immutable starting stack. Interrupt
+        // once per rest, keep the move subscription armed, and use only
+        // the time left on the original deadline. Later changes still face
+        // the locked roster and manifest check in dealHand.
+        if (manifest) this.wakeCashRestForCredit = onCredit;
+        try {
+          await sleepInterruptible(left);
+        } finally {
+          if (this.wakeCashRestForCredit === onCredit) this.wakeCashRestForCredit = undefined;
+        }
         if (wokeByBoundary || this.hasPendingSeatBoundaryChange()) return true;
+        if (credited && manifest) {
+          await this.refreshChangedCashManifest(manifest.players);
+          if (wokeByBoundary || this.hasPendingSeatBoundaryChange()) return true;
+          this.setLoopPhase('next_hand_rest');
+          await sleepInterruptible(deadlineMs - Date.now());
+          if (wokeByBoundary || this.hasPendingSeatBoundaryChange()) return true;
+        }
         const residue = deadlineMs - Date.now();
         if (residue > 0 && residue <= ServerTableEngineBase.NODE_TIMER_EARLY_WAKE_MAX_MS) {
           await sleepInterruptible(residue + ServerTableEngineBase.NODE_TIMER_EARLY_WAKE_MAX_MS);
@@ -2367,6 +2536,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           await this.sleep(remaining - lead);
         }
       }
+      this.setLoopPhase?.('dealing');
       return;
     }
     const startBlindRead = (): void => this.startRestBlindRead();
@@ -2406,25 +2576,78 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       try {
         await blindRead;
       } finally {
-        if (this.restBlindRead === blindRead) this.restBlindRead = null;
+        if (this.restBlindRead === blindRead) this.clearRestBlindRead();
       }
     }
-    if (this.lastCompletionAtMs !== null && !this.gapSawIdle) {
+    if (this.lastCompletionAtMs !== null) {
       const now = Date.now();
       this.accrueGapPhase(now);
       const mode = this.isTournamentTable() ? 'tournament' : 'cash';
-      const gapMs = now - this.lastCompletionAtMs;
-      const sample = {
-        tableId: this.tableId,
-        mode,
-        gapMs,
-        phases: this.gapPhaseMs,
-        rebuyPaused: this.gapHadRebuyPause,
-        clusterHalted: isClusterHaltedSample({ phases: this.gapPhaseMs }),
-        at: now,
-      } as const;
-      nextHandGap.record(sample);
-      EngineMetrics.observeNextHandGapMetrics(sample);
+      if (!this.gapSawIdle) {
+        const gapMs = now - this.lastCompletionAtMs;
+        const sample = {
+          tableId: this.tableId,
+          mode,
+          gapMs,
+          phases: this.gapPhaseMs,
+          rebuyPaused: this.gapHadRebuyPause,
+          clusterHalted: isClusterHaltedSample({ phases: this.gapPhaseMs }),
+          at: now,
+        } as const;
+        nextHandGap.record(sample);
+        EngineMetrics.observeNextHandGapMetrics(sample);
+      }
+      // On F06 tournament tables (`reservesPermitUnderTheRest() === true`),
+      // `dealHand()` aliases `this.currentHandCadence = this.pendingPriorHandCadence`
+      // and `startExactController()` nulls `this.pendingPriorHandCadence` before
+      // `beforeFirstDispatch` completes the final `awaitNextHandRest()` leg while
+      // `this.handPreparedUnderTheRest` is still `true`. Resolve `cadenceTarget`
+      // across both paths — and even when `this.gapSawIdle === true` (e.g. a
+      // 13.57s `parked_for_pause` / `balance_park` wait on `3bddb981`) — so live
+      // hands always persist `top_phase` & `top_phase_ms` without polluting the
+      // in-memory `/health` `nextHandGap` histogram above.
+      const cadenceTarget =
+        this.pendingPriorHandCadence ??
+        (this.handPreparedUnderTheRest ? this.currentHandCadence : null);
+      if (cadenceTarget) {
+        // Prefer the granular CashNextHandSpan sub-stage (`deal_retain_start`,
+        // `deal_allocate`, `deal_retain_original`, `load_next_hand_inputs`,
+        // `allocate_hand_number`, `deal_time_bank_reads`, etc.) over the coarse
+        // `gapPhaseMs` bucket (`dealing`), while still surfacing any larger
+        // non-rest / non-hold / non-rebuy wait from `this.gapPhaseMs` (such as
+        // `parked_for_pause` -> `balance_park`, which `dominantStage()` excludes).
+        const dominantSubStage = this.cashBreachSpan?.dominantStage();
+        let topPhase = dominantSubStage?.stage;
+        let topPhaseMs = dominantSubStage?.ms ?? 0;
+        for (const [phase, ms] of Object.entries(this.gapPhaseMs)) {
+          if (
+            phase === 'next_hand_rest' ||
+            phase === 'post_hand_hold' ||
+            phase === 'rebuy_pause' ||
+            (dominantSubStage && phase === 'dealing')
+          ) {
+            continue;
+          }
+          const rounded = Math.round(ms);
+          if (rounded > topPhaseMs) {
+            topPhaseMs = rounded;
+            if (phase === 'parked_for_pause') {
+              const liveExcl = this.nextHandBreachExclusion(mode, 'parked_for_pause');
+              topPhase =
+                (liveExcl && liveExcl !== 'parked_for_pause' ? liveExcl : null) ??
+                this.lastParkedPauseExclusion ??
+                liveExcl ??
+                'parked_for_pause';
+            } else {
+              topPhase = phase;
+            }
+          }
+        }
+        if (topPhase && topPhaseMs > (cadenceTarget.top_phase_ms ?? 0)) {
+          cadenceTarget.top_phase = topPhase;
+          cadenceTarget.top_phase_ms = topPhaseMs;
+        }
+      }
     }
     // Cash next-hand start (Dan 2026-11-05): the clock keeps running through
     // dealHand's own awaits and stops at the controller start. Preserve the
@@ -2448,6 +2671,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     // for a spin reveal) is not a sample of the rest; it waited on people.
     this.lastCompletionAtMs = null;
     this.gapPhaseMs = {};
+    this.lastParkedPauseExclusion = null;
     this.restBlindReadConsumed = false;
   }
 
@@ -2502,9 +2726,20 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     if (ServerTableEngineDealing.IDLE_LOOP_PHASES.has(this.loopPhase)) this.gapSawIdle = true;
   }
 
+  private lastParkedPauseExclusion: string | null = null;
+
   protected override setLoopPhase(phase: string): void {
     super.setLoopPhase(phase);
     this.accrueGapPhase(Date.now());
+    if (phase === 'parked_for_pause') {
+      const excl = this.nextHandBreachExclusion(
+        this.isTournamentTable() ? 'tournament' : 'cash',
+        'parked_for_pause'
+      );
+      if (excl && excl !== 'parked_for_pause') {
+        this.lastParkedPauseExclusion = excl;
+      }
+    }
     // `?.` on purpose: the base constructor runs this before field initialisers.
     const span = this.cashBreachSpan;
     if (span) span.enter(phase, this.nextHandBreachExclusion(span.mode, phase));
@@ -2513,6 +2748,77 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   // One bounded current/last hand, released with this engine; no fleet history.
   protected postHandStageTiming: PostHandStageTiming | null = null;
   private postHandCompletionStamp: CompletionHoldStamp | null = null;
+
+  /**
+   * Stamp the dominant non-excluded sub-stage of `span` onto `target` (or the
+   * active hand's cadence record) using `Math.max` duration comparison so slow
+   * post-rest deal phases (`deal_allocate`, `deal_retain_original`,
+   * `deal_retain_start`) and multi-pass retry spans are never lost when rest
+   * finishes before `dealHand()` or an earlier pass aborts past 2,000 ms.
+   */
+  private stampDominantBreachStageToCadence(
+    span: CashNextHandSpan | null | undefined,
+    target?: { top_phase?: string; top_phase_ms?: number } | null
+  ): void {
+    if (!span || span.excluded) return;
+    const cadenceTarget = target ?? this.currentHandCadence ?? this.pendingPriorHandCadence;
+    if (!cadenceTarget) return;
+    const dominant = span.dominantStage();
+    if (dominant && dominant.ms > (cadenceTarget.top_phase_ms ?? 0)) {
+      cadenceTarget.top_phase = dominant.stage;
+      cadenceTarget.top_phase_ms = dominant.ms;
+    }
+  }
+
+  // Preparation may be cancelled at the final look. A retained controller
+  // can also start privately before its first batch is durable. Close both
+  // clocks only when this deal actually dispatches HAND_START to the table.
+  private recordDispatchedHandStart(handNumber: number): void {
+    try {
+      const cashDealGapAnchor = this.cashDealGapAnchorMs;
+      const breachSpan = this.cashBreachSpan;
+      this.cashDealGapAnchorMs = null;
+      this.cashBreachSpan = null;
+      this.stampDominantBreachStageToCadence(breachSpan);
+
+      const breachEnd = breachSpan?.close();
+      const startAtMs = Date.now();
+      if (cashDealGapAnchor !== null) {
+        cashDealGap.record({
+          tableId: this.tableId,
+          gapMs: startAtMs - cashDealGapAnchor,
+          at: startAtMs,
+        });
+      }
+      if (
+        breachSpan &&
+        breachEnd &&
+        (breachEnd.gapMs > CASH_NEXT_HAND_LIMIT_MS ||
+          (!breachSpan.excluded && overNextHandCadence(breachEnd.gapMs, breachSpan.cadence)))
+      ) {
+        reportCashNextHandBreach({
+          tableId: this.tableId,
+          ...this.nextHandBreachIdentity(breachSpan),
+          cadence: breachSpan.cadence,
+          handNumber: breachSpan.handNumber,
+          nextHandNumber: handNumber,
+          outcome: 'dealt',
+          // The metric counted exactly this interval (same two stamps) unless
+          // it excluded the wait or an earlier attempt went round.
+          counted: cashDealGapAnchor !== null,
+          reason: breachSpan.retried,
+          excluded: breachSpan.excluded,
+          gapMs: breachEnd.gapMs,
+          at: startAtMs,
+          stages: breachEnd.stages,
+          prepareSpansMs: breachSpan.subSpansMs(),
+          settlement: this.cashBreachSettlement(breachSpan.handNumber),
+        });
+      }
+    } catch {
+      // Observation cannot interrupt hand delivery.
+    }
+  }
 
   /**
    * Ends the open breach span without a deal: one line if it is over the limit.
@@ -2554,8 +2860,24 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const span = this.cashBreachSpan;
     if (!span?.restEnded) return;
     const reason = 'next_hand_not_started:' + String(this.loopPhase || 'unknown');
-    if (span.elapsedMs() > CASH_NEXT_HAND_LIMIT_MS) this.settleCashBreachSpan('aborted', reason);
-    else span.retried ??= reason;
+    if (span.elapsedMs() > CASH_NEXT_HAND_LIMIT_MS) {
+      this.stampDominantBreachStageToCadence(span, this.pendingPriorHandCadence);
+      this.settleCashBreachSpan('aborted', reason);
+      if (this.running && this.lifecycleCanMutate() && this.pendingPriorHandCadence != null) {
+        const nextSpan = new CashNextHandSpan(
+          this.tableId,
+          span.handNumber,
+          String(this.loopPhase || 'dealing'),
+          performance.now(),
+          span.mode,
+          span.cadence
+        );
+        nextSpan.retried = reason;
+        this.cashBreachSpan = nextSpan;
+      }
+    } else {
+      span.retried ??= reason;
+    }
   }
 
   /**
@@ -2564,6 +2886,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    */
   override stop(): Promise<void> {
     this.settleCashBreachSpan('aborted', 'table_stopped');
+    this.clearPreparedOperatorFloor();
     this.clearPreparedTimeBankReads();
     this.clearPreparedNitStatus();
     return super.stop();
@@ -2572,6 +2895,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   protected override discardPreparedHandForPause(): boolean {
     const discarded = super.discardPreparedHandForPause();
     if (discarded) {
+      this.clearPreparedOperatorFloor();
       this.clearPreparedTimeBankReads();
       this.clearPreparedNitStatus();
     }
@@ -2632,7 +2956,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       if (this.finalTableDealPaused) return 'final_table_deal';
       if (this.tournamentMovePauseOwners.size > 0) return 'balance_park';
       if (this.weeklyPayoutPauseOwners.size > 0) return 'weekly_payout_pause';
-      if (this.handForHandPaused)
+      if (this.handForHandPaused || this.isHandForHandReleaseBlocked())
         return this.pauseRequiresExplicitResume || this.holdBeforeNextHand
           ? 'tournament_break'
           : 'hand_for_hand';
@@ -2670,6 +2994,92 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   }
 
   private nextHandNotBeforeMs: number | null = null;
+
+  private releaseManifestExits: (() => void) | null = null;
+
+  // A slow settlement can reach the leave sweep after the push has ended.
+  // The table still owes its first manifest even when the rest has elapsed.
+  protected deferSettlementExitForDeal(userId: string, occupancyId: string): boolean {
+    if (
+      !Number.isFinite(this.nextHandNotBeforeMs) ||
+      !this.canPrioritizeCashManifest(userId) ||
+      this.isNextHandPaused() ||
+      !this.lifecycleCanMutate() ||
+      isMaintenanceFrozen() ||
+      this.heldDepartureCashouts?.has(occupancyId)
+    )
+      return false;
+    const seat = this.seatedPlayers.find(
+      (p) => p.user_id === userId && p.occupancy_id === occupancyId
+    );
+    if (!seat) return false;
+    const held = this.heldDepartures.get(occupancyId);
+    if (held && (held.userId !== userId || held.seatNumber !== seat.seat_number)) return false;
+    if (!held) {
+      this.heldDepartures.set(occupancyId, {
+        userId,
+        seatNumber: seat.seat_number,
+        settlementOnly: true,
+      });
+    }
+    this.confirmedHeldLeavePending.add(occupancyId);
+    return true;
+  }
+
+  /**
+   * The manifest reads the table FOR SHARE. A departing chair's cash-out
+   * writes that same row. Give the read first use from the start of
+   * preparation, even when a rebuy or settlement consumed the rest.
+   * Only the exit waits. This never extends the next-hand deadline.
+   * A short roster, failed read, or park owes the exit even without a deal.
+   */
+  private orderHeldExitsAfterManifest(known: KnownLeavingSeat[]): void {
+    const deadline = this.nextHandNotBeforeMs;
+    if (typeof deadline !== 'number' || !Number.isFinite(deadline) || this.isNextHandPaused())
+      return;
+    const exits = known.filter(
+      (seat) => !seat.presettled && this.canPrioritizeCashManifest(seat.user_id)
+    );
+    if (exits.length === 0) return;
+    this.releaseManifestExits?.();
+    const ready = new Promise<void>((resolve) => {
+      const release = () => {
+        clearTimeout(expiry);
+        if (this.releaseManifestExits === release) this.releaseManifestExits = null;
+        resolve();
+      };
+      // A single deadline for this attempt, including when a pause blocks
+      // the loop. It releases the ordering constraint only, never a seat.
+      const expiry = this.tableTimeout(
+        'cash_manifest_exit_deadline',
+        release,
+        ServerTableEngineBase.DEPARTURE_DEAL_WAIT_MS
+      );
+      this.releaseManifestExits = release;
+    });
+    for (const seat of exits) {
+      seat.afterManifest = {
+        maySend: () =>
+          ready.then(
+            () =>
+              this.lifecycleCanMutate() &&
+              !isMaintenanceFrozen() &&
+              !this.leaveHeldByClock.has(seat.user_id) &&
+              this.heldDepartures.get(seat.occupancy_id)?.userId === seat.user_id &&
+              this.confirmedHeldLeavePending.has(seat.occupancy_id) &&
+              this.seatedPlayers.some(
+                (p) =>
+                  p.occupancy_id === seat.occupancy_id &&
+                  p.user_id === seat.user_id &&
+                  p.seat_number === seat.seat_number &&
+                  p.leave_pending === true
+              )
+          ),
+        track: (work) => this.trackSettlementInFlight(work),
+        departed: (userId, occupancyId) => this.recordLateDeparture(userId, occupancyId),
+      };
+    }
+  }
   private lastCompletionAtMs: number | null = null;
   private gapPhaseMs: Record<string, number> = {};
   private gapPhaseName = '';
@@ -2726,12 +3136,28 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   }
 
   protected async prepareNextHand(): Promise<SeatedPlayer[]> {
+    // A move, break or failed roster can skip dealHand and its cleanup. Only
+    // this preparation may reuse its blind read. Keep the original deadline.
+    this.clearRestBlindRead();
+    this.restBlindReadConsumed = false;
+    this.restFinishesInsideDeal = false;
     const releaseSeatBoundary = await this.acquireSeatBoundary();
     try {
+      // Launch hand-number pre-allocation and F06 state binding immediately at
+      // boundary entry (with explicit high bulkhead priority) so allocation
+      // overlaps runDeferredBankTheWinExits(), leave_pending, and load_seats.
+      this.ensurePreparedHandNumber();
+      // Bind the state read inside fn_f06_allocate_hand_number to this
+      // preparation while it overlaps the roster. A stale or invalidated
+      // allocation cannot supply the next attempt's admission proof.
+      this.prefetchF06HandState();
       // A SEAT STAYS UNTIL ITS POT HAS BEEN PUSHED (2026-11-15): a horse that
       // banked the win in the hand just presented leaves now, before the roster
       // read, through the same door settlement would have used.
-      if (!this.isTournamentTable()) await this.runDeferredBankTheWinExits();
+      if (!this.isTournamentTable()) {
+        this.setLoopPhase('leave_pending');
+        await this.runDeferredBankTheWinExits();
+      }
       /* ═══ A LEAVE THE PLAYER ASKED FOR STILL HAPPENS UNDER A HALT ═════
          (Lightning 2.0 Phase 5 remediation, 2026-09-25. JUDGED, NOT MISSED.)
 
@@ -2813,6 +3239,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       if (leaveSweepCanRace) {
         if (haltedSweep) this.queuedLeaveProbeDone = true;
         const knownLeaving = this.confirmedKnownLeavingSeats();
+        if (!haltedSweep && knownLeaving.length > 0) this.orderHeldExitsAfterManifest(knownLeaving);
         const dealWait = haltedSweep ? undefined : this.departureDealWait();
         const launchedSweep = runWithEventDbPriority('high', () => {
           rawSweep = processLeavePending(
@@ -2859,14 +3286,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         );
         this.preparedLeavePending = budgetedSweep;
       }
-      this.ensurePreparedHandNumber();
-      // PREFETCH F06 HAND-NUMBER STATE IN PARALLEL WITH ROSTER READ (2026-11-25,
-      // root cause #1): fn_f06_hand_number_state takes only (tournament, lease,
-      // table) and does not depend on loadSeatedPlayers or handNumber. Starting
-      // it here removes one full serial PostgREST RTT from reserveF06Hand().
-      this.prefetchF06HandState();
       // Start the F06 tournament blind read in Wave 1 so it overlaps both
-      // loadSeatedPlayers/fn_f06_hand_number_state AND fn_f06_begin_hand
+      // loadSeatedPlayers/fn_f06_allocate_hand_number AND fn_f06_begin_hand
       // (startRestBlindRead deduplicates against awaitNextHandRestLead; 1e532243).
       if (
         this.reservesPermitUnderTheRest() &&
@@ -2879,7 +3300,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       }
       // A failed sibling read or elapsed step budget does not cancel a
       // transaction. Join the raw cashout before releasing engine ownership.
-      // Read and cashout still start together; no new polling is introduced.
+      // A queued manifest exit is separately owned by the drain from dispatch.
       const [roster, departure, budget] = await Promise.allSettled([
         this.readNextHandInputs(),
         rawSweep ?? Promise.resolve([]),
@@ -2908,8 +3329,16 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
   protected ensurePreparedHandNumber(): void {
     if (this.preparedHandNumber !== null) return;
+    if (
+      this.preparedHandNumberValue !== null &&
+      Date.now() - this.preparedHandNumberValue.at <=
+        ServerTableEngineDealing.PREPARED_HAND_NUMBER_MAX_AGE_MS &&
+      this.preparedAllocationIsCurrent(this.preparedHandNumberValue.epoch)
+    ) {
+      return;
+    }
     const issuerEpoch = this.allocatorMeasurement?.capture();
-    const prepare = () => this.allocateGlobalHandNumber();
+    const prepare = () => runWithEventDbPriority('high', () => this.allocateGlobalHandNumber());
     const allocation = this.allocatorMeasurement
       ? this.allocatorMeasurement.job('preparation', issuerEpoch!, prepare)
       : prepare();
@@ -2994,6 +3423,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       return [];
     }
     const dealWait = this.departureDealWait();
+    // A pending add-on can move the sweep out of preparation. Keep its
+    // financial ordering, then give the same held chairs the same protection.
+    const knownLeaving = this.heldDepartures?.size ? this.confirmedKnownLeavingSeats() : [];
+    if (!this.dealingHaltLock && knownLeaving.length)
+      this.orderHeldExitsAfterManifest(knownLeaving);
     return processLeavePending(
       this.tableId,
       this.tableInfo?.club_id || '',
@@ -3011,7 +3445,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       undefined,
       (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId),
       // 2026-12-17: the idle loop's safety net deals next too; same bound.
-      ...((dealWait ? [undefined, dealWait] : []) as LeavePendingTrailingArgs)
+      ...((dealWait
+        ? [knownLeaving.length > 0 ? knownLeaving : undefined, dealWait]
+        : knownLeaving.length > 0
+          ? [knownLeaving]
+          : []) as LeavePendingTrailingArgs)
     );
   }
 
@@ -3038,6 +3476,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    * number that is never dealt; nothing reads a manifest without its hand.
    */
   private preparedCashManifest: {
+    players: readonly SeatedPlayer[];
     n: number;
     key: string;
     id: Promise<string | null>;
@@ -3132,7 +3571,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       INSTANCE_ID,
       lease.generation
     ).catch(() => null);
-    this.preparedCashManifest = { n, key, id };
+    this.preparedCashManifest = { n, key, id, players };
+    // Capture this attempt's release. A stale response cannot open a later pass.
+    const release = this.releaseManifestExits;
+    if (release) this.detachTableWork('cash_manifest_exits', id.then(release, release));
   }
 
   /**
@@ -3493,6 +3935,145 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     return { permitId: String(binding.permit_id), handNumber: String(binding.hand_number) };
   }
 
+  private static readonly SHOWDOWN_LOAD_SEATS_MIN_HOLD_MS = 900;
+  private static readonly SHOWDOWN_LOAD_SEATS_LEAD_MS = 650;
+  private static readonly POST_HAND_HOLD_PREWARM_MIN_REMAINING_MS = 150;
+  private static readonly PREPARED_LOAD_SEATS_MAX_AGE_MS = 1_500;
+  private preparedLoadSeats: {
+    at: number;
+    arrivalGeneration: number;
+    promise: ReturnType<typeof loadSeatedPlayers>;
+  } | null = null;
+
+  protected override clearPreparedLoadSeats(): void {
+    this.preparedLoadSeats = null;
+  }
+
+  /**
+   * On all tournament completion holds (`remainingHoldMs >= 900 ms`, covering
+   * both `1,850 ms` fold holds and `2,500-4,750 ms` showdown holds), settlement
+   * typically finishes well before the hold ends. Launch read-only high-priority
+   * `loadSeatedPlayers`, hand-number allocation, F06 state pre-warm, and
+   * `fn_ca_operator_floor_state` at the tail of the hold (`650 ms` before
+   * `holdDeadlineMs`, or immediately upon `postHandTasksPromise` completion if
+   * settlement finishes inside that `650 ms` tail with `>= 150 ms` of hold left)
+   * once no pause/move/halt stands, pulling the entire Wave-1 read round trip
+   * out of the 1,500 ms rest window.
+   */
+  protected scheduleShowdownLoadSeatsPrewarm(resultDisplayMs: number): () => void {
+    this.clearPreparedLoadSeats();
+    if (
+      !this.isTournamentTable() ||
+      resultDisplayMs < ServerTableEngineDealing.SHOWDOWN_LOAD_SEATS_MIN_HOLD_MS ||
+      !this.running ||
+      !this.lifecycleCanMutate()
+    ) {
+      return () => {};
+    }
+    const holdDeadlineMs = Date.now() + resultDisplayMs;
+    const delayMs = Math.max(
+      0,
+      resultDisplayMs - ServerTableEngineDealing.SHOWDOWN_LOAD_SEATS_LEAD_MS
+    );
+    let cancelled = false;
+    let launched = false;
+    const tryLaunchPrewarm = () => {
+      if (
+        cancelled ||
+        launched ||
+        !this.running ||
+        !this.lifecycleCanMutate() ||
+        this.postHandTasksPromise != null ||
+        this.dealingHaltLock ||
+        this.isNextHandPaused?.() ||
+        this.isHandForHandReleaseBlocked?.() ||
+        this.terminalCloseoutPaused ||
+        (this.tournamentMovePauseOwners?.size ?? 0) > 0
+      ) {
+        return;
+      }
+      launched = true;
+      const arrivalGeneration = seatArrivalGeneration(this.tableId);
+      const promise = runWithEventDbPriority('high', () => loadSeatedPlayers(this.tableId));
+      promise.catch(() => {});
+      this.preparedLoadSeats = { at: Date.now(), arrivalGeneration, promise };
+      if (this.f06CurrentPermit == null) {
+        if (
+          this.hasF06Allocator() ||
+          this.hasF06HandAdmission() ||
+          Object.prototype.hasOwnProperty.call(this, 'allocateGlobalHandNumber') ||
+          Object.prototype.hasOwnProperty.call(this, 'ensurePreparedHandNumber')
+        ) {
+          this.ensurePreparedHandNumber();
+        }
+        this.prefetchF06HandState();
+      }
+      if (
+        !this.operatorFloorPaused &&
+        !this.hasFreshPreparedOperatorFloor(
+          ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS
+        ) &&
+        !Object.prototype.hasOwnProperty.call(this, 'startPreDealReadOverlap') &&
+        !Object.prototype.hasOwnProperty.call(this, 'passOperatorFloorBoundary')
+      ) {
+        this.startPreparedOperatorFloor(
+          (work) => this.timeCashPrepareBranch('refresh_operator_floor', work),
+          holdDeadlineMs + HAND_COMPLETION.NEXT_HAND_REST_MS,
+          { speculativePrewarm: true }
+        );
+      }
+    };
+    const timer = this.tableTimeout(
+      'showdown_load_seats_prewarm',
+      () => {
+        if (cancelled || launched) return;
+        const pendingSettlement = this.postHandTasksPromise ?? null;
+        if (pendingSettlement !== null) {
+          const onSettled = () => {
+            if (
+              cancelled ||
+              launched ||
+              holdDeadlineMs - Date.now() <
+                ServerTableEngineDealing.POST_HAND_HOLD_PREWARM_MIN_REMAINING_MS
+            ) {
+              return;
+            }
+            tryLaunchPrewarm();
+          };
+          void pendingSettlement.then(onSettled).catch(onSettled);
+          return;
+        }
+        tryLaunchPrewarm();
+      },
+      delayMs
+    );
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }
+
+  protected takePreparedLoadSeats(): ReturnType<typeof loadSeatedPlayers> | null {
+    const prepared = this.preparedLoadSeats;
+    this.preparedLoadSeats = null;
+    if (!prepared) return null;
+    if (
+      !this.isTournamentTable() ||
+      this.dealingHaltLock ||
+      this.isNextHandPaused() ||
+      this.terminalCloseoutPaused ||
+      this.tournamentMovePauseOwners.size > 0 ||
+      // A player who landed after this read was sent is not in it. The loop
+      // captured the arrival generation after the pre-warm, so its last look
+      // could never see that player either (2026-12-22): read again.
+      prepared.arrivalGeneration !== seatArrivalGeneration(this.tableId) ||
+      Date.now() - prepared.at > ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS
+    ) {
+      return null;
+    }
+    return prepared.promise;
+  }
+
   protected async readNextHandInputs(): Promise<SeatedPlayer[]> {
     // Live table between-hands REST reads (`table_seats`, `tournaments`, rake/halt)
     // sit directly on the hand-gap boundary. Elevate them via bulkhead priority
@@ -3502,11 +4083,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // Seats and cash rake can be prepared in parallel under the rest.
       // Tournament blinds must wait until that rest ends: a level may advance
       // after this prepared roster is ready but before its hand is created.
+      const prewarmedSeats = this.takePreparedLoadSeats();
       const reads = [
         this.withStepBudget(
           'load_seats',
           ServerTableEngineBase.DEAL_STEP_BUDGET_MS,
-          this.timeCashPrepareBranch('load_seats', loadSeatedPlayers(this.tableId))
+          this.timeCashPrepareBranch(
+            'load_seats',
+            prewarmedSeats ?? loadSeatedPlayers(this.tableId)
+          )
         ),
         this.withStepBudget(
           'refresh_rake',
@@ -3559,10 +4144,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   protected refreshBlinds(): Promise<void> {
     if (!this.tableInfo || !this.isTournamentTable() || !this.lifecycleCanMutate())
       return Promise.resolve();
+    const owner = Symbol();
+    this.blindReadOwner = owner;
     const originalTable = this.tableInfo;
     const lifecycle = originalTable.lifecycle;
     const tournamentId = originalTable.tournament_id;
     const current = () =>
+      this.blindReadOwner === owner &&
       this.lifecycleCanMutate() &&
       this.tableInfo === originalTable &&
       this.tableInfo.lifecycle === lifecycle &&
@@ -3658,6 +4246,62 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       : this.getF06RetainedPermit();
   }
 
+  private revalidateDealRoster(players: readonly SeatedPlayer[]): SeatedPlayer[] {
+    return players.filter(
+      (p) =>
+        this.seatedPlayers.some(
+          (current) =>
+            current.user_id === p.user_id &&
+            current.seat_number === p.seat_number &&
+            current.occupancy_id === p.occupancy_id &&
+            (current.seat_id ?? null) === (p.seat_id ?? null) &&
+            !(typeof current.stack === 'number' && current.stack <= 0) &&
+            (current.leave_pending !== true ||
+              (!this.isTournamentTable() && this.isBlindedOff(current.user_id)))
+        ) &&
+        (this.isTournamentTable() ||
+          ((!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
+            this.isBlindedOff(p.user_id)) &&
+            !this.waitingForBB.has(p.user_id) &&
+            !this.isHeldForSwap(p.user_id) &&
+            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)))
+    );
+  }
+
+  // An announced must-move can finish after the first manifest was sent.
+  // Retire that immutable number once, while the original rest is still open.
+  // This is speculative only. The locked deal rechecks the entire original
+  // roster and discards even this replacement if another change intervened.
+  private async refreshChangedCashManifest(players: readonly SeatedPlayer[]): Promise<void> {
+    const deadline = this.nextHandNotBeforeMs;
+    if (
+      !this.preparedCashManifest ||
+      !this.preparedHandNumberValue ||
+      deadline === null ||
+      Date.now() >= deadline ||
+      this.isTournamentTable() ||
+      this.isNextHandPaused() ||
+      !this.lifecycleCanMutate() ||
+      this.hasPendingSeatBoundaryChange()
+    )
+      return;
+    const remaining = this.revalidateDealRoster(players);
+    if (remaining.length < this.minPlayersToDeal()) return;
+    this.retireHandNumberWithForeignManifest(remaining);
+    if (this.preparedHandNumberValue) return;
+    this.ensurePreparedHandNumber();
+    await this.settlePreparedHandNumber();
+    if (
+      !this.lifecycleCanMutate() ||
+      this.isNextHandPaused() ||
+      this.hasPendingSeatBoundaryChange() ||
+      this.nextHandNotBeforeMs !== deadline
+    )
+      return;
+    const current = this.revalidateDealRoster(players);
+    if (current.length >= this.minPlayersToDeal()) this.prepareCashHandManifest(current);
+  }
+
   protected async dealHand(players: SeatedPlayer[]): Promise<void> {
     this.dealAbandonedAtRestEnd = false;
     this.postHandLeaveSweepCleanForNextHand = false;
@@ -3680,31 +4324,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const completedHandNumber = this.handCount;
     let handStarted = false;
     let retainedPreparedOriginal = false;
-    // Why this attempt ended without a hand, when it did (diagnostics only).
+    // Why this attempt ended without a hand, including a refused Diamond price.
     let unstartedCause: string | null = null;
     try {
       // The roster was selected before the between-hand rest and may now contain
       // a cashed-out, replaced-seat-generation, or unconfirmed-cashout occupancy
       // quarantined during the rest. Revalidate it while departures cannot run.
-      players = players.filter(
-        (p) =>
-          this.seatedPlayers.some(
-            (current) =>
-              current.user_id === p.user_id &&
-              current.seat_number === p.seat_number &&
-              current.occupancy_id === p.occupancy_id &&
-              (current.seat_id ?? null) === (p.seat_id ?? null) &&
-              !(typeof current.stack === 'number' && current.stack <= 0) &&
-              (current.leave_pending !== true ||
-                (!this.isTournamentTable() && this.isBlindedOff(current.user_id)))
-          ) &&
-          (this.isTournamentTable() ||
-            ((!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
-              this.isBlindedOff(p.user_id)) &&
-              !this.waitingForBB.has(p.user_id) &&
-              !this.isHeldForSwap(p.user_id) &&
-              !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)))
-      );
+      players = this.revalidateDealRoster(players);
       if (players.length < this.minPlayersToDeal()) return;
       if (!this.tableInfo) return;
 
@@ -3735,6 +4361,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             scheduleError instanceof Error ? scheduleError : new Error(String(scheduleError)),
             'ServerTableEngineDealing.diamond_cash_rake_schedule_unreadable'
           );
+          unstartedCause = 'diamond_price_unavailable';
           return;
         }
       }
@@ -3760,10 +4387,17 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         return;
       }
       if (!this.isTournamentTable()) this.retireHandNumberWithForeignManifest(players);
+      this.setLoopPhase?.('deal_allocate');
       this.cashBreachSpan?.enter('deal_allocate');
-      this.handCount = this.takePreparedHandNumber() ?? (await this.allocateGlobalHandNumber());
-      await this.reserveF06Hand(this.handCount);
-      this.cashBreachSpan?.enter('dealing');
+      try {
+        this.handCount = this.takePreparedHandNumber() ?? (await this.allocateGlobalHandNumber());
+        await this.reserveF06Hand(this.handCount);
+      } finally {
+        if (this.loopPhase === 'deal_allocate') {
+          this.setLoopPhase?.('dealing');
+          this.cashBreachSpan?.enter('dealing');
+        }
+      }
       if (this.discardPreparedHandForPause()) return;
       // THE REST GOES ON for a permit reserved under it (hand delay
       // 2026-11-18, F06_RESERVE_LEAD_MS; 2026-11-19, the save moved under it
@@ -3785,18 +4419,34 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.restFinishesAfterRetention = true;
         this.handPreparedUnderTheRest = true;
       }
-      this.handsDealtThisSession++;
       const handNumber = this.handCount;
       this.handCompleteCallbackNotifiedHandNumber = null;
       const handStartMs = Date.now(); // FIX 149: Capture hand start time for telemetry
       this.currentHandStartedAt = handStartMs;
+      // The prepared hand borrows this record. Only a start consumes it:
+      // a cancelled reservation or retained original still owes the next
+      // real hand the previous showdown, rebuy and runout facts.
       this.currentHandCadence = this.pendingPriorHandCadence;
-      this.pendingPriorHandCadence = null;
       // ENGINE RUNTIME SETTINGS (2026-11-19): the hand boundary. This hand reads this version to its end.
       this.currentHandRuntimeSettings = pinEngineRuntimeSettings(
         `table:${this.tableId}`,
         String(handNumber)
       );
+      if (this.pendingRuleHoldMs > 0 && this.pendingRuleHoldKind !== null) {
+        if (this.pendingPriorHandCadence === null && handNumber > 1) {
+          this.pendingPriorHandCadence = {
+            hold_ms: 0,
+            rest_ms: 1500,
+            rebuy_pause_ms: 0,
+            rule_hold_kind: this.pendingRuleHoldKind,
+            rule_hold_ms: Math.round(this.pendingRuleHoldMs),
+          };
+          this.currentHandCadence = this.pendingPriorHandCadence;
+        } else if (this.pendingPriorHandCadence !== null) {
+          this.pendingPriorHandCadence.rule_hold_kind = this.pendingRuleHoldKind;
+          this.pendingPriorHandCadence.rule_hold_ms = Math.round(this.pendingRuleHoldMs);
+        }
+      }
       this.currentHandHoleCards.clear();
       this.currentHandWentToFlop = false;
       this.currentHandPotSize = 0;
@@ -3974,7 +4624,6 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // A DRAWN first button (Spins) wins over the default, once, and only if
       // that seat is still occupied. Everything after hand one rotates normally.
       const drawnButton = this.forcedFirstButtonSeat;
-      this.forcedFirstButtonSeat = null;
       const drawnIsSeated = drawnButton !== null && sortedSeats.includes(drawnButton);
       /**
        * THE FIRST BUTTON AT A TWO-HANDED TABLE IS DRAWN (2026-08-31, Phase 2.1).
@@ -4015,6 +4664,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               : this.getNextSeat(prevButtonSeat, buttonRoster)
             : buttonSeats[0];
       if (headsUpFirstButton !== null && this.isTournamentTable()) {
+        // A cancelled opening deal must reuse the draw we are persisting.
+        this.forcedFirstButtonSeat = headsUpFirstButton;
         /**
          * PERSISTED, OR A RESTART RE-DRAWS IT. `lastButtonSeat` is memory only
          * and there is no settled hand for restoreButtonFromHistory to read, so
@@ -4129,73 +4780,85 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         dealerSeat = deadButton.button;
       }
       this.currentHandDealerSeat = dealerSeat;
-      this.lastButtonSeat = dealerSeat;
-      // Everyone dealt into THIS hand is a veteran from the NEXT one onward, so
-      // the button reaches them on the following orbit. Recorded after the button
-      // is chosen, never before, or a first-time player would qualify to receive
-      // the very button this line exists to keep away from them.
-      this.previousHandOccupants = new Map(players.map((p) => [p.seat_number, p.user_id]));
-      for (const p of players) {
-        this.dealtInUserIds.add(p.user_id);
-      }
-      // Keep the legacy index roughly in sync for any remaining reads (defensive).
-      this.dealerSeatIndex = Math.max(0, sortedSeats.indexOf(dealerSeat)) + 1;
-
-      // Bible V8 §6: Orbit complete (button wrapped past the top seat) → refill
-      // time banks. With seat-based rotation, a wrap means the new button seat is
-      // not strictly greater than the previous one.
-      // The one hand where the cash button stays (heads-up back to three or
-      // more, HU-EXE-002) is not a wrap: the button did not move, so no time
-      // bank refills and no sit-out orbit is counted for it. The walk resumes
-      // from the same seat on the next hand and wraps exactly when it would have.
+      // Preparation can be cancelled even after the original has been saved.
+      // Keep the selection local. Only the exact controller's HAND_START makes
+      // this a played seat, a spent opening draw or a completed orbit.
+      const regularButtonSeat = dealerSeat;
+      let separateBombButton = false;
       const orbitComplete = prevButtonSeat > 0 && dealerSeat <= prevButtonSeat && !buttonStays;
-      if (orbitComplete) {
-        this.timeBankEngine.onOrbitComplete(this.tableId);
-      }
+      const commitRotation = (dealerSeat: number) => {
+        this.forcedFirstButtonSeat = null;
+        this.lastButtonSeat = dealerSeat;
+        if (separateBombButton) {
+          this.lastButtonSeat = prevButtonSeat > 0 ? prevButtonSeat : this.lastButtonSeat;
+        }
+        // Everyone dealt into THIS hand is a veteran from the NEXT one onward, so
+        // the button reaches them on the following orbit. Recorded after the button
+        // is chosen, never before, or a first-time player would qualify to receive
+        // the very button this line exists to keep away from them.
+        this.previousHandOccupants = new Map(players.map((p) => [p.seat_number, p.user_id]));
+        for (const p of players) {
+          this.dealtInUserIds.add(p.user_id);
+        }
+        // Keep the legacy index roughly in sync for any remaining reads (defensive).
+        this.dealerSeatIndex = Math.max(0, sortedSeats.indexOf(dealerSeat)) + 1;
 
-      /**
-       * ── AN ORBIT IS A BUTTON ROTATION, NOT A HAND (Dan, 2026-08-29) ─────────
-       *
-       * The rule is "removed after the button passes them TWICE, or after 5
-       * minutes, whichever happens first". This counter has been wrong twice, in
-       * the same direction, each fix moving it closer without arriving:
-       *
-       *   originally  bumped by the dealing loop's own tick — once per hand while
-       *               dealing and once per 3-SECOND IDLE TICK while not, so on a
-       *               quiet table "two orbits" became about nine seconds;
-       *   2026-08-28  moved here, to the deal, and the comment said "an orbit is
-       *               a hand". It is not. At a 6-max table a real orbit is about
-       *               six hands, so "2 orbits" was being enforced as 3 hands —
-       *               a player booted roughly four times sooner than the rule
-       *               they were told.
-       *
-       * The correct signal was already being computed one line above for time
-       * banks: `orbitComplete` is a genuine button wrap. Counted there now, so
-       * the two halves of the rule finally mean what they say, and the
-       * five-minute half is usually the one that fires — which is the rule as
-       * Dan states it.
-       *
-       * The five-minute half is still evaluated on EVERY tick, deal or not. That
-       * is the half that has to work when the table has gone quiet, which is
-       * exactly when a seat would otherwise be held forever.
-       */
-      if (orbitComplete && !this.isTournamentTable()) {
-        /* THE RETURN IS DELIBERATELY DISCARDED. This call's job is to ADVANCE the
-         orbit counter, not to act on it: a hand is being dealt right now, and
-         standing a player up between the button moving and the cards going out
-         is the mid-hand removal that `evictExpiredSitOuts` and `leaveTable`
-         both refuse. Whoever this increment just pushed over the limit is
-         collected on the next pass of `evictExpiredSitOuts({ countOrbit:
-         false })` at the top of the loop, which runs between hands and takes
-         the seat lock. Said out loud because a bare discarded `string[]` of
-         evictable players reads like a dropped result (it is synchronous, so it
-         is a plain statement: no promise is dropped here). */
-        this.disconnectEngine.tickSitOutsAndCollectEvictions(
-          this.tableId,
-          this.seatedPlayers.map((p) => p.user_id),
-          { countOrbit: true }
-        );
-      }
+        // Bible V8 §6: Orbit complete (button wrapped past the top seat) → refill
+        // time banks. With seat-based rotation, a wrap means the new button seat is
+        // not strictly greater than the previous one.
+        // The one hand where the cash button stays (heads-up back to three or
+        // more, HU-EXE-002) is not a wrap: the button did not move, so no time
+        // bank refills and no sit-out orbit is counted for it. The walk resumes
+        // from the same seat on the next hand and wraps exactly when it would have.
+        if (separateBombButton) return;
+        if (orbitComplete) {
+          this.timeBankEngine.onOrbitComplete(this.tableId);
+        }
+
+        /**
+         * ── AN ORBIT IS A BUTTON ROTATION, NOT A HAND (Dan, 2026-08-29) ─────────
+         *
+         * The rule is "removed after the button passes them TWICE, or after 5
+         * minutes, whichever happens first". This counter has been wrong twice, in
+         * the same direction, each fix moving it closer without arriving:
+         *
+         *   originally  bumped by the dealing loop's own tick — once per hand while
+         *               dealing and once per 3-SECOND IDLE TICK while not, so on a
+         *               quiet table "two orbits" became about nine seconds;
+         *   2026-08-28  moved here, to the deal, and the comment said "an orbit is
+         *               a hand". It is not. At a 6-max table a real orbit is about
+         *               six hands, so "2 orbits" was being enforced as 3 hands —
+         *               a player booted roughly four times sooner than the rule
+         *               they were told.
+         *
+         * The correct signal was already being computed one line above for time
+         * banks: `orbitComplete` is a genuine button wrap. Counted there now, so
+         * the two halves of the rule finally mean what they say, and the
+         * five-minute half is usually the one that fires — which is the rule as
+         * Dan states it.
+         *
+         * The five-minute half is still evaluated on EVERY tick, deal or not. That
+         * is the half that has to work when the table has gone quiet, which is
+         * exactly when a seat would otherwise be held forever.
+         */
+        if (orbitComplete && !this.isTournamentTable()) {
+          /* THE RETURN IS DELIBERATELY DISCARDED. This call's job is to ADVANCE the
+           orbit counter, not to act on it: a hand is being dealt right now, and
+           standing a player up between the button moving and the cards going out
+           is the mid-hand removal that `evictExpiredSitOuts` and `leaveTable`
+           both refuse. Whoever this increment just pushed over the limit is
+           collected on the next pass of `evictExpiredSitOuts({ countOrbit:
+           false })` at the top of the loop, which runs between hands and takes
+           the seat lock. Said out loud because a bare discarded `string[]` of
+           evictable players reads like a dropped result (it is synchronous, so it
+           is a plain statement: no promise is dropped here). */
+          this.disconnectEngine.tickSitOutsAndCollectEvictions(
+            this.tableId,
+            this.seatedPlayers.map((p) => p.user_id),
+            { countOrbit: true }
+          );
+        }
+      };
 
       // Who posts the blinds this hand. ONE computation, used by the straddle
       // block below and by the away-blind cap further down — they were two
@@ -4309,6 +4972,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // hand already in progress can never become a bomb pot (spec §4.1).
       let bombPotConfig: HandConfig['bombPot'];
       let bombHandVariant: string | null = null;
+      let commitBombSchedule: () => void;
       {
         const schedulerSettings = bombPotSettingsFromTable(this.tableInfo);
         // FULL SCHEDULER PERSISTENCE (2026-08-28): restore the trigger state —
@@ -4347,7 +5011,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         //     for it. Spec §4.3 collapses two SCHEDULED triggers into one; a
         //     manual request is a separate intent, so it is preserved for the
         //     next hand that is not already a bomb.
-        let decision: BombPotDecision = this.bombPotScheduler.noteHandStart(
+        const nextScheduler = this.bombPotScheduler.forPreparation();
+        let commitBombButton: (() => void) | undefined;
+        let decision: BombPotDecision = nextScheduler.noteHandStart(
           schedulerSettings,
           dealerSeat,
           players.length,
@@ -4374,58 +5040,62 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           // was already happening) latches the column as the backstop for a
           // broadcast the engine was not alive to hear. Either way the database
           // is touched only when there is genuinely something to claim.
-          this.manualBombPushed &&
+          (this.manualBombPushed || this.claimedManualBomb) &&
           // Below the floor the request simply stays pending (spec §3.1), so
           // there is nothing to claim and no reason to touch the database.
           players.length >= schedulerSettings.minPlayers
         ) {
-          try {
-            /**
-             * ONE ROUND TRIP, AND THE CLAIM IS ATOMIC (2026-08-29).
-             *
-             * This was SELECT-then-UPDATE: two sequential awaits on the
-             * hand-start critical path of every bomb-enabled table, on every
-             * hand that was not already a bomb. It was also a check-then-act
-             * with no predicate on the write, so two engines overlapping during
-             * a shard handoff or a restart could both read `true` and both fire
-             * — precisely the "a bomb that fires twice" outcome the fail-closed
-             * comment above says it exists to prevent.
-             *
-             * A conditional UPDATE ... WHERE bomb_pot_manual_pending = true is
-             * both halves at once: exactly one caller gets a row back, and that
-             * caller owns the bomb. No row back means somebody else claimed it
-             * or it was never set. Still fails closed — an error claims nothing.
-             *
-             * The minPlayers gate moved OUT of this block and into the condition
-             * above, because with an atomic claim the order matters: claiming
-             * first and then discovering the table is short would consume the
-             * host's request and fire nothing.
-             */
-            this.cashBreachSpan?.enter('deal_bomb_claim');
-            const { data: claimed, error: claimErr } = await supabase
-              .from('tables')
-              .update({ bomb_pot_manual_pending: false })
-              .eq('id', this.tableId)
-              .eq('bomb_pot_manual_pending', true)
-              .select('id')
-              .maybeSingle();
-            this.cashBreachSpan?.enter('dealing');
-            if (claimErr) {
-              // Fail closed and KEEP the armed flag, so the next hand tries
-              // again rather than dropping the host's request on one blip.
-              console.warn('[BombPot] manual claim failed - deferring:', claimErr.message);
-            } else if (claimed) {
-              this.manualBombPushed = false;
-              decision = { isBombPot: true, triggerReason: 'manual_next_hand' };
-            } else {
-              // No row came back: somebody else claimed it, or the flag was
-              // already false (a broadcast heard twice, or heard after another
-              // engine consumed it). Disarm — there is nothing left to claim.
-              this.manualBombPushed = false;
+          if (this.claimedManualBomb) {
+            decision = { isBombPot: true, triggerReason: 'manual_next_hand' };
+          } else
+            try {
+              /**
+               * ONE ROUND TRIP, AND THE CLAIM IS ATOMIC (2026-08-29).
+               *
+               * This was SELECT-then-UPDATE: two sequential awaits on the
+               * hand-start critical path of every bomb-enabled table, on every
+               * hand that was not already a bomb. It was also a check-then-act
+               * with no predicate on the write, so two engines overlapping during
+               * a shard handoff or a restart could both read `true` and both fire
+               * — precisely the "a bomb that fires twice" outcome the fail-closed
+               * comment above says it exists to prevent.
+               *
+               * A conditional UPDATE ... WHERE bomb_pot_manual_pending = true is
+               * both halves at once: exactly one caller gets a row back, and that
+               * caller owns the bomb. No row back means somebody else claimed it
+               * or it was never set. Still fails closed — an error claims nothing.
+               *
+               * The minPlayers gate moved OUT of this block and into the condition
+               * above, because with an atomic claim the order matters: claiming
+               * first and then discovering the table is short would consume the
+               * host's request and fire nothing.
+               */
+              this.cashBreachSpan?.enter('deal_bomb_claim');
+              const { data: claimed, error: claimErr } = await supabase
+                .from('tables')
+                .update({ bomb_pot_manual_pending: false })
+                .eq('id', this.tableId)
+                .eq('bomb_pot_manual_pending', true)
+                .select('id')
+                .maybeSingle();
+              this.cashBreachSpan?.enter('dealing');
+              if (claimErr) {
+                // Fail closed and KEEP the armed flag, so the next hand tries
+                // again rather than dropping the host's request on one blip.
+                console.warn('[BombPot] manual claim failed - deferring:', claimErr.message);
+              } else if (claimed) {
+                this.claimedManualBomb = true;
+                this.manualBombPushed = false;
+                decision = { isBombPot: true, triggerReason: 'manual_next_hand' };
+              } else {
+                // No row came back: somebody else claimed it, or the flag was
+                // already false (a broadcast heard twice, or heard after another
+                // engine consumed it). Disarm — there is nothing left to claim.
+                this.manualBombPushed = false;
+              }
+            } catch (err) {
+              console.warn('[BombPot] manual claim threw:', err);
             }
-          } catch (err) {
-            console.warn('[BombPot] manual claim threw:', err);
-          }
         }
 
         if (decision.isBombPot) {
@@ -4452,10 +5122,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               this.bombButtonSeat != null
                 ? this.getNextSeat(this.bombButtonSeat, buttonRoster)
                 : dealerSeat;
-            this.bombButtonSeat = bombSeat;
-            // Rewind the regular rotation: it advanced above for what is now a
-            // bomb hand. prevButtonSeat is this function's pre-rotation state.
-            this.lastButtonSeat = prevButtonSeat > 0 ? prevButtonSeat : this.lastButtonSeat;
+            commitBombButton = () => {
+              this.bombButtonSeat = bombSeat;
+            };
+            separateBombButton = true;
             dealerSeat = bombSeat;
             this.currentHandDealerSeat = bombSeat;
           }
@@ -4551,8 +5221,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
          * schedule" exists to prevent. A disabled schedule now clears the row,
          * once, and the JSON-diff guard keeps it to a single write.
          */
-        {
+        commitBombSchedule = () => {
+          this.bombPotScheduler = nextScheduler;
+          commitBombButton?.();
           const enabled = schedulerSettings.enabled;
+          if (!enabled || decision.triggerReason === 'manual_next_hand')
+            this.claimedManualBomb = false;
+          if (!this.tableInfo) return;
           const dueAt = enabled ? this.bombPotScheduler.nextBombDueAt(schedulerSettings) : null;
           const dueAtIso = dueAt !== null ? new Date(dueAt).toISOString() : null;
           const snapObj = enabled
@@ -4593,7 +5268,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                 console.warn('[BombPot] scheduler persistence threw:', err);
               });
           }
-        }
+        };
       }
 
       // ── Dan 2026-08-23: bill this hand's blinds against the away-blind cap ──
@@ -4629,52 +5304,47 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
        * `bombPotConfig` is only decided further up, which is why this sits here
        * rather than beside the computation it copies.
        */
-      if (!bombPotConfig) {
-        this.lastBigBlindSeat = bbSeat;
-        // The small blind SEAT, posted or dead: the next tournament button
-        // (tournamentDeadButtonSeats). Recorded on exactly the hands the big
-        // blind anchor is, for the same reason.
-        this.lastSmallBlindSeat = sbSeatPosition;
-      }
+      const commitBlindSeats = () => {
+        if (!bombPotConfig) {
+          this.lastBigBlindSeat = bbSeat;
+          // The small blind SEAT, posted or dead: the next tournament button
+          // (tournamentDeadButtonSeats). Recorded on exactly the hands the big
+          // blind anchor is, for the same reason.
+          this.lastSmallBlindSeat = sbSeatPosition;
+        }
 
-      if (!this.isTournamentTable() && !bombPotConfig && players.length >= 2) {
-        const chargeBlind = (seatNumber: number, which: 'sb' | 'bb') => {
-          const occupant = players.find((p) => p.seat_number === seatNumber);
-          if (!occupant) return;
-          this.disconnectEngine.noteBlindChargedWhileAway(this.tableId, occupant.user_id, which);
-        };
+        if (!this.isTournamentTable() && !bombPotConfig && players.length >= 2) {
+          const chargeBlind = (seatNumber: number, which: 'sb' | 'bb') => {
+            const occupant = players.find((p) => p.seat_number === seatNumber);
+            if (!occupant) return;
+            this.disconnectEngine.noteBlindChargedWhileAway(this.tableId, occupant.user_id, which);
+          };
 
-        if (sbSeat !== null) chargeBlind(sbSeat, 'sb');
-        chargeBlind(bbSeat, 'bb');
+          if (sbSeat !== null) chargeBlind(sbSeat, 'sb');
+          chargeBlind(bbSeat, 'bb');
 
-        // The posted blinds are not the only blinds. Two other paths take money
-        // from a seat before a card is dealt, and an away player can be in
-        // either — missing them would let somebody be ground down by exactly
-        // the charges this cap exists to stop.
-        //
-        // Dead blinds (returning from sit-out) take a dead SB AND a live BB in
-        // the SAME hand, so that player has spent the entire budget in one go
-        // and is stood up before the next deal. That is the correct outcome:
-        // they came back, immediately went away again, and paid a full blind
-        // cycle for it.
-        if (this.returningFromSitout.size > 0) {
-          for (const p of players) {
-            if (!this.returningFromSitout.has(p.user_id)) continue;
-            if (this.postingBBToEnter.has(p.user_id)) continue;
-            if (p.seat_number === sbSeat || p.seat_number === bbSeat) continue;
-            this.disconnectEngine.noteBlindChargedWhileAway(this.tableId, p.user_id, 'sb');
-            this.disconnectEngine.noteBlindChargedWhileAway(this.tableId, p.user_id, 'bb');
+          // The posted blinds are not the only blinds. Two other paths take money
+          // from a seat before a card is dealt, and an away player can be in
+          // either — missing them would let somebody be ground down by exactly
+          // the charges this cap exists to stop.
+          //
+          // Dead blinds (returning from sit-out) take a dead SB AND a live BB in
+          // the SAME hand, so that player has spent the entire budget in one go
+          // and is stood up before the next deal. That is the correct outcome:
+          // they came back, immediately went away again, and paid a full blind
+          // cycle for it.
+          for (const { seat } of entryCharges.deadBlinds) {
+            if (seat === sbSeat || seat === bbSeat) continue;
+            chargeBlind(seat, 'sb');
+            chargeBlind(seat, 'bb');
+          }
+          // "Post BB to enter" takes a live big blind only.
+          for (const { seat } of entryCharges.bbOnlyPosts) {
+            if (seat === sbSeat || seat === bbSeat) continue;
+            chargeBlind(seat, 'bb');
           }
         }
-        // "Post BB to enter" takes a live big blind only.
-        if (this.postingBBToEnter.size > 0) {
-          for (const p of players) {
-            if (!this.postingBBToEnter.has(p.user_id)) continue;
-            if (p.seat_number === sbSeat || p.seat_number === bbSeat) continue;
-            this.disconnectEngine.noteBlindChargedWhileAway(this.tableId, p.user_id, 'bb');
-          }
-        }
-      }
+      };
 
       // Entry posting belongs exclusively to cash games. Tournament moves and
       // late registration never add a live BB outside the natural blind seats,
@@ -4688,7 +5358,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
          hand, and a pending kill keeps the mode frozen into it. A kill is
          played only if its killer is in the roster this hand is dealt to;
          otherwise it is cancelled with the reason recorded on this hand's row.
-         Pure - nothing is committed until the controller exists (below), so
+         Pure - nothing is committed until the controller starts (below), so
          a deal that is prepared and then abandoned changes nothing. */
       const killSettings = this.killSettingsFromTable();
       const killDecision = this.killSchedule.decide({
@@ -4857,12 +5527,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               is_horse: original.is_horse === true,
             };
           });
+          this.setLoopPhase?.('deal_manifest');
           this.cashBreachSpan?.enter('deal_manifest');
           const manifestId = await this.takePreparedCashHandManifest(
             handNumber,
             originalParticipants,
             fundingLease.generation
           );
+          this.setLoopPhase?.('dealing');
           this.cashBreachSpan?.enter('dealing');
           this.currentHandSeatGenerations = bindCashHandManifest(
             this.currentHandSeatGenerations,
@@ -4870,6 +5542,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             originalParticipants
           );
         } catch (error) {
+          if (this.loopPhase === 'deal_manifest') {
+            this.setLoopPhase?.('dealing');
+            this.cashBreachSpan?.enter('dealing');
+          }
           reportError(error, 'Accounting.original_cash_manifest');
         }
         if (!this.running || !this.isCurrentEngine() || this.discardPreparedHandForPause()) return;
@@ -4921,9 +5597,6 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         !config.isTournament && config.asset !== 'diamonds'
           ? preparedController.getRakeConfigSnapshot()
           : undefined;
-      // KILL POT: the hand exists, so the deal decision is committed. A
-      // cancellation is final; a kill stays pending until this hand SETTLES.
-      this.killSchedule.commitDeal(killDecision);
       this.currentHandKillSettings = killSettings;
       this.currentHandKillCancellation =
         killDecision.kind === 'cancel' ? killDecision.cancellation : null;
@@ -5007,33 +5680,49 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         }
       }
 
-      // Bible V8 §4.2: Clear returning-from-sitout after dead blinds are passed to config
-      if (this.returningFromSitout.size > 0) {
-        this.returningFromSitout.clear();
-      }
-      if (this.postingBBToEnter.size > 0) {
-        // Dan 2026-08-30: the debt is settled, so the seat owes nothing and is
-        // in the rotation. Clearing the persisted hold here — at the moment the
-        // live big blind has actually been handed to the hand config — is what
-        // stops a restart re-billing it, or worse, re-holding a player who has
-        // already paid to come in.
-        for (const userId of this.postingBBToEnter) {
-          this.persistEntryHold(userId, { hold: null, agreed: false });
-        }
-        this.postingBBToEnter.clear();
-      }
-      for (const p of players) {
-        if (p.entry_hold === 'moved')
-          this.persistEntryHold(p.user_id, { hold: null, agreed: false });
-      }
-      // Retire legacy tournament arrival markers without billing them.
-      if (this.mustPostBB.size > 0) {
+      // The controller emits HAND_START synchronously, before posting or
+      // publishing. Bind this once, before the event sink captures sequence 1.
+      // Nothing is consumed if a hold, failed read or stale lease stops preparation.
+      const unbindStart = preparedController.onEvent((event) => {
+        if (event.type !== 'HAND_START') return;
+        unbindStart();
+        if (this.handController !== preparedController) return;
+        commitRotation(regularButtonSeat);
+        commitBlindSeats();
+        if (this.isTournamentTable())
+          noteHandStartedForMovedPlayers(
+            this.tableId,
+            players.map((p) => p.user_id),
+            this.waitingForButton.values()
+          );
+        this.killSchedule.commitDeal(killDecision);
+        // Consume only the obligations handed to this controller. A player
+        // can request entry during the read between preparation and start.
         for (const p of players) {
-          if (this.mustPostBB.has(p.user_id)) {
-            this.mustPostBB.delete(p.user_id);
+          if (p.entry_hold === 'moved')
+            this.persistEntryHold(p.user_id, { hold: null, agreed: false });
+          const userId = p.user_id;
+          // A move never incurs an entry post. A separate missed-blind
+          // obligation remains valid until the controller actually uses it.
+          if (p.entry_hold === 'moved') this.postingBBToEnter.delete(p.user_id);
+          if (entryCharges.bbOnlyPosts.some(({ seat }) => seat === p.seat_number)) {
+            this.postingBBToEnter.delete(userId);
+            this.returningFromSitout.delete(userId);
+            this.persistEntryHold(userId, { hold: null, agreed: false });
+          } else if (entryCharges.deadBlinds.some(({ seat }) => seat === p.seat_number)) {
+            this.returningFromSitout.delete(userId);
           }
         }
-      }
+        // Retire legacy tournament arrival markers without billing them.
+        if (this.mustPostBB.size > 0) {
+          for (const p of players) {
+            if (this.mustPostBB.has(p.user_id)) {
+              this.mustPostBB.delete(p.user_id);
+            }
+          }
+        }
+        commitBombSchedule();
+      });
 
       // Step 4: Record initial chip totals for state verification
       this.stateVerifier.recordInitialChipTotal(this.tableId, hcPlayers);
@@ -5054,6 +5743,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const preferenceIds = hcPlayers
         .filter((p) => !this.timeBankEngine.hasAutoActivatePreference(this.tableId, p.user_id))
         .map((p) => p.user_id);
+      this.setLoopPhase?.('deal_time_bank_reads');
       this.cashBreachSpan?.enter('deal_time_bank_reads');
       const [tbExtras, autoPreferences] = await Promise.all([
         this.takePreparedTimeBankExtras
@@ -5067,8 +5757,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               // next foreground heartbeat supplies the actual choice.
               return new Map(preferenceIds.map((id) => [id, false]));
             }),
-      ]);
-      this.cashBreachSpan?.enter('dealing');
+      ]).finally(() => {
+        if (this.loopPhase === 'deal_time_bank_reads') {
+          this.setLoopPhase?.('dealing');
+          this.cashBreachSpan?.enter('dealing');
+        }
+      });
       /**
        * THE ENGINE MAY HAVE BEEN TORN DOWN DURING THAT AWAIT (2026-09-06).
        *
@@ -5141,42 +5835,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       this.applyTournamentLevelTimeBank(hcPlayers.map((p) => p.user_id));
       this.wireOriginalDisconnectAction();
 
-      const attempt = { started: false, cause: null as string | null };
+      const attempt = {
+        started: false,
+        cause: null as string | null,
+        preparedPositions: { orbitComplete, sbSeatPosition },
+      };
       const preparedPermit = this.f06CurrentPermit;
-      const cashDealGapAnchor = this.cashDealGapAnchorMs;
-      const breachSpan = this.cashBreachSpan;
-      this.cashDealGapAnchorMs = null;
-      this.cashBreachSpan = null;
-      // Both clocks stop here, at the same instant: the metric on Date.now()
-      // (its definition), the breach line on performance.now().
-      const breachEnd = breachSpan?.close();
-      const startAtMs = Date.now();
-      if (cashDealGapAnchor !== null) {
-        cashDealGap.record({
-          tableId: this.tableId,
-          gapMs: startAtMs - cashDealGapAnchor,
-          at: startAtMs,
-        });
-      }
-      if (breachSpan && breachEnd && breachEnd.gapMs > CASH_NEXT_HAND_LIMIT_MS) {
-        reportCashNextHandBreach({
-          tableId: this.tableId,
-          ...this.nextHandBreachIdentity(breachSpan),
-          handNumber: breachSpan.handNumber,
-          nextHandNumber: handNumber,
-          outcome: 'dealt',
-          // The metric counted exactly this interval (same two stamps) unless
-          // it excluded the wait or an earlier attempt went round.
-          counted: cashDealGapAnchor !== null,
-          reason: breachSpan.retried,
-          excluded: breachSpan.excluded,
-          gapMs: breachEnd.gapMs,
-          at: startAtMs,
-          stages: breachEnd.stages,
-          prepareSpansMs: breachSpan.subSpansMs(),
-          settlement: this.cashBreachSettlement(breachSpan.handNumber),
-        });
-      }
       try {
         await this.runOriginalController(
           players,
@@ -5238,13 +5902,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // blind read is dropped so the next rest reads the level fresh.
       if (this.restFinishesInsideDeal) {
         this.restFinishesInsideDeal = false;
-        this.restBlindRead = null;
+        this.clearRestBlindRead();
       }
       // A save-under-the-rest attempt that left before finishing the rest
       // leaves it armed for the loop, which reads the level fresh.
       if (this.restFinishesAfterRetention) {
         this.restFinishesAfterRetention = false;
-        this.restBlindRead = null;
+        this.clearRestBlindRead();
       }
       this.restBlindReadConsumed = false;
       this.handPreparedUnderTheRest = false;
@@ -5296,6 +5960,21 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         }
       } finally {
         if (this.f06HandPreparation === preparation) this.f06HandPreparation = null;
+        // Publish the outcome only AFTER permit cleanup. An unstarted attempt
+        // alone cannot authorize cancellation of an uncertain retained hand.
+        // This covers early roster, price, pause and controller refusals too.
+        this.dealAbandonedAtRestEnd = !handStarted;
+      }
+      // Presentation used to accidentally rate-limit an unavailable price.
+      // Yield through the normal first error interval outside the seat lock.
+      // Refusals for a changed roster or a scheduled pause never pay this cost.
+      if (
+        unstartedCause === 'diamond_price_unavailable' &&
+        this.running &&
+        !this.isNextHandPaused()
+      ) {
+        this.markProgress();
+        await this.sleep(ServerTableEngineDealing.DEAL_ERROR_BASE_MS);
       }
     }
   }
@@ -5406,23 +6085,47 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.isCurrentEngine()
     );
     this.handController = controller;
-    this.lastButtonSeat = controller.getState().dealerSeat;
-    this.currentHandDealerSeat = this.lastButtonSeat;
-    const originalSeats = controller
-      .getState()
-      .players.map((p) => p.seat)
-      .sort((a, b) => a - b);
-    this.dealerSeatIndex = Math.max(0, originalSeats.indexOf(this.lastButtonSeat)) + 1;
-    this.previousHandOccupants = new Map(
-      controller.getState().players.map((p) => [p.seat, p.user_id])
-    );
-    for (const p of controller.getState().players) this.dealtInUserIds.add(p.user_id);
-    const blinds = controller.getBlindSeatsSnapshot();
-    if (blinds) {
-      this.lastBigBlindSeat = blinds.bigBlind;
-      this.lastSmallBlindSeat = blinds.smallBlind ?? this.lastSmallBlindSeat;
+    const { config: originalConfig, handStarted } = JSON.parse(original.batch.controller);
+    const positions = original.batch.engine.preparedPositions as
+      | { orbitComplete: boolean; sbSeatPosition: number }
+      | undefined;
+    const restorePositions = () => {
+      this.forcedFirstButtonSeat = null;
+      this.lastButtonSeat = controller.getState().dealerSeat;
+      this.currentHandDealerSeat = this.lastButtonSeat;
+      const originalSeats = controller
+        .getState()
+        .players.map((p) => p.seat)
+        .sort((a, b) => a - b);
+      this.dealerSeatIndex = Math.max(0, originalSeats.indexOf(this.lastButtonSeat)) + 1;
+      this.previousHandOccupants = new Map(
+        controller.getState().players.map((p) => [p.seat, p.user_id])
+      );
+      for (const p of controller.getState().players) {
+        this.dealtInUserIds.add(p.user_id);
+        this.mustPostBB.delete(p.user_id);
+      }
+      // A retained sequence zero has not posted yet. Its tournament config
+      // already owns the exact blinds, including a dead small blind.
+      const blinds = controller.getBlindSeatsSnapshot() ?? originalConfig.blindSeats;
+      if (blinds) {
+        this.lastBigBlindSeat = blinds.bigBlind;
+        this.lastSmallBlindSeat =
+          blinds.smallBlind ?? positions?.sbSeatPosition ?? this.lastSmallBlindSeat;
+      }
+    };
+    if (handStarted) {
+      restorePositions();
+    } else {
+      const unbindStart = controller.onEvent((event) => {
+        if (event.type !== 'HAND_START') return;
+        unbindStart();
+        if (this.handController !== controller) return;
+        restorePositions();
+        // Older capsules already include the refill in their captured banks.
+        if (positions?.orbitComplete === true) this.timeBankEngine.onOrbitComplete(this.tableId);
+      });
     }
-    const originalConfig = JSON.parse(original.batch.controller).config;
     if (this.tableInfo)
       this.tableInfo = {
         ...this.tableInfo,
@@ -5541,7 +6244,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     preparedController: HandController,
     handNumber: number,
     handStartMs: number,
-    attempt: { started: boolean; cause: string | null }
+    attempt: {
+      started: boolean;
+      cause: string | null;
+      preparedPositions?: { orbitComplete: boolean; sbSeatPosition: number };
+    }
   ): Promise<void> {
     const recovered = this.pendingOriginalContinuation;
     const resumesStartedOriginal =
@@ -5579,8 +6286,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         sequence: 0,
         controller: preparedController.serializeRecoveryState(),
         events: [],
-        engine: this.captureContinuationEngine(),
+        engine: {
+          ...this.captureContinuationEngine(),
+          ...(attempt.preparedPositions && { preparedPositions: attempt.preparedPositions }),
+        },
       };
+      this.setLoopPhase?.('deal_retain_original');
+      this.cashBreachSpan?.enter('deal_retain_original');
       try {
         await this.retainOriginalBatch(
           original,
@@ -5618,6 +6330,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           this.running &&
           this.isCurrentEngine()
         ) {
+          if (this.abandonRefusedPreparedOriginal(preparedController, refusal)) {
+            // dealHand's finally releases it; the loop reads the seats again.
+            attempt.cause = 'prepared_original_refused';
+            this.dealAbandonedAtRestEnd = true;
+            this.recordRecoveryEvent('prepared_hand_refused_and_redealt', refusal);
+            return;
+          }
           attempt.cause = 'prepared_original_retention_unproven';
           reportError(error, `ServerTableEngine.${this.tableId}.hand_continuation_unproven`);
           this.killForRestart(
@@ -5629,6 +6348,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           return;
         }
         throw error;
+      } finally {
+        if (this.loopPhase === 'deal_retain_original') {
+          this.setLoopPhase?.('dealing');
+          this.cashBreachSpan?.enter('dealing');
+        }
       }
       if (
         this.handController !== preparedController ||
@@ -5637,6 +6361,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         !this.lifecycleCanMutate()
       )
         return;
+      this.refusedOriginalsInARow = 0;
       this.markRetainedPreparedOriginal(preparedController, original, preparedBatch);
     }
     // THE REST ENDS HERE when the hand was prepared and saved under it (hand
@@ -5726,7 +6451,19 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                 'persistPresenceForRestart',
                 this.persistPresenceForRestart('parked')
               );
-            await this.awaitPauseGate();
+            this.gapSawIdle = true;
+            if (this.cashBreachSpan) {
+              const exclusion =
+                this.nextHandBreachExclusion?.(this.cashBreachSpan.mode, 'parked_for_pause') ??
+                'hand_for_hand';
+              this.cashBreachSpan.exclude(exclusion);
+            }
+            this.setLoopPhase?.('parked_for_pause');
+            try {
+              await this.awaitPauseGate();
+            } finally {
+              this.setLoopPhase?.('dealing');
+            }
             if (!this.running || !this.isCurrentEngine() || !this.lifecycleCanMutate()) return;
             continue;
           }
@@ -5908,6 +6645,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             )
               throw new Error('Hand Continuation Is Fenced');
           }
+          if (
+            event.type === 'HAND_START' &&
+            !recovered &&
+            this.handController === controllerForHand
+          )
+            this.recordDispatchedHandStart(handNumber);
           const dispatch = () =>
             this.handleHandEvent(event, players, persistenceGeneration, false, !!original);
           const handled =
@@ -5973,14 +6716,26 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
         const openHandContinuation = () => {
           if (!original || this.handContinuation) return;
+          const splitCapture =
+            typeof this.captureContinuationAccounting === 'function' &&
+            !Object.prototype.hasOwnProperty.call(this, 'captureContinuationEngine');
           this.handContinuation = new HandContinuationLane(
             recovered?.batch.sequence ?? 0,
             () => controllerForHand.serializeRecoveryState(),
-            () => this.captureContinuationEngine(),
+            () => this.captureContinuationEngine(splitCapture ? 'control' : 'full'),
             (batch, controllerMeta) => {
+              const trackRetainStart = !recovered && batch.sequence === 1;
+              if (trackRetainStart) {
+                this.setLoopPhase?.('deal_retain_start');
+                this.cashBreachSpan?.enter('deal_retain_start');
+              }
               const persistStartMs = performance.now();
               return this.retainOriginalBatch(original, seats, batch, controllerMeta).finally(
                 () => {
+                  if (trackRetainStart && this.loopPhase === 'deal_retain_start') {
+                    this.setLoopPhase?.('dealing');
+                    this.cashBreachSpan?.enter('dealing');
+                  }
                   const persistDurationMs = Math.max(
                     0,
                     Math.round(performance.now() - persistStartMs)
@@ -6046,6 +6801,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             finishRestBeforeFirstDispatch
               ? async () => {
                   await this.awaitNextHandRest();
+                  this.setLoopPhase?.('dealing');
                   this.handPreparedUnderTheRest = false;
                   if (!this.handContinuation) {
                     this.snapshotDirty = true;
@@ -6054,8 +6810,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                 }
               : undefined,
             {
-              ...(typeof this.captureContinuationAccounting === 'function' &&
-              !Object.prototype.hasOwnProperty.call(this, 'captureContinuationEngine')
+              ...(splitCapture
                 ? {
                     captureAccounting: () => this.captureContinuationAccounting(),
                     engineCaptureDetached: true,
@@ -6068,6 +6823,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                   }
                 : {}),
               wrapBatchDispatch: (run) => this.withHoleCardBatchScope(run),
+              midHandCoalesceMs: 18,
+              shouldCoalesceMidHand: () =>
+                Array.isArray(this.seatedPlayers) &&
+                this.seatedPlayers.some((p) => p.is_horse === true),
             }
           );
         };
@@ -6083,6 +6842,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           const startExactController = () => {
             persistenceGeneration = this.beginTerminalBoundaryPersistence();
             attempt.started = true;
+            this.handsDealtThisSession++;
+            this.pendingPriorHandCadence = null;
+            this.clearConsumedRuleHold();
             this.weeklyPayoutStartedController = controllerForHand;
             this.retainedPreparedOriginalController = null;
             this.endParkedBetweenHands();
@@ -6421,7 +7183,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   private bustRecoveryLastAttempt: Map<string, number> = new Map();
 
   /**
-   * Could ANY of these busted cash players cover this table's minimum buy-in?
+   * Which busted cash players can cover this table's minimum buy-in?
    *
    * Decides whether the felt is worth holding for five seconds. See the call
    * site in the dealing loop for Dan's wording.
@@ -6436,22 +7198,19 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    * — and does not — is the outcome: a seat that cannot fund a rebuy gets no
    * pause and is stood up, whichever kind of player is in it.
    *
-   * Fails OPEN. An unreadable balance, an unknown minimum, or a thrown read all
-   * return true, because the cost of a wrong `true` is five seconds and the
-   * cost of a wrong `false` is taking a rebuy away from someone who could pay.
+   * A table-wide yes used to put even the known-unfunded seats in the
+   * pause. Keep the exact decision set so they cannot hold a mixed bust
+   * after everyone who could actually rebuy has answered.
    */
-  protected async anyBustedPlayerCanAffordARebuy(
+  protected async bustedPlayersOwedRebuyPause(
     busted: SeatedPlayer[],
     alreadyRead?: Map<string, number>
-  ): Promise<boolean> {
-    if (this.tableInfo?.arena?.asset === 'diamonds') return false;
+  ): Promise<SeatedPlayer[]> {
+    if (this.tableInfo?.arena?.asset === 'diamonds') return [];
     const stillSeated = busted.filter((p) => !this.wasBustedSeatReleasedThisHand(p));
-    if (stillSeated.length === 0) return false;
-
-    // The minimum the purchase itself enforces (atomic_table_rebuy).
+    const eligible: SeatedPlayer[] = [];
     const minBuyIn = cashRebuyMinimum(this.tableInfo);
-    // A table we cannot price is not a table anyone is stood up from.
-    if (!Number.isFinite(minBuyIn) || minBuyIn <= 0) return true;
+    if (!Number.isFinite(minBuyIn) || minBuyIn <= 0) return stillSeated;
 
     // A horse inside its stop-loss still has a funding route (the treasury),
     // so it is owed the window. Settlement step 5 does the actual attempt.
@@ -6468,11 +7227,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           this.tableInfo
         )
       )
-        return true;
+        eligible.push(horse);
     }
 
     const humans = stillSeated.filter((p) => !p.is_horse);
-    if (humans.length === 0) return false; // Every horse present is at stop-loss.
+    if (humans.length === 0) return eligible;
 
     /* The wallet each SEAT was bought from, not the table's club: a union
        table's club row holds no member wallet, so every player there read as
@@ -6482,10 +7241,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       (await readSeatWalletBalances(this.tableId, humans.map((p) => p.user_id).filter(Boolean)));
 
     for (const human of humans) {
-      if (!balances.has(human.user_id)) return true; // Unread -> fail open.
-      if ((balances.get(human.user_id) ?? 0) >= minBuyIn) return true;
+      if (bustRebuyVerdict(balances.get(human.user_id), minBuyIn) === 'can_rebuy') {
+        eligible.push(human);
+      } else {
+        // A debit may be what emptied the wallet. Keep the pre-deal sweep
+        // responsible for any paid rebuy even when this seat owes no answer.
+        this.requestPendingAddOnSweep();
+      }
     }
-    return false;
+    return eligible;
   }
 
   /**
@@ -6839,6 +7603,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    * which runs once the hand's own stack write has reached the database.
    */
   private noteCashBust(busted: SeatedPlayer[]): void {
+    // Reset before announcing this bust so an immediate reply survives.
+    for (const player of busted) this.rejectedRebuys.delete(player.user_id);
     if (!this.bustRebuyWindowApplies()) return;
     /* The maintenance-excluding clock (freezeState.ts), the one Lightning's
        window already runs on: a freeze stops it, so a break neither burns the
@@ -6962,15 +7728,21 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         .filter((p) => !this.bustRebuyVerdicts.has(p.user_id))
         .map((p) => p.user_id);
       if (unjudged.length > 0) {
-        wallets = await readSeatWalletBalances(this.tableId, unjudged);
         /* A SEAT FOUND AT ZERO IS NOT A NEW BUST (2026-11-10). After a
            restart or a cutover this engine never saw the hand that emptied
            the seat. The accepted-hand record did, so the window resumes from
-           that hand rather than starting again from first sight. */
+           that hand rather than starting again from first sight. Dispatch the
+           read-only accepted-hand lookup concurrently with the wallet balance
+           read so stand_up_busted_players pays 1 RTT (~145 ms) instead of 2
+           serial RTTs (~295 ms), while keeping BOTH strictly before
+           usersWithPendingLedgerChips below. */
         const unseen = broke.filter(
           (p) => !this.bustRebuyVerdicts.has(p.user_id) && !this.witnessedCashBusts.has(p.user_id)
         );
-        if (unseen.length > 0) await this.resumeBustWindowsFromRecord(unseen);
+        [wallets] = await Promise.all([
+          readSeatWalletBalances(this.tableId, unjudged),
+          unseen.length > 0 ? this.resumeBustWindowsFromRecord(unseen) : Promise.resolve(),
+        ]);
       }
     }
 
@@ -7430,6 +8202,123 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     }
   }
 
+  /** When the parked pass last looked for players connected only at this anchor. */
+  protected anchorOnlyCheckedAt = 0;
+
+  /**
+   * The parked anchor's answer for a seated player whose client is connected
+   * HERE and nowhere their Lightning hand is played (2026-12-18; see the base
+   * hook for the measurement). This engine only says whom it sees connected;
+   * the Lightning registry decides who is anchor-only (a positive connected
+   * observation that is not the seat's input device, no live room socket, not
+   * quarantined) and keeps the grace clock. A player whose stretch has lasted
+   * the grace and whose open pool session is still unstamped is reported
+   * `disconnected` through the presence reporter, once per stretch.
+   *
+   * One rule for every player (CLAUDE.md 10.5): this method reads no player
+   * identity. A seat whose input device is this engine is connected on its
+   * own device, so the registry never names it anchor-only.
+   *
+   * Not on this clock: a seat that the seat row and this engine both say is
+   * sat out (standUpExpiredLightningSitOuts already runs the same five minutes
+   * on exactly that seat), a seat that is leaving, a busted seat and a
+   * blinded-off seat (each has its own way out). Never during a
+   * conversion. A platform freeze restarts every clock, so a maintenance
+   * break never runs one down (CLAUDE.md 13 rules 4 and 5). Zero database
+   * reads until somebody is actually due, and nothing at all when the pool
+   * cannot be read or the port is unwired (fail-closed).
+   */
+  protected override async reportLightningPlayersConnectedOnlyAtTheirAnchor(): Promise<void> {
+    if (this.isTournamentTable()) return;
+    const clusterId = this.tableInfo?.cluster_id ? String(this.tableInfo.cluster_id) : '';
+    if (!clusterId) return;
+    if (isMaintenanceFrozen()) {
+      // Thawed, not burned: the frozen interval is never counted against a player.
+      restartLightningAnchorOnlyClocks();
+      return;
+    }
+    if (this.lightningObserverCluster() !== clusterId) {
+      // Not (or not yet) Lightning at this anchor: nobody seated here is
+      // "connected only at their anchor", and no stretch survives into the
+      // next time the Cluster is.
+      for (const p of this.seatedPlayers) clearLightningAnchorOnlyPlayer(clusterId, p.user_id);
+      return;
+    }
+    const now = Date.now();
+    if (now - (this.anchorOnlyCheckedAt || 0) < ServerTableEngineDealing.ENGINE_PRESENCE_CHECK_MS)
+      return;
+    this.anchorOnlyCheckedAt = now;
+
+    const connectedHere = (p: SeatedPlayer): boolean => {
+      const fsm = this.disconnectEngine.getFsmState(this.tableId, p.user_id);
+      return (
+        presenceFromFsm(
+          fsm?.state ?? null,
+          this.disconnectEngine.isConnected(this.tableId, p.user_id)
+        ) === 'connected'
+      );
+    };
+    // A sat-out seat is on the cash sit-out clock only when the seat row and
+    // this engine's memory AGREE that it is sat out (that clock demands both).
+    // When they disagree no other clock owns the seat, so this one runs.
+    const onAnotherClock = (p: SeatedPlayer): boolean =>
+      Number(p.stack) <= 0 ||
+      p.leave_pending === true ||
+      this.leaveHeldByClock.has(p.user_id) ||
+      this.isBlindedOff(p.user_id) ||
+      (p.is_sitting_out === true &&
+        this.disconnectEngine.getFsmState(this.tableId, p.user_id)?.state === 'SAT_OUT');
+
+    const due: SeatedPlayer[] = [];
+    for (const p of this.seatedPlayers) {
+      if (!connectedHere(p)) {
+        // This anchor is not the witness. The stretch ends unless another
+        // anchor of the Cluster still sees the player anchor-only.
+        clearLightningAnchorOnlyPlayer(clusterId, p.user_id, true);
+        continue;
+      }
+      if (onAnotherClock(p)) {
+        clearLightningAnchorOnlyPlayer(clusterId, p.user_id);
+        continue;
+      }
+      if (observeLightningAnchorOnlyPlayer(clusterId, p.user_id)) due.push(p);
+    }
+    if (due.length === 0) return;
+
+    const dueIds = due.map((p) => p.user_id);
+    let unstamped: Map<string, string>;
+    try {
+      const coalesced = readCoalescedUnstampedLightningPoolSessions(clusterId, dueIds);
+      unstamped = await this.withStepBudget(
+        'lightning_anchor_only_read',
+        ServerTableEngineBase.DEAL_STEP_BUDGET_MS,
+        coalesced ?? lightningUnstampedPoolSessions(clusterId, dueIds)
+      );
+    } catch (err) {
+      // Could not tell: nobody is reported on a guess; the next ask reads again.
+      reportError(err, 'ServerTableEngine.' + this.tableId + '.lightning_anchor_only_read');
+      return;
+    }
+    if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
+    if (this.lightningObserverCluster() !== clusterId) return;
+
+    for (const candidate of due) {
+      // Only a player holding an open pool session the database has not stamped.
+      if (!unstamped.has(candidate.user_id)) continue;
+      // Re-read the live seat after the await; the registry re-checks the rest.
+      const current = this.seatedPlayers.find(
+        (p) => p.user_id === candidate.user_id && p.occupancy_id === candidate.occupancy_id
+      );
+      if (!current || !connectedHere(current) || onAnotherClock(current)) continue;
+      if (reportLightningAnchorOnlyPlayerOverdue(clusterId, current.user_id)) {
+        console.log(
+          `[ServerTableEngine:${this.tableId}] ${current.username}'s Lightning disconnect ` +
+            `reported: connected only at this anchor past the away grace, Lightning room never opened`
+        );
+      }
+    }
+  }
+
   /**
    * The parked anchor's answer for a player whose pool session ended while
    * they kept the anchor seat (see the base hook for the measurement). One
@@ -7620,7 +8509,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    * post wins: a seat posting to enter has never been dealt here, so it has
    * missed nothing. Tournaments bill neither.
    */
-  protected entryChargeSeats(players: ReadonlyArray<{ user_id: string; seat_number: number }>): {
+  protected entryChargeSeats(
+    players: ReadonlyArray<{ user_id: string; seat_number: number; entry_hold?: string | null }>
+  ): {
     deadBlinds: { seat: number }[];
     bbOnlyPosts: { seat: number }[];
   } {
@@ -7628,12 +8519,16 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const bbOnlyPosts: { seat: number }[] = [];
     if (!this.isTournamentTable() && this.postingBBToEnter.size > 0) {
       for (const p of players) {
+        if (p.entry_hold === 'moved') continue;
         if (this.postingBBToEnter.has(p.user_id)) bbOnlyPosts.push({ seat: p.seat_number });
       }
     }
     if (!this.isTournamentTable() && this.returningFromSitout.size > 0) {
       for (const p of players) {
-        if (this.returningFromSitout.has(p.user_id) && !this.postingBBToEnter.has(p.user_id)) {
+        if (
+          this.returningFromSitout.has(p.user_id) &&
+          (p.entry_hold === 'moved' || !this.postingBBToEnter.has(p.user_id))
+        ) {
           deadBlinds.push({ seat: p.seat_number });
         }
       }

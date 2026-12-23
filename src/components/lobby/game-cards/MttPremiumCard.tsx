@@ -75,7 +75,7 @@ export function MttPremiumCard({
     <div ref={cardRef} className="agc-mtt-premium">
       <img
         className="agc-mtt-premium__chassis"
-        src={`${import.meta.env.BASE_URL}assets/club-buttons/game-cards/mtt/cash-style-v3/chassis.png`}
+        src={`${import.meta.env.BASE_URL}assets/club-buttons/game-cards/mtt/cash-style-v3/chassis-opt-v1.webp`}
         alt=""
         aria-hidden="true"
         draggable={false}

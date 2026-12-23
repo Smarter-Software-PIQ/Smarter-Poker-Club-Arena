@@ -67,33 +67,36 @@ export default function TournamentDealReview({ tournamentId, actorId, players, c
   const contextAbort = useRef<AbortController | null>(null);
   const proposalAuthoritySeen = useRef(false);
 
-  const refresh = useCallback(async () => {
-    if (busyRef.current) return;
-    const mine = ++request.current;
-    setLoading(true);
-    try {
-      const next = await getTournamentDealReview(
-        tournamentId,
-        actorId,
-        contextAbort.current?.signal
-      );
-      if (!alive.current || mine !== request.current) return;
-      if (next.state === 'legacy' && proposalAuthoritySeen.current)
-        throw new Error('Deal Review Changed. Please Retry.');
-      if (next.state !== 'legacy') proposalAuthoritySeen.current = true;
-      setReview(next);
-      setError(null);
-    } catch (failure) {
-      if (!alive.current || mine !== request.current) return;
-      reportError(failure, 'TournamentDealReview.proposal');
-      setReview(null);
-      setError(
-        failure instanceof Error ? failure.message : 'Could Not Load This Review. Please Retry.'
-      );
-    } finally {
-      if (alive.current && mine === request.current) setLoading(false);
-    }
-  }, [tournamentId, actorId]);
+  const refresh = useCallback(
+    async (silent = false) => {
+      if (busyRef.current) return;
+      const mine = ++request.current;
+      if (!silent) setLoading(true);
+      try {
+        const next = await getTournamentDealReview(
+          tournamentId,
+          actorId,
+          contextAbort.current?.signal
+        );
+        if (!alive.current || mine !== request.current) return;
+        if (next.state === 'legacy' && proposalAuthoritySeen.current)
+          throw new Error('Deal Review Changed. Please Retry.');
+        if (next.state !== 'legacy') proposalAuthoritySeen.current = true;
+        setReview(next);
+        setError(null);
+      } catch (failure) {
+        if (!alive.current || mine !== request.current) return;
+        reportError(failure, 'TournamentDealReview.proposal');
+        setReview(null);
+        setError(
+          failure instanceof Error ? failure.message : 'Could Not Load This Review. Please Retry.'
+        );
+      } finally {
+        if (alive.current && mine === request.current) setLoading(false);
+      }
+    },
+    [tournamentId, actorId]
+  );
 
   useEffect(() => {
     alive.current = true;
@@ -106,14 +109,28 @@ export default function TournamentDealReview({ tournamentId, actorId, players, c
     setReview(null);
     setNotice(null);
     proposalAuthoritySeen.current = false;
-    void refresh();
-    const timer = setInterval(() => void refresh(), 15_000);
+    void refresh(false);
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void refresh(true);
+    }, 15_000);
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void refresh(true);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
     return () => {
       alive.current = false;
       controller.abort();
       ++context.current;
       ++request.current;
       clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, [refresh]);
 

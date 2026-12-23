@@ -10,7 +10,10 @@ import { WeeklyPauseClock } from './WeeklyPauseClock.js';
  * - Consuming one RESETS the clock to exactly 20 more seconds (Bible V8 §6.2).
  *   It is not stacked on top of whatever the player had left.
  * - Hard cap of 2 activations PER STREET, never more.
- * - VIP members receive 120 time bank seconds per month
+ * - A VIP receives 200 time banks a month (200 uses of 20 seconds, 4,000 seconds;
+ *   owner ruling 2026-12-22). The database holds that number
+ *   (fn_vip_monthly_allowances) and says what a player has left; the free first
+ *   week gives 50. This engine never decides either.
  * - Non-VIP (or depleted VIP) can purchase individually with Diamonds
  * - Auto-activate when player's primary action timer expires (if available)
  * - Player pool depletes over time; balance tracked in database
@@ -26,6 +29,12 @@ import { tournamentLevelFor } from '../tournament/tournamentLevelRegistry.js';
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
 // ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * A VIP month (owner ruling 2026-12-22): the table ceiling when a table sets none.
+ * No player is given it: every bank is seeded from fn_time_bank_allowance_v2.
+ */
+export const VIP_MONTHLY_TIME_BANKS = 200;
 
 export interface TimeBankConfig {
   /** Total time bank seconds available per session (default: 30) */
@@ -249,8 +258,8 @@ export class TimeBankEngine {
   public static readonly CLOCK_EXHAUSTED_EPSILON_SECONDS = 0.75;
 
   private readonly DEFAULT_CONFIG: TimeBankConfig = {
-    totalBankSeconds: 2400, // 120 uses × 20 seconds = 2400s per month (VIP default)
-    maxUses: 120, // 120 time banks per month with VIP
+    totalBankSeconds: VIP_MONTHLY_TIME_BANKS * 20, // 4,000 seconds
+    maxUses: VIP_MONTHLY_TIME_BANKS,
     secondsPerUse: 20, // Bible V8 §6.2: each time bank adds 20 seconds to the clock
     refillPerOrbit: false,
     refillSeconds: 15,

@@ -178,12 +178,18 @@ describe('MAIN: a player whose move committed under the rest is dealt into the n
     expect(mainEngine.seatBoundaryChangedUnderRest()).toBe(false);
   });
 
-  it('a tournament table never takes the last look', () => {
+  // 2026-12-22: this pinned "a tournament table never takes the last look".
+  // That was only ever true of must-move plans, which a tournament does not
+  // have; it also dealt moved tournament players out of a hand that had not
+  // started. Arrivals now count there too
+  // (server/src/tournament/aMovedPlayerPlaysTheNextHand.law.test.ts).
+  it('a must-move plan never disturbs a tournament table; a real arrival does', () => {
     const engine = engineAt(main);
     engine.isTournamentTable = vi.fn(() => true);
-    noteSeatArrival(main);
     noteMovesPlanned(game);
     expect(engine.seatBoundaryChangedUnderRest()).toBe(false);
+    noteSeatArrival(main);
+    expect(engine.seatBoundaryChangedUnderRest()).toBe(true);
   });
 
   it('Main 1 ignores pure feeder->Main game-wide plans while still honoring swaps and real arrivals', async () => {

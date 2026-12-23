@@ -110,6 +110,51 @@ test('any built bundle, started production, failure, unknown job or partial page
   assert.equal(nothingPublished(JSON.stringify({ total_count: 9, jobs: noPublishRun() })), false);
   assert.equal(nothingPublished(jobsRaw([])), false);
 });
+// 2026-12-22: job names and conclusions are publisher run 51008464635, a
+// private-record gateway release, which turned this certificate red.
+const gatewayRun = () => [
+  job('publish-needed', 'success', 9),
+  job('build-record-gateway', 'success', 12),
+  job('client-publication', 'skipped'),
+  job('production / install-record-gateway-verifier', 'success', 10),
+  job('production / install-record-gateway-credentials', 'skipped'),
+  job('production / retain-runtime', 'skipped'),
+  job('production / rebind-record-gateway-host', 'skipped'),
+  job('production / Publish the app bundle (Capgo OTA)', 'skipped'),
+  job('production / publish-to-origin', 'skipped'),
+  job('production / bootstrap-record-gateway', 'skipped'),
+  job('production / inspect-record-gateway-host', 'skipped'),
+  job('production / publish-record-gateway', 'success', 15),
+];
+test('a server-only gateway run stands the certificate down, whichever component ran', () => {
+  assert.equal(nothingPublished(jobsRaw(gatewayRun())), true);
+  for (const component of [4, 6, 9, 10]) {
+    const rows = gatewayRun().map((r) =>
+      r.name === 'publish-needed' ? r : job(r.name, 'skipped')
+    );
+    rows[component] = job(rows[component].name, 'success');
+    assert.equal(nothingPublished(jobsRaw(rows)), true, rows[component].name);
+  }
+});
+test('a gateway run that touched, lost or renamed a client writer still certifies', () => {
+  const variants = [
+    ...[2, 5, 7, 8].flatMap((i) => [
+      (r) => (r[i] = job(r[i].name, 'success')),
+      (r) => (r[i] = job(r[i].name, 'skipped', 1)),
+      (r) => (r[i] = job(`${r[i].name} renamed`, 'skipped')),
+      (r) => r.splice(i, 1),
+    ]),
+    (r) => (r[11] = job('production / publish-record-gateway', 'failure')),
+    (r) => (r[11] = { ...r[11], status: 'in_progress' }),
+    (r) => r.push(job('production / some-new-writer', 'success')),
+    (r) => (r[3] = r[11] = job('production / publish-record-gateway', 'skipped')),
+  ];
+  for (const change of variants) {
+    const rows = gatewayRun();
+    change(rows);
+    assert.equal(nothingPublished(jobsRaw(rows)), false, String(change));
+  }
+});
 test('the workflow reads the exact source run jobs and gates certify on them', () => {
   const text = readFileSync(
     new URL('../../.github/workflows/club-create-certification.yml', import.meta.url),

@@ -122,24 +122,6 @@
   padding: 8px 10px;
 }
 
-.chr-flag__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.chr-flag__num {
-  min-width: 0;
-  color: #f1f5fc;
-  font:
-    700 14px/1.15 'Arial Narrow',
-    Arial,
-    sans-serif;
-  overflow-wrap: anywhere;
-}
-
-.chr-flag__status,
 .chr-flag__reply-label {
   flex: 0 0 auto;
   color: #74dfff;
@@ -151,19 +133,6 @@
   text-transform: uppercase;
 }
 
-.chr-flag__status.is-open {
-  color: #ffd700;
-}
-
-.chr-flag__status.is-resolved {
-  color: #45adff;
-}
-
-.chr-flag__status.is-dismissed {
-  color: #9fbacc;
-}
-
-.chr-flag__note,
 .chr-flag__reply-body {
   margin: 0;
   color: #dce5ef;
@@ -215,4 +184,70 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.chr-page[data-lobby-view] {
+  display: flex;
+  flex-direction: column;
+}
+.chr-page[data-lobby-view] > .arena-ops-embedded {
+  display: contents;
+}
+.chr-page[data-lobby-view] > .arena-ops-embedded > nav {
+  order: 1;
+}
+.chr-page[data-lobby-view] .chr-workspace {
+  padding-bottom: 4px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.chr-page .chr-search {
+  order: 2;
+}
+.chr-page .chr-jumps {
+  order: 1;
+  margin: 0;
+}
+.chr-page .chr-filters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.chr-page .chr-filters > button {
+  font-size: clamp(12px, 3.5vw, 15px);
+  min-width: 0;
+  min-height: 44px;
+  padding: 3px;
+  overflow-wrap: anywhere;
+}
+.chr-page .chr-queue .arena-section-title {
+  margin: 12px 0 7px;
+}
+.chr-page .chr-item {
+  min-width: 0;
+}
+.chr-page .chr-item:nth-child(3n + 1) {
+  --lobby-icon: url('../components/lobby/console-art/cash-bolt.webp');
+}
+.chr-page .chr-item:nth-child(3n + 2) {
+  --lobby-icon: url('../components/lobby/console-art/cash-spade.webp');
+  --lobby-scene: url('../components/lobby/console-art/vegas-suite.webp');
+}
+.chr-page .chr-item:nth-child(3n) {
+  --lobby-icon: url('../components/lobby/console-art/mtt-chip.webp');
+  --lobby-scene: url('../components/lobby/console-art/vegas-fountains.webp');
+}
+.chr-page[data-lobby-view] .chr-item .lobby-row[aria-expanded='false'] > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.chr-page .chr-item .chr-flag {
+  margin-top: 4px;
+  padding: 12px;
+}
+.chr-page #chr-read,
+.chr-page .chr-search,
+.chr-page .chr-queue {
+  scroll-margin-top: var(--header-height, 72px);
 }

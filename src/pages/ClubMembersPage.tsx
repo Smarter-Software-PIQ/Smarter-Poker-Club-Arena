@@ -45,7 +45,7 @@ import { useMasterBusChannel } from '../hooks/useMasterBusChannel';
 import { useMasterBusBroadcastChannel } from '../hooks/useMasterBusBroadcastChannel';
 import { useRosterWalletUpdates } from '../hooks/useRosterWalletUpdates';
 import { useToast } from '../components/common/Toast';
-import { useVirtualScroll } from '../hooks/useVirtualScroll';
+import { useRosterWindow } from '../hooks/useRosterWindow';
 import PageSkeleton from '../components/common/PageSkeleton';
 import PageBar from '../components/help/PageBar';
 import type { TutorialStep } from '../components/help/PageHelp';
@@ -98,8 +98,8 @@ function subscribeViewportWidth(onChange: () => void): () => void {
 function useRosterCardPitch(): number {
   return useSyncExternalStore(
     subscribeViewportWidth,
-    () => rosterCardPitchFor(window.innerWidth),
-    () => rosterCardPitchFor(Number.NaN)
+    () => rosterCardPitchFor(window.innerWidth, 'directory'),
+    () => rosterCardPitchFor(Number.NaN, 'directory')
   );
 }
 
@@ -667,26 +667,14 @@ export default function ClubMembersPage() {
 
   useEffect(() => {
     if (!resolvedClubId || !user?.id || workspaceScope !== exportScopeKey) return;
-    // Each save is an account write (fn_save_page_preferences). A typed search
-    // is saved once it settles, as the same debounced value the roster reads,
-    // never once per keystroke. Filter, sort and columns still save at once,
-    // and opening a player saves the visible search as it stands.
+    // Filter, sort and columns persist per account/club; typed search resets on page leave.
     writeRosterWorkspace(user.id, resolvedClubId, {
-      search: debouncedSearch.slice(0, 120),
+      search: '',
       filter,
       sort: sortKey,
       columns: [...columns],
     });
-  }, [
-    columns,
-    debouncedSearch,
-    exportScopeKey,
-    filter,
-    resolvedClubId,
-    sortKey,
-    user?.id,
-    workspaceScope,
-  ]);
+  }, [columns, exportScopeKey, filter, resolvedClubId, sortKey, user?.id, workspaceScope]);
 
   /* EVERY AUTOMATIC RE-READ GOES THROUGH HERE (Dan 2026-10-25, "ONCE EVERY
      180 SECONDS IS FINE, NOTHING SOONER"). Live signals, channel rejoins, a
@@ -998,7 +986,7 @@ export default function ClubMembersPage() {
   }, [refresh, resolvedClubId]);
 
   useMasterBusBroadcastChannel({
-    channelName: resolvedClubId ? `club-roster:${resolvedClubId}` : null,
+    channelName: resolvedClubId ? `club-roster:${resolvedClubId.toLowerCase()}` : null,
     restartKey: recordBindingRef.current.generation,
     event: 'record_changed',
     enabled: !!resolvedClubId && !!user?.id,
@@ -1254,14 +1242,19 @@ export default function ClubMembersPage() {
 
   const walletChannelDegradedRef = useRef(false);
   useMasterBusBroadcastChannel({
-    channelName: resolvedClubId ? `club-roster-wallet:${resolvedClubId}` : null,
+    channelName: resolvedClubId ? `club-roster-wallet:${resolvedClubId.toLowerCase()}` : null,
     restartKey: realtimeRetries.wallet,
     event: 'wallet_changed',
     enabled: !!resolvedClubId && !!user?.id,
     onPayload: (value) => {
       const payload = (value as { payload?: { club_id?: string; user_id?: string } } | null)
         ?.payload;
-      if (payload?.club_id === resolvedClubId && typeof payload.user_id === 'string') {
+      if (
+        typeof payload?.club_id === 'string' &&
+        resolvedClubId &&
+        payload.club_id.toLowerCase() === resolvedClubId.toLowerCase() &&
+        typeof payload.user_id === 'string'
+      ) {
         wallets.refresh(payload.user_id);
       }
     },
@@ -1370,7 +1363,7 @@ export default function ClubMembersPage() {
     scheduleStructuralRefresh,
   ]);
 
-  const virtual = useVirtualScroll(orderedMembers, {
+  const virtual = useRosterWindow(orderedMembers, {
     itemHeight: rowHeight,
     viewportHeight: 696,
     buffer: 5,
@@ -1582,14 +1575,17 @@ export default function ClubMembersPage() {
     (userId: string) => {
       if (!routeClub || workspaceScope !== exportScopeKey) return;
       if (resolvedClubId && user?.id) {
-        writeRosterWorkspace(user.id, resolvedClubId, currentWorkspace);
-        writeRosterReturnPosition(user.id, resolvedClubId, {
-          version: 1,
-          entryKey: location.key,
-          workspace: currentWorkspace,
-          viewportTop: virtualContainerRef.current?.scrollTop ?? 0,
-          windowTop: window.scrollY,
-        });
+        const persistedWorkspace = { ...currentWorkspace, search: '' };
+        writeRosterWorkspace(user.id, resolvedClubId, persistedWorkspace);
+        if (!currentWorkspace.search.trim()) {
+          writeRosterReturnPosition(user.id, resolvedClubId, {
+            version: 1,
+            entryKey: location.key,
+            workspace: persistedWorkspace,
+            viewportTop: virtualContainerRef.current?.scrollTop ?? 0,
+            windowTop: window.scrollY,
+          });
+        }
       }
       navigate(`/clubs/${routeClub}/members/${userId}`, { state: { rosterClub: routeClub } });
     },
@@ -1642,6 +1638,14 @@ export default function ClubMembersPage() {
       document.removeEventListener('visibilitychange', arm);
     };
   }, [realtimeInterrupted]);
+  const matchingDirectory =
+    hasVerifiedDirectory &&
+    workspaceScope === exportScopeKey &&
+    loadedQuery &&
+    sameRosterQuery(loadedQuery, currentWorkspace) &&
+    !searchIsSettling;
+  const historyClubId =
+    workspaceReady && !accessDenied && auditEnabled && canUseFinancialViews ? resolvedClubId : null;
   /* The DATA is stale only when a read actually failed (a page read, a wallet
      read, or the network cut one short) and no later read has replaced it.
      A channel interruption is the channel's state, and SUBSCRIBED ends it. */
@@ -1704,16 +1708,15 @@ export default function ClubMembersPage() {
         aria-busy={!workspaceUrlReady}
         aria-label="Player Directory"
       >
-        {
-          <div className="members-console__heading">
-            <h2 id="members-directory-title">Find A Player</h2>
-            <span className="members-result-count" aria-live="polite">
-              {loading && !hasVerifiedDirectory
-                ? 'Loading...'
-                : `${filteredTotal.toLocaleString()} ${filteredTotal === 1 ? 'Result' : 'Results'}`}
-            </span>
-          </div>
-        }
+        <div className="members-console__heading">
+          <h2 id="members-directory-title">Find A Player</h2>
+          <span className="members-result-count" aria-live="polite">
+            {loading && !hasVerifiedDirectory
+              ? 'Loading...'
+              : matchingDirectory &&
+                `${filteredTotal.toLocaleString()} ${filteredTotal === 1 ? 'Result' : 'Results'}`}
+          </span>
+        </div>
 
         {!['all', 'agents'].includes(filter) && (
           <button
@@ -1725,23 +1728,67 @@ export default function ClubMembersPage() {
             {FILTER_LABEL[filter]}: Clear Filter
           </button>
         )}
-        <label className="members-search">
-          <span>Search The Roster</span>
-          <input
-            type="search"
-            placeholder={titleCase('search name, number, club, or upline')}
-            aria-label="Search Club Members"
-            disabled={!workspaceReady}
-            value={searchQuery}
-            maxLength={120}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(event) => {
-              setHydratedSearch(null);
-              setSearchQuery(event.target.value);
-            }}
-          />
-        </label>
+        <div className="members-find">
+          <label className="members-search">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <circle cx="10" cy="10" r="7" />
+              <path d="m15 15 6 6" />
+            </svg>
+            <span>Search The Roster</span>
+            <input
+              type="search"
+              placeholder={titleCase('search name, number, club, or upline')}
+              aria-label="Search Club Members"
+              disabled={!workspaceReady}
+              value={searchQuery}
+              maxLength={120}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => {
+                setHydratedSearch(null);
+                setSearchQuery(event.target.value);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && searchQuery) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setHydratedSearch(null);
+                  setSearchQuery('');
+                }
+              }}
+            />
+          </label>
+          {historyClubId && (
+            <button
+              type="button"
+              className="members-history-action"
+              aria-label="Club Transaction History"
+              title="Club Transaction History"
+              aria-expanded={historyOpen}
+              onClick={() => setHistoryOpen(!historyOpen)}
+            >
+              <svg
+                width="21"
+                height="21"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path d="M3 4v5h5 M3 9a9 9 0 1 1 .3 7M12 7v5l4 2" />
+              </svg>
+            </button>
+          )}
+        </div>
 
         {
           <div className="members-simple-tabs" role="group" aria-label="Player Views">
@@ -1764,6 +1811,9 @@ export default function ClubMembersPage() {
             {summary.capabilities.can_manage_members && routeClub && (
               <Link to={`/clubs/${routeClub}/applicants`}>Applicants</Link>
             )}
+            {workspaceReady && routeClub && canUseFinancialViews && (
+              <Link to={`/clubs/${routeClub}/cashier`}>Cashier</Link>
+            )}
           </div>
         }
         {(loadSlow ||
@@ -1779,59 +1829,39 @@ export default function ClubMembersPage() {
             onRetry={retryLiveSync}
           />
         )}
-        {workspaceReady &&
-          !accessDenied &&
-          auditEnabled &&
-          canUseFinancialViews &&
-          resolvedClubId && (
-            <div>
-              <button
-                type="button"
-                className="members-history-action"
-                aria-expanded={historyOpen}
-                onClick={() => setHistoryOpen(!historyOpen)}
-              >
-                Club Transaction History
-              </button>
-              {historyOpen && (
-                <MemberTransactionHistory
-                  key={exportScopeKey}
-                  clubId={resolvedClubId}
-                  memberId={null}
-                  scope="club"
-                  revision={recordRevision}
-                />
-              )}
-            </div>
-          )}
-        <p
-          className="members-count"
-          role="status"
-          aria-label="Roster Operations"
-          aria-live="polite"
-        >
-          {hasVerifiedDirectory && workspaceScope === exportScopeKey
-            ? loadedQuery && sameRosterQuery(loadedQuery, currentWorkspace) && !searchIsSettling
-              ? `${members.length.toLocaleString()} Loaded Of ${filteredTotal.toLocaleString()} Matching Players`
-              : `Showing ${members.length.toLocaleString()} Previously Verified Players. Current Filter And Search Not Yet Verified.`
-            : 'Directory Not Yet Verified.'}
-        </p>
+        {historyClubId && historyOpen && (
+          <MemberTransactionHistory
+            key={exportScopeKey}
+            clubId={historyClubId}
+            memberId={null}
+            scope="club"
+            revision={recordRevision}
+          />
+        )}
       </section>
 
-      {liveSeats.seats.length > 0 && !notFound && !accessDenied && (
-        <LiveNowStrip
-          seats={liveSeats.seats}
-          onWatch={watchTable}
-          scope={summary.viewer_role === 'owner' ? 'club' : 'downline'}
-        />
-      )}
       <div
         className="members-toolbar members-display-controls"
         role="group"
         aria-label="Roster Display"
       >
         <label className="members-view-filter">
-          <span>Filter Players</span>
+          <span aria-hidden="true">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
+              <path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10" />
+              <circle cx="9" cy="6" r="2" />
+              <circle cx="15" cy="12" r="2" />
+              <circle cx="9" cy="18" r="2" />
+            </svg>
+            Filters
+          </span>
           <select
             aria-label="Filter Players"
             disabled={!workspaceReady}
@@ -1863,7 +1893,9 @@ export default function ClubMembersPage() {
         </button>
         {showWinLoss && (
           <label className="members-sort members-winloss-period">
-            <span className="members-sort__label">Win / Loss</span>
+            <span className="members-sort__label" aria-hidden="true">
+              {WIN_LOSS_LABEL[winLossPeriod].replace('Win / Loss ', '')}
+            </span>
             <select
               aria-label="Win And Loss Period"
               value={winLossPeriod}
@@ -1878,7 +1910,9 @@ export default function ClubMembersPage() {
           </label>
         )}
         <label className="members-sort">
-          <span className="members-sort__label">Sort By</span>
+          <span className="members-sort__label" aria-hidden="true">
+            {searchQuery.trim() ? 'Matches' : SORT_LABEL[sortKey]}
+          </span>
           <select
             aria-label="Sort Players"
             disabled={!workspaceReady || Boolean(searchQuery.trim())}
@@ -1894,6 +1928,18 @@ export default function ClubMembersPage() {
           </select>
         </label>
 
+        <p
+          className="members-count"
+          role="status"
+          aria-label="Roster Operations"
+          aria-live="polite"
+        >
+          {hasVerifiedDirectory && workspaceScope === exportScopeKey
+            ? matchingDirectory
+              ? `${members.length.toLocaleString()} Loaded Of ${filteredTotal.toLocaleString()} Matching Players`
+              : `Showing ${members.length.toLocaleString()} Previously Verified Players. Current Filter And Search Not Yet Verified.`
+            : 'Directory Not Yet Verified.'}
+        </p>
         {canUseFinancialViews && (
           <details className="members-columns">
             <summary>Columns</summary>
@@ -1913,6 +1959,14 @@ export default function ClubMembersPage() {
           </details>
         )}
       </div>
+      {liveSeats.seats.length > 0 && !notFound && !accessDenied && (
+        <LiveNowStrip
+          key={exportScopeKey}
+          seats={liveSeats.seats}
+          onWatch={watchTable}
+          scope={summary.viewer_role === 'owner' ? 'club' : 'downline'}
+        />
+      )}
       <div
         className="members-list"
         role="list"
@@ -1988,7 +2042,6 @@ export default function ClubMembersPage() {
               />
             ))}
             <div aria-hidden="true" style={{ height: virtual.paddingBottom }} />
-            <div ref={virtual.sentinelRef} className="members-sentinel" />
           </div>
         )}
       </div>
@@ -2127,8 +2180,12 @@ export const MemberRow = memo(function MemberRow({
                 {highlight(member.upline_name, query)}
               </span>
             )}
-          </span>
-          <span className="member-subline">
+            {member.player_number && (
+              <span className="member-number">
+                {'Player ID '}
+                {highlight(member.player_number, query)}
+              </span>
+            )}
             {(!simpleMode || member.role !== 'player') && (
               <span
                 className="member-role"
@@ -2137,12 +2194,8 @@ export const MemberRow = memo(function MemberRow({
                 {roleLabel(member.role)}
               </span>
             )}
-            {member.player_number && (
-              <span className="member-number">
-                {'PlayerID: '}
-                {highlight(member.player_number, query)}
-              </span>
-            )}
+          </span>
+          <span className="member-subline">
             {member.home_club_name && (
               <span className="member-club">{highlight(member.home_club_name, query)}</span>
             )}
@@ -2160,6 +2213,20 @@ export const MemberRow = memo(function MemberRow({
                   aria-label={`Watch At Table, ${titleCase(table.name)}`}
                   title="Watch At Table"
                 >
+                  <span aria-hidden="true">
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    >
+                      <path d="M1.5 12C7 3 17 3 22.5 12C17 21 7 21 1.5 12Z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                    Watch Table
+                  </span>
                   {withStakes(titleCase(table.name), titleCase(table.stakes))}
                 </button>
               ) : (
@@ -2174,33 +2241,39 @@ export const MemberRow = memo(function MemberRow({
           {simpleMode && member.can_view_financials && (
             <span className="member-simple-balance" title={feeTitle(member, winLoss, feeLabel)}>
               {(!showColumns || columns.has('fees')) && (
-                <>
+                <span className="member-period-fee">
+                  <span>{feeLabel}</span>
                   <strong>
                     {periodFeeText(winLoss?.fees_text ?? winLoss?.fees, winLossUnavailable)}
                   </strong>
-                  <span>{feeLabel}</span>
-                </>
+                </span>
               )}
               <span
                 className="member-simple-balance__wallet"
                 title="Balance"
                 aria-label={`Balance ${walletFigure(member.player_wallet_text ?? member.player_wallet)}`}
               >
-                Wallet Balance {walletFigure(member.player_wallet_text ?? member.player_wallet)}
+                Wallet Balance{'\n'}
+                {walletFigure(member.player_wallet_text ?? member.player_wallet)}
               </span>
               {showColumns && columns.has('wallets') && (
-                <span>
+                <span className="member-extra">
                   Agent Wallet {walletFigure(member.agent_wallet_text ?? member.agent_wallet)}
                 </span>
               )}
-              {showColumns && columns.has('downlines') && (
-                <span>Downlines {countFigure(member.downline_total)}</span>
-              )}
+              {showColumns &&
+                columns.has('downlines') &&
+                (member.downline_total !== 0 || member.role !== 'player') && (
+                  <span className="member-extra">
+                    Downlines {countFigure(member.downline_total)}
+                  </span>
+                )}
               <span
                 className={`member-simple-balance__secondary${secondaryTone}`}
                 aria-label={`${secondaryWinLossLabel} W/L ${secondaryText}`}
               >
-                {secondaryWinLossLabel} {secondaryText}
+                {secondaryWinLossLabel} W/L{'\n'}
+                {secondaryText}
               </span>
               {(!showColumns || columns.has('fees')) &&
                 (member.downline_total ?? 0) > 0 &&
@@ -2214,6 +2287,7 @@ export const MemberRow = memo(function MemberRow({
                   </span>
                 )}
               <strong
+                data-period={winLossLabel}
                 className={`member-simple-balance__winloss${winLossTone}`}
                 aria-label={`${winLossLabel} ${winLossText(winLoss, winLossUnavailable)}`}
               >

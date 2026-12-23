@@ -75,6 +75,7 @@ import DynamicWallet from '../components/wallet/DynamicWallet';
 import WalletCashierModal from '../components/wallet/WalletCashierModal';
 import { DEFAULT_CASHIER_WALLET } from '../components/wallet/cashierModes';
 import PlayerWalletModal from '../components/wallet/PlayerWalletModal';
+import ClubBBJModal from '../components/bbj/ClubBBJModal';
 import StandardContentLayout from '../components/layouts/StandardContentLayout';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import PageBar from '../components/help/PageBar';
@@ -166,6 +167,7 @@ export default function ClubFinancialsPage() {
   // ALL TRANSACTIONS AND OTHER AVAILABLE DATA WHEN CLICKED." The row opens the
   // member's own statement - a read-only view, so it is not an activeCashier.
   const [showPlayerWallet, setShowPlayerWallet] = useState(false);
+  const [showBBJInfo, setShowBBJInfo] = useState(false);
   const [visibleTransactions, setVisibleTransactions] = useState<Set<string>>(new Set());
   const toast = useToast();
 
@@ -637,7 +639,7 @@ export default function ClubFinancialsPage() {
           onOpenPromoWallet={() => setActiveCashier('promo_wallet')}
           onOpenAgentWallet={() => setActiveCashier('agent_wallet')}
           onOpenClubBank={() => setActiveCashier('club_bank')}
-          onOpenBBJ={() => navigate(`/clubs/${clubId}/jackpot`)}
+          onOpenBBJ={() => setShowBBJInfo(true)}
         />
       )}
       {clubId && (
@@ -653,6 +655,12 @@ export default function ClubFinancialsPage() {
             isOpen={showPlayerWallet}
             onClose={() => setShowPlayerWallet(false)}
             clubId={clubId}
+          />
+          <ClubBBJModal
+            isOpen={showBBJInfo}
+            onClose={() => setShowBBJInfo(false)}
+            clubId={clubId}
+            currentUserId={user?.id}
           />
         </>
       )}
@@ -736,8 +744,10 @@ export default function ClubFinancialsPage() {
       )}
 
       {/* Monthly P&L: the statement sent to owners and admins on the 1st. The
-          server decides who may read it and the section hides for anyone else. */}
-      {clubId && isClubStaff(userRole) && <MonthlyClubPnl clubId={clubId} />}
+          server decides who may read it and the section hides for anyone else.
+          fn_club_monthly_pnl takes a uuid and the route may name the club by
+          slug or code, so this waits for the resolved id. */}
+      {resolvedClubId && isClubStaff(userRole) && <MonthlyClubPnl clubId={resolvedClubId} />}
 
       {/* Where the rake came from */}
       {data && data.by_table.length > 0 && (

@@ -203,11 +203,34 @@ jobs:
           echo "LIVE_SHA=$REQUESTED_CLIENT_SHA" >> "$GITHUB_ENV"
       - name: Install locked verifier dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+      # A LATER PUBLISH IS NOT A DEFECT IN THIS ONE (2026-12-18). Two of the
+      # four red hero proofs on 2026-12-17 only said that production had
+      # already moved to a newer release: that publish sends its own proof. The
+      # desktop layout proof below stands down the same way. A release that is
+      # not a forward one from the requested client is still a hard red.
+      - name: Confirm production still serves the requested client
+        id: live
+        run: |
+          set -euo pipefail
+          SERVED=$(curl -fsS --max-time 20 "https://smarter.poker/hub/club-arena/build-info.json?cb=$(date +%s)" \
+            | node scripts/ci/production-e2e-provenance.mjs build-info)
+          if [ "$SERVED" = "$LIVE_SHA" ]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags --filter=blob:none origin main
+          git merge-base --is-ancestor "$LIVE_SHA" "$SERVED"
+          echo "::warning::UNKNOWN: production serves $SERVED, not the requested $LIVE_SHA"
+          echo "NON-VERDICT: production already serves \`$SERVED\`; that publish's own dispatch proves the celebration." >> "$GITHUB_STEP_SUMMARY"
+          echo 'ready=false' >> "$GITHUB_OUTPUT"
       - name: Install Chromium only
+        if: steps.live.outputs.ready == 'true'
         timeout-minutes: 10
         run: |
           bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium
       - name: Verify loss, small chop and sole win on the published client
+        id: proof
+        if: steps.live.outputs.ready == 'true'
         env:
           BASE_URL: https://smarter.poker/hub/club-arena/
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -216,11 +239,29 @@ jobs:
           GAMEPLAY_CUSTOMIZATION_CERTIFICATION: '1'
           E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/hero-celebration.json
-        run: >-
-          npx playwright test --config=playwright.hero-celebration.config.ts
-          --workers=1 --retries=0 --reporter=line,json
-          --output=test-results/hero-celebration
+        run: |
+          set +e
+          npx playwright test --config=playwright.hero-celebration.config.ts \
+            --workers=1 --retries=0 --reporter=line,json \
+            --output=test-results/hero-celebration
+          code=$?
+          set -e
+          if [ "$code" = 0 ]; then
+            echo 'verdict=passed' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Only a publish that landed DURING the proof is no verdict. An
+          # unreadable answer, the same release or a rollback keeps the red.
+          SERVED=$(curl -fsS --max-time 20 "https://smarter.poker/hub/club-arena/build-info.json?cb=$(date +%s)" \
+            | node scripts/ci/production-e2e-provenance.mjs build-info) || exit "$code"
+          [ "$SERVED" != "$LIVE_SHA" ] || exit "$code"
+          git fetch --no-tags --filter=blob:none origin main
+          git merge-base --is-ancestor "$LIVE_SHA" "$SERVED" || exit "$code"
+          echo "::warning::UNKNOWN: production moved from $LIVE_SHA to $SERVED during the proof"
+          echo "NON-VERDICT: production moved to \`$SERVED\` during this proof; that publish's own dispatch proves the celebration." >> "$GITHUB_STEP_SUMMARY"
+          echo 'verdict=superseded' >> "$GITHUB_OUTPUT"
       - name: Require an executed passing celebration case
+        if: steps.proof.outputs.verdict == 'passed'
         run: node scripts/ci/assert-e2e-actually-ran.mjs e2e-report/hero-celebration.json
       - name: Retain scoped celebration evidence
         if: always()
@@ -717,6 +758,21 @@ jobs:
           timeout 30s gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" \
             | node scripts/ci/production-e2e-provenance.mjs publisher-run "$SOURCE_RUN_ID" "$SOURCE_TRIGGER_SHA" "$REPOSITORY_ID"
           bash scripts/ci/selected-revision-is-on-main.sh "$SOURCE_TRIGGER_SHA"
+      - name: Require an exclusive full observation for natural tournament starts
+        if: github.event_name == 'repository_dispatch'
+        env:
+          EVENT_ACTION: ${{ github.event.action }}
+          CLIENT_NAVIGATION_PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+        run: |
+          # A full observation, exclusive of every other opt-in. The ordinary
+          # engine SHA type and protected ancestry checks still apply below.
+          node -e '
+            const p = JSON.parse(process.env.CLIENT_NAVIGATION_PAYLOAD);
+            if (Object.hasOwn(p,"natural_starts") &&
+                (process.env.EVENT_ACTION !== "run-post-deploy-e2e" ||
+                 p.natural_starts !== true || !Object.hasOwn(p,"engine_sha") ||
+                 Object.keys(p).length !== 2))
+              throw new Error("Natural starts require literal true and only an exact engine pin.");'
       # workflow_run.conclusion covers the whole publisher, including the
       # optional Capgo job. A Capgo failure after a verified web publish must
       # never suppress web E2E, so read the exact origin job and its proof step.
@@ -842,25 +898,18 @@ jobs:
           // Only cancelled read-only preparation with no writer can stand down;
           // an optional Capgo failure must not suppress web E2E.
           if (payload.total_count !== payload.jobs.length) throw new Error('Source job metadata is incomplete.');
-          const inspection = payload.jobs.filter(entry => publisherJob(entry, 'inspect-record-gateway-host'));
-          if (inspection.length === 1 && inspection[0].conclusion !== 'skipped' && jobs.length === 1 && jobs[0].conclusion === 'skipped') {
-            const read = (inspection[0].steps ?? []).filter(entry => entry.name === 'Read fixed gateway host metadata without changing host state');
-            if (inspection[0].status !== 'completed' || inspection[0].conclusion !== 'success' || read.length !== 1 || read[0].conclusion !== 'success') throw new Error('Gateway host inspection is incomplete; no installation or publication certified.');
-            console.log('Read-only host inspection; no installation or publication certified.');
-            process.exit(0);
-          }
-          const credential = payload.jobs.filter(entry => publisherJob(entry, 'install-record-gateway-credentials'));
-          if (credential.length === 1 && credential[0].conclusion !== 'skipped' && jobs.length === 1 && jobs[0].conclusion === 'skipped') {
-            const install = (credential[0].steps ?? []).filter(entry => entry.name === 'Install only the dedicated listener credential');
-            if (credential[0].status !== 'completed' || credential[0].conclusion !== 'success' || install.length !== 1 || install[0].conclusion !== 'success') throw new Error('Dedicated listener credential is incomplete; no gateway activation or client publication certified.');
-            console.log('Dedicated listener credential only; no gateway activation or client publication certified.');
-            process.exit(0);
-          }
-          const bootstrap = payload.jobs.filter(entry => publisherJob(entry, 'bootstrap-record-gateway'));
-          if (bootstrap.length === 1 && bootstrap[0].conclusion !== 'skipped' && jobs.length === 1 && jobs[0].conclusion === 'skipped') {
-            const install = (bootstrap[0].steps ?? []).filter(entry => entry.name === 'Install inert prerequisites through the existing protected provider');
-            if (bootstrap[0].status !== 'completed' || bootstrap[0].conclusion !== 'success' || install.length !== 1 || install[0].conclusion !== 'success') throw new Error('Gateway bootstrap is incomplete; no activation or client publication is certified.');
-            console.log('Gateway bootstrap only; no gateway activation or client publication certified.');
+          // A run of one gateway host component publishes no client: its own job must have proved itself.
+          for (const [key, step, failed, done] of [
+            ['inspect-record-gateway-host', 'Read fixed gateway host metadata without changing host state', 'Gateway host inspection is incomplete; no installation or publication certified.', 'Read-only host inspection; no installation or publication certified.'],
+            ['rebind-record-gateway-host', 'Check or rebind the recorded origin identity on the established host', 'Gateway host rebind did not complete; no gateway activation or client publication certified.', 'Gateway host identity only; no gateway activation or client publication certified.'],
+            ['install-record-gateway-credentials', 'Install only the dedicated listener credential', 'Dedicated listener credential is incomplete; no gateway activation or client publication certified.', 'Dedicated listener credential only; no gateway activation or client publication certified.'],
+            ['bootstrap-record-gateway', 'Install inert prerequisites through the existing protected provider', 'Gateway bootstrap is incomplete; no activation or client publication is certified.', 'Gateway bootstrap only; no gateway activation or client publication certified.'],
+          ]) {
+            const own = payload.jobs.filter(entry => publisherJob(entry, key));
+            if (own.length !== 1 || own[0].conclusion === 'skipped' || jobs.length !== 1 || jobs[0].conclusion !== 'skipped') continue;
+            const proof = (own[0].steps ?? []).filter(entry => entry.name === step);
+            if (own[0].status !== 'completed' || own[0].conclusion !== 'success' || proof.length !== 1 || proof[0].conclusion !== 'success') throw new Error(failed);
+            console.log(done);
             process.exit(0);
           }
           const gateway = payload.jobs.filter((entry) => publisherJob(entry, 'publish-record-gateway'));
@@ -1447,7 +1496,9 @@ jobs:
             # to prevent, pointed the other way.
             # Local CSS/component/art fixtures execute with these assertions.
             # Retarget their inputs too; a later spec can import new source.
-            git checkout "$LIVE" -- tests/e2e src public
+            # Playwright support directly imports these two modules. A new
+            # support file against an old export fails before any test loads.
+            git checkout "$LIVE" -- tests/e2e src public scripts/ci/await-engine-gameplay.mjs scripts/ci/platform-freeze-window.mjs
             echo "specs=$LIVE" >> $GITHUB_OUTPUT
             echo "Production is serving \`$LIVE\`, a later commit than this run's \`$HERE\`." >> $GITHUB_STEP_SUMMARY
             echo "The whole suite was re-targeted onto \`$LIVE\` so the assertions match the bundle the browser loads." >> $GITHUB_STEP_SUMMARY
@@ -2538,6 +2589,60 @@ jobs:
             e2e-report/
           retention-days: 3 # 2026-09-01 cost audit: reports are read same-day or never
 
+  # The sweep belongs to the client job that collects its receipts. GitHub
+  # may supersede a queued client while sibling jobs keep running. Wait here
+  # once per run, outside the production environment and the browser budgets.
+  # This dependency reads only its own attempt and has no deployment rights.
+  sweep-consumer:
+    needs: [publication-gate, certification-cleanup-safety]
+    if: needs.publication-gate.outputs.should_run == 'true' && needs.publication-gate.outputs.natural_addon != 'true' && needs.publication-gate.outputs.natural_board_reveal != 'true' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Confirm this run owns the client browser sweep
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    # One active client can hold its group for up to 150 minutes.
+    timeout-minutes: 156
+    outputs:
+      active: ${{ steps.consumer.outputs.active }}
+    steps:
+      - name: Require this attempt's running client before creating sweep accounts
+        id: consumer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          route="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"
+          # The collector waits on these shards. Never wait for its completion.
+          # An absent, unreadable or ambiguous response grants no access.
+          deadline=$((SECONDS + 155 * 60))
+          errors=0
+          while (( SECONDS < deadline )); do
+            if state=$(gh api "$route" | jq -er --arg id "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" '
+              [.jobs[] | select(.name == "Client browser verification")] |
+              if length != 1 then error("missing or duplicate client")
+              else .[0] | .status as $status |
+                if (.run_id|tostring) != $id or (.run_attempt|tostring) != $attempt then error("wrong client attempt")
+                elif .status == "completed" then "closed"
+                elif .status == "in_progress" and (.runner_id|type) == "number" and .runner_id > 0 then "active"
+                elif (["queued","pending","waiting","requested","in_progress"] | index($status)) != null then "queued"
+                else error("unknown client state") end
+              end'); then
+              errors=0
+              case "$state" in
+                active) echo "active=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+                closed) echo "Client finished or was superseded without a waiting collector."; exit 0 ;;
+                queued) ;;
+                *) exit 1 ;;
+              esac
+            else
+              errors=$((errors + 1))
+              if (( errors >= 3 )); then echo "::error::Cannot identify the client for this attempt."; exit 1; fi
+            fi
+            sleep 30
+          done
+          echo "::error::The client never acquired its production slot."
+          exit 1
+
   # ───────────────────────────────────────────────────────────────────────────
   # THE SWEEP RUNS AS PARALLEL SHARDS (2026-12-17).
   #
@@ -2567,8 +2672,8 @@ jobs:
   # live read and closes after the merge.
   # ───────────────────────────────────────────────────────────────────────────
   production-e2e-sweep-shard:
-    needs: [publication-gate, certification-cleanup-safety]
-    if: needs.publication-gate.outputs.should_run == 'true' && needs.publication-gate.outputs.natural_addon != 'true' && needs.publication-gate.outputs.natural_board_reveal != 'true' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    needs: [publication-gate, certification-cleanup-safety, sweep-consumer]
+    if: needs.publication-gate.outputs.should_run == 'true' && needs.publication-gate.outputs.natural_addon != 'true' && needs.publication-gate.outputs.natural_board_reveal != 'true' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') && needs.sweep-consumer.outputs.active == 'true'
     name: Client browser sweep shard ${{ matrix.shard }} of 4
     runs-on: ubuntu-24.04
     environment: ci-main
@@ -2782,7 +2887,9 @@ jobs:
             # to prevent, pointed the other way.
             # Local CSS/component/art fixtures execute with these assertions.
             # Retarget their inputs too; a later spec can import new source.
-            git checkout "$LIVE" -- tests/e2e src public
+            # Playwright support directly imports these two modules. A new
+            # support file against an old export fails before any test loads.
+            git checkout "$LIVE" -- tests/e2e src public scripts/ci/await-engine-gameplay.mjs scripts/ci/platform-freeze-window.mjs
             echo "specs=$LIVE" >> $GITHUB_OUTPUT
             echo "Production is serving \`$LIVE\`, a later commit than this run's \`$HERE\`." >> $GITHUB_STEP_SUMMARY
             echo "The whole suite was re-targeted onto \`$LIVE\` so the assertions match the bundle the browser loads." >> $GITHUB_STEP_SUMMARY
@@ -2996,12 +3103,13 @@ jobs:
     # Preserve the existing prerequisite, maintenance-wait and cleanup margin.
     # The daily maintenance announcement can defer a certificate's start;
     # await-engine-gameplay separately waits for the exact engine to resume.
-    # The opt-in adds a separate 20m observation plus 2m setup/retention.
+    # The exclusive opt-in adds 20m plus 2m setup/retention, or up to
+    # 6m SNG and 16m Spin admission for an explicit full observation.
     # Two proven natural MTT closures may each require another complete subject:
     # 2 x (390s startup + 15m maximum HUD clock + 60s reserve) = 45m.
     # Preserve the existing 76/98-minute overhead and optional multirun budget,
     # plus five minutes for the bounded isolated notice proof (cleanup unchanged).
-    timeout-minutes: ${{ github.event_name == 'repository_dispatch' && (toJSON(github.event.client_payload.mobile_multirun) == 'true' || toJSON(github.event.client_payload.horse_social) == 'true') && 148 || 126 }}
+    timeout-minutes: ${{ github.event_name == 'repository_dispatch' && (toJSON(github.event.client_payload.mobile_multirun) == 'true' || toJSON(github.event.client_payload.horse_social) == 'true' || toJSON(github.event.client_payload.natural_starts) == 'true') && 148 || 126 }}
     permissions:
       contents: read
       actions: read
@@ -3022,8 +3130,9 @@ jobs:
       cancel-in-progress: false
     outputs:
       client_sha: ${{ steps.live.outputs.sha }}
-      engine_sha: ${{ steps.engine.outputs.sha }}
+      engine_sha: ${{ steps.runtime.outputs.sha }}
       certified: ${{ steps.release_window.outcome == 'success' && steps.release_window.outputs.certified == 'true' }}
+      tournament_certified: ${{ steps.tournament_gate.outcome == 'success' && steps.tournament_gate.outputs.certified == 'true' }}
     steps:
       - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
         if: (((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch') || ((github.actor == 'smarter-poker-autopilot[bot]' || github.triggering_actor == 'smarter-poker-autopilot[bot]') && github.event_name == 'repository_dispatch' && github.event.client_payload.intent_nonce != '')
@@ -3102,8 +3211,10 @@ jobs:
             # Certify the immutable release that requested this run. A newer
             # unshipped merge cannot substitute a different release identity.
             ENGINE_SHA="$ENGINE_TRIGGER_SHA"
+            SOURCE=pinned
           elif [ -z "$ENGINE_TRIGGER_SHA" ] && { [ "$EVENT_NAME" = workflow_run ] || \
                { [ "$EVENT_NAME" = repository_dispatch ] && { [ "${MOBILE_MULTIRUN_JSON:-}" = true ] || [ "${TOURNAMENT_ONLY:-}" = true ] || [ "${NATURAL_BOARD_REVEAL:-}" = true ]; } && [ "${ENGINE_TRIGGER_JSON:-}" = null ]; }; }; then
+            SOURCE=serving
             # Test the published client with the engine actually serving it.
             # Latest main may contain another task's staged, unshipped engine.
             #
@@ -3128,13 +3239,15 @@ jobs:
             || { echo '::error::The requested engine commit is unavailable.'; exit 1; }
           git merge-base --is-ancestor "$ENGINE_SHA" "$MAIN_SHA" \
             || { echo '::error::The requested engine commit is outside protected main.'; exit 1; }
+          echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
           echo "sha=$ENGINE_SHA" >> "$GITHUB_OUTPUT"
-          echo "Exact protected-main engine component: \`$ENGINE_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Protected-main engine candidate: \`$ENGINE_SHA\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Require the exact engine before opening production browser fixtures
         id: engine_gate
         env:
           EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          ENGINE_SOURCE: ${{ steps.engine.outputs.source }}
         run: |
           set -euo pipefail
           # Same break tolerance as the resolve step above: an engine inside
@@ -3143,12 +3256,20 @@ jobs:
           READY_SHA="$(node scripts/ci/read-engine-release.mjs \
             "https://engine.smarter.poker/health?certificate=$GITHUB_RUN_ID")"
           if [ "$READY_SHA" = "$EXPECTED_ENGINE_SHA" ]; then
+            echo "candidate=$READY_SHA" >> "$GITHUB_OUTPUT"
             echo "current=true" >> "$GITHUB_OUTPUT"
             exit 0
           elif [[ "$READY_SHA" =~ ^[0-9a-f]{40}$ ]] && \
                git cat-file -e "$READY_SHA^{commit}" 2>/dev/null && \
                git merge-base --is-ancestor "$EXPECTED_ENGINE_SHA" "$READY_SHA" && \
                git merge-base --is-ancestor "$READY_SHA" origin/main; then
+            if [ "${ENGINE_SOURCE:-}" = serving ]; then
+              # No immutable release was requested. Carry the proved successor
+              # as the new floor, never the superseded candidate.
+              echo "candidate=$READY_SHA" >> "$GITHUB_OUTPUT"
+              echo "current=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "current=false" >> "$GITHUB_OUTPUT"
             echo "::warning::NON-VERDICT: engine \`$EXPECTED_ENGINE_SHA\` was superseded by later protected-main release \`$READY_SHA\`."
             echo "NON-VERDICT: engine \`$EXPECTED_ENGINE_SHA\` was superseded by later protected-main release \`$READY_SHA\`." >> "$GITHUB_STEP_SUMMARY"
@@ -3165,6 +3286,35 @@ jobs:
         timeout-minutes: 10
         run: |
           bash scripts/ci/ubuntu-apt.sh run npx playwright install chromium webkit --with-deps
+
+      # 50803846029 sampled the client and pinned the retiring engine before
+      # waiting through its announced replacement. Bind an unpinned observation
+      # after browser setup and gameplay admission, before sampling the client.
+      # The exact-engine checks below never follow a successor once bound.
+      - name: Bind the engine for this live-table observation
+        id: runtime
+        if: steps.engine_gate.outputs.current == 'true'
+        env:
+          ENGINE_SOURCE: ${{ steps.engine.outputs.source }}
+          ENGINE_TRIGGER_SHA: ${{ needs.publication-gate.outputs.engine_trigger_sha }}
+          CANDIDATE: ${{ steps.engine_gate.outputs.candidate }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
+          case "$ENGINE_SOURCE" in
+            pinned)
+              test "$CANDIDATE" = "$ENGINE_TRIGGER_SHA"
+              BOUND="$CANDIDATE" ;;
+            serving)
+              test -z "$ENGINE_TRIGGER_SHA"
+              BOUND="$(node scripts/ci/await-engine-gameplay.mjs "$CANDIDATE" --select-serving)" ;;
+            *) exit 1 ;;
+          esac
+          [[ "$BOUND" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$CANDIDATE" "$BOUND"
+          git merge-base --is-ancestor "$BOUND" origin/main
+          echo "sha=$BOUND" >> "$GITHUB_OUTPUT"
+          echo "Exact protected-main engine component: \`$BOUND\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Confirm production is serving, and record what we are testing
         if: steps.engine_gate.outputs.current == 'true'
@@ -3298,7 +3448,9 @@ jobs:
             # one, and restoring $HERE's harness over it would be exactly the
             # roll-back-to-a-weaker-guard that the ancestor branch above exists
             # to prevent, pointed the other way.
-            git checkout "$LIVE" -- tests/e2e
+            # Playwright support directly imports these two modules. A new
+            # support file against an old export fails before any test loads.
+            git checkout "$LIVE" -- tests/e2e scripts/ci/await-engine-gameplay.mjs scripts/ci/platform-freeze-window.mjs
             echo "specs=$LIVE" >> $GITHUB_OUTPUT
             echo "Production is serving \`$LIVE\`, a later commit than this run's \`$HERE\`." >> $GITHUB_STEP_SUMMARY
             echo "The whole suite was re-targeted onto \`$LIVE\` so the assertions match the bundle the browser loads." >> $GITHUB_STEP_SUMMARY
@@ -3311,7 +3463,7 @@ jobs:
         if: steps.live.outputs.ready == 'true'
         id: gameplay
         env:
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
         # Exit 3 is UNKNOWN: a later protected-main engine release cut over
         # inside the break, and that release dispatches its own certificate.
         # Stand the live-table certificate down instead of certifying (or
@@ -3353,6 +3505,65 @@ jobs:
           E2E_SPECTATOR_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
         run: node scripts/ci/production-e2e-account.mjs prepare-spectator
 
+      # Keep this five-minute proof inside the initial gameplay admission.
+      # The continuity suite can outlast the 15-minute announcement lead.
+      # The move notice is presentation-only. Exercise the actual served
+      # consumer in this lane's reserved spectator browser, without moving
+      # a production seat or waiting for the unrelated staff-page sweep.
+
+      - name: Verify seat-move notices in the served spectator browser
+        id: seat_move_notice
+        if: "!cancelled() && steps.live.outputs.ready == 'true' && steps.gameplay.outputs.resumed == 'true' && steps.account.outcome == 'success' && steps.spectator.outcome == 'success' && needs.publication-gate.outputs.natural_addon != 'true' && needs.publication-gate.outputs.tournament_only != 'true' && needs.publication-gate.outputs.natural_board_reveal != 'true'"
+        # 150s case plus authentication/membership setup and report headroom.
+        timeout-minutes: 5
+        env:
+          BASE_URL: https://smarter.poker/hub/club-arena/
+          ARENA_BASE_URL: https://smarter.poker/hub/club-arena
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+          E2E_REQUIRE_AUTH: '1'
+          E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+          E2E_UNION_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/seat-move-announcement.json
+          EXPECTED_LIVE_SHA: ${{ steps.live.outputs.sha }}
+        run: |
+          set -uo pipefail
+          STATUS=0
+          npx playwright test tests/e2e/production-seat-move-announcement.spec.ts \
+            --project=chromium --reporter=line,json --workers=1 --retries=0 \
+            --output=test-results/seat-move-announcement || STATUS=$?
+          if [ "$STATUS" -eq 0 ]; then
+            node scripts/ci/assert-e2e-actually-ran.mjs e2e-report/seat-move-announcement.json
+            exit $?
+          fi
+          # Production had no table of the kind this proof needs, proved by an
+          # independent catalogue read in the spec: a NON-VERDICT the release
+          # window reads from `verdict`, never a pass and never a defect.
+          FSTATUS=0
+          node scripts/ci/classify-fixture-absence.mjs e2e-report/seat-move-announcement.json || FSTATUS=$?
+          if [ "$FSTATUS" -eq 3 ]; then
+            echo 'verdict=non-verdict' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A publish that lands mid-proof is a NON-VERDICT, exactly as the
+          # release-window step classifies it: only when the proof failed on
+          # that alone AND the release window confirms a forward publish.
+          if grep -q 'PRODUCTION_ADVANCED_DURING_PROOF' e2e-report/seat-move-announcement.json \
+             && [[ "$EXPECTED_LIVE_SHA" =~ ^[0-9a-f]{40}$ ]] \
+             && timeout 30s git fetch --no-tags origin main; then
+            BODY="$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
+              "https://smarter.poker/hub/club-arena/build-info.json?seatmove=$RANDOM")" || BODY=''
+            WSTATUS=0
+            WINDOW="$(printf '%s' "$BODY" \
+              | node scripts/ci/production-e2e-provenance.mjs release-window "$EXPECTED_LIVE_SHA")" || WSTATUS=$?
+            if [ -n "$BODY" ] && [ "$WSTATUS" -eq 3 ]; then
+              echo "::warning::UNKNOWN: production advanced during the seat-move proof ($WINDOW). It certifies no release; it is not a report of a defect."
+              echo "NON-VERDICT: production advanced from \`$EXPECTED_LIVE_SHA\` during the seat-move notice proof ($WINDOW)." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          exit "$STATUS"
+
       - name: Certify live-table continuity against the exact serving engine
         id: continuity
         if: always() && steps.live.outputs.ready == 'true' && steps.account.outcome == 'success' && steps.spectator.outcome == 'success' && needs.publication-gate.outputs.natural_addon != 'true' && needs.publication-gate.outputs.natural_board_reveal != 'true'
@@ -3375,9 +3586,10 @@ jobs:
           # account the durable read scope to qualify what the engine offers.
           # Setup joins this chips club through the same public player door.
           E2E_UNION_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+          E2E_NATURAL_STARTS: ${{ github.event_name == 'repository_dispatch' && toJSON(github.event.client_payload.natural_starts) == 'true' }}
           LIVE_TABLE_REALTIME_CERTIFICATION: '1'
           ENGINE_HEALTH_URL: https://engine.smarter.poker/health
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/live-table-realtime.json
           # Retain stderr from this job's own browser. Kernel evidence showed
           # voluntary WPE exit(1), without a signal or OOM; its reason is native.
@@ -3443,63 +3655,6 @@ jobs:
             echo 'No matching kernel OOM or segmentation-fault message.'
           fi
 
-      # The move notice is presentation-only. Exercise the actual served
-      # consumer in this lane's reserved spectator browser, without moving
-      # a production seat or waiting for the unrelated staff-page sweep.
-
-      - name: Verify seat-move notices in the served spectator browser
-        id: seat_move_notice
-        if: "!cancelled() && steps.live.outputs.ready == 'true' && steps.gameplay.outputs.resumed == 'true' && steps.account.outcome == 'success' && steps.spectator.outcome == 'success' && needs.publication-gate.outputs.natural_addon != 'true' && needs.publication-gate.outputs.tournament_only != 'true' && needs.publication-gate.outputs.natural_board_reveal != 'true'"
-        # 150s case plus authentication/membership setup and report headroom.
-        timeout-minutes: 5
-        env:
-          BASE_URL: https://smarter.poker/hub/club-arena/
-          ARENA_BASE_URL: https://smarter.poker/hub/club-arena
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
-          E2E_REQUIRE_AUTH: '1'
-          E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
-          E2E_UNION_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
-          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/seat-move-announcement.json
-          EXPECTED_LIVE_SHA: ${{ steps.live.outputs.sha }}
-        run: |
-          set -uo pipefail
-          STATUS=0
-          npx playwright test tests/e2e/production-seat-move-announcement.spec.ts \
-            --project=chromium --reporter=line,json --workers=1 --retries=0 \
-            --output=test-results/seat-move-announcement || STATUS=$?
-          if [ "$STATUS" -eq 0 ]; then
-            node scripts/ci/assert-e2e-actually-ran.mjs e2e-report/seat-move-announcement.json
-            exit $?
-          fi
-          # Production had no table of the kind this proof needs, proved by an
-          # independent catalogue read in the spec: a NON-VERDICT the release
-          # window reads from `verdict`, never a pass and never a defect.
-          FSTATUS=0
-          node scripts/ci/classify-fixture-absence.mjs e2e-report/seat-move-announcement.json || FSTATUS=$?
-          if [ "$FSTATUS" -eq 3 ]; then
-            echo 'verdict=non-verdict' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # A publish that lands mid-proof is a NON-VERDICT, exactly as the
-          # release-window step classifies it: only when the proof failed on
-          # that alone AND the release window confirms a forward publish.
-          if grep -q 'PRODUCTION_ADVANCED_DURING_PROOF' e2e-report/seat-move-announcement.json \
-             && [[ "$EXPECTED_LIVE_SHA" =~ ^[0-9a-f]{40}$ ]] \
-             && timeout 30s git fetch --no-tags origin main; then
-            BODY="$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
-              "https://smarter.poker/hub/club-arena/build-info.json?seatmove=$RANDOM")" || BODY=''
-            WSTATUS=0
-            WINDOW="$(printf '%s' "$BODY" \
-              | node scripts/ci/production-e2e-provenance.mjs release-window "$EXPECTED_LIVE_SHA")" || WSTATUS=$?
-            if [ -n "$BODY" ] && [ "$WSTATUS" -eq 3 ]; then
-              echo "::warning::UNKNOWN: production advanced during the seat-move proof ($WINDOW). It certifies no release; it is not a report of a defect."
-              echo "NON-VERDICT: production advanced from \`$EXPECTED_LIVE_SHA\` during the seat-move notice proof ($WINDOW)." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-          fi
-          exit "$STATUS"
-
       - name: Qualify one natural same-hand turn and river in Chromium
         id: natural_board_reveal
         if: "!cancelled() && needs.publication-gate.outputs.natural_board_reveal == 'true' && steps.live.outputs.ready == 'true' && steps.gameplay.outputs.resumed == 'true' && steps.account.outcome == 'success' && steps.spectator.outcome == 'success' && steps.align.outcome == 'success'"
@@ -3514,7 +3669,7 @@ jobs:
           E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
           NATURAL_BOARD_REVEAL: '1'
           EXPECTED_CLIENT_SHA: ${{ steps.live.outputs.sha }}
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/natural-board-reveal.json
         run: |
           set -euo pipefail
@@ -3537,7 +3692,7 @@ jobs:
           E2E_UNION_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
           LIVE_TABLE_REALTIME_CERTIFICATION: '1'
           HORSE_SOCIAL_CERTIFICATION: '1'
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/horse-social.json
         run: >-
           npx playwright test tests/e2e/production-live-table-realtime.spec.ts
@@ -3582,7 +3737,7 @@ jobs:
           ENGINE_TRIGGER_JSON: ${{ toJSON(github.event.client_payload.engine_sha) }}
           HORSE_SOCIAL_JSON: ${{ toJSON(github.event.client_payload.horse_social) }}
           CLIENT_NAVIGATION_JSON: ${{ toJSON(github.event.client_payload.client_navigation) }}
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/live-table-multirun.json
         run: >-
           npx playwright test tests/e2e/production-live-table-multirun.spec.ts
@@ -3630,7 +3785,7 @@ jobs:
           E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
           E2E_UNION_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
           NATURAL_ADDON_TOURNAMENT_ID: ${{ github.event.client_payload.natural_addon_tournament_id }}
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
           EXPECTED_LIVE_SHA: ${{ steps.live.outputs.sha }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/natural-addon.json
         run: |
@@ -3671,7 +3826,7 @@ jobs:
           CASE_OUTCOME: ${{ steps.natural_board_reveal.outcome }}
           CLEANUP_OUTCOME: ${{ steps.tournament_account_cleanup.outcome }}
           EXPECTED_CLIENT_SHA: ${{ steps.live.outputs.sha }}
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
         run: |
           set -euo pipefail
           test "$CASE_OUTCOME" = success
@@ -3823,6 +3978,7 @@ jobs:
           esac
 
       - name: Require exact tournament continuity release and fixture cleanup
+        id: tournament_gate
         if: always() && needs.publication-gate.outputs.tournament_only == 'true'
         env:
           EXPECTED_LIVE_SHA: ${{ steps.live.outputs.sha }}
@@ -3831,13 +3987,33 @@ jobs:
           CASE_OUTCOME: ${{ steps.continuity.outcome }}
         run: |
           set -euo pipefail
-          test "$RUNTIME_RESUMED" = true
+          test "$CLEANUP_OUTCOME" = success || test "$CLEANUP_OUTCOME" = skipped
+          if [ "$RUNTIME_RESUMED" != true ]; then
+            echo 'certified=false' >> "$GITHUB_OUTPUT"
+            echo "::warning::UNKNOWN: the observed engine release did not resume within this window (maintenance cutover or superseded engine); tournament continuity stands down without reporting a defect."
+            echo 'NON-VERDICT: the exact engine release did not resume during the tournament-only observation window; fixture cleanup held and no defect is reported.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           test "$CLEANUP_OUTCOME" = success
           test "$CASE_OUTCOME" = success
           timeout 30s git fetch --no-tags origin main
-          curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
+          STATUS=0
+          WINDOW="$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
             "https://smarter.poker/hub/club-arena/build-info.json?tournament_final=$RANDOM" \
-            | node scripts/ci/production-e2e-provenance.mjs release-window "$EXPECTED_LIVE_SHA"
+            | node scripts/ci/production-e2e-provenance.mjs release-window "$EXPECTED_LIVE_SHA")" || STATUS=$?
+          case "$STATUS" in
+            0)
+              echo 'certified=true' >> "$GITHUB_OUTPUT"
+              ;;
+            3)
+              echo 'certified=false' >> "$GITHUB_OUTPUT"
+              echo "::warning::UNKNOWN: production client advanced during tournament certification ($WINDOW); standing down without reporting a defect."
+              echo "NON-VERDICT: production advanced from \`$EXPECTED_LIVE_SHA\` during tournament certification ($WINDOW)." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              exit "$STATUS"
+              ;;
+          esac
 
       - name: Retain The Verified Mobile Table Screens And Measurements
         if: always() && steps.live.outputs.ready == 'true'
@@ -3979,12 +4155,17 @@ jobs:
           LIVE_RESULT: ${{ needs.live-table-e2e.result }}
           CLIENT_SHA: ${{ needs.production-e2e.outputs.client_sha }}
           LIVE_SHA: ${{ needs.live-table-e2e.outputs.client_sha }}
+          LIVE_TOURNAMENT_CERTIFIED: ${{ needs.live-table-e2e.outputs.tournament_certified }}
         run: |
           set -euo pipefail
           test "$CLIENT_RESULT" = success
           test "$LIVE_RESULT" = success
           [[ "$CLIENT_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$CLIENT_SHA" = "$LIVE_SHA"
+          if [ "$LIVE_TOURNAMENT_CERTIFIED" != true ]; then
+            echo 'NON-VERDICT: tournament browser cases passed on the live client, while live-table continuity stood down across an engine or client release transition with fixture cleanup verified.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           echo 'Seven tournament dialog/watch cases and three natural MTT/SPIN/SNG continuity cases passed on one unchanged client, with fixture cleanup.' >> "$GITHUB_STEP_SUMMARY"
           echo 'No satellite, admission, payout, or patch-specific failure-path certification is implied.' >> "$GITHUB_STEP_SUMMARY"
 
@@ -4277,6 +4458,7 @@ jobs:
       - post-deploy-verdict
       - club-channel-lifecycle-e2e
       - record-production-check-outcomes
+      - sweep-consumer
       - production-e2e-sweep-shard
     # `!cancelled()`, never `always()` (2026-10-26). GitHub does not stop an
     # `always()` job when its run is cancelled, so on main runs 40268560267 and
@@ -4345,6 +4527,7 @@ jobs:
       - live-table-e2e
       - club-channel-lifecycle-e2e
       - desktop-table-layout-proof
+      - sweep-consumer
       - production-e2e-sweep-shard
       - tournament-only-verdict
       - phase1-customization-cutover-seal

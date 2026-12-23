@@ -111,9 +111,7 @@ function perHandReceiptOptions(
   if (!m) throw new Error(`HAND_OPTION_RECEIPT_OPTIONS not found in ${RECEIPTS_SRC}`);
   return new Set([
     ...[...m[1]!.matchAll(/'([A-Za-z0-9]+)'/g)].map((x) => x[1]!),
-    ...declared
-      .filter((d) => d.kind !== 'amendment' && d.handReceipts !== undefined)
-      .map((d) => d.name),
+    ...declared.filter((d) => d.handReceipts !== undefined).map((d) => d.name),
   ]);
 }
 

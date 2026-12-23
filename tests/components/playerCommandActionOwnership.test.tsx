@@ -709,7 +709,7 @@ it('applies an authoritative avatar removal without retaining the old image', as
   await waitFor(() =>
     expect(view.container.querySelector('.mm-avatar img')).toHaveAttribute(
       'src',
-      expect.stringContaining('free_ninja')
+      expect.stringContaining('free_fox@2x.webp')
     )
   );
   expect(screen.getByText('River Shark')).toBeInTheDocument();
@@ -730,7 +730,7 @@ it('does not apply another member avatar from an unmatched record response', asy
   await act(async () => state.recordChannel?.onPayload({}));
   expect(view.container.querySelector('.mm-avatar img')).toHaveAttribute(
     'src',
-    expect.stringContaining('free_ninja')
+    expect.stringContaining('free_fox@2x.webp')
   );
   expect(screen.getByText('River Shark')).toBeInTheDocument();
 });

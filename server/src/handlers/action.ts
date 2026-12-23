@@ -143,6 +143,20 @@ export async function handleAction(
       }
     }
 
+    /* THE TABLE IS FOUND BEFORE THE LIMITER IS TOUCHED (2026-12-20). The
+       limiter's key is `userId:tableId`, and `tableId` is whatever the caller
+       wrote in the body (up to the 16 KB body cap). While the limiter ran
+       first, every request naming a table that does not exist left a key
+       behind for sixty seconds, and past 1,000 keys the limiter walks its
+       whole map on every allowed action: one signed-in account could grow
+       the map without bound and make every player's action pay for the walk
+       on the engine's single core. A table this engine does not hold has no
+       action to space out, so it is answered 404 and never becomes a key. */
+    const engine = deps.gameServer.getTableEngine(tableId);
+    if (!engine) {
+      return sendJSON(res, 404, { success: false, error: 'Table engine not found' });
+    }
+
     // Bible V8 §9.3: Rate limiting — reject rapid-fire action submissions.
     // Keyed per user AND table (2026-08-19): a multi-tabling player acting at
     // two tables inside the window is normal play, not abuse. Validation of
@@ -152,11 +166,6 @@ export async function handleAction(
         success: false,
         error: 'Rate limited - wait before submitting another action',
       });
-    }
-
-    const engine = deps.gameServer.getTableEngine(tableId);
-    if (!engine) {
-      return sendJSON(res, 404, { success: false, error: 'Table engine not found' });
     }
 
     // Bible V8 §9.1.1: Instrument action processing time (target < 50ms)

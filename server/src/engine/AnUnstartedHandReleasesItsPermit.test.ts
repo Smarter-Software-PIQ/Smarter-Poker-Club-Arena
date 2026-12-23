@@ -119,7 +119,9 @@ function fixture(
     seat_joined_at: '2026-10-15T00:00:00.123456Z',
   }));
   engine.seatedPlayers = seats;
-  engine.takePreparedHandNumber = () => 100 + engine.handsDealtThisSession;
+  // The sequence consumes a number even when a prepared hand never starts.
+  let nextHandNumber = 100;
+  engine.takePreparedHandNumber = () => nextHandNumber++;
   engine.bombPotSchedPersistedJson = 'null';
   engine.eventShadowEnabled = false;
   engine.hub = { emitEvent: vi.fn() };

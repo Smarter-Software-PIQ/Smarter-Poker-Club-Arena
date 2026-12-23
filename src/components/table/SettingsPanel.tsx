@@ -17,8 +17,7 @@ import { TableSettingsPanel } from './TableSettingsPanel';
 import { ThemeSettingsModal } from './ThemeSettingsModal';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { useAuthUser } from '../../hooks/useAuthUser';
-import { supabase } from '../../lib/supabase';
-import { reportError } from '../../utils/errorReporter';
+import { useVIPStatus } from '../../hooks/useVIP';
 import { resolveAvatarDisplay } from '../../utils/avatarUtils';
 import { handleAvatarImageError } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
@@ -56,7 +55,6 @@ export interface SettingsPanelProps {
   // Customization props
   userId?: string;
   currentAvatarUrl?: string;
-  isVip?: boolean;
   onAvatarChanged?: (url: string) => void;
 }
 
@@ -154,7 +152,6 @@ export function SettingsPanel({
   onSettingsChange,
   userId = '',
   currentAvatarUrl = '',
-  isVip = false,
   onAvatarChanged,
 }: SettingsPanelProps) {
   const [visibleSections, setVisibleSections] = useState<boolean[]>([]);
@@ -169,38 +166,7 @@ export function SettingsPanel({
     toggleSetting: v8Toggle,
   } = useUserTableSettings(authUser?.id || userId);
 
-  // VIP status for the asset gates below.
-  //
-  // TableModalsLayer renders this panel without an isVip prop, so the default
-  // (false) was the only value it ever had: ThemeSettingsModal locked every
-  // VIP-only theme behind a padlock and an upsell for PAYING VIPs. Resolving
-  // it here rather than threading a prop fixes it for every call site, and
-  // matches what TableMenu already does for the avatar gallery.
-  const [resolvedVip, setResolvedVip] = useState(isVip);
-  useEffect(() => {
-    if (isVip) {
-      setResolvedVip(true);
-      return;
-    }
-    const id = authUser?.id || userId;
-    if (!isOpen || !id) return;
-    let cancelled = false;
-    supabase
-      .from('profiles')
-      .select('is_vip, tier')
-      .eq('id', id)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (error) {
-          reportError(error, 'SettingsPanel.vipRead');
-          return;
-        }
-        if (!cancelled && data) setResolvedVip(data.is_vip === true || data.tier === 'vip');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, isVip, authUser?.id, userId]);
+  const vip = useVIPStatus(isOpen);
 
   useEffect(() => {
     if (isOpen) {
@@ -549,7 +515,8 @@ export function SettingsPanel({
         onClose={() => setShowAvatarGallery(false)}
         userId={authUser?.id || userId}
         currentAvatarUrl={currentAvatarUrl}
-        isVip={resolvedVip}
+        isVip={vip.isMember}
+        vipUnknown={!vip.known}
         onAvatarChanged={onAvatarChanged}
       />
 
@@ -558,7 +525,6 @@ export function SettingsPanel({
         isOpen={showThemeSettings}
         onClose={() => setShowThemeSettings(false)}
         userId={authUser?.id || userId}
-        isVip={resolvedVip}
       />
     </div>
   );

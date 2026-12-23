@@ -30,7 +30,9 @@
  *      expected 8dfd2a73, production served cc6179b5).
  *   3. The re-run passes, or the failed tests no longer exist at that release:
  *      exit 3, a non-verdict exactly as before.
- *   4. The re-run fails: exit 4. The failure reproduced on the newer release; it
+ *   4. If both failures prove only a publication change, confirm the next
+ *      protected release and check that one case there once. It must pass.
+ *   5. The re-run fails: exit 4. The failure reproduced on the newer release; it
  *      is a defect and the caller keeps its red. An ::error:: annotation and the
  *      step summary name the tests and both SHAs.
  *
@@ -44,7 +46,14 @@ import { pathToFileURL } from 'node:url';
 export const NON_VERDICT_EXIT = 3;
 export const REPRODUCED_EXIT = 4;
 const FAILED = new Set(['failed', 'timedOut', 'interrupted']);
-const RESTORED_PATHS = ['tests/e2e', 'playwright.config.ts'];
+// Keep the support imports on the same release during the recheck and
+// restore them together on every exit, including a second publication.
+const RESTORED_PATHS = [
+  'tests/e2e',
+  'playwright.config.ts',
+  'scripts/ci/await-engine-gameplay.mjs',
+  'scripts/ci/platform-freeze-window.mjs',
+];
 /** Every variable a production spec reads as the client release it must find live. */
 export const CLIENT_RELEASE_ENV = ['LIVE_SHA', 'DOWNLINE_JOURNEY_SHA', 'EXPECTED_CLIENT_SHA'];
 
@@ -127,12 +136,33 @@ function summary(line) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n');
 }
 
-function main() {
-  const { report, expected, 'build-info': buildInfo, flags } = parseArgs(process.argv.slice(2));
-  if (!report || !/^[0-9a-f]{40}$/.test(expected || '')) {
-    console.log(JSON.stringify({ verdict: 'invalid', reason: '--report and a 40-char --expected SHA are required' }));
-    return 1;
+// A publication can also overtake the recheck. Require a single failed
+// result, no other errors, and the spec's post-cleanup receipt at both hops.
+// Never infer version skew from assertion text or from the clock.
+function releaseChange(report, expected) {
+  try {
+    const data = JSON.parse(readFileSync(report, 'utf8'));
+    if (data.errors?.length) return null;
+    const tests = [];
+    function visit(suite) {
+      for (const spec of suite.specs || []) tests.push(...spec.tests);
+      for (const child of suite.suites || []) visit(child);
+    }
+    visit(data);
+    const failed = tests.filter((test) => test.status === 'unexpected');
+    if (tests.length !== 1 || failed.length !== 1 || failed[0].results.length !== 1) return null;
+    const [result] = failed[0].results;
+    if (result.status !== 'failed' || result.errors.length !== 1) return null;
+    const proof = result.attachments.filter((a) => a.name === 'verified-client-release-change');
+    if (proof.length !== 1) return null;
+    const { before, after } = JSON.parse(Buffer.from(proof[0].body, 'base64').toString());
+    return before === expected && after !== before && /^[0-9a-f]{40}$/.test(after) ? after : null;
+  } catch {
+    return null;
   }
+}
+
+function classify(expected, buildInfo) {
   const cls = spawnSync(
     process.execPath,
     ['scripts/ci/classify-superseded-failure.mjs', expected, ...(buildInfo ? [buildInfo] : [])],
@@ -144,6 +174,17 @@ function main() {
   } catch {
     live = null;
   }
+  return { status: cls.status, live };
+}
+
+function main() {
+  const { report, expected, 'build-info': buildInfo, flags } = parseArgs(process.argv.slice(2));
+  if (!report || !/^[0-9a-f]{40}$/.test(expected || '')) {
+    console.log(JSON.stringify({ verdict: 'invalid', reason: '--report and a 40-char --expected SHA are required' }));
+    return 1;
+  }
+  const cls = classify(expected, buildInfo);
+  let live = cls.live;
   let failed = [];
   try {
     failed = existsSync(report) ? failedTests(JSON.parse(readFileSync(report, 'utf8'))) : [];
@@ -175,21 +216,75 @@ function main() {
   const files = [...new Set(decision.runnable.map((t) => repoSpecPath(t.file)))];
   const grep = grepFor(decision.runnable.map((t) => t.title));
   const recheckReport = report.replace(/\.json$/, '') + '.superseded-recheck.json';
-  let rerunExit = 1;
-  try {
-    execFileSync('git', ['checkout', live, '--', ...RESTORED_PATHS], { stdio: 'inherit' });
+  // --expected is the runtime, not necessarily the previously aligned
+  // assertions. Run 50854685609 restored an older Players spec after an
+  // unrelated recheck. The workflow stages each selected path, including
+  // mixed older assertions and newer support, so preserve that exact index.
+  execFileSync('git', ['diff', '--quiet', '--', ...RESTORED_PATHS]);
+  const untracked = execFileSync('git', [
+    'ls-files', '--others', '--exclude-standard', '--', ...RESTORED_PATHS,
+  ]);
+  if (untracked.length) {
+    throw new Error('Untracked verification inputs would be overwritten by the release recheck.');
+  }
+  const aligned = execFileSync('git', ['write-tree'], { encoding: 'utf8' }).trim();
+  function selectInputs(tree) {
+    // Restore removes tracked paths absent in the target. Overlay checkout
+    // could leak a successor-only helper into every remaining suite.
+    execFileSync(
+      'git',
+      ['restore', '--staged', '--worktree', '--source', tree, '--', ...RESTORED_PATHS],
+      { stdio: 'inherit' }
+    );
+  }
+  function checkRelease(release, output, requireTest = false) {
+    selectInputs(release);
     const run = spawnSync(
       'npx',
-      ['playwright', 'test', ...files, ...flags, '--grep', grep, '--retries=0', '--pass-with-no-tests'],
+      ['playwright', 'test', ...files, ...flags, '--grep', grep, '--retries=0', ...(requireTest ? [] : ['--pass-with-no-tests'])],
       {
         stdio: 'inherit',
-        env: { ...recheckEnv(process.env, live), PLAYWRIGHT_JSON_OUTPUT_NAME: recheckReport },
+        env: { ...recheckEnv(process.env, release), PLAYWRIGHT_JSON_OUTPUT_NAME: output },
       }
     );
-    rerunExit = run.status ?? 1;
+    return run.status ?? 1;
+  }
+  let rerunExit = 1;
+  let lastReport = recheckReport;
+  try {
+    rerunExit = checkRelease(live, recheckReport);
+    if (rerunExit === 1 && decision.runnable.length === 1 && releaseChange(report, expected) === live) {
+      const observed = releaseChange(recheckReport, live);
+      if (observed && observed !== expected) {
+        const next = classify(live, buildInfo);
+        if (next.status === NON_VERDICT_EXIT && next.live === observed) {
+          summary(`Publication advanced again during the recheck from \`${live}\` to \`${observed}\`. Checking the same case once on the verified successor.`);
+          live = observed;
+          const finalReport = recheckReport.replace(/\.json$/, '.successor.json');
+          lastReport = finalReport;
+          rerunExit = checkRelease(live, finalReport, true);
+          if (rerunExit === 0) {
+            const { stats, errors } = JSON.parse(readFileSync(finalReport, 'utf8'));
+            if (stats?.expected !== 1 || stats.skipped !== 0 || stats.unexpected !== 0 ||
+                stats.flaky !== 0 || errors?.length !== 0) {
+              console.log('::error::The successor report did not prove one passing test.');
+              return 1;
+            }
+          }
+        }
+      }
+    }
   } finally {
-    execFileSync('git', ['checkout', expected, '--', ...RESTORED_PATHS], { stdio: 'inherit' });
+    selectInputs(aligned);
     execFileSync('git', ['clean', '-fdq', '--', 'tests/e2e'], { stdio: 'inherit' });
+    execFileSync('git', ['diff', '--quiet', aligned, '--', ...RESTORED_PATHS]);
+    console.log(`Restored verification inputs from aligned tree ${aligned} (runtime ${expected}).`);
+  }
+  if (rerunExit !== 0 && releaseChange(lastReport, live)) {
+    const reason = `The release changed during verification of ${live}. No stable result for ${report}.`;
+    console.log(`::error::${reason}`);
+    summary(reason);
+    return 1;
   }
   decision = decide({ classifierExit: cls.status, failed, presentAtLive, rerunExit });
   const titles = decision.runnable.map((t) => t.title);

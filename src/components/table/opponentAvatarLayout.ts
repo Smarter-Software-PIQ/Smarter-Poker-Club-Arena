@@ -17,6 +17,7 @@ type Alpha = {
   bottom: number;
   bands?: Alpha[];
   spans?: Alpha[];
+  boundsOnly?: boolean;
 };
 type Box = { left: number; top: number; width: number; height: number };
 export type OpponentAvatarState = {
@@ -1107,7 +1108,18 @@ function alpha(image: HTMLImageElement): Promise<Alpha | null> {
         }
       : null;
   };
-  const recordResolved = (result: Alpha | null) => {
+  // A decoded, visible portrait can deny canvas reads. That is final for
+  // this source, not an image still loading. Reserve the entire image
+  // footprint (including every transparent gap) so one blocked outline
+  // cannot leave every other chair waiting for metadata forever.
+  const wholeImage = { left: 0, top: 0, right: 1, bottom: 1 };
+  const recordResolved = (outline: Alpha | null) => {
+    const result = outline ?? {
+      ...wholeImage,
+      boundsOnly: true,
+      bands: [wholeImage],
+      spans: [wholeImage],
+    };
     if (resolvedMetadata.size >= 256)
       resolvedMetadata.delete(resolvedMetadata.keys().next().value!);
     resolvedMetadata.set(source, result);
@@ -1231,6 +1243,12 @@ export function createOpponentAvatarLayout(
   const fixedPhoneRail = () =>
     !isDesktopStage() &&
     page.dataset.seats === '9' &&
+    matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
+  // SeatSlot.css compacts non-hero side seats to 52px on portrait phones for
+  // 7-, 8-, 9-, and 10-seat rings alike (:where([data-seats='7']..['10'])).
+  const densePhoneSideRing = () =>
+    !isDesktopStage() &&
+    ['7', '8', '9', '10'].includes(page.dataset.seats ?? '') &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
   /* EVERY UPRIGHT DESKTOP RING STANDS ON ITS RAIL (2026-12-17). The desktop
      ring is placed whole by fitTableSeats, which reserves each pod. The
@@ -1626,8 +1644,11 @@ export function createOpponentAvatarLayout(
     // ring, cancelling the hero's gain on the actual painted character.
     // An empty bottom chair still has the seated table's full-size slot.
     // A side chair supplies the decoded artwork, never its compact diameter.
-    const observerReference =
-      !anchor && fixedPhoneRail() && page.classList.contains('table-page--tournament');
+    // Cash and tournament alike, across every dense portrait phone ring
+    // (7/8/9/10 seats, matching SeatSlot.css:5168): when the bottom chair is
+    // open, a 52px side chair supplies the decoded artwork, never its compact
+    // diameter.
+    const observerReference = !anchor && densePhoneSideRing();
     const referenceGain = observerReference
       ? Math.min(124, Math.max(50, scaler.clientWidth * 0.158)) /
         parseFloat(getComputedStyle(hero.closest('.seat__avatar')!).height)
@@ -1686,7 +1707,12 @@ export function createOpponentAvatarLayout(
       if (!own) continue;
       const ownSlot = slotHeight(avatar);
       const ceiling = heroSlot > 0 && ownSlot > 0 ? heroSlot / ownSlot : Infinity;
-      const factor = Math.min(target / subject(image, own, false).height, ceiling);
+      // A conservative collision rectangle includes transparent padding.
+      // It cannot measure the character. Match the declared seat diameter.
+      const factor =
+        own.boundsOnly && Number.isFinite(ceiling)
+          ? ceiling
+          : Math.min(target / subject(image, own, false).height, ceiling);
       const value = factor.toFixed(6);
       if (avatar.style.getPropertyValue('--sp-opponent-art-scale') !== value) {
         avatar.style.setProperty('--sp-opponent-art-scale', value);

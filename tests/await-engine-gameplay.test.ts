@@ -1,3 +1,5 @@
+import { NATURAL_START_LIMIT_MS } from './e2e/support/tournamentHudWitness';
+import { execFileSync } from 'node:child_process';
 import { workflowJobBudget } from './productionJobBudget';
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -233,6 +235,37 @@ describe('the existing certification waits only for its engine maintenance bound
     expect(GAMEPLAY_WAIT_MS - elapsed).toBeGreaterThan(15_000 + 5_000);
   });
 
+  it('reserves the exclusive natural observation window only for a full pinned run', () => {
+    const workflow = readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8');
+    const budget = workflowJobBudget(workflow, 'live-table-e2e');
+    expect(NATURAL_START_LIMIT_MS.sng + NATURAL_START_LIMIT_MS.spin).toBe(
+      (budget.optIn - budget.ordinary) * 60_000
+    );
+    const job = parse(workflow).jobs['live-table-e2e'];
+    expect(job['timeout-minutes']).toContain(
+      "toJSON(github.event.client_payload.natural_starts) == 'true'"
+    );
+    expect(
+      job.steps.find((step: { id: string }) => step.id === 'continuity').env.E2E_NATURAL_STARTS
+    ).toContain("toJSON(github.event.client_payload.natural_starts) == 'true'");
+    const guard = workflow.match(/node -e '([^']+Natural starts require[^']+)'/)![1];
+    const check = (payload: object) =>
+      execFileSync(process.execPath, ['-e', guard], {
+        env: {
+          EVENT_ACTION: 'run-post-deploy-e2e',
+          CLIENT_NAVIGATION_PAYLOAD: JSON.stringify(payload),
+        },
+        stdio: 'pipe',
+      });
+    const exact = { natural_starts: true, engine_sha: SHA };
+    expect(() => check(exact)).not.toThrow();
+    expect(() => check({ engine_sha: SHA })).not.toThrow();
+    expect(() => check({ natural_starts: true })).toThrow();
+    expect(() => check({ ...exact, natural_starts: 'true' })).toThrow();
+    expect(() => check({ ...exact, mobile_multirun: true })).toThrow();
+    expect(() => check({ ...exact, tournament_only: true })).toThrow();
+  });
+
   it.each([false, true])(
     'leaves time for every real-hand case and cleanup with multirun %s',
     (multirun) => {
@@ -256,8 +289,9 @@ describe('the existing certification waits only for its engine maintenance bound
       const tournamentCount = formats?.match(/'[^']+'/g)?.length ?? 0;
       expect(tournamentCount).toBeGreaterThan(0);
       expect(formats).toContain("'mtt'");
-      // Every tournament case starts at 300s + 90s. Spin and SNG never grow
-      // past it. The MTT alone may grow further, AFTER recovery, to whatever
+      // Every tournament case starts at 300s + 90s. Spin and SNG may only use
+      // the separately reserved opt-in lead for initial admission.
+      // The MTT alone may grow further, AFTER recovery, to whatever
       // its own real clock needs (mttCaseTimeoutMs) - never a fixed guess, and
       // never past the certifiable level cap plus the unchanged 60s reserve.
       expect(suite).toContain('testInfo.setTimeout(testInfo.timeout + CAUSAL_HAND_TIMEOUT_MS)');
@@ -349,6 +383,94 @@ describe('the live-table certificate does not start into the next scheduled brea
     expect(pause).toHaveBeenCalledTimes(1);
     expect(pause).toHaveBeenCalledWith(6 * 60_000 + 30_000);
     expect(report.mock.calls[0][0]).toMatch(/starts after that break/);
+  });
+
+  const schedule = {
+    frequency: 'three-hourly',
+    policyId: 'three-hourly-01Gw7aDs',
+    timeZone: 'America/Chicago',
+    startHour: 4,
+    startMinute: 0,
+    durationMs: 300_000,
+    hourlyCashFreeze: false,
+    startHours: [1, 4, 7, 10, 13, 16, 19, 22],
+  };
+
+  it('binds an unpinned client only to the fully resumed forward release across the observed break', async () => {
+    const start = at('2026-12-21T12:51:46Z');
+    let elapsed = 0;
+    const isForwardRelease = vi.fn(() => true);
+    const result = await awaitEngineGameplay(SHA, {
+      selectServing: true,
+      isForwardRelease,
+      now: () => elapsed,
+      wallClock: () => start + elapsed,
+      pause: async (ms: number) => {
+        elapsed += ms;
+      },
+      fetchImpl: async () => {
+        if (!elapsed) return reply(health({ ...idle, schedule }));
+        if (elapsed < 600_000) return reply(health({ ...frozen, schedule }));
+        const resumeWaves = { done: elapsed < 810_000 ? 1 : 2, total: 2 };
+        return reply(health({ ...idle, schedule, resumeWaves }, NEWER));
+      },
+      report: vi.fn(),
+    });
+    expect(result).toEqual({ verdict: 'resumed', sha: NEWER });
+    expect(isForwardRelease).toHaveBeenCalledExactlyOnceWith(SHA, NEWER);
+    expect(elapsed).toBeGreaterThanOrEqual(810_000);
+    expect(elapsed).toBeLessThan(815_000);
+  });
+
+  it('does not bind a successor whose schedule cannot be proved', async () => {
+    await expect(
+      awaitEngineGameplay(SHA, {
+        selectServing: true,
+        wallClock: () => at('2026-12-21T13:08:00Z'),
+        fetchImpl: async () => reply(health(idle, NEWER)),
+        isForwardRelease: () => true,
+        report: vi.fn(),
+      })
+    ).rejects.toThrow('omitted the serving release maintenance schedule');
+  });
+
+  it('rejects a rollback after observing a successor before its last wave', async () => {
+    let elapsed = 0;
+    const isForwardRelease = vi.fn((from: string, to: string) => from === SHA && to === NEWER);
+    await expect(
+      awaitEngineGameplay(SHA, {
+        selectServing: true,
+        isForwardRelease,
+        now: () => elapsed,
+        wallClock: () => at('2026-12-21T13:08:00Z') + elapsed,
+        pause: async (ms: number) => {
+          elapsed += ms;
+        },
+        fetchImpl: async () =>
+          reply(elapsed ? health(idle) : health({ ...frozen, schedule }, NEWER)),
+        report: vi.fn(),
+      })
+    ).rejects.toThrow('has not reached required');
+    expect(isForwardRelease).toHaveBeenLastCalledWith(NEWER, SHA);
+  });
+
+  it('keeps idle responses inside an announced window out of a live certificate', async () => {
+    const start = at('2026-12-21T09:58:00Z');
+    let elapsed = 0;
+    const fetchImpl = vi.fn(async () => reply(health(idle)));
+    const verdict = await awaitEngineGameplay(SHA, {
+      fetchImpl,
+      now: () => elapsed,
+      wallClock: () => start + elapsed,
+      pause: async (ms: number) => {
+        elapsed += ms;
+      },
+      report: vi.fn(),
+    });
+    expect(verdict).toEqual(resumed);
+    expect(elapsed).toBeGreaterThanOrEqual(7 * 60_000);
+    expect(elapsed).toBeLessThan(GAMEPLAY_WAIT_MS);
+    expect(fetchImpl.mock.calls.length).toBeGreaterThan(1);
   });
 
   it('starts at once with enough of the hour left', async () => {

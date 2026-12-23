@@ -148,9 +148,9 @@ describe('a won game holds the page only while it can be played', () => {
     await act(async () => {});
     // No Double Your Diamonds offer (retired 2026-10-16): the setup opens at once.
     expect(screen.queryByRole('dialog', { name: 'Double Your Diamonds' })).toBeNull();
-    // The game cannot start until the player has chosen a drop
-    // value (R6), so the hold begins with the choice, not with the award.
-    expect(held()).toBe(false);
+    // Owner ruling 2026-12-22: a won game is played before the player leaves,
+    // so the hold begins with the award, not with the drop value (R6).
+    expect(held()).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '20 Diamonds Per Drop, 10 Drops' }));
     await act(async () => {});
     expect(held()).toBe(true);

@@ -359,6 +359,66 @@ class TableEngine {
     return villainId;
   }
 
+  /** One opponent acts and the next is up: the frames every ordinary turn sends. */
+  opponentActs(step: number): void {
+    const others = this.state.players.filter((p) => p.user_id !== PLAYER);
+    const actor = others[step % others.length];
+    const next = others[(step + 1) % others.length];
+    const event = (payload: Record<string, unknown>) =>
+      this.all({
+        type: 'EVENT',
+        tableId: this.id,
+        seq: ++this.eventSeq,
+        ts: Date.now(),
+        payload: {
+          table_id: this.id,
+          hand_number: this.state.hand_number,
+          timestamp: Date.now(),
+          ...payload,
+        },
+      });
+    if (step % others.length === 0) {
+      this.state = {
+        ...this.state,
+        hand_number: this.state.hand_number + 1,
+        stage: 'preflop',
+        community_cards: [],
+        players: this.state.players.map((p) => ({ ...p, bet: 0, is_folded: false })),
+      };
+      event({ type: 'hand_started', dealer_seat: this.state.dealer_seat });
+    }
+    const call = step % 3 === 0;
+    event({
+      type: 'player_action',
+      seat: actor.seat,
+      user_id: actor.user_id,
+      action: call ? 'call' : 'fold',
+      amount: call ? 5 : 0,
+      stage: this.state.stage,
+    });
+    const now = Date.now();
+    this.state = {
+      ...this.state,
+      current_player: next.user_id,
+      action_context: `h${this.state.hand_number}:${this.state.stage}:${step}:${next.seat}`,
+      turn_start_time_ms: now,
+      turn_duration_ms: 15_000,
+      turn_deadline_ms: now + 15_000,
+      server_time_ms: now,
+      players: this.state.players.map((p) =>
+        p.seat === actor.seat ? { ...p, is_folded: !call, bet: call ? 5 : p.bet } : p
+      ),
+    };
+    this.all({ type: 'SNAPSHOT', tableId: this.id, seq: ++this.seq, state: this.state });
+    event({
+      type: 'turn_change',
+      seat: next.seat,
+      user_id: next.user_id,
+      action_context: this.state.action_context,
+      turn_duration_ms: 15_000,
+    });
+  }
+
   giveHeroTurn(): void {
     this.state = { ...this.state, current_player: PLAYER };
     this.publicHandOnly();
@@ -1280,7 +1340,7 @@ test.describe('the action pill', () => {
       expect(await paint('.pre-action-btn.call-any')).toEqual({ ...call, filter: 'none' });
       expect(call.filter).toBe('hue-rotate(265deg)');
       expect(fold.filter).toBe('hue-rotate(130deg)');
-      expect(fold.art).toContain('chassis.webp');
+      expect(fold.art).toContain('chassis-opt-v1.webp');
       expect(Number.parseFloat(fold.size)).toBeGreaterThanOrEqual(24);
       engine.giveHeroTurn();
       await expect(pre).toHaveCount(0);
@@ -1365,6 +1425,53 @@ test.describe('the Lightning start ticker', () => {
       engine.dispose();
     }
   });
+});
+
+/* A WEAK PHONE KEEPS UP WITH AN ORDINARY TABLE (2026-12-18, hand 62825620).
+   A new player on a low-end Android phone was timed out or folded in all eight
+   of his hands while he was tapping: one page-level `:has()` rule restyled the
+   whole page for every change on the felt. At a throttled CPU that build ran
+   one frame a second, with a median 3.6 s before the page could run a tap.
+   What is counted is the browser's own restyle passes that took in most of the
+   page, over eight ordinary turns: about 360 on that build, 2 after the fix.
+   A count, not a time, so the runner's speed has no part in it. */
+test('an ordinary turn does not restyle the whole page', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 780 });
+  const engine = await openTable(page, {
+    name: 'weak phone',
+    width: 393,
+    height: 780,
+    seats: 9,
+    art: { hero: 'photo', opponents: ['wolf', 'aztec', 'photo'] },
+  });
+  try {
+    const cdp = await page.context().newCDPSession(page);
+    const restyled: number[] = [];
+    cdp.on('Tracing.dataCollected', ({ value }) => {
+      for (const entry of value as Array<{ name?: string; args?: { elementCount?: number } }>)
+        if (entry.name === 'UpdateLayoutTree' && entry.args?.elementCount)
+          restyled.push(entry.args.elementCount);
+    });
+    const traced = new Promise<void>((done) => cdp.once('Tracing.tracingComplete', () => done()));
+    await cdp.send('Tracing.start', {
+      transferMode: 'ReportEvents',
+      traceConfig: { includedCategories: ['blink', 'devtools.timeline'] },
+    });
+    for (let step = 0; step < 8; step++) {
+      engine.opponentActs(step);
+      await page.waitForTimeout(1_500);
+    }
+    await cdp.send('Tracing.end');
+    await traced;
+    // The trace really saw the table play.
+    expect(restyled.length, 'restyle passes recorded').toBeGreaterThan(20);
+    expect(
+      restyled.filter((elements) => elements > 300).length,
+      'restyle passes that took in most of the page'
+    ).toBeLessThan(30);
+  } finally {
+    engine.dispose();
+  }
 });
 
 test('Lightning leave requested before the dealt snapshot waits for the hand', async ({ page }) => {

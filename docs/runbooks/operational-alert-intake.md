@@ -87,8 +87,25 @@ and preserve pending evidence. No SMS test is needed to verify this route.
   09:51 and 12:06 Chicago. Check the expiration at
   `https://rdap.namecheap.com/domain/smarter.poker` and that the nameservers are
   `ns1.vercel-dns.com` and `ns2.vercel-dns.com`.
-- `connect` or `timeout` with other destinations failing too: engine-01's
-  own network.
+- `reason="monitoring_host_isolated"` (since 2026-12-18): engine-01 reached
+  neither smarter.poker nor two unrelated control hosts in the same run
+  (`smarter_poker_monitoring_host_egress_ok 0`). The fault is engine-01's own
+  connection, not smarter.poker. Games are down too. Its alerts and emails can
+  leave only after the connection returns, so the live signal for this case is
+  `EngineUnreachable`, which the database writes. If the Backup host and
+  `ca-static.smarter.poker` are dark as well, it is the provider account: on
+  2026-12-18 Hetzner suspended it for an overdue invoice from 04:50:53 to about
+  10:18 Chicago and restored it automatically after payment. Never reboot,
+  rebuild or re-address a server for that.
+- `reason="monitoring_host_dns"` (since 2026-12-18): engine-01 has internet but
+  resolves neither smarter.poker nor `dns.google`
+  (`smarter_poker_monitoring_host_dns_ok 0`). The fault is that server's name
+  lookups, not smarter.poker or its registration.
+- `RoadProbeMetricsStale`: the probe itself has not reported for ten minutes, so
+  the alerts above are judging an old reading. Check the
+  `club-arena-money-health` timer and the free space on engine-01.
+- `reason="world_hub_unreachable"` with `connect` or `timeout`: engine-01 has
+  internet, so it is the path to Vercel or Vercel itself.
 - HTTP 402, 401/403 and 503 are covered by `VercelDeploymentFailed` and the
   `PagerDeliveryFailing` description.
 

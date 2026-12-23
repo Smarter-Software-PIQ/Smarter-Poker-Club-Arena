@@ -72,6 +72,8 @@ export interface AvatarGalleryProps {
   userId: string;
   currentAvatarUrl: string;
   isVip?: boolean;
+  /** Nobody could say yet whether this player is VIP: locked, and not sold. */
+  vipUnknown?: boolean;
   onAvatarChanged?: (newUrl: string) => void;
 }
 
@@ -85,6 +87,7 @@ export function AvatarGallery({
   userId,
   currentAvatarUrl,
   isVip = false,
+  vipUnknown = false,
   onAvatarChanged,
 }: AvatarGalleryProps) {
   const [activeTab, setActiveTab] = usePlayerPreference<GalleryTab>(
@@ -100,7 +103,7 @@ export function AvatarGallery({
   const [notice, setNotice] = useState<string | null>(null);
   /* The first-month price beside every "requires VIP" notice. Only an answer
      from the server prints one (src/hooks/useVipIntroEligibility.ts). */
-  const vipIntro = useVipIntroEligibility(!isVip);
+  const vipIntro = useVipIntroEligibility(!isVip && !vipUnknown);
   const vipPriceNote = vipIntro.priceLine ? `VIP ${vipIntro.priceLine}` : null;
   /* The Hub preset API did not answer. Distinct from "the library is empty",
      which is what this modal used to render for both. */
@@ -108,7 +111,14 @@ export function AvatarGallery({
   const [customFailed, setCustomFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [showQuickAvatar, setShowQuickAvatar] = useState(false);
-  const [search, setSearch] = usePlayerPreference('avatarGallery.search', '', 'global');
+  const [search, setSearch] = useState('');
+  const prevGalleryTabRef = useRef(activeTab);
+  useEffect(() => {
+    if (prevGalleryTabRef.current !== activeTab) {
+      prevGalleryTabRef.current = activeTab;
+      setSearch('');
+    }
+  }, [activeTab]);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   // ── Style tab: frames + auras ───────────────────────────────────────────
@@ -143,7 +153,11 @@ export function AvatarGallery({
 
   // Keep the preview honest if the caller swaps the current avatar underneath us
   useEffect(() => {
-    if (isOpen && pendingAvatarWritesRef.current === 0) {
+    if (!isOpen) {
+      setSearch('');
+      return;
+    }
+    if (pendingAvatarWritesRef.current === 0) {
       selectedAvatarRef.current = currentAvatarUrl;
       confirmedAvatarRef.current = currentAvatarUrl;
       setSelectedAvatar(currentAvatarUrl);
@@ -540,6 +554,10 @@ export function AvatarGallery({
          stand in for. */
       if (avatar.category === 'vip' && !isVip && !avatar.isOwned) {
         haptic.light();
+        if (vipUnknown) {
+          setNotice('VIP Status Could Not Be Checked. Please Try Again.');
+          return;
+        }
         setNotice(
           withVipUpgradePrice(
             'This Premium Avatar Requires Active VIP, A Club-Shop Purchase, Or A Reward Unlock.',
@@ -555,7 +573,7 @@ export function AvatarGallery({
       setSelectedAvatar(avatar.imageUrl);
       void saveAvatar(avatar.imageUrl, previousUrl);
     },
-    [isVip, saveAvatar, vipPriceNote]
+    [isVip, saveAvatar, vipPriceNote, vipUnknown]
   );
 
   /** Applies immediately and toasts from inside AvatarCustomizer. */
@@ -776,6 +794,8 @@ export function AvatarGallery({
             <span className="sr-only">Search Avatars</span>
             <input
               type="search"
+              autoComplete="off"
+              spellCheck={false}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search This Collection"

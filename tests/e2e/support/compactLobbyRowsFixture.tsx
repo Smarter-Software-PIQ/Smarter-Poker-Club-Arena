@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
+import { ClubIdentityCard } from '../../../src/components/club-buttons/ClubIdentityCard';
 import LobbyTable from '../../../src/components/lobby/LobbyTable';
 import {
   cashEntry,
@@ -10,9 +11,10 @@ import {
 
 const floorRules = { big_blind_ante_enabled: true, nit_game: true, maintain_percent_min: 50 };
 const denseTournaments = document.body.dataset.lobbyFixtureDense === 'true';
+const membership = document.body.hasAttribute('data-test-membership');
 const games = [
   { id: 'classic', template: 'classic', variant: 'plo6', rules: floorRules },
-  { id: 'plain-classic', template: 'classic', variant: 'plo4' },
+  { id: 'plain-classic', template: 'classic', variant: membership ? 'nlh' : 'plo4' },
   { id: 'action', template: 'action', variant: 'plo6' },
   { id: 'madness', template: 'madness', variant: 'plo4', smallBlind: 0.25, bigBlind: 0.5 },
   // Ordinary Madness is stored as a Classic cluster with a floor, ante and bomb pots.
@@ -44,7 +46,13 @@ const cashEntries = games.map((game, index) =>
   })
 );
 const tournamentSpecs = [
-  { id: 'daily-main', name: 'Daily Main Event', guaranteed_prize: 20000 },
+  {
+    id: 'daily-main',
+    name: 'Daily Main Event',
+    guaranteed_prize: 20000,
+    is_rebuy: true,
+    add_on_available: true,
+  },
   {
     id: 'satellite-nightly',
     name: 'Satellite Into Nightly 20K',
@@ -70,7 +78,6 @@ const tournamentSpecs = [
     label_as_new: true,
     buy_in_amount: 0,
     is_bounty: true,
-    is_pko: true,
   },
   {
     id: 'long-free-buy',
@@ -137,6 +144,15 @@ createRoot(document.getElementById('root')!).render(
   <MemoryRouter>
     <main className="club-home">
       <div className="club-lobby-machine">
+        {membership && (
+          <ClubIdentityCard
+            clubName="Kings Club"
+            pokerAlias="KingFish"
+            clubId="25450"
+            playersPlaying={402}
+            wallet={<div className="lobby-player-wallet">Player Wallet Balance</div>}
+          />
+        )}
         <LobbyTable
           entries={tournaments ? tournamentEntries : cashEntries}
           category={tournaments ? 'TOURNAMENTS' : 'OMAHA'}

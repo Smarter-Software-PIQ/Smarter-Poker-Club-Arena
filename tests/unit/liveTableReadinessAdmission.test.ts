@@ -48,12 +48,12 @@ describe('live-table readiness starts only admitted health reads', () => {
     expect(() => failure.rethrowIfPresent()).toThrow(transportError);
   });
 
-  it('wires admission before the operational wrapper in the real unchanged-budget poll', () => {
+  it('wires admission before the operational wrapper in the bounded readiness poll', () => {
     const spec = readFileSync(
       join(__dirname, '../e2e/production-live-table-realtime.spec.ts'),
       'utf8'
     );
-    const start = spec.indexOf('const readinessPollBudgetMs = pollBudgetMs();');
+    const start = spec.indexOf('const readinessPollBudgetMs = pollBudgetMs() + leadMs;');
     const readiness = spec.slice(start, spec.indexOf('let after = before;', start));
     expect(readiness).toContain('if (!readinessReadCanStart(readinessReadDeadline)) return 0;');
     expect(readiness.indexOf('if (!readinessReadCanStart')).toBeLessThan(
@@ -85,7 +85,8 @@ function actualProgress(
   poll: (callback: () => Promise<unknown> | boolean) => Promise<void>,
   readinessObservation: (deadline: number) => Promise<unknown> = async () => {
     throw new Error('unexpected readmission');
-  }
+  },
+  gameFormat: 'mtt' | 'sng' | 'spin' = 'mtt'
 ) {
   const source = readFileSync(
     join(__dirname, '../e2e/production-live-table-realtime.spec.ts'),
@@ -93,8 +94,13 @@ function actualProgress(
   );
   const start = source.indexOf('  const progressDeadline =');
   const end = source.indexOf('  if (!beforeTable || !afterTable)', start);
+  const absence = source.slice(
+    source.indexOf('class AbsentCertifiableSubject'),
+    source.indexOf('type BoardReader =')
+  );
   const code = ts.transpileModule(
-    `return async () => {
+    `${absence}
+    return async () => {
     let baselines = [{ tableId: 't', handCount: 1 }];
     let beforeTable = null, afterTable = null;
     let acceptedFacts = null, healthRead, before, lastScopedHealth;
@@ -125,7 +131,7 @@ function actualProgress(
     selectableWhileRunning: () => true,
     endedBeforeNextHand: () => false,
     continuouslyActive: createProgressSilenceGuard(45_000),
-    gameFormat: 'mtt',
+    gameFormat,
     CAUSAL_HAND_TIMEOUT_MS: 90_000,
     MAX_GAMEPLAY_SILENCE_MS: 45_000,
     testInfo: { attach: vi.fn(async () => undefined) },
@@ -135,6 +141,96 @@ function actualProgress(
   };
   return new Function(...Object.keys(globals), code)(...Object.values(globals))();
 }
+
+describe('an admitted tournament ends on its only observed hand', () => {
+  const running = {
+    tableId: 't',
+    tournamentId: 'tournament',
+    tournamentStatus: 'RUNNING',
+    currentPlayers: 2,
+    tableStatus: 'running',
+    seatStacks: [1000, 1000],
+  };
+  const ended = {
+    ...running,
+    tournamentStatus: 'COMPLETED',
+    currentPlayers: 1,
+    tableStatus: 'closed',
+    seatStacks: [],
+  };
+  const empty = { tableLiveness: [] };
+  const refusal = new Error('fixed progress deadline');
+
+  async function observe(
+    end = ended,
+    scoped: { tableLiveness: unknown[] } = empty,
+    {
+      gameFormat = 'sng',
+      failure,
+      lastPollAt = 85_001,
+    }: {
+      gameFormat?: 'sng' | 'spin' | 'mtt';
+      failure?: Error;
+      lastPollAt?: number;
+    } = {}
+  ) {
+    vi.spyOn(Date, 'now').mockReturnValue(0);
+    const boardFacts = vi
+      .fn()
+      .mockResolvedValueOnce(new Map([['t', running]]))
+      .mockImplementation(async (ids: string[]) => new Map(ids.map((id) => [id, end])));
+    try {
+      return await actualProgress(
+        { boardFacts },
+        async () => empty,
+        async (callback) => {
+          expect(await callback()).toBe(false);
+          vi.mocked(Date.now).mockReturnValue(lastPollAt);
+          expect(await callback()).toBe(false);
+          throw refusal;
+        },
+        async (deadline) => {
+          expect(deadline).toBe(89_000);
+          if (failure) throw failure;
+          return { healthRead: { scoped, candidates: empty }, baselines: [] };
+        },
+        gameFormat
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }
+
+  it.each(['sng', 'spin', 'mtt'] as const)(
+    'requests independent absence proof for %s only after a proven ending and empty rediscovery',
+    async (gameFormat) => {
+      await expect(observe(ended, empty, { gameFormat })).rejects.toMatchObject({
+        name: 'AbsentCertifiableSubject',
+        evidence: {
+          gameFormat,
+          boardsEndedBeforeNavigation: ['t'],
+          lastScopedHealth: empty,
+          lastCandidateHealth: empty,
+        },
+      });
+    }
+  );
+
+  it('preserves the timeout on an unproved ending or a remaining live table', async () => {
+    await expect(observe({ ...ended, tournamentStatus: 'CANCELLED' })).rejects.toBe(refusal);
+    await expect(observe({ ...ended, tournamentId: 'other' })).rejects.toBe(refusal);
+    await expect(observe(ended, { tableLiveness: [{ tableId: 'other' }] })).rejects.toBe(refusal);
+  });
+
+  it('preserves early interruption while another poll still fits', async () => {
+    await expect(observe(ended, empty, { lastPollAt: 84_999 })).rejects.toBe(refusal);
+  });
+
+  it('preserves an operational error after a proven ending', async () => {
+    const transport = new Error('health read refused');
+    await expect(observe(ended, empty, { failure: transport })).rejects.toBe(transport);
+  });
+});
 
 it('actual progress retires a newly parked candidate and requires a new healthy hand', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(0);

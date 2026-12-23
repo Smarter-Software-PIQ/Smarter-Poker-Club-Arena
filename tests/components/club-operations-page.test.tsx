@@ -241,6 +241,10 @@ describe('the operations workspace reads the club', () => {
     rpcMock.mockResolvedValue({ data: payload(), error: null });
     mount();
     await waitFor(() => expect(screen.getByText('Chip Requests Waiting')).toBeTruthy());
+    const nav = screen.getByRole('navigation', { name: 'Operations Sections' });
+    const targets = Array.from(nav.querySelectorAll('a'), (link) => link.hash);
+    expect(targets).toEqual(['#ops-overview', '#ops-people', '#ops-finance', '#ops-control']);
+    for (const target of targets) expect(document.querySelector(target)).toBeTruthy();
     const cashierAlert = screen.getByText('Chip Requests Waiting').closest('a');
     expect(cashierAlert?.getAttribute('href')).toBe('/clubs/deep-stack-society-11192/cashier');
     const playersAlert = screen.getByText('Membership Requests Waiting').closest('a');

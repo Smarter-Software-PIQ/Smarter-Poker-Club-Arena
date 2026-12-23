@@ -19,6 +19,80 @@
  * the route landed. A guard that never answers still fails the audit, by name.
  */
 
+import type { Frame, Page, Response } from '@playwright/test';
+
+const rosterId = /^(.*\/clubs\/)([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(\/members\/?)$/i;
+
+// LegacyClubToolRedirect first opens the UUID. SlugEnforcer concurrently
+// asks for its public name. Learn that exact mapping from the existing read,
+// before the workspace takes its strict path and preference baseline.
+export function observeRosterDestination(page: Page, route: string) {
+  if (!['players', 'player-sessions'].includes(route) && !/^clubs\/[^/]+\/members$/.test(route))
+    return;
+
+  // A fast replace can finish before the audit even begins checking.
+  let firstRoster: URL | undefined;
+  const remember = (frame: Frame) => {
+    if (firstRoster || frame !== page.mainFrame()) return;
+    const url = new URL(frame.url());
+    if (rosterId.test(url.pathname)) firstRoster = url;
+  };
+  const destinations = new Map<string, string>();
+  const observe = async (response: Response) => {
+    const url = new URL(response.url());
+    if (
+      url.pathname !== '/rest/v1/clubs' ||
+      !response.ok() ||
+      url.searchParams.get('select')?.replaceAll(' ', '') !== 'slug,union_id,is_union'
+    )
+      return;
+    const key = url.searchParams.get('id');
+    if (!key?.startsWith('eq.')) return;
+    // A cancelled read is never a destination. A later completed read can
+    // still provide it, or the original assertion fails on its own budget.
+    const body = await response.json().catch(() => null);
+    const row = Array.isArray(body) ? (body.length === 1 ? body[0] : null) : body;
+    if (row && !row.is_union && typeof row.slug === 'string' && /^[a-z0-9_-]+$/i.test(row.slug))
+      destinations.set(key.slice(3).toLowerCase(), row.slug);
+  };
+  page.on('framenavigated', remember);
+  page.on('response', observe);
+  return async () => {
+    try {
+      const started = new URL(page.url());
+      if (!firstRoster && rosterId.test(started.pathname)) firstRoster = started;
+      if (started.pathname.endsWith('/auth')) return;
+      const deadline = Date.now() + 10_000;
+      await page.waitForURL(
+        (url) => url.origin === started.origin && /\/clubs\/[^/]+\/members\/?$/.test(url.pathname),
+        { timeout: 10_000, waitUntil: 'commit' }
+      );
+      const initial = firstRoster ?? new URL(page.url());
+      const match = rosterId.exec(initial.pathname);
+      if (!match) return;
+      // The navigation can be observed before Playwright has finished
+      // decoding the response. Check both against one bounded deadline.
+      while (Date.now() < deadline) {
+        const current = new URL(page.url());
+        const slug = destinations.get(match[2].toLowerCase());
+        if (
+          current.origin !== initial.origin ||
+          (slug &&
+            current.pathname !== initial.pathname &&
+            current.pathname !== match[1] + slug + match[3])
+        )
+          throw new Error('Roster preference workspace navigated while settling');
+        if (slug && current.pathname === match[1] + slug + match[3]) return;
+        await page.waitForTimeout(100);
+      }
+      throw new Error('The club UUID did not reach its confirmed roster slug');
+    } finally {
+      page.off('response', observe);
+      page.off('framenavigated', remember);
+    }
+  };
+}
+
 export const ACCESS_CHECK_STATUS_TEXT = 'Checking Your Access';
 
 /** The slice of a Playwright Page this needs, so it can be unit tested. */
@@ -91,4 +165,13 @@ export async function captureResponsiveDestination(
       throw new Error(`Roster preference workspace did not settle within ${timeoutMs} ms`);
     await page.waitForTimeout(Math.min(pollMs, remaining().timeout));
   }
+}
+
+// A signed-in member's legacy door can pass through a club UUID and a
+// canonical slug before it reaches its destination. Neither is a resize.
+export function memberDestinationReady(route: string, pathname: string): boolean {
+  if (route === 'invite') return /\/clubs\/[^/]+\/?$/.test(pathname);
+  if (/^clubs\/[^/]+\/cashier-classic$/.test(route))
+    return /\/clubs\/[^/]+\/cashier\/?$/.test(pathname);
+  return true;
 }

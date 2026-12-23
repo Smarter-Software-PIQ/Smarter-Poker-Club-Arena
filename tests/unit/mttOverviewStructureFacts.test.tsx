@@ -272,6 +272,52 @@ describe('live tournament tabs share the committed blind amounts', () => {
     expect(screen.getByText('Running Time').nextElementSibling).toHaveTextContent('Unavailable');
   });
 
+  /* Dan 2026-12-22, on a running add-on event reading "--:--": "the late reg
+     ends clock doesn't count down or work". Its closing time is stamped only
+     when the add-on window opens, after late registration. */
+  it('counts an add-on event down to its close, then says what it is waiting for', async () => {
+    const input = running({ index: 0, small_blind: 100, big_blind: 200, ante: 0 }, 0);
+    const tournament = {
+      ...input.tournament,
+      // The column is text; the page hands it through unparsed.
+      blind_structure: JSON.stringify(input.tournament!.blind_structure),
+      add_on_available: true,
+      addon_period_ends_at: null,
+      late_reg_levels: 1,
+      late_reg_mins: 0,
+      started_at: new Date(epoch - 60_000).toISOString(),
+    } as unknown as typeof input.tournament;
+    const time = () => document.querySelector('.dov-hero__time')?.textContent;
+    const view = render(<DetailOverviewTab {...input} tournament={tournament} />);
+    // Seven minutes left in the last entry level, plus the add-on minute.
+    expect(screen.getByText('Late Reg Ends In')).toBeInTheDocument();
+    expect(time()).toBe('8:00');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(time()).toBe('7:59');
+
+    const stamped = {
+      ...tournament,
+      current_level: 1,
+      addon_period_started_at: new Date(epoch).toISOString(),
+      addon_period_ends_at: new Date(epoch + 43_000).toISOString(),
+    };
+    view.rerender(<DetailOverviewTab {...input} tournament={stamped} />);
+    expect(screen.getByText('Add-On Ends In')).toBeInTheDocument();
+    expect(time()).toBe('0:42');
+
+    // Hands still finishing past the estimate: open, with nothing to count.
+    const draining = {
+      ...tournament,
+      current_level: 1,
+      level_started_at: new Date(epoch - 300_000).toISOString(),
+    };
+    view.rerender(<DetailOverviewTab {...input} tournament={draining} />);
+    expect(time()).toBe('Starting');
+    expect(document.body.textContent).not.toContain('--:--');
+  });
+
   it('counts down late registration rather than the current blind level', async () => {
     const input = running({ index: 0, small_blind: 100, big_blind: 200, ante: 0 }, 0);
     render(

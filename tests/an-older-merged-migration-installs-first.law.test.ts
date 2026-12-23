@@ -30,6 +30,7 @@ import {
   installOlderFirst,
   pendingNewerDrainFiles,
   pendingOlderFiles,
+  BATCH_BUDGET_MS,
   MAX_OLDER,
   ORDER_FLOOR,
 } from '../scripts/ci/install-older-merged-first.mjs';
@@ -142,19 +143,72 @@ describe('the target is sent only after every older file installed', () => {
     expect(code).toBe(3);
   });
 
-  it('a backlog beyond one run is refused with nothing sent and names the oldest file', () => {
-    const many = Array.from({ length: MAX_OLDER + 1 }, (_, i) => `2026112101000${i}_f${i}.sql`);
+  // 2026-12-22: one refused head held 18 merged migrations. A count cap that
+  // sent nothing meant no later run could ever empty the queue.
+  const backlog = Array.from({ length: 18 }, (_, i) => `202611210100${10 + i}_f${i}.sql`);
+  const run = (cost: number, install = backlog) => {
+    let now = 0;
     const sent: string[] = [];
     const lines: string[] = [];
     const code = installOlderFirst({
       target: D,
-      plan: { install: many, windowQueued: [], superseded: [] },
-      send: (f: string) => (sent.push(f), 0),
+      plan: { install, windowQueued: [], superseded: [] },
+      send: (f: string) => ((now += cost), sent.push(f), 0),
       log: (m: string) => lines.push(m),
+      clock: () => now,
     });
-    expect(code).toBe(1);
-    expect(sent).toEqual([]);
-    expect(lines.join('\n')).toContain(`Dispatch apply-merged-migration for ${many[0]} first`);
+    return { code, sent, log: lines.join('\n') };
+  };
+
+  it('a backlog that fits the run installs whole, oldest first, and then the target', () => {
+    const { code, sent } = run(8_000);
+    expect(code).toBe(0);
+    expect(sent).toEqual(backlog);
+  });
+
+  it('a backlog that outlasts the run installs its oldest files, never the target, and the next runs finish it', () => {
+    let left = backlog;
+    let runs = 0;
+    for (; ; runs += 1) {
+      const { code, sent, log } = run(40_000, left);
+      expect(sent).toEqual(left.slice(0, sent.length));
+      expect(sent.length).toBeGreaterThanOrEqual(Math.min(MAX_OLDER, left.length));
+      left = left.slice(sent.length);
+      if (code === 0) break;
+      expect(code).toBe(1);
+      expect(log).toContain(`The next run goes on from ${left[0]}`);
+      expect(runs).toBeLessThan(6);
+    }
+    expect(left).toEqual([]);
+  });
+
+  it('both phases fit the job: queue 15, one admission wait 12, and two batch budgets', () => {
+    expect(15 + 12 + (2 * BATCH_BUDGET_MS) / 60_000).toBeLessThan(35);
+  });
+
+  it('a stranded backlog drains whole after its head is fixed, within the same budget', () => {
+    for (const [cost, count] of [
+      [8_000, 18],
+      [60_000, MAX_OLDER],
+    ]) {
+      let now = 0;
+      const sent: string[] = [];
+      const code = drainNewerBlocked({
+        target: A,
+        plan: {
+          install: backlog,
+          windowQueued: [],
+          superseded: [],
+          deferredByCycle: [],
+          heldByFreeze: false,
+        },
+        send: (f: string) => ((now += cost), sent.push(f), 0),
+        log: () => {},
+        clock: () => now,
+      });
+      expect(code).toBe(0);
+      expect(sent).toEqual(backlog.slice(0, count));
+    }
   });
 
   it('an unreadable history is REFUSED with nothing sent', () => {

@@ -41,6 +41,15 @@ import { getAvatarWithFallback, handleAvatarImageError } from '../utils/avatarGe
 import { LeaderboardPrizeWizard } from '../components/leaderboard/LeaderboardPrizeWizard';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import { LeaderboardSettlementCard } from '../components/leaderboard/LeaderboardSettlementCard';
+import {
+  ChevronIcon,
+  GoldTrophyIcon,
+  HeaderChevronWing,
+  RankShield,
+  SearchGlassIcon,
+  StandingSparkline,
+  TrophyCrestIcon,
+} from '../components/leaderboard/LeaderboardIcons';
 import { ClubPageSection as SpadeConsole } from '../components/club/ClubPageSection';
 import PageBar from '../components/help/PageBar';
 import type { TutorialStep } from '../components/help/PageHelp';
@@ -82,6 +91,47 @@ function formatUtcTimestamp(value: string): string {
     minute: '2-digit',
     timeZone: 'UTC',
   }).format(parsed)} UTC`;
+}
+
+/** Real UTC countdown to the next weekly (Sunday 00:00 UTC) or monthly (1st 00:00 UTC) boundary. */
+function formatRemainingUtcPeriod(period: 'weekly' | 'monthly', nowMs: number): string {
+  const now = new Date(nowMs);
+  let targetMs: number;
+  if (period === 'monthly') {
+    targetMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0);
+  } else {
+    const daysUntilSunday = 7 - now.getUTCDay();
+    targetMs = Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + daysUntilSunday,
+      0,
+      0,
+      0
+    );
+  }
+  const diffMs = Math.max(0, targetMs - nowMs);
+  const totalMinutes = Math.floor(diffMs / 60000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `${days}D ${hours}H Left`;
+  return `${hours}H ${minutes}M Left`;
+}
+
+function computeRowBarPercent(
+  entry: LeaderboardEntry,
+  metric: LeaderboardMetric,
+  leaderPositiveValue: number
+): number {
+  if (metric === 'vpip' || metric === 'pfr') {
+    return Math.max(0, Math.min(100, Math.round(entry.value * 10) / 10));
+  }
+  if (metric === 'roi') {
+    return Math.max(0, Math.min(100, Math.round(Math.max(0, entry.value) * 10) / 10));
+  }
+  if (leaderPositiveValue <= 0 || entry.value <= 0) return 0;
+  return Math.max(4, Math.min(100, Math.round((entry.value / leaderPositiveValue) * 1000) / 10));
 }
 
 const podiumAnimationStyle = {
@@ -127,7 +177,7 @@ const METRIC_OPTIONS: {
 }[] = [
   {
     value: 'profit',
-    label: 'Profit',
+    label: 'Net Profit',
     description: 'Net Chips Won (Winnings Minus Invested)',
     globalSupported: true,
   },
@@ -197,11 +247,11 @@ const LEADERBOARD_TOUR: TutorialStep[] = [
 
 const PAGE_SIZE = 50;
 
-const PERIOD_OPTIONS: { value: LeaderboardPeriod; label: string }[] = [
-  { value: 'daily', label: 'Today' },
-  { value: 'weekly', label: 'This Week' },
-  { value: 'monthly', label: 'This Month' },
-  { value: 'all_time', label: 'All Time' },
+const PERIOD_OPTIONS: { value: LeaderboardPeriod; label: string; ariaLabel: string }[] = [
+  { value: 'daily', label: 'Daily', ariaLabel: 'Today' },
+  { value: 'weekly', label: 'Weekly', ariaLabel: 'This Week' },
+  { value: 'monthly', label: 'Monthly', ariaLabel: 'This Month' },
+  { value: 'all_time', label: 'All-Time', ariaLabel: 'All Time' },
 ];
 
 export default function LeaderboardPage() {
@@ -317,6 +367,17 @@ export default function LeaderboardPage() {
   const [tournamentStats, setTournamentStats] = useState<TournamentStats[]>([]);
   const [tournamentsLoading, setTournamentsLoading] = useState(false);
   const [tournamentError, setTournamentError] = useState<string | null>(null);
+
+  // Option #2 Pro Analytics & Standings UI state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [standingExpanded, setStandingExpanded] = useState(true);
+  const [prizeDrawerOpen, setPrizeDrawerOpen] = useState(false);
+  const [countdownNow, setCountdownNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setCountdownNow(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, []);
 
   // Refs for realtime callbacks to avoid stale closures
   const loadLeaderboardRef = useRef(async (_silent?: boolean, _getIsMounted?: () => boolean) => {});
@@ -1179,8 +1240,36 @@ export default function LeaderboardPage() {
     return allocateTiedPrizePlan(entries, rewardPlan.prizes);
   }, [entries, metric, rewardPlan, scope]);
 
-  const top3 = entries.slice(0, 3);
-  const rest = entries.slice(3);
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredEntries = useMemo(() => {
+    if (!normalizedSearch) return entries;
+    return entries.filter((entry) =>
+      leaderboardDisplayName(entry.username).toLowerCase().includes(normalizedSearch)
+    );
+  }, [entries, normalizedSearch]);
+
+  const filteredTournamentStats = useMemo(() => {
+    if (!normalizedSearch) return tournamentStats;
+    return tournamentStats.filter((stat) =>
+      leaderboardDisplayName(stat.username).toLowerCase().includes(normalizedSearch)
+    );
+  }, [tournamentStats, normalizedSearch]);
+
+  const leaderPositiveValue = useMemo(() => {
+    let maxVal = 0;
+    for (const entry of entries) {
+      if (entry.value > maxVal) maxVal = entry.value;
+    }
+    return maxVal;
+  }, [entries]);
+
+  const currentUserEntry = useMemo(
+    () => (user?.id ? entries.find((entry) => entry.userId === user.id) || null : null),
+    [entries, user?.id]
+  );
+
+  const top3 = normalizedSearch ? [] : filteredEntries.slice(0, 3);
+  const rest = normalizedSearch ? filteredEntries : filteredEntries.slice(3);
 
   // Rate metrics are meaningless without volume, so every row carries the hand
   // count for the selected period, and rows that fail the ROI qualifier say so
@@ -1251,35 +1340,50 @@ export default function LeaderboardPage() {
 
   const renderPodiumPlace = (entry: LeaderboardEntry) => {
     const displayName = leaderboardDisplayName(entry.username);
+    const barPct = computeRowBarPercent(entry, metric, leaderPositiveValue);
     return (
       <div
-        className={`podium-place ${entry.userId === user?.id ? 'current-user' : ''}`}
+        className={`podium-place podium-rank-${entry.rank} ${entry.userId === user?.id ? 'current-user' : ''}`}
+        data-rank={entry.rank}
         onClick={() => navigate(`/profile/${entry.userId}`)}
         onKeyDown={rowKeyActivate(entry.userId)}
         role="button"
         tabIndex={0}
         aria-label={`${getRankLabel(entry.rank)}, ${displayName}, ${formatValue(entry.value, metric)}`}
       >
-        <span className="entry-rank">{getRankLabel(entry.rank)}</span>
-        <PlayerAvatar
-          src={getAvatarWithFallback(entry.avatar, entry.userId, displayName, 36)}
-          name={displayName}
-          size="sm"
-          level={entry.level || 1}
-          showPresence={false}
-          showLevelBadge={false}
-          showVipRing={false}
-        />
+        <span className="entry-rank">
+          <RankShield rank={entry.rank} label={String(entry.rank)} size="row" />
+        </span>
+        <div className="entry-avatar">
+          <PlayerAvatar
+            src={getAvatarWithFallback(entry.avatar, entry.userId, displayName, 36)}
+            name={displayName}
+            size="sm"
+            level={entry.level || 1}
+            showPresence={false}
+            showLevelBadge={false}
+            showVipRing={false}
+          />
+        </div>
         <div className="entry-info">
           <span className="entry-name">
             {noteMark(entry.userId)}
             {displayName}
+            {entry.isVIP && <span className="entry-vip-tag">VIP</span>}
           </span>
-          {entry.isVIP && <span className="entry-vip-tag">VIP</span>}
           {renderRowContext(entry)}
         </div>
+        <div className="entry-rate" aria-hidden="true">
+          <div className="lb-rate-track">
+            <div className="lb-rate-fill" style={{ width: `${barPct}%` }} />
+          </div>
+          <span className="lb-rate-pct">{barPct}%</span>
+        </div>
         <div className={`entry-value ${entry.value >= 0 ? 'positive' : 'negative'}`}>
-          {formatValue(entry.value, metric)}
+          <span className="entry-value-main">
+            {metric === 'profit' && entry.value > 0 ? '+' : ''}
+            {formatValue(entry.value, metric)}
+          </span>
           {renderPrizeBadge(entry)}
           {renderChangeBadge(entry.change)}
         </div>
@@ -1302,12 +1406,95 @@ export default function LeaderboardPage() {
   const activeMetric = METRIC_OPTIONS.find((option) => option.value === metric);
   const programMetricLabel =
     METRIC_OPTIONS.find((option) => option.value === settings?.payout_metric)?.label || 'Profit';
-  const selectedClubName = userClubs.find((club) => club.id === selectedClubId)?.name;
+  const selectedClubRecord = userClubs.find((club) => club.id === selectedClubId) || null;
+  const selectedClubName = selectedClubRecord?.name;
   const selectedClubDisplayName = enumToTitleCase(selectedClubName);
+  const selectedClubCode =
+    selectedClubRecord?.slug ||
+    (selectedClubRecord?.club_id ? String(selectedClubRecord.club_id) : selectedClubId);
   const currentError = activeTab === 'rankings' ? loadError : tournamentError;
   const canExport =
     (entries.length > 0 && activeTab === 'rankings') ||
     (tournamentStats.length > 0 && activeTab === 'tournaments');
+
+  const activePrizePeriod: 'weekly' | 'monthly' = period === 'monthly' ? 'monthly' : 'weekly';
+  const activePrizes = useMemo(() => {
+    if (settlementStatus?.program?.rewards_enabled && settlementStatus.program.prizes?.length) {
+      return settlementStatus.program.prizes;
+    }
+    if (!settings?.rewards_enabled) return [];
+    return activePrizePeriod === 'monthly'
+      ? settings.monthly_prizes || []
+      : settings.weekly_prizes || [];
+  }, [activePrizePeriod, settings, settlementStatus]);
+
+  const activePrizeTotal = useMemo(() => totalPrizePlan(activePrizes), [activePrizes]);
+  const remainingTimeLabel = useMemo(
+    () => formatRemainingUtcPeriod(activePrizePeriod, countdownNow),
+    [activePrizePeriod, countdownNow]
+  );
+
+  const standingProgress = useMemo(() => {
+    if (!userRank) {
+      return {
+        label: 'Top 10 Progress',
+        pct: 0,
+        caption: 'Play Hands To Enter The Ranked Field',
+      };
+    }
+    if (userRank.rank <= 1) {
+      return {
+        label: 'Board Leader',
+        pct: 100,
+        caption: 'Holding #1 On This Leaderboard',
+      };
+    }
+    const targetRank = userRank.rank > 10 ? 10 : userRank.rank > 3 ? 3 : 1;
+    const targetLabel = targetRank === 1 ? 'Top Spot Progress' : `Top ${targetRank} Progress`;
+    const targetEntry =
+      entries.find((entry) => entry.rank <= targetRank && entry.rank === targetRank) ||
+      entries[Math.min(targetRank - 1, entries.length - 1)];
+    if (targetEntry && targetEntry.value > userRank.value && targetEntry.value > 0) {
+      const gap = Math.max(0, targetEntry.value - userRank.value);
+      const pct = Math.max(
+        6,
+        Math.min(98, Math.round((Math.max(0, userRank.value) / targetEntry.value) * 100))
+      );
+      return {
+        label: targetLabel,
+        pct,
+        caption: `Need +${formatValue(gap, metric)} To Reach Top ${targetRank}`,
+      };
+    }
+    const rankPct = Math.max(
+      8,
+      Math.min(96, Math.round((targetRank / Math.max(userRank.rank, targetRank)) * 100))
+    );
+    return {
+      label: targetLabel,
+      pct: rankPct,
+      caption: `Rank #${userRank.rank} Of ${userRank.total.toLocaleString('en-US')}`,
+    };
+  }, [entries, metric, userRank]);
+
+  const standingDisplayName = currentUserEntry
+    ? leaderboardDisplayName(currentUserEntry.username)
+    : leaderboardDisplayName(user?.username || 'You');
+  const standingRatePct = currentUserEntry
+    ? computeRowBarPercent(currentUserEntry, metric, leaderPositiveValue)
+    : null;
+  const standingFormattedValue = userRank
+    ? `${metric === 'profit' && userRank.value > 0 ? '+' : ''}${formatValue(userRank.value, metric)}`
+    : '-';
+  const periodShortTag =
+    period === 'daily' ? '24H' : period === 'weekly' ? '7D' : period === 'monthly' ? '30D' : 'All';
+  const rateColumnLabel =
+    metric === 'vpip' || metric === 'pfr' || metric === 'roi'
+      ? 'Win Rate'
+      : metric === 'hands_played'
+        ? 'Volume'
+        : 'Win Rate';
+  const valueColumnLabel = metric === 'profit' ? 'Status' : activeMetric?.label || 'Status';
 
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     if (scope !== 'my-clubs') return;
@@ -1364,8 +1551,72 @@ export default function LeaderboardPage() {
     }
   };
 
+  const renderRankingRow = (entry: LeaderboardEntry, index: number) => {
+    const displayName = leaderboardDisplayName(entry.username);
+    const barPct = computeRowBarPercent(entry, metric, leaderPositiveValue);
+    const isTop3 = entry.rank >= 1 && entry.rank <= 3;
+    return (
+      <div
+        key={entry.userId}
+        className={`leaderboard-entry ${isTop3 ? `podium-rank-${entry.rank}` : ''} ${entry.userId === user?.id ? 'current-user' : ''}`}
+        data-rank={entry.rank}
+        onClick={() => navigate(`/profile/${entry.userId}`)}
+        onKeyDown={rowKeyActivate(entry.userId)}
+        role="button"
+        tabIndex={0}
+        aria-label={`${getRankLabel(entry.rank)} ${displayName}, ${formatValue(entry.value, metric)}`}
+        style={{ ...rankingRowAnimationStyle(index), cursor: 'pointer' }}
+      >
+        <span className={`entry-rank ${isTop3 ? 'top-3' : ''}`}>
+          <RankShield rank={entry.rank} label={String(entry.rank)} size="row" />
+        </span>
+        <div className="entry-avatar">
+          <img
+            src={getAvatarWithFallback(entry.avatar, entry.userId, displayName || '?', 36)}
+            alt=""
+            loading="lazy"
+            onError={handleAvatarImageError}
+          />
+        </div>
+        <div className="entry-info">
+          <span className="entry-name">
+            {noteMark(entry.userId)}
+            {displayName}
+            {entry.isVIP && <span className="entry-vip-tag">VIP</span>}
+            {entry.change != null && entry.change >= 3 && (
+              <span className="hot-streak-badge" title="Hot Streak: Climbing Fast">
+                Rising
+              </span>
+            )}
+          </span>
+          {renderRowContext(entry)}
+        </div>
+        <div className="entry-rate" aria-hidden="true">
+          <div className="lb-rate-track">
+            <div className="lb-rate-fill" style={{ width: `${barPct}%` }} />
+          </div>
+          <span className="lb-rate-pct">{barPct}%</span>
+        </div>
+        <div className={`entry-value ${entry.value >= 0 ? 'positive' : 'negative'}`}>
+          <span className="entry-value-main">
+            {metric === 'profit' && entry.value > 0 ? '+' : ''}
+            {formatValue(entry.value, metric)}
+          </span>
+          {renderPrizeBadge(entry)}
+          {renderChangeBadge(entry.change)}
+        </div>
+      </div>
+    );
+  };
+
+  const showStickyPrizeBar =
+    activeTab === 'rankings' && scope === 'my-clubs' && Boolean(selectedClubId);
+
   return (
-    <div className="leaderboard-page" data-arena-surface="leaderboard-console">
+    <div
+      className={`leaderboard-page ${showStickyPrizeBar ? 'has-sticky-prize-bar' : ''}`}
+      data-arena-surface="leaderboard-console"
+    >
       <PageBar
         title="Leaderboards"
         titleAs={false}
@@ -1374,7 +1625,7 @@ export default function LeaderboardPage() {
       />
       <SpadeConsole
         className="lb-console"
-        title="Leaderboards"
+        title="Club Arena Leaderboard"
         titleAs="h1"
         titleId="leaderboard-title"
         subtitle={
@@ -1388,7 +1639,7 @@ export default function LeaderboardPage() {
               : 'Live'
         }
         pillInk={currentError ? 'red' : 'green'}
-        aria-labelledby="leaderboard-title"
+        aria-label="Leaderboards"
         aria-busy={
           clubsLoading ||
           (activeTab === 'rankings' ? loading : tournamentsLoading) ||
@@ -1397,153 +1648,584 @@ export default function LeaderboardPage() {
             (settingsLoading || settlementLoading || programHistoryLoading))
         }
       >
-        <div className="lb-live-rail" aria-live="polite">
-          <span>
-            {isRefreshing
-              ? 'Refreshing Board'
-              : currentError
-                ? 'Update Delayed'
-                : `Updated ${lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
-          </span>
-          {activeTab === 'rankings' && windowLabel && (
-            <span className="lb-window-label" title="The Snapshot This Period Is Measured From">
-              {windowLabel}
-            </span>
-          )}
-        </div>
-        {activeTab === 'rankings' && (
-          <div className="lb-telemetry" role="group" aria-label="Current Leaderboard Summary">
-            <div>
-              <span className="lb-telemetry-label">Field</span>
-              <strong>{totalRanked != null ? compactChips(totalRanked) : '-'}</strong>
-              <span>Ranked Players</span>
-            </div>
-            <div>
-              <span className="lb-telemetry-label">Your Position</span>
-              <strong>{userRank ? getRankLabel(userRank.rank) : '-'}</strong>
-              <span>
-                {userRank ? `Of ${userRank.total.toLocaleString('en-US')}` : 'Enter The Field'}
-              </span>
-              {userRankError && (
-                <span className="lb-position-warning" role="status">
-                  {userRank
-                    ? 'Your Position Could Not Be Refreshed. Showing The Last Verified Position.'
-                    : 'Your Position Could Not Be Loaded.'}
-                  <button type="button" onClick={retryUserRank} disabled={userRankLoading}>
-                    Retry Position
-                  </button>
+        {/* ── 1. COMPACT METALLIC HEADER CREST & CLUB SELECTOR PILL ── */}
+        <div className="lb-masthead">
+          <div className="lb-crest-ornament" aria-hidden="true">
+            <span className="lb-crest-line" />
+            <TrophyCrestIcon className="lb-crest-trophy" />
+            <span className="lb-crest-line" />
+          </div>
+          <div className="lb-title-wings" aria-hidden="true">
+            <HeaderChevronWing side="left" />
+            <HeaderChevronWing side="right" />
+          </div>
+          <div className="lb-club-pill-row">
+            <div className="lb-club-pill">
+              <span className="lb-club-pill-prefix">{scope === 'global' ? 'Arena:' : 'Club:'}</span>
+              {scope === 'global' ? (
+                <span className="lb-club-pill-name">All Club Arena</span>
+              ) : userClubs.length > 1 ? (
+                <div className="lb-club-select-wrap">
+                  <select
+                    aria-label="Club"
+                    value={selectedClubId || ''}
+                    onChange={(e) => selectClub(e.target.value)}
+                  >
+                    {userClubs.map((club) => (
+                      <option key={club.id} value={club.id}>
+                        {enumToTitleCase(club.name)}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronIcon direction="down" className="lb-club-pill-chevron" />
+                </div>
+              ) : (
+                <span className="lb-club-readout lb-club-pill-name">
+                  {selectedClubDisplayName || 'My Club'}
+                </span>
+              )}
+              {scope === 'my-clubs' && selectedClubCode && (
+                <span className="lb-club-pill-code" title={selectedClubCode}>
+                  · {selectedClubCode}
                 </span>
               )}
             </div>
-            <div>
-              <span className="lb-telemetry-label">Measured By</span>
-              <strong>{activeMetric?.label || 'Profit'}</strong>
-              <span>Ranking Signal</span>
-            </div>
           </div>
-        )}
+        </div>
 
-        <section className="lb-control-deck" aria-label="Leaderboard Controls">
-          <div className="lb-control-header">
-            <div className="leaderboard-tabs" role="tablist" aria-label="Leaderboard Views">
-              <button
-                id="leaderboard-rankings-tab"
-                className={`tab-btn ${activeTab === 'rankings' ? 'active' : ''}`}
-                onClick={() => setActiveTab('rankings')}
-                onKeyDown={handleTabKeyDown}
-                role="tab"
-                aria-selected={activeTab === 'rankings'}
-                aria-controls="leaderboard-content-panel"
-                tabIndex={activeTab === 'rankings' ? 0 : -1}
-              >
-                Rankings
-              </button>
-              {scope === 'my-clubs' && (
-                <button
-                  id="leaderboard-tournaments-tab"
-                  className={`tab-btn ${activeTab === 'tournaments' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('tournaments')}
-                  onKeyDown={handleTabKeyDown}
-                  role="tab"
-                  aria-selected={activeTab === 'tournaments'}
-                  aria-controls="leaderboard-content-panel"
-                  tabIndex={activeTab === 'tournaments' ? 0 : -1}
-                >
-                  Tournament Stats
-                </button>
-              )}
-            </div>
-            <div className="lb-control-actions">
-              {ownerToolsError && (
-                <button
-                  className="lb-action-btn"
-                  onClick={() => void loadUserClubs(() => isMountedRef.current)}
-                  title={enumToTitleCase(ownerToolsError)}
-                >
-                  Retry Owner Tools
-                </button>
-              )}
-              {settingsError && scope !== 'global' && activeTab === 'rankings' && (
-                <button
-                  className="lb-action-btn lb-action-prize"
-                  onClick={() => setSettingsReloadKey((value) => value + 1)}
-                  title={enumToTitleCase(settingsError)}
-                >
-                  Retry Prize Setup
-                </button>
-              )}
-              {canManagePrizes && scope !== 'global' && activeTab === 'rankings' && (
-                <button
-                  className="lb-action-btn lb-action-prize"
-                  onClick={() => {
-                    if (!settings) return;
-                    setEditingSettings(settings);
-                    setShowSettings(true);
-                  }}
-                  title="Set Up Leaderboard Prizes"
-                  disabled={settingsLoading || !settings}
-                >
-                  {settingsLoading
-                    ? 'Loading Prize Setup'
-                    : settings?.setup_complete
-                      ? 'Review Prize Setup'
-                      : 'Set Up Prizes'}
-                </button>
-              )}
-              {canExport && (
-                <button className="lb-action-btn" onClick={exportLeaderboard}>
-                  Export CSV
-                </button>
-              )}
-            </div>
-          </div>
+        {/* ── RESPONSIVE 2-COLUMN SPLIT DASHBOARD (STACKED ON MOBILE, 65/35 ON >= 1024px) ── */}
+        <div className="lb-dashboard-grid">
+          {/* ── 2. COLLAPSIBLE "YOUR STANDING" SUMMARY CARD (TOP ON MOBILE, RIGHT SIDEBAR ON DESKTOP) ── */}
+          {activeTab === 'rankings' && (
+            <aside className="lb-sidebar-standing" aria-label="Your Standing Summary">
+              <section className="lb-standing-card lb-metallic-panel">
+                <div className="lb-standing-head">
+                  <span className="lb-standing-kicker">Your Standing</span>
+                  <button
+                    type="button"
+                    className="lb-standing-toggle"
+                    aria-expanded={standingExpanded}
+                    aria-controls="lb-standing-body"
+                    aria-label={
+                      standingExpanded ? 'Collapse Your Standing' : 'Expand Your Standing'
+                    }
+                    onClick={() => setStandingExpanded((open) => !open)}
+                  >
+                    <ChevronIcon direction={standingExpanded ? 'down' : 'up'} />
+                  </button>
+                </div>
 
-          <div className="leaderboard-filters">
-            <div className="lb-control-group lb-arena-group">
-              <span className="lb-control-label">Arena</span>
-              <div className="lb-arena-controls">
-                {/* Club Selector (club scope, multiple clubs) */}
-                {scope === 'my-clubs' && userClubs.length > 1 && (
-                  <div className="filter-group">
-                    <select
-                      aria-label="Club"
-                      value={selectedClubId || ''}
-                      onChange={(e) => selectClub(e.target.value)}
-                    >
-                      {userClubs.map((club) => (
-                        <option key={club.id} value={club.id}>
-                          {enumToTitleCase(club.name)}
-                        </option>
-                      ))}
-                    </select>
+                <div
+                  id="lb-standing-body"
+                  className={`lb-standing-body ${standingExpanded ? 'is-open' : 'is-collapsed'}`}
+                >
+                  <div className="lb-standing-main">
+                    <div className="lb-standing-identity">
+                      <RankShield
+                        rank={userRank?.rank ?? null}
+                        label={userRank ? `#${userRank.rank}` : '#-'}
+                        size="hero"
+                      />
+                      <div className="lb-standing-avatar">
+                        <img
+                          src={getAvatarWithFallback(
+                            currentUserEntry?.avatar || user?.avatar_url,
+                            user?.id || 'self',
+                            standingDisplayName,
+                            48
+                          )}
+                          alt=""
+                          onError={handleAvatarImageError}
+                        />
+                      </div>
+                      <div className="lb-standing-user">
+                        <strong className="lb-standing-name">You ({standingDisplayName})</strong>
+                        <span className="lb-standing-tier">
+                          {currentUserEntry?.isVIP
+                            ? 'VIP Member'
+                            : `Level ${currentUserEntry?.level || 1}`}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="lb-standing-progress">
+                      <div className="lb-progress-meta">
+                        <span>{standingProgress.label}:</span>
+                        <strong>{standingProgress.pct}%</strong>
+                      </div>
+                      <div
+                        className="lb-progress-track"
+                        role="progressbar"
+                        aria-valuenow={standingProgress.pct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={standingProgress.label}
+                      >
+                        <div
+                          className="lb-progress-fill"
+                          style={{ width: `${standingProgress.pct}%` }}
+                        >
+                          {standingProgress.pct > 0 && <span className="lb-progress-orb" />}
+                        </div>
+                      </div>
+                      <span className="lb-progress-caption">{standingProgress.caption}</span>
+                    </div>
+
+                    {userRankError && (
+                      <span className="lb-position-warning" role="status">
+                        {userRank
+                          ? 'Your Position Could Not Be Refreshed. Showing The Last Verified Position.'
+                          : 'Your Position Could Not Be Loaded.'}
+                        <button type="button" onClick={retryUserRank} disabled={userRankLoading}>
+                          Retry Position
+                        </button>
+                      </span>
+                    )}
                   </div>
-                )}
 
-                {scope === 'my-clubs' && userClubs.length <= 1 && (
-                  <span className="lb-club-readout">{selectedClubDisplayName || 'My Club'}</span>
-                )}
+                  <div className="lb-standing-chart-inline">
+                    <StandingSparkline
+                      value={userRank?.value ?? currentUserEntry?.value ?? null}
+                      change={currentUserEntry?.change ?? null}
+                      formattedValue={standingFormattedValue}
+                      periodTag={periodShortTag}
+                    />
+                  </div>
+                </div>
 
-                {/* Scope Toggle */}
+                <div
+                  className="lb-standing-footer lb-telemetry"
+                  role="group"
+                  aria-label="Current Leaderboard Summary"
+                >
+                  <div className="lb-telemetry-item">
+                    <strong>
+                      {currentUserEntry?.hands != null
+                        ? compactChips(currentUserEntry.hands)
+                        : totalRanked != null
+                          ? compactChips(totalRanked)
+                          : '-'}
+                    </strong>
+                    <span>{currentUserEntry?.hands != null ? 'Hands' : 'Ranked'}</span>
+                  </div>
+                  <span className="lb-telemetry-dot" aria-hidden="true" />
+                  <div className="lb-telemetry-item">
+                    <strong>
+                      {standingRatePct != null
+                        ? `${standingRatePct}%`
+                        : activeMetric?.label || 'Profit'}
+                    </strong>
+                    <span>{standingRatePct != null ? 'Win Rate' : 'Signal'}</span>
+                  </div>
+                  <span className="lb-telemetry-dot" aria-hidden="true" />
+                  <div className="lb-telemetry-item">
+                    <strong>{userRank ? `Rank ${getRankLabel(userRank.rank)}` : 'Unranked'}</strong>
+                    <span>
+                      {userRank
+                        ? `Of ${userRank.total.toLocaleString('en-US')}`
+                        : 'Enter The Field'}
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              {/* Desktop-only dedicated Weekly Performance chart card */}
+              <section
+                className="lb-desktop-chart-card lb-metallic-panel"
+                aria-label="Weekly Performance"
+              >
+                <div className="lb-standing-head">
+                  <span className="lb-standing-kicker">Weekly Performance</span>
+                  <span className="lb-desktop-chart-pill">{activeMetric?.label || 'Profit'}</span>
+                </div>
+                <div className="lb-desktop-chart-body">
+                  <StandingSparkline
+                    value={userRank?.value ?? currentUserEntry?.value ?? null}
+                    change={currentUserEntry?.change ?? null}
+                    formattedValue={standingFormattedValue}
+                    periodTag={periodShortTag}
+                  />
+                </div>
+              </section>
+            </aside>
+          )}
+
+          {/* ── LEFT COLUMN (65% ON DESKTOP): SEARCH, FILTERS & RANKED LEADERBOARD LIST ── */}
+          <div className="lb-main-column">
+            {/* ── 3. SEARCH & FILTER CONTROLS ── */}
+            <section className="lb-control-deck" aria-label="Leaderboard Controls">
+              <div className="lb-search-wrap">
+                <SearchGlassIcon className="lb-search-icon" />
+                <input
+                  type="search"
+                  className="lb-search-input"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search Players..."
+                  aria-label="Search Players"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="lb-search-clear"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear Search"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {activeTab === 'rankings' && (
+                <div className="lb-metric-pills" role="group" aria-label="Ranking Metrics">
+                  {visibleMetricOptions.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`lb-filter-chip ${metric === opt.value ? 'active' : ''}`}
+                      title={opt.description}
+                      onClick={() => {
+                        metricChosenRef.current = true;
+                        chooseMetric(opt.value);
+                      }}
+                      aria-pressed={metric === opt.value}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {activeTab === 'rankings' && (
+                <div className="lb-period-group">
+                  <div className="lb-timeframe-segmented" role="group" aria-label="Timeframe">
+                    {PERIOD_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`lb-timeframe-btn ${period === opt.value ? 'active' : ''}`}
+                        aria-label={opt.ariaLabel}
+                        onClick={() => {
+                          setPeriod(opt.value);
+                          setPeriodOffset(0);
+                        }}
+                        aria-pressed={period === opt.value}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'tournaments' && (
+                <p className="lb-period-note">All Recorded Tournaments</p>
+              )}
+            </section>
+
+            {currentError &&
+              ((activeTab === 'rankings' && entries.length > 0) ||
+                (activeTab === 'tournaments' && tournamentStats.length > 0)) && (
+                <div className="lb-refresh-warning" role="status">
+                  <div>
+                    <strong>Live Update Delayed</strong>
+                    <span>Showing The Last Verified Board.</span>
+                  </div>
+                  <button type="button" onClick={retryCurrentView}>
+                    Retry Now
+                  </button>
+                </div>
+              )}
+
+            {/* ── 4. HIGH-DENSITY RANKED LEADERBOARD LIST ── */}
+            <div
+              id="leaderboard-content-panel"
+              className="leaderboard-list"
+              role="tabpanel"
+              aria-labelledby={`leaderboard-${activeTab}-tab`}
+              aria-busy={
+                clubsLoading ||
+                (activeTab === 'rankings'
+                  ? loading || isRefreshing
+                  : tournamentsLoading || isRefreshing)
+              }
+            >
+              {clubsLoading && scope === 'my-clubs' ? (
+                <p className="lb-loading" role="status">
+                  Loading Your Clubs...
+                </p>
+              ) : scope === 'my-clubs' && clubsError ? (
+                <div className="empty-state lb-error-state" role="alert">
+                  <p>Your Club List Could Not Be Loaded.</p>
+                  <p className="empty-sub">Your Memberships Are Safe. Retry To Check Them Again.</p>
+                  <button
+                    className="join-club-btn"
+                    onClick={() => loadUserClubs(() => isMountedRef.current)}
+                  >
+                    Retry Club List
+                  </button>
+                </div>
+              ) : scope === 'my-clubs' && userClubs.length === 0 ? (
+                <div className="empty-state">
+                  <p>Join A Club To See Leaderboard Rankings, Or Switch To Global.</p>
+                  <button className="join-club-btn" onClick={() => navigate('/clubs')}>
+                    Browse Clubs
+                  </button>
+                </div>
+              ) : activeTab === 'rankings' && loading ? (
+                <p className="lb-loading" role="status">
+                  Loading Rankings...
+                </p>
+              ) : activeTab === 'rankings' && loadError && entries.length === 0 ? (
+                <div className="empty-state lb-error-state" role="alert">
+                  <p>Rankings Could Not Be Loaded.</p>
+                  <p className="empty-sub">Check Your Connection And Try Again.</p>
+                  <button className="join-club-btn" onClick={retryCurrentView}>
+                    Retry Rankings
+                  </button>
+                </div>
+              ) : activeTab === 'rankings' && entries.length === 0 ? (
+                <div className="empty-state">
+                  <p>No Rankings Yet For This Period.</p>
+                  <p className="empty-sub">Start Playing To Climb The Leaderboard.</p>
+                  <button className="join-club-btn" onClick={() => navigate('/')}>
+                    Find A Table
+                  </button>
+                </div>
+              ) : activeTab === 'rankings' && filteredEntries.length === 0 ? (
+                <div className="empty-state">
+                  <p>No Players Match Your Search.</p>
+                  <button className="join-club-btn" onClick={() => setSearchQuery('')}>
+                    Clear Search
+                  </button>
+                </div>
+              ) : activeTab === 'tournaments' && tournamentsLoading ? (
+                <p className="lb-loading" role="status">
+                  Loading Tournament Stats...
+                </p>
+              ) : activeTab === 'tournaments' && tournamentError && tournamentStats.length === 0 ? (
+                <div className="empty-state lb-error-state" role="alert">
+                  <p>Tournament Stats Could Not Be Loaded.</p>
+                  <p className="empty-sub">Check Your Connection And Try Again.</p>
+                  <button className="join-club-btn" onClick={retryCurrentView}>
+                    Retry Tournament Stats
+                  </button>
+                </div>
+              ) : activeTab === 'tournaments' && tournamentStats.length === 0 ? (
+                <div className="empty-state">
+                  <p>No Tournament Stats Yet.</p>
+                  <p className="empty-sub">Register For A Tournament To See Your Stats.</p>
+                </div>
+              ) : activeTab === 'rankings' && filteredEntries.length > 0 ? (
+                <>
+                  <div className="lb-list-columns" aria-hidden="true">
+                    <span>Rank</span>
+                    <span>Player</span>
+                    <span className="lb-col-rate">{rateColumnLabel}</span>
+                    <span className="lb-col-value">{valueColumnLabel}</span>
+                  </div>
+
+                  {/* ── TOP 3 METALLIC PODIUM ROWS (GOLD / SILVER / BRONZE) ── */}
+                  {top3.length >= 3 && (
+                    <div className="podium-section" style={podiumAnimationStyle}>
+                      {top3.map((entry) => (
+                        <div key={entry.userId}>{renderPodiumPlace(entry)}</div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Show top 3 as list rows if less than 3 total */}
+                  {top3.length > 0 &&
+                    top3.length < 3 &&
+                    top3.map((entry, index) => renderRankingRow(entry, index))}
+
+                  {/* ── REMAINING RANKINGS (4th+) ── */}
+                  <Virtuoso
+                    useWindowScroll
+                    data={rest}
+                    computeItemKey={(_index, item) => item.userId}
+                    itemContent={(index: number, entry: LeaderboardEntry) =>
+                      renderRankingRow(entry, index)
+                    }
+                  />
+
+                  {!normalizedSearch && totalRanked != null && entries.length < totalRanked && (
+                    <button
+                      className="lb-load-more"
+                      onClick={loadMore}
+                      disabled={loadingMore}
+                      aria-label={`Load More, Showing ${entries.length} Of ${totalRanked}`}
+                    >
+                      {loadingMore
+                        ? 'Loading...'
+                        : `Show More (${entries.length.toLocaleString('en-US')} Of ${totalRanked.toLocaleString('en-US')})`}
+                    </button>
+                  )}
+
+                  {/* Ranked, but below the visible cut - pin their own row */}
+                  {!normalizedSearch && userRank && !entries.some((e) => e.userId === user?.id) && (
+                    <>
+                      <div className="rankings-divider">
+                        <span>Your Position</span>
+                      </div>
+                      <div
+                        className="leaderboard-entry current-user pinned-self"
+                        onClick={() => user?.id && navigate(`/profile/${user.id}`)}
+                        onKeyDown={user?.id ? rowKeyActivate(user.id) : undefined}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Your Position, ${getRankLabel(userRank.rank)}, ${formatValue(userRank.value, metric)}`}
+                        style={{ cursor: 'pointer' }}
+                      >
+                        <span className="entry-rank">
+                          <RankShield
+                            rank={userRank.rank}
+                            label={String(userRank.rank)}
+                            size="row"
+                          />
+                        </span>
+                        <div className="entry-avatar">
+                          <img
+                            src={getAvatarWithFallback(
+                              user?.avatar_url,
+                              user?.id || 'self',
+                              'You',
+                              36
+                            )}
+                            alt=""
+                            loading="lazy"
+                            onError={handleAvatarImageError}
+                          />
+                        </div>
+                        <div className="entry-info">
+                          <span className="entry-name">You</span>
+                          <span className="entry-subline">
+                            Of {userRank.total.toLocaleString('en-US')} Ranked
+                          </span>
+                        </div>
+                        <div className="entry-rate" aria-hidden="true" />
+                        <div
+                          className={`entry-value ${userRank.value >= 0 ? 'positive' : 'negative'}`}
+                        >
+                          <span className="entry-value-main">
+                            {metric === 'profit' && userRank.value > 0 ? '+' : ''}
+                            {formatValue(userRank.value, metric)}
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : activeTab === 'tournaments' && filteredTournamentStats.length > 0 ? (
+                <div className="tournament-stats-scroll">
+                  <div className="tournament-stats-header">
+                    <div className="stats-column-header">Player</div>
+                    <div className="stats-column-header">Tournaments</div>
+                    <div className="stats-column-header">Wins</div>
+                    <div className="stats-column-header">Final Tables</div>
+                    <div className="stats-column-header">ITM</div>
+                    <div className="stats-column-header">Total Prizes</div>
+                    <div className="stats-column-header">ROI</div>
+                    <div className="stats-column-header">Biggest Win</div>
+                  </div>
+
+                  <Virtuoso
+                    useWindowScroll
+                    data={filteredTournamentStats}
+                    computeItemKey={(_index, item) => item.userId}
+                    itemContent={(index: number, stat: TournamentStats) => (
+                      <div
+                        className={`tournament-stats-entry ${index < 12 ? `animate-fade-in-up stagger-${Math.min(index + 1, 10)}` : ''} ${stat.userId === user?.id ? 'current-user' : ''}`}
+                        onClick={() => navigate(`/profile/${stat.userId}`)}
+                        onKeyDown={rowKeyActivate(stat.userId)}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Rank ${index + 1}, ${leaderboardDisplayName(stat.username)}, ${stat.totalPrizes.toLocaleString()} Total Prizes`}
+                        style={{ cursor: 'pointer' }}
+                      >
+                        <div className="stats-cell player-cell">
+                          <span className="rank-badge">#{index + 1}</span>
+                          <div className="entry-avatar">
+                            <img
+                              src={getAvatarWithFallback(
+                                stat.avatar,
+                                stat.userId,
+                                leaderboardDisplayName(stat.username) || '?',
+                                36
+                              )}
+                              alt=""
+                              loading="lazy"
+                              onError={handleAvatarImageError}
+                            />
+                          </div>
+                          <span className="player-name">
+                            {noteMark(stat.userId)}
+                            {leaderboardDisplayName(stat.username)}
+                          </span>
+                        </div>
+                        <div className="stats-cell" data-label="Tournaments">
+                          {compactChips(stat.tournamentsPlayed)}
+                        </div>
+                        <div className="stats-cell wins" data-label="Wins">
+                          {compactChips(stat.wins)}
+                        </div>
+                        <div className="stats-cell" data-label="Final Tables">
+                          {compactChips(stat.finalTables)}
+                        </div>
+                        <div className="stats-cell" data-label="ITM">
+                          {compactChips(stat.itmFinishes)}
+                        </div>
+                        <div className="stats-cell prizes" data-label="Total Prizes">
+                          {compactChips(stat.totalPrizes)}
+                        </div>
+                        <div
+                          className={`stats-cell roi ${stat.roi >= 0 ? 'positive' : 'negative'}`}
+                          data-label="ROI"
+                        >
+                          {Math.trunc(stat.roi * 10) / 10}%
+                        </div>
+                        <div className="stats-cell biggest" data-label="Biggest Win">
+                          {compactChips(stat.biggestWin)}
+                        </div>
+                      </div>
+                    )}
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            {/* ── SECONDARY BOARD CONTROLS (SCOPE, TABS, HISTORY STEPPER, OWNER TOOLS) ── */}
+            <div className="lb-secondary-deck">
+              <div className="lb-utility-strip">
+                <div className="leaderboard-tabs" role="tablist" aria-label="Leaderboard Views">
+                  <button
+                    id="leaderboard-rankings-tab"
+                    className={`tab-btn ${activeTab === 'rankings' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('rankings')}
+                    onKeyDown={handleTabKeyDown}
+                    role="tab"
+                    aria-selected={activeTab === 'rankings'}
+                    aria-controls="leaderboard-content-panel"
+                    tabIndex={activeTab === 'rankings' ? 0 : -1}
+                  >
+                    Rankings
+                  </button>
+                  {scope === 'my-clubs' && (
+                    <button
+                      id="leaderboard-tournaments-tab"
+                      className={`tab-btn ${activeTab === 'tournaments' ? 'active' : ''}`}
+                      onClick={() => setActiveTab('tournaments')}
+                      onKeyDown={handleTabKeyDown}
+                      role="tab"
+                      aria-selected={activeTab === 'tournaments'}
+                      aria-controls="leaderboard-content-panel"
+                      tabIndex={activeTab === 'tournaments' ? 0 : -1}
+                    >
+                      Tournament Stats
+                    </button>
+                  )}
+                </div>
+
                 <div className="filter-group scope-toggle">
                   <button
                     className={scope === 'my-clubs' ? 'active' : ''}
@@ -1560,30 +2242,73 @@ export default function LeaderboardPage() {
                     Global
                   </button>
                 </div>
-              </div>
-            </div>
 
-            {/* Period Selector */}
-            {activeTab === 'rankings' && (
-              <div className="lb-control-group lb-period-group">
-                <span className="lb-control-label">Period</span>
-                <div className="filter-group lb-chip-bar">
-                  {PERIOD_OPTIONS.map((opt) => (
+                <div className="lb-control-actions">
+                  {ownerToolsError && (
                     <button
-                      key={opt.value}
-                      className={`lb-filter-chip ${period === opt.value ? 'active' : ''}`}
-                      onClick={() => {
-                        setPeriod(opt.value);
-                        setPeriodOffset(0);
-                      }}
-                      aria-pressed={period === opt.value}
+                      className="lb-action-btn"
+                      onClick={() => void loadUserClubs(() => isMountedRef.current)}
+                      title={enumToTitleCase(ownerToolsError)}
                     >
-                      {opt.label}
+                      Retry Owner Tools
                     </button>
-                  ))}
+                  )}
+                  {settingsError && scope !== 'global' && activeTab === 'rankings' && (
+                    <button
+                      className="lb-action-btn lb-action-prize"
+                      onClick={() => setSettingsReloadKey((value) => value + 1)}
+                      title={enumToTitleCase(settingsError)}
+                    >
+                      Retry Prize Setup
+                    </button>
+                  )}
+                  {canManagePrizes && scope !== 'global' && activeTab === 'rankings' && (
+                    <button
+                      className="lb-action-btn lb-action-prize"
+                      onClick={() => {
+                        if (!settings) return;
+                        setEditingSettings(settings);
+                        setShowSettings(true);
+                      }}
+                      title="Set Up Leaderboard Prizes"
+                      disabled={settingsLoading || !settings}
+                    >
+                      {settingsLoading
+                        ? 'Loading Prize Setup'
+                        : settings?.setup_complete
+                          ? 'Review Prize Setup'
+                          : 'Set Up Prizes'}
+                    </button>
+                  )}
+                  {canExport && (
+                    <button className="lb-action-btn" onClick={exportLeaderboard}>
+                      Export CSV
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {activeTab === 'rankings' && (
+                <div className="lb-live-rail" aria-live="polite">
+                  <span>
+                    {isRefreshing
+                      ? 'Refreshing Board'
+                      : currentError
+                        ? 'Update Delayed'
+                        : `Updated ${lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
+                  </span>
+                  {windowLabel && (
+                    <span
+                      className="lb-window-label"
+                      title="The Snapshot This Period Is Measured From"
+                    >
+                      {windowLabel}
+                    </span>
+                  )}
                   {period !== 'all_time' && (
                     <div className="lb-period-stepper">
                       <button
+                        type="button"
                         className="lb-step-btn"
                         onClick={() => setPeriodOffset((o) => o - 1)}
                         title="Previous Period"
@@ -1599,6 +2324,7 @@ export default function LeaderboardPage() {
                             : `${Math.abs(periodOffset)} Periods Ago`}
                       </span>
                       <button
+                        type="button"
                         className="lb-step-btn"
                         onClick={() => setPeriodOffset((o) => Math.min(0, o + 1))}
                         disabled={periodOffset >= 0}
@@ -1610,568 +2336,370 @@ export default function LeaderboardPage() {
                     </div>
                   )}
                 </div>
-              </div>
-            )}
-
-            {/* Metric Selector */}
-            {activeTab === 'rankings' && (
-              <div className="lb-control-group lb-metric-group">
-                <div className="lb-metric-heading">
-                  <span className="lb-control-label">Ranking Signal</span>
-                  <span>{activeMetric?.description}</span>
-                </div>
-                <div className="filter-group lb-chip-bar lb-chip-scroll">
-                  {visibleMetricOptions.map((opt) => (
-                    <button
-                      key={opt.value}
-                      className={`lb-filter-chip ${metric === opt.value ? 'active' : ''}`}
-                      title={opt.description}
-                      onClick={() => {
-                        metricChosenRef.current = true;
-                        chooseMetric(opt.value);
-                      }}
-                      aria-pressed={metric === opt.value}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {activeTab === 'tournaments' && (
-              <p className="lb-period-note">All Recorded Tournaments</p>
-            )}
+              )}
+            </div>
           </div>
-        </section>
 
-        {currentError &&
-          ((activeTab === 'rankings' && entries.length > 0) ||
-            (activeTab === 'tournaments' && tournamentStats.length > 0)) && (
-            <div className="lb-refresh-warning" role="status">
-              <div>
-                <strong>Live Update Delayed</strong>
-                <span>Showing The Last Verified Board.</span>
-              </div>
-              <button onClick={retryCurrentView}>Retry Now</button>
-            </div>
-          )}
-
-        {/* Leaderboard Content */}
-        <div
-          id="leaderboard-content-panel"
-          className="leaderboard-list"
-          role="tabpanel"
-          aria-labelledby={`leaderboard-${activeTab}-tab`}
-          aria-busy={
-            clubsLoading ||
-            (activeTab === 'rankings'
-              ? loading || isRefreshing
-              : tournamentsLoading || isRefreshing)
-          }
-        >
-          {clubsLoading && scope === 'my-clubs' ? (
-            <p className="lb-loading" role="status">
-              Loading Your Clubs...
-            </p>
-          ) : scope === 'my-clubs' && clubsError ? (
-            <div className="empty-state lb-error-state" role="alert">
-              <p>Your Club List Could Not Be Loaded.</p>
-              <p className="empty-sub">Your Memberships Are Safe. Retry To Check Them Again.</p>
-              <button
-                className="join-club-btn"
-                onClick={() => loadUserClubs(() => isMountedRef.current)}
-              >
-                Retry Club List
-              </button>
-            </div>
-          ) : scope === 'my-clubs' && userClubs.length === 0 ? (
-            <div className="empty-state">
-              <p>Join A Club To See Leaderboard Rankings, Or Switch To Global.</p>
-              <button className="join-club-btn" onClick={() => navigate('/clubs')}>
-                Browse Clubs
-              </button>
-            </div>
-          ) : activeTab === 'rankings' && loading ? (
-            <p className="lb-loading" role="status">
-              Loading Rankings...
-            </p>
-          ) : activeTab === 'rankings' && loadError && entries.length === 0 ? (
-            <div className="empty-state lb-error-state" role="alert">
-              <p>Rankings Could Not Be Loaded.</p>
-              <p className="empty-sub">Check Your Connection And Try Again.</p>
-              <button className="join-club-btn" onClick={retryCurrentView}>
-                Retry Rankings
-              </button>
-            </div>
-          ) : activeTab === 'rankings' && entries.length === 0 ? (
-            <div className="empty-state">
-              <p>No Rankings Yet For This Period.</p>
-              <p className="empty-sub">Start Playing To Climb The Leaderboard.</p>
-              <button className="join-club-btn" onClick={() => navigate('/')}>
-                Find A Table
-              </button>
-            </div>
-          ) : activeTab === 'tournaments' && tournamentsLoading ? (
-            <p className="lb-loading" role="status">
-              Loading Tournament Stats...
-            </p>
-          ) : activeTab === 'tournaments' && tournamentError && tournamentStats.length === 0 ? (
-            <div className="empty-state lb-error-state" role="alert">
-              <p>Tournament Stats Could Not Be Loaded.</p>
-              <p className="empty-sub">Check Your Connection And Try Again.</p>
-              <button className="join-club-btn" onClick={retryCurrentView}>
-                Retry Tournament Stats
-              </button>
-            </div>
-          ) : activeTab === 'tournaments' && tournamentStats.length === 0 ? (
-            <div className="empty-state">
-              <p>No Tournament Stats Yet.</p>
-              <p className="empty-sub">Register For A Tournament To See Your Stats.</p>
-            </div>
-          ) : activeTab === 'rankings' && entries.length > 0 ? (
-            <>
-              {/* ── TOP 3 PODIUM ── */}
-              {top3.length >= 3 && (
-                <div className="podium-section" style={podiumAnimationStyle}>
-                  {top3.map((entry) => (
-                    <div key={entry.userId}>{renderPodiumPlace(entry)}</div>
-                  ))}
-                </div>
-              )}
-
-              {/* Show top 3 as list rows if less than 3 total */}
-              {top3.length < 3 &&
-                top3.map((entry, index) => (
-                  <div
-                    key={entry.userId}
-                    className={`leaderboard-entry ${entry.userId === user?.id ? 'current-user' : ''}`}
-                    onClick={() => navigate(`/profile/${entry.userId}`)}
-                    onKeyDown={rowKeyActivate(entry.userId)}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${getRankLabel(entry.rank)} ${leaderboardDisplayName(entry.username)}, ${formatValue(entry.value, metric)}`}
-                    style={{ ...rankingRowAnimationStyle(index), cursor: 'pointer' }}
-                  >
-                    <span className={`entry-rank top-3`}>{getRankLabel(entry.rank)}</span>
-                    <div className="entry-avatar">
-                      <img
-                        src={getAvatarWithFallback(
-                          entry.avatar,
-                          entry.userId,
-                          leaderboardDisplayName(entry.username) || '?',
-                          36
-                        )}
-                        alt=""
-                        loading="lazy"
-                        onError={handleAvatarImageError}
-                      />
-                    </div>
-                    <div className="entry-info">
-                      <span className="entry-name">
-                        {noteMark(entry.userId)}
-                        {leaderboardDisplayName(entry.username)}
-                        {entry.isVIP && <span className="entry-vip-tag">VIP</span>}
-                      </span>
-                    </div>
-                    <div className={`entry-value ${entry.value >= 0 ? 'positive' : 'negative'}`}>
-                      {renderPrizeBadge(entry)}
-                      {formatValue(entry.value, metric)}
-                      {renderChangeBadge(entry.change)}
-                    </div>
-                  </div>
-                ))}
-
-              {/* ── REMAINING RANKINGS (4th+) ── */}
-              {rest.length > 0 && (
-                <div className="rankings-divider">
-                  <span>Rankings</span>
-                </div>
-              )}
-              <Virtuoso
-                useWindowScroll
-                data={rest}
-                computeItemKey={(index, item) => item.userId}
-                itemContent={(index: number, entry: LeaderboardEntry) => (
-                  <div
-                    className={`leaderboard-entry ${entry.userId === user?.id ? 'current-user' : ''}`}
-                    onClick={() => navigate(`/profile/${entry.userId}`)}
-                    onKeyDown={rowKeyActivate(entry.userId)}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${getRankLabel(entry.rank)} ${leaderboardDisplayName(entry.username)}, ${formatValue(entry.value, metric)}`}
-                    style={{ ...rankingRowAnimationStyle(index), cursor: 'pointer' }}
-                  >
-                    <span className="entry-rank">{getRankLabel(entry.rank)}</span>
-                    <div className="entry-avatar">
-                      <img
-                        src={getAvatarWithFallback(
-                          entry.avatar,
-                          entry.userId,
-                          leaderboardDisplayName(entry.username) || '?',
-                          36
-                        )}
-                        alt=""
-                        loading="lazy"
-                        onError={handleAvatarImageError}
-                      />
-                    </div>
-                    <div className="entry-info">
-                      <span className="entry-name">
-                        {noteMark(entry.userId)}
-                        {leaderboardDisplayName(entry.username)}
-                        {entry.isVIP && <span className="entry-vip-tag">VIP</span>}
-                        {entry.change != null && entry.change >= 3 && (
-                          <span className="hot-streak-badge" title="Hot Streak: Climbing Fast">
-                            Rising
-                          </span>
-                        )}
-                      </span>
-                      {renderRowContext(entry)}
-                    </div>
-                    <div className={`entry-value ${entry.value >= 0 ? 'positive' : 'negative'}`}>
-                      {renderPrizeBadge(entry)}
-                      {formatValue(entry.value, metric)}
-                      {renderChangeBadge(entry.change)}
-                    </div>
-                  </div>
-                )}
-              />
-
-              {totalRanked != null && entries.length < totalRanked && (
-                <button
-                  className="lb-load-more"
-                  onClick={loadMore}
-                  disabled={loadingMore}
-                  aria-label={`Load More, Showing ${entries.length} Of ${totalRanked}`}
+          {/* ── RIGHT SIDEBAR PRIZE POOL & SETTLEMENT STACK (BELOW LIST ON MOBILE, SIDEBAR ON >= 1024px) ── */}
+          {activeTab === 'rankings' && scope === 'my-clubs' && selectedClubId && (
+            <aside className="lb-sidebar-prizes" aria-label="Prize Pool And Settlement">
+              {/* Uncollapsed real Prize Pool Breakdown Card */}
+              {activePrizes.length > 0 && (
+                <section
+                  className="lb-prize-breakdown-card lb-metallic-panel"
+                  aria-label="Prize Pool Breakdown"
                 >
-                  {loadingMore
-                    ? 'Loading...'
-                    : `Show More (${entries.length.toLocaleString('en-US')} Of ${totalRanked.toLocaleString('en-US')})`}
-                </button>
+                  <div className="lb-standing-head">
+                    <span className="lb-standing-kicker lb-prize-kicker-row">
+                      <GoldTrophyIcon className="lb-prize-trophy-sm" />
+                      {activePrizePeriod === 'monthly' ? 'Monthly Prize Pool' : 'Weekly Prize Pool'}
+                    </span>
+                    <span className="lb-prize-countdown">{remainingTimeLabel}</span>
+                  </div>
+                  <div className="lb-prize-pool-total">
+                    <strong>{compactChips(activePrizeTotal)} Chips</strong>
+                    <span>Ranked By {programMetricLabel}</span>
+                  </div>
+                  <ol className="lb-prize-payout-list">
+                    {activePrizes.map((prize) => (
+                      <li key={prize.rank} className={`lb-payout-row lb-payout-rank-${prize.rank}`}>
+                        <span className="lb-payout-place">
+                          {prize.rank === 1
+                            ? '1st Place'
+                            : prize.rank === 2
+                              ? '2nd Place'
+                              : prize.rank === 3
+                                ? '3rd Place'
+                                : `#${prize.rank} Place`}
+                        </span>
+                        <strong className="lb-payout-amount">
+                          {compactChips(prize.amount)} Chips
+                        </strong>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
               )}
 
-              {/* Ranked, but below the visible cut - pin their own row so the number
-                in the sticky card has something to sit against. */}
-              {userRank && !entries.some((e) => e.userId === user?.id) && (
-                <>
-                  <div className="rankings-divider">
-                    <span>Your Position</span>
-                  </div>
-                  <div
-                    className="leaderboard-entry current-user pinned-self"
-                    onClick={() => user?.id && navigate(`/profile/${user.id}`)}
-                    onKeyDown={user?.id ? rowKeyActivate(user.id) : undefined}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Your Position, ${getRankLabel(userRank.rank)}, ${formatValue(userRank.value, metric)}`}
-                    style={{ cursor: 'pointer' }}
+              {activeTab === 'rankings' &&
+                scope === 'my-clubs' &&
+                canManagePrizes &&
+                settings &&
+                !settings.setup_complete && (
+                  <section
+                    className="lb-prize-program lb-metallic-panel"
+                    aria-label="Leaderboard Prize Program"
                   >
-                    <span className="entry-rank">{getRankLabel(userRank.rank)}</span>
-                    <div className="entry-avatar">
-                      <img
-                        src={getAvatarWithFallback(user?.avatar_url, user?.id || 'self', 'You', 36)}
-                        alt=""
-                        loading="lazy"
-                        onError={handleAvatarImageError}
-                      />
+                    <div className="lb-prize-program-copy">
+                      <span className="lb-prize-program-kicker">Prize Program</span>
+                      <h2>No Prize Program Yet</h2>
+                      <p>
+                        {`${enumToTitleCase(settings.funding_label)} Funds Leaderboard Prizes For ${enumToTitleCase(settings.club_name)}. Decide Whether To Reward Players, Then Publish A Plan.`}
+                      </p>
                     </div>
-                    <div className="entry-info">
-                      <span className="entry-name">You</span>
-                      <span className="entry-subline">
-                        Of {userRank.total.toLocaleString('en-US')} Ranked
-                      </span>
-                    </div>
-                    <div className={`entry-value ${userRank.value >= 0 ? 'positive' : 'negative'}`}>
-                      {formatValue(userRank.value, metric)}
-                    </div>
-                  </div>
-                </>
-              )}
-            </>
-          ) : activeTab === 'tournaments' && tournamentStats.length > 0 ? (
-            <div className="tournament-stats-scroll">
-              {/* Tournament Stats Header */}
-              <div className="tournament-stats-header">
-                <div className="stats-column-header">Player</div>
-                <div className="stats-column-header">Tournaments</div>
-                <div className="stats-column-header">Wins</div>
-                <div className="stats-column-header">Final Tables</div>
-                <div className="stats-column-header">ITM</div>
-                <div className="stats-column-header">Total Prizes</div>
-                <div className="stats-column-header">ROI</div>
-                <div className="stats-column-header">Biggest Win</div>
-              </div>
-
-              {/* Tournament Stats Rows */}
-              <Virtuoso
-                useWindowScroll
-                data={tournamentStats}
-                computeItemKey={(index, item) => item.userId}
-                itemContent={(index: number, stat: TournamentStats) => (
-                  <div
-                    className={`tournament-stats-entry ${index < 12 ? `animate-fade-in-up stagger-${Math.min(index + 1, 10)}` : ''} ${stat.userId === user?.id ? 'current-user' : ''}`}
-                    onClick={() => navigate(`/profile/${stat.userId}`)}
-                    onKeyDown={rowKeyActivate(stat.userId)}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Rank ${index + 1}, ${leaderboardDisplayName(stat.username)}, ${stat.totalPrizes.toLocaleString()} Total Prizes`}
-                    style={{ cursor: 'pointer' }}
-                  >
-                    <div className="stats-cell player-cell">
-                      <span className="rank-badge">#{index + 1}</span>
-                      <div className="entry-avatar">
-                        <img
-                          src={getAvatarWithFallback(
-                            stat.avatar,
-                            stat.userId,
-                            leaderboardDisplayName(stat.username) || '?',
-                            36
-                          )}
-                          alt=""
-                          loading="lazy"
-                          onError={handleAvatarImageError}
-                        />
-                      </div>
-                      <span className="player-name">
-                        {noteMark(stat.userId)}
-                        {leaderboardDisplayName(stat.username)}
-                      </span>
-                    </div>
-                    <div className="stats-cell" data-label="Tournaments">
-                      {compactChips(stat.tournamentsPlayed)}
-                    </div>
-                    <div className="stats-cell wins" data-label="Wins">
-                      {compactChips(stat.wins)}
-                    </div>
-                    <div className="stats-cell" data-label="Final Tables">
-                      {compactChips(stat.finalTables)}
-                    </div>
-                    <div className="stats-cell" data-label="ITM">
-                      {compactChips(stat.itmFinishes)}
-                    </div>
-                    <div className="stats-cell prizes" data-label="Total Prizes">
-                      {compactChips(stat.totalPrizes)}
-                    </div>
-                    <div
-                      className={`stats-cell roi ${stat.roi >= 0 ? 'positive' : 'negative'}`}
-                      data-label="ROI"
-                    >
-                      {Math.trunc(stat.roi * 10) / 10}%
-                    </div>
-                    <div className="stats-cell biggest" data-label="Biggest Win">
-                      {compactChips(stat.biggestWin)}
-                    </div>
-                  </div>
-                )}
-              />
-            </div>
-          ) : null}
-        </div>
-        {activeTab === 'rankings' &&
-          scope === 'my-clubs' &&
-          canManagePrizes &&
-          settings &&
-          !settings.setup_complete && (
-            /* First eligible use: the owner of a club that has never published
-               a program sees the decision in front of them instead of having to
-               find the control in the deck or the hamburger. */
-            <section className="lb-prize-program" aria-label="Leaderboard Prize Program">
-              <div className="lb-prize-program-copy">
-                <span className="lb-prize-program-kicker">Prize Program</span>
-                <h2>No Prize Program Yet</h2>
-                <p>
-                  {`${enumToTitleCase(settings.funding_label)} Funds Leaderboard Prizes For ${enumToTitleCase(settings.club_name)}. Decide Whether To Reward Players, Then Publish A Plan.`}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingSettings(settings);
-                  setShowSettings(true);
-                }}
-              >
-                Set Up Prizes
-              </button>
-              <span className="lb-prize-program-safety">
-                Nothing Is Paid Until A Plan Is Published And Its Period Closes.
-              </span>
-            </section>
-          )}
-        {activeTab === 'rankings' && scope === 'my-clubs' && settings?.setup_complete && (
-          <section className="lb-prize-program" aria-label="Leaderboard Prize Program">
-            <div className="lb-prize-program-copy">
-              <span className="lb-prize-program-kicker">Prize Program</span>
-              <h2>
-                {settings.rewards_enabled && settings.funding_status === 'funded'
-                  ? 'Prize Program Published And Funded'
-                  : settings.rewards_enabled
-                    ? 'Prize Program Funding Required'
-                    : 'Prize Program Disabled'}
-              </h2>
-              <p>
-                {settings.rewards_enabled
-                  ? `${enumToTitleCase(settings.program_funding_label || settings.funding_label)} Published A ${prizePlanLabel(settings.suggestion_key)} Plan Ranked By ${programMetricLabel}.`
-                  : `A Prize Plan Is Saved For ${enumToTitleCase(settings.club_name)}, But Rewards Are Not Published.`}
-              </p>
-              {settings.rewards_enabled && (
-                <ul className="lb-prize-rules" role="list" aria-label="Prize Rules">
-                  <li>{`Ranked By ${programMetricLabel} Across Each Weekly And Monthly Round.`}</li>
-                  <li>Weeks Start Sunday At 00:00 UTC. Months Start On The First At 00:00 UTC.</li>
-                  <li>Rule Changes Start At The Next Weekly Or Monthly UTC Boundary.</li>
-                  <li>Tied Places Share Their Occupied Prizes.</li>
-                  <li>
-                    {settings.funding_status === 'underfunded'
-                      ? `Paid From ${enumToTitleCase(settings.program_funding_label || settings.funding_label)} After The Period Closes, Once It Covers The Published Prizes.`
-                      : `Paid From ${enumToTitleCase(settings.program_funding_label || settings.funding_label)} After The Period Closes.`}
-                  </li>
-                  <li>
-                    {
-                      'Prize Marks A Planned Amount While A Round Is Live. Paid Marks A Verified Receipt.'
-                    }
-                  </li>
-                </ul>
-              )}
-            </div>
-            <dl className="lb-prize-program-totals">
-              <div>
-                <dt>Program Version</dt>
-                <dd>
-                  V{settings.program_version}
-                  {settings.published_at && (
-                    <small>Published {formatUtcTimestamp(settings.published_at)}</small>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>Weekly</dt>
-                <dd>
-                  {compactChips(totalPrizePlan(settings.weekly_prizes))} Chips
-                  {settings.weekly_effective_from && (
-                    <small>From {settings.weekly_effective_from}</small>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>Monthly</dt>
-                <dd>
-                  {compactChips(totalPrizePlan(settings.monthly_prizes))} Chips
-                  {settings.monthly_effective_from && (
-                    <small>From {settings.monthly_effective_from}</small>
-                  )}
-                </dd>
-              </div>
-            </dl>
-            {canManagePrizes && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingSettings(settings);
-                  setShowSettings(true);
-                }}
-              >
-                Review Setup
-              </button>
-            )}
-            <span className="lb-prize-program-safety" role={settlementError ? 'status' : undefined}>
-              {settlementError ||
-                (settings.funding_status === 'underfunded'
-                  ? 'Published Prizes Stay Visible. Settlement Waits For The Promo Wallet And Never Uses The Operating Wallet.'
-                  : 'Published Rules Activate At The Dates Shown. Settlement Uses The Recorded Promo Wallet After The Period Closes.')}
-            </span>
-            {canManagePrizes && (
-              <section className="lb-program-history" aria-label="Program History">
-                <span className="lb-prize-program-kicker">Program History</span>
-                {programHistoryError ? (
-                  <div className="lb-program-history-error">
-                    <span role="status">{enumToTitleCase(programHistoryError)}</span>
                     <button
                       type="button"
-                      onClick={() => setProgramHistoryReloadKey((value) => value + 1)}
+                      className="lb-metallic-btn"
+                      onClick={() => {
+                        setEditingSettings(settings);
+                        setShowSettings(true);
+                      }}
                     >
-                      Retry History
+                      Set Up Prizes
                     </button>
-                  </div>
-                ) : !programHistory ? (
-                  <span className="lb-program-history-note" role="status">
-                    Loading Program History
-                  </span>
-                ) : (
-                  <>
-                    <ol className="lb-program-history-list" role="list">
-                      {programHistory
-                        .slice(
-                          0,
-                          showFullProgramHistory
-                            ? PROGRAM_HISTORY_VISIBLE
-                            : PROGRAM_HISTORY_COLLAPSED
-                        )
-                        .map((entry, index) => {
-                          const changes = describeProgramChanges(entry, programHistory[index + 1]);
-                          return (
-                            <li key={entry.id}>
-                              <div className="lb-program-history-head">
-                                <strong>V{entry.version}</strong>
-                                <span>
-                                  {formatUtcTimestamp(entry.published_at)} ·{' '}
-                                  {enumToTitleCase(entry.publisher_name || 'Publisher Unavailable')}
-                                </span>
-                              </div>
-                              {changes.length > 0 && (
-                                <span className="lb-program-history-change">
-                                  {changes.join(' · ')}
-                                </span>
-                              )}
-                              <small>
-                                Weekly From {entry.weekly_effective_from} · Monthly From{' '}
-                                {entry.monthly_effective_from}
-                              </small>
-                            </li>
-                          );
-                        })}
-                    </ol>
-                    {programHistory.length > PROGRAM_HISTORY_COLLAPSED && (
-                      <button
-                        type="button"
-                        aria-expanded={showFullProgramHistory}
-                        onClick={() => setShowFullProgramHistory((value) => !value)}
-                      >
-                        {showFullProgramHistory ? 'Show Fewer Versions' : 'Show Earlier Versions'}
-                      </button>
-                    )}
-                  </>
+                    <span className="lb-prize-program-safety">
+                      Nothing Is Paid Until A Plan Is Published And Its Period Closes.
+                    </span>
+                  </section>
                 )}
-              </section>
-            )}
-          </section>
-        )}
 
-        {activeTab === 'rankings' &&
-          scope === 'my-clubs' &&
-          selectedClubId &&
-          (period === 'weekly' || period === 'monthly') &&
-          /* A club that has never completed setup has never had a program
-             (setup_complete is setup_completed_at IS NOT NULL, stamped on every
-             save), so no batch or receipt can exist and every round would read
-             "No Program". The owner already has the first-use section; the card
-             would only repeat it with a second setup button. */
-          (!settings || settings.setup_complete) && (
-            <LeaderboardSettlementCard
-              status={settlementStatus}
-              currentUserId={user?.id}
-              loading={settlementLoading}
-              error={settlementError}
-              onRetry={() => loadLeaderboardRef.current(false, () => isMountedRef.current)}
-              onReviewSetup={
-                canManagePrizes && settings
-                  ? () => {
-                      setEditingSettings(settings);
-                      setShowSettings(true);
+              {activeTab === 'rankings' && scope === 'my-clubs' && settings?.setup_complete && (
+                <section
+                  className="lb-prize-program lb-metallic-panel"
+                  aria-label="Leaderboard Prize Program"
+                >
+                  <div className="lb-prize-program-copy">
+                    <span className="lb-prize-program-kicker">Prize Program</span>
+                    <h2>
+                      {settings.rewards_enabled && settings.funding_status === 'funded'
+                        ? 'Prize Program Published And Funded'
+                        : settings.rewards_enabled
+                          ? 'Prize Program Funding Required'
+                          : 'Prize Program Disabled'}
+                    </h2>
+                    <p>
+                      {settings.rewards_enabled
+                        ? `${enumToTitleCase(settings.program_funding_label || settings.funding_label)} Published A ${prizePlanLabel(settings.suggestion_key)} Plan Ranked By ${programMetricLabel}.`
+                        : `A Prize Plan Is Saved For ${enumToTitleCase(settings.club_name)}, But Rewards Are Not Published.`}
+                    </p>
+                    {settings.rewards_enabled && (
+                      <ul className="lb-prize-rules" role="list" aria-label="Prize Rules">
+                        <li>{`Ranked By ${programMetricLabel} Across Each Weekly And Monthly Round.`}</li>
+                        <li>
+                          Weeks Start Sunday At 00:00 UTC. Months Start On The First At 00:00 UTC.
+                        </li>
+                        <li>Rule Changes Start At The Next Weekly Or Monthly UTC Boundary.</li>
+                        <li>Tied Places Share Their Occupied Prizes.</li>
+                        <li>
+                          {settings.funding_status === 'underfunded'
+                            ? `Paid From ${enumToTitleCase(settings.program_funding_label || settings.funding_label)} After The Period Closes, Once It Covers The Published Prizes.`
+                            : `Paid From ${enumToTitleCase(settings.program_funding_label || settings.funding_label)} After The Period Closes.`}
+                        </li>
+                        <li>
+                          {
+                            'Prize Marks A Planned Amount While A Round Is Live. Paid Marks A Verified Receipt.'
+                          }
+                        </li>
+                      </ul>
+                    )}
+                  </div>
+                  <dl className="lb-prize-program-totals">
+                    <div>
+                      <dt>Program Version</dt>
+                      <dd>
+                        V{settings.program_version}
+                        {settings.published_at && (
+                          <small>Published {formatUtcTimestamp(settings.published_at)}</small>
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Weekly</dt>
+                      <dd>
+                        {compactChips(totalPrizePlan(settings.weekly_prizes))} Chips
+                        {settings.weekly_effective_from && (
+                          <small>From {settings.weekly_effective_from}</small>
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Monthly</dt>
+                      <dd>
+                        {compactChips(totalPrizePlan(settings.monthly_prizes))} Chips
+                        {settings.monthly_effective_from && (
+                          <small>From {settings.monthly_effective_from}</small>
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+                  {canManagePrizes && (
+                    <button
+                      type="button"
+                      className="lb-metallic-btn"
+                      onClick={() => {
+                        setEditingSettings(settings);
+                        setShowSettings(true);
+                      }}
+                    >
+                      Review Setup
+                    </button>
+                  )}
+                  <span
+                    className="lb-prize-program-safety"
+                    role={settlementError ? 'status' : undefined}
+                  >
+                    {settlementError ||
+                      (settings.funding_status === 'underfunded'
+                        ? 'Published Prizes Stay Visible. Settlement Waits For The Promo Wallet And Never Uses The Operating Wallet.'
+                        : 'Published Rules Activate At The Dates Shown. Settlement Uses The Recorded Promo Wallet After The Period Closes.')}
+                  </span>
+                  {canManagePrizes && (
+                    <section className="lb-program-history" aria-label="Program History">
+                      <span className="lb-prize-program-kicker">Program History</span>
+                      {programHistoryError ? (
+                        <div className="lb-program-history-error">
+                          <span role="status">{enumToTitleCase(programHistoryError)}</span>
+                          <button
+                            type="button"
+                            onClick={() => setProgramHistoryReloadKey((value) => value + 1)}
+                          >
+                            Retry History
+                          </button>
+                        </div>
+                      ) : !programHistory ? (
+                        <span className="lb-program-history-note" role="status">
+                          Loading Program History
+                        </span>
+                      ) : (
+                        <>
+                          <ol className="lb-program-history-list" role="list">
+                            {programHistory
+                              .slice(
+                                0,
+                                showFullProgramHistory
+                                  ? PROGRAM_HISTORY_VISIBLE
+                                  : PROGRAM_HISTORY_COLLAPSED
+                              )
+                              .map((entry, index) => {
+                                const changes = describeProgramChanges(
+                                  entry,
+                                  programHistory[index + 1]
+                                );
+                                return (
+                                  <li key={entry.id}>
+                                    <div className="lb-program-history-head">
+                                      <strong>V{entry.version}</strong>
+                                      <span>
+                                        {formatUtcTimestamp(entry.published_at)} ·{' '}
+                                        {enumToTitleCase(
+                                          entry.publisher_name || 'Publisher Unavailable'
+                                        )}
+                                      </span>
+                                    </div>
+                                    {changes.length > 0 && (
+                                      <span className="lb-program-history-change">
+                                        {changes.join(' · ')}
+                                      </span>
+                                    )}
+                                    <small>
+                                      Weekly From {entry.weekly_effective_from} · Monthly From{' '}
+                                      {entry.monthly_effective_from}
+                                    </small>
+                                  </li>
+                                );
+                              })}
+                          </ol>
+                          {programHistory.length > PROGRAM_HISTORY_COLLAPSED && (
+                            <button
+                              type="button"
+                              aria-expanded={showFullProgramHistory}
+                              onClick={() => setShowFullProgramHistory((value) => !value)}
+                            >
+                              {showFullProgramHistory
+                                ? 'Show Fewer Versions'
+                                : 'Show Earlier Versions'}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </section>
+                  )}
+                </section>
+              )}
+
+              {activeTab === 'rankings' &&
+                scope === 'my-clubs' &&
+                selectedClubId &&
+                (period === 'weekly' || period === 'monthly') &&
+                (!settings || settings.setup_complete) && (
+                  <LeaderboardSettlementCard
+                    status={settlementStatus}
+                    currentUserId={user?.id}
+                    loading={settlementLoading}
+                    error={settlementError}
+                    onRetry={() => loadLeaderboardRef.current(false, () => isMountedRef.current)}
+                    onReviewSetup={
+                      canManagePrizes && settings
+                        ? () => {
+                            setEditingSettings(settings);
+                            setShowSettings(true);
+                          }
+                        : undefined
                     }
-                  : undefined
-              }
-            />
+                  />
+                )}
+            </aside>
           )}
+        </div>
       </SpadeConsole>
+
+      {/* ── 5. STICKY EXPANDABLE PRIZE POOL BAR (MOBILE / TABLET < 1024px) ── */}
+      {showStickyPrizeBar && (
+        <div className={`lb-sticky-prize-dock ${prizeDrawerOpen ? 'is-open' : ''}`}>
+          {prizeDrawerOpen && (
+            <div
+              id="lb-sticky-prize-drawer"
+              className="lb-sticky-prize-drawer"
+              role="region"
+              aria-label="Club Prize Pool Breakdown"
+            >
+              <div className="lb-drawer-head">
+                <div>
+                  <strong>
+                    {activePrizePeriod === 'monthly'
+                      ? 'Monthly Prize Payouts'
+                      : 'Weekly Prize Payouts'}
+                  </strong>
+                  <span>
+                    {selectedClubDisplayName || 'Active Club'} · Ranked By {programMetricLabel}
+                  </span>
+                </div>
+                <span className="lb-prize-countdown">{remainingTimeLabel}</span>
+              </div>
+              {activePrizes.length > 0 ? (
+                <ol className="lb-prize-payout-list">
+                  {activePrizes.map((prize) => (
+                    <li key={prize.rank} className={`lb-payout-row lb-payout-rank-${prize.rank}`}>
+                      <span className="lb-payout-place">
+                        {prize.rank === 1
+                          ? '1st Place'
+                          : prize.rank === 2
+                            ? '2nd Place'
+                            : prize.rank === 3
+                              ? '3rd Place'
+                              : `#${prize.rank} Place`}
+                      </span>
+                      <strong className="lb-payout-amount">
+                        {compactChips(prize.amount)} Chips
+                      </strong>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="lb-drawer-empty">
+                  {settingsLoading
+                    ? 'Loading Club Prize Pool...'
+                    : settings?.setup_complete && !settings.rewards_enabled
+                      ? 'Prize Program Is Currently Disabled For This Club.'
+                      : 'No Prize Pool Configured For This Period.'}
+                </p>
+              )}
+              {canManagePrizes && settings && (
+                <button
+                  type="button"
+                  className="lb-metallic-btn lb-drawer-setup-btn"
+                  onClick={() => {
+                    setPrizeDrawerOpen(false);
+                    setEditingSettings(settings);
+                    setShowSettings(true);
+                  }}
+                >
+                  {settings.setup_complete ? 'Review Prize Setup' : 'Set Up Prizes'}
+                </button>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="lb-sticky-prize-bar"
+            aria-expanded={prizeDrawerOpen}
+            aria-controls="lb-sticky-prize-drawer"
+            onClick={() => setPrizeDrawerOpen((open) => !open)}
+          >
+            <span className="lb-sticky-prize-left">
+              <GoldTrophyIcon className="lb-sticky-prize-icon" />
+              <span className="lb-sticky-prize-label">
+                {activePrizePeriod === 'monthly' ? 'Monthly Prize Pool:' : 'Weekly Prize Pool:'}{' '}
+                <strong className="lb-sticky-prize-amount">
+                  {settingsLoading
+                    ? 'Loading...'
+                    : activePrizeTotal > 0
+                      ? `${compactChips(activePrizeTotal)} Chips`
+                      : settings?.setup_complete && !settings.rewards_enabled
+                        ? 'Disabled'
+                        : 'Not Set'}
+                </strong>
+              </span>
+            </span>
+            <span className="lb-sticky-prize-right">
+              <span className="lb-sticky-prize-timer">{remainingTimeLabel}</span>
+              <ChevronIcon direction={prizeDrawerOpen ? 'down' : 'up'} />
+            </span>
+          </button>
+        </div>
+      )}
+
       {showSettings && editingSettings?.can_manage && (
         <LeaderboardPrizeWizard
           isOpen={showSettings}
@@ -2180,10 +2708,6 @@ export default function LeaderboardPage() {
             setShowSettings(false);
             setEditingSettings(null);
             if (settingsStaleRef.current) {
-              /* A refused publish means the owner record we opened with may
-                 have been superseded (another session, a funding change).
-                 Refetch so the next Set Up starts from the current version
-                 instead of repeating the same conflict. */
               settingsStaleRef.current = false;
               setSettingsReloadKey((value) => value + 1);
             }
@@ -2193,8 +2717,6 @@ export default function LeaderboardPage() {
           }}
           templateClubs={templateClubs}
           onSaved={(savedSetup, templateResults) => {
-            // A publish that succeeds after an earlier refusal in the same
-            // dialog leaves nothing stale: the saved record is authoritative.
             settingsStaleRef.current = false;
             setSettings(savedSetup);
             setShowSettings(false);

@@ -43,7 +43,9 @@ export function entryFreezeFromRow(data: unknown, readAt: number): EntryFreeze {
     | { remaining_ms?: unknown; phase?: unknown }
     | null
     | undefined;
-  if (!row || typeof row !== 'object') return ENTRY_OPEN;
+  if (!row || typeof row !== 'object' || (!('remaining_ms' in row) && !('phase' in row))) {
+    return ENTRY_OPEN;
+  }
   const remaining = Number(row.remaining_ms);
   return {
     frozen: true,

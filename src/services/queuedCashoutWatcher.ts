@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { reportError } from '../utils/errorReporter';
+import { errorRetryDelayMs } from '../lib/errorBackoff';
 
 /**
  * A LEAVE THAT WAITS FOR THE HAND IS FOLLOWED TO THE WALLET (Dan 2026-10-25:
@@ -32,6 +33,8 @@ const FAST_WINDOW_MS = 90_000;
 const SLOW_POLL_MS = 3_000;
 /** Longer than the stay clock (10 minutes) so a held leave is still followed home. */
 const GIVE_UP_MS = 12 * 60_000;
+/** The longest wait between two reads while the read keeps failing. */
+export const ERROR_RETRY_MAX_MS = 15_000;
 /** The longest a buy-in waits for a finishing hand before asking the server anyway. */
 export const BUY_IN_WAIT_MS = 15_000;
 
@@ -43,6 +46,8 @@ type Watch = {
   done: Promise<boolean>;
   resolve: (landed: boolean) => void;
   timer: ReturnType<typeof setTimeout> | null;
+  /** Reads in a row that failed; an answer resets it (lib/errorBackoff). */
+  failedReads: number;
 };
 
 const watches = new Map<string, Watch>();
@@ -170,7 +175,10 @@ function schedule(watch: Watch): void {
     finish(watch, false);
     return;
   }
-  const delay = elapsed < FAST_WINDOW_MS ? FAST_POLL_MS : SLOW_POLL_MS;
+  const pace = elapsed < FAST_WINDOW_MS ? FAST_POLL_MS : SLOW_POLL_MS;
+  // A read that failed is not asked again at the fast pace: the wait doubles
+  // per failure in a row up to ERROR_RETRY_MAX_MS, and an answer resets it.
+  const delay = errorRetryDelayMs(pace, watch.failedReads, ERROR_RETRY_MAX_MS);
   watch.timer = setTimeout(() => void check(watch), delay);
 }
 
@@ -184,6 +192,7 @@ async function check(watch: Watch): Promise<void> {
     reportError(error, 'queuedCashoutWatcher.read_failed');
   }
   if (watches.get(watch.occupancyId) !== watch) return;
+  watch.failedReads = answer ? 0 : watch.failedReads + 1;
   if (answer?.left) {
     finish(watch, true);
     return;
@@ -196,7 +205,16 @@ function start(tableId: string, userId: string, occupancyId: string, startedAt: 
   const done = new Promise<boolean>((r) => {
     resolve = r;
   });
-  const watch: Watch = { tableId, userId, occupancyId, startedAt, done, resolve, timer: null };
+  const watch: Watch = {
+    tableId,
+    userId,
+    occupancyId,
+    startedAt,
+    done,
+    resolve,
+    timer: null,
+    failedReads: 0,
+  };
   ownedUsers.add(userId);
   watches.set(occupancyId, watch);
   persist();

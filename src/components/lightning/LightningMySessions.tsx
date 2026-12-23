@@ -75,11 +75,13 @@ export default function LightningMySessions({
   onOpenCluster: (clusterId: string) => void;
 }) {
   const others = rows.filter((r) => r.clusterId !== currentClusterId);
+  const canAddAnother = rows.length < limit;
+  const openIds = new Set(rows.map((r) => r.clusterId));
   const showLast =
     lastPlayed &&
     lastPlayed.clusterId !== currentClusterId &&
-    !rows.some((r) => r.clusterId === lastPlayed.clusterId) &&
-    rows.length < limit;
+    !openIds.has(lastPlayed.clusterId) &&
+    canAddAnother;
   if (others.length === 0 && !showLast) return null;
   return (
     <section

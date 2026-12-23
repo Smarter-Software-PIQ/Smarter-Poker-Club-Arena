@@ -64,7 +64,7 @@ export default function DownlineRakePanel({
     ? savedClubId
     : (roles[0]?.club_id ?? '');
   const [win, setWin] = usePlayerPreference<RakeWindowKey>('downlineRake.window', 'week', clubId);
-  const [search, setSearch] = usePlayerPreference('downlineRake.search', '', clubId);
+  const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
   const [snapshot, setSnapshot] = useState<RakeSnapshot | null>(null);
   const [loadingRead, setLoading] = useState(true);

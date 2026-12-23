@@ -2,6 +2,31 @@ import { useClubMessageStore, clubMessageAccessKey } from '../../stores/useClubM
 import { titleCase } from '../../utils/titleCase';
 import './LobbyClubMessageRow.css';
 
+// Split only complete North American numbers, preserving visible formatting.
+// Never interpret a URL, a suffix of an ID or markup as an SMS destination.
+const PHONE =
+  /(^|[\s:,;])((?:\+?1[ .-]?)?(?:\([2-9]\d{2}\)|[2-9]\d{2})[ .-]?[2-9]\d{2}[ .-]?\d{4})(?![\w@/]|[.-]\d)/g;
+
+function clubMessageText(text: string) {
+  return titleCase(text)
+    .split(PHONE)
+    .map((part, index) => {
+      // split emits the text, boundary and number in groups of three.
+      if (index % 3 !== 2) return part;
+      const number = part.replace(/\D/g, '').slice(-10);
+      return (
+        <a
+          key={index}
+          className="lobby-club-message__sms"
+          href={'sms:+1' + number}
+          aria-label={'Text ' + part}
+        >
+          {part}
+        </a>
+      );
+    });
+}
+
 /**
  * THE CLUB MESSAGE, UNDER THE WALLET (Dan 2026-12-06).
  *
@@ -40,8 +65,8 @@ export function LobbyClubMessageRow({
   const mayWrite = Boolean(clubId) && (Boolean(canEdit) || serverAccess === true);
   if (!clubId || (!text && !mayWrite)) return null;
 
-  const body = (
-    <>
+  return (
+    <div className="lobby-club-message" role="note" aria-label="Club Message">
       <svg
         width="22"
         height="22"
@@ -61,32 +86,19 @@ export function LobbyClubMessageRow({
         <span
           className={`lobby-club-message__text${text ? '' : ' lobby-club-message__text--empty'}`}
         >
-          {text ? titleCase(text) : 'Tap To Write A Message For Your Players'}
+          {text ? clubMessageText(text) : 'Tap To Write A Message For Your Players'}
         </span>
       </span>
       {mayWrite && (
-        <span className="lobby-club-message__edit" aria-hidden="true">
+        <button
+          type="button"
+          className="lobby-club-message__edit"
+          aria-label={text ? 'Edit Club Message' : 'Write Club Message'}
+          onClick={() => openEditor({ clubId, clubName })}
+        >
           Edit
-        </span>
+        </button>
       )}
-    </>
-  );
-
-  if (!mayWrite) {
-    return (
-      <div className="lobby-club-message" role="note" aria-label="Club Message">
-        {body}
-      </div>
-    );
-  }
-  return (
-    <button
-      type="button"
-      className="lobby-club-message lobby-club-message--editable"
-      aria-label={text ? 'Edit Club Message' : 'Write Club Message'}
-      onClick={() => openEditor({ clubId, clubName })}
-    >
-      {body}
-    </button>
+    </div>
   );
 }

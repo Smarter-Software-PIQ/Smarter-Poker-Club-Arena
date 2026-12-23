@@ -2,7 +2,7 @@ import jsonPatch, { type Operation } from 'fast-json-patch';
 import { createClient } from '@supabase/supabase-js';
 import type { EngineFrame } from './liveTableRealtime';
 
-type Badge = 'waiting-for-button' | 'waiting' | 'sitting-out' | null;
+type Badge = 'buying-in' | 'joining' | 'waiting-for-button' | 'waiting' | 'sitting-out' | null;
 type Seat = { id: string; seat: number; badge: Badge };
 type Paint = { at: number; seats: (Seat & { avatar: boolean; avatarPending?: boolean })[] };
 type Authority = {
@@ -49,13 +49,17 @@ export function installHorseSeatPaints(table: string) {
     ).map((el) => {
       const img = el.querySelector<HTMLImageElement>('.seat__avatar-img');
       const rig = el.querySelector('.seat__avatar-wrap--rigged .seat__avatar-rive');
-      const badge: Badge = visible(el.querySelector('[data-testid="seat-waiting-button-badge"]'))
-        ? 'waiting-for-button'
-        : visible(el.querySelector('[data-testid="seat-waiting-bb-badge"]'))
-          ? 'waiting'
-          : visible(el.querySelector('[data-testid="seat-sitout-badge"]'))
-            ? 'sitting-out'
-            : null;
+      const badge: Badge = visible(el.querySelector('[data-testid="seat-buying-in-badge"]'))
+        ? 'buying-in'
+        : visible(el.querySelector('[data-testid="seat-joining-badge"]'))
+          ? 'joining'
+          : visible(el.querySelector('[data-testid="seat-waiting-button-badge"]'))
+            ? 'waiting-for-button'
+            : visible(el.querySelector('[data-testid="seat-waiting-bb-badge"]'))
+              ? 'waiting'
+              : visible(el.querySelector('[data-testid="seat-sitout-badge"]'))
+                ? 'sitting-out'
+                : null;
       return {
         id: el.dataset.playerId!,
         seat: Number(el.dataset.seatNum),
@@ -100,12 +104,15 @@ export function installHorseSeatPaints(table: string) {
 export function seatAuthority(frames: EngineFrame[]): Authority[] {
   type State = {
     hand_number: number;
+    disconnect_states?: Record<string, { state: string }>;
     waiting_for_bb_user_ids: string[];
     posting_bb_user_ids?: string[];
     post_bb_deferred_user_ids?: string[];
     players: {
       user_id: string;
       seat: number;
+      seat_arrival?: 'buying_in' | 'seated';
+      stack?: number;
       is_sitting_out?: boolean;
       is_waiting_for_button?: boolean;
       is_folded?: boolean;
@@ -135,15 +142,30 @@ export function seatAuthority(frames: EngineFrame[]): Authority[] {
         state!.post_bb_deferred_user_ids?.includes(p.user_id);
       // TablePage gives the engine's button hold precedence over posting/BB
       // reasons. It has its own visible badge, not a voluntary sit-out badge.
-      const badge: Badge = p.is_waiting_for_button
-        ? 'waiting-for-button'
-        : posting
-          ? null
-          : state!.waiting_for_bb_user_ids.includes(p.user_id)
-            ? 'waiting'
-            : p.is_sitting_out && !p.is_folded && !p.is_all_in
-              ? 'sitting-out'
-              : null;
+      // A funded seat without cards is also marked is_sitting_out. Only
+      // the disconnect record distinguishes a new arrival from SAT_OUT.
+      const records = state!.disconnect_states;
+      const joining =
+        Number(p.stack) > 0 &&
+        records &&
+        Object.keys(records).length > 0 &&
+        records[p.user_id]?.state !== 'SAT_OUT';
+      const badge: Badge =
+        p.seat_arrival === 'buying_in'
+          ? 'buying-in'
+          : p.seat_arrival === 'seated'
+            ? 'joining'
+            : p.is_waiting_for_button
+              ? 'waiting-for-button'
+              : posting
+                ? null
+                : state!.waiting_for_bb_user_ids.includes(p.user_id)
+                  ? 'waiting'
+                  : p.is_sitting_out && !p.is_folded && !p.is_all_in
+                    ? joining
+                      ? 'joining'
+                      : 'sitting-out'
+                    : null;
       return {
         id: p.user_id,
         seat: p.seat,

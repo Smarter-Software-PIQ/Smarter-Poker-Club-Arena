@@ -1,6 +1,11 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { realtimeAdmission } from './realtimeAdmission';
+import {
+  refreshExpiringRealtimeJwtIfNeeded,
+  type MinimalAuthSessionClient,
+  type MinimalRealtimeAuthTarget,
+} from './realtimeAuthFreshness';
 
 // Public SDK controls during the October 13 provider incident returned valid
 // acknowledgments 20.4–33.6s after join. Keep the push alive for those replies
@@ -19,6 +24,16 @@ export async function subscribeRealtime(
   try {
     await realtimeAdmission.ready(supabase.realtime, signal);
     if (!signal.aborted) {
+      const refreshTask = refreshExpiringRealtimeJwtIfNeeded(
+        (supabase as unknown as { auth?: MinimalAuthSessionClient }).auth,
+        supabase.realtime as unknown as MinimalRealtimeAuthTarget,
+        signal
+      );
+      if (refreshTask) {
+        await refreshTask;
+      }
+    }
+    if (!signal.aborted) {
       channel.timeout = PAGE_REALTIME_JOIN_TIMEOUT_MS;
       let retired = false;
       channel.subscribe((status, error) => {
@@ -29,6 +44,9 @@ export async function subscribeRealtime(
           // this failed binding through the public API; its existing owner
           // retains recovery and creates the replacement. No second loop.
           retired = true;
+          (
+            channel as RealtimeChannel & { __retiredByRealtimeFailure?: boolean }
+          ).__retiredByRealtimeFailure = true;
           void channel.unsubscribe(supabase.realtime.timeout).catch(() => {
             // The owner still receives the original failure below.
           });
@@ -38,10 +56,9 @@ export async function subscribeRealtime(
     }
   } catch (error) {
     if (!signal.aborted) {
-      callback(
-        'CHANNEL_ERROR',
-        error instanceof Error ? error : new Error('Realtime admission failed')
-      );
+      const err = error instanceof Error ? error : new Error('Realtime admission failed');
+      (err as Error & { realtimeAdmissionFailed?: boolean }).realtimeAdmissionFailed = true;
+      callback('CHANNEL_ERROR', err);
     }
   }
 }

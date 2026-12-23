@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clampPopoutGeometry,
   clearStoredPopoutGeometries,
-  computeUrgentActionQueue,
   handleMultiTableAltShortcut,
   openTablePopoutWindow,
   readStoredPopoutGeometry,
@@ -124,73 +123,6 @@ describe('Phase 3B — Pro Multi-Tabling, Urgent Queue, Audio Gating & Pop-Out R
     spy.mockReturnValue(null);
     const blocked = openTablePopoutWindow('tbl-99', 'main-1');
     expect(blocked.opened).toBe(false);
-  });
-
-  it('orders the advisory urgent action queue by shortest live deadline and ignores expired decisions', () => {
-    const now = 100_000;
-    const queue = computeUrgentActionQueue(
-      [
-        {
-          id: 'lobby-1',
-          name: 'Lobby',
-          isTable: false,
-          isMyTurn: true,
-          turnDeadlineMs: now + 1_000,
-        },
-        {
-          id: 't-slow',
-          name: 'Holdem 1',
-          stakes: '1/2',
-          isTable: true,
-          isMyTurn: true,
-          turnDeadlineMs: now + 14_000,
-        },
-        {
-          id: 't-critical',
-          name: 'PLO 5/10',
-          isTable: true,
-          isMyTurn: true,
-          turnDeadlineMs: now + 4_200,
-        },
-        {
-          id: 't-rit-live',
-          name: 'Midway Table 2',
-          isTable: true,
-          isMyTurn: false,
-          decisionDeadlineMs: now + 2_500,
-          decisionKind: 'rit',
-        },
-        {
-          id: 't-rit-expired',
-          name: 'Old Table',
-          isTable: true,
-          isMyTurn: false,
-          decisionDeadlineMs: now - 500,
-          decisionKind: 'rit',
-        },
-      ],
-      now
-    );
-
-    expect(queue.map((e) => e.tableId)).toEqual(['t-rit-live', 't-critical', 't-slow']);
-    expect(queue[0]).toMatchObject({
-      tableId: 't-rit-live',
-      secondsLeft: 3,
-      critical: true,
-      isDecision: true,
-    });
-    expect(queue[1]).toMatchObject({
-      tableId: 't-critical',
-      secondsLeft: 5,
-      critical: true,
-      isDecision: false,
-    });
-    expect(queue[2]).toMatchObject({
-      tableId: 't-slow',
-      label: 'Holdem 1 1/2',
-      secondsLeft: 14,
-      critical: false,
-    });
   });
 
   it('gates multi-table audio alerts strictly by per-table mute and global sound flag', () => {
@@ -392,8 +324,7 @@ describe('Phase 3B — Pro Multi-Tabling, Urgent Queue, Audio Gating & Pop-Out R
     ]);
   });
 
-  it('does not hijack Alt+ArrowLeft on single or multi-table, reorders on Alt+Shift+ArrowLeft, and supports macOS Option+U (KeyU/Dead)', () => {
-    const onSelectTable = vi.fn();
+  it('does not hijack Alt+ArrowLeft on single or multi-table, reorders on Alt+Shift+ArrowLeft, and leaves Alt+U to the browser', () => {
     const onReorder = vi.fn();
 
     // 1. Plain Alt+ArrowLeft with 1 table must NOT call preventDefault() (preserves browser Back).
@@ -407,9 +338,7 @@ describe('Phase 3B — Pro Multi-Tabling, Urgent Queue, Audio Gating & Pop-Out R
       handleMultiTableAltShortcut(altLeftSingle, {
         tables: [{ id: 't1' }],
         activeIndex: 0,
-        urgentQueue: [],
         modalOpen: false,
-        onSelectTable,
         onReorder,
       })
     ).toBe(false);
@@ -427,9 +356,7 @@ describe('Phase 3B — Pro Multi-Tabling, Urgent Queue, Audio Gating & Pop-Out R
       handleMultiTableAltShortcut(altLeftMulti, {
         tables: [{ id: 't1' }, { id: 't2' }],
         activeIndex: 1,
-        urgentQueue: [],
         modalOpen: false,
-        onSelectTable,
         onReorder,
       })
     ).toBe(false);
@@ -448,9 +375,7 @@ describe('Phase 3B — Pro Multi-Tabling, Urgent Queue, Audio Gating & Pop-Out R
       handleMultiTableAltShortcut(altShiftLeftSingle, {
         tables: [{ id: 't1' }],
         activeIndex: 0,
-        urgentQueue: [],
         modalOpen: false,
-        onSelectTable,
         onReorder,
       })
     ).toBe(false);
@@ -469,16 +394,14 @@ describe('Phase 3B — Pro Multi-Tabling, Urgent Queue, Audio Gating & Pop-Out R
       handleMultiTableAltShortcut(altShiftLeftMulti, {
         tables: [{ id: 't1' }, { id: 't2' }],
         activeIndex: 1,
-        urgentQueue: [],
         modalOpen: false,
-        onSelectTable,
         onReorder,
       })
     ).toBe(true);
     expect(altShiftLeftMulti.defaultPrevented).toBe(true);
     expect(onReorder).toHaveBeenCalledWith('t2', 0);
 
-    // 5. macOS Option+U produces { altKey: true, code: 'KeyU', key: 'Dead' } -> triggers urgent jump.
+    // 5. macOS Option+U produces { altKey: true, code: 'KeyU', key: 'Dead' } -> not a shortcut since 2026-12-22.
     const macOptionU = new KeyboardEvent('keydown', {
       key: 'Dead',
       code: 'KeyU',
@@ -489,13 +412,10 @@ describe('Phase 3B — Pro Multi-Tabling, Urgent Queue, Audio Gating & Pop-Out R
       handleMultiTableAltShortcut(macOptionU, {
         tables: [{ id: 't1' }, { id: 't2' }],
         activeIndex: 0,
-        urgentQueue: [{ tableId: 't2' }],
         modalOpen: false,
-        onSelectTable,
         onReorder,
       })
-    ).toBe(true);
-    expect(macOptionU.defaultPrevented).toBe(true);
-    expect(onSelectTable).toHaveBeenCalledWith('t2');
+    ).toBe(false);
+    expect(macOptionU.defaultPrevented).toBe(false);
   });
 });

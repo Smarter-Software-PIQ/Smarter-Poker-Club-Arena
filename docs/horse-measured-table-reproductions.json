@@ -1,0 +1,695 @@
+{
+  "schema": "horse-measured-table-reproductions/v1",
+  "note": "Each table an ON or shadow Horse option prices on, regenerated on its ORIGINAL fit window by its repository fit (scripts/ops/horse-measured-table-fits.mjs, run as scripts/ops/horse-measured-table-refit.mjs --table <fit> --reproduce) and compared cell by cell with the stored table (equal = the same value to the stored rounding, 5e-4, and the same count). storedSha256 pins the stored file: regenerating a table needs a new record. status: reproduced (every cell equal), reproduced-in-part (the parts named equal, the others not, each with its reason), not-reproducible. PLO lead-24 worker refit24, 2026-12-21.",
+  "checkedOn": "2026-12-21",
+  "retention": "hand_history holds no hand without a person seated before 2026-12-04 (0-2 such hands a day 2026-11-25 .. 12-03, 61,008 on 12-04; checked 2026-12-21). Cells measured on Horse-only hands before that day cannot be regenerated.",
+  "tables": {
+    "src/engine/HorseHoldemCashPreflopJamRanges.json": {
+      "fit": "holdem-cash-preflop-jam-ranges",
+      "generator": "scripts/ops/holdem-cash-preflop-jam-fit.mjs",
+      "window": {
+        "from": "2026-10-19T05:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on (Oct 19 00:00 to Dec 21 end, Chicago); source.from / source.to are the first and last hand read",
+      "storedSha256": "2d64e9d97e3ed352605f59abc511cf4cb84d761483c757439c2e47cfad3db975",
+      "status": "reproduced",
+      "cells": 24,
+      "equal": 24,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 24,
+          "equal": 24,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseHoldemFacingBetPeoplePriorTables.json": {
+      "fit": "holdem-facing-bet-people-prior",
+      "generator": "scripts/ops/holdem-people-facing-bet-prior-fit.mjs",
+      "window": {
+        "from": "2026-10-22T00:00:00.000Z",
+        "to": "2026-11-27T23:00:00.000Z"
+      },
+      "windowHow": "the table source.from / source.to (first and last hand read: 2026-10-22 00:02Z .. 2026-11-27 22:49Z); the cash hands with a person seated from 2026-10-22 00:00Z to 2026-11-27 23:00Z count exactly the 11,331 cash hands it records",
+      "storedSha256": "a8fbd8e85dde56c5b407678a20ab51b080136f17df3eb8bfd9b72f7ac9c2a989",
+      "status": "reproduced",
+      "cells": 276,
+      "equal": 276,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 276,
+          "equal": 276,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseHoldemPeopleRiverFoldTables.json": {
+      "fit": "holdem-people-river-fold",
+      "generator": "scripts/ops/holdem-people-river-fold-fit.mjs",
+      "window": {
+        "from": "2026-10-01T00:00:00.000Z",
+        "to": "2026-11-27T00:00:00.000Z"
+      },
+      "windowHow": "the table source.from / source.to are the first and last hand USED (2026-10-01 18:30Z .. 2026-11-26 20:02Z); the pull window is taken as the whole days around them (its 18,911 hands read match no window of the pull as it is written today)",
+      "storedSha256": "c466f60df1b5ec839f34ae7408dd224e1f43d1c84de35bdd68396f6e0017c3a0",
+      "status": "reproduced",
+      "cells": 17,
+      "equal": 17,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 17,
+          "equal": 17,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseHoldemPeopleTurnFoldTables.json": {
+      "fit": "holdem-people-turn-fold",
+      "generator": "scripts/ops/holdem-people-turn-fold-fit.mjs",
+      "window": {
+        "from": "2026-10-01T00:00:00.000Z",
+        "to": "2026-11-27T00:00:00.000Z"
+      },
+      "windowHow": "the same pull as the river table (the same 18,911 hands read); first and last hand used 2026-10-01 17:43Z .. 2026-11-26 15:25Z",
+      "storedSha256": "f11c5a115262005a2bf9e62eff78eefedc30aaca613550f4880df0ee05af313d",
+      "status": "reproduced",
+      "cells": 19,
+      "equal": 19,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 19,
+          "equal": 19,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseHoldemTournamentAllInAnswers.data.ts": {
+      "fit": "holdem-tournament-all-in-answers",
+      "generator": "server/scripts/holdem-tournament-all-in-answer-fit/fit.mjs",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-21T17:40:00.000Z"
+      },
+      "windowHow": "declared at the fit; the stored table IS the repository generator's output on the repository pull's own SQL (all-in-answers-export.sql), read through the read-only SQL connector in nine pages (76,501 hands), and the generator run again on those pages gives the same bytes",
+      "storedSha256": "e5cbd5a9593dc21d60d0ae9d4c51da11bd7ca19cf9291759e52a458ac7beeb24",
+      "status": "reproduced",
+      "cells": 449,
+      "equal": 449,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "answer (share continuing at the first answer to an all in)",
+          "cells": 447,
+          "equal": 447,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "called (the all-in player's share when called once)",
+          "cells": 2,
+          "equal": 2,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseHoldemTournamentColdCallBehind.data.ts": {
+      "fit": "holdem-tournament-cold-call-behind",
+      "generator": "server/scripts/holdem-tournament-cold-call-behind-fit/fit.ts",
+      "window": {
+        "from": "2026-12-16T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "declared at the fit; the stored table IS the repository generator's output on the repository pull's own SQL (first-in-all-in-export.sql), read through the read-only SQL connector in nine pages (67,679 hands), and the generator run again on those pages gives the same cells",
+      "storedSha256": "e061afdbd11c764efa6732d77b9930b0abfee504573eddc5e2550e0bcf6f1f9d",
+      "status": "reproduced",
+      "cells": 362,
+      "equal": 362,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "answer: calls a called all in",
+          "cells": 164,
+          "equal": 164,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "answer: moves over a called all in",
+          "cells": 164,
+          "equal": 164,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "first-in all in: strength place of its classes",
+          "cells": 34,
+          "equal": 34,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseHoldemTournamentRaiseDefencePriors.data.ts": {
+      "fit": "holdem-tournament-raise-defence-priors",
+      "generator": "server/scripts/holdem-tournament-raise-defence-fit.ts",
+      "window": {
+        "from": "2026-11-23T16:00:00.000Z",
+        "to": "2026-11-24T08:00:00.000Z"
+      },
+      "windowHow": "the header names the export files x_23_16 .. x_24_06 (eight 2-hour windows); the month is November (the generator merged 2026-11-25); checked by the hand count it records (46,705 read)",
+      "storedSha256": "5fb59c5490741c0223dddcec22fc3edcbfaeffffdfeeafeb868396bdf405bb17",
+      "status": "not-reproducible",
+      "cells": 123,
+      "equal": 0,
+      "differ": 123,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "priors (pooled people and Horses)",
+          "cells": 123,
+          "equal": 0,
+          "differ": 123,
+          "notProduced": 0,
+          "status": "differs",
+          "reason": "the Horse-only tournament hands of the window are no longer stored (retention, before 2026-12-04)",
+          "maxAbsDifference": 0.3302,
+          "countEqualIn": 3
+        }
+      ],
+      "reason": "data retention: the table read 46,705 NLH tournament hands of 2026-11-23 16:00Z .. 11-24 08:00Z, nearly all of them Horse-only; hand_history no longer holds hands without a person before 2026-12-04, and only 763 hands of that window remain (all with a person), so no cell can be regenerated on its window. The window itself is inferred from the header's file names and the generator's merge month, not verified by count."
+    },
+    "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts": {
+      "fit": "holdem-tournament-short-stack-reshove-over-calls",
+      "generator": "server/scripts/holdem-tournament-short-stack-reshove-fit/refit22.py",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-21T06:00:00.000Z"
+      },
+      "windowHow": "the reshove22 lane LOG (2026-12-21 05:58, fit22 on Dec 4-20) and fit22.py's defaults (2026-12-04T06:00 .. 2026-12-21T06:00 UTC = Chicago midnights); the table header's first and last hand 2026-12-04T06:00:49Z .. 2026-12-21T05:55:38Z, and the refit's counts equal the header's (155,867 opens by 1,000 openers; 130,730 first answers by 1,039 players, 39 people with 294; 29,647 over-calls; 4,382 realisation calls)",
+      "storedSha256": "d414490ff2340febde6dd79d41548473fc658b8f45a819119008b0865398a3be",
+      "status": "reproduced-in-part",
+      "cells": 24797,
+      "equal": 24795,
+      "differ": 2,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "response (first answer to a re-shove: fold rate by role | opener seat | chips to add | stack share; each player once, 30% one-player rule)",
+          "cells": 425,
+          "equal": 425,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "overcall (call rate after someone called the all in, by role | chips to add)",
+          "cells": 25,
+          "equal": 25,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "realisation (a Horse's call of one open at 25 bb or less, by callers before | stack-to-pot)",
+          "cells": 11,
+          "equal": 9,
+          "differ": 2,
+          "notProduced": 0,
+          "status": "differs",
+          "reason": "cells 0|0 and 0|1 only: their raw measurements, players and calls are equal (0.7646 / 0.88212 on 3,383 / 753 calls); the shrinkage weight toward the parent differs because fit22.py's realisation SE is a 200-draw bootstrap over players taken in the order rows arrive (seed 11), and the lane built the table in its own file order (Dec 18-20 rows from another lane folder's export, no ORDER BY); run on the lane's own event file the same fit22.py gives the stored fit byte for byte",
+          "maxAbsDifference": 0.01051,
+          "countEqualIn": 2
+        },
+        {
+          "part": "open ranges (Horse openers' class shares by seat | depth, 169 a cell)",
+          "cells": 4394,
+          "equal": 4394,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "call ranges (Horse flat callers' class shares by depth)",
+          "cells": 1014,
+          "equal": 1014,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "multiway E3 / E4 (computed: no hand data; emgen.py, fixed seed per cell; em.json byte-identical to the lane's)",
+          "cells": 18928,
+          "equal": 18928,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "reason": "24,795 of 24,797 cells equal on the original window, pulled again read-only on 2026-12-21 (136 three-hour pages, 176,649 rows; the pull's rows equal the lane export's row for row on the pages compared). The two realisation cells 0|0 and 0|1 differ by 0.0089 and 0.0105: every event is the same (the four event lists are equal as multisets) but their order is not, and the realisation SE is a player bootstrap in arrival order, so the shrinkage weights moved (0.6621 -> 0 and 0.0838 -> 0.0035). refit22.py now sorts rows by hand time and id, so a refit is independent of the database's row order from here on."
+    },
+    "src/engine/HorseOmahaDefendPrior.data.ts": {
+      "fit": "omaha-defend-prior",
+      "generator": "server/scripts/omaha-defend-prior-fit.ts",
+      "window": {
+        "from": "2026-10-15T00:00:00.000Z",
+        "to": "2026-11-20T00:00:00.000Z"
+      },
+      "windowHow": "the table's until (2026-11-20) and its hand count: 23,556 = every PLO4/PLO5 cash hand with a person seated from the first (2026-10-15) to until",
+      "storedSha256": "700fc8ac2639009a2dc42b96a9b7c9dd1fc8294d2f6c2af006f649e11ca223b5",
+      "status": "reproduced",
+      "cells": 35,
+      "equal": 35,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 35,
+          "equal": 35,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "cells and record compared (each cell's non-value share and shown count); the range part (quantiles of the Horses' hand strength at real nodes facing a wager) is measured from a replay job with the Horses' dealt cards, not from a pull, and is not part of this comparison"
+    },
+    "src/engine/HorseOmahaFacingBetPeoplePrior.data.ts": {
+      "fit": "omaha-facing-bet-people-prior",
+      "generator": "server/scripts/omaha-facing-bet-people-prior-fit.ts",
+      "window": {
+        "from": "2026-10-27T00:00:00.000Z",
+        "to": "2026-11-26T19:00:00.000Z"
+      },
+      "windowHow": "recovered: the authority doc gives \"26,823 hands Oct 27 to Nov 26\"; the export rows from 2026-10-27 00:00Z count exactly 26,823 to 2026-11-26 19:00Z",
+      "storedSha256": "d8f9ed45dc742353d63090f47f8a3728836fdd8003ab9e82db29f4d3f2ba3cc4",
+      "status": "reproduced",
+      "cells": 72,
+      "equal": 72,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 72,
+          "equal": 72,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseOmahaMultiwayRiverFoldTables.json": {
+      "fit": "omaha-multiway-river-fold",
+      "generator": "scripts/ops/omaha-multiway-river-fold-fit.mjs",
+      "window": {
+        "from": "2026-10-28T06:35:54.000Z",
+        "to": "2026-11-27T04:51:41.000Z"
+      },
+      "windowHow": "the table source.from / source.to (first and last hand read)",
+      "storedSha256": "2329dc10e78abed79952ae2bccb7d9a16efb5265d9a5e4499f8ab4b7b3b8fccf",
+      "status": "reproduced",
+      "cells": 33,
+      "equal": 33,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 33,
+          "equal": 33,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseOmahaOpeningBluffRangeTables.json": {
+      "fit": "omaha-opening-bluff-range",
+      "generator": "scripts/ops/omaha-opening-bluff-range-fit.mjs",
+      "window": {
+        "from": "2026-11-19T18:00:00.000Z",
+        "to": "2026-11-26T17:48:11.000Z"
+      },
+      "windowHow": "the table source.from / source.to (first and last hand read; 201,898 read)",
+      "storedSha256": "da680e36d35f79e271809d221000f2c1c7cad43b59180bd5dc69ea498733623e",
+      "status": "reproduced-in-part",
+      "cells": 288,
+      "equal": 144,
+      "differ": 144,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "heroCells (the Horses' own shown hands)",
+          "cells": 144,
+          "equal": 0,
+          "differ": 144,
+          "notProduced": 0,
+          "status": "differs",
+          "reason": "retention: the Horse-only hands of the window (194,000 of 201,898) are no longer stored",
+          "maxAbsDifference": 0.258,
+          "countEqualIn": 0
+        },
+        {
+          "part": "cells (people's shown hands)",
+          "cells": 144,
+          "equal": 144,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "reason": "the people cells reproduce exactly; the Horses' own cells (heroCells) were measured on all 201,898 PLO4/PLO5 cash hands of the window, of which only the 7,995 with a person seated are still stored (hand_history keeps no hand without a person before 2026-12-04), so they cannot be regenerated on their window."
+    },
+    "src/engine/HorseOmahaPeopleFoldTables.json": {
+      "fit": "omaha-people-fold",
+      "generator": "scripts/ops/omaha-people-fold-fit.mjs",
+      "window": {
+        "from": "2026-11-19T18:00:00.000Z",
+        "to": "2026-11-26T17:48:11.000Z"
+      },
+      "windowHow": "the table source.from / source.to (first and last hand read; 201,898 read)",
+      "storedSha256": "c10efd6f145bbe5da4fa37336f1fdfd42be84b1df56b7ebc75ac08a0dbeeaa22",
+      "status": "reproduced",
+      "cells": 48,
+      "equal": 48,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 48,
+          "equal": 48,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseOmahaPeoplePriorHidden.data.ts": {
+      "fit": "omaha-people-prior-hidden",
+      "generator": "server/scripts/omaha-facing-bet-people-prior-fit.ts",
+      "window": {
+        "from": "2026-10-27T00:00:00.000Z",
+        "to": "2026-11-26T19:00:00.000Z"
+      },
+      "windowHow": "the same export and run as HorseOmahaFacingBetPeoplePrior.data.ts (its header says so)",
+      "storedSha256": "ef3302f2ddfb1131f399010cbcecd92b8f26f6ce8d74a08353b4a0196e7a2aee",
+      "status": "reproduced",
+      "cells": 141,
+      "equal": 141,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 141,
+          "equal": 141,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseOmahaPeopleRaiseFold.data.ts": {
+      "fit": "omaha-people-raise-fold",
+      "generator": "scripts/ops/omaha-people-raise-fold-fit.mjs",
+      "window": {
+        "from": "2026-10-27T00:00:00.000Z",
+        "to": "2026-12-01T15:00:00.000Z"
+      },
+      "windowHow": "the table header: \"hand_history 2026-10-27 to 2026-12-01 15:00Z\"",
+      "storedSha256": "f6915cec2b435f48bea267a3eac601bd4d295b27ab03ece7ee4d48fac837a4b5",
+      "status": "reproduced-in-part",
+      "cells": 341,
+      "equal": 180,
+      "differ": 158,
+      "notProduced": 3,
+      "onlyInRefit": 15,
+      "parts": [
+        {
+          "part": "cells (people's first answers to postflop raises)",
+          "cells": 341,
+          "equal": 180,
+          "differ": 158,
+          "notProduced": 3,
+          "status": "differs",
+          "reason": "fitted by a lane script that no longer exists; the repository port counts 1,426 answers against its 1,340",
+          "maxAbsDifference": 0.6667,
+          "countEqualIn": 10
+        }
+      ],
+      "reason": "the live table was fitted on 2026-12-01 by a lane script (plo-lead7 l12-value/src/fitleg.py on src/p1.mts output, 1,340 answers) that no longer exists; the repository port (scripts/ops/omaha-people-raise-fold-fit.mjs, 2026-12-08) on the window the table states counts 1,426 answers: 180 of 341 cells equal, the rest differ mostly by a few answers per cell (largest value difference 0.667, in a thin cell). Which definition the lane script used where they differ cannot be recovered. A refit of this table is always the repository port's definition."
+    },
+    "src/engine/HorseOmahaRiverOpeningRangeTables.json": {
+      "fit": "omaha-river-opening-range",
+      "generator": "scripts/ops/omaha-river-opening-range-fit.mjs",
+      "window": {
+        "from": "2026-11-19T18:00:00.000Z",
+        "to": "2026-11-26T17:48:11.000Z"
+      },
+      "windowHow": "the table source.from / source.to (first and last hand read; 201,898 read)",
+      "storedSha256": "98271075ef459bb6a230e10b65dd79c0947add73ccce90f381b76233bc3cad8e",
+      "status": "reproduced-in-part",
+      "cells": 40,
+      "equal": 22,
+      "differ": 18,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "heroCells (the Horses' own shown hands)",
+          "cells": 18,
+          "equal": 0,
+          "differ": 18,
+          "notProduced": 0,
+          "status": "differs",
+          "reason": "retention: the Horse-only hands of the window (194,000 of 201,898) are no longer stored",
+          "maxAbsDifference": 0.0762,
+          "countEqualIn": 0
+        },
+        {
+          "part": "cells (people's shown hands)",
+          "cells": 18,
+          "equal": 18,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "rates (people's first-wager rates)",
+          "cells": 4,
+          "equal": 4,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "reason": "the people cells and rates reproduce exactly; the Horses' own cells (heroCells, read by no option: HorseOmahaRiverOpeningBet.ts never reads them) were measured on Horse-only hands that are no longer stored (before 2026-12-04)."
+    },
+    "src/engine/HorseOmahaRiverPotPrior.data.ts": {
+      "fit": "omaha-river-pot-prior",
+      "generator": "server/scripts/omaha-facing-bet-people-prior-fit.ts",
+      "window": {
+        "from": "2026-10-27T00:00:00.000Z",
+        "to": "2026-11-26T19:00:00.000Z"
+      },
+      "windowHow": "the same export and run as HorseOmahaFacingBetPeoplePrior.data.ts (its header says so)",
+      "storedSha256": "d2c8937c7c454dfd36874f590da2ea738b24fc82055b375b3893bd520f12f847",
+      "status": "reproduced",
+      "cells": 27,
+      "equal": 27,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 27,
+          "equal": 27,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseOmahaRiverWhoContinuesTables.json": {
+      "fit": "omaha-river-who-continues",
+      "generator": "server/scripts/omaha-river-who-continues-fit.ts",
+      "window": {
+        "from": "2026-12-09T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "declared in the option's bars before the fit (lane record omahabluff25/BARS.md, amendment A1, hashed before any option code was committed): the 13 Chicago days Dec 9 - Dec 21; reproduced with --reproduce on a second pull through horse-measured-table-pull.mjs (28,539 hands)",
+      "storedSha256": "d4149cfcacd6f4751ab4743889dac56434b67018b92c8954259450c242e3628d",
+      "status": "reproduced",
+      "cells": 278,
+      "equal": 278,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 278,
+          "equal": 278,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseOmahaShownDefence.data.ts": {
+      "fit": "omaha-shown-defence",
+      "generator": "server/scripts/omaha-shown-defence-fit.ts",
+      "window": {
+        "from": "2026-10-15T00:00:00.000Z",
+        "to": "2026-11-28T00:00:00.000Z"
+      },
+      "windowHow": "the table's until (2026-11-28); its rows are every PLO4/PLO5 cash hand with a person seated from the first (2026-10-15), as the defended prior's",
+      "storedSha256": "8651663713764169f5511ec9397acc3d18c97e89c14ab4db25dd77aea500936c",
+      "status": "reproduced",
+      "cells": 38,
+      "equal": 38,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 38,
+          "equal": 38,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "cells (weak share of the strength histogram and shown count) and record compared; the straddle rows are measured by a replay of the built code, not by this fit, and are not part of this comparison"
+    },
+    "src/engine/HorseOmahaTurnLinePeoplePrior.data.ts": {
+      "fit": "omaha-turn-line-people-prior",
+      "generator": "server/scripts/omaha-turn-line-people-prior-fit.ts",
+      "window": {
+        "from": "2026-10-27T04:00:00.000Z",
+        "to": "2026-11-26T03:00:00.000Z"
+      },
+      "windowHow": "recovered: the only window of whole hours from Oct 26-28 whose export rows count the 26,016 hands it records",
+      "storedSha256": "d2534059688f7d59840f27ac2412deb93a2fd98115bb9574ab0017d5838f84d4",
+      "status": "not-reproducible",
+      "cells": 24,
+      "equal": 0,
+      "differ": 24,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells (people's shown turn bets by flop line)",
+          "cells": 24,
+          "equal": 0,
+          "differ": 24,
+          "notProduced": 0,
+          "status": "differs",
+          "reason": "the original export rows are gone and the recovered window is not the same set of rows",
+          "maxAbsDifference": 0.044,
+          "countEqualIn": 2
+        }
+      ],
+      "reason": "the window was recovered only from the hand count (26,016 export rows from 2026-10-27 04:00Z to 2026-11-26 03:00Z); the refit on it differs in every cell by small amounts with mostly equal counts, so the export file the table was fitted on (now gone) held a different set of rows of the same size; the generator and its engine imports are unchanged since (the facing-bet people prior, same imports and export, reproduces exactly on its own window)."
+    },
+    "src/engine/HorseOmahaTurnPotPrior.data.ts": {
+      "fit": "omaha-turn-pot-prior",
+      "generator": "server/scripts/omaha-facing-bet-people-prior-fit.ts",
+      "window": {
+        "from": "2026-10-27T00:00:00.000Z",
+        "to": "2026-11-30T02:00:00.000Z"
+      },
+      "windowHow": "recovered by search: it was regenerated on 2026-12-01 (#12505) on a longer export than its header says; from 2026-10-27 00:00Z the hourly window end that leaves all 75 of its cells equal is 2026-11-30 02:00Z (01:00Z: 64 of 75; 2026-11-26 19:00Z: 32 of 75)",
+      "storedSha256": "b8a9bbeaf1a1efdbf6389f544dc993de5edfa47aeab0073dc5c9d9ed01b8034b",
+      "status": "reproduced",
+      "cells": 75,
+      "equal": 75,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 75,
+          "equal": 75,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "its window was found by search at hourly resolution (2026-11-30 02:00Z leaves all 75 cells equal; 01:00Z leaves 64)"
+    },
+    "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts": {
+      "fit": "holdem-tournament-reraised-opener-all-in",
+      "generator": "server/scripts/holdem-tournament-reraised-opener-fit/refit7.py",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "the stored table is this fit's own output on this window (reraise25, 2026-12-22; 172,751 distinct hands, 129,985 nodes, 87,020 non-all-in re-raises by 1,000 Horse re-raisers, 462 hands with a person as opener or re-raiser dropped)",
+      "storedSha256": "22bf2ef9fde6935131664c6dc3ecf95e00fe59fce93fe3e1c309a7bee4124548",
+      "status": "reproduced",
+      "cells": 39227,
+      "equal": 39227,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "range weights, realisation rates, the answer's coefficients, beta and the people's fold rate",
+          "cells": 39227,
+          "equal": 39227,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    }
+  }
+}

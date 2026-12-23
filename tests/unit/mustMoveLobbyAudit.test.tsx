@@ -11,7 +11,7 @@
  *   - every caller state fn_cash_game_lobby can return renders as its own
  *     thing: Main 1 (no seat change, off the list), a feeder (the button, the
  *     list place, used), not seated (the waitlist place);
- *   - JOIN GAME wore .tlm-close, and metallic-popups.css paints every
+ *   - JOIN GAME wore the close class, and metallic-popups.css paints every
  *     `[class*='-close']` in a dialog as steel close hardware with !important;
  *   - a must-move re-pointed the tab and left the address bar naming the old
  *     table, so a reload re-opened a table the hero had already left;
@@ -859,7 +859,7 @@ describe('the tab and the address bar follow the chair', () => {
   it('JOIN GAME does not borrow the close control class', () => {
     const modal = read('src/components/table/MustMoveLobbyModal.tsx');
     expect(modal).toMatch(/className="mml-join"/);
-    expect(modal).not.toMatch(/className="tlm-close mml-join"/);
+    expect(modal).not.toMatch(/className="mml-close mml-join"/);
     /* metallic-popups.css: every [class*='-close'] in a dialog is steel close
        hardware, with !important. The action must not match it. */
     const popups = read('src/styles/metallic-popups.css');

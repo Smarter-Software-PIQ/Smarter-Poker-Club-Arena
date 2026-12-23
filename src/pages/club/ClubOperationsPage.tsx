@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   getClubOperationBadge,
   getClubOperationQueueTotal,
   getClubOperationGroups,
+  type ClubOperationItem,
 } from '../../config/clubOperationsNavigation';
 import { useClubNavigationAccess } from '../../hooks/useClubNavigationAccess';
 import { useClubWorkspace } from '../../contexts/ClubWorkspaceContext';
@@ -50,6 +51,7 @@ interface Tile {
 export default function ClubOperationsPage() {
   const { clubId = '' } = useParams<{ clubId: string }>();
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const access = useClubNavigationAccess(clubId);
   const workspace = useClubWorkspace();
 
@@ -106,10 +108,10 @@ export default function ClubOperationsPage() {
     [access, clubId]
   );
 
-  const toolPath = useMemo(() => {
-    const map = new Map<string, string>();
+  const tools = useMemo(() => {
+    const map = new Map<string, ClubOperationItem>();
     for (const group of groups) {
-      for (const item of group.items) map.set(item.id, item.path);
+      for (const item of group.items) map.set(item.id, item);
     }
     return map;
   }, [groups]);
@@ -165,8 +167,13 @@ export default function ClubOperationsPage() {
   /* Authorizing, a failed check and a refusal wear the same chrome mast and
      case as the page itself (Dan 2026-11-27), never a generic full screen. */
   const statePage = (state: ReactNode) => (
-    <div className={`arena-workspace ${styles.page}`}>
-      <ArenaWorkspaceHeader area="operations" title="Club Operations" context={mastClubName} />
+    <div className={`arena-workspace ${styles.page}`} data-lobby-view="cards">
+      <ArenaWorkspaceHeader
+        area="operations"
+        title="Club Operations"
+        context={mastClubName}
+        subtitle="Club Activity"
+      />
       <section className="arena-case arena-ops-case">{state}</section>
     </div>
   );
@@ -206,20 +213,85 @@ export default function ClubOperationsPage() {
   }
 
   const accessLabel = access.isPlatformStaff ? 'Platform Staff' : roleLabel(access.clubRole);
-  const alerts = (overview?.alerts ?? []).filter((alert) => toolPath.has(alert.tool));
+  const alerts = (overview?.alerts ?? []).filter((alert) => tools.has(alert.tool));
   const counts = overview?.counts ?? null;
+  const headline = tiles.filter(({ id }) => ['members', 'online', 'tables'].includes(id));
+  const details = tiles.filter((tile) => !headline.includes(tile));
+  const section = hash || '#ops-overview';
 
   return (
-    <div className={`arena-workspace ${styles.page}`}>
-      <ArenaWorkspaceHeader area="operations" title="Club Operations" context={mastClubName} />
+    <div className={`arena-workspace ${styles.page}`} data-lobby-view="cards">
+      <ArenaWorkspaceHeader
+        area="operations"
+        title="Club Operations"
+        context={mastClubName}
+        subtitle={
+          <>
+            <span>{accessLabel}</span>
+            <span>Club Activity</span>
+          </>
+        }
+      />
       <PageBar
         title="Club Operations"
         titleAs={false}
         showHelp={false}
-        metrics={[{ label: 'Access', value: accessLabel }]}
+        metrics={headline.map(({ label, value }, index) => ({
+          label,
+          value,
+          tone: index === 0 ? 'live' : 'default',
+        }))}
       />
+      <nav className="arena-switch" aria-label="Operations Sections" id="ops-overview">
+        <a
+          href="#ops-overview"
+          className={section === '#ops-overview' ? 'active' : undefined}
+          aria-current={section === '#ops-overview' ? 'location' : undefined}
+        >
+          Overview
+        </a>
+        {groups.map((group) => (
+          <a
+            key={group.id}
+            href={`#ops-${group.id}`}
+            className={section === `#ops-${group.id}` ? 'active' : undefined}
+            aria-current={section === `#ops-${group.id}` ? 'location' : undefined}
+          >
+            {titleCase(group.id)}
+          </a>
+        ))}
+      </nav>
+
+      {alerts.length > 0 && (
+        <section className={styles.queue} aria-label="Work Waiting In This Club" aria-live="polite">
+          <h2 className="arena-section-title">
+            Waiting For You<small>{accessLabel}</small>
+          </h2>
+          <ul className="arena-ops-rows arena-ops-rows--single">
+            {alerts.map((alert) => {
+              const destination =
+                alert.tool === 'players' && access.canControlClub
+                  ? tools.get('applicants')
+                  : tools.get(alert.tool);
+              return (
+                <li key={alert.id}>
+                  <ArenaRow
+                    to={destination?.path}
+                    title={titleCase(alert.title)}
+                    line={destination?.description}
+                    signal={alert.count > 0 ? formatInt(alert.count) : undefined}
+                    signalTone={ALERT_TONE[alert.severity]}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       <section className="arena-case arena-ops-case" aria-label="Club Readings">
-        <div className="arena-switch arena-ops-keys">
+        <h2 className="arena-section-title">Club Readings</h2>
+        <div className="arena-switch">
           <button type="button" onClick={() => navigate(`/clubs/${clubId}`)}>
             Open Club Lobby
           </button>
@@ -249,37 +321,18 @@ export default function ClubOperationsPage() {
           <ArenaReadings readings={SKELETON} label="Reading The Club" busy />
         )}
 
-        {tiles.length > 0 && <ArenaReadings readings={tiles} label="Live Club Readings" />}
+        {details.length > 0 && <ArenaReadings readings={details} label="Live Club Readings" />}
       </section>
 
-      {alerts.length > 0 && (
-        <section
-          className="arena-case arena-ops-case"
-          aria-label="Work Waiting In This Club"
-          aria-live="polite"
-        >
-          <h2 className="arena-section-title">Waiting For You</h2>
-          <ul className="arena-ops-rows arena-ops-rows--single">
-            {alerts.map((alert) => {
-              const destination =
-                alert.tool === 'players' && access.canControlClub
-                  ? toolPath.get('applicants')
-                  : toolPath.get(alert.tool);
-              return (
-                <li key={alert.id}>
-                  <ArenaRow
-                    to={destination}
-                    title={titleCase(alert.title)}
-                    signal={alert.count > 0 ? formatInt(alert.count) : undefined}
-                    signalTone={ALERT_TONE[alert.severity]}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+      {headline.some((tile) => tile.sub) && (
+        <p className="arena-ops-live">
+          {headline
+            .filter((tile) => tile.sub)
+            .map((tile) => (
+              <span key={tile.id}>{tile.sub}</span>
+            ))}
+        </p>
       )}
-
       <div className={styles.groups}>
         {groups.map((group) => {
           const groupTotal = counts ? getClubOperationQueueTotal(group.items, counts) : 0;
@@ -295,7 +348,7 @@ export default function ClubOperationsPage() {
                 {groupTotal > 0 && <small>{formatInt(groupTotal)} Waiting</small>}
               </h2>
               <p className="arena-ops-copy">{group.description}</p>
-              <ul className={styles.toolGrid}>
+              <ul className={`arena-ops-rows arena-ops-rows--single ${styles.toolGrid}`}>
                 {group.items.map((item) => {
                   const descriptionId = `ops-${item.id}-description`;
                   /* A row shows its OWN queue. The group heading above carries

@@ -140,3 +140,12 @@ Relative-cost law (`aHoldemTurnBluffIsPricedOnPeople.law.test.ts`, the fixture n
 - People RAISE a turn bet (8.3% of answers; 6% of small bets after a checked flop); the price counts every non-fold as a call. Not priced here.
 - Heads-up only. The multiway turn and river after a checked street (where Horses bet less than people: river probe multiway 5.7% against 21.6%) are not covered by this option.
 - The NLH turn packet attach has never run live.
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: simulated worlds (one memory per world) for the bars, and the audited rows on a pooled memory.
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 104 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 92 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 64 are the same, 39 disappear, 27 appear, 1 become another action.
+- Chips against people per changed decision, from the decision on: +1.2 +/- 0.6 bb (n 50) then, +1.3 +/- 0.5 bb (n 47) now; without the most frequent person +1.5 +/- 0.6 bb (n 46) then, +1.7 +/- 0.5 bb (n 42) now; against Horses +3.9 +/- 1.0 bb (n 37) now.
+- Finding: **CANNOT TELL (restated for information)**. NLH turn decisions with nothing to call do not reproduce live (excess +4.7% +/- 0.8, n 1,629).

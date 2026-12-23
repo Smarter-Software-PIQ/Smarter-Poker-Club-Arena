@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import './LiveNowStrip.css';
 import type { LiveSeat } from '../../lib/clubLiveSeats';
 import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
@@ -18,6 +18,10 @@ import { titleCase } from '../../utils/titleCase';
  * downline. The rule lives in the server reader `ca_club_live_seats`
  * (migration 20261121153607), so the strip cannot be widened from here;
  * `scope="downline"` only labels it so the viewer can see what it covers.
+ *
+ * OPENED UP BY DEFAULT (Dan, 2026-12-21): the strip always opens expanded so
+ * seated players, their avatars and their tables are immediately visible, and
+ * collapses only when the viewer explicitly clicks the Live Now toggle.
  */
 export interface LiveNowStripProps {
   seats: readonly LiveSeat[];
@@ -43,19 +47,31 @@ const LiveNowStrip = memo(function LiveNowStrip({
   onWatch,
   scope = 'club',
 }: LiveNowStripProps) {
+  const [expanded, setExpanded] = useState(true);
   const players = firstSeatPerPlayer(seats);
-  if (players.length === 0) return null;
+  if (players.length === 0) {
+    if (!expanded) setExpanded(true);
+    return null;
+  }
   const downline = scope === 'downline';
   return (
     <section
       className="members-live-now"
       aria-label={downline ? 'Live Now, My Downline' : 'Live Now'}
       data-scope={scope}
+      data-expanded={expanded}
     >
       <h2 className="members-live-now__title">
-        Live Now
-        {downline && <span className="members-live-now__scope">My Downline</span>}
-        <span className="members-live-now__count">{players.length.toLocaleString()}</span>
+        <button
+          type="button"
+          className="members-live-now__toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          Live Now
+          {downline && <span className="members-live-now__scope">My Downline</span>}
+          <span className="members-live-now__count">{players.length.toLocaleString()}</span>
+        </button>
       </h2>
       <ul className="members-live-now__chips" role="list">
         {players.map((seat) => {

@@ -23,6 +23,107 @@ export interface SeatedProfileSyncHandle {
   retry: () => void;
 }
 
+export const SEATED_PROFILE_CACHE_TTL_MS = 5_000;
+
+interface CachedSeatedProfileRow {
+  row: Record<string, unknown>;
+  expiresAt: number;
+}
+
+interface SharedInFlightSeatedRead {
+  promise: Promise<{ data: Record<string, unknown>[] | null; error: unknown; timedOut: boolean }>;
+  controller: AbortController;
+  subscribers: number;
+}
+
+const seatedProfileRowCache = new Map<string, CachedSeatedProfileRow>();
+const inFlightSeatedProfileReads = new Map<string, SharedInFlightSeatedRead>();
+let activeSeatedSyncMounts = 0;
+
+export function invalidateSeatedProfileSyncCache(userIds?: readonly string[]): void {
+  if (!userIds) {
+    seatedProfileRowCache.clear();
+    return;
+  }
+  for (const id of userIds) {
+    seatedProfileRowCache.delete(id);
+  }
+}
+
+export function __resetSeatedProfileSyncCacheForTests(): void {
+  seatedProfileRowCache.clear();
+  inFlightSeatedProfileReads.clear();
+}
+
+function getCachedSeatedProfileRow(userId: string, now: number): Record<string, unknown> | null {
+  const entry = seatedProfileRowCache.get(userId);
+  if (!entry) return null;
+  if (entry.expiresAt <= now) {
+    seatedProfileRowCache.delete(userId);
+    return null;
+  }
+  return entry.row;
+}
+
+function acquireSharedSeatedProfileRead(ids: readonly string[]): {
+  promise: Promise<{ data: Record<string, unknown>[] | null; error: unknown; timedOut: boolean }>;
+  release: () => void;
+} {
+  const key = [...ids].sort().join(',');
+  let shared = inFlightSeatedProfileReads.get(key);
+  if (!shared) {
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), 15_000);
+    const entry: SharedInFlightSeatedRead = {
+      controller,
+      subscribers: 0,
+      promise: Promise.resolve(
+        supabase
+          .from('profiles')
+          .select(`id, ${TABLE_AVATAR_COLUMN}, equipped_frame, equipped_aura`)
+          .in('id', [...ids])
+          .abortSignal(controller.signal)
+      )
+        .then(
+          ({ data, error }) => ({
+            data: Array.isArray(data) ? (data as Record<string, unknown>[]) : null,
+            error,
+            timedOut: controller.signal.aborted,
+          }),
+          (error) => ({
+            data: null,
+            error,
+            timedOut: controller.signal.aborted,
+          })
+        )
+        .finally(() => {
+          clearTimeout(deadline);
+          if (inFlightSeatedProfileReads.get(key) === entry) {
+            inFlightSeatedProfileReads.delete(key);
+          }
+        }),
+    };
+    shared = entry;
+    inFlightSeatedProfileReads.set(key, entry);
+  }
+  shared.subscribers += 1;
+  let released = false;
+  return {
+    promise: shared.promise,
+    release: () => {
+      if (released) return;
+      released = true;
+      shared!.subscribers = Math.max(0, shared!.subscribers - 1);
+      if (shared!.subscribers === 0) {
+        if (inFlightSeatedProfileReads.get(key) === shared) {
+          inFlightSeatedProfileReads.delete(key);
+        }
+        shared!.controller.abort();
+      }
+    },
+  };
+}
+
 function toProfileChange(row: Record<string, unknown>): SeatedProfileChange | null {
   const userId = typeof row.id === 'string' ? row.id : '';
   if (!userId) return null;
@@ -74,6 +175,15 @@ export function useSeatedProfileSync(
   const lastGoodReadAtRef = useRef(0);
   const lastWakeAtRef = useRef(0);
   useEffect(() => {
+    activeSeatedSyncMounts += 1;
+    return () => {
+      activeSeatedSyncMounts = Math.max(0, activeSeatedSyncMounts - 1);
+      if (activeSeatedSyncMounts === 0) {
+        seatedProfileRowCache.clear();
+      }
+    };
+  }, []);
+  useEffect(() => {
     channelLive.current = false;
     hadErrorOrDropRef.current = false;
     lastGoodReadAtRef.current = 0;
@@ -105,7 +215,7 @@ export function useSeatedProfileSync(
     let reading = false;
     let pendingRead = false;
     let mutationRevision = 0;
-    let controller: AbortController | undefined;
+    let releaseSharedRead: (() => void) | undefined;
     readingRef.current = false;
     lastGoodReadAtRef.current = 0;
     lastWakeAtRef.current = 0;
@@ -118,7 +228,7 @@ export function useSeatedProfileSync(
         reportError(error, 'useSeatedProfileSync.onChange');
       }
     };
-    const reconcile = async () => {
+    const reconcile = async (bypassCache = false) => {
       if (!alive || document.visibilityState === 'hidden') return;
       if (reading) {
         pendingRead = true;
@@ -133,27 +243,59 @@ export function useSeatedProfileSync(
         reading = false;
         return;
       }
-      controller = new AbortController();
-      const request = controller;
       const startedAtRevision = mutationRevision;
-      const deadline = setTimeout(() => request.abort(), 15_000);
       try {
-        const { data, error } = await supabase
-          .from('profiles')
-          .select(`id, ${TABLE_AVATAR_COLUMN}, equipped_frame, equipped_aura`)
-          .in('id', safeIds)
-          .abortSignal(request.signal);
-        if (!alive) return;
-        if (request.signal.aborted) throw new Error('The seated appearance read timed out');
-        if (startedAtRevision !== mutationRevision) {
-          pendingRead = true;
-          return;
+        const now = Date.now();
+        const cachedRows: Record<string, unknown>[] = [];
+        const missingIds: string[] = [];
+        if (bypassCache) {
+          invalidateSeatedProfileSyncCache(safeIds);
+          missingIds.push(...safeIds);
+        } else {
+          for (const id of safeIds) {
+            const cached = getCachedSeatedProfileRow(id, now);
+            if (cached) {
+              cachedRows.push(cached);
+            } else {
+              missingIds.push(id);
+            }
+          }
         }
-        if (error) throw error;
-        if (!Array.isArray(data) || safeIds.some((id) => !data.some((row) => row.id === id)))
+
+        let fetchedRows: Record<string, unknown>[] = [];
+        if (missingIds.length > 0) {
+          const shared = acquireSharedSeatedProfileRead(missingIds);
+          releaseSharedRead = shared.release;
+          const { data, error, timedOut } = await shared.promise;
+          releaseSharedRead = undefined;
+          if (!alive) return;
+          if (timedOut) throw new Error('The seated appearance read timed out');
+          // A private appearance signal can land while this request is in
+          // flight. Its old row must neither repaint the player nor populate
+          // the shared cache before the queued authoritative read.
+          if (pendingRead || startedAtRevision !== mutationRevision) {
+            pendingRead = true;
+            return;
+          }
+          if (error) throw error;
+          if (!Array.isArray(data) || missingIds.some((id) => !data.some((row) => row.id === id))) {
+            throw new Error('The seated appearance could not be read');
+          }
+          const expiresAt = Date.now() + SEATED_PROFILE_CACHE_TTL_MS;
+          for (const row of data) {
+            const rowId = typeof row.id === 'string' ? row.id : '';
+            if (rowId && !pendingMutationsRef.current.get(rowId)?.size) {
+              seatedProfileRowCache.set(rowId, { row, expiresAt });
+            }
+          }
+          fetchedRows = data;
+        }
+
+        const data = [...cachedRows, ...fetchedRows];
+        if (safeIds.some((id) => !data.some((row) => row.id === id)))
           throw new Error('The seated appearance could not be read');
         for (const row of data) {
-          const change = toProfileChange(row as Record<string, unknown>);
+          const change = toProfileChange(row);
           if (change && pendingMutationsRef.current.get(change.userId)?.size) continue;
           deliver(change);
         }
@@ -170,19 +312,21 @@ export function useSeatedProfileSync(
           reportError(error, 'useSeatedProfileSync.reconcile');
         }
       } finally {
-        clearTimeout(deadline);
+        releaseSharedRead?.();
+        releaseSharedRead = undefined;
         reading = false;
         if (alive) readingRef.current = false;
         if (alive && pendingRead) {
           pendingRead = false;
-          void reconcile();
+          void reconcile(true);
         }
       }
     };
-    refreshRef.current = () => void reconcile();
+    refreshRef.current = () => void reconcile(true);
     const mutationOff = masterBus.subscribe('CUSTOMIZATION_MUTATION_STATE', (event) => {
       if (event.payload.kind !== 'player-appearance') return;
       const playerId = event.payload.scope;
+      invalidateSeatedProfileSyncCache([playerId]);
       if (!safeIds.includes(playerId)) return;
       mutationRevision += 1;
       if (event.payload.state === 'pending') {
@@ -193,11 +337,12 @@ export function useSeatedProfileSync(
         const pending = pendingMutationsRef.current.get(playerId);
         pending?.delete(event.payload.mutationId);
         if (pending?.size === 0) pendingMutationsRef.current.delete(playerId);
-        void reconcile();
+        void reconcile(true);
       }
     });
     const appearanceOff = masterBus.subscribe('PLAYER_APPEARANCE_CHANGED', (event) => {
       const { userId, avatar, frame, aura } = event.payload;
+      invalidateSeatedProfileSyncCache([userId]);
       deliver({ userId, avatar, frame, aura });
     });
     const onVisible = () => {
@@ -205,7 +350,7 @@ export function useSeatedProfileSync(
       const now = Date.now();
       if (!hadErrorOrDropRef.current && now - lastWakeAtRef.current < 1_500) return;
       lastWakeAtRef.current = now;
-      void reconcile();
+      void reconcile(true);
     };
     const onOnline = () => {
       if (document.visibilityState === 'hidden') return;
@@ -215,7 +360,7 @@ export function useSeatedProfileSync(
       // cooldown so offline visibilitychange -> online recovery never stalls.
       if (!hadErrorOrDropRef.current && reading && now - lastWakeAtRef.current < 150) return;
       lastWakeAtRef.current = now;
-      void reconcile();
+      void reconcile(true);
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onOnline);
@@ -223,7 +368,8 @@ export function useSeatedProfileSync(
     return () => {
       alive = false;
       readingRef.current = false;
-      controller?.abort();
+      releaseSharedRead?.();
+      releaseSharedRead = undefined;
       refreshRef.current = null;
       mutationOff();
       appearanceOff();

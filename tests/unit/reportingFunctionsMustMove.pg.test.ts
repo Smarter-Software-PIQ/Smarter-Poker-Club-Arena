@@ -55,16 +55,45 @@ const scratchParent =
     : tmpdir());
 
 let scratch = '';
+let sockDir = '';
+let ownSockDir = '';
 let started = false;
+const MAX_UNIX_SOCKET_PATH = 100;
+const SOCKET_LOCK_PROBE = '.s.PGSQL.5432.lock';
 const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', LANG: 'C' };
 for (const k of Object.keys(env)) if (k.startsWith('PG')) delete env[k];
+
+function resolveShortSocketDir(baseScratch: string): string {
+  const inlineSock = join(baseScratch, 's');
+  if (Buffer.byteLength(join(inlineSock, SOCKET_LOCK_PROBE)) <= MAX_UNIX_SOCKET_PATH) {
+    mkdirSync(inlineSock, { recursive: true });
+    return inlineSock;
+  }
+  const candidates = [
+    scratchParent,
+    '/Volumes/SmarterWork/agent-work/extreme-capacity',
+    tmpdir(),
+    join('/', 'tmp'),
+  ];
+  for (const base of candidates) {
+    if (
+      base &&
+      existsSync(base) &&
+      Buffer.byteLength(join(base, 'pgs-XXXXXX', SOCKET_LOCK_PROBE)) <= MAX_UNIX_SOCKET_PATH
+    ) {
+      ownSockDir = mkdtempSync(join(base, 'pgs-'));
+      return ownSockDir;
+    }
+  }
+  throw new Error('no temp directory short enough for a PostgreSQL Unix socket');
+}
 
 function psql(sql: string, extra: string[] = []) {
   const r = spawnSync(
     `${bin}/psql`,
     [
       '-h',
-      join(scratch, 's'),
+      sockDir,
       '-p',
       '5432',
       '-U',
@@ -96,26 +125,33 @@ describe.skipIf(!bin)('all 22 reporting functions resolve must-move receipts (PG
   beforeAll(() => {
     scratch = mkdtempSync(join(scratchParent, 'mms-'));
     const data = join(scratch, 'd');
-    const sock = join(scratch, 's');
-    mkdirSync(sock, { recursive: true });
+    const logFile = join(scratch, 'pg.log');
+    sockDir = resolveShortSocketDir(scratch);
     execFileSync(
       `${bin}/initdb`,
       ['-D', data, '-U', 'postgres', '-A', 'trust', '--no-sync', '-E', 'UTF8'],
       { env, stdio: 'pipe' }
     );
-    execFileSync(
-      `${bin}/pg_ctl`,
-      [
-        '-D',
-        data,
-        '-l',
-        join(scratch, 'pg.log'),
-        '-o',
-        `-k ${sock} -h '' -p 5432 -c fsync=off -c synchronous_commit=off`,
-        'start',
-      ],
-      { env, stdio: 'pipe' }
-    );
+    try {
+      execFileSync(
+        `${bin}/pg_ctl`,
+        [
+          '-D',
+          data,
+          '-l',
+          logFile,
+          '-o',
+          `-k ${sockDir} -h '' -p 5432 -c fsync=off -c synchronous_commit=off`,
+          'start',
+        ],
+        { env, stdio: 'pipe' }
+      );
+    } catch (err) {
+      const logTail = existsSync(logFile)
+        ? readFileSync(logFile, 'utf8').slice(-4000)
+        : '(no pg.log)';
+      throw new Error(`${String(err)}\n--- pg.log ---\n${logTail}`);
+    }
     started = true;
 
     ok(`
@@ -268,6 +304,7 @@ describe.skipIf(!bin)('all 22 reporting functions resolve must-move receipts (PG
         stdio: 'pipe',
       });
     }
+    if (ownSockDir) rmSync(ownSockDir, { recursive: true, force: true });
     if (scratch) rmSync(scratch, { recursive: true, force: true });
   });
 
@@ -341,15 +378,21 @@ describe.skipIf(!bin)('all 22 reporting functions resolve must-move receipts (PG
       `)
     ).toBe('false|false|false|false|true|true');
 
-    // 3. Seed realistic must-move scenario:
-    //    - Butter buys into Feeder under Kings Club at 2026-11-19 07:00 UTC (01:00 CST)
-    //    - Must-moves Feeder -> Main 4 (union table) at 07:10 UTC
-    //    - Plays hand 1 on Main 4 at 07:15 UTC (+12.50 net, 12.5 BB, no rake_attributions)
-    //    - Must-moves Main 4 -> Main 1 (union table) at 07:30 UTC (multi-hop)
-    //    - Plays hand 2 on Main 1 at 07:35 UTC (-4.00 net, -4 BB, no rake_attributions)
-    //    - Later directly buys into Main 4 under Club B at 08:00 UTC
-    //    - Plays hand 3 on Main 4 at 08:05 UTC (+20.00 net, 20 BB, no rake_attributions)
-    //    - Also seed rake_records for hand 1 (07:15) and hand 3 (08:05) on Main 4 with no rake_attributions
+    // 3. Seed realistic must-move scenario anchored to yesterday in America/Chicago
+    //    (15:00-16:05 UTC = 09:00-10:05 CST / 10:00-11:05 CDT, always inside DAY in
+    //    Chicago and always ~24h before PostgreSQL now(), so rolling p_days windows
+    //    like p_days = 30 never age out as calendar days advance):
+    //    - Butter buys into Feeder under Kings Club at DAY 15:00 UTC
+    //    - Must-moves Feeder -> Main 4 (union table) at 15:10 UTC
+    //    - Plays hand 1 on Main 4 at 15:15 UTC (+12.50 net, 12.5 BB, no rake_attributions)
+    //    - Must-moves Main 4 -> Main 1 (union table) at 15:30 UTC (multi-hop)
+    //    - Plays hand 2 on Main 1 at 15:35 UTC (-4.00 net, -4 BB, no rake_attributions)
+    //    - Later directly buys into Main 4 under Club B at 16:00 UTC
+    //    - Plays hand 3 on Main 4 at 16:05 UTC (+20.00 net, 20 BB, no rake_attributions)
+    //    - Also seed rake_records for hand 1 (15:15) and hand 3 (16:05) on Main 4 with no rake_attributions
+    const [DAY, NEXT_DAY] = ok(
+      `SELECT ((now() AT TIME ZONE 'America/Chicago')::date - 1)::text || '|' || ((now() AT TIME ZONE 'America/Chicago')::date)::text;`
+    ).split('|');
     const BUTTER = 'fa407ee1-5473-42ec-a9ac-a1eee50983fe';
     const KINGS = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
     const CLUB_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -367,33 +410,33 @@ describe.skipIf(!bin)('all 22 reporting functions resolve must-move receipts (PG
 
       INSERT INTO public.cash_participant_funding_receipts
         (id, table_id, account_entity_id, operation_kind, funding_club_id, seat_joined_at, recorded_at) VALUES
-        ('00000000-0000-4000-8000-000000000001', '${FEEDER}', '${BUTTER}', 'buyin', '${KINGS}', '2026-11-19 07:00:00+00', '2026-11-19 07:00:01+00'),
-        ('00000000-0000-4000-8000-000000000002', '${MAIN_4}', '${BUTTER}', 'buyin', '${CLUB_B}', '2026-11-19 08:00:00+00', '2026-11-19 08:00:01+00');
+        ('00000000-0000-4000-8000-000000000001', '${FEEDER}', '${BUTTER}', 'buyin', '${KINGS}', '${DAY} 15:00:00+00', '${DAY} 15:00:01+00'),
+        ('00000000-0000-4000-8000-000000000002', '${MAIN_4}', '${BUTTER}', 'buyin', '${CLUB_B}', '${DAY} 16:00:00+00', '${DAY} 16:00:01+00');
 
       INSERT INTO public.cash_seat_move_receipts
         (move_id, player_id, game_id, club_id, from_table_id, from_seat_number, source_occupancy_id, to_table_id, to_seat_number, destination_occupancy_id, amount, created_at) VALUES
-        ('10000000-0000-4000-8000-000000000001', '${BUTTER}', '${MAIN_4}', '${KINGS}', '${FEEDER}', 1, '20000000-0000-4000-8000-000000000001', '${MAIN_4}', 2, '20000000-0000-4000-8000-000000000002', 100, '2026-11-19 07:10:00+00'),
-        ('10000000-0000-4000-8000-000000000002', '${BUTTER}', '${MAIN_1}', '${KINGS}', '${MAIN_4}', 2, '20000000-0000-4000-8000-000000000002', '${MAIN_1}', 3, '20000000-0000-4000-8000-000000000003', 112.5, '2026-11-19 07:30:00+00');
+        ('10000000-0000-4000-8000-000000000001', '${BUTTER}', '${MAIN_4}', '${KINGS}', '${FEEDER}', 1, '20000000-0000-4000-8000-000000000001', '${MAIN_4}', 2, '20000000-0000-4000-8000-000000000002', 100, '${DAY} 15:10:00+00'),
+        ('10000000-0000-4000-8000-000000000002', '${BUTTER}', '${MAIN_1}', '${KINGS}', '${MAIN_4}', 2, '20000000-0000-4000-8000-000000000002', '${MAIN_1}', 3, '20000000-0000-4000-8000-000000000003', 112.5, '${DAY} 15:30:00+00');
 
       INSERT INTO public.ca_hand_facts
         (hand_id, user_id, club_id, table_id, tournament_id, played_at, net, net_bb, ev_net_bb, hand_class) VALUES
-        ('30000000-0000-4000-8000-000000000001', '${BUTTER}', '${UNION_CLUB}', '${MAIN_4}', NULL, '2026-11-19 07:15:00+00', 12.50, 12.5, 12.5, 'AA'),
-        ('30000000-0000-4000-8000-000000000002', '${BUTTER}', '${UNION_CLUB}', '${MAIN_1}', NULL, '2026-11-19 07:35:00+00', -4.00, -4.0, -4.0, 'KK'),
-        ('30000000-0000-4000-8000-000000000003', '${BUTTER}', '${UNION_CLUB}', '${MAIN_4}', NULL, '2026-11-19 08:05:00+00', 20.00, 20.0, 20.0, 'QQ');
+        ('30000000-0000-4000-8000-000000000001', '${BUTTER}', '${UNION_CLUB}', '${MAIN_4}', NULL, '${DAY} 15:15:00+00', 12.50, 12.5, 12.5, 'AA'),
+        ('30000000-0000-4000-8000-000000000002', '${BUTTER}', '${UNION_CLUB}', '${MAIN_1}', NULL, '${DAY} 15:35:00+00', -4.00, -4.0, -4.0, 'KK'),
+        ('30000000-0000-4000-8000-000000000003', '${BUTTER}', '${UNION_CLUB}', '${MAIN_4}', NULL, '${DAY} 16:05:00+00', 20.00, 20.0, 20.0, 'QQ');
 
       INSERT INTO public.rake_records
         (id, table_id, club_id, created_at, rake_amount, bbj_contribution, pot_size, player_contributions, is_tournament) VALUES
-        ('40000000-0000-4000-8000-000000000001', '${MAIN_4}', '${UNION_CLUB}', '2026-11-19 07:15:00+00', 3.00, 0, 60, jsonb_build_object('${BUTTER}', 30), false),
-        ('40000000-0000-4000-8000-000000000002', '${MAIN_4}', '${UNION_CLUB}', '2026-11-19 08:05:00+00', 5.00, 0, 100, jsonb_build_object('${BUTTER}', 50), false);
+        ('40000000-0000-4000-8000-000000000001', '${MAIN_4}', '${UNION_CLUB}', '${DAY} 15:15:00+00', 3.00, 0, 60, jsonb_build_object('${BUTTER}', 30), false),
+        ('40000000-0000-4000-8000-000000000002', '${MAIN_4}', '${UNION_CLUB}', '${DAY} 16:05:00+00', 5.00, 0, 100, jsonb_build_object('${BUTTER}', 50), false);
     `);
 
     // Group A proof: Player Stats RPCs
     const kingsPulse = ok(
-      `SELECT (public.ca_player_stats_pulse_by_club('${BUTTER}', 'chips', '${KINGS}')->>'newest_hand_at')::timestamptz = '2026-11-19 07:35:00+00'::timestamptz;`
+      `SELECT (public.ca_player_stats_pulse_by_club('${BUTTER}', 'chips', '${KINGS}')->>'newest_hand_at')::timestamptz = '${DAY} 15:35:00+00'::timestamptz;`
     );
     expect(kingsPulse).toBe('t');
     const clubBPulse = ok(
-      `SELECT (public.ca_player_stats_pulse_by_club('${BUTTER}', 'chips', '${CLUB_B}')->>'newest_hand_at')::timestamptz = '2026-11-19 08:05:00+00'::timestamptz;`
+      `SELECT (public.ca_player_stats_pulse_by_club('${BUTTER}', 'chips', '${CLUB_B}')->>'newest_hand_at')::timestamptz = '${DAY} 16:05:00+00'::timestamptz;`
     );
     expect(clubBPulse).toBe('t');
     const unionPulse = ok(
@@ -408,28 +451,35 @@ describe.skipIf(!bin)('all 22 reporting functions resolve must-move receipts (PG
     `);
     expect(kingsGrid).toBe('2'); // AA (Main 4 move) + KK (Main 1 multi-hop move)
 
+    const kingsGridAllTime = ok(`
+      SELECT count(*) FROM jsonb_array_elements(
+        public.ca_player_hand_grid_by_club('${BUTTER}', NULL, NULL, NULL, 'chips', '${KINGS}')->'cells'
+      );
+    `);
+    expect(kingsGridAllTime).toBe('2');
+
     // Group B proof: Club Data / rake daily compute
     const rakeRows = ok(`
       SELECT club_id || ':' || hands || ':' || round(rake, 2)
-      FROM public.fn_ca_club_rake_daily_compute('2026-11-19 00:00:00+00', '2026-11-20 00:00:00+00', NULL)
+      FROM public.fn_ca_club_rake_daily_compute('${DAY} 00:00:00+00', '${NEXT_DAY} 00:00:00+00', NULL)
       WHERE hands > 0
       ORDER BY club_id;
     `);
     expect(rakeRows.split('\n')).toEqual([`${KINGS}:1:3.00`, `${CLUB_B}:1:5.00`]);
 
-    // Group C proof: Roster cash window (2026-11-19 Chicago day -> 2026-11-19..2026-11-20)
+    // Group C proof: Roster cash window (DAY Chicago day -> DAY..NEXT_DAY)
     const kingsWindow = ok(`
-      SELECT cash_net FROM public.ca_club_members_cash_window('${KINGS}', ARRAY['${BUTTER}'::uuid], '2026-11-19'::date, '2026-11-20'::date);
+      SELECT cash_net FROM public.ca_club_members_cash_window('${KINGS}', ARRAY['${BUTTER}'::uuid], '${DAY}'::date, '${NEXT_DAY}'::date);
     `);
     expect(kingsWindow).toBe('8.50'); // +12.50 (Main 4 move) - 4.00 (Main 1 multi-hop move)
 
     const clubBWindow = ok(`
-      SELECT cash_net FROM public.ca_club_members_cash_window('${CLUB_B}', ARRAY['${BUTTER}'::uuid], '2026-11-19'::date, '2026-11-20'::date);
+      SELECT cash_net FROM public.ca_club_members_cash_window('${CLUB_B}', ARRAY['${BUTTER}'::uuid], '${DAY}'::date, '${NEXT_DAY}'::date);
     `);
     expect(clubBWindow).toBe('20.00'); // +20.00 (later direct Main 4 re-entry)
 
     const unionWindow = ok(`
-      SELECT cash_net FROM public.ca_club_members_cash_window('${UNION_CLUB}', ARRAY['${BUTTER}'::uuid], '2026-11-19'::date, '2026-11-20'::date);
+      SELECT cash_net FROM public.ca_club_members_cash_window('${UNION_CLUB}', ARRAY['${BUTTER}'::uuid], '${DAY}'::date, '${NEXT_DAY}'::date);
     `);
     expect(unionWindow).toBe('0'); // Zero drift to union table club!
   }, 120_000);

@@ -81,6 +81,7 @@ import { omahaIsTournamentMode } from './HorseOmahaTournamentScope.js';
 import { plo6BoardFlushPossible, plo6BoardPaired } from './HorsePlo6PricingPort.js';
 import { plo6ValueShareAtSameStrength } from './HorsePlo6ValueShare.js';
 import { hasRiverNuts } from './HorseRiverNuts.js';
+import { omahaFieldDraws } from './HorseOmahaFieldDraws.js';
 
 const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K', 'A'] as const;
 const SUITS = ['clubs', 'diamonds', 'hearts', 'spades'] as const;
@@ -326,7 +327,8 @@ export function plo6MultiwayRiverVerdict(
       }
     }
 
-    const rnd = stream(seedOf(hole, board, dead));
+    const seed = seedOf(hole, board, dead);
+    const rnd = stream(seed);
     const P = PLO6_MW_RIVER_POOL;
     const n = 6;
     const cards = new Int8Array(P * n);
@@ -360,11 +362,18 @@ export function plo6MultiwayRiverVerdict(
     const fieldCount = Array.from({ length: others }, (_, f) =>
       Math.max(1, Math.min(P, Math.round(clampShare(f < A ? always[f] : callerShareSix) * P)))
     );
-    const walks = Array.from({ length: others + 2 }, () => rnd());
+    // The bettor's two walks (value region, other holdings). Every other player draws from his own seeded
+    // stream, one draw per showdown set (HorseOmahaFieldDraws): never on a walk locked to the bettor's.
+    const walks = [rnd(), rnd()];
+    const fieldDraws = omahaFieldDraws('plo6River', seed, others, A);
     const used = new Uint8Array(m);
     const draw = (w: number, from: number, count: number): number => {
-      const i = Math.floor(walks[w] * count);
+      const at = walks[w];
       walks[w] = (walks[w] + WALK) % 1;
+      return pickAt(at, from, count);
+    };
+    const pickAt = (at: number, from: number, count: number): number => {
+      const i = Math.floor(at * count);
       const tries = Math.min(count, 320);
       for (let t = 0; t < tries; t++) {
         const p = order[from + ((i + t) % count)];
@@ -392,6 +401,7 @@ export function plo6MultiwayRiverVerdict(
 
     for (let s = 0; s < PLO6_MW_RIVER_SETS; s++) {
       const isValue = s % 2 === 0;
+      fieldDraws.next(walks[isValue ? 0 : 1], isValue);
       const p = isValue ? draw(0, 0, vc) : draw(1, vc, P - vc);
       if (p < 0) continue;
       mark(p, 1);
@@ -399,7 +409,7 @@ export function plo6MultiwayRiverVerdict(
       let drawn = 0;
       let whole = true;
       for (let k = 0; k < others; k++) {
-        const g = draw(2 + k, 0, fieldCount[k]);
+        const g = pickAt(fieldDraws.unit[k], 0, fieldCount[k]);
         if (g < 0) {
           whole = false;
           break;

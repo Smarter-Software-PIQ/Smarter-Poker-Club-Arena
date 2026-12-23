@@ -1,5 +1,5 @@
 import { supabase } from './supabase.js';
-import { bindToProcessRoot } from './supabase/dataActorContext.js';
+import { bindToProcessRootPreservingBackgroundLane } from './supabase/dataActorContext.js';
 import { isOpponentMemoryBusyRefusal, reportError, reportThrottled } from './errorReporter.js';
 import { noteFire } from '../engine/BrainTelemetry.js';
 import {
@@ -27,7 +27,7 @@ export function createOpponentMemorySchemaProbe(now = Date.now) {
       state = null;
       retryAt = Infinity;
     }
-    return (state ??= bindToProcessRoot(async () => {
+    return (state ??= bindToProcessRootPreservingBackgroundLane(async () => {
       try {
         const { data, error } = await supabase
           .from('horse_exploit_profiles')
@@ -253,7 +253,7 @@ export async function readHorseOpponentProfiles(
     variantSchema.get(v)?.retryAt != null
       ? Promise.reject<DurableOpponentProfile[]>(new UnsupportedOpponentMemoryVariant(v))
       : admit(
-          bindToProcessRoot(async () => {
+          bindToProcessRootPreservingBackgroundLane(async () => {
             const { data, error } = await supabase
               .rpc('fn_horse_exploit_profiles_read', {
                 p_user_ids: ids,
@@ -394,7 +394,7 @@ export async function readExistingHorseOpponentDonors(
     throw new Error('invalid opponent memory donor roster');
   signal?.throwIfAborted();
   return admitOpponentDonorRead(
-    bindToProcessRoot(async () => {
+    bindToProcessRootPreservingBackgroundLane(async () => {
       const { data, error } = await supabase
         .from('horse_exploit_profiles')
         .select('user_id,variant,mode,size,counters,observed_hands,initialized')

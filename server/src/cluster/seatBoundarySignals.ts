@@ -130,6 +130,60 @@ export function noteSeatArrival(tableId: string | null | undefined): void {
   notifyListeners(tableArrivalListeners, tableId);
 }
 
+/*
+ * ═══════════════════════════════════════════════════════════════════════════
+ *  AN ARRIVAL THAT IS ALREADY ON ITS WAY (2026-12-22)
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * A tournament seat move takes one database round trip (about 225 ms), and a
+ * breaking table sends its players one after another. A destination that read
+ * its roster while one of them was still in transit dealt without that player,
+ * who then sat out a whole hand. Production, Nightly 35K 2026-12-22: 43 of 862
+ * moved players landed less than two seconds before a deal they were not in.
+ *
+ * The mover announces the arrival before it sends the request and settles it
+ * with the answer. The destination reads nothing extra; it only knows that a
+ * chair is about to be filled. Every entry expires on its own, so a mover that
+ * dies can never hold a table.
+ */
+const SEAT_ARRIVAL_ANNOUNCEMENT_TTL_MS = 5_000;
+const expectedByTable = new Map<string, Map<string, number>>();
+
+export function announceSeatArrival(
+  tableId: string | null | undefined,
+  requestId: string,
+  ttlMs: number = SEAT_ARRIVAL_ANNOUNCEMENT_TTL_MS
+): void {
+  if (!tableId || !requestId) return;
+  const expected = expectedByTable.get(tableId) ?? new Map<string, number>();
+  expected.set(requestId, Date.now() + ttlMs);
+  expectedByTable.set(tableId, expected);
+}
+
+/** The request was answered. A landed one is also an arrival; a refused one only ends the wait. */
+export function settleSeatArrival(
+  tableId: string | null | undefined,
+  requestId: string,
+  landed: boolean
+): void {
+  if (!tableId) return;
+  const expected = expectedByTable.get(tableId);
+  const known = expected?.delete(requestId) === true;
+  if (expected?.size === 0) expectedByTable.delete(tableId);
+  if (landed) noteSeatArrival(tableId);
+  else if (known) notifyListeners(tableArrivalListeners, tableId);
+}
+
+export function expectedSeatArrivals(tableId: string | null | undefined): number {
+  if (!tableId) return 0;
+  const expected = expectedByTable.get(tableId);
+  if (!expected) return 0;
+  const now = Date.now();
+  for (const [requestId, expiresAt] of expected) if (expiresAt <= now) expected.delete(requestId);
+  if (expected.size === 0) expectedByTable.delete(tableId);
+  return expected.size;
+}
+
 /** Captured before a table's roster read; compared before its deal. */
 export function seatArrivalGeneration(tableId: string | null | undefined): number {
   return tableId ? (arrivedByTable.get(tableId) ?? 0) : 0;
@@ -218,6 +272,7 @@ export function seatBoundaryListenerCountForTest(): number {
 
 /** Test seam only: production never resets a counter. */
 export function resetSeatBoundarySignalsForTest(): void {
+  expectedByTable.clear();
   plannedByGame.clear();
   plannedGameWideByGame.clear();
   plannedByTable.clear();

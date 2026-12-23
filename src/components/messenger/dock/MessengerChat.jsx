@@ -1,17 +1,24 @@
+import MessengerChips from './MessengerChips';
+import { PokerAlias } from './PokerAlias';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Minus, X, Maximize2, Send, ImagePlus, Reply, Smile, ThumbsUp } from './DockIcons';
-import { dockFailureText, dockName } from './messengerDock.mjs';
+import { dockFailureText, dockName, dockAccount, dockAccountLabel } from './messengerDock.mjs';
 import { visibleMessageBoundary, isMessageId, CONTINUITY_PREFIX } from './messengerContinuity.mjs';
 import {
   createMessengerSendOperation,
   restoreMessengerSendOperations,
   performMessengerSend,
+  takeClearedDraftRevision,
   mergeMessengerPendingMessages,
   reconcileMessengerMessage,
   messengerOperationMessage,
   acknowledgeMessengerSend,
 } from './messengerSendOperation.mjs';
 import { persistReadWithRetry, readFailureMessage } from './messengerReadRetry.mjs';
+import { dockMessageReads, dockReadSaves } from './dockChatPacing.mjs';
+import { retryAfterMs } from '../../../lib/requestPacer.mjs';
+import { UPLOAD_ROUTE, attachmentUploadRequest, readUploadGrant } from './dockPrivateMedia.mjs';
+import { useDockAttachment } from './useDockAttachment';
 import DockMediaViewer from './DockMediaViewer';
 import DockInvoiceCard from './DockInvoiceCard';
 import { isPayableInvoiceMessage } from './invoiceDisplay.mjs';
@@ -219,7 +226,12 @@ async function prepareDockUploadFile(rawFile) {
     height: height > 0 ? Math.round(height) : null,
   };
 }
-function uploadDockFileWithProgress(file, signedUrl, mimeType, { onProgress, signal } = {}) {
+function uploadDockFileWithProgress(
+  file,
+  signedUrl,
+  mimeType,
+  { onProgress, signal, timeoutMs } = {}
+) {
   return new Promise((resolve, reject) => {
     const createAbort = () => Object.assign(new Error('Upload Cancelled'), { name: 'AbortError' });
     if (signal?.aborted) {
@@ -250,7 +262,7 @@ function uploadDockFileWithProgress(file, signedUrl, mimeType, { onProgress, sig
         /* ignore */
       }
       finish(reject, new Error('Upload Timed Out'));
-    }, 300000);
+    }, timeoutMs);
     signal?.addEventListener('abort', handleAbort, { once: true });
     xhr.open('PUT', signedUrl, true);
     xhr.setRequestHeader('Content-Type', mimeType);
@@ -323,7 +335,61 @@ function formatReplyQuote(content, maxLength = 80) {
   if (!safe) return 'Attachment';
   return maxLength > 0 && safe.length > maxLength ? safe.slice(0, maxLength).trimEnd() : safe;
 }
-function DockMedia({ media, dimensions = null, replyQuote }) {
+// The room a photo or video will take once its source arrives (360px is the
+// height limit in MessengerDock.css), so the chat does not jump.
+function mediaRoom(dimensions) {
+  if (!dimensions) return { width: 160, height: 120 };
+  const { width, height, aspectRatio } = dimensions;
+  return { width: Math.min(width, Math.round((360 * width) / height)), aspectRatio };
+}
+function AttachmentUnavailable({ onRetry }) {
+  return (
+    <button
+      type="button"
+      className="dock-media-fallback"
+      data-attachment-state="unavailable"
+      onClick={onRetry}
+    >
+      Attachment Unavailable · Tap To Try Again
+    </button>
+  );
+}
+function DockAudio({ url, owner }) {
+  const { ref, src, status, renew } = useDockAttachment(url, owner);
+  const resume = useRef(null);
+  if (status === 'pending')
+    return (
+      <span ref={ref} aria-busy="true" data-attachment-state="pending">
+        Voice Message
+      </span>
+    );
+  if (!src) return <AttachmentUnavailable onRetry={renew} />;
+  return (
+    <audio
+      src={src}
+      controls
+      onError={(event) => renewPlayer(event.currentTarget, renew, resume)}
+      onLoadedMetadata={(event) => resumePlayer(event.currentTarget, resume)}
+    />
+  );
+}
+// A player whose link ended keeps its place: a new link, the same moment.
+function renewPlayer(player, renew, resume) {
+  const place = { at: player.currentTime || 0, playing: !player.paused };
+  if (!renew()) return false;
+  resume.current = place;
+  return true;
+}
+function resumePlayer(player, resume) {
+  const place = resume.current;
+  resume.current = null;
+  if (!place) return;
+  if (place.at > 0) player.currentTime = place.at;
+  if (place.playing) player.play()?.catch?.(() => undefined);
+}
+function DockMedia({ media, dimensions = null, replyQuote, owner }) {
+  const { ref, src, status, renew } = useDockAttachment(media.url, owner);
+  const resume = useRef(null);
   const [failed, setFailed] = useState(false);
   const [fitted, setFitted] = useState(true);
   const [viewing, setViewing] = useState(false);
@@ -331,8 +397,7 @@ function DockMedia({ media, dimensions = null, replyQuote }) {
     setFailed(false);
     setFitted(true);
     setViewing(false);
-  }, [media?.url]);
-  if (!media) return null;
+  }, [media.url]);
   const replyEl = replyQuote ? <div className="dock-reply-quote">{replyQuote}</div> : null;
   const forwardedEl = media.forwarded ? (
     <div className="dock-media-forwarded">Forwarded</div>
@@ -341,74 +406,94 @@ function DockMedia({ media, dimensions = null, replyQuote }) {
     <div className="dock-media-caption">{media.caption}</div>
   ) : null;
   const hasChrome = Boolean(replyQuote || media.forwarded || media.caption);
-  if (failed) {
-    return (
-      <>
-        {replyEl}
-        {forwardedEl}
-        <a
-          className="dock-media-fallback"
-          href={media.url}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span aria-hidden="true">📎</span>
-          <span>{media.kind === 'video' ? 'Video' : 'Photo'} · Tap To Open</span>
-        </a>
-        {captionEl}
-      </>
-    );
-  }
-  if (media.kind === 'video') {
-    return (
-      <>
-        {replyEl}
-        {forwardedEl}
-        <div className="dock-media-stage dock-media-stage-video">
-          <video
-            src={videoPreviewUrl(media.url) || media.url}
-            width={dimensions?.width}
-            height={dimensions?.height}
-            style={dimensions?.aspectRatio ? { aspectRatio: dimensions.aspectRatio } : undefined}
-            controls
-            playsInline
-            preload="metadata"
-            onError={() => setFailed(true)}
-          />
-        </div>
-        {captionEl}
-      </>
-    );
-  }
-  const label = media.kind === 'gif' ? 'GIF' : 'Photo Attachment';
-  const src = fitted ? mediaThumbnailUrl(media.url, { kind: media.kind }) || media.url : media.url;
-  return (
+  const label =
+    media.kind === 'video' ? 'Video' : media.kind === 'gif' ? 'GIF' : 'Photo Attachment';
+  const framed = (body) => (
     <>
       {replyEl}
       {forwardedEl}
-      <div className={`dock-media-stage ${hasChrome ? 'dock-media-stage-framed' : ''}`}>
-        <img
-          src={src}
-          alt={label}
+      {body}
+      {captionEl}
+    </>
+  );
+  if (status === 'pending') {
+    return framed(
+      <div
+        ref={ref}
+        className="dock-media-stage"
+        role="img"
+        aria-label={`Loading ${label}`}
+        aria-busy="true"
+        data-attachment-state="pending"
+        style={{ ...mediaRoom(dimensions), maxWidth: '100%', maxHeight: 360 }}
+      />
+    );
+  }
+  if (!src) return framed(<AttachmentUnavailable onRetry={renew} />);
+  if (failed) {
+    return framed(
+      <a
+        className="dock-media-fallback"
+        href={src}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(event) => {
+          // A link that ended opens nothing: get a new one and try here again.
+          if (!renew()) return;
+          event.preventDefault();
+          setFailed(false);
+        }}
+      >
+        <span aria-hidden="true">📎</span>
+        <span>{media.kind === 'video' ? 'Video' : 'Photo'} · Tap To Open</span>
+      </a>
+    );
+  }
+  if (media.kind === 'video') {
+    return framed(
+      <div className="dock-media-stage dock-media-stage-video">
+        <video
+          src={videoPreviewUrl(src) || src}
           width={dimensions?.width}
           height={dimensions?.height}
           style={dimensions?.aspectRatio ? { aspectRatio: dimensions.aspectRatio } : undefined}
-          loading="lazy"
-          decoding="async"
-          onError={() => {
-            if (src !== media.url) setFitted(false);
-            else setFailed(true);
+          controls
+          playsInline
+          preload="metadata"
+          onError={(event) => {
+            if (!renewPlayer(event.currentTarget, renew, resume)) setFailed(true);
           }}
-          onClick={(event) => {
-            event.stopPropagation();
-            setViewing(true);
-          }}
+          onLoadedMetadata={(event) => resumePlayer(event.currentTarget, resume)}
         />
       </div>
-      {captionEl}
-      {viewing && (
-        <DockMediaViewer url={media.url} label={label} onClose={() => setViewing(false)} />
+    );
+  }
+  const shown = fitted ? mediaThumbnailUrl(src, { kind: media.kind }) || src : src;
+  return (
+    <>
+      {framed(
+        <div className={`dock-media-stage ${hasChrome ? 'dock-media-stage-framed' : ''}`}>
+          <img
+            src={shown}
+            alt={label}
+            width={dimensions?.width}
+            height={dimensions?.height}
+            style={dimensions?.aspectRatio ? { aspectRatio: dimensions.aspectRatio } : undefined}
+            loading="lazy"
+            decoding="async"
+            onError={() => {
+              if (shown !== src) setFitted(false);
+              else if (!renew()) setFailed(true);
+            }}
+            onClick={(event) => {
+              event.stopPropagation();
+              renew();
+              setViewing(true);
+            }}
+          />
+        </div>
       )}
+      {viewing && <DockMediaViewer url={src} label={label} onClose={() => setViewing(false)} />}
     </>
   );
 }
@@ -448,7 +533,6 @@ export default function MessengerChat({
   const typingSent = useRef(0);
   const readThrough = useRef(null);
   const reading = useRef(false);
-  const positionTimer = useRef(null);
   const hasLoaded = useRef(false);
   const ops = useRef(new Map());
   const request = async (path, body) => {
@@ -458,14 +542,17 @@ export default function MessengerChat({
       actorId,
       currentActor: () => identity.current,
     });
-    const data = await response.json();
+    // A refusal from a proxy may not be JSON; its status still decides.
+    const data = await response.json().catch(() => ({}));
     if (!response.ok || data.success !== true)
       throw Object.assign(new Error(data.error || 'Messages Are Unavailable'), {
         status: response.status,
+        retryAfter: data.retryAfter ?? response.headers?.get?.('Retry-After'),
       });
     return data;
   };
   const current = () => mounted.current && identity.current === actorId;
+  const paceKey = `${actorId}:${id}`;
   const continuity = useMemo(() => {
     let storage = null;
     try {
@@ -473,35 +560,43 @@ export default function MessengerChat({
     } catch {
       /* Controller reports the failure. */
     }
+    // The owner announces this controller's saves and ignores its own
+    // announcements, delays and flushes its saves, and quietly resends an
+    // automatic save the server refused (dockContinuityOwner.mjs).
     return continuityOwner.get(actorId, conversation.dockWorkspace || { workspace: 'social' }, {
       storage,
-      committed: (conversationId, receipt) =>
-        services.broadcastSync('smarter_poker_continuity_sync', {
-          actorId,
-          conversationId,
-          workspace: conversation.dockWorkspace || { workspace: 'social' },
-          receipt: { field: receipt.field, revision: receipt.revision },
-        }),
+      broadcast: services.broadcastSync,
+      listen: services.listenBroadcast,
       request: async (body) => {
         const response = await services.request('/api/messenger/continuity', {
           method: 'POST',
           body: JSON.stringify(body),
           actorId,
           currentActor: () => identity.current,
+          // A save made on leaving must survive the tab closing.
+          ...(body?.action === 'write' ? { keepalive: true } : {}),
         });
-        return { ok: response.ok, status: response.status, body: await response.json() };
+        // A refusal from a proxy may not be JSON; its status still decides.
+        let data = null;
+        try {
+          data = await response.json();
+        } catch {
+          data = { success: false, error: 'Change Could Not Be Saved' };
+        }
+        return { ok: response.ok, status: response.status, body: data };
       },
     });
   }, [actorId, id, services, continuityOwner]);
-  const draftTimer = useRef(null);
   const draft = continuity.state(id).draft;
   const editDraft = (text) => {
-    continuity.edit(id, 'draft', { text, replyToId: continuity.state(id).draft.replyToId });
-    clearTimeout(draftTimer.current);
-    draftTimer.current = setTimeout(() => void continuity.write(id, 'draft'), 600);
+    // Saved to the account after a pause in typing (continuityPacing.mjs).
+    continuityOwner.edit(continuity, id, 'draft', {
+      text,
+      replyToId: continuity.state(id).draft.replyToId,
+    });
   };
   const load = useCallback(
-    async (before = null, anchor = null) => {
+    async (before = null, anchor = null, onRefused = null) => {
       const requestSequence = ++sequence.current;
       const previousHeight = scroll.current?.scrollHeight || 0;
       const position = continuity.state(id).position;
@@ -560,6 +655,12 @@ export default function MessengerChat({
         });
       } catch (failure) {
         if (current() && sequence.current === requestSequence) {
+          // "Too many requests" to a re-read nobody asked for is not shown:
+          // the caller waits out the refusal and reads again.
+          if (onRefused && failure.status === 429) {
+            onRefused(failure);
+            return;
+          }
           if ([401, 403, 404].includes(failure.status)) setMessages([]);
           setError(dockFailureText(failure));
         }
@@ -583,33 +684,79 @@ export default function MessengerChat({
     void continuity.read(id).then(() => {
       if (current()) void load();
     });
-    let refreshTimer = null;
+    // Re-reads nobody asked for (a realtime row, a return to the tab) are
+    // paced across every open chat: dockChatPacing.mjs.
+    const reread = () =>
+      dockMessageReads.schedule(paceKey, () => {
+        if (!current()) return undefined;
+        const anchor = !nearBottom.current ? visibleMessageBoundary(scroll.current)?.first : null;
+        return load(null, anchor, (failure) => {
+          dockMessageReads.pauseFor(retryAfterMs(failure));
+          reread();
+        });
+      });
     const refresh = (payload) => {
       if (!current()) return;
-      clearTimeout(refreshTimer);
       if (payload?.eventType === 'INSERT' && !nearBottom.current) {
+        dockMessageReads.cancel(paceKey);
         setNewAvailable(true);
         return;
       }
-      const anchor = !nearBottom.current ? visibleMessageBoundary(scroll.current)?.first : null;
-      refreshTimer = setTimeout(() => void load(null, anchor), 50);
+      reread();
     };
-    const instanceSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-    const realtime = services.supabase
-      .channel(`dock-conversation:${actorId}:${id}:${instanceSuffix}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'social_messages',
-          filter: `conversation_id=eq.${id}`,
-        },
-        refresh
-      )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED' && current()) void load();
-      });
+    const CHAT_RECONNECT_STEPS = [1500, 3000, 6000, 12000, 30000];
+    let activeRealtime = null;
+    let reconnectTimer = null;
+    let reconnectAttempt = 0;
+    let hasSubscribedOnce = false;
+    let hadRealtimeDisconnect = false;
+    let disposed = false;
+
+    const connectConversationChannel = () => {
+      if (disposed || !current()) return;
+      const instanceSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const realtime = services.supabase.channel(
+        `dock-conversation:${actorId}:${id}:${instanceSuffix}`
+      );
+      activeRealtime = realtime;
+      realtime
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'social_messages',
+            filter: `conversation_id=eq.${id}`,
+          },
+          refresh
+        )
+        .subscribe((status) => {
+          if (disposed || activeRealtime !== realtime) return;
+          if (status === 'SUBSCRIBED' && current()) {
+            const isInitialCleanSubscribe = !hasSubscribedOnce && !hadRealtimeDisconnect;
+            hasSubscribedOnce = true;
+            hadRealtimeDisconnect = false;
+            reconnectAttempt = 0;
+            if (!isInitialCleanSubscribe) reread();
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            hadRealtimeDisconnect = true;
+            realtime.__retiredByRealtimeFailure = true;
+            activeRealtime = null;
+            try {
+              realtime.unsubscribe?.();
+            } catch {
+              /* retiring failed chat channel */
+            }
+            services.supabase.removeChannel(realtime);
+            const delay =
+              CHAT_RECONNECT_STEPS[Math.min(reconnectAttempt, CHAT_RECONNECT_STEPS.length - 1)];
+            reconnectAttempt += 1;
+            clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(connectConversationChannel, delay);
+          }
+        });
+    };
+    connectConversationChannel();
     const rawLive = services.supabase.channel(`typing:${id}`);
     const liveWasJoined = rawLive?.state === 'joined' || rawLive?.state === 'joining';
     const onTyping = (event) => {
@@ -658,28 +805,38 @@ export default function MessengerChat({
     const live = rawLive;
     if (!liveWasJoined) live.subscribe();
     channel.current = live;
+    // Leaving saves what is still waiting: the draft's last words and the
+    // reading position. Hiding the tab is leaving: phones often never fire
+    // pagehide.
+    const leaving = () => continuityOwner.flush(continuity, id);
     const returned = () => {
+      if (document.visibilityState === 'hidden') {
+        leaving();
+        return;
+      }
       if (document.visibilityState === 'visible') {
-        void load(null, !nearBottom.current ? visibleMessageBoundary(scroll.current)?.first : null);
+        if (!activeRealtime && !disposed) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+          connectConversationChannel();
+        }
+        // The tab's return fires visibilitychange and focus together: one read.
+        reread();
         void continuity.read(id);
       }
     };
     const stored = (event) => {
       if (event.key === `${CONTINUITY_PREFIX}${actorId}:${id}`) continuity.acceptLocal(id);
     };
-    const stop = services.listenBroadcast('smarter_poker_continuity_sync', (event) => {
-      if (event?.actorId === actorId && event.conversationId === id)
-        continuity.acceptCommit(id, event.receipt, event.workspace);
-    });
+    const stop = continuityOwner.subscribe(continuity, id);
     document.addEventListener('visibilitychange', returned);
     window.addEventListener('online', returned);
     window.addEventListener('focus', returned);
     window.addEventListener('storage', stored);
+    window.addEventListener('pagehide', leaving);
     return () => {
-      clearTimeout(draftTimer.current);
-      clearTimeout(positionTimer.current);
-      void continuity.write(id, 'draft');
-      void continuity.write(id, 'position');
+      // Closing or minimising the chat.
+      leaving();
       mounted.current = false;
       ++sequence.current;
       if (uploadAbort.current) {
@@ -693,10 +850,16 @@ export default function MessengerChat({
         URL.revokeObjectURL(pendingPreviewUrl.current);
         pendingPreviewUrl.current = null;
       }
-      clearTimeout(refreshTimer);
+      dockMessageReads.cancel(paceKey);
+      dockReadSaves.cancel(paceKey);
       clearTimeout(typingTimer.current);
+      disposed = true;
+      clearTimeout(reconnectTimer);
       stop();
-      services.supabase.removeChannel(realtime);
+      if (activeRealtime) {
+        services.supabase.removeChannel(activeRealtime);
+        activeRealtime = null;
+      }
       liveListeners.typing.delete(onTyping);
       liveListeners.readReceipt.delete(onReadReceipt);
       if (
@@ -712,26 +875,47 @@ export default function MessengerChat({
       window.removeEventListener('online', returned);
       window.removeEventListener('focus', returned);
       window.removeEventListener('storage', stored);
+      window.removeEventListener('pagehide', leaving);
     };
-  }, [actorId, id, services, continuity, load]);
+  }, [actorId, id, services, continuity, continuityOwner, load]);
 
-  const markVisible = useCallback(async () => {
+  // What is on screen has been read. The receipt is "read through the newest
+  // visible message", so it is saved once per pause, never once per message,
+  // and every open chat shares one budget (dockChatPacing.mjs).
+  const markVisible = useCallback(() => {
+    if (!engaged || !current() || document.visibilityState !== 'visible') return;
+    const boundary = visibleMessageBoundary(scroll.current);
+    if (!boundary || boundary.last === readThrough.current) return;
+    dockReadSaves.schedule(paceKey, () => saveRead.current());
+  }, [engaged, actorId, id, services]);
+  const saveRead = useRef(null);
+  saveRead.current = async () => {
     if (!engaged || !current() || reading.current || document.visibilityState !== 'visible') return;
     const boundary = visibleMessageBoundary(scroll.current);
     if (!boundary || boundary.last === readThrough.current) return;
     reading.current = true;
     let confirmed = false;
+    let refused = false;
     try {
       const saved = await persistReadWithRetry(
         () =>
           request('mark-read', {
             conversationId: id,
             throughMessageId: boundary.last,
+            // The dock's inbox shows one row per invoice issuer; reading it
+            // reads that issuer's other per-club threads too, or the unread
+            // count would stay lit.
+            includeIssuerThreads: true,
           }),
         { stillWanted: () => current() && document.visibilityState === 'visible' }
       );
       if (!saved.ok) {
-        if (!saved.abandoned && current()) setError(readFailureMessage(saved.error));
+        // World Hub said "too many": nothing is shown and nothing is sent
+        // inside the refused window. The receipt is saved after it.
+        if (Number(saved.error?.status) === 429) {
+          dockReadSaves.pauseFor(retryAfterMs(saved.error));
+          refused = true;
+        } else if (!saved.abandoned && current()) setError(readFailureMessage(saved.error));
         return;
       }
       const result = saved.value;
@@ -755,20 +939,29 @@ export default function MessengerChat({
     } finally {
       reading.current = false;
       const latest = visibleMessageBoundary(scroll.current);
-      if (confirmed && current() && latest && latest.last !== readThrough.current)
-        void markVisible();
+      if ((confirmed || refused) && current() && latest && latest.last !== readThrough.current)
+        queueMicrotask(markVisible);
     }
-  }, [engaged, actorId, id, services]);
+  };
   useEffect(() => {
     const frame = requestAnimationFrame(() => void markVisible());
     return () => cancelAnimationFrame(frame);
   }, [messages, engaged, markVisible]);
 
   const attempt = async (operation, capturedDraft) => {
+    // The send clears the draft it was written from: the draft's revision goes
+    // with this attempt, the server answers with the new one and no separate
+    // save follows. A server that answers with none (an older one, a replayed
+    // send, a draft changed elsewhere) gets the old clearing save, once.
+    const ticket =
+      capturedDraft && !operation.inFlight && !operation.receipt
+        ? continuityOwner.beginSend(continuity, id, capturedDraft)
+        : null;
     try {
       await performMessengerSend(operation, {
         storage: window.localStorage,
         currentActor: () => identity.current,
+        draftRevision: ticket?.revision,
         send: (body) =>
           services.request('/api/messenger/send-message', {
             method: 'POST',
@@ -786,15 +979,16 @@ export default function MessengerChat({
           );
         },
       });
+      continuityOwner.endSend(continuity, id, ticket, capturedDraft, {
+        sent: Boolean(operation.receipt),
+        clearedRevision: ticket ? takeClearedDraftRevision(operation) : null,
+      });
       if (current() && operation.receipt) {
-        if (capturedDraft) {
-          continuity.clearDraftIfUnchanged(id, capturedDraft);
-          void continuity.write(id, 'draft');
-        }
         nearBottom.current = true;
         void load();
       }
     } catch (failure) {
+      continuityOwner.endSend(continuity, id, ticket, capturedDraft, { sent: false });
       if (current()) setError(dockFailureText(failure));
     }
   };
@@ -873,32 +1067,32 @@ export default function MessengerChat({
       if (!prepared || prepared.file.size > (prepared.kind === 'video' ? 50 : 10) * 1024 * 1024) {
         throw new Error('Choose An Image Under 10MB Or Video Under 50MB');
       }
-      const response = await services.request('/api/social/upload-url', {
+      const response = await services.request(UPLOAD_ROUTE, {
         method: 'POST',
-        body: JSON.stringify({
-          fileName: prepared.fileName,
-          fileSize: prepared.file.size,
-          mimeType: prepared.mimeType,
-          folder: 'messages',
-          prefix: actorId,
-        }),
+        body: JSON.stringify(
+          attachmentUploadRequest({
+            fileName: prepared.fileName,
+            fileSize: prepared.file.size,
+            mimeType: prepared.mimeType,
+            conversationId: id,
+          })
+        ),
         actorId,
         currentActor: () => identity.current,
         signal: controller?.signal,
       });
-      const result = await response.json();
-      if (!response.ok || !result.success || !result.signedUrl || !result.publicUrl)
-        throw new Error('Upload Could Not Be Started');
+      const grant = await readUploadGrant(response, id);
       if (!current()) return;
-      await uploadDockFileWithProgress(prepared.file, result.signedUrl, prepared.mimeType, {
+      await uploadDockFileWithProgress(prepared.file, grant.signedUrl, prepared.mimeType, {
         onProgress: (pct) => {
           if (current()) setUploadProgress(pct);
         },
         signal: controller?.signal,
+        timeoutMs: prepared.kind === 'video' ? 600000 : 300000,
       });
       const encoded = encodeMessageMedia({
         kind: prepared.kind,
-        url: result.publicUrl,
+        url: grant.storedUrl,
         caption,
       });
       if (!encoded) throw new Error('Upload Produced An Unusable Address');
@@ -955,7 +1149,9 @@ export default function MessengerChat({
     onMinimize();
     services.openMessenger(id);
   };
+  const mediaOwner = { services, actorId, identity };
   const name = dockName(conversation);
+  const account = dockAccount(conversation, actorId);
   return (
     <div
       className={`dock-chat ${dragOver ? 'dock-chat-dragover' : ''}`}
@@ -1013,10 +1209,29 @@ export default function MessengerChat({
           })()}
           alt=""
         />
-        <button type="button" className="dock-chat-person" onClick={openFull}>
-          <strong>{name}</strong>
-          <small>{typing ? 'Typing...' : 'Messenger'}</small>
-        </button>
+        <div className="dock-chat-person">
+          <button
+            type="button"
+            className="dock-open-chat"
+            title={dockAccountLabel(conversation, actorId)}
+            aria-label={`Open Conversation With ${account.name}`}
+            onClick={openFull}
+          />
+          <strong data-user-content>
+            {account.alias ? (
+              account.name
+            ) : (
+              <PokerAlias conversation={conversation} account={account} />
+            )}
+          </strong>
+          <small data-user-content>
+            {account.alias ? (
+              <PokerAlias conversation={conversation} account={account} />
+            ) : (
+              <span key={typing ? 'typing' : 'idle'}>{typing ? 'Typing...' : 'Messenger'}</span>
+            )}
+          </small>
+        </div>
         <button
           type="button"
           aria-label="Expand Conversation"
@@ -1032,6 +1247,12 @@ export default function MessengerChat({
           <X size={20} />
         </button>
       </header>
+      <MessengerChips
+        db={services.supabase}
+        viewer={actorId}
+        conversation={conversation}
+        account={account}
+      />
       {conversation.relationshipTags?.length > 0 && (
         <div className="dock-chat-relationships" aria-label="Club Relationships">
           {conversation.relationshipTags.map((tag) => (
@@ -1064,7 +1285,7 @@ export default function MessengerChat({
           </button>
         </div>
       )}
-      {!draft.conflict && [...continuity.errors.values()].length > 0 && (
+      {continuityOwner.needsAttention(continuity, id) && (
         <div className="dock-chat-error" role="status">
           Conversation Sync Needs Attention{' '}
           <button
@@ -1092,14 +1313,12 @@ export default function MessengerChat({
               64;
           if (engaged) {
             const boundary = visibleMessageBoundary(scroll.current);
-            if (boundary) {
-              continuity.edit(id, 'position', {
+            // Remembered on the device now; saved to the account on leaving.
+            if (boundary)
+              continuityOwner.edit(continuity, id, 'position', {
                 messageId: boundary.first,
                 offset: boundary.offset,
               });
-              clearTimeout(positionTimer.current);
-              positionTimer.current = setTimeout(() => void continuity.write(id, 'position'), 400);
-            }
           }
           void markVisible();
         }}
@@ -1156,13 +1375,14 @@ export default function MessengerChat({
                 ) : visualMedia ? (
                   <DockMedia
                     media={media}
+                    owner={mediaOwner}
                     dimensions={extractMediaDimensions(message.media_metadata || message.metadata)}
                     replyQuote={replyQuote}
                   />
                 ) : media?.kind === 'audio' ? (
                   <>
                     {replyQuote && <div className="dock-reply-quote">{replyQuote}</div>}
-                    <audio src={media.url} controls />
+                    <DockAudio url={media.url} owner={mediaOwner} />
                   </>
                 ) : (
                   <>
@@ -1198,7 +1418,10 @@ export default function MessengerChat({
                   className="dock-reply"
                   aria-label="Reply To Message"
                   onClick={() => {
-                    continuity.edit(id, 'draft', { text: draft.text, replyToId: message.id });
+                    continuityOwner.edit(continuity, id, 'draft', {
+                      text: draft.text,
+                      replyToId: message.id,
+                    });
                     composer.current?.focus();
                   }}
                 >
