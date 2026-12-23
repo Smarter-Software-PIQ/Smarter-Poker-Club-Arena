@@ -142,9 +142,25 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(promoCss).not.toMatch(/\.micro-tasks-category-pills\s*\{[^}]*overflow-x:\s*auto/s);
     expect(promoCss).toMatch(/\.micro-task-card__title\s*\{[^}]*white-space:\s*nowrap/s);
     expect(promoCss).toMatch(/\.micro-task-card__title\s*\{[^}]*text-overflow:\s*ellipsis/s);
+    expect(promoCss).toMatch(
+      /\.micro-tasks-quick-filters,\s*\.micro-tasks-device-pills\s*\{[^}]*flex-wrap:\s*wrap/s
+    );
+    expect(promoCss).not.toMatch(
+      /\.micro-tasks-quick-filters,\s*\.micro-tasks-device-pills\s*\{[^}]*overflow-x:\s*auto/s
+    );
+    expect(cardSrc).toContain('micro-task-card micro-task-card-v3');
+    expect(cardSrc).toContain('role="img"');
     expect(cardSrc).toContain('micro-task-card__hero-overlay');
     expect(cardSrc).toContain('micro-task-card__desc');
     expect(cardSrc).toContain('micro-task-card__rating');
+
+    // Inline <svg> stars only — zero emoji or pictographic star characters (★ / ⭐)
+    expect(cardSrc).not.toMatch(/[★☆⭐🌟]/u);
+    expect(menuSrc).not.toMatch(/[★☆⭐🌟]/u);
+    expect(cardSrc).toContain('<svg');
+    expect(menuSrc).toContain('<svg');
+    expect(cardSrc).not.toContain('Math.random');
+    expect(cardSrc).not.toMatch(/<iframe\b/i);
   });
 
   it('exposes all 8 required bidirectional & smart sort modes and all 8 category tabs', () => {
@@ -480,5 +496,192 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(onAssignOut).toHaveBeenCalledWith(
       '/hub/smarter-rewards?offer=' + encodeURIComponent('offery:web-survey')
     );
+  });
+
+  it('v4: enforces adjacent art dedupe, quick filters + per-user Save bookmarks, My Device default, Fast Credit + modal parity, In Progress ETA/countdown, post-credit toast, Daily Streak & Referral Progress', async () => {
+    // Seed a previous completed snapshot so the feed refresh triggers the post-credit toast
+    window.localStorage.setItem(
+      'sp_micro_tasks_completed_snapshot_player-42',
+      JSON.stringify(['admantum:old-done'])
+    );
+
+    const sharedArt = 'https://smarter.poker/images/micro-tasks/games-01.webp';
+    const fastOffer = buildOffer({
+      id: 'offery:fast-quest',
+      provider: 'offery',
+      title: 'Lightning Poker Quiz',
+      description: 'Answer quick hand history questions for fast diamonds.',
+      image: sharedArt,
+      category: 'games',
+      payoutDiamonds: 1500,
+      estimatedMinutes: 3,
+      typicalCreditMinutes: 10,
+      rating: 4.9,
+      paidMilestones: ['m1'],
+      milestones: [
+        { id: 'm1', title: 'Complete Round 1', payoutDiamonds: 500 },
+        { id: 'm2', title: 'Complete Final Round', payoutDiamonds: 1000 },
+      ],
+      clickUrl: 'https://offery.io/click/fast-quest',
+    });
+    const secondSameArt = buildOffer({
+      id: 'admantum:slow-quest',
+      provider: 'admantum',
+      title: 'Long Grind Strategy',
+      image: sharedArt,
+      category: 'games',
+      payoutDiamonds: 400,
+      estimatedMinutes: 20,
+      typicalCreditMinutes: 45,
+      rating: 3.9,
+      clickUrl: 'https://admantum.com/click/slow-quest',
+    });
+
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, rating: 4.9, ratingCount: 12 }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-42',
+          feed: {
+            status: 'ready',
+            offers: [fastOffer, secondSameArt],
+            inProgressOffers: [
+              {
+                id: 'offery:active-1',
+                offerId: 'active-1',
+                provider: 'offery',
+                title: 'Recent Started Offer',
+                payoutDiamonds: 350,
+                estimatedMinutes: 6,
+                typicalCreditMinutes: 15,
+                category: 'surveys',
+                categoryLabel: 'Surveys',
+                startedAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
+                canClaimMissing: false,
+                claimSubmitted: false,
+                image: 'https://smarter.poker/images/micro-tasks/surveys-01.webp',
+                clickUrl: 'https://offery.io/click/active-1',
+                startUrl: 'https://offery.io/click/active-1',
+                milestones: [],
+              },
+            ],
+            completedOffers: [
+              {
+                id: 'offery:newly-paid',
+                provider: 'offery',
+                title: 'Just Credited Survey',
+                payoutDiamonds: 600,
+                completedAt: '2026-12-23T18:00:00Z',
+                status: 'credited',
+                category: 'surveys',
+                categoryLabel: 'Surveys',
+                image: 'https://smarter.poker/images/micro-tasks/surveys-02.webp',
+              },
+              {
+                id: 'admantum:old-done',
+                provider: 'admantum',
+                title: 'Older Completed Task',
+                payoutDiamonds: 100,
+                completedAt: '2026-12-22T10:00:00Z',
+                status: 'credited',
+                category: 'quizzes',
+                categoryLabel: 'Quizzes',
+                image: 'https://smarter.poker/images/micro-tasks/quiz-01.webp',
+              },
+            ],
+            streak: { currentDays: 5, bestDays: 12, activeToday: true },
+            referralProgress: {
+              completedCount: 4,
+              pendingCount: 1,
+              chipsEarned: 40,
+              totalReferrals: 5,
+            },
+            error: '',
+          },
+          onRefresh: vi.fn(),
+        })
+      )
+    );
+
+    // 1. Daily Streak pill in header
+    expect(screen.getByText(/Daily Streak: 5 Days/)).toBeTruthy();
+
+    // 2. Post-credit "Rate & Next Best Task" toast fires for newly completed offer
+    const postToast = screen.getByRole('status', { name: 'Rate And Next Best Task' });
+    expect(within(postToast).getByText(/Just Credited Survey/)).toBeTruthy();
+    fireEvent.click(within(postToast).getByRole('button', { name: 'Rate Completed Task 5 Stars' }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/offerwall/rate',
+        expect.objectContaining({ method: 'POST' })
+      )
+    );
+    fireEvent.click(within(postToast).getByRole('button', { name: 'Dismiss Post-Credit Toast' }));
+
+    // 3. Default My Device smart filter is pressed & 1-tap device pills exist
+    expect(screen.getByRole('button', { name: 'My Device' }).getAttribute('aria-pressed')).toBe(
+      'true'
+    );
+    expect(screen.getByRole('button', { name: 'All Devices' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'IOS' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Android' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Web' })).toBeTruthy();
+
+    // 4. Adjacent-card hero art de-duplication: two cards with same raw art get distinct rendered srcs
+    const banners = Array.from(document.querySelectorAll('img.micro-task-card__banner'));
+    expect(banners.length).toBe(2);
+    expect(banners[0].getAttribute('src')).not.toBe(banners[1].getAttribute('src'));
+
+    // 5. Fast Credit badge on qualifying card + role="img" on rating badge
+    expect(screen.getAllByText('Fast Credit').length).toBe(1);
+    const ratingBadges = document.querySelectorAll('.micro-task-card__rating');
+    expect(ratingBadges[0]?.getAttribute('role')).toBe('img');
+
+    // 6. Save/Bookmark toggle persists to sp_micro_tasks_saved_<userId> & works with Saved quick filter
+    const saveBtn = screen.getByRole('button', { name: 'Save Lightning Poker Quiz' });
+    expect(saveBtn.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(saveBtn);
+    expect(
+      JSON.parse(window.localStorage.getItem('sp_micro_tasks_saved_player-42') || '[]')
+    ).toEqual(['offery:fast-quest']);
+    fireEvent.click(screen.getByRole('button', { name: /^Saved/ }));
+    expect(document.querySelectorAll('.micro-task-card').length).toBe(1);
+
+    // Also verify combinable quick filters (Quick Wins < 5 Min + 1,000+ Diamonds + Top Rated 4.5+)
+    fireEvent.click(screen.getByRole('button', { name: 'Quick Wins < 5 Min' }));
+    fireEvent.click(screen.getByRole('button', { name: '1,000+ Diamonds' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Top Rated 4.5+' }));
+    expect(document.querySelectorAll('.micro-task-card').length).toBe(1);
+
+    // 7. Offer Detail Modal full parity: hero preview, Fast Credit, VPN/ad-blocker heads-up, Paid milestone checkmark
+    fireEvent.click(document.querySelectorAll('.micro-task-card')[0] as HTMLElement);
+    const modal = await screen.findByRole('dialog', { name: 'Lightning Poker Quiz' });
+    expect(modal.querySelector('img.micro-task-modal__banner')).toBeTruthy();
+    expect(within(modal).getByText('Fast Credit')).toBeTruthy();
+    expect(within(modal).getByText(/Disable VPNs And Ad-Blockers/i)).toBeTruthy();
+    expect(within(modal).getByText(/50% Screen-Out Guarantee/)).toBeTruthy();
+    expect(within(modal).getByLabelText('Paid')).toBeTruthy();
+    fireEvent.click(within(modal).getByRole('button', { name: 'Close Task Drawer' }));
+
+    // 8. In Progress tab shows partner ETA and exact Xh Ym countdown until Missing Diamonds unlocks
+    fireEvent.click(screen.getByRole('tab', { name: /In Progress/ }));
+    expect(screen.getByText(/Typical Credit: ~15 Min/)).toBeTruthy();
+    expect(screen.getByText(/Missing Diamonds\? Unlocks In \d+h \d+m/)).toBeTruthy();
+
+    // 9. Completed tab shows Referral Progress card at the top
+    fireEvent.click(screen.getByRole('tab', { name: /Completed/ }));
+    const refCard = screen.getByRole('region', { name: 'Referral Progress' });
+    expect(within(refCard).getByText('Verified Friends')).toBeTruthy();
+    expect(within(refCard).getByText('Pending Friends')).toBeTruthy();
+    expect(within(refCard).getByText('Kings Club Chips Earned')).toBeTruthy();
+    expect(within(refCard).getByText('40')).toBeTruthy();
   });
 });
