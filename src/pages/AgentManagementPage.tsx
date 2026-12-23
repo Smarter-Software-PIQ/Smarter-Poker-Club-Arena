@@ -63,6 +63,7 @@ import PlayerInviteModal from '@/components/agent/PlayerInviteModal';
 import AgentCommissionDashboard from '@/components/agent/AgentCommissionDashboard';
 import { useToast } from '@/components/common/Toast';
 import AgentAssignmentPanel from '@/components/agent/AgentAssignmentPanel';
+import { ReferralOwnerPanel } from '../components/social/ReferralOwnerPanel';
 import AgentCashoutPanel from '@/components/agent/AgentCashoutPanel';
 import { PlayerSearch } from '@/components/admin/PlayerSearch';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
@@ -1211,6 +1212,14 @@ export default function AgentManagementPage() {
         {/* ═══════════════════════════════════════════════════════════════════════════════ */}
         {activeTab === 'agents' && (
           <section className="arena-case arena-ops-case" aria-label="Agents">
+            {clubId && (
+              <ReferralOwnerPanel
+                clubId={clubId}
+                onApproved={() => {
+                  masterBus.emit('CLUB_UPDATED', { clubId });
+                }}
+              />
+            )}
             <h2 className="arena-section-title">
               Agents<small>{agents.length === 0 ? 'Empty' : compactChips(agents.length)}</small>
             </h2>

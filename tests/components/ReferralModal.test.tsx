@@ -23,16 +23,18 @@ const sampleSummary: ClubReferralRakeService.ClubReferralRakeSummary = {
   clubId: '11111111-1111-4111-8111-111111111111',
   ratePct: 20,
   isAgent: false,
+  isOwnerOrAdmin: false,
   isDiamondClub: false,
   eligible: true,
   referrerPhoneVerified: true,
   referrerEmailVerified: true,
   referrerFullyVerified: true,
+  defaultDownlineSharePct: 0,
   totalReferrals: 2,
   verifiedReferrals: 1,
   agentGoalTarget: 4,
   agentGoalRatePct: 40,
-  agentGoalProgress: 2,
+  agentGoalProgress: 1,
   agentGoalReached: false,
   agentRequest: null,
   autoPayoutSchedule: 'Every Monday Morning',
@@ -60,6 +62,8 @@ const sampleSummary: ClubReferralRakeService.ClubReferralRakeSummary = {
       phoneVerified: true,
       emailVerified: true,
       fullyVerified: true,
+      sharedPhoneBlocked: false,
+      canNudge: false,
     },
     {
       userId: 'u-2',
@@ -75,9 +79,23 @@ const sampleSummary: ClubReferralRakeService.ClubReferralRakeSummary = {
       phoneVerified: false,
       emailVerified: true,
       fullyVerified: false,
+      sharedPhoneBlocked: false,
+      canNudge: true,
     },
   ],
   recentClaims: [{ id: 'c-1', amount: 10, createdAt: '2026-12-10T00:00:00Z' }],
+  recentPayouts: [
+    {
+      id: 'p-1',
+      payoutMode: 'monday_auto',
+      refereeUsername: 'AceHigh',
+      gross20PctAmount: 10,
+      referrerAmount: 7.5,
+      refereeAmount: 2.5,
+      downlineSharePct: 25,
+      createdAt: '2026-12-14T10:20:00Z',
+    },
+  ],
 };
 
 describe('Referral details', () => {
@@ -120,30 +138,28 @@ describe('Referral details', () => {
     expect(screen.queryByText('Copied!')).toBeNull();
   });
 
-  it('tracks referrals, shows verification status, saves 0-50% downline rakeback split, and claims', async () => {
+  it('tracks referrals, saves default & per-player splits, nudges unverified referrals, and claims', async () => {
+    vi.spyOn(ClubReferralRakeService, 'getMyDownlineRakeback').mockResolvedValue(null);
     const getSummarySpy = vi
       .spyOn(ClubReferralRakeService, 'getClubReferralRakeSummary')
-      .mockResolvedValueOnce(sampleSummary)
-      .mockResolvedValueOnce({
-        ...sampleSummary,
-        referrals: [
-          { ...sampleSummary.referrals[0], downlineSharePct: 50, downlineEffectivePct: 10 },
-          sampleSummary.referrals[1],
-        ],
-      })
-      .mockResolvedValueOnce({
-        ...sampleSummary,
-        totalClaimed: 30,
-        claimableAmount: 0,
-        referrerClaimableAmount: 0,
-        downlineClaimableAmount: 0,
-      });
+      .mockResolvedValue(sampleSummary);
     const checkUnverifiedSpy = vi
       .spyOn(ClubReferralRakeService, 'checkClubReferralUnverified')
       .mockResolvedValue(undefined);
+    const setDefaultSpy = vi
+      .spyOn(ClubReferralRakeService, 'setClubReferralDefaultDownlineRakeback')
+      .mockResolvedValue({ success: true, downlineSharePct: 25, downlineEffectivePct: 5 });
     const setSplitSpy = vi
       .spyOn(ClubReferralRakeService, 'setClubReferralDownlineRakeback')
-      .mockResolvedValue({ success: true, downlineSharePct: 50, downlineEffectivePct: 10 });
+      .mockResolvedValue({
+        success: true,
+        downlineSharePct: 10,
+        downlineEffectivePct: 2,
+        settledPrior: true,
+      });
+    const nudgeSpy = vi
+      .spyOn(ClubReferralRakeService, 'nudgeClubReferralVerification')
+      .mockResolvedValue({ success: true });
     const claimSpy = vi.spyOn(ClubReferralRakeService, 'claimClubReferralRake').mockResolvedValue({
       success: true,
       claimId: 'c-2',
@@ -161,39 +177,59 @@ describe('Referral details', () => {
     await waitFor(() => expect(screen.getByText('Ready Now / Monday Auto')).toBeTruthy());
     expect(getSummarySpy).toHaveBeenCalledWith(sampleSummary.clubId);
     expect(checkUnverifiedSpy).toHaveBeenCalledWith(sampleSummary.clubId);
-    expect(screen.getByText('2 / 4 Referrals')).toBeTruthy();
-    expect(screen.getByText(/Refer 2 More Players To Unlock Agent Status At 40%/i)).toBeTruthy();
+    expect(screen.getByText('1 / 4 Verified')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Default Downline Rakeback For New Referrals'), {
+      target: { value: '25' },
+    });
+    await waitFor(() => expect(setDefaultSpy).toHaveBeenCalledWith(sampleSummary.clubId, 25));
 
     fireEvent.click(screen.getByRole('button', { name: /Track Referrals & Rakeback \(2\)/i }));
     expect(screen.getByText('AceHigh')).toBeTruthy();
     expect(screen.getByText('RiverShark')).toBeTruthy();
     expect(screen.getByText('Phone Unverified')).toBeTruthy();
 
-    const select = screen.getByLabelText('Downline Rakeback For AceHigh');
-    fireEvent.change(select, { target: { value: '50' } });
-    await waitFor(() => expect(setSplitSpy).toHaveBeenCalledWith(sampleSummary.clubId, 'u-1', 50));
+    // Lowering split reports anti-bait-and-switch prior settlement
+    fireEvent.change(screen.getByLabelText('Downline Rakeback For AceHigh'), {
+      target: { value: '10' },
+    });
+    await waitFor(() => expect(setSplitSpy).toHaveBeenCalledWith(sampleSummary.clubId, 'u-1', 10));
+    await waitFor(() =>
+      expect(screen.getByText(/Settled Accrued Rake At The Prior Split/i)).toBeTruthy()
+    );
+
+    // Rate-limited Remind button sends verification nudge
+    fireEvent.click(screen.getByRole('button', { name: 'Remind To Verify' }));
+    await waitFor(() => expect(nudgeSpy).toHaveBeenCalledWith(sampleSummary.clubId, 'u-2'));
+
+    // Payout History toggle shows Monday Auto breakdown
+    fireEvent.click(screen.getByRole('button', { name: /Payout History \(1\)/i }));
+    expect(screen.getByText('Monday Auto')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add To Balance' }));
+    await waitFor(() => expect(claimSpy).toHaveBeenCalledWith(sampleSummary.clubId));
     await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toContain(
-        'Added 15 Chips To Your Balance (5 Sent As Downline Rakeback)!'
-      )
+      expect(
+        screen.getByText(/Added 15 Chips To Your Balance \(5 Sent As Downline Rakeback\)!/i)
+      ).toBeTruthy()
     );
-    expect(claimSpy).toHaveBeenCalledWith(sampleSummary.clubId);
   });
 
-  it('unlocks Request Agent (40%) once 4+ referrals are reached and submits the request', async () => {
+  it('unlocks Request Agent (40%) once 4+ verified referrals are reached and submits the request', async () => {
+    vi.spyOn(ClubReferralRakeService, 'getMyDownlineRakeback').mockResolvedValue(null);
     vi.spyOn(ClubReferralRakeService, 'checkClubReferralUnverified').mockResolvedValue(undefined);
     vi.spyOn(ClubReferralRakeService, 'getClubReferralRakeSummary')
       .mockResolvedValueOnce({
         ...sampleSummary,
         totalReferrals: 4,
+        verifiedReferrals: 4,
         agentGoalProgress: 4,
         agentGoalReached: true,
       })
       .mockResolvedValueOnce({
         ...sampleSummary,
         totalReferrals: 4,
+        verifiedReferrals: 4,
         agentGoalProgress: 4,
         agentGoalReached: true,
         agentRequest: {
@@ -228,7 +264,104 @@ describe('Referral details', () => {
     );
   });
 
+  it('renders downline player incoming rakeback card and 24h missed referral code attach flow', async () => {
+    vi.spyOn(ClubReferralRakeService, 'checkClubReferralUnverified').mockResolvedValue(undefined);
+    vi.spyOn(ClubReferralRakeService, 'getClubReferralRakeSummary').mockResolvedValue(
+      sampleSummary
+    );
+    vi.spyOn(ClubReferralRakeService, 'getMyDownlineRakeback')
+      .mockResolvedValueOnce({
+        hasReferrer: false,
+        canAttachMissedCode: true,
+        downlineSharePct: 0,
+        downlineEffectivePct: 0,
+        phoneVerified: true,
+        emailVerified: true,
+        fullyVerified: true,
+        pendingAmount: 0,
+        totalReceived: 0,
+        recentPayouts: [],
+      })
+      .mockResolvedValueOnce({
+        hasReferrer: true,
+        canAttachMissedCode: false,
+        referrerUsername: 'KingFish',
+        downlineSharePct: 50,
+        downlineEffectivePct: 10,
+        phoneVerified: false,
+        emailVerified: true,
+        fullyVerified: false,
+        pendingAmount: 12,
+        totalReceived: 0,
+        recentPayouts: [],
+      });
+    const attachSpy = vi
+      .spyOn(ClubReferralRakeService, 'attachMissedClubReferralCode')
+      .mockResolvedValue({ success: true, referrerUsername: 'KingFish' });
+
+    render(<ReferralModal {...props} clubId={sampleSummary.clubId} />);
+
+    await waitFor(() => expect(screen.getByLabelText('Enter Referrer Username')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('Enter Referrer Username'), {
+      target: { value: 'KingFish' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
+    await waitFor(() => expect(attachSpy).toHaveBeenCalledWith(sampleSummary.clubId, 'KingFish'));
+    await waitFor(() => expect(screen.getByText(/Your Rakeback From KingFish/i)).toBeTruthy());
+    expect(screen.getByText(/You Have 12 Chips Waiting!/i)).toBeTruthy();
+  });
+
+  it('renders Club Owner Monday dry-run, treasury shortfall alert, and 1-tap 40% Agent approval', async () => {
+    vi.spyOn(ClubReferralRakeService, 'checkClubReferralUnverified').mockResolvedValue(undefined);
+    vi.spyOn(ClubReferralRakeService, 'getMyDownlineRakeback').mockResolvedValue(null);
+    vi.spyOn(ClubReferralRakeService, 'getClubReferralRakeSummary').mockResolvedValue({
+      ...sampleSummary,
+      isOwnerOrAdmin: true,
+    });
+    vi.spyOn(ClubReferralRakeService, 'getClubReferralOwnerOverview').mockResolvedValue({
+      clubId: sampleSummary.clubId,
+      clubTreasury: 50,
+      upcomingMondayLiability: 120,
+      treasuryShortfall: 70,
+      unverifiedHeldTotal: 15,
+      totalPaidToDate: 400,
+      pendingRequests: [
+        {
+          id: 'req-owner-1',
+          userId: 'u-9',
+          username: 'Grinder99',
+          referralCountAtRequest: 5,
+          requestedCommissionRate: 0.4,
+          status: 'pending',
+          createdAt: '2026-12-22T00:00:00Z',
+        },
+      ],
+      upcomingPayouts: [],
+    });
+    const reviewSpy = vi
+      .spyOn(ClubReferralRakeService, 'reviewClubReferralAgentRequest')
+      .mockResolvedValue({
+        success: true,
+        status: 'approved',
+        agentId: 'ag-1',
+        attachedPlayers: 5,
+        prePromotionSettled: true,
+        prePromotionAmount: 22,
+      });
+
+    render(<ReferralModal {...props} clubId={sampleSummary.clubId} />);
+
+    await waitFor(() => expect(screen.getByText(/Treasury Shortfall: Add 70 Chips/i)).toBeTruthy());
+    expect(screen.getByText('Grinder99')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve 40%' }));
+    await waitFor(() => expect(reviewSpy).toHaveBeenCalledWith('req-owner-1', 'approved'));
+    await waitFor(() =>
+      expect(screen.getByText(/Approved 40% Agent! 5 Referred Players Attached\./i)).toBeTruthy()
+    );
+  });
+
   it('hides Add To Balance and Agent Goal for active club agents to prevent double-dipping', async () => {
+    vi.spyOn(ClubReferralRakeService, 'getMyDownlineRakeback').mockResolvedValue(null);
     vi.spyOn(ClubReferralRakeService, 'checkClubReferralUnverified').mockResolvedValue(undefined);
     vi.spyOn(ClubReferralRakeService, 'getClubReferralRakeSummary').mockResolvedValue({
       ...sampleSummary,

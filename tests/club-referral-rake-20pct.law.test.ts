@@ -11,8 +11,13 @@ const AUTO_MIGRATION_PATH = resolve(
   ROOT,
   'supabase/migrations/20261222191200_club_referral_rake_monday_auto_downline_rb_and_agent_goal.sql'
 );
+const V3_MIGRATION_PATH = resolve(
+  ROOT,
+  'supabase/migrations/20261223045000_club_referral_rake_v3_owner_approval_protection_and_parity.sql'
+);
 const sql = readFileSync(MIGRATION_PATH, 'utf8');
 const autoSql = readFileSync(AUTO_MIGRATION_PATH, 'utf8');
+const v3Sql = readFileSync(V3_MIGRATION_PATH, 'utf8');
 
 describe('20% club referral rake tracking and claiming migration invariants', () => {
   it('registers fn_claim_club_referral_rake in ca_money_rpc_registry before creating it', () => {
@@ -113,6 +118,57 @@ describe('Monday automated referral rake, 50% downline split, 4-referral 40% age
       expect(firstBlock).toContain("USING ERRCODE = '28000'");
     }
     expect(autoSql).not.toMatch(
+      /REFERENCES\s+public\.(clubs|profiles|chip_ledger|wallet_transactions|club_members|agents)/i
+    );
+  });
+});
+
+describe('v3 hardened referral rakeback: owner 1-tap approval, anti-bait-and-switch, shared-phone guard & parity', () => {
+  it('enforces verified-only 4-referral agent goal, shared-phone anti-self-referral, and pre-promotion settlement + fn_create_agent', () => {
+    expect(v3Sql).toContain('smarter_private.users_share_verified_phone');
+    expect(v3Sql).toContain('public.ca_signup_promo_verified_phones');
+    expect(v3Sql).toContain("'pre_promotion'");
+    expect(v3Sql).toContain('public.fn_create_agent(');
+    expect(v3Sql).toContain('SET agent_id = v_agent_id');
+  });
+
+  it('prevents downline rakeback bait-and-switch by settling accrued rake at prior split before lowering', () => {
+    expect(v3Sql).toContain('IF v_share < v_old_share THEN');
+    expect(v3Sql).toContain("'split_reduction'");
+    expect(v3Sql).toContain('referral_rakeback_split_updated');
+    expect(v3Sql).toContain('public.club_referral_default_splits');
+  });
+
+  it('provides email-unverified parity, verified-unlock notice, Monday receipt alerts, treasury shortfall alerts, and 24h missed code grace window', () => {
+    expect(v3Sql).toContain("Hasn''t Verified Their Email Yet");
+    expect(v3Sql).toContain('referral_verified_unlocked');
+    expect(v3Sql).toContain('referral_rakeback_paid');
+    expect(v3Sql).toContain('referral_treasury_shortfall');
+    expect(v3Sql).toContain('fn_nudge_club_referral_verification');
+    expect(v3Sql).toContain('fn_attach_missed_club_referral_code');
+    expect(v3Sql).toContain('fn_club_referral_my_downline_rakeback');
+    expect(v3Sql).toContain('fn_club_referral_owner_overview');
+  });
+
+  it('guards every v3 browser write RPC with fn_caller_session_is_live() and takes zero hot-table FK locks', () => {
+    for (const fnName of [
+      'public.fn_set_club_referral_downline_rakeback',
+      'public.fn_set_club_referral_default_downline_rakeback',
+      'public.fn_request_club_agent_from_referrals',
+      'public.fn_review_club_referral_agent_request',
+      'public.fn_nudge_club_referral_verification',
+      'public.fn_attach_missed_club_referral_code',
+    ]) {
+      const fnStart = v3Sql.indexOf(`CREATE OR REPLACE FUNCTION ${fnName}`);
+      const bodyStart = v3Sql.indexOf('\nBEGIN\n', fnStart);
+      const firstEndIf = v3Sql.indexOf('END IF;', bodyStart);
+      expect(fnStart).toBeGreaterThan(-1);
+      expect(bodyStart).toBeGreaterThan(fnStart);
+      const firstBlock = v3Sql.slice(bodyStart, firstEndIf);
+      expect(firstBlock).toContain('IF NOT public.fn_caller_session_is_live() THEN');
+      expect(firstBlock).toContain("USING ERRCODE = '28000'");
+    }
+    expect(v3Sql).not.toMatch(
       /REFERENCES\s+public\.(clubs|profiles|chip_ledger|wallet_transactions|club_members|agents)/i
     );
   });
