@@ -348,6 +348,8 @@ export default function MessengerDock({ services }) {
     let activeChannel = null;
     let reconnectTimer = null;
     let reconnectAttempt = 0;
+    let hasSubscribedOnce = false;
+    let hadRealtimeDisconnect = false;
     let disposed = false;
 
     const connectDockChannel = () => {
@@ -378,9 +380,19 @@ export default function MessengerDock({ services }) {
         .subscribe((status) => {
           if (disposed || activeChannel !== channel) return;
           if (status === 'SUBSCRIBED') {
+            const isInitialCleanSubscribe = !hasSubscribedOnce && !hadRealtimeDisconnect;
+            hasSubscribedOnce = true;
+            hadRealtimeDisconnect = false;
             reconnectAttempt = 0;
-            if (identity.current === actorId && generation.current === epoch) void refresh(true);
+            if (
+              !isInitialCleanSubscribe &&
+              identity.current === actorId &&
+              generation.current === epoch
+            ) {
+              void refresh(true);
+            }
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            hadRealtimeDisconnect = true;
             channel.__retiredByRealtimeFailure = true;
             activeChannel = null;
             try {

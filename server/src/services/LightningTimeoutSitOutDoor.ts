@@ -23,6 +23,11 @@ import {
 } from '../lightning/LightningConsecutiveTimeouts.js';
 
 export interface LightningTimeoutAnchorEngine {
+  sitOutAndWait?(
+    userId: string,
+    sittingOut: boolean,
+    proof?: { completedLightningOccupancyId?: string; requestedByClient?: boolean }
+  ): Promise<{ success: boolean; error?: string; code?: string }>;
   sitOut(
     userId: string,
     sittingOut: boolean,
@@ -74,9 +79,13 @@ export async function executeLightningTimeoutSitOut(
     const proof = anchor.occupancyId
       ? { completedLightningOccupancyId: anchor.occupancyId }
       : undefined;
-    const result = proof
-      ? engine.sitOut(req.playerId, true, proof)
-      : engine.sitOut(req.playerId, true);
+    const result = engine.sitOutAndWait
+      ? await (proof
+          ? engine.sitOutAndWait(req.playerId, true, proof)
+          : engine.sitOutAndWait(req.playerId, true))
+      : proof
+        ? engine.sitOut(req.playerId, true, proof)
+        : engine.sitOut(req.playerId, true);
     if (!result?.success) return 'failed';
     try {
       deps.emitRoomEvent?.(req.poolSessionId, {

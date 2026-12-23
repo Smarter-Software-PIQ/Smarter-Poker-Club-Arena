@@ -27,13 +27,38 @@ export interface StandingsReadResultLike {
 /** Shared TTL window for passive callers sharing a single tournament standings read. */
 export const STANDINGS_TTL_CACHE_MS = 2_500;
 const MAX_CACHED_STANDINGS_ENTRIES = 32;
+const MAX_TRACKED_TOURNAMENT_GENERATIONS = 256;
+
+export interface StandingsGenerationSnapshot {
+  globalGen: number;
+  tournamentGen: number;
+}
 
 const standingsTtlCache = new Map<string, CachedStandingsEntry>();
-let standingsCacheGeneration = 0;
+let globalStandingsGen = 0;
+const perTournamentStandingsGen = new Map<string, number>();
+const inFlightStandingsInvalidators = new Set<(tournamentId?: string) => void>();
 let breakEntryJitterOverrideMs: number | null = null;
 
-export function getStandingsCacheGeneration(): number {
-  return standingsCacheGeneration;
+export function getStandingsCacheGeneration(tournamentId?: string): StandingsGenerationSnapshot {
+  return {
+    globalGen: globalStandingsGen,
+    tournamentGen: tournamentId ? (perTournamentStandingsGen.get(tournamentId) ?? 0) : 0,
+  };
+}
+
+export function isStandingsCacheGenerationCurrent(
+  tournamentId: string,
+  snapshot: StandingsGenerationSnapshot
+): boolean {
+  return (
+    globalStandingsGen === snapshot.globalGen &&
+    (perTournamentStandingsGen.get(tournamentId) ?? 0) === snapshot.tournamentGen
+  );
+}
+
+export function registerStandingsInFlightInvalidator(fn: (tournamentId?: string) => void): void {
+  inFlightStandingsInvalidators.add(fn);
 }
 
 export function parseStandingsProjectionColumns(projection: string): ReadonlySet<string> {
@@ -148,16 +173,30 @@ export function writeStandingsTtlCacheEntry(
   });
 }
 
-/** Drop cached standings rows for one tournament (or all tournaments when omitted). */
+/** Drop cached standings rows and unlink pre-mutation in-flight reads for one tournament (or all when omitted). */
 export function invalidateTournamentStandingsCache(tournamentId?: string): void {
-  standingsCacheGeneration += 1;
   if (!tournamentId) {
+    globalStandingsGen += 1;
+    perTournamentStandingsGen.clear();
     standingsTtlCache.clear();
+    for (const invalidator of inFlightStandingsInvalidators) invalidator(undefined);
     return;
   }
+  if (
+    perTournamentStandingsGen.size >= MAX_TRACKED_TOURNAMENT_GENERATIONS &&
+    !perTournamentStandingsGen.has(tournamentId)
+  ) {
+    const oldestKey = perTournamentStandingsGen.keys().next().value;
+    if (oldestKey !== undefined) perTournamentStandingsGen.delete(oldestKey);
+  }
+  perTournamentStandingsGen.set(
+    tournamentId,
+    (perTournamentStandingsGen.get(tournamentId) ?? 0) + 1
+  );
   for (const [key, entry] of standingsTtlCache.entries()) {
     if (entry.tournamentId === tournamentId) standingsTtlCache.delete(key);
   }
+  for (const invalidator of inFlightStandingsInvalidators) invalidator(tournamentId);
 }
 
 /**
@@ -195,9 +234,11 @@ export function __setBreakEntryJitterForTests(ms: number | null): void {
   breakEntryJitterOverrideMs = ms;
 }
 
-/** Test seam: clear all TTL cache and jitter overrides. */
+/** Test seam: clear all TTL cache, in-flight maps, and jitter overrides. */
 export function __resetTournamentStandingsCacheForTests(): void {
-  standingsCacheGeneration += 1;
+  globalStandingsGen += 1;
+  perTournamentStandingsGen.clear();
   standingsTtlCache.clear();
   breakEntryJitterOverrideMs = null;
+  for (const invalidator of inFlightStandingsInvalidators) invalidator(undefined);
 }
