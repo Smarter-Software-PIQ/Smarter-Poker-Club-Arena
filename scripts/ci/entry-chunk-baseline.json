@@ -7,7 +7,6 @@
     "src/components/arena/diamondArenaRoutes.ts",
     "src/components/auth/AuthGuard.tsx",
     "src/components/club/ClubAnnouncementBanner.module.css",
-    "src/components/club/ClubAnnouncementBanner.tsx",
     "src/components/club/ClubBottomNav.module.css",
     "src/components/club/ClubBottomNav.tsx",
     "src/components/club/clubBottomNavTabs.ts",

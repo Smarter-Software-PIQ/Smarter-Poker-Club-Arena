@@ -15,7 +15,6 @@ import RouteErrorBoundary from '../common/RouteErrorBoundary';
 import { Suspense, useEffect, useRef } from 'react';
 import styles from './AppLayout.module.css';
 import ClubArenaWelcomeModal, { useClubArenaWelcome } from '../modals/ClubArenaWelcomeModal';
-import ClubAnnouncementBanner from '../club/ClubAnnouncementBanner';
 import GlobalHeader from '../navigation/GlobalHeader';
 import ArenaSectionRail from '../navigation/ArenaSectionRail';
 import ClubOperationsRail from '../navigation/ClubOperationsRail';
@@ -38,6 +37,9 @@ const DailyBonusEntry = lazyWithRetry(() => import('../daily-bonus/DailyBonusEnt
 // actually stops, so it loads on that player's demand, not in the entry chunk
 // every player downloads before first paint.
 const CompleteProfileModal = lazyWithRetry(() => import('../modals/CompleteProfileModal'));
+// Reads its club's announcements when it mounts and prints nothing until they
+// answer, so it does not belong in the download before first paint.
+const ClubAnnouncementBanner = lazyWithRetry(() => import('../club/ClubAnnouncementBanner'));
 // A platform notice that must be read (ca_player_notices) loads on demand,
 // not in the entry chunk.
 const PlayerNoticeGate = lazyWithRetry(() => import('../notices/PlayerNoticeModal'));
@@ -195,7 +197,11 @@ function AppLayoutContent({ staffReminder }: LayoutProps) {
       {showGlobalHeader && <div className={styles.pinnedActionBarClearance} aria-hidden="true" />}
 
       {/* Global Announcement Banner (shows club announcements when in a club context) */}
-      {!immersiveGame && <ClubAnnouncementBanner />}
+      {!immersiveGame && (
+        <Suspense fallback={null}>
+          <ClubAnnouncementBanner />
+        </Suspense>
+      )}
 
       {/* Route-family navigation keeps global sibling pages reachable without
           reopening the hamburger or duplicating the exhaustive route registry. */}
