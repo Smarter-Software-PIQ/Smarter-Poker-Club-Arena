@@ -770,8 +770,7 @@ describe('LAW: Wave 5C cron spread, roster sync, and concurrent index hygiene', 
       const verifiedRecording =
         classifyMigration(`supabase/migrations/${file}`, { repo: ROOT }).manifestMatched === true;
       for (const v of findConcurrentIndexHygieneViolations(sql)) {
-        if (verifiedRecording && v.startsWith('invalid concurrent preamble / transaction shape:'))
-          continue;
+        if (verifiedRecording && v.startsWith('invalid concurrent preamble / transaction shape:')) continue;
         indexViolations.push(`${file}: ${v}`);
       }
     }
