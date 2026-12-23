@@ -984,7 +984,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   /* Diamond Phase 8: the arena's tournaments have their own switch, read from
      the same server entitlement, and the same label while it is off. */
   const arenaRegistrationClosedLabel =
-    isAutomaticArena && arenaAccess?.tournamentsEnabled !== true ? 'Not Open Yet' : undefined;
+    (isAutomaticArena && arenaAccess?.tournamentsEnabled !== true ? 'Not Open Yet' : undefined) ??
+    entryFreeze.label;
   /* A failed read of the opening setup state is retried once immediately (see
      the effect below) and, if that also fails, once more on the page's next
      natural refresh. No timer and no loop: the flag is consumed when used. */
