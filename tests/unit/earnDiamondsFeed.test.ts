@@ -1,22 +1,31 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   EARN_DIAMONDS_FEED_PATH,
   PLAYER_SURVEY_PATH,
+  isFeaturedPlayerSurvey,
   microTaskStartPath,
   readEarnDiamondsFeed,
   readEarnFeedPayload,
   startMicroTask,
 } from '../../src/lib/earnDiamondsFeed';
 
+const authMock = vi.hoisted(() => ({
+  getSession: vi.fn(),
+}));
+const reporterMock = vi.hoisted(() => ({
+  reportError: vi.fn(),
+}));
+
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     auth: {
-      getSession: async () => ({
-        data: { session: { access_token: 'tok', user: { id: 'player-1' } } },
-        error: null,
-      }),
+      getSession: authMock.getSession,
     },
   },
+}));
+
+vi.mock('../../src/utils/errorReporter', () => ({
+  reportError: reporterMock.reportError,
 }));
 
 const survey = {
@@ -43,6 +52,15 @@ const video = {
   clickUrl: 'https://offery.io/click/key/vid-1/user',
 };
 
+beforeEach(() => {
+  authMock.getSession.mockReset();
+  authMock.getSession.mockResolvedValue({
+    data: { session: { access_token: 'tok', user: { id: 'player-1' } } },
+    error: null,
+  });
+  reporterMock.reportError.mockReset();
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -61,6 +79,29 @@ describe('Earn Diamonds feed for Micro Tasks', () => {
     });
     expect(offers.map((offer) => offer.id)).toEqual(['smarter:survey', 'offery:vid-1']);
     expect(offers[0].title).toBe('Smarter.Poker Player Survey');
+    expect(offers[0].payoutDiamonds).toBe(1000);
+  });
+
+  it('pins provider smarterpoker first even when featured is not explicitly set', () => {
+    expect(
+      isFeaturedPlayerSurvey({ provider: 'smarterpoker', title: 'Player Profile Survey' })
+    ).toBe(true);
+    const offers = readEarnFeedPayload({
+      offers: [
+        video,
+        {
+          id: 'player-survey',
+          provider: 'smarterpoker',
+          title: 'Player Profile Survey',
+          category: 'surveys',
+          payoutDiamonds: 1000,
+          estimatedMinutes: 5,
+          clickUrl: '/hub/player-survey?uid=player-1',
+        },
+      ],
+    });
+    expect(offers.map((offer) => offer.id)).toEqual(['player-survey', 'offery:vid-1']);
+    expect(offers[0].featured).toBe(true);
     expect(offers[0].payoutDiamonds).toBe(1000);
   });
 
@@ -165,5 +206,50 @@ describe('Earn Diamonds feed for Micro Tasks', () => {
     );
     expect(blocked).toBe(true);
     expect(assign).toHaveBeenLastCalledWith('/hub/smarter-rewards');
+  });
+
+  it('binds and reports session read errors in both feed loading and micro-task start', async () => {
+    const sessionErr = new Error('session unavailable');
+    authMock.getSession.mockResolvedValue({
+      data: { session: null },
+      error: sessionErr,
+    });
+    const fetchImpl = vi.fn();
+
+    const feedState = await readEarnDiamondsFeed({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(feedState).toEqual({
+      status: 'error',
+      offers: [],
+      error: 'Micro Tasks Could Not Read This Sign-In. Try Again.',
+    });
+    expect(reporterMock.reportError).toHaveBeenCalledWith(
+      sessionErr,
+      'earnDiamondsFeed.readSession'
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    const assign = vi.fn();
+    const started = await startMicroTask(
+      {
+        ...survey,
+        categoryLabel: 'Surveys',
+        startUrl: PLAYER_SURVEY_PATH,
+        kind: 'offer',
+        featured: true,
+        repeatable: false,
+        completed: false,
+        blocked: false,
+      },
+      { assign, fetchImpl: fetchImpl as unknown as typeof fetch }
+    );
+    expect(started).toBe(true);
+    expect(reporterMock.reportError).toHaveBeenCalledWith(
+      sessionErr,
+      'earnDiamondsFeed.startMicroTask_session'
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(assign).toHaveBeenCalledWith(PLAYER_SURVEY_PATH);
   });
 });

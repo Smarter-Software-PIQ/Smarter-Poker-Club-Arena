@@ -10,6 +10,7 @@
  */
 
 import { supabase } from './supabase';
+import { reportError } from '../utils/errorReporter';
 
 export const EARN_DIAMONDS_FEED_PATH = '/api/offerwall/feed';
 export const OFFERWALL_OUT_PATH = '/api/offerwall/out';
@@ -89,7 +90,12 @@ export function isFeaturedPlayerSurvey(offer: {
 }): boolean {
   if (offer.featured === true) return true;
   const provider = text(offer.provider).toLowerCase();
-  if (provider === 'smarter' || provider === 'player-survey' || provider === 'smarter-survey') {
+  if (
+    provider === 'smarterpoker' ||
+    provider === 'smarter' ||
+    provider === 'player-survey' ||
+    provider === 'smarter-survey'
+  ) {
     return true;
   }
   return FEATURED_SURVEY_TITLE.test(text(offer.title));
@@ -254,6 +260,7 @@ export async function readEarnDiamondsFeed(
     error: sessionError,
   } = await supabase.auth.getSession();
   if (sessionError) {
+    reportError(sessionError, 'earnDiamondsFeed.readSession');
     return {
       status: 'error',
       offers: [],
@@ -328,8 +335,12 @@ export async function startMicroTask(
   if (!path) return false;
   const {
     data: { session },
+    error: sessionError,
   } = await supabase.auth.getSession();
-  const token = session?.access_token;
+  if (sessionError) {
+    reportError(sessionError, 'earnDiamondsFeed.startMicroTask_session');
+  }
+  const token = sessionError ? undefined : session?.access_token;
   if (token) await recordMicroTaskStart(offer, token, opts.fetchImpl ?? fetch);
   const assign = opts.assign ?? ((href: string) => window.location.assign(href));
   assign(path);
