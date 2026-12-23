@@ -4,8 +4,11 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-16T11:45:00Z
-# active: 207
+# active: 206
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
+# 2026-12-23: 207 -> 206. lightning-prime-time-live-alert-5m retired by migration
+# 20261223062500: Lightning pools are internal and are never announced to players
+# (Dan, 2026-12-23).
 # 2026-12-22: 205 -> 207. ca-club-referral-rake-monday-auto (20 10 * * 1)
 # and ca-referral-unverified-phone-notice-hourly (37 * * * *) scheduled by migration
 # 20261222191200_club_referral_rake_monday_auto_downline_rb_and_agent_goal.sql.
@@ -469,7 +472,6 @@ lightning-experience-rollup-5m	3-58/5 * * * *
 lightning-morning-digest-daily	18 14 * * *
 lightning-orphan-session-reap-15m	4,19,34,49 * * * *
 lightning-prime-time-check-5m	1-56/5 * * * *
-lightning-prime-time-live-alert-5m	*/5 14-17,21-23 * * *
 managed-game-schedules-minute	* * * * *
 monthly-club-pnl	15 * 1-7 * *
 pgrst-reload-watchdog	6,21,36,51 * * * *

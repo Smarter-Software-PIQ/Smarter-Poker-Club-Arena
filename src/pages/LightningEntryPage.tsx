@@ -57,19 +57,7 @@ import {
 } from '../lightning/lightningSession';
 import { markLightningRoomEntering } from '../lightning/useLightningAnchorHandoff';
 import { LIGHTNING_NEXT_HAND_NOTICE_MS } from '../lightning/lightningHand';
-import {
-  clusterModeDisplay,
-  isLightningMode,
-  lightningJoinRoute,
-} from '../lightning/lightningLobby';
-import {
-  fetchLightningPrimeTime,
-  primeTimeBannerGames,
-  primeTimeCountLine,
-  type PrimeTimeGame,
-} from '../lightning/lightningPrimeTime';
-import { titleCase } from '../utils/titleCase';
-import { serverNow } from '../utils/serverClock';
+import { clusterModeDisplay, isLightningMode } from '../lightning/lightningLobby';
 import {
   LIGHTNING_ENDED_EYEBROW,
   LIGHTNING_ENDED_TEXT,
@@ -225,34 +213,6 @@ export default function LightningEntryPage() {
   const joinsLightning =
     phase.kind === 'entry' && phase.decision.kind === 'entry' ? phase.decision.lightning : false;
   const poolHealth = useLightningPoolHealth(clusterId ?? null, joinsLightning);
-  const [liveAlternatives, setLiveAlternatives] = useState<PrimeTimeGame[]>([]);
-  const entryMetaClubId = phase.kind === 'entry' ? (phase.meta?.clubId ?? null) : null;
-  const entryModeDisplay =
-    phase.kind === 'entry' ? clusterModeDisplay(phase.meta?.clusterMode ?? null) : null;
-  const entryIsDormantOrClosed =
-    phase.kind === 'entry' &&
-    phase.decision.kind === 'entry' &&
-    (phase.meta?.enabled === false ||
-      !phase.decision.lightning ||
-      entryModeDisplay?.closedLabel !== null ||
-      poolHealth?.joinable === false ||
-      poolHealth?.joinsEnabled === false ||
-      (poolHealth !== null && (poolHealth.players ?? 0) === 0));
-  useEffect(() => {
-    if (!entryIsDormantOrClosed || !entryMetaClubId) {
-      setLiveAlternatives([]);
-      return undefined;
-    }
-    let live = true;
-    void fetchLightningPrimeTime(entryMetaClubId).then((pt) => {
-      if (!live) return;
-      const open = primeTimeBannerGames(pt, serverNow()).filter((g) => g.gameId !== clusterId);
-      setLiveAlternatives(open);
-    });
-    return () => {
-      live = false;
-    };
-  }, [entryIsDormantOrClosed, entryMetaClubId, clusterId]);
   /* The Cluster's configured limit when fn_lightning_pool_status carries one
      (multi_table_limit); the 4/3/2 default until it does, or on an old
      payload that has none. */
@@ -611,29 +571,6 @@ export default function LightningEntryPage() {
         >
           {LIGHTNING_JOINS_CLOSED_TEXT}
         </p>
-      ) : null}
-      {liveAlternatives.length > 0 ? (
-        <section
-          className="lightning-entry__redirect"
-          aria-label="Live Lightning Games"
-          data-testid="lightning-entry-live-redirect"
-        >
-          <p className="lightning-entry__redirect-title">Live Lightning Pools Running Now</p>
-          <div className="lightning-entry__redirect-list">
-            {liveAlternatives.map((g) => (
-              <button
-                key={g.gameId}
-                type="button"
-                className="lightning-entry__redirect-btn"
-                data-testid="lightning-entry-redirect-btn"
-                onClick={() => navigate(lightningJoinRoute(g.gameId))}
-              >
-                <span>{titleCase(g.label)}</span>
-                <span className="lightning-entry__redirect-meta">{primeTimeCountLine(g)}</span>
-              </button>
-            ))}
-          </div>
-        </section>
       ) : null}
       {buyIn ? (
         <BuyInModal

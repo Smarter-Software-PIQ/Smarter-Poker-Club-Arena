@@ -19,8 +19,6 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { parsePrimeTimeState, primeTimeSpeedLine } from '../src/lightning/lightningPrimeTime';
-import { LightningPrimeTimeBanner } from '../src/components/lobby/LightningPrimeTimeBanner';
 import ActionPanel from '../src/components/table/ActionPanel';
 import PreActionBar from '../src/components/table/PreActionBar';
 import {
@@ -139,33 +137,6 @@ describe('Wave 2 Lightning Track A hardening law', () => {
     expect(m2Code).not.toMatch(/\bis_horse\b|\bhorse_id\b/i);
   });
 
-  it('parses lobby hands-today and hands/hr telemetry and formats speed line cleanly', () => {
-    const parsed = parsePrimeTimeState({
-      in_window: true,
-      ends_at: '2026-12-22T07:00:00Z',
-      total_hands_today: 4430,
-      games: [
-        {
-          game_id: 'g1',
-          label: 'NLH .50/1.00',
-          players: 22,
-          live_tables: 4,
-          hands_today: 2450,
-          hands_per_hour: 210,
-          median_wait_ms: 650,
-        },
-      ],
-    });
-    expect(parsed.totalHandsToday).toBe(4430);
-    expect(parsed.games[0].handsToday).toBe(2450);
-    expect(parsed.games[0].handsPerHour).toBe(210);
-    expect(parsed.games[0].medianWaitMs).toBe(650);
-    expect(primeTimeSpeedLine(parsed.games[0])).toBe('210 Hands/Hr · 1s Wait');
-    expect(
-      primeTimeSpeedLine({ ...parsed.games[0], handsPerHour: 12, medianWaitMs: null })
-    ).toBeNull();
-  });
-
   it('guards against accidental free-check folding in Lightning ActionPanel without altering standard tables', () => {
     const onAction = vi.fn();
     render(
@@ -262,16 +233,11 @@ describe('Wave 2 Lightning Track A hardening law', () => {
 
   it('renders LightningInPoolHud controls and Last Hand mini-drawer with close X', async () => {
     const onToggleAutoTopUp = vi.fn();
-    const onOpenSiblingPool = vi.fn();
     render(
       <LightningInPoolHud
-        clusterId="cluster-nlh"
         poolSessionId="pool-session-1"
-        clubId="11111111-1111-4111-8111-111111111111"
-        handCountRefreshKey={14}
         autoTopUpEnabled={false}
         onToggleAutoTopUp={onToggleAutoTopUp}
-        onOpenSiblingPool={onOpenSiblingPool}
       />
     );
 
@@ -285,25 +251,16 @@ describe('Wave 2 Lightning Track A hardening law', () => {
     expect(screen.queryByTestId('lightning-last-hand-drawer')).toBeNull();
   });
 
-  it('keeps TablePage, HomePage, and LightningEntryPage wired while respecting every existing Lightning law', () => {
+  it('keeps TablePage and LightningEntryPage wired while respecting every existing Lightning law', () => {
     const tablePage = read('src/pages/TablePage.tsx');
     expect(tablePage).toContain('<LightningInPoolHud');
     expect(tablePage).toContain('confirmFreeCheckFold={!!lightningRoom}');
     expect(tablePage).toContain('lightningFastFold={!!lightningRoom}');
     expect(tablePage).not.toContain("handleLightningFold('fold_watch')");
 
-    const homePage = read('src/pages/HomePage.tsx');
-    expect(homePage).toContain('<LightningPrimeTimeBanner');
-    expect(homePage).toContain('compact');
-
     const entryPage = read('src/pages/LightningEntryPage.tsx');
-    expect(entryPage).toContain('lightning-entry-live-redirect');
     expect(entryPage).toContain('<LightningCashEntryCard');
     expect(entryPage).not.toContain('<LightningMySessions');
     expect(entryPage).not.toContain('<LightningPoolBadge');
-
-    const bannerSrc = read('src/components/lobby/LightningPrimeTimeBanner.tsx');
-    expect(bannerSrc).toContain('primeTimeSpeedLine');
-    expect(bannerSrc).toContain('Hands Today');
   });
 });
