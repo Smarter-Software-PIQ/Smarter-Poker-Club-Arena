@@ -46,6 +46,8 @@ export const LIGHTNING_POOL_VPIP_DEFAULT_GRACE_HANDS = 10;
 export const LIGHTNING_POOL_VPIP_MAX_SESSIONS = 20_000;
 /** Bounded failed eviction attempts per pool session to prevent retry storms. */
 export const LIGHTNING_POOL_VPIP_MAX_EVICT_ATTEMPTS = 3;
+/** Cooldown after MAX_EVICT_ATTEMPTS failed eviction tries before trying again (10 min). */
+export const LIGHTNING_POOL_VPIP_RETRY_COOLDOWN_MS = 10 * 60_000;
 /** An eviction ask unanswered after this long is abandoned; late answers are ignored. */
 export const LIGHTNING_POOL_VPIP_EVICT_STALE_MS = 30_000;
 
@@ -281,6 +283,7 @@ interface SessionState {
   evictPending: boolean;
   evicted: boolean;
   evictAttempts: number;
+  evictExhaustedAtMs: number | null;
   evictToken: number;
   evictAskedAtMs: number | null;
 }
@@ -352,6 +355,7 @@ export class LightningPoolVpipJudge {
         evictPending: false,
         evicted: false,
         evictAttempts: 0,
+        evictExhaustedAtMs: null,
         evictToken: 0,
         evictAskedAtMs: null,
       };
@@ -550,10 +554,19 @@ export class LightningPoolVpipJudge {
     if (!handler) return 'no_handler';
     const row = this.sessions.get(req.poolSessionId);
     if (!row) return 'not_seated';
-    if (row.evicted || row.evictAttempts >= LIGHTNING_POOL_VPIP_MAX_EVICT_ATTEMPTS) {
-      return 'exhausted';
-    }
     const nowMs = this.now();
+    if (row.evicted) return 'exhausted';
+    if (row.evictAttempts >= LIGHTNING_POOL_VPIP_MAX_EVICT_ATTEMPTS) {
+      if (
+        row.evictExhaustedAtMs !== null &&
+        nowMs - row.evictExhaustedAtMs >= LIGHTNING_POOL_VPIP_RETRY_COOLDOWN_MS
+      ) {
+        row.evictAttempts = 0;
+        row.evictExhaustedAtMs = null;
+      } else {
+        return 'exhausted';
+      }
+    }
     if (
       row.evictAskedAtMs !== null &&
       nowMs - row.evictAskedAtMs < LIGHTNING_POOL_VPIP_EVICT_STALE_MS
@@ -572,8 +585,12 @@ export class LightningPoolVpipJudge {
       if (outcome === 'evicted' || outcome === 'not_seated') {
         row.evicted = true;
         row.evictPending = false;
+        row.evictExhaustedAtMs = null;
       } else if (outcome === 'failed') {
         row.evictAttempts += 1;
+        if (row.evictAttempts >= LIGHTNING_POOL_VPIP_MAX_EVICT_ATTEMPTS) {
+          row.evictExhaustedAtMs = this.now();
+        }
       }
       // 'deferred' (e.g. LIGHTNING_HAND_IN_PROGRESS or freeze) consumes no attempt;
       // the next settled hand boundary tries again cleanly.
@@ -582,6 +599,9 @@ export class LightningPoolVpipJudge {
       if (row.evictToken === token && this.sessions.get(req.poolSessionId) === row) {
         row.evictAskedAtMs = null;
         row.evictAttempts += 1;
+        if (row.evictAttempts >= LIGHTNING_POOL_VPIP_MAX_EVICT_ATTEMPTS) {
+          row.evictExhaustedAtMs = this.now();
+        }
       }
       return 'failed';
     }

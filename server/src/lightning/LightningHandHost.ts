@@ -290,6 +290,8 @@ export interface LightningHub {
   hasActiveReplayWindow?(roomId: string): boolean;
   /** Release a deferred lazy provider still owned by `owner` and prune if empty. */
   clearLazyProviderIfOwner?(roomId: string, owner: object): boolean;
+  /** Reclaim cached hub state and alias books when a Lightning room is pruned/closed. */
+  dropTable?(tableId: string): void;
 }
 
 /** The host table's engine lease, which settlement fences on. */
@@ -316,6 +318,8 @@ export interface LightningLease {
  */
 export class LightningTimeBankLedger {
   static readonly BASE_SECONDS = 40;
+  /** Refresh depleted entries after this TTL so newly purchased time-bank/VIP takes effect. */
+  static readonly DEPLETED_REFRESH_MS = 30 * 60_000;
   private readonly banks = new Map<
     string,
     {
@@ -324,6 +328,7 @@ export class LightningTimeBankLedger {
       unlimited: boolean;
       initialSeconds: number;
       consumedSeconds: number;
+      fetchedAtMs: number;
     }
   >();
 
@@ -338,12 +343,32 @@ export class LightningTimeBankLedger {
         const t = setTimeout(r, ms);
         (t as { unref?: () => void }).unref?.();
       }),
-    private readonly logger: LightningWorkerLogger = defaultLogger
+    private readonly logger: LightningWorkerLogger = defaultLogger,
+    private readonly now: () => number = Date.now
   ) {}
+
+  /** Evict a player's cached time bank when their Lightning pool session ends. */
+  forget(userId: string): boolean {
+    return this.banks.delete(userId);
+  }
+
+  /** Number of players currently cached in this cluster's ledger. */
+  get size(): number {
+    return this.banks.size;
+  }
 
   /** Make sure every player has a bank; unknown allowances fall back to the base. */
   async ensure(userIds: string[]): Promise<void> {
-    const missing = userIds.filter((u) => !this.banks.has(u));
+    const nowMs = this.now();
+    const missing = userIds.filter((u) => {
+      const existing = this.banks.get(u);
+      if (!existing) return true;
+      const depleted =
+        !existing.unlimited && (existing.remainingSeconds <= 0 || existing.usesRemaining <= 0);
+      return (
+        depleted && nowMs - existing.fetchedAtMs >= LightningTimeBankLedger.DEPLETED_REFRESH_MS
+      );
+    });
     if (missing.length === 0) return;
     // A NEW PLAYER'S FIRST HAND (2026-10-26): the allowance and the durable
     // bank answer different questions and neither needs the other, so they
@@ -377,11 +402,28 @@ export class LightningTimeBankLedger {
       })(),
     ]);
     for (const u of missing) {
-      if (this.banks.has(u)) continue;
+      const existing = this.banks.get(u);
       const a = allowance.get(u);
       const total = LightningTimeBankLedger.BASE_SECONDS + (a?.extraSeconds ?? 0);
       const seed = durable.get(u);
       const uses = Math.ceil(total / 20);
+      if (existing) {
+        // Refreshing a depleted entry: never refill free base seconds, but
+        // pick up newly purchased extra seconds or unlimited activations.
+        const addedSeconds = Math.max(0, total - existing.initialSeconds);
+        existing.fetchedAtMs = nowMs;
+        if (a?.unlimitedActivations === true) {
+          existing.unlimited = true;
+          existing.initialSeconds = Math.max(existing.initialSeconds, total);
+          existing.remainingSeconds = Math.max(existing.remainingSeconds, total);
+          existing.usesRemaining = Math.max(existing.usesRemaining, uses);
+        } else if (addedSeconds > 0) {
+          existing.initialSeconds = total;
+          existing.remainingSeconds += addedSeconds;
+          existing.usesRemaining += Math.ceil(addedSeconds / 20);
+        }
+        continue;
+      }
       this.banks.set(u, {
         remainingSeconds:
           seed?.remainingSeconds != null ? Math.min(total, seed.remainingSeconds) : total,
@@ -389,6 +431,7 @@ export class LightningTimeBankLedger {
         unlimited: a?.unlimitedActivations === true,
         initialSeconds: total,
         consumedSeconds: 0,
+        fetchedAtMs: nowMs,
       });
     }
   }
@@ -1587,6 +1630,13 @@ export class LightningHandHost {
   private publishIdle(): void {
     if (!this.rules) return;
     for (const [playerId, room] of this.rooms()) {
+      if (
+        typeof this.deps.hub.hasSubscribers === 'function' &&
+        !this.deps.hub.hasSubscribers(room)
+      ) {
+        this.deps.hub.clearLazyProviderIfOwner?.(room, this);
+        continue;
+      }
       // The hand is voided: the owner holds what they brought to it.
       const before = this.participants.get(playerId)?.stackBefore;
       const owner = typeof before === 'number' ? { userId: playerId, stack: before } : null;
@@ -3585,7 +3635,16 @@ export class LightningHandHost {
       // The folder's chips behind them: no more can leave their stack this hand.
       const behind = this.hc?.getState().players.find((p) => p.user_id === userId)?.stack;
       const owner = typeof behind === 'number' ? { userId, stack: behind } : null;
-      if (room && this.rules) this.deps.hub.publish(room, this.idleShape(room, owner));
+      if (room && this.rules) {
+        if (
+          typeof this.deps.hub.hasSubscribers === 'function' &&
+          !this.deps.hub.hasSubscribers(room)
+        ) {
+          this.deps.hub.clearLazyProviderIfOwner?.(room, this);
+        } else {
+          this.deps.hub.publish(room, this.idleShape(room, owner));
+        }
+      }
       this.watching.delete(userId);
     }
     const ackAt = this.now();

@@ -76,8 +76,21 @@ export class LightningObserverProjection {
     this.active.delete(host);
     this.states.delete(host);
     const next = [...this.states].find(([candidate]) => candidate.clusterId === host.clusterId);
-    for (const table of this.anchors(host.clusterId)) {
+    const currentAnchors = new Set(this.anchors(host.clusterId));
+    // Wave 4 P2 fix: iterate EVERY table currently mapped to `host` (including
+    // anchors removed mid-hand during taper/shrink) so removed anchors never
+    // leak in `this.selected` or pin finished host graphs in TableStateHub.
+    const ownedTables = new Set<string>(currentAnchors);
+    for (const [table, selectedHost] of this.selected) {
+      if (selectedHost === host) ownedTables.add(table);
+    }
+    for (const table of ownedTables) {
       if (this.selected.get(table) !== host) continue;
+      if (!currentAnchors.has(table)) {
+        this.selected.delete(table);
+        this.hub.clearLazyProviderIfOwner?.(table, host);
+        continue;
+      }
       // Keep the terminal public frame while waiting, instead of resurrecting
       // the cash anchor's pre-conversion hand. The next hand takes ownership.
       if (next) {

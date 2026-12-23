@@ -92,3 +92,47 @@ export function tournamentEntryWindowOpen(row: TournamentEntryWindowRow, now: nu
   const deadline = tournamentEntryClockDeadlineMs(row);
   return deadline !== null && Number.isFinite(now) && now < deadline;
 }
+
+export interface TournamentLateRegAction {
+  open: boolean;
+  subline: string;
+}
+
+/**
+ * Synchronous late-registration action state for tournament detail/lobby surfaces.
+ *
+ * Uses `tournamentEntryWindowOpen` as the single source of truth so the
+ * Late Register button can never be hidden by an uninitialized async effect
+ * state or a missing countdown string while the database window is open.
+ */
+export function tournamentLateRegAction(
+  row: TournamentEntryWindowRow | null | undefined,
+  nowMs: number
+): TournamentLateRegAction {
+  if (!row || !tournamentInPlay(row.status)) return { open: false, subline: '' };
+  if (!tournamentEntryWindowOpen(row, nowMs)) return { open: false, subline: '' };
+  if (row.add_on_available === true) {
+    return { open: true, subline: 'Open Through Add-On' };
+  }
+  const window = tournamentEntryWindow(row);
+  if (window.mode === 'levels') {
+    const currentLevel = Math.max(0, Number(row.current_level) || 0);
+    if (currentLevel >= window.cap) return { open: false, subline: '' };
+    const levelsRemaining = window.cap - currentLevel;
+    return {
+      open: true,
+      subline: `${levelsRemaining} Level${levelsRemaining !== 1 ? 's' : ''} Remaining`,
+    };
+  }
+  if (window.mode === 'minutes') {
+    const startedMs = Date.parse(String(row.started_at ?? ''));
+    if (!Number.isFinite(startedMs)) return { open: true, subline: 'Late Reg Open' };
+    const minsLeft = Math.ceil((startedMs + window.minutes * 60_000 - nowMs) / 60_000);
+    if (minsLeft <= 0) return { open: false, subline: '' };
+    return {
+      open: true,
+      subline: `${minsLeft} Min${minsLeft !== 1 ? 's' : ''} Remaining`,
+    };
+  }
+  return { open: false, subline: '' };
+}
