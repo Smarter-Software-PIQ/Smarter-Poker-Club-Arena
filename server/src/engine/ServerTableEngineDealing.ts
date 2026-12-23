@@ -2816,7 +2816,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     if (span.elapsedMs() > CASH_NEXT_HAND_LIMIT_MS) {
       this.stampDominantBreachStageToCadence(span, this.pendingPriorHandCadence);
       this.settleCashBreachSpan('aborted', reason);
-      if (this.running && this.lifecycleCanMutate() && this.pendingPriorHandCadence !== null) {
+      if (this.running && this.lifecycleCanMutate() && this.pendingPriorHandCadence != null) {
         const nextSpan = new CashNextHandSpan(
           this.tableId,
           span.handNumber,
@@ -3933,12 +3933,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         launched ||
         !this.running ||
         !this.lifecycleCanMutate() ||
-        this.postHandTasksPromise !== null ||
+        this.postHandTasksPromise != null ||
         this.dealingHaltLock ||
-        this.isNextHandPaused() ||
-        this.isHandForHandReleaseBlocked() ||
+        this.isNextHandPaused?.() ||
+        this.isHandForHandReleaseBlocked?.() ||
         this.terminalCloseoutPaused ||
-        this.tournamentMovePauseOwners.size > 0
+        (this.tournamentMovePauseOwners?.size ?? 0) > 0
       ) {
         return;
       }
@@ -3947,7 +3947,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const promise = runWithEventDbPriority('high', () => loadSeatedPlayers(this.tableId));
       promise.catch(() => {});
       this.preparedLoadSeats = { at: Date.now(), arrivalGeneration, promise };
-      if (this.f06CurrentPermit === null) {
+      if (this.f06CurrentPermit == null) {
         if (
           this.hasF06Allocator() ||
           this.hasF06HandAdmission() ||
@@ -3976,7 +3976,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       'showdown_load_seats_prewarm',
       () => {
         if (cancelled || launched) return;
-        const pendingSettlement = this.postHandTasksPromise;
+        const pendingSettlement = this.postHandTasksPromise ?? null;
         if (pendingSettlement !== null) {
           const onSettled = () => {
             if (

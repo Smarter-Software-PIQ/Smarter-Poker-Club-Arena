@@ -1302,9 +1302,9 @@ export abstract class ServerTableEngineBase {
    */
   protected hasFreshPreparedOperatorFloor(maxAgeMs: number): boolean {
     if (
-      this.preparedOperatorFloor === null ||
-      this.preparedOperatorFloorAtMs === null ||
-      this.preparedOperatorFloorSequence === null ||
+      this.preparedOperatorFloor == null ||
+      typeof this.preparedOperatorFloorAtMs !== 'number' ||
+      typeof this.preparedOperatorFloorSequence !== 'number' ||
       this.preparedOperatorFloorSequence !== this.operatorFloorReadSequence ||
       this.operatorFloorPaused
     ) {

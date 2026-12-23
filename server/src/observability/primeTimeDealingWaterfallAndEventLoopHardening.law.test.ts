@@ -560,6 +560,16 @@ describe('Prime-Time dealing waterfall, event-loop & bulkhead priority hardening
     const fallbackOnSignal = await e.readCashHandDepartures(undefined, genAtStackRead);
     expect(fallbackOnSignal.usedCommittedZeroLeaveProof).toBeUndefined();
     expect(leaveSeatQueries).toBe(1);
+
+    // 3. Bare Object.create(ServerTableEngine.prototype) harnesses (with undefined instance fields)
+    // must never mistake undefined === undefined for a proven zero-leave read or throw on undefined maps.
+    const bare = Object.create(ServerTableEngine.prototype) as any;
+    bare.tableId = TABLE_ID;
+    bare.tableInfo = { club_id: 'club', cluster_id: null };
+    bare.lifecycleCanMutate = () => true;
+    const bareResult = await bare.readCashHandDepartures();
+    expect(bareResult.usedCommittedZeroLeaveProof).toBeUndefined();
+    expect(leaveSeatQueries).toBe(2);
   });
 
   it('CA-DW-RC6: memoizes NextHandGapRecorder.snapshot() and CashDealGapRecorder.snapshot() across sub-second scrapes without re-sorting while invalidating immediately on record() or next-second window rollover', () => {

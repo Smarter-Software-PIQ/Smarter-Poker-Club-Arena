@@ -4088,20 +4088,21 @@ export class HandController {
   capturePublicContinuationMetadata(): { handStarted: boolean; publicState: GameState } {
     const { deck: _deck, ...state } = this.state;
     const rawActions = state.actionHistory;
-    if (this.cachedDetachedActionHistory.length > rawActions.length) {
-      this.cachedDetachedActionHistory.length = rawActions.length;
+    const cache = (this.cachedDetachedActionHistory ??= []);
+    if (cache.length > rawActions.length) {
+      cache.length = rawActions.length;
     }
     const actionHistory: GameState['actionHistory'] = new Array(rawActions.length);
     for (let i = 0; i < rawActions.length; i++) {
       const a = rawActions[i]!;
-      const hit = this.cachedDetachedActionHistory[i];
+      const hit = cache[i];
       if (hit && hit.source === a) {
         actionHistory[i] = { ...hit.cloned };
       } else {
         const cloned = a.publicNode
           ? { ...a, publicNode: structuredClone(a.publicNode) }
           : { ...a };
-        this.cachedDetachedActionHistory[i] = { source: a, cloned };
+        cache[i] = { source: a, cloned };
         actionHistory[i] = { ...cloned };
       }
     }

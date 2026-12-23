@@ -3465,7 +3465,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       const seatCreditsInFlightAtRead = this.directSeatCreditsInFlight ?? 0;
       const seatCreditEpochAtRead = this.directSeatCreditEpoch ?? 0;
       const readCommittedStacks = () => {
-        const leaveGenBeforeRead = this.leaveSignalGeneration;
+        const leaveGenBeforeRead =
+          typeof this.leaveSignalGeneration === 'number' ? this.leaveSignalGeneration : null;
         return readCommittedSeatStacks({
           read: () =>
             runWithEventDbPriority('high', () =>
@@ -3511,7 +3512,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
                 rows,
                 leaveGenBeforeRead,
               }),
-              () => ({ ok: false as const, rows: null, leaveGenBeforeRead: -1 })
+              () => ({ ok: false as const, rows: null, leaveGenBeforeRead: null })
             )
           : null;
       const drainDeadline = Date.now() + POST_COMMIT_DRAIN_BUDGET_MS;
@@ -3704,7 +3705,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         if (
           !persistedSeatError &&
           Array.isArray(persistedSeats) &&
-          persistedSeatsLeaveGen !== null &&
+          typeof persistedSeatsLeaveGen === 'number' &&
           persistedSeats.every((seat) => seat.leave_pending === false)
         ) {
           this.lastCommittedZeroLeaveSignalGen = persistedSeatsLeaveGen;
@@ -5141,7 +5142,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     const committedZeroLeaveSignalGen =
       explicitZeroLeaveSignalGen !== undefined
         ? explicitZeroLeaveSignalGen
-        : this.lastCommittedZeroLeaveSignalGen;
+        : (this.lastCommittedZeroLeaveSignalGen ?? null);
     this.lastCommittedZeroLeaveSignalGen = null;
     const prefetched = this.prefetchedPendingMovesRead;
     this.prefetchedPendingMovesRead = null;
@@ -5174,14 +5175,16 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     diagnostic?.departures.phase('departure_sweep');
     if (prefetchedPendingMovesPromise) diagnostic?.move_read.phase('move_enumeration_rpc');
     const canSkipDepartureDbRead =
-      committedZeroLeaveSignalGen !== null &&
+      typeof committedZeroLeaveSignalGen === 'number' &&
+      typeof this.leaveSignalGeneration === 'number' &&
       this.leaveSignalGeneration === committedZeroLeaveSignalGen &&
       !this.dealingHaltLock &&
       !Object.prototype.hasOwnProperty.call(this, 'processLeavePending') &&
       (this.heldDepartures?.size ?? 0) === 0 &&
       (this.deferredBankTheWin?.size ?? 0) === 0 &&
       (this.lightningDeferredLeaves?.size ?? 0) === 0 &&
-      this.leaveHeldByClock.size === 0 &&
+      (this.leaveHeldByClock?.size ?? 0) === 0 &&
+      Array.isArray(this.seatedPlayers) &&
       this.seatedPlayers.every((p) => p.leave_pending !== true);
     const [leaves, moves] = await runWithEventDbPriority('high', () =>
       Promise.allSettled([
