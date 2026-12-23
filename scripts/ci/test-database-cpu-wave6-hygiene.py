@@ -166,7 +166,12 @@ def main():
             CREATE TABLE public.clubs (
               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
               name text NOT NULL,
-              status text NOT NULL DEFAULT 'active'
+              owner_id uuid,
+              slug text,
+              logo_url text,
+              status text NOT NULL DEFAULT 'active',
+              lifecycle_status text NOT NULL DEFAULT 'active',
+              retired_at timestamptz
             );
             CREATE TABLE public.club_members (
               club_id uuid NOT NULL,
@@ -298,11 +303,23 @@ def main():
             """
         )
 
-        # Install exact 20261222151911 hub_my_games preimage
-        q_file(MIG_20261222151911)
+        # Install exact 20261223011531 hub_my_games preimage (6bb90fcb820078d8e2a74bf48825ea2a)
+        mig_011531_text = (
+            ROOT
+            / "supabase"
+            / "migrations"
+            / "20261223011531_hub_strip_and_post_targets_skip_retired_clubs.sql"
+        ).read_text(encoding="utf-8")
+        fn_start = mig_011531_text.index("CREATE OR REPLACE FUNCTION public.hub_my_games")
+        fn_end = mig_011531_text.index("CREATE OR REPLACE FUNCTION public.fn_list_my_post_targets")
+        q(
+            mig_011531_text[fn_start:fn_end]
+            + "\nREVOKE ALL ON FUNCTION public.hub_my_games(uuid) FROM PUBLIC, anon, authenticated;\n"
+            + "GRANT EXECUTE ON FUNCTION public.hub_my_games(uuid) TO service_role;\n"
+        )
         pre_md5 = q("SELECT md5(pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure));")
-        assert pre_md5 == "dbd33c80d2b98eafc3e05f9666421d42", (
-            f"Expected hub_my_games preimage md5 dbd33c80d2b98eafc3e05f9666421d42, got {pre_md5}"
+        assert pre_md5 == "6bb90fcb820078d8e2a74bf48825ea2a", (
+            f"Expected hub_my_games preimage md5 6bb90fcb820078d8e2a74bf48825ea2a, got {pre_md5}"
         )
 
         # Seed realistic data distribution
@@ -595,8 +612,8 @@ def main():
         post_md5 = q(
             "SELECT md5(pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure));"
         )
-        assert post_md5 == "2675ebf0a0f8827cb81bbbebb2598abf", (
-            f"Expected hub_my_games post-image md5 2675ebf0a0f8827cb81bbbebb2598abf, got {post_md5}"
+        assert post_md5 == "e23d0a90458043493bd4560df4c2c57d", (
+            f"Expected hub_my_games post-image md5 e23d0a90458043493bd4560df4c2c57d, got {post_md5}"
         )
         print("PG17_CPU_WAVE6_HYGIENE_PROOF_OK")
         return 0

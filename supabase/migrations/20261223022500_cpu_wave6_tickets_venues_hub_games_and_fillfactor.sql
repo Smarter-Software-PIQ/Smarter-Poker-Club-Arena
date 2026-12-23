@@ -53,8 +53,8 @@
 --
 -- @nullable: tournament_tickets.source_tournament_id
 -- @nullable: tables.cluster_id
--- @replaces-md5: public.hub_my_games(uuid)=dbd33c80d2b98eafc3e05f9666421d42
--- @live-proof: (SELECT count(*) = 6 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND i.indisvalid AND i.indisready AND i.indislive AND c.relname IN ('idx_tournament_tickets_holder_club_status_val', 'idx_tournament_tickets_direct_award_status_mode_id', 'idx_venue_live_tables_scrape_ts_id_desc', 'idx_venue_live_tables_slug_scrape_ts_id_desc', 'idx_cash_games_union_id_fk', 'idx_tables_cluster_active_open')) AND md5(pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure)) = '2675ebf0a0f8827cb81bbbebb2598abf' AND position('running AS MATERIALIZED' IN pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure)) > 0 AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = 'public.trivia_tournament_horse_actions'::regclass AND c.reloptions @> ARRAY['fillfactor=80'])
+-- @replaces-md5: public.hub_my_games(uuid)=6bb90fcb820078d8e2a74bf48825ea2a
+-- @live-proof: (SELECT count(*) = 6 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND i.indisvalid AND i.indisready AND i.indislive AND c.relname IN ('idx_tournament_tickets_holder_club_status_val', 'idx_tournament_tickets_direct_award_status_mode_id', 'idx_venue_live_tables_scrape_ts_id_desc', 'idx_venue_live_tables_slug_scrape_ts_id_desc', 'idx_cash_games_union_id_fk', 'idx_tables_cluster_active_open')) AND md5(pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure)) = 'e23d0a90458043493bd4560df4c2c57d' AND position('running AS MATERIALIZED' IN pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure)) > 0 AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = 'public.trivia_tournament_horse_actions'::regclass AND c.reloptions @> ARRAY['fillfactor=80'])
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_tournament_tickets_holder_club_status_val
   ON public.tournament_tickets (holder_id, club_id, status)
@@ -116,7 +116,7 @@ $verify_wave6_indexes$;
 DO $pin_wave6_routines$
 BEGIN
   IF md5(pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure))
-     IS DISTINCT FROM 'dbd33c80d2b98eafc3e05f9666421d42' THEN
+     IS DISTINCT FROM '6bb90fcb820078d8e2a74bf48825ea2a' THEN
     RAISE EXCEPTION 'HUB_MY_GAMES_PREIMAGE_CHANGED'
       USING ERRCODE = '55000';
   END IF;
@@ -132,6 +132,7 @@ AS $fn$
       FROM public.club_members m JOIN public.clubs c ON c.id = m.club_id
      WHERE m.user_id = p_user_id AND m.membership_lifecycle_status = 'active'
        AND m.status IN ('active','approved') AND c.status = 'active'
+       AND c.lifecycle_status = 'active' AND c.retired_at IS NULL
      ORDER BY m.last_active DESC NULLS LAST, m.joined_at DESC NULLS LAST, c.id
      LIMIT 1
   ), unions AS MATERIALIZED (
@@ -181,7 +182,7 @@ DECLARE
   rpc regprocedure := 'public.hub_my_games(uuid)'::regprocedure;
 BEGIN
   IF md5(pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure))
-     IS DISTINCT FROM '2675ebf0a0f8827cb81bbbebb2598abf' THEN
+     IS DISTINCT FROM 'e23d0a90458043493bd4560df4c2c57d' THEN
     RAISE EXCEPTION 'WAVE6_POSTCONDITION_FAILED: hub_my_games post-image md5 mismatch';
   END IF;
   IF has_function_privilege('anon', rpc, 'EXECUTE')
