@@ -36896,7 +36896,11 @@ function LiveTablePage({
           <button
             type="button"
             className="desktop-fit-hint__action"
-            onClick={desktopFit.repairDisplay}
+            onClick={() => {
+              desktopFit.repairDisplay();
+              desktopFit.dismissZoomHint();
+              handleResyncTable({ toastMessage: 'Display Refreshed' });
+            }}
           >
             Fix Display
           </button>
@@ -37146,7 +37150,7 @@ function LiveTablePage({
             style={{
               position: 'fixed',
               left: '50%',
-              top: '18%',
+              top: 'max(10px, env(safe-area-inset-top))',
               transform: 'translateX(-50%)',
               zIndex: 45,
               pointerEvents: 'none',
