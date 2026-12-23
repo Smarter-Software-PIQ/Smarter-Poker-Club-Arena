@@ -357,7 +357,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(pageCss).not.toContain('border-left:');
     expect(pageCss).not.toContain(':hover');
     expect(pageCss).not.toMatch(/\.current-status|\.tier-badge|\.progress-bar/);
-    expect(page).toContain('{pricing.cost} Diamonds');
+    expect(page).toContain('{pricing.costWithoutVip} Diamonds');
     expect(page).toContain("purchasing === feature ? 'Processing' : 'Buy'");
 
     expect(topUp).toContain('images/marketplace/diamond-packages/diamond-package-atlas-v1.webp');
