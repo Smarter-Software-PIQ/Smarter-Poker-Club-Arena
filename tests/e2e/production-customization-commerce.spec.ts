@@ -8,7 +8,10 @@ import {
 } from '@playwright/test';
 
 import { enrollCustomizationBrowser } from './support/customizationBrowserEnrollment';
-import { seedCustomizationAccountSession } from './support/completeCustomizationSignIn';
+import {
+  assertStillSignedIn,
+  seedCustomizationAccountSession,
+} from './support/completeCustomizationSignIn';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { ensurePlayableProfile } from './support/ensurePlayableProfile';
 import { pageSaveAccepted } from './support/preferenceSaveProof';
@@ -220,20 +223,7 @@ async function signInTemporaryAccount(
   await seedCustomizationAccountSession(page, account);
   const protectedURL = new URL('notifications', baseURL).toString();
   await page.goto(protectedURL, { waitUntil: 'domcontentloaded', timeout: RESPONSE_TIMEOUT });
-
-  if (page.url().includes('/auth')) {
-    const email = page.locator('input[type="email"]').first();
-    const password = page.locator('input[type="password"]').first();
-    await expect(email).toBeVisible({ timeout: 30_000 });
-    await email.fill(account.email);
-    await password.fill(account.password);
-    const titled = page.locator('button[type="submit"][title="Sign In"]').first();
-    const submit = (await titled.count())
-      ? titled
-      : page.locator('form button[type="submit"], button[type="submit"]').first();
-    await submit.click();
-    await page.waitForURL((url) => !url.pathname.includes('/auth'), { timeout: 45_000 });
-  }
+  assertStillSignedIn(page, account.id);
 
   // Wait for persistence, then reject any other identity before account writes.
   const signedInUser = await page.waitForFunction(

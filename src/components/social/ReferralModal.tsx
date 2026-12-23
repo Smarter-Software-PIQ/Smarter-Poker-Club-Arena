@@ -1,10 +1,8 @@
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
- *  REFERRAL MODAL — Social Growth & 20% Club Referral Rake Tracking/Claiming
+ *  REFERRAL MODAL — 20% Club Referral Rake, Monday Auto-Payout,
+ *  4-Referral Agent Goal (40%), Downline Rakeback Split (0%–50%), & Verification
  * ═══════════════════════════════════════════════════════════════════════════════
- *
- * Popup to invite friends, track per-referral cash + tournament rake, and add
- * earned 20% referral rake chips directly to the player's club balance.
  */
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
@@ -15,11 +13,18 @@ import './ReferralModal.css';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { reportError } from '../../utils/errorReporter';
 import {
+  CLUB_REFERRAL_AGENT_GOAL_RATE_PCT,
+  CLUB_REFERRAL_AGENT_GOAL_TARGET,
   CLUB_REFERRAL_RAKE_RATE_PCT,
+  checkClubReferralUnverified,
   claimClubReferralRake,
   getClubReferralRakeSummary,
+  requestClubAgentFromReferrals,
+  setClubReferralDownlineRakeback,
   type ClubReferralRakeSummary,
 } from '../../services/ClubReferralRakeService';
+
+const DOWNLINE_RB_OPTIONS = [0, 10, 20, 25, 30, 40, 50] as const;
 
 export interface ReferralModalProps {
   isOpen: boolean;
@@ -27,7 +32,7 @@ export interface ReferralModalProps {
   referralCode: string;
   referralLink: string;
   totalReferrals: number | null;
-  /** Resolved club UUID for live 20% referral rake tracking and claiming. */
+  /** Resolved club UUID for live 20% referral rake tracking, splits, goal & claiming. */
   clubId?: string | null;
 }
 
@@ -47,6 +52,11 @@ export function ReferralModal({
   const [claiming, setClaiming] = useState(false);
   const [claimMessage, setClaimMessage] = useState<string | null>(null);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [savingSplitFor, setSavingSplitFor] = useState<string | null>(null);
+  const [splitError, setSplitError] = useState<string | null>(null);
+  const [requestingAgent, setRequestingAgent] = useState(false);
+  const [agentMessage, setAgentMessage] = useState<string | null>(null);
+  const [agentError, setAgentError] = useState<string | null>(null);
   const copyRequest = useRef(0);
   const summaryRequest = useRef(0);
 
@@ -75,11 +85,17 @@ export function ReferralModal({
     setClaiming(false);
     setClaimMessage(null);
     setClaimError(null);
+    setSavingSplitFor(null);
+    setSplitError(null);
+    setRequestingAgent(false);
+    setAgentMessage(null);
+    setAgentError(null);
     if (!isOpen || !clubId) {
       setSummaryLoading(false);
       return;
     }
     void loadSummary(clubId);
+    void checkClubReferralUnverified(clubId);
     return () => {
       summaryRequest.current += 1;
     };
@@ -100,9 +116,7 @@ export function ReferralModal({
     };
   }, [isOpen, onClose]);
 
-  // CA-15 BUG FIX: copiedTimerRef tracks the 2s 'Copied!' feedback timer.
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   useEffect(() => {
     return () => {
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
@@ -145,17 +159,58 @@ export function ReferralModal({
       return;
     }
     const added = res.amount ?? 0;
-    setClaimMessage(`Added ${compactChips(added)} Chips To Your Balance!`);
+    const dlPaid = res.downlinePaid ?? 0;
+    setClaimMessage(
+      dlPaid > 0
+        ? `Added ${compactChips(added)} Chips To Your Balance (${compactChips(dlPaid)} Sent As Downline Rakeback)!`
+        : `Added ${compactChips(added)} Chips To Your Balance!`
+    );
+    await loadSummary(clubId);
+  };
+
+  const handleSplitChange = async (refereeId: string, sharePct: number) => {
+    if (!clubId || savingSplitFor) return;
+    setSavingSplitFor(refereeId);
+    setSplitError(null);
+    const res = await setClubReferralDownlineRakeback(clubId, refereeId, sharePct);
+    setSavingSplitFor(null);
+    if (!res.success) {
+      setSplitError(res.error || 'Could Not Update Downline Rakeback.');
+      return;
+    }
+    await loadSummary(clubId);
+  };
+
+  const handleRequestAgent = async () => {
+    if (!clubId || requestingAgent || !summary || !summary.agentGoalReached) return;
+    setRequestingAgent(true);
+    setAgentError(null);
+    setAgentMessage(null);
+    const res = await requestClubAgentFromReferrals(clubId);
+    setRequestingAgent(false);
+    if (!res.success) {
+      setAgentError(res.error || 'Could Not Submit Agent Request.');
+      return;
+    }
+    setAgentMessage(
+      res.alreadyPending
+        ? 'Your 40% Agent Request Is Already Pending Club Owner Review.'
+        : '40% Agent Request Sent To The Club Owner!'
+    );
     await loadSummary(clubId);
   };
 
   const displayedTotalReferrals = summary !== null ? summary.totalReferrals : totalReferrals;
   const ratePct = summary?.ratePct ?? CLUB_REFERRAL_RAKE_RATE_PCT;
+  const goalTarget = summary?.agentGoalTarget ?? CLUB_REFERRAL_AGENT_GOAL_TARGET;
+  const goalRatePct = summary?.agentGoalRatePct ?? CLUB_REFERRAL_AGENT_GOAL_RATE_PCT;
+  const goalProgress =
+    summary !== null
+      ? summary.agentGoalProgress
+      : Math.min(Math.max(0, totalReferrals ?? 0), goalTarget);
+  const goalRemaining = Math.max(0, goalTarget - goalProgress);
+  const goalPct = Math.min(100, Math.round((goalProgress / Math.max(1, goalTarget)) * 100));
 
-  /* ONE CONSOLE (#ClubArenaConsole): the spade master. The offer, the
-     count, live 20% rake tracking, claim action, the link and the code are
-     printed on the black glass between the rails with an engraved rule between
-     rows; COPY, ADD TO BALANCE, and CLOSE are lit words. */
   return (
     <div className="referral-overlay" onClick={onClose} role="presentation">
       <div
@@ -181,6 +236,10 @@ export function ReferralModal({
             <strong className="sc-ink--gold">{ratePct}% Of Their Rake Forever!</strong>
           </p>
 
+          <p className="sc-copy sc-copy--center rfc__schedule">
+            Paid Automatically Every Monday Morning (Email &amp; Phone Verification Required).
+          </p>
+
           <div className="rfc__row">
             <span className="sc-label sc-ink--blue">Your Total Referrals</span>
             <span className="rfc__figure sc-ink--silver">
@@ -190,6 +249,63 @@ export function ReferralModal({
             </span>
           </div>
 
+          {(!summary || !summary.isAgent) && (
+            <div className="rfc__goal" aria-label="Agent Upgrade Goal">
+              <div className="rfc__goal-head">
+                <span className="sc-label sc-ink--blue">
+                  Agent Goal ({goalRatePct}% Rake Share)
+                </span>
+                <span className="rfc__goal-count sc-ink--gold">
+                  {goalProgress} / {goalTarget} Referrals
+                </span>
+              </div>
+              <div
+                className="rfc__goal-bar"
+                role="progressbar"
+                aria-valuenow={goalProgress}
+                aria-valuemin={0}
+                aria-valuemax={goalTarget}
+                aria-label="Referrals Toward 40% Agent Status"
+              >
+                <div className="rfc__goal-fill" style={{ width: `${goalPct}%` }} />
+              </div>
+              {summary?.agentRequest?.status === 'pending' ? (
+                <p className="sc-copy sc-ink--gold rfc__goal-status" role="status">
+                  40% Agent Request Pending Club Owner Review
+                </p>
+              ) : summary?.agentGoalReached ? (
+                <div className="rfc__goal-action">
+                  <span className="rfc__note">
+                    Goal Reached! Request Agent Status To Upgrade To {goalRatePct}%.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleRequestAgent()}
+                    disabled={requestingAgent || !clubId}
+                    className="rfc-word sc-ink--green"
+                  >
+                    {requestingAgent ? 'Sending...' : `Request Agent (${goalRatePct}%)`}
+                  </button>
+                </div>
+              ) : (
+                <p className="sc-copy rfc__note">
+                  Refer {goalRemaining} More {goalRemaining === 1 ? 'Player' : 'Players'} To Unlock
+                  Agent Status At {goalRatePct}%.
+                </p>
+              )}
+              {agentMessage && (
+                <p className="sc-copy sc-ink--green rfc__feedback" role="status">
+                  {agentMessage}
+                </p>
+              )}
+              {agentError && (
+                <p className="sc-copy sc-ink--red rfc__feedback" role="alert">
+                  {agentError}
+                </p>
+              )}
+            </div>
+          )}
+
           {clubId && (summaryLoading || summary) && (
             <div className="rfc__tracking" aria-label="Referral Rake Tracking">
               {summaryLoading && !summary ? (
@@ -198,6 +314,12 @@ export function ReferralModal({
                 </p>
               ) : summary ? (
                 <>
+                  {!summary.referrerFullyVerified && (
+                    <p className="sc-copy sc-ink--red rfc__feedback" role="alert">
+                      Verify Both Your Email And Phone Number To Receive Referral Rakeback.
+                    </p>
+                  )}
+
                   <div className="rfc__metrics">
                     <div className="rfc__metric">
                       <span className="sc-label sc-ink--blue">Referred Rake</span>
@@ -212,16 +334,23 @@ export function ReferralModal({
                       </span>
                     </div>
                     <div className="rfc__metric">
-                      <span className="sc-label sc-ink--blue">Added</span>
+                      <span className="sc-label sc-ink--blue">Paid / Added</span>
                       <span className="rfc__metric-val sc-ink--silver">
                         {compactChips(summary.totalClaimed)}
                       </span>
                     </div>
                   </div>
 
+                  {summary.pendingUnverifiedAmount > 0 && (
+                    <p className="sc-copy sc-ink--gold rfc__note">
+                      {compactChips(summary.pendingUnverifiedAmount)} Chips Waiting On Referred
+                      Players To Verify Email &amp; Phone.
+                    </p>
+                  )}
+
                   <div className="rfc__claim-row">
                     <div className="rfc__claim-meta">
-                      <span className="sc-label sc-ink--blue">Available To Add</span>
+                      <span className="sc-label sc-ink--blue">Ready Now / Monday Auto</span>
                       <span
                         className={`rfc__figure ${
                           summary.eligible && summary.claimableAmount > 0
@@ -229,8 +358,13 @@ export function ReferralModal({
                             : 'sc-ink--silver'
                         }`}
                       >
-                        {compactChips(summary.claimableAmount)}
+                        {compactChips(summary.referrerClaimableAmount)}
                       </span>
+                      {summary.downlineClaimableAmount > 0 && (
+                        <span className="rfc__sub-note">
+                          +{compactChips(summary.downlineClaimableAmount)} Downline Rakeback
+                        </span>
+                      )}
                     </div>
                     {summary.eligible && (
                       <button
@@ -271,6 +405,12 @@ export function ReferralModal({
                     </p>
                   )}
 
+                  {splitError && (
+                    <p className="sc-copy sc-ink--red rfc__feedback" role="alert">
+                      {splitError}
+                    </p>
+                  )}
+
                   {summary.referrals.length > 0 && (
                     <div className="rfc__breakdown">
                       <button
@@ -281,21 +421,62 @@ export function ReferralModal({
                       >
                         {showBreakdown
                           ? 'Hide Referral Breakdown'
-                          : `Track Referrals (${summary.referrals.length})`}
+                          : `Track Referrals & Rakeback (${summary.referrals.length})`}
                       </button>
                       {showBreakdown && (
                         <ul className="rfc__ref-list" aria-label="Referred Players">
                           {summary.referrals.map((ref) => (
                             <li key={ref.userId} className="rfc__ref-item">
-                              <span className="rfc__ref-name">{ref.username}</span>
-                              <span className="rfc__ref-stats">
-                                <span className="rfc__ref-rake">
-                                  Rake {compactChips(ref.totalRake)}
+                              <div className="rfc__ref-top">
+                                <span className="rfc__ref-name">
+                                  {ref.username}
+                                  {!ref.phoneVerified ? (
+                                    <span className="rfc__badge rfc__badge--warn">
+                                      Phone Unverified
+                                    </span>
+                                  ) : !ref.emailVerified ? (
+                                    <span className="rfc__badge rfc__badge--warn">
+                                      Email Unverified
+                                    </span>
+                                  ) : (
+                                    <span className="rfc__badge rfc__badge--ok">Verified</span>
+                                  )}
                                 </span>
-                                <span className="rfc__ref-earned sc-ink--gold">
-                                  +{compactChips(ref.earned20Pct)}
+                                <span className="rfc__ref-stats">
+                                  <span className="rfc__ref-rake">
+                                    Rake {compactChips(ref.totalRake)}
+                                  </span>
+                                  <span className="rfc__ref-earned sc-ink--gold">
+                                    +{compactChips(ref.earned20Pct)}
+                                  </span>
                                 </span>
-                              </span>
+                              </div>
+                              {!summary.isAgent && (
+                                <div className="rfc__ref-split">
+                                  <label
+                                    htmlFor={`rb-split-${ref.userId}`}
+                                    className="rfc__split-label"
+                                  >
+                                    Give Rakeback (Up To 50% Of Your 20%):
+                                  </label>
+                                  <select
+                                    id={`rb-split-${ref.userId}`}
+                                    aria-label={`Downline Rakeback For ${ref.username}`}
+                                    className="rfc__split-select"
+                                    value={Math.round(ref.downlineSharePct)}
+                                    disabled={savingSplitFor === ref.userId}
+                                    onChange={(e) =>
+                                      void handleSplitChange(ref.userId, Number(e.target.value))
+                                    }
+                                  >
+                                    {DOWNLINE_RB_OPTIONS.map((pct) => (
+                                      <option key={pct} value={pct}>
+                                        {pct}% ({((pct * ratePct) / 100).toFixed(0)}% Gross Rake)
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              )}
                             </li>
                           ))}
                         </ul>

@@ -1,4 +1,21 @@
 {
-  "tables": ["club_referral_rake_claims"],
-  "functions": ["fn_club_referral_rake_summary", "fn_claim_club_referral_rake"]
+  "tables": [
+    "club_referral_rake_claims",
+    "club_referral_rakeback_splits",
+    "club_referral_agent_requests",
+    "club_referral_rake_payouts",
+    "club_referral_verification_notices"
+  ],
+  "functions": [
+    "fn_club_referral_rake_summary",
+    "fn_claim_club_referral_rake",
+    "fn_set_club_referral_downline_rakeback",
+    "fn_request_club_agent_from_referrals",
+    "fn_club_referral_check_unverified",
+    "smarter_private.user_email_and_phone_verified",
+    "smarter_private.notify_upline_phone_unverified",
+    "smarter_private.notify_unverified_referrals_batch",
+    "smarter_private.settle_one_club_referrer_rake",
+    "smarter_private.settle_club_referral_rake_monday"
+  ]
 }

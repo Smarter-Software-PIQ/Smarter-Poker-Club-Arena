@@ -166,7 +166,9 @@ describe('once cancelled it is on no list a player joins from', () => {
 
   it('the tournament service lists only events that can be entered', () => {
     const service = readSrc('src/services/TournamentService.ts');
-    expect(service).toContain(".in('status', ['REGISTERING', 'RUNNING', 'BAGGED'])");
+    expect(service).toContain(
+      ".in('status', ['REGISTERING', 'LATE_REG', 'LATE_REGISTRATION', 'RUNNING', 'BAGGED'])"
+    );
   });
 
   it('the tournament schedule opens on Upcoming, which never reads finished events', () => {
