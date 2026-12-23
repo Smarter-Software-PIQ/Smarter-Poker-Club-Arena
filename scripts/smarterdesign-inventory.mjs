@@ -105,7 +105,6 @@ const EXCLUDED = [
   ['src/pages/LeaderboardPage.tsx', 'On another approved master (#SmarterCasinoRealism).'],
   ['src/components/challenges/', 'Daily Challenges: on another approved master.'],
   ['src/pages/AchievementsPage.tsx', 'On another approved master (#SmarterCasinoRealism).'],
-  ['src/pages/BadBeatJackpotPage.tsx', 'On its own approved Bad Beat Jackpot console.'],
   ['src/pages/DiamondWheelPage.tsx', 'Diamond game on its painted game art.'],
   ['src/pages/DiamondPlinkoPage.tsx', 'Diamond game on its painted game art.'],
   ['src/pages/DiamondCrashPage.tsx', 'Diamond game on its painted game art.'],

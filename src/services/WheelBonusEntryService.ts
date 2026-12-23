@@ -24,6 +24,12 @@ import {
   crashReturnPpm,
 } from '../utils/diamondGamesFairness';
 import { CHOICE_MODE } from '../utils/diamondChoiceMath';
+import {
+  SEALED_FLOOR_CENTS,
+  SEALED_PLINKO_TABLE,
+  parseSealedQuote,
+  type SealedQuote,
+} from '../utils/sealedGame';
 
 /** What the server says this award will start with, read before Start. The
  * server is the authority; the client mirror only refuses a quote that
@@ -45,6 +51,8 @@ export interface BonusGuarantee {
   paidDiamonds: number;
   /** Crash only: the first hundredth this contract lets a player book. */
   cashoutFloorCents: number;
+  /** Wheel contract 7: the game is drawn and paid when it starts, and plays itself out. */
+  sealed?: SealedQuote;
 }
 export interface EarnedGameAward extends WheelBonusAward {
   club_id: string;
@@ -82,6 +90,21 @@ export function parseBonusGuarantee(
   game: BonusGame
 ): BonusGuarantee {
   const boost = award.boost_multiplier === 2 ? 2 : 1;
+  if (g.sealed === true) {
+    const sealed = parseSealedQuote(g, award, game);
+    if (g.plinko_table !== SEALED_PLINKO_TABLE || award.bet_diamonds !== award.base_diamonds)
+      throw new Error('The Award Guarantee Could Not Be Quoted');
+    return {
+      guarantee: boost === 2 ? 'super' : 'standard',
+      minimumPayoutChips: sealed.guaranteeChips,
+      mode: game === 'crossing' || game === 'mines' ? CHOICE_MODE[game] : null,
+      plinkoTable: SEALED_PLINKO_TABLE,
+      payoutVersion: sealed.payoutVersion,
+      paidDiamonds: award.entry_diamonds,
+      cashoutFloorCents: SEALED_FLOOR_CENTS,
+      sealed,
+    };
+  }
   const rate = Number(
     g.diamonds_per_chip ?? (g.config as Record<string, unknown>)?.diamonds_per_chip
   );
@@ -264,10 +287,13 @@ export const WheelBonusEntryService = {
           )
       )
         throw new Error('The Award Entry Could Not Be Quoted');
+      // A sealed game has no open round and no odds to read: its quote is enough.
       gameState =
-        game === 'mines' || game === 'crossing'
-          ? parseChoiceState(g, club, game)
-          : normaliseState(g);
+        g.sealed === true && game !== 'plinko'
+          ? null
+          : game === 'mines' || game === 'crossing'
+            ? parseChoiceState(g, club, game)
+            : normaliseState(g);
       quote = parseBonusGuarantee(g, award, game);
     }
     if (

@@ -35,6 +35,7 @@ function safeInvalidateOwnProfile(userId?: string): void {
   }
 }
 import { crashCashoutFloorCents, crashPointFloorCents } from '../utils/diamondGamesFairness';
+import { SEALED_FLOOR_CENTS } from '../utils/sealedGame';
 import { bonusAdded, bonusTotal, earnedReceiptBudget } from '../utils/bonusGameBudget';
 
 export type DiamondGame = 'plinko' | 'crash' | 'crossing' | 'mines';
@@ -200,7 +201,7 @@ export interface CrashRound {
   /** 1: no floor (historical). 2: a tenth of the stake. 3: the Super half.
    *  4: half the stake, or for a Super award what the player paid, at a 0.80
    *  return. 5: the same floor at a 0.95 return, 1.25x up to 20x (2026-10-12). */
-  payout_version?: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  payout_version?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   /** The first hundredth this round's own contract lets a player book: 1.01x
    *  before contract 4, 1.11x under it, 1.26x from contract 5. Mirrors
    *  fn_crash_cashout / fn_crash_decide. */
@@ -490,12 +491,14 @@ function normaliseTable(raw: Record<string, unknown>): PlinkoTable {
 
 /** The receipt versions this client knows how to price. Anything else is not a
  *  contract it can read, so it is not one it pretends to. */
-const CRASH_PAYOUT_VERSIONS = [1, 2, 3, 4, 5, 6, 7] as const;
+const CRASH_PAYOUT_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 
 /** A contract 7 round's lowest point comes from its own stake, minimum and wheel
  * guarantee; a refusal carries none of them and states no floor. */
 function crashFloorOf(raw: Record<string, unknown>, version: number | undefined): number {
   if ((version ?? 0) < 7) return crashPointFloorCents(version);
+  // Contract 8 is sealed on a table that starts at 1.5x, whatever the stake.
+  if (version === 8) return SEALED_FLOOR_CENTS;
   if (typeof raw.bet_chips !== 'number' || raw.bet_chips <= 0)
     return typeof raw.crash_floor_cents === 'number' ? raw.crash_floor_cents : 0;
   return crashPointFloorCents(version, {
@@ -509,7 +512,7 @@ export function normaliseCrash(raw: Record<string, unknown>): CrashRound {
   const version = (CRASH_PAYOUT_VERSIONS as readonly number[]).includes(
     raw.payout_version as number
   )
-    ? (raw.payout_version as 1 | 2 | 3 | 4 | 5 | 6 | 7)
+    ? (raw.payout_version as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8)
     : undefined;
   const outcome = raw.outcome ? rec(raw.outcome) : null;
   const fairness = rec(raw.fairness);
@@ -557,7 +560,7 @@ export function normaliseCrash(raw: Record<string, unknown>): CrashRound {
     // real rolls. An unknown version is still dropped - the client cannot price
     // a rule it does not have - but every version it CAN read survives the read.
     payout_version: version,
-    cashout_floor_cents: crashCashoutFloorCents(version),
+    cashout_floor_cents: version === 8 ? SEALED_FLOOR_CENTS : crashCashoutFloorCents(version),
     crash_floor_cents: crashFloorOf(raw, version),
     diamonds_per_chip: num(raw.diamonds_per_chip),
     cap_cents: num(raw.cap_cents),

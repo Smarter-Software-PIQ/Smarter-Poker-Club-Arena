@@ -734,3 +734,5 @@ try {
  for(const c of connections) await c.end();
  await admin.query('DROP DATABASE IF EXISTS '+db);await admin.end();
 }
+// The combined activity cap (20261223065439) installs on top of the terms, in its own scratch database.
+await import('./test-diamond-activity-cap-postgres.mjs');
