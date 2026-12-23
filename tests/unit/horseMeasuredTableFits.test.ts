@@ -50,8 +50,15 @@ describe('the pulls are read-only and carry no unshown card', () => {
         expect(sql, kind).toContain(
           'join public.profiles hp on hp.id = c.user_id and hp.is_horse is true'
         );
-        expect(sql, kind).toMatch(/case when p\.is_horse then coalesce\(o\.own/);
-        expect(sql.match(/\bhole_cards\b/g)?.length, kind).toBe(2);
+        if (kind === 'nlh-tournament-reshove') {
+          expect(sql, kind).toMatch(/case when p\.is_horse then coalesce\(o\.own/);
+          expect(sql.match(/\bhole_cards\b/g)?.length, kind).toBe(2);
+        } else {
+          // every other Horse-own pull reads cards through that one expression and nowhere else, and selects no
+          // is_horse flag of a seat (omahabluff25: the river who-continues fit counts every opponent the same)
+          expect(sql.match(/\bhole_cards\b/g)?.length, kind).toBe(1);
+          expect(sql.match(/is_horse/g)?.length, kind).toBe(1);
+        }
       } else {
         expect(k.cards, kind).toBe('shown');
         // every hole_cards read sits beside a mucked filter on the showdown entry
@@ -185,7 +192,8 @@ describe('cells and their errors', () => {
 
 describe('the fits and the refit proposal', () => {
   it('every fit names its table, a pull kind, an existing generator and a dated or explained window', () => {
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(17);
+    // 17 fits (refit24, fitfix24) + the river who-continues table (omahabluff25)
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(18);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();

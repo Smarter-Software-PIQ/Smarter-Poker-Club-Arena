@@ -149,15 +149,57 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 3,
     cards: 'horse-own',
   },
+  'plo-river-openings': {
+    what: "every PLO4/PLO5/PLO6 cash hand that reached the river on one board (no bomb pot): the river's public actions, the first river node's seats, the chips each seat put in and got back, and a Horse's own dealt cards only (ploRiverOpeningsSql; a person's cards are never selected, no opponent label is selected)",
+    sql: (a, b) => ploRiverOpeningsSql(a, b),
+    rows: unwrap('j'),
+    pageHours: 6,
+    cards: 'horse-own',
+  },
 });
 
 /** The reshove fit's export (HorseHoldemTournamentShortStackReshoveOverCalls.data.ts): the template with the page window
  *  and the Horse-own-cards expression of horse-audit-own-cards.mjs (profiles.is_horse re-joined) put in. */
 export function reshoveSql(from, to) {
-  return sqlFile('server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql')
+  return sqlFile(
+    'server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql'
+  )
     .replaceAll('__FROM__', from)
     .replaceAll('__TO__', to)
     .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));
+}
+
+/**
+ * The rows of the river who-continues fit (server/scripts/omaha-river-who-continues-fit.ts,
+ * HorseOmahaRiverWhoContinuesTables.json): PLO4/PLO5/PLO6 cash hands on one board that reached the river. Public river
+ * actions with the pot and the amount to call before each, the seats of the first river node (stack, chips put in
+ * before), the seats that folded earlier, the chips each seat put in and got back over the hand, and the Horses' own
+ * dealt cards (horse-audit-own-cards.mjs: profiles.is_horse re-joined; never a person's). No is_horse flag of any
+ * seat is selected: the fit counts every opponent the same.
+ */
+export function ploRiverOpeningsSql(from, to) {
+  return `select jsonb_build_object(
+ 'id', h.id, 'ca', h.created_at, 'gv', h.game_variant, 'bb', h.big_blind, 'pot', h.pot_size, 'rake', h.rake_amount,
+ 'board', to_jsonb(h.community_cards),
+ 'pl', (select jsonb_agg(jsonb_build_array((p->>'seat')::int, p->>'userId') order by (p->>'seat')::int)
+        from jsonb_array_elements(h.players) p),
+ 'pre', (select coalesce(jsonb_agg((a->>'seat')::int), '[]'::jsonb) from jsonb_array_elements(h.actions) a
+        where a->>'action' = 'fold' and a->>'stage' <> 'river'),
+ 'ra', (select jsonb_agg(jsonb_build_array((a->>'seat')::int, a->>'action', a->'amount', a->'publicNode'->'pot',
+        a->'publicNode'->'toCall') order by o)
+        from jsonb_array_elements(h.actions) with ordinality t(a, o) where a->>'stage' = 'river'),
+ 'sn', (select a->'publicNode'->'seats' from jsonb_array_elements(h.actions) with ordinality t(a, o)
+        where a->>'stage' = 'river' and a ? 'publicNode' order by o limit 1),
+ 'fx', (select jsonb_object_agg(f.user_id::text, jsonb_build_array(f.invested, f.returned))
+        from public.ca_hand_facts f where f.hand_id = h.id),
+ 'own', ${horseOwnCardsSql('h')}
+) as j
+from public.hand_history h
+where h.created_at >= '${from}' and h.created_at < '${to}' and h.tournament_id is null
+  and h.game_variant in ('plo4', 'plo5', 'plo6') and h.bomb_pot is null
+  and coalesce(cardinality(h.community_cards2), 0) = 0 and h.rit_boards is null and cardinality(h.community_cards) = 5
+  and exists (select 1 from jsonb_array_elements(h.actions) a where a->>'stage' = 'river')
+order by h.created_at`;
 }
 
 /** The page boundaries of a window: [[fromIso, toIso], ...] of at most pageHours each. */
