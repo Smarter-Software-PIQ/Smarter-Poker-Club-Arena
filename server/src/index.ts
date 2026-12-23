@@ -215,7 +215,7 @@ const engineWs = new EngineWebSocketServer({
   },
   onDisconnect: (tableId, userId) => {
     gameServer.getTableEngine(tableId)?.notifyTransportDisconnect(userId);
-    gameServer.lightningRooms.disconnect(tableId, userId);
+    gameServer.lightningRooms.disconnect(tableId, userId, { lastSocket: true });
   },
   // Lightning Phase 12: the client rendered its room's hand (hand_to_first_render).
   onRenderAck: (tableId, userId, handId, resumed) => {

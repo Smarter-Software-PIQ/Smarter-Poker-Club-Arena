@@ -444,7 +444,8 @@ export function registerCompactLobbyRowsCases() {
         const badges = [
           ['rebuy', 'rebuy-addon-chip-stack-v1.webp', 'Rebuy + Add On'],
           ['bounty', 'bounty-steel-target-v1.webp', 'Bounty'],
-          ['mystery', 'mystery-chest-cobalt-v1.webp', null],
+          ['pko', 'progressive-ko-v1.webp', 'Progressive Knockout'],
+          ['mystery', 'mystery-chest-cobalt-v1.webp', 'Mystery Bounty'],
         ] as const;
         for (const [, file] of badges) {
           await page.route(`https://fixture.invalid/game-card-icons/${file}`, (route) =>
