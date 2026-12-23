@@ -592,6 +592,12 @@ def main():
             f"Expected MATERIALIZED `running` CTE to invoke fn_cash_game_open_seats 3 times (1x3 tables) after Wave 6, got {spy_calls_after}"
         )
 
+        post_md5 = q(
+            "SELECT md5(pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure));"
+        )
+        assert post_md5 == "2675ebf0a0f8827cb81bbbebb2598abf", (
+            f"Expected hub_my_games post-image md5 2675ebf0a0f8827cb81bbbebb2598abf, got {post_md5}"
+        )
         print("PG17_CPU_WAVE6_HYGIENE_PROOF_OK")
         return 0
     finally:

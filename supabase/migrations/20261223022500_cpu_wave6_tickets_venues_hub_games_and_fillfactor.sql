@@ -54,7 +54,7 @@
 -- @nullable: tournament_tickets.source_tournament_id
 -- @nullable: tables.cluster_id
 -- @replaces-md5: public.hub_my_games(uuid)=dbd33c80d2b98eafc3e05f9666421d42
--- @live-proof: (SELECT count(*) = 6 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND i.indisvalid AND i.indisready AND i.indislive AND c.relname IN ('idx_tournament_tickets_holder_club_status_val', 'idx_tournament_tickets_direct_award_status_mode_id', 'idx_venue_live_tables_scrape_ts_id_desc', 'idx_venue_live_tables_slug_scrape_ts_id_desc', 'idx_cash_games_union_id_fk', 'idx_tables_cluster_active_open')) AND position('running AS MATERIALIZED' IN pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure)) > 0 AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = 'public.trivia_tournament_horse_actions'::regclass AND c.reloptions @> ARRAY['fillfactor=80'])
+-- @live-proof: (SELECT count(*) = 6 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND i.indisvalid AND i.indisready AND i.indislive AND c.relname IN ('idx_tournament_tickets_holder_club_status_val', 'idx_tournament_tickets_direct_award_status_mode_id', 'idx_venue_live_tables_scrape_ts_id_desc', 'idx_venue_live_tables_slug_scrape_ts_id_desc', 'idx_cash_games_union_id_fk', 'idx_tables_cluster_active_open')) AND md5(pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure)) = '2675ebf0a0f8827cb81bbbebb2598abf' AND position('running AS MATERIALIZED' IN pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure)) > 0 AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = 'public.trivia_tournament_horse_actions'::regclass AND c.reloptions @> ARRAY['fillfactor=80'])
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_tournament_tickets_holder_club_status_val
   ON public.tournament_tickets (holder_id, club_id, status)
@@ -180,6 +180,10 @@ DO $post_wave6$
 DECLARE
   rpc regprocedure := 'public.hub_my_games(uuid)'::regprocedure;
 BEGIN
+  IF md5(pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure))
+     IS DISTINCT FROM '2675ebf0a0f8827cb81bbbebb2598abf' THEN
+    RAISE EXCEPTION 'WAVE6_POSTCONDITION_FAILED: hub_my_games post-image md5 mismatch';
+  END IF;
   IF has_function_privilege('anon', rpc, 'EXECUTE')
      OR has_function_privilege('authenticated', rpc, 'EXECUTE')
      OR NOT has_function_privilege('service_role', rpc, 'EXECUTE')
