@@ -12,6 +12,7 @@ import {
   vipService,
   VIP_MONTHLY_ALLOWANCES,
   FEATURE_PRICING,
+  loadFeaturePricing,
   normalizeVIPPurchaseError,
   type VIPFeature,
   type VIPMonthlyLimits,
@@ -88,6 +89,17 @@ export default function VIPPage() {
   const purchaseInFlightRef = useRef(false);
   const purchaseRequestRef = useRef(0);
   const activeUserIdRef = useRef(user?.id);
+  /** Bumped once the server's prices are read, so the shop prints those. */
+  const [, setPricingRevision] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    void loadFeaturePricing().then(() => {
+      if (alive) setPricingRevision((n) => n + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [vipEntranceComplete, setVIPEntranceComplete] = useState(false);
 
   // Promise continuations can run before an account-change effect. Update the
@@ -540,10 +552,9 @@ export default function VIPPage() {
 
           A FOURTH WAS TRUE AND I CUT IT ANYWAY. "500 Free Throws Per Month" is
           real: fn_use_throwable counts this calendar month's rows in
-          `throw_usage` and charges the 1-diamond price only from the 501st. I
-          removed it on the strength of `feature_pricing.throwable
-          .vip_tiers_included` being empty - a column that is read by NOTHING.
-          Restored the same day, and metered on the plate above rather than
+          `throw_usage` and charges only from the 501st. I removed it on the
+          strength of an empty pricing column that nothing read (dropped
+          2026-12-23). Restored the same day, and metered on the plate above rather than
           asserted here. The lesson is in the law: an empty column is not an
           absent feature, and the enforcement is whatever the function does.
 
@@ -680,7 +691,9 @@ export default function VIPPage() {
               // "club_creation" sells nothing: see docs/handoffs/club-arena-product-completion/.
               .filter(
                 ([feature, pricing]) =>
-                  feature !== 'theme_unlock' && feature !== 'club_creation' && pricing.cost > 0
+                  feature !== 'theme_unlock' &&
+                  feature !== 'club_creation' &&
+                  pricing.costWithoutVip > 0
               )
               .map(([feature, pricing]) => (
                 <div key={feature} className="purchase-card arena-ledger-row">
@@ -689,11 +702,11 @@ export default function VIPPage() {
                     <span className="purchase-desc">{formatPopupText(pricing.description)}</span>
                   </div>
                   <div className="purchase-action">
-                    <span className="purchase-cost">{pricing.cost} Diamonds</span>
+                    <span className="purchase-cost">{pricing.costWithoutVip} Diamonds</span>
                     <button
                       className="purchase-btn"
                       onClick={() => handlePurchase(feature as VIPFeature)}
-                      disabled={purchasing === feature || diamonds < pricing.cost}
+                      disabled={purchasing === feature || diamonds < pricing.costWithoutVip}
                     >
                       {purchasing === feature ? 'Processing' : 'Buy'}
                     </button>

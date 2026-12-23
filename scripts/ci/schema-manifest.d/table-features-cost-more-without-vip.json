@@ -1,0 +1,7 @@
+{
+  "_owner": "20261223071430_table_features_cost_more_without_vip.sql",
+  "functions": ["fn_feature_price"],
+  "columns": {
+    "feature_pricing": ["diamond_cost_without_vip", "monthly_free_without_vip"]
+  }
+}

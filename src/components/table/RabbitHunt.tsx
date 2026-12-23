@@ -28,7 +28,7 @@
  */
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { vipService, FEATURE_PRICING } from '../../services/VIPService';
+import { vipService, featureCost, loadFeaturePricing } from '../../services/VIPService';
 import './RabbitHunt.css';
 import { reportError } from '../../utils/errorReporter';
 /* Dan: "use the actual rabbit hunt dynamic image". Updated to the custom
@@ -77,8 +77,10 @@ export interface RabbitHuntProps {
    */
   cardsAvailable: number;
   /**
-   * Live diamond price from the server's `feature_pricing` row, delivered with
-   * the offer. The button used to render a hardcoded 5 from the client's
+   * The MEMBER price from the server's `feature_pricing` row, delivered with
+   * the offer: the engine sends one number to the whole table, so it is right
+   * for a VIP only. A player without VIP is shown `costWithoutVip` from the
+   * same row, read by loadFeaturePricing. Without it, The button used to render a hardcoded 5 from the client's
    * FEATURE_PRICING while the charge came from that table, so repricing in the
    * dashboard — which the migration explicitly supports — made the label lie.
    * Falls back to the constant only if the offer arrived without one.
@@ -195,11 +197,24 @@ export function RabbitHunt({
     setKnownRemaining({ userId, value: vipRemaining });
   }, [userId, vipRemaining]);
 
-  // Server price when we have it, the constant only as a fallback.
+  // The viewer's own price. The offer carries the member price only.
+  const [, setPricingRevision] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    void loadFeaturePricing().then(() => {
+      if (alive) setPricingRevision((n) => n + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const profileSaysVip =
+    !!userId && signedInProfile?.id === userId && signedInProfile?.vip_status === 'vip';
+  const paysMemberPrice = visibleIsVIP || (!lookupAnswered && profileSaysVip);
   const cost =
-    typeof rabbitDiamondCost === 'number' && rabbitDiamondCost > 0
+    paysMemberPrice && typeof rabbitDiamondCost === 'number' && rabbitDiamondCost > 0
       ? rabbitDiamondCost
-      : FEATURE_PRICING.rabbit_hunt.cost;
+      : featureCost('rabbit_hunt', paysMemberPrice);
 
   // Label only. The server decides the actual price, so this lookup must never
   // be able to block the button: it used to drive a `disabled={isCheckingVIP}`

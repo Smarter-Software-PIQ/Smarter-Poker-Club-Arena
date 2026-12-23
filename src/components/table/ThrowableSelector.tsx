@@ -16,8 +16,8 @@
  * with: eight tiles, six of which painted a fallback and selected nothing.
  *
  * Five tabs: React · Throw · Sports · Cheer · VIP
- * VIP: 500 free throws/month, then 1 Diamond each. Lifetime VIP: unlimited.
- * Non-VIP: 30 free throws/month, then 1 Diamond per throw.
+ * Free throws a month, then a Diamond price each; Lifetime VIP is unlimited.
+ * The numbers are the server's: see ThrowableService.getThrowAllowance.
  */
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -28,6 +28,7 @@ import {
   ThrowableCategory,
   ThrowAllowance,
 } from '../../services/ThrowableService';
+import { featureCost } from '../../services/VIPService';
 import { ThrowableImage, preloadThrowableImages } from './ThrowableImage';
 import { useToast } from '../common/Toast';
 import { showDiamondTopUp } from '../common/DiamondTopUpToast';
@@ -302,7 +303,7 @@ export function ThrowableSelector({
       if (/diamond|insufficient/i.test(result.error || '')) {
         showDiamondTopUp(toast, navigate, {
           feature: 'Throwable',
-          cost: allowance?.diamondCost || 1,
+          cost: allowance?.diamondCost || featureCost('throwable', !!allowance?.isVip),
         });
       } else {
         toast.error(result.error || 'Could Not Send Reaction');

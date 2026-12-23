@@ -162,16 +162,12 @@ const LIFETIME_INCLUDED_FEATURES = new Set<VIPFeature>([
  *   emojis               counted by fn_increment_vip_usage under 'emoji_pack'.
  *   tags                 counted by fn_increment_vip_usage under 'tag_pack'.
  *   throwables           fn_use_throwable_v2 counts this calendar month's rows
- *                        in `throw_usage` and only charges the 1-diamond price
- *                        past the allowance. RESTORED 2026-09-05: I removed
- *                        this line the same morning on the strength of
- *                        `feature_pricing.throwable.vip_tiers_included` being
- *                        empty. That column is read by NOTHING - the
- *                        enforcement is the function, and it was there all
- *                        along. 95 throws by 5 players, every one of them free.
+ *                        in `throw_usage` and only charges past the
+ *                        allowance.
  *
- * The three booleans are features a non-VIP pays for per session or per use
- * (5, 10 and 5 diamonds) and a VIP does not. The finite figures remain the
+ * The three booleans are features a VIP does not pay for. A non-VIP pays the
+ * `costWithoutVip` in FEATURE_PRICING below for offline protection and auto
+ * time bank; the stack in big blinds is free for everyone. The finite figures remain the
  * ordinary VIP contract. Lifetime VIP is resolved separately at runtime and
  * receives the newer unlimited digital gameplay entitlement without changing
  * any ordinary VIP cap.
@@ -190,12 +186,18 @@ export const VIP_MONTHLY_ALLOWANCES = {
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // DIAMOND PRICING (For non-VIP / VIP top-up)
+//
+// TWO PRICES, ONE ROW (owner-approved 2026-12-22). `cost` is the member price:
+// what a VIP pays once their monthly allowance is spent. `costWithoutVip` is
+// what everyone else pays. Both are columns of `feature_pricing`, and the
+// server picks between them in `fn_feature_price`. Print a price with
+// `featureCost(feature, isVIP)`, never with `cost` alone.
 // ═══════════════════════════════════════════════════════════════════════════════
 //
 // THE SERVER IS THE PRICE. THIS TABLE IS A CACHE OF IT.
 //
 // `fn_purchase_feature_v2(p_user_id, p_feature, p_request_id)` never accepts a
-// client price and charges `feature_pricing.diamond_cost` instead. So every
+// client price and charges the `feature_pricing` row instead. So every
 // number printed from this table is a CLAIM about a charge decided elsewhere,
 // and on 2026-08-25 four of the ten were false against production:
 //
@@ -227,35 +229,80 @@ export const VIP_MONTHLY_ALLOWANCES = {
 // than the product being quietly withdrawn.
 
 export interface FeaturePrice {
+  /** What a VIP pays when the allowance is spent. */
   cost: number;
+  /** What a player without VIP pays. */
+  costWithoutVip: number;
+  /** Free uses a calendar month without VIP. Throwables only. */
+  monthlyFreeWithoutVip?: number;
   usageType: 'per_use' | 'per_session' | 'permanent';
   description: string;
 }
 
 export const FEATURE_PRICING: Record<VIPFeature, FeaturePrice> = {
-  rabbit_hunt: { cost: 5, usageType: 'per_use', description: 'See The Cards That Would Have Come' },
-  show_stack_bb: {
+  rabbit_hunt: {
     cost: 5,
+    costWithoutVip: 10,
+    usageType: 'per_use',
+    description: 'See The Cards That Would Have Come',
+  },
+  show_stack_bb: {
+    cost: 0,
+    costWithoutVip: 0,
     usageType: 'per_session',
     description: 'Display Stack In Big Blinds For The Session',
   },
   offline_protection: {
-    cost: 10,
+    cost: 0,
+    costWithoutVip: 20,
     usageType: 'per_session',
     description: 'Protects Your Stack While Disconnected, For The Session',
   },
   auto_time_bank: {
-    cost: 5,
-    usageType: 'per_use',
-    description: 'Auto Time Bank (Diamonds Per Activation)',
+    cost: 0,
+    costWithoutVip: 30,
+    usageType: 'per_session',
+    description: 'Auto Time Bank For The Session',
   },
-  time_bank_seconds: { cost: 5, usageType: 'per_use', description: 'Extra Time Bank Extension' },
-  throwable: { cost: 1, usageType: 'per_use', description: 'Throw Item At Table' },
-  theme_unlock: { cost: 25, usageType: 'permanent', description: 'Unlock Table Theme' },
-  club_creation: { cost: 100, usageType: 'permanent', description: 'Create Club' },
-  emoji_pack: { cost: 1, usageType: 'permanent', description: 'Unlock 50 Emojis' },
-  tag_pack: { cost: 1, usageType: 'permanent', description: 'Player Tag' },
+  time_bank_seconds: {
+    cost: 5,
+    costWithoutVip: 15,
+    usageType: 'per_use',
+    description: 'Extra Time Bank Extension',
+  },
+  throwable: {
+    cost: 1,
+    costWithoutVip: 2,
+    monthlyFreeWithoutVip: 10,
+    usageType: 'per_use',
+    description: 'Throw Item At Table',
+  },
+  theme_unlock: {
+    cost: 25,
+    costWithoutVip: 25,
+    usageType: 'permanent',
+    description: 'Unlock Table Theme',
+  },
+  club_creation: {
+    cost: 100,
+    costWithoutVip: 100,
+    usageType: 'permanent',
+    description: 'Create Club',
+  },
+  emoji_pack: {
+    cost: 1,
+    costWithoutVip: 1,
+    usageType: 'permanent',
+    description: 'Unlock 50 Emojis',
+  },
+  tag_pack: { cost: 1, costWithoutVip: 1, usageType: 'permanent', description: 'Player Tag' },
 };
+
+/** The price this viewer is charged: the member price for a VIP, the other for everyone else. */
+export function featureCost(feature: VIPFeature, isVIP: boolean): number {
+  const price = FEATURE_PRICING[feature];
+  return isVIP ? price.cost : price.costWithoutVip;
+}
 
 /**
  * Features the server has confirmed it will actually sell, once
@@ -278,7 +325,13 @@ export function isPurchasable(feature: string): boolean {
   return serverPriced.size === 0 || serverPriced.has(feature);
 }
 
-type PricingRow = { feature: string; diamond_cost: number; usage_type: string };
+type PricingRow = {
+  feature: string;
+  diamond_cost: number;
+  diamond_cost_without_vip: number | null;
+  monthly_free_without_vip: number | null;
+  usage_type: string;
+};
 
 const isUsageType = (v: unknown): v is FeaturePrice['usageType'] =>
   v === 'per_use' || v === 'per_session' || v === 'permanent';
@@ -301,7 +354,9 @@ export async function loadFeaturePricing(force = false): Promise<Record<VIPFeatu
   try {
     const { data, error } = await supabase
       .from('feature_pricing')
-      .select('feature, diamond_cost, usage_type');
+      .select(
+        'feature, diamond_cost, diamond_cost_without_vip, monthly_free_without_vip, usage_type'
+      );
     if (error) throw error;
     const rows = (data || []) as PricingRow[];
     // A successful request that returned nothing is not evidence that nothing
@@ -320,6 +375,21 @@ export async function loadFeaturePricing(force = false): Promise<Record<VIPFeatu
         drift.push(`${key}: displayed ${local.cost}, server charges ${cost}`);
         local.cost = cost;
       }
+      // NULL means one price for everyone, as fn_feature_price reads it.
+      const without = Number(row.diamond_cost_without_vip ?? row.diamond_cost);
+      if (Number.isFinite(without) && without !== local.costWithoutVip) {
+        drift.push(
+          `${key}: displayed ${local.costWithoutVip} without VIP, server charges ${without}`
+        );
+        local.costWithoutVip = without;
+      }
+      const free = Number(row.monthly_free_without_vip ?? 0);
+      if (Number.isFinite(free) && free !== (local.monthlyFreeWithoutVip ?? 0)) {
+        drift.push(
+          `${key}: displayed ${local.monthlyFreeWithoutVip ?? 0} free without VIP, server gives ${free}`
+        );
+        local.monthlyFreeWithoutVip = free;
+      }
       if (isUsageType(row.usage_type) && row.usage_type !== local.usageType) {
         drift.push(`${key}: displayed ${local.usageType}, server uses ${row.usage_type}`);
         local.usageType = row.usage_type;
@@ -328,7 +398,7 @@ export async function loadFeaturePricing(force = false): Promise<Record<VIPFeatu
     for (const key of Object.keys(FEATURE_PRICING)) {
       if (!serverPriced.has(key)) {
         drift.push(
-          `${key}: advertised at ${FEATURE_PRICING[key as VIPFeature].cost}, not for sale`
+          `${key}: advertised at ${FEATURE_PRICING[key as VIPFeature].costWithoutVip}, not for sale`
         );
       }
     }
@@ -504,7 +574,7 @@ class VIPServiceClass {
       isVIP: false,
       isLifetime: false,
       needsPurchase: true,
-      diamondCost: pricing.cost,
+      diamondCost: pricing.costWithoutVip,
       usageType: pricing.usageType,
     };
   }

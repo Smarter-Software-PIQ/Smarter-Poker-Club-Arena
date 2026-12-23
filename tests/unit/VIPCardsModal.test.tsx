@@ -12,13 +12,24 @@ vi.mock('../../src/services/VIPService', () => ({
   },
   FEATURE_PRICING: {
     rabbit_hunt: { cost: 5, usageType: 'per_use' },
-    show_stack_bb: { cost: 5, usageType: 'per_session' },
-    offline_protection: { cost: 10, usageType: 'per_session' },
-    auto_time_bank: { cost: 5, usageType: 'per_use' },
+    show_stack_bb: { cost: 0, usageType: 'per_session' },
+    offline_protection: { cost: 0, usageType: 'per_session' },
+    auto_time_bank: { cost: 0, usageType: 'per_session' },
     time_bank_seconds: { cost: 5, usageType: 'per_use' },
     emoji_pack: { cost: 1, usageType: 'permanent' },
     tag_pack: { cost: 1, usageType: 'permanent' },
     throwable: { cost: 1, usageType: 'per_use' },
+  },
+  featureCost: (feature: string, isVIP: boolean) => {
+    const member: Record<string, number> = { rabbit_hunt: 5, time_bank_seconds: 5, throwable: 1 };
+    const without: Record<string, number> = {
+      rabbit_hunt: 10,
+      time_bank_seconds: 15,
+      throwable: 2,
+      auto_time_bank: 30,
+      offline_protection: 20,
+    };
+    return (isVIP ? member : without)[feature] ?? (feature === 'show_stack_bb' || isVIP ? 0 : 1);
   },
   isPurchasable: () => true,
   loadFeaturePricing: vi.fn().mockResolvedValue({}),
@@ -32,6 +43,20 @@ afterEach(() => {
 });
 
 describe('VIP Cards Modal', () => {
+  it('prints the price this viewer pays: the member price with VIP, the other without', () => {
+    const view = render(<VIPCardsModal isOpen onClose={vi.fn()} vipStatus="none" />);
+    const price = (label: string) =>
+      [...document.querySelectorAll('[role="row"]')]
+        .find((row) => row.textContent?.includes(label))
+        ?.querySelector('[data-pricing-revision]')?.textContent;
+    expect(price('Rabbit Hunts')).toBe('10 / Per Use');
+    expect(price('Auto Time Bank')).toBe('30 / Per Session');
+    expect(price('Show Stack In BBs')).toBe('Free');
+    view.rerender(<VIPCardsModal isOpen onClose={vi.fn()} vipStatus="vip" />);
+    expect(price('Rabbit Hunts')).toBe('5 / Per Use');
+    expect(price('Auto Time Bank')).toBe('Free');
+  });
+
   it('escapes the isolated page so fixed navigation cannot cover the benefits dialog', () => {
     const view = render(
       <main style={{ isolation: 'isolate', position: 'relative' }}>

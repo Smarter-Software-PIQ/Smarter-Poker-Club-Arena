@@ -8,7 +8,8 @@ vi.mock('../../src/hooks/useButtonImage', () => ({
 }));
 
 vi.mock('../../src/services/VIPService', () => ({
-  FEATURE_PRICING: { rabbit_hunt: { cost: 5 } },
+  featureCost: (_feature: string, isVIP: boolean) => (isVIP ? 5 : 10),
+  loadFeaturePricing: () => Promise.resolve({}),
   vipService: {
     checkVIPStatus: vi.fn().mockResolvedValue({
       isVIP: false,
@@ -78,7 +79,7 @@ describe('Rabbit Hunt human decision safety', () => {
       />
     );
 
-    expect(getByRole('button', { name: 'Rabbit Hunt, 5 Diamonds' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Rabbit Hunt, 10 Diamonds' })).toBeTruthy();
     expect(queryByText('Unlimited')).toBeNull();
 
     await act(async () => {
@@ -89,7 +90,7 @@ describe('Rabbit Hunt human decision safety', () => {
       });
       await first;
     });
-    expect(getByRole('button', { name: 'Rabbit Hunt, 5 Diamonds' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Rabbit Hunt, 10 Diamonds' })).toBeTruthy();
     expect(queryByText('Unlimited')).toBeNull();
 
     await act(async () => {
@@ -177,18 +178,18 @@ describe('Rabbit Hunt human decision safety', () => {
         onReveal={onReveal}
       />
     );
-    const button = getByRole('button', { name: 'Rabbit Hunt, 5 Diamonds' }) as HTMLButtonElement;
+    const button = getByRole('button', { name: 'Rabbit Hunt, 10 Diamonds' }) as HTMLButtonElement;
 
     fireEvent.click(button);
     fireEvent.click(button);
     expect(onReveal).toHaveBeenCalledTimes(1);
     expect(button.disabled).toBe(true);
     expect(button.getAttribute('aria-busy')).toBe('true');
-    expect(button.querySelector('.rabbit-hunt__cost')?.textContent).toBe('5');
+    expect(button.querySelector('.rabbit-hunt__cost')?.textContent).toBe('10');
 
-    release({ success: true, cards: [{ rank: 'A', suit: 'c' }], diamondsSpent: 5 });
+    release({ success: true, cards: [{ rank: 'A', suit: 'c' }], diamondsSpent: 10 });
     await waitFor(() => expect(queryByRole('button')).toBeNull());
-    expect(toast.info).toHaveBeenCalledWith('5 Diamonds Charged', { vital: true });
+    expect(toast.info).toHaveBeenCalledWith('10 Diamonds Charged', { vital: true });
   });
 
   it('keeps a refused offer usable for a deliberate retry', async () => {
@@ -236,7 +237,7 @@ describe('Rabbit Hunt human decision safety', () => {
       />
     );
 
-    fireEvent.click(getByRole('button', { name: 'Rabbit Hunt, 5 Diamonds' }));
+    fireEvent.click(getByRole('button', { name: 'Rabbit Hunt, 10 Diamonds' }));
     expect(onReveal).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith('Please Log In To Use Rabbit Hunt');
   });

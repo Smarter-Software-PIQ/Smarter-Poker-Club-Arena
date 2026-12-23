@@ -44,6 +44,7 @@ import {
   vipService,
   VIP_MONTHLY_ALLOWANCES,
   FEATURE_PRICING,
+  featureCost,
   normalizeVIPPurchaseError,
 } from '../../src/services/VIPService';
 import { supabase } from '../../src/lib/supabase';
@@ -142,15 +143,12 @@ describe('VIPService', () => {
       expect(FEATURE_PRICING.rabbit_hunt.usageType).toBe('per_use');
     });
 
-    it('show_stack_bb is NOT free — it costs 5 diamonds for the session', () => {
-      // It read `cost: 0` with the description "(FREE)" while the server
-      // debited 5. A member was told free and then charged.
-      expect(FEATURE_PRICING.show_stack_bb.cost).toBe(5);
-      expect(FEATURE_PRICING.show_stack_bb.description.toLowerCase()).not.toContain('free');
-    });
-
-    it('offline_protection is NOT free — it costs 10 diamonds for the session', () => {
-      expect(FEATURE_PRICING.offline_protection.cost).toBe(10);
+    it('costs more without VIP, and the stack in big blinds is free for everyone', () => {
+      // Owner-approved 2026-12-22. A VIP is not charged for a session feature.
+      expect(featureCost('rabbit_hunt', false)).toBe(10);
+      expect(featureCost('show_stack_bb', false)).toBe(0);
+      expect(featureCost('offline_protection', false)).toBe(20);
+      expect(featureCost('offline_protection', true)).toBe(0);
       expect(FEATURE_PRICING.offline_protection.description.toLowerCase()).not.toContain('free');
     });
   });

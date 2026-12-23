@@ -11,7 +11,8 @@ import { isThrowableEventId } from '../throwables/identity';
  * - Every item carries its own PHYSICS profile (flight path), IMPACT profile
  *   (what happens on landing), SOUND key (procedural Web Audio recipe in
  *   ThrowableSoundService), weight (screen shake), spin, and splat color.
- * - VIP: 500 free throws per month, then 1 Diamond each.
+ * - Free throws a month, then a Diamond price each. More free throws and a
+ *   lower price with VIP; the prices are the `throwable` row of feature_pricing.
  * - Lifetime VIP: unlimited throws with no pack-credit or Diamond spend.
  *   Both paths are server-authoritative through fn_use_throwable_v2.
  *
@@ -23,6 +24,7 @@ import { isThrowableEventId } from '../throwables/identity';
 import { supabase } from '../lib/supabase';
 import { invalidateOwnProfileCache, readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { resolveVipStatus } from '../utils/vipStatus';
+import { featureCost, loadFeaturePricing } from './VIPService';
 import stillManifest from '../throwables/stills.generated.json';
 
 const premiumStills: Record<string, Record<string, string>> = stillManifest;
@@ -1192,8 +1194,6 @@ export function getThrowableImageUrl(id: string, displayPx?: number): string {
 }
 
 const VIP_FREE_THROWS_PER_MONTH = 500;
-const MEMBER_FREE_THROWS_PER_MONTH = 30;
-const DIAMOND_COST_PER_THROW = 1;
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // SERVICE
@@ -1280,6 +1280,8 @@ class ThrowableServiceClass {
       const profile = profileResult.data;
       if (!profile) throw new Error('Profile unavailable');
       const vipStatus = resolveVipStatus(profile);
+      // The free throws without VIP and both prices are the server's row.
+      const pricing = (await loadFeaturePricing()).throwable;
       if (vipStatus === 'lifetime') {
         return {
           isVip: true,
@@ -1300,7 +1302,7 @@ class ThrowableServiceClass {
 
       const isVip = vipStatus === 'vip';
 
-      // Every member receives the calendar-month allowance; VIP raises it to 500.
+      // Every player receives a calendar-month allowance; VIP raises it to 500.
       const monthStart = new Date();
       monthStart.setUTCDate(1);
       monthStart.setUTCHours(0, 0, 0, 0);
@@ -1313,7 +1315,7 @@ class ThrowableServiceClass {
 
       if (error || count === null) throw error || new Error('Allowance count unavailable');
       const used = count;
-      const limit = isVip ? VIP_FREE_THROWS_PER_MONTH : MEMBER_FREE_THROWS_PER_MONTH;
+      const limit = isVip ? VIP_FREE_THROWS_PER_MONTH : (pricing.monthlyFreeWithoutVip ?? 0);
       const remaining = Math.max(0, limit - used);
 
       return {
@@ -1321,7 +1323,7 @@ class ThrowableServiceClass {
         unlimited: false,
         freeThrowsRemaining: remaining,
         packThrowsRemaining,
-        diamondCost: remaining > 0 || packThrowsRemaining > 0 ? 0 : DIAMOND_COST_PER_THROW,
+        diamondCost: remaining > 0 || packThrowsRemaining > 0 ? 0 : featureCost('throwable', isVip),
       };
     } catch {
       return {
@@ -1330,7 +1332,7 @@ class ThrowableServiceClass {
         unlimited: false,
         freeThrowsRemaining: 0,
         packThrowsRemaining: 0,
-        diamondCost: DIAMOND_COST_PER_THROW,
+        diamondCost: featureCost('throwable', false),
       };
     }
   }

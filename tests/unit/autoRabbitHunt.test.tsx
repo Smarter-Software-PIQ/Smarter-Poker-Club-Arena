@@ -26,7 +26,8 @@ vi.mock('../../src/hooks/useButtonImage', () => ({
 }));
 
 vi.mock('../../src/services/VIPService', () => ({
-  FEATURE_PRICING: { rabbit_hunt: { cost: 5 } },
+  featureCost: (_feature: string, isVIP: boolean) => (isVIP ? 5 : 10),
+  loadFeaturePricing: () => Promise.resolve({}),
   vipService: {
     checkVIPStatus: vi.fn().mockResolvedValue({
       isVIP: false,

@@ -21,6 +21,7 @@ import {
   VIPFeature,
   FeatureAccess,
   FEATURE_PRICING,
+  featureCost,
 } from '../services/VIPService';
 import { useAuthUser } from './useAuthUser';
 import { reportError } from '../utils/errorReporter';
@@ -103,7 +104,7 @@ export function VIPProvider({ children }: { children: ReactNode }) {
           hasAccess: false,
           isVIP: false,
           needsPurchase: true,
-          diamondCost: FEATURE_PRICING[feature].cost,
+          diamondCost: FEATURE_PRICING[feature].costWithoutVip,
         };
       }
       return vipService.checkFeatureAccess(user.id, feature);
@@ -126,12 +127,14 @@ export function VIPProvider({ children }: { children: ReactNode }) {
     [user?.id, checkVIPStatus]
   );
 
-  const getFeatureCost = useCallback((feature: VIPFeature): number => {
-    return FEATURE_PRICING[feature].cost;
-  }, []);
+  const isVIP = status?.isVIP ?? false;
+  const getFeatureCost = useCallback(
+    (feature: VIPFeature): number => featureCost(feature, isVIP),
+    [isVIP]
+  );
 
   const value: VIPContextValue = {
-    isVIP: status?.isVIP ?? false,
+    isVIP,
     status,
     isLoading,
     checkFeature,

@@ -20,6 +20,7 @@ const authState = vi.hoisted(() => ({ user: { id: 'u1' } }));
 
 vi.mock('../../src/services/VIPService', () => ({
   FEATURE_PRICING: {},
+  featureCost: () => 0,
   vipService: { isVIP: vi.fn(), checkVIPStatus: vi.fn() },
 }));
 vi.mock('../../src/hooks/useAuthUser', () => ({

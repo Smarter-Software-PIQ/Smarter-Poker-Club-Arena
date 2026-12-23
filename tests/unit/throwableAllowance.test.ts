@@ -29,7 +29,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
 });
-describe('throwable allowance matches the planned 30/500 server allowance', () => {
+describe('throwable allowance matches the 10/500 server allowance', () => {
   it('uses UTC month boundaries and reports the remaining 500-use allowance', async () => {
     const gte = data({ is_vip: true, vip_expires_at: '2026-10-01T00:00:00Z' }, 499);
     expect(await throwableService.getThrowAllowance('user')).toMatchObject({
@@ -43,7 +43,7 @@ describe('throwable allowance matches the planned 30/500 server allowance', () =
     data({ is_vip: true, vip_expires_at: '2026-08-31T00:00:00Z' });
     expect(await throwableService.getThrowAllowance('user')).toMatchObject({
       isVip: false,
-      freeThrowsRemaining: 30,
+      freeThrowsRemaining: 10,
       diamondCost: 0,
     });
   });
@@ -76,16 +76,16 @@ describe('throwable allowance matches the planned 30/500 server allowance', () =
 });
 
 describe('ordinary member monthly allowance', () => {
-  it('shows the 30th free throw without requiring VIP', async () => {
-    data({ is_vip: false }, 29);
+  it('shows the 10th free throw without requiring VIP', async () => {
+    data({ is_vip: false }, 9);
     expect(await throwableService.getThrowAllowance('user')).toMatchObject({
       isVip: false,
       freeThrowsRemaining: 1,
       diamondCost: 0,
     });
   });
-  it('falls back to pack credits once all 30 free throws are used', async () => {
-    data({ is_vip: false }, 30, null, [{ uses_remaining: 4, expires_at: null }]);
+  it('falls back to pack credits once all 10 free throws are used', async () => {
+    data({ is_vip: false }, 10, null, [{ uses_remaining: 4, expires_at: null }]);
     expect(await throwableService.getThrowAllowance('user')).toMatchObject({
       freeThrowsRemaining: 0,
       packThrowsRemaining: 4,
@@ -93,8 +93,16 @@ describe('ordinary member monthly allowance', () => {
     });
   });
   it('falls back to diamonds after the member allowance and pack credits', async () => {
-    data({ is_vip: false }, 30);
+    data({ is_vip: false }, 10);
     expect(await throwableService.getThrowAllowance('user')).toMatchObject({
+      freeThrowsRemaining: 0,
+      diamondCost: 2,
+    });
+  });
+  it('charges a VIP past the allowance the member price', async () => {
+    data({ is_vip: true }, 500);
+    expect(await throwableService.getThrowAllowance('user')).toMatchObject({
+      isVip: true,
       freeThrowsRemaining: 0,
       diamondCost: 1,
     });

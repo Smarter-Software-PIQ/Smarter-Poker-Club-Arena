@@ -43,8 +43,14 @@ vi.mock('../../src/services/VIPService', () => ({
     tags: 1000,
     throwables: 500,
   },
+  loadFeaturePricing: () => Promise.resolve({}),
   FEATURE_PRICING: {
-    rabbit_hunt: { cost: 5, usageType: 'per_use', description: 'Reveal Undealt Cards' },
+    rabbit_hunt: {
+      cost: 5,
+      costWithoutVip: 5,
+      usageType: 'per_use',
+      description: 'Reveal Undealt Cards',
+    },
   },
   vipService: {
     checkVIPStatus: mocks.checkVIPStatus,

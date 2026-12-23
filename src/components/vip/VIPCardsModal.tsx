@@ -14,9 +14,11 @@ import { createPortal } from 'react-dom';
 import {
   VIP_MONTHLY_ALLOWANCES,
   FEATURE_PRICING,
+  featureCost,
   isPurchasable,
   loadFeaturePricing,
 } from '../../services/VIPService';
+import type { VIPFeature } from '../../services/VIPService';
 import type { VipStatus } from '../../utils/vipStatus';
 import { SpadeConsole, type ConsoleInk } from '../console/SpadeConsole';
 import { appNavigate } from '../../lib/routerBridge';
@@ -294,6 +296,9 @@ export function VIPCardsModal({ isOpen, onClose, vipStatus }: VIPInfoModalProps)
                * could never be made.
                */
               const sellable = isPurchasable(feature.key);
+              /* What THIS viewer is charged: a VIP past the allowance pays the
+                 member price, everyone else the price without VIP. */
+              const cost = pricing ? featureCost(feature.key as VIPFeature, isVIP) : 0;
               return (
                 <div
                   key={feature.key}
@@ -323,10 +328,12 @@ export function VIPCardsModal({ isOpen, onClose, vipStatus }: VIPInfoModalProps)
                       ? '-'
                       : !sellable
                         ? 'Not For Sale'
-                        : `${pricing.cost.toLocaleString()} / ${pricing.usageType
-                            .split('_')
-                            .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-                            .join(' ')}`}
+                        : cost === 0
+                          ? 'Free'
+                          : `${cost.toLocaleString()} / ${pricing.usageType
+                              .split('_')
+                              .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+                              .join(' ')}`}
                   </span>
                 </div>
               );
