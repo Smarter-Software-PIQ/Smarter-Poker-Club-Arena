@@ -183,7 +183,7 @@ it('states the amount, the play through, the limit and that payment is automatic
   for (const words of [
     '10 Chips When They Join',
     'Paid Automatically',
-    '4x Play Through',
+    'Pay 40 In Fees To Cash Them Out',
     '0 Of 20 This Month',
   ])
     expect(row.textContent).toContain(words);

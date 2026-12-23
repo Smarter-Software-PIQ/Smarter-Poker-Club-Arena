@@ -17,6 +17,7 @@ import {
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { sessionStatsService } from '../services/SessionStatsService';
 import { warmTable } from '../services/tableWarmup';
+import { prepareSeatMove } from '../services/seatMoveHandover';
 import { engineSocketMux } from '../services/EngineSocketMux';
 import { setVisiblePokerTable } from '../lib/visiblePokerTable';
 import { arenaDisplayText } from '../lib/arenaDisplay/text';
@@ -283,6 +284,15 @@ interface TableInstance {
    */
   arrivedByMoveAt?: number;
   /**
+   * THE FELT STILL ON SCREEN (2026-12-22). The seat behind this tab has moved
+   * and `id` already names the new table, but the player goes on seeing this
+   * one until the new felt can be drawn whole (services/seatMoveHandover).
+   * Only what is DRAWN lags; every rule about the tab reads `id`.
+   */
+  leavingFelt?: string;
+  /** The table `id` named before the latest move: what the URL may still say. */
+  movedFromId?: string;
+  /**
    * THE LOBBY BUTTON (Dan 2026-09-05): the must-move game this table belongs
    * to, '' for a table that belongs to none. Reported by TablePage; the action
    * pill row below draws its LOBBY button only when the ACTIVE table has one.
@@ -515,6 +525,30 @@ const tabIsTournament = (t: TableInstance | undefined): boolean =>
   !!t && (t.isTournament === true || isTournamentGameCode(t.gameCode));
 
 /**
+ * Keep the felt this tab is drawing until the destination is ready. A second
+ * move before the first was drawn still holds the felt the player is looking
+ * at; a move back to it holds nothing. A Lightning room is prepared like any
+ * other destination (2026-12-22): it used to open on six empty chairs and
+ * "?/?" and fill in over five repaints. Leaving a room is the player's own
+ * button, on a room that has already closed: nothing is held.
+ */
+const leaveFelt = (current: TableInstance, dest: string): Partial<TableInstance> => {
+  const shown = current.leavingFelt ?? current.id;
+  if (shown === dest || isPageTab(current)) return {};
+  if (getLightningPoolSession(shown)) return {};
+  return { leavingFelt: shown, movedFromId: current.id };
+};
+
+/** The table a tab draws. Never one another tab is already drawing. */
+const feltShown = (tab: TableInstance, tabs: readonly TableInstance[]): string =>
+  tab.leavingFelt && !tabs.some((other) => other !== tab && other.id === tab.leavingFelt)
+    ? tab.leavingFelt
+    : tab.id;
+
+/** A felt being left reports to nobody: its seat is already somewhere else. */
+const ignoreLeavingFelt = () => {};
+
+/**
  * THE TAB FOLLOWS THE CHAIR: `current` becomes `dest`, in place. Every move
  * path builds the moved tab here so none of them can drop what the next move
  * needs to recognise it - a re-pointed tab that lost `seated` was no longer
@@ -541,6 +575,7 @@ const moveSeatTab = (
   tournamentBuyInLabel: current.tournamentBuyInLabel,
   tournamentName: current.tournamentName,
   ...(tabIsTournament(current) ? { arrivedByMoveAt: Date.now() } : {}),
+  ...leaveFelt(current, dest),
   ...patch,
 });
 
@@ -2173,6 +2208,7 @@ export default function MultiTablePage() {
                 prev.map((t) =>
                   t.id === oldTab.id
                     ? {
+                        ...leaveFelt(t, newId),
                         id: newId,
                         name,
                         stakes,
@@ -2791,9 +2827,19 @@ export default function MultiTablePage() {
       if (!result) return;
       if (!tablesRef.current.some((t) => t.id === destination.id)) warmTable(destination.id);
       const wasActive = tablesRef.current[activeIndexRef.current]?.id === sourceId;
-      tablesRef.current = result.tabs;
+      // A followed player's table changes under the watcher: same one exchange.
+      const source = tablesRef.current.find((t) => t.id === sourceId);
+      const moved =
+        source && !result.full && !tablesRef.current.some((t) => t.id === destination.id)
+          ? result.tabs.map((t) =>
+              t.id === destination.id && !result.tabs.some((o) => o.id === sourceId)
+                ? { ...t, ...leaveFelt(source, destination.id) }
+                : t
+            )
+          : result.tabs;
+      tablesRef.current = moved;
       activeIndexRef.current = result.activeIndex;
-      setTables(result.tabs);
+      setTables(moved);
       setActiveIndex(result.activeIndex);
       if (wasActive && !hidden) {
         const active = result.tabs[result.activeIndex];
@@ -4782,6 +4828,56 @@ export default function MultiTablePage() {
     },
     [requestSeatResync]
   );
+
+  /**
+   * ONE MOVE, ONE EXCHANGE (2026-12-22, TheRake). Every way a move is heard
+   * re-points its tab through `leaveFelt`, so this is the only place that ends
+   * the hold: when the destination is prepared, or at its deadline, the old
+   * felt and the new one change places in a single commit.
+   */
+  const handoversRef = useRef(new Map<string, AbortController>());
+  useEffect(() => {
+    const running = handoversRef.current;
+    const live = new Set<string>();
+    for (const tab of tables) {
+      if (!tab.leavingFelt) continue;
+      const from = tab.leavingFelt;
+      const to = tab.id;
+      const key = `${from}->${to}`;
+      live.add(key);
+      if (running.has(key)) continue;
+      const owner = new AbortController();
+      running.set(key, owner);
+      /* THE ADDRESS BAR FOLLOWS THE CHAIR, whoever reported the move. Only the
+         socket path did this (2026-09-09); a move first heard from the seat
+         row, the seat poll or the rebuild left the URL on the table that had
+         just been left, and a reload opened that one. */
+      if (routeTableIdRef.current && routeTableIdRef.current === tab.movedFromId)
+        navigateRef.current(`/table/${to}${tableQuery(tab)}`, { replace: true });
+      void prepareSeatMove(from, to, owner.signal).then(() => {
+        if (owner.signal.aborted) return;
+        setTables((prev) =>
+          prev.some((t) => t.id === to && t.leavingFelt === from)
+            ? prev.map((t) =>
+                t.id === to && t.leavingFelt === from ? { ...t, leavingFelt: undefined } : t
+              )
+            : prev
+        );
+      });
+    }
+    for (const [key, owner] of running) {
+      if (live.has(key)) continue;
+      running.delete(key);
+      owner.abort();
+    }
+  }, [tables]);
+  useEffect(() => {
+    const running = handoversRef.current;
+    return () => {
+      for (const owner of running.values()) owner.abort();
+      running.clear();
+    };
+  }, []);
 
   /**
    * ─── WHAT A TOURNAMENT TAB COSTS, READ ONCE (Dan 2026-10-04) ─────────────
@@ -6967,7 +7063,7 @@ export default function MultiTablePage() {
               const isIdlePane = interactivePane && idx !== activeIndex && !table.isMyTurn;
               return (
                 <div
-                  key={table.id}
+                  key={feltShown(table, tables)}
                   className={`multi-table-grid__cell ${idx === activeIndex ? 'multi-table-grid__cell--active' : ''}${interactivePane ? ' multi-table-grid__cell--interactive' : ''}${table.isMyTurn ? ' multi-table-grid__cell--turn' : ''}${isIdlePane ? ' multi-table-grid__cell--idle-pane' : ''}${lightningUrgency[table.id] ? ` lightning-urgent--${lightningUrgency[table.id]}` : ''}`}
                   onMouseDownCapture={
                     interactivePane
@@ -7105,12 +7201,17 @@ export default function MultiTablePage() {
                           fallback={tableCrashFallback(table.name)}
                         >
                           <TablePage
-                            key={table.id}
-                            embeddedTableId={table.id}
+                            key={feltShown(table, tables)}
+                            embeddedTableId={feltShown(table, tables)}
+                            departing={feltShown(table, tables) !== table.id}
                             followingPlayer={!!table.followPlayer}
                             followedPlayer={table.followPlayer}
-                            openBuyInOnArrival={table.buyInRequested}
-                            onTableInfoUpdate={getTableInfoCb(table.id)}
+                            openBuyInOnArrival={!table.leavingFelt && table.buyInRequested}
+                            onTableInfoUpdate={
+                              feltShown(table, tables) === table.id
+                                ? getTableInfoCb(table.id)
+                                : ignoreLeavingFelt
+                            }
                             isMultiTable={true}
                             isMultiTableSession={tables.filter(isTableTab).length > 1}
                             isTiledGrid={true}
@@ -7123,7 +7224,9 @@ export default function MultiTablePage() {
                             muted={mutedIds.includes(table.id)}
                             onToggleTableMute={getTableMuteCb(table.id)}
                             focusViaDirectClick={directClickFocusTableId === table.id}
-                            arrivedByMoveAtMs={table.arrivedByMoveAt}
+                            arrivedByMoveAtMs={
+                              table.leavingFelt ? undefined : table.arrivedByMoveAt
+                            }
                             initialTournamentId={table.tournamentId}
                           />
                         </TableErrorBoundary>
@@ -7354,7 +7457,7 @@ export default function MultiTablePage() {
 
               return (
                 <div
-                  key={table.id}
+                  key={feltShown(table, tables)}
                   className={`multi-table-page__table-slot ${isActive ? 'multi-table-page__table-slot--active' : ''}${lightningUrgency[table.id] ? ` lightning-urgent--${lightningUrgency[table.id]}` : ''}`}
                   style={
                     shouldRender
@@ -7410,12 +7513,17 @@ export default function MultiTablePage() {
                         fallback={tableCrashFallback(table.name)}
                       >
                         <TablePage
-                          key={table.id}
-                          embeddedTableId={table.id}
+                          key={feltShown(table, tables)}
+                          embeddedTableId={feltShown(table, tables)}
+                          departing={feltShown(table, tables) !== table.id}
                           followingPlayer={!!table.followPlayer}
                           followedPlayer={table.followPlayer}
-                          openBuyInOnArrival={table.buyInRequested}
-                          onTableInfoUpdate={getTableInfoCb(table.id)}
+                          openBuyInOnArrival={!table.leavingFelt && table.buyInRequested}
+                          onTableInfoUpdate={
+                            feltShown(table, tables) === table.id
+                              ? getTableInfoCb(table.id)
+                              : ignoreLeavingFelt
+                          }
                           muted={mutedIds.includes(table.id)}
                           // Dan 2026-08-19: while hidden on another route no tab is
                           // "active" — ambient table sounds must not follow the
@@ -7431,7 +7539,7 @@ export default function MultiTablePage() {
                              answer (spec 47). */
                           isVisible={shouldRender && !hidden}
                           onToggleTableMute={getTableMuteCb(table.id)}
-                          arrivedByMoveAtMs={table.arrivedByMoveAt}
+                          arrivedByMoveAtMs={table.leavingFelt ? undefined : table.arrivedByMoveAt}
                           initialTournamentId={table.tournamentId}
                         />
                       </TableErrorBoundary>

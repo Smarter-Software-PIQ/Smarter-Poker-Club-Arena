@@ -15,7 +15,10 @@ import { walletPlayableAmount } from './support/walletPlayableAmount';
 import { expectedWalletChipDisplay } from './support/walletExpectedDisplay';
 
 import { enrollCustomizationBrowser } from './support/customizationBrowserEnrollment';
-import { seedCustomizationAccountSession } from './support/completeCustomizationSignIn';
+import {
+  assertStillSignedIn,
+  seedCustomizationAccountSession,
+} from './support/completeCustomizationSignIn';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { ensurePlayableProfile } from './support/ensurePlayableProfile';
 import { observeAccountRealtime } from './support/accountRealtimeObservation';
@@ -468,19 +471,7 @@ async function signIn(
   await seedCustomizationAccountSession(page, account);
   const protectedURL = new URL('notifications', baseURL).toString();
   await page.goto(protectedURL, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-  if (page.url().includes('/auth')) {
-    const emailInput = page.locator('input[type="email"]').first();
-    const passwordInput = page.locator('input[type="password"]').first();
-    await expect(emailInput).toBeVisible({ timeout: 30_000 });
-    await emailInput.fill(account.email);
-    await passwordInput.fill(account.password);
-    const titled = page.locator('button[type="submit"][title="Sign In"]').first();
-    const submit = (await titled.count())
-      ? titled
-      : page.locator('form button[type="submit"], button[type="submit"]').first();
-    await submit.click();
-    await page.waitForURL((url) => !url.pathname.includes('/auth'), { timeout: 45_000 });
-  }
+  assertStillSignedIn(page, account.id);
   // Wait for persistence, then reject any other identity before account writes.
   const signedInUser = await page.waitForFunction(
     () => {
