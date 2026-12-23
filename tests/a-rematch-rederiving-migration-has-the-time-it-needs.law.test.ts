@@ -36,7 +36,7 @@ describe('a rematch re-deriving migration has the time it needs', () => {
     expect(heavy).toContain('20261217173915_multi_flight_registration_door_and_guarantee_waits_for_the_l.sql');
   });
 
-  it('gives each one a statement budget of at least 30 s and a short lock wait', () => {
+  it('gives each one a statement budget of at least 30 s (the door: 60 s) and a short lock wait', () => {
     for (const f of heavy) {
       if (f < '20261217000000') continue; // earlier files installed under their own review
       const sql = readFileSync(resolve(dir, f), 'utf8');
@@ -45,5 +45,10 @@ describe('a rematch re-deriving migration has the time it needs', () => {
       expect(budget!, f).toBeGreaterThanOrEqual(30);
       expect(sql, f).toMatch(/SET LOCAL lock_timeout\s*=\s*'(\d|[12]\d{3}ms)s?'/);
     }
+  });
+
+  it('gives the registration door the re-derive its own 60 s', () => {
+    const door = readFileSync(resolve(dir, '20261217173915_multi_flight_registration_door_and_guarantee_waits_for_the_l.sql'), 'utf8');
+    expect(seconds(door)).toBe(60);
   });
 });
