@@ -10,6 +10,7 @@
  */
 import './StatsReadouts.css';
 import { StatRow } from './StatRow';
+import StatsLock from './StatsLock';
 import { ratioOrUnmeasured } from './format';
 import { num, type FullStats, type OverallStats, type TournamentSummary } from './types';
 import StatsEvidenceLink from '../../components/stats/StatsEvidenceLink';
@@ -30,6 +31,7 @@ export interface TournamentsTabProps {
 export default function TournamentsTab({ tourn, full, financialPanel }: TournamentsTabProps) {
   return (
     <div className="stats-workbench stats-readouts tournament-stats">
+      {full?.overall?.locked && <StatsLock tab="tournament" />}
       <section className="stats-workbench-surface" aria-label="Tournament Results">
         <div className="stats-section-header">
           <h3>Results</h3>

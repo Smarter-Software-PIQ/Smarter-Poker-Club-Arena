@@ -1,6 +1,5 @@
 import './StatsReadouts.css';
 import { StatRow } from './StatRow';
-import StatsLock from './StatsLock';
 import { ratioOrUnmeasured, aggressionFactorLabel } from './format';
 import type { FullStats, OverallStats } from './types';
 
@@ -99,7 +98,6 @@ export default function TournamentPlayingStats({
           />
         </div>
       </section>
-      {overall.locked && <StatsLock tab="tournament" />}
       {(full?.positions.length ?? 0) > 0 && (
         <section
           className="stats-workbench-surface tournament-playing"

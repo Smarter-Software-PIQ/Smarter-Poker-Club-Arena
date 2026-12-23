@@ -1466,6 +1466,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   const advancedInitialData = useMemo(
     () => ({
       ...overall,
+      aggression_factor_basis: overall.aggression_factor_basis,
       metric_availability: statsContract.quality.metric_availability,
     }),
     [overall, statsContract.quality.metric_availability]
