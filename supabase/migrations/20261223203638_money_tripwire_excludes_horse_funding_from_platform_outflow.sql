@@ -288,6 +288,9 @@ BEGIN
         BEGIN
           v_fr := public.fn_ca_emergency_money_freeze_open(v_reason);
         EXCEPTION WHEN OTHERS THEN
+          IF SQLSTATE IN ('40P01', '40001', '55P03', '57014') THEN
+            RAISE;
+          END IF;
           v_fr := jsonb_build_object('ok', false, 'error', SQLERRM, 'sqlstate', SQLSTATE);
         END;
         INSERT INTO smarter_private.ca_money_tripwire_freeze_trips (incident_id, tripped_at, opened, reason, result)
