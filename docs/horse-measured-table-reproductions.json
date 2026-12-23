@@ -56,6 +56,32 @@
         }
       ]
     },
+    "src/engine/HorseHoldemPeopleRiverFoldRecentTables.json": {
+      "fit": "holdem-people-river-fold-recent",
+      "generator": "scripts/ops/holdem-people-river-fold-recent-fit.mjs",
+      "window": {
+        "from": "2026-12-08T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "declared in the option's bars before the fit (lane record rivbluff24/BARS.md, hashed before any option code): the 14 Chicago days Dec 8 - Dec 21; reproduced with --reproduce on a second run",
+      "storedSha256": "dab09cb377d090cd609409d6a3faad35291336da6b46ed7d067a453422d15806",
+      "status": "reproduced",
+      "cells": 8,
+      "equal": 8,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 8,
+          "equal": 8,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
     "src/engine/HorseHoldemPeopleRiverFoldTables.json": {
       "fit": "holdem-people-river-fold",
       "generator": "scripts/ops/holdem-people-river-fold-fit.mjs",

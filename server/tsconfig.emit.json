@@ -8,6 +8,7 @@
     "src/engine/HorseHoldemCashPreflopJamRanges.json",
     "src/engine/HorseHoldemFlopFirstBetPeopleFold.json",
     "src/engine/HorseHoldemPeopleFlopFoldTables.json",
+    "src/engine/HorseHoldemPeopleRiverFoldRecentTables.json",
     "src/engine/HorseHoldemPeopleRiverFoldTables.json",
     "src/engine/HorseHoldemRiverRaisePeopleTables.json",
     "src/engine/HorseHoldemRiverChopAndRaiseTables.json",
