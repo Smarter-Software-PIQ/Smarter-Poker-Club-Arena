@@ -32,6 +32,9 @@ import {
 import { mergeWindowVerdict, ordinaryMigrations } from '../scripts/ci/migration-merge-window.mjs';
 import { admissibleAt, planDispatch } from '../scripts/ci/merged-migration-dispatch.mjs';
 import { releaseFreezeAdmission } from '../scripts/ci/release-freeze-admission.mjs';
+import { shouldHoldMigrationForBackupExport } from '../scripts/ci/backup-export-holds-installs.mjs';
+import { pendingOlderFiles } from '../scripts/ci/install-older-merged-first.mjs';
+import { windowVerdict } from '../scripts/ci/merge-window-watch.mjs';
 
 const ROOT = resolve(__dirname, '..');
 const PY_HELPER = join(ROOT, 'server/scripts/engine-release-installed-migrations.py');
@@ -124,6 +127,19 @@ SET LOCAL lock_timeout = '3s';
 CREATE TABLE IF NOT EXISTS public.ui_feature_flags (slug TEXT PRIMARY KEY);
 COMMIT;
 `,
+  'Daily digest pg_temp.replace_once patch': `
+BEGIN;
+CREATE FUNCTION pg_temp.replace_once(src text, needle text, replacement text, label text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN src; END; $$;
+DO $metrics$
+DECLARE s text := pg_get_functiondef('public.fn_sp_daily_metrics_compute(date)'::regprocedure);
+BEGIN EXECUTE s; END;
+$metrics$;
+DO $digest$
+DECLARE s text := pg_get_functiondef('public.fn_sp_daily_digest(date,boolean)'::regprocedure);
+BEGIN EXECUTE s; END;
+$digest$;
+COMMIT;
+`,
   'O33 horse option register': `
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -154,6 +170,15 @@ ALTER TABLE public.commander_home_game_reviews ADD COLUMN IF NOT EXISTS x TEXT;
 ALTER TABLE public.commander_home_game_reviews ADD COLUMN IF NOT EXISTS x TEXT;
 ALTER TABLE public.tournaments ADD COLUMN IF NOT EXISTS y TEXT;
 `,
+  'pg_temp.replace_once patching engine function': `
+BEGIN;
+CREATE FUNCTION pg_temp.replace_once(src text, needle text, replacement text, label text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN src; END; $$;
+DO $bad$
+DECLARE s text := pg_get_functiondef('public.fn_ca_guarantee_funding(uuid)'::regprocedure);
+BEGIN EXECUTE s; END;
+$bad$;
+COMMIT;
+`,
   'unknown public table': 'CREATE TABLE IF NOT EXISTS public.mystery_table (id INT);',
 };
 
@@ -181,9 +206,10 @@ describe('non-engine migrations skip engine cutover wait across all 4 layers', (
     const nonEngineSqls = Object.values(NON_ENGINE_CASES);
     const pyNonEngine = classifyPython(nonEngineSqls);
     nonEngineLabels.forEach((label, i) => {
-      expect(isNonEngineMigration(nonEngineSqls[i]), `JS should classify non-engine: ${label}`).toBe(
-        true
-      );
+      expect(
+        isNonEngineMigration(nonEngineSqls[i]),
+        `JS should classify non-engine: ${label}`
+      ).toBe(true);
       expect(pyNonEngine[i], `Python should classify non-engine: ${label}`).toBe(true);
     });
 
@@ -243,22 +269,38 @@ describe('non-engine migrations skip engine cutover wait across all 4 layers', (
     const migPath = 'supabase/migrations/20261223000714_home_game_review_category_stars.sql';
     const sql = NON_ENGINE_CASES['Home Games review stars + recap function + probe'];
     // Inside 3-hourly hold (18:30 CST = 00:30 UTC, outside :50-:03)
-    const daytimeHold = planDispatch([migPath], () => sql, at('2026-12-23T00:30:00Z'), [], 'three-hourly');
+    const daytimeHold = planDispatch(
+      [migPath],
+      () => sql,
+      at('2026-12-23T00:30:00Z'),
+      [],
+      'three-hourly'
+    );
     expect(daytimeHold.nonEngineOnly).toBe(true);
     expect(daytimeHold.waitSeconds).toBe(0);
     expect(daytimeHold.heldForThreeHourlyCutover).toBe(false);
     expect(daytimeHold.heldForDailyRelease).toBe(false);
 
     // Inside nightly freeze (01:30 CST = 07:30 UTC, outside :50-:03)
-    const nightlyFreeze = planDispatch([migPath], () => sql, at('2026-12-23T07:30:00Z'), [], 'three-hourly');
+    const nightlyFreeze = planDispatch(
+      [migPath],
+      () => sql,
+      at('2026-12-23T07:30:00Z'),
+      [],
+      'three-hourly'
+    );
     expect(nightlyFreeze.nonEngineOnly).toBe(true);
     expect(nightlyFreeze.waitSeconds).toBe(0);
     expect(nightlyFreeze.heldForDailyRelease).toBe(false);
     expect(nightlyFreeze.heldForThreeHourlyCutover).toBe(false);
 
     // Still avoids the short :50-:03 active live table break (00:55 UTC -> waits 9 min to 01:04 UTC)
-    expect(admissibleAt(at('2026-12-23T00:55:00Z'), 1, false, 'three-hourly', { nonEngineOnly: true })).toBe(false);
-    expect(admissibleAt(at('2026-12-23T01:04:00Z'), 1, false, 'three-hourly', { nonEngineOnly: true })).toBe(true);
+    expect(
+      admissibleAt(at('2026-12-23T00:55:00Z'), 1, false, 'three-hourly', { nonEngineOnly: true })
+    ).toBe(false);
+    expect(
+      admissibleAt(at('2026-12-23T01:04:00Z'), 1, false, 'three-hourly', { nonEngineOnly: true })
+    ).toBe(true);
   });
 
   it('Layer 3 (Applier): releaseFreezeAdmission admits nonEngine=true inside holds/freezes and apply-recorded-migration wires it', () => {
@@ -287,5 +329,59 @@ describe('non-engine migrations skip engine cutover wait across all 4 layers', (
     const applierSrc = readFileSync(join(ROOT, 'scripts/ci/apply-recorded-migration.mjs'), 'utf8');
     expect(applierSrc).toContain('isNonEngineMigration(sql)');
     expect(applierSrc).toContain('nonEngine: IS_NON_ENGINE_MIGRATION');
+  });
+
+  it('Layer 4b (Backup Export Decoupling): non-engine migrations never wait on active Backup exports while engine migrations still hold', () => {
+    const activeExportJob = [
+      {
+        name: 'refresh',
+        status: 'in_progress',
+        steps: [
+          {
+            name: 'Decide whether the production copy is due',
+            status: 'completed',
+            conclusion: 'success',
+          },
+          { name: 'Export the production structure (read-only)', status: 'in_progress' },
+        ],
+      },
+    ];
+    const nonEngineRes = shouldHoldMigrationForBackupExport(
+      activeExportJob,
+      NON_ENGINE_CASES['Home Games review stars + recap function + probe']
+    );
+    expect(nonEngineRes.hold).toBe(false);
+    expect(nonEngineRes.engineInert).toBe(true);
+
+    const engineRes = shouldHoldMigrationForBackupExport(
+      activeExportJob,
+      ENGINE_OR_AMBIGUOUS_CASES['alters tournaments']
+    );
+    expect(engineRes.hold).toBe(true);
+    expect(engineRes.engineInert).toBe(false);
+  });
+
+  it('Layer 4c (Install Lane Isolation): non-engine target skips older held engine migrations while preserving non-engine version order', () => {
+    const olderEngine = '20261223000100_engine_tournaments_change.sql';
+    const olderNonEngine = '20261223000200_home_game_older.sql';
+    const targetNonEngine = '20261223000300_home_game_newer.sql';
+    const sqlByFile: Record<string, string> = {
+      [olderEngine]: ENGINE_OR_AMBIGUOUS_CASES['alters tournaments'],
+      [olderNonEngine]: NON_ENGINE_CASES['Home Games review stars + recap function + probe'],
+      [targetNonEngine]: NON_ENGINE_CASES['Referrals signup settlement function + revoke + probe'],
+    };
+    const plan = pendingOlderFiles({
+      target: targetNonEngine,
+      files: [olderEngine, olderNonEngine, targetNonEngine],
+      readSql: (f: string) => sqlByFile[f],
+      installed: [],
+    });
+    expect(plan.install).toEqual([olderNonEngine]);
+    expect(plan.skippedEngineHeld).toEqual([olderEngine]);
+  });
+
+  it('Layer 4d (Watch): merge-window-watch never false-pages when only non-engine PRs are open', () => {
+    const win = { open: at('2026-12-23T01:10:00Z'), close: at('2026-12-23T01:27:00Z') };
+    expect(windowVerdict(win, [])).toBe('not-needed');
   });
 });

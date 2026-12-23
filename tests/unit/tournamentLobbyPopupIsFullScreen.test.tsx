@@ -52,15 +52,12 @@ describe('the popup covers the screen', () => {
     expect(rule).toMatch(/border-radius:\s*0/);
   });
 
-  it('does not fall back to the 3/4 sheet on a phone', () => {
-    const phone = MODAL_CSS.slice(MODAL_CSS.lastIndexOf('@media (max-width: 640px)'));
-    expect(phone).toContain('.tlm-panel--full');
-    expect(phone).toMatch(/height:\s*100dvh/);
-    expect(phone).not.toMatch(/75dvh/);
-  });
-
-  it('leaves the 3/4 sheet in place for the must-move lobby that borrows it', () => {
-    expect(sliceCssRule(MODAL_CSS, '.tlm-panel')).toMatch(/width:\s*75vw/);
+  /* The 3/4 sheet lived here only because the must-move lobby borrowed it. That
+     lobby broke the day this file loaded after its own (2026-12-23), so the
+     shape is gone and there is nothing left to fall back to on a phone. */
+  it('has no 3/4 sheet to fall back to at any width', () => {
+    expect(MODAL_CSS).not.toMatch(/75d?v[hw]|@media/);
+    expect(MODAL_CSS).not.toMatch(/\.tlm-(?:grab|header|title|close)\b/);
   });
 
   it('renders the full-screen shape and no console', () => {

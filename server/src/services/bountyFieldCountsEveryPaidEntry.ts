@@ -26,9 +26,10 @@
  * does not end at the guarantee).
  *
  * WHAT IT NEVER DOES. It only ever lowers the ordinary arrival count. The
- * overlay cover and the closing rescue are applied after it and are not
- * changed, so a short guarantee is still covered from every source. An
- * unreadable funding answer leaves the ordinary plan as it was.
+ * overlay cover and the closing rescue are applied after it, so a guarantee
+ * heading short is still covered from every source; for these events they
+ * read projectedMissingEntrants below. An unreadable funding answer leaves
+ * the ordinary plan as it was.
  *
  * Pure. Attendance planning only: no payment, payout or prize split reads it.
  */
@@ -70,6 +71,8 @@ export function bountyGuaranteeArrivals(p: {
   unguaranteed: number;
   coveringEntries: number;
   paidEntries: number | null;
+  /** From projectedMissingEntrants; null keeps the plain paid-entry count. */
+  projectedMissing?: number | null;
   progress: number | null;
   windowMs: number | undefined;
   cycleMs: number;
@@ -81,7 +84,10 @@ export function bountyGuaranteeArrivals(p: {
     return ordinary;
   if (covering <= 0) return ordinary;
   const floor = Math.max(0, Math.floor(Number(p.unguaranteed) || 0));
-  const room = Math.max(0, covering + 1 - p.paidEntries);
+  const room =
+    p.projectedMissing === null || p.projectedMissing === undefined
+      ? Math.max(0, covering + 1 - p.paidEntries)
+      : Math.max(0, p.projectedMissing);
   let paced = room;
   const progress = Number(p.progress);
   const windowMs = Number(p.windowMs);
@@ -98,4 +104,60 @@ export function bountyGuaranteeArrivals(p: {
     paced = Math.ceil(room / cyclesLeft);
   }
   return Math.min(ordinary, Math.max(floor, paced));
+}
+
+/* ── EXPECTED REBUYS AND ADD-ONS COUNT BEFORE THEY ARE BOUGHT (owner 2026-12-23)
+   Dan, on the 40K Mystery Bounty: "just keep it under 55k in the future".
+   Counting only what is already paid still ends far above the cover: most
+   rebuys land in the second half of registration and every add-on lands as it
+   closes, after the entrants were already sent. So the entrants a guarantee
+   still needs are read from where the event is heading, not where it stands.
+
+   Measured over the 20 guaranteed rebuy bounty events of 2026-12-14 to 12-22
+   (Chicago): 0.75 to 1.12 rebuys an entrant; add-ons from 0.84 to 1.00 of the
+   players still in when entry closed. The rebuy and live-player rates sit
+   below every one of those, and the estimate gives way to real counts as the
+   window runs: at the close only rebuys already paid are counted. */
+export const EXPECTED_REBUYS_PER_ENTRANT = 0.7;
+export const EXPECTED_ADDONS_PER_ENTRANT = 0.55;
+export const EXPECTED_ADDONS_PER_LIVE_PLAYER = 0.8;
+
+/**
+ * Entrants still needed for the guarantee to be covered once the expected
+ * rebuys and add-ons are in. Null when any input could not be read: the
+ * caller then keeps the plain net shortfall. Never above that shortfall.
+ */
+export function projectedMissingEntrants(p: {
+  missingEntries: number;
+  entrants: number | null;
+  live: number | null;
+  /** Late-registration progress 0..1. */
+  progress: number | null;
+  rebuys: boolean;
+  /** An add-on is offered and its period has not ended. */
+  addOnAhead: boolean;
+  /** Add-ons already bought (already inside net coverage). */
+  addOnsTaken: number | null;
+}): number | null {
+  const missing = Math.max(0, Math.floor(Number(p.missingEntries) || 0));
+  if (missing === 0) return 0;
+  const count = (v: number | null): v is number => v !== null && Number.isSafeInteger(v) && v >= 0;
+  if (!count(p.entrants) || !count(p.live) || !count(p.addOnsTaken)) return null;
+  if (p.progress === null || !Number.isFinite(p.progress)) return null;
+  const progress = Math.min(1, Math.max(0, p.progress));
+  // Rebuys arrive late: a quarter of them by half way, as measured.
+  const rebuysEach = p.rebuys ? EXPECTED_REBUYS_PER_ENTRANT * (1 - progress * progress) : 0;
+  const addOns = p.addOnAhead
+    ? Math.max(
+        0,
+        Math.min(
+          p.entrants * EXPECTED_ADDONS_PER_ENTRANT,
+          p.live * EXPECTED_ADDONS_PER_LIVE_PLAYER
+        ) - p.addOnsTaken
+      )
+    : 0;
+  const short = missing - Math.floor(p.entrants * rebuysEach + addOns);
+  if (short <= 0) return 0;
+  const worth = 1 + rebuysEach + (p.addOnAhead ? EXPECTED_ADDONS_PER_ENTRANT : 0);
+  return Math.min(missing, Math.ceil(short / worth));
 }
