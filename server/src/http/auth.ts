@@ -31,6 +31,7 @@
 
 import type { IncomingMessage } from 'http';
 import { supabase } from '../services/supabase.js';
+import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 import * as PlayerSessionAccess from '../services/PlayerSessionAccess.js';
 
 const callPlayerSessionVerdict = (userId: string, token: string) =>
@@ -44,6 +45,7 @@ import { noteRefusedCredential, requestAddress } from '../security/decoyCredenti
 import { failedTokenGuard } from './failedTokenGuard.js';
 
 const AUTH_CACHE_TTL_MS = 60_000; // 60s — tradeoff: faster response vs less-fresh revocation
+export const AUTH_CACHE_MAX_ENTRIES = 10_000;
 /**
  * How long a token this engine verified stays KNOWN after its cache entry ran out (2026-12-21). Known is not
  * trusted: the token is verified again exactly as before. It only means the failed-token guard
@@ -55,12 +57,34 @@ const authCache = new Map<string, { userId: string; expiresAt: number; knownUnti
 // Coalesce concurrent verifications of the same token (single-flight).
 const inFlight = new Map<string, Promise<TokenCheck>>();
 
+function boundAuthCacheBeforeInsert(now: number): void {
+  if (authCache.size < AUTH_CACHE_MAX_ENTRIES) return;
+  for (const [key, entry] of authCache) {
+    if (entry.knownUntil <= now) authCache.delete(key);
+    if (authCache.size < AUTH_CACHE_MAX_ENTRIES) return;
+  }
+  while (authCache.size >= AUTH_CACHE_MAX_ENTRIES) {
+    const oldest = authCache.keys().next().value;
+    if (oldest === undefined) break;
+    authCache.delete(oldest);
+  }
+}
+
+export function clearHttpAuthCacheForTests(): void {
+  authCache.clear();
+  inFlight.clear();
+}
+
+export function getHttpAuthCacheSizeForTests(): number {
+  return authCache.size;
+}
+
 /** `refused`: GoTrue answered and said no. `unknown`: the check could not be made. */
 type TokenCheck = { userId: string } | 'refused' | 'unknown';
 
 async function verifyWithGoTrue(token: string): Promise<TokenCheck> {
   try {
-    const { data, error } = await supabase.auth.getUser(token);
+    const { data, error } = await bindToProcessRoot(() => supabase.auth.getUser(token))();
     if (error) {
       // A 5xx, a 429 or an error with no status is an outage, not a verdict on the token.
       const status = (error as { status?: unknown }).status;
@@ -70,6 +94,8 @@ async function verifyWithGoTrue(token: string): Promise<TokenCheck> {
     }
     if (!data?.user?.id) return 'refused';
     const at = Date.now();
+    authCache.delete(token);
+    boundAuthCacheBeforeInsert(at);
     authCache.set(token, {
       userId: data.user.id,
       expiresAt: at + AUTH_CACHE_TTL_MS,

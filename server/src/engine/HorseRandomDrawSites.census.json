@@ -268,7 +268,7 @@
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
-      "anchor": "v4Priced",
+      "anchor": "-",
       "text": "fastRandom() < 0.6",
       "cls": "value-class",
       "note": "a value / protection / trap mix of a hand that is not a bluff (value-class roll of the R audit) | RANDVAL lead-13 2026-12-03 (l13-randval/out/census-plo.md, census-nlh.md; memory-ON replay, people-present Nov 24 - Dec 1, NLH Nov 22-29; decisions/day reached / went the rolled way): V15 dominated flush multiway check: PLO5 2.3 / 1.2 (multiway, not priced: follow-up). Multiway: still a roll (follow-up after the multiway value price)."

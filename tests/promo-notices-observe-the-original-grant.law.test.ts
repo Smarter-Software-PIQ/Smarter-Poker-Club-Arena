@@ -108,4 +108,19 @@ describe('promo notices observe original financial authority', () => {
     );
     expect(read('src/components/club/MemberIntegrityReview.tsx')).toContain('item.can_release');
   });
+  it('says every current notice in plain words without contract terms', () => {
+    // Owner request, December 22, 2026: players found the promo wording confusing.
+    const plain = read(
+      'supabase/migrations/20261222192437_promo_notices_say_it_in_plain_words.sql'
+    );
+    expect(plain).toContain("'You Got '");
+    expect(plain).toContain("' In Fees To Cash Out Your Winnings, '");
+    expect(plain).toContain("' To Cash Out The Chips.'");
+    expect(plain).toContain("title:='Your Free Chips Are Unlocked'");
+    expect(plain).toContain("'Your Promo Winnings Are Unlocked'");
+    const statements = plain.replace(/^\s*--.*$/gm, '');
+    expect(statements).not.toMatch(
+      /Promo Principal|Qualifying Fees|Original Grant|Play-Through Fees/
+    );
+  });
 });

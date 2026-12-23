@@ -77,6 +77,7 @@ import {
   openerPriceFacingJam,
   type MeasuredJamVerdict,
 } from './HorseHoldemTournamentBlindDefenceMeasuredJam.js';
+import { deadSmallBlindPostsOf, deadSmallBlindRing } from './HorseSeatRoles.js';
 
 export type RaiseDefenceKind =
   | 'hu_bb'
@@ -190,6 +191,9 @@ const RAISE_ACTIONS = new Set(['raise', 'bet', 'all_in']);
 /** Postflop order: the first dealt seat after the dealer acts first; true when `hero` acts after `other`. */
 function actsAfterPostflop(gs: HorseGameStateV2, hero: number, other: number): boolean {
   const seats = (gs.dealtSeatIds ?? gs.players.map((p) => p.seat)).slice().sort((a, b) => a - b);
+  // a dead small blind can leave the button's own seat empty too: the big blind then opens every later street
+  const deadRing = deadSmallBlindRing(deadSmallBlindPostsOf(gs), seats);
+  if (deadRing) return deadRing.indexOf(hero) > deadRing.indexOf(other);
   const d = gs.dealerSeat;
   if (d === undefined || !seats.includes(d)) return false;
   const rank = (s: number) => {

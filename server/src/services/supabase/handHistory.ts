@@ -1188,10 +1188,18 @@ export async function logHandHistory(params: {
   const inserted = await insertHandHistoryRow(row, bombUnits, params.atomicCommit);
   const handId = inserted.id;
   if (inserted.settlementCommitted && publicMemoryDomainIsValid(params.publicMemoryDomain)) {
-    const committedActorIds = acceptedActions
-      .map((a) => a.userId)
-      .filter((id): id is string => typeof id === 'string' && id.length > 0);
-    if (committedActorIds.length > 0) {
+    const committedActorIds = new Set<string>();
+    for (const action of acceptedActions) {
+      if (typeof action.userId === 'string' && action.userId.length > 0) {
+        committedActorIds.add(action.userId);
+      }
+    }
+    for (const player of params.players ?? []) {
+      if (typeof player?.userId === 'string' && player.userId.length > 0) {
+        committedActorIds.add(player.userId);
+      }
+    }
+    if (committedActorIds.size > 0) {
       invalidateExactHorseOpponentProfilesCache(committedActorIds);
     }
   }

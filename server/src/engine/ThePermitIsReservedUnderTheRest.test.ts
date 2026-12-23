@@ -48,6 +48,7 @@ vi.mock('../services/engineAlerts.js', () => ({
   resolveEngineAlert: vi.fn(async () => true),
   firingFingerprints: vi.fn(() => []),
 }));
+import { retainHandContinuation } from '../services/supabase/handContinuation.js';
 import { disposeEngines, fixture } from './f06RestDealFixture.test-support.js';
 
 beforeEach(() => {
@@ -310,6 +311,77 @@ describe('the F06 permit is reserved under the rest', () => {
     expect(f.engine.pendingPriorHandCadence).toBeNull();
     expect(f.engine.handsDealtThisSession).toBe(1);
     expect([...f.db.values()].map((row) => row.state)).toEqual(['never_started', 'reserved']);
+  });
+
+  /*
+   * ONE REFUSED HAND NEVER STOPS A TOURNAMENT (2026-12-22). The database
+   * refuses the first save when a dealt player has been moved. That refusal
+   * used to fence the table and hand the whole event to a successor; thirteen
+   * of them stopped entire Free Buy fields for up to three minutes each.
+   */
+  function refuseFirstSaves(f: ReturnType<typeof fixture>, times: number, code = '55000') {
+    const save = f.engine.retainOriginalBatch;
+    let refused = 0;
+    f.engine.retainOriginalBatch = async (original: any, seats: any, batch: any, meta: any) => {
+      if (batch.sequence !== 0 || refused >= times) return save(original, seats, batch, meta);
+      refused++;
+      await retainHandContinuation(
+        original,
+        original.lease_generation,
+        seats,
+        batch,
+        () => true,
+        async () => ({ data: null, error: { code, message: 'HAND_CONTINUATION_ROSTER_CHANGED' } }),
+        async () => {}
+      );
+    };
+  }
+
+  it('a hand the database refuses to save is released, and the table deals the next one', async () => {
+    const f = fixture();
+    refuseFirstSaves(f, 1);
+    await runWithFakeTimers(f.armRestAndLead(1100));
+    await runWithFakeTimers(f.engine.dealHand(f.seats));
+    expect(f.started).not.toHaveBeenCalled();
+    expect(f.killed).not.toHaveBeenCalled();
+    // The loop's signal to go round: read the seats again and deal.
+    expect(f.engine.dealAbandonedAtRestEnd).toBe(true);
+    expect(f.retainedCancels()).toBe(1);
+    expect(f.engine.f06PermitPhase()).toBe('none');
+    expect(f.engine.handCount).toBe(0);
+    await dealsTheNextHandWithFakeTimers(f);
+    expect(f.killed).not.toHaveBeenCalled();
+    expect([...f.db.values()].map((row) => row.state)).toEqual(['never_started', 'reserved']);
+    // A saved hand clears the count, so refusals hours apart never add up.
+    expect(f.engine.refusedOriginalsInARow).toBe(0);
+  });
+
+  it('a table refused three times running keeps the fence', async () => {
+    const f = fixture();
+    refuseFirstSaves(f, 9);
+    for (let deal = 1; deal <= 3; deal++) {
+      expect(f.killed).not.toHaveBeenCalled();
+      await runWithFakeTimers(f.engine.dealHand(f.seats));
+    }
+    expect(f.started).not.toHaveBeenCalled();
+    expect(f.killed).toHaveBeenCalledTimes(1);
+    expect(f.killed.mock.calls[0][0]).toBe('hand_continuation_unproven');
+  });
+
+  it('a refusal about who may write, not what was dealt, keeps the fence', async () => {
+    const f = fixture();
+    refuseFirstSaves(f, 1, '42501');
+    await runWithFakeTimers(f.engine.dealHand(f.seats));
+    expect(f.killed.mock.calls[0][0]).toBe('hand_continuation_unproven');
+    expect(f.retainedCancels()).toBe(0);
+  });
+
+  it('a refused hand whose release SQL also refuses keeps the fence', async () => {
+    const f = fixture({ refuseRetainedCancel: true });
+    refuseFirstSaves(f, 1);
+    await runWithFakeTimers(f.engine.dealHand(f.seats));
+    expect(f.killed).toHaveBeenCalledWith('retained_original_start_unproven');
+    expect(f.started).not.toHaveBeenCalled();
   });
 
   it('a saved original whose release SQL refuses keeps the old custody: fenced while running', async () => {

@@ -96,6 +96,9 @@ describe('one tournament identity icon per card', () => {
         'src',
         expect.stringContaining('game-card-icons/progressive-ko-v1.webp')
       );
+      expect(
+        panel.querySelector('[data-tournament-icon="pko"] .lt-format-caption')
+      ).toHaveTextContent(/^Progressive Knockout$/);
       expect(panel.querySelector('.mtt-scene-gtd')).toBeInTheDocument();
       expect(panel.querySelector('.mtt-scene-meta')).toBeInTheDocument();
       expect(panel.querySelector('.mtt-scene-title')).toBeNull();
@@ -147,15 +150,14 @@ describe('one tournament identity icon per card', () => {
           expect(icons[0].querySelector('img')?.getAttribute('src')).toContain(
             'rebuy-addon-chip-stack-v1.webp'
           );
-        } else if (['PKO', 'Mystery', 'Turbo'].includes(entry.name)) {
+        } else if (['PKO', 'Mystery', 'Turbo', 'Free'].includes(entry.name)) {
           const file = {
-            PKO: 'progressive-ko-v1.webp',
-            Mystery: 'mystery-chest-cobalt-v1.webp',
-            Turbo: 'turbo-wordmark-v1.webp',
-          }[entry.name];
-          expect(icons[0].querySelector('img')?.getAttribute('src')).toContain(
-            `game-card-icons/${file}`
-          );
+            PKO: 'game-card-icons/progressive-ko-v1.webp',
+            Mystery: 'game-card-icons/mystery-chest-cobalt-v1.webp',
+            Turbo: 'game-card-icons/turbo-wordmark-v1.webp',
+            Free: 'assets/club-buttons/lobby/chrome-arena-emblems-v2/freeroll-opt-v1.webp',
+          }[entry.name]!;
+          expect(icons[0].querySelector('img')?.getAttribute('src')).toContain(file);
         } else {
           expect(icons[0].querySelector('svg')).not.toBeNull();
         }
@@ -170,6 +172,9 @@ describe('one tournament identity icon per card', () => {
         } else {
           expect(icons[0].getAttribute('aria-label')).toMatch(/Tournament/);
         }
+        if (entry.name === 'PKO') expect(icons[0].textContent).toBe('Progressive Knockout');
+        if (entry.name === 'Mystery') expect(icons[0].textContent).toBe('Mystery Bounty');
+        if (entry.name === 'Free') expect(icons[0].textContent).toBe('Free Buy Event');
         if (entry.name === 'Rebuy And Add On') {
           expect(icons[0].textContent).toBe('Rebuy + Add On');
           expect(icons[0]).toHaveAccessibleName('Rebuy + Add On Tournament');

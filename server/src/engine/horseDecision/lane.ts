@@ -931,7 +931,9 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     const variant =
       observerReadVariant(observation.riverCallContext?.variant) ??
       decidedContexts[0]?.variant ??
-      null;
+      (typeof observation.scope === 'string' && observation.scope.startsWith('holdem:')
+        ? 'nlh'
+        : null);
     const format =
       dealtHorseFormat ??
       decidedContexts[0]?.format ??

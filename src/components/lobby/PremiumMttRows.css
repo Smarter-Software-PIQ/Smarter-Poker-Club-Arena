@@ -1136,6 +1136,9 @@
 
 /* Keep the emblems and their format captions together in the crest bay. */
 .has-premium-chassis [data-game-heading] [data-lobby-symbol='bounty'],
+.has-premium-chassis [data-game-heading] [data-lobby-symbol='pko'],
+.has-premium-chassis [data-game-heading] [data-lobby-symbol='mystery'],
+.has-premium-chassis [data-game-heading] [data-lobby-symbol='freeroll'],
 .has-premium-chassis tr[data-game-heading][data-kind='mtt'] [data-tournament-icon='rebuy'] {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;

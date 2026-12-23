@@ -93,6 +93,7 @@ import {
   supabaseHudDeps,
   takeOpponentHudParsedHand,
 } from '../OpponentHudStore.js';
+import { runInBackgroundDbLane } from '../supabase/backgroundDatabaseBulkhead.js';
 import { bindToProcessRoot } from '../supabase/dataActorContext.js';
 import { playerHudRecording } from './PlayerHudRollout.js';
 import type { PlayerHudFormat } from './PlayerHudContract.js';
@@ -1014,14 +1015,18 @@ export class PlayerHudFormatStore {
       }
       if (!this.timer) {
         this.timer = setInterval(
-          bindToProcessRoot(() => void this.persist()),
+          bindToProcessRoot(() => {
+            void runInBackgroundDbLane('player_hud_store', () => this.persist());
+          }),
           PLAYER_HUD_PERSIST_MS
         );
         (this.timer as { unref?: () => void }).unref?.();
       }
       if (!this.stepsTimer) {
         this.stepsTimer = setInterval(
-          bindToProcessRoot(() => void this.runSteps()),
+          bindToProcessRoot(() => {
+            void runInBackgroundDbLane('player_hud_store', () => this.runSteps());
+          }),
           PLAYER_HUD_USAGE_FLUSH_MS
         );
         (this.stepsTimer as { unref?: () => void }).unref?.();
@@ -2173,36 +2178,42 @@ export function supabasePlayerHudDeps(clientForTest?: unknown): PlayerHudFormatS
       ? (clientForTest as DbClient)
       : ((await import('../supabase.js')).supabase as unknown as DbClient);
   const table = (name: 'format' | 'versus' | 'extra'): PlayerHudTableDeps => ({
-    read: bindToProcessRoot(async (keys: string[], signal: AbortSignal) => {
-      const { data, error } = await (await client())
-        .rpc(`fn_player_hud_${name}_profiles_read`, { p_keys: keys })
-        .abortSignal(signal);
-      if (error)
-        throw new Error(missing(error) ? PLAYER_HUD_SCHEMA_MISSING : 'player hud read failed');
-      return (Array.isArray(data) ? data : []) as PlayerHudStoredRow[];
-    }),
-    upsert: bindToProcessRoot(async (rows: PlayerHudSaveRow[], signal: AbortSignal) => {
-      const { data, error } = await (await client())
-        .rpc(`fn_player_hud_${name}_profiles_upsert`, { p_rows: rows })
-        .abortSignal(signal);
-      if (error) throw new Error('player hud upsert failed');
-      return (Array.isArray(data) ? data : []) as string[];
-    }),
+    read: bindToProcessRoot(async (keys: string[], signal: AbortSignal) =>
+      runInBackgroundDbLane('player_hud_store', async () => {
+        const { data, error } = await (await client())
+          .rpc(`fn_player_hud_${name}_profiles_read`, { p_keys: keys })
+          .abortSignal(signal);
+        if (error)
+          throw new Error(missing(error) ? PLAYER_HUD_SCHEMA_MISSING : 'player hud read failed');
+        return (Array.isArray(data) ? data : []) as PlayerHudStoredRow[];
+      })
+    ),
+    upsert: bindToProcessRoot(async (rows: PlayerHudSaveRow[], signal: AbortSignal) =>
+      runInBackgroundDbLane('player_hud_store', async () => {
+        const { data, error } = await (await client())
+          .rpc(`fn_player_hud_${name}_profiles_upsert`, { p_rows: rows })
+          .abortSignal(signal);
+        if (error) throw new Error('player hud upsert failed');
+        return (Array.isArray(data) ? data : []) as string[];
+      })
+    ),
     ...(name === 'versus'
       ? {
-          prune: bindToProcessRoot(async (beforeMs: number, limit: number, signal: AbortSignal) => {
-            const { data, error } = await (
-              await client()
-            )
-              .rpc('fn_player_hud_versus_profiles_prune', {
-                p_before_ms: Math.floor(beforeMs),
-                p_limit: limit,
-              })
-              .abortSignal(signal);
-            if (error) throw new Error('player hud versus prune failed');
-            const n = Number(data);
-            return Number.isFinite(n) ? n : 0;
-          }),
+          prune: bindToProcessRoot(async (beforeMs: number, limit: number, signal: AbortSignal) =>
+            runInBackgroundDbLane('player_hud_store', async () => {
+              const { data, error } = await (
+                await client()
+              )
+                .rpc('fn_player_hud_versus_profiles_prune', {
+                  p_before_ms: Math.floor(beforeMs),
+                  p_limit: limit,
+                })
+                .abortSignal(signal);
+              if (error) throw new Error('player hud versus prune failed');
+              const n = Number(data);
+              return Number.isFinite(n) ? n : 0;
+            })
+          ),
         }
       : {}),
   });
@@ -2222,17 +2233,19 @@ export function supabasePlayerHudDeps(clientForTest?: unknown): PlayerHudFormatS
         return null;
       }
     },
-    tournamentGroup: bindToProcessRoot(async (tournamentId: string, signal: AbortSignal) => {
-      const { data, error } = await (await client())
-        .from('tournaments')
-        .select('format_contract, variant, tournament_type, satellite_target_id')
-        .eq('id', tournamentId)
-        .abortSignal(signal)
-        .maybeSingle();
-      if (error) throw new Error('player hud tournament format read failed');
-      // the read worked: a definite answer, row or no row
-      return playerHudGroupForTournamentRow((data as PlayerHudTournamentRow | null) ?? null);
-    }),
+    tournamentGroup: bindToProcessRoot(async (tournamentId: string, signal: AbortSignal) =>
+      runInBackgroundDbLane('player_hud_store', async () => {
+        const { data, error } = await (await client())
+          .from('tournaments')
+          .select('format_contract, variant, tournament_type, satellite_target_id')
+          .eq('id', tournamentId)
+          .abortSignal(signal)
+          .maybeSingle();
+        if (error) throw new Error('player hud tournament format read failed');
+        // the read worked: a definite answer, row or no row
+        return playerHudGroupForTournamentRow((data as PlayerHudTournamentRow | null) ?? null);
+      })
+    ),
     ...(lifetime.handsPage ? { handsPage: lifetime.handsPage } : {}),
     alert: (firing, summary) => playerHudSaveAlert(firing, summary),
     now: () => Date.now(),

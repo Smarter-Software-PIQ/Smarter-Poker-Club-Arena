@@ -30,6 +30,8 @@ import { subscribeRealtime } from '../lib/subscribeRealtime';
 import { masterBus } from '../core/MasterBus';
 import { reportError } from '../utils/errorReporter';
 import { resolveCosmetic } from '../cosmetics/avatarCosmetics';
+import { resolveActiveVip } from '../utils/vipStatus';
+export { resolveActiveVip };
 
 // Keep inlined here so the entry chunk does not pull in an extra module before first paint.
 const CHAT_MESSAGE_TYPE_EXCLUSION_OR =
@@ -203,17 +205,6 @@ export function resolveHeaderPortrait(
 ): string | null {
   if (useAvatarAsProfilePic) return arenaAvatarUrl || profilePhotoUrl;
   return profilePhotoUrl;
-}
-
-export function resolveActiveVip(
-  isVip: boolean,
-  expiresAt: string | null,
-  now = Date.now()
-): boolean {
-  if (!isVip) return false;
-  if (!expiresAt) return true;
-  const expiry = Date.parse(expiresAt);
-  return Number.isFinite(expiry) && expiry > now;
 }
 
 function hydrateAvatar(userId: string): string | null {
