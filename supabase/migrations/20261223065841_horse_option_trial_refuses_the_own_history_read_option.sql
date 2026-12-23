@@ -3,8 +3,8 @@
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.
 --
--- @replaces-md5: public.fn_ca_horse_option_trial_refused()=6940de659d369dc92b5e5d9a229aaba6
--- @live-proof: 'ownPublicHistoryIsAsOfItsRead' = ANY (public.fn_ca_horse_option_trial_refused())
+-- @replaces-md5: public.fn_ca_horse_option_trial_refused()=e0935cda1ed594ad707c4cc477994e5c
+-- @live-proof: ARRAY['ownPublicHistoryIsAsOfItsRead', 'horseHoldsOneMemoryOfAnOpponent']::text[] <@ public.fn_ca_horse_option_trial_refused()
 --
 -- THE OPTION TRIAL REFUSES ownPublicHistoryIsAsOfItsRead (2026-12-23).
 --
@@ -15,6 +15,11 @@
 -- gains the name; this returns the same list. The law that compares the two with
 -- the readers missed it because a line break sat before the name. No trial exists
 -- or has existed. No table, row or switch changes. One attempt, no retry.
+--
+-- FIXED IN PLACE 2026-12-23 (refused at 07:13 CST, never installed): #14046
+-- (20261222185536) added horseHoldsOneMemoryOfAnOpponent to the same list and
+-- was installed first, so this body would have dropped that name. The list now
+-- carries both and the preimage is the installed body.
 BEGIN;
 
 SET LOCAL lock_timeout = '3s';
@@ -28,6 +33,7 @@ AS $function$
   SELECT ARRAY[
     'holdemOopReraiseRangeHoldsVsReraise',
     'holdemProfileCompletenessCap',
+    'horseHoldsOneMemoryOfAnOpponent',
     'horseRunItTwiceIsPriced',
     'omahaBigBetCallsArePriced',
     'omahaBluffIsPricedAgainstTheTarget',
