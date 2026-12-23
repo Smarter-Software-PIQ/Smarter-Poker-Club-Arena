@@ -57,14 +57,15 @@ const USER = '47965354-0e56-43ef-931c-ddaab82af765';
 const PRODUCTION_PRICES: Record<string, { cost: number; usageType: string }> = {
   auto_time_bank: { cost: 5, usageType: 'per_use' },
   club_creation: { cost: 100, usageType: 'permanent' },
-  emoji_pack: { cost: 1, usageType: 'permanent' },
+  // 200 since 20261223045248 (was the January seed's 1 Diamond for a permanent unlock).
+  emoji_pack: { cost: 200, usageType: 'permanent' },
   offline_protection: { cost: 10, usageType: 'per_session' },
   // 5 since 20260825_rabbit_hunt_costs_five_diamonds. The row had said 1 since a
   // January seed; nothing read it, so nothing caught that it never matched the
   // stated price of the product.
   rabbit_hunt: { cost: 5, usageType: 'per_use' },
   show_stack_bb: { cost: 5, usageType: 'per_session' },
-  tag_pack: { cost: 1, usageType: 'permanent' },
+  tag_pack: { cost: 200, usageType: 'permanent' },
   theme_unlock: { cost: 25, usageType: 'permanent' },
   throwable: { cost: 1, usageType: 'per_use' },
   time_bank_seconds: { cost: 5, usageType: 'per_use' },
@@ -148,7 +149,7 @@ describe('loadFeaturePricing', () => {
 
   it('adopts a corrected usage type', async () => {
     pricingTable({
-      data: [{ feature: 'tag_pack', diamond_cost: 1, usage_type: 'per_use' }],
+      data: [{ feature: 'tag_pack', diamond_cost: 200, usage_type: 'per_use' }],
       error: null,
     });
     await loadFeaturePricing(true);

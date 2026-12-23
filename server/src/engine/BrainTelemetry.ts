@@ -70,7 +70,12 @@ let decisionEvSites: DecisionEvSite[] | null = null;
  * the call was judged on, the raw price and the bar. Opened and closed with the rule receipts (same scope, same
  * isolation for a second look, silent while suspended). Measurement only: nothing reads it to decide.
  */
-export type DecisionEquitySource = 'mc_random' | 'mc_range' | 'mc_reads' | 'mc_boards' | 'mc_preflop';
+export type DecisionEquitySource =
+  | 'mc_random'
+  | 'mc_range'
+  | 'mc_reads'
+  | 'mc_boards'
+  | 'mc_preflop';
 export interface DecisionBranchNote {
   code: string | null;
   /** the action word of that exit (an intent's word preflop) */
@@ -273,7 +278,8 @@ export function withDecisionFireScope<T>(fn: () => T): {
     decisionRuleReceipts = outerReceipts;
     decisionTournamentNote = outerNote;
     decisionEvSites = outerEvSites;
-    if (outerEvSites && innerEvSites) for (const site of innerEvSites) pushEvSite(outerEvSites, site);
+    if (outerEvSites && innerEvSites)
+      for (const site of innerEvSites) pushEvSite(outerEvSites, site);
     if (outer) for (const feature of fired) outer.add(feature);
     if (outerReceipts)
       for (const receipt of ruleReceipts)
@@ -522,7 +528,8 @@ export function decidedAt<T extends { action: string } | { a: string }>(
   return decision;
 }
 
-const actionWord = (d: { action: string } | { a: string }): string => ('action' in d ? d.action : d.a);
+const actionWord = (d: { action: string } | { a: string }): string =>
+  'action' in d ? d.action : d.a;
 const amountOf = (d: object): number | null => {
   const n = (d as { amount?: unknown; to?: unknown }).amount ?? (d as { to?: unknown }).to;
   return typeof n === 'number' && Number.isFinite(n) ? n : null;
@@ -615,7 +622,10 @@ export function noteDecisionEvSite(
 /** The open decision's priced sites so far, as a copy, or undefined when no scope is open or none was priced. */
 export function decisionEvSitesSoFar(): DecisionEvSite[] | undefined {
   if (!decisionEvSites || decisionEvSites.length === 0) return undefined;
-  return decisionEvSites.map((s) => ({ site: s.site, candidates: s.candidates.map((c) => ({ ...c })) }));
+  return decisionEvSites.map((s) => ({
+    site: s.site,
+    candidates: s.candidates.map((c) => ({ ...c })),
+  }));
 }
 
 /** True when the caller opted this decision into telemetry. */

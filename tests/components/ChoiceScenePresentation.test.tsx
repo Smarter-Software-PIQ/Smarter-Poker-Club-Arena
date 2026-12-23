@@ -780,18 +780,21 @@ describe('the road wears the Smarter.Poker palette', () => {
     expect(donkey.scale.y).toBeCloseTo(DONKEY_SCALE, 10);
   });
 
-  it('plates the caption and the readout in obsidian, with gold on the value alone', () => {
+  // No yellow or gold is used on smarter.poker (owner ruling 2026-12-17): the
+  // value wears the site's light blue, which was gold until 2026-12-22.
+  it('plates the caption and the readout in obsidian, with light blue on the value alone', () => {
     for (const plate of ['.caption', '.readout']) {
       expect(rule(plate)).toContain('background: rgb(5 7 10 / 90%)');
       expect(rule(plate)).toContain('border-radius: 4px');
       expect(rule(plate)).toContain('var(--realism-gunmetal-lit, #3a4756)');
       expect(rule(plate)).toContain('var(--realism-bevel');
     }
-    expect(rule('.readoutValue')).toContain('var(--realism-gold, #ffc93c)');
+    expect(rule('.readoutValue')).toContain('color: #a0e6ff');
+    expect(rule('.readoutValue')).not.toMatch(/gold|#ffc93c/);
     expect(rule('.caption')).not.toContain('gold');
     expect(rule('.readoutLabel,\n.readoutNote')).toContain('var(--realism-muted, #7f8c9b)');
     // Every word on a plate is readable on it.
-    for (const ink of ['#b8c3cd', '#7f8c9b', '#ffc93c', '#e4e7ec'])
+    for (const ink of ['#b8c3cd', '#7f8c9b', '#a0e6ff', '#e4e7ec'])
       expect(contrast(ink, '#05070a')).toBeGreaterThanOrEqual(4.5);
   });
 

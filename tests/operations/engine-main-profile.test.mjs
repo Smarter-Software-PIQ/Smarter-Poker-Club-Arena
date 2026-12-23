@@ -65,6 +65,25 @@ test('the process gate admits exactly the start line of the engine image',()=>{
     assert.equal(isEngineProcess(other),false);
 });
 
+test('the cost of starting the profiler is never charged to the engine',()=>{
+  const at=(id,functionName)=>({id,callFrame:{functionName,url:'node:x',lineNumber:0}});
+  const r=summarize({nodes:[at(1,'innocent'),at(2,'busy')],samples:[1,2,2],timeDeltas:[1260000,1000,1000]});
+  assert.equal(r.startupUs,1260000);assert.equal(r.sampledUs,2000);
+  assert.deepEqual(r.topSelf.map(x=>[x.functionName,x.percent]),[['busy',100],['innocent',0]]);
+});
+
+test('a slow function names its lines, its deopts and its longest unbroken run',()=>{
+  const at=(id,functionName,extra={})=>({id,callFrame:{functionName,url:'file:///app/dist/x.js',lineNumber:0},...extra});
+  const r=summarize({nodes:[
+    at(1,'slow',{positionTicks:[{line:7,ticks:3},{line:9,ticks:8}],deoptReason:'wrong map'}),
+    at(2,'slow',{positionTicks:[{line:7,ticks:1}],deoptReason:'no reason'}),
+    at(3,'other',{deoptReason:'x'.repeat(200)}),
+  ],samples:[3,1,2,3,1],timeDeltas:[999,10,20,5,15]});
+  const slow=r.topSelf.find(x=>x.functionName==='slow');
+  assert.deepEqual([slow.selfUs,slow.longestRunUs,slow.deoptReasons,slow.hotLines],[45,30,['wrong map'],[{line:9,ticks:8},{line:7,ticks:4}]]);
+  assert.deepEqual(r.topSelf.find(x=>x.functionName==='other').deoptReasons,[]);
+});
+
 test('a late health answer is asked again, a wrong engine never is',async()=>{
   const sha='a'.repeat(40);
   const body={version:'aaaaaaaa',releaseSha:sha,status:'ok',instanceId:'i',uptime:9,maintenance:{active:false,phase:'idle'}};
@@ -82,7 +101,7 @@ test('a late health answer is asked again, a wrong engine never is',async()=>{
 
 test('time under a function is counted once per sample, through recursion',()=>{
   const at=(id,functionName,children)=>({id,children,callFrame:{functionName,url:'file:///app/dist/x.js',lineNumber:0}});
-  const r=summarize({nodes:[at(1,'root',[2]),at(2,'walk',[3]),at(3,'walk',[4]),at(4,'leaf')],samples:[4,3],timeDeltas:[30,10]});
+  const r=summarize({nodes:[at(1,'root',[2]),at(2,'walk',[3]),at(3,'walk',[4]),at(4,'leaf')],samples:[4,4,3],timeDeltas:[999,30,10]});
   const by=Object.fromEntries(r.topInclusive.map(x=>[x.functionName,x.inclusiveUs]));
   assert.deepEqual(by,{root:40,walk:40,leaf:30});
   assert.equal(r.topSelf.find(x=>x.functionName==='walk').selfUs,10);

@@ -56,7 +56,7 @@ export function cardStatusLine(
 ): string {
   if (pick)
     return `You Picked Card ${CARD_NAMES[pick.picked - 1]} And Won ${diamonds(pick.paid_diamonds)} Diamonds.`;
-  if (held) return 'Your Card Is Saved For The Next Time The Wheel Opens.';
+  if (held) return 'Your Card Is Saved. This Page Keeps Checking It By Itself.';
   if (sending) return `Turning Card ${CARD_NAMES[sending - 1]} Over.`;
   return `Three Cards, Face Down. One Pays Half, One Pays ${diamonds(2 * award.risk_diamonds)} And One Pays ${diamonds(3 * award.risk_diamonds)} Diamonds.`;
 }

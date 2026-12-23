@@ -5,7 +5,7 @@
  * keys and one thin chrome case holding every offer as a chrome ledger row
  * (ArenaWorkspace.css and ArenaOps.css draw all of that). This sheet only lays
  * out the inside of an offer row: the render, the words, the figures and the
- * Claim key. Figures print gold, a countdown in its last day prints red.
+ * Claim key. Figures print arena blue, a countdown in its last day prints red.
  * No :hover (tests/no-hover-effects.law.test.ts).
  */
 
@@ -48,6 +48,41 @@
 .promo-row--shown {
   opacity: 1;
   transform: translateY(0);
+}
+/* The whole row is the press that opens it; the standings stay pressable. */
+.promo-row {
+  position: relative;
+}
+.promo-row__open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.promo-row__open:focus-visible {
+  outline: 2px solid #8adcff;
+  outline-offset: -2px;
+}
+.promo-row__open:active {
+  background: rgb(138 220 255 / 0.08);
+}
+.promo-row__board {
+  position: relative;
+  z-index: 2;
+}
+.promo-row__details {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #335478;
+  color: #dce5ef;
+  font:
+    500 14px/1.4 Inter,
+    sans-serif;
 }
 
 .promo-row__render {
@@ -112,8 +147,9 @@
     sans-serif;
   font-variant-numeric: tabular-nums;
 }
-.promo-row__figure[data-tone='gold'] {
-  color: #ffd700;
+/* No yellow anywhere on smarter.poker (Dan, 2026-12-17): figures print arena blue. */
+.promo-row__figure[data-tone='blue'] {
+  color: #74dfff;
 }
 .promo-row__figure[data-tone='red'] {
   color: #ff5a6a;

@@ -91,6 +91,7 @@ import type { RuntimeSettingsSnapshot } from '../engine/runtimeSettings/snapshot
 import { installOmahaTurn4bHudProviders } from '../engine/opponentHud/OmahaTurn4bHudProviders.js';
 import { horseDecisionOwnVpipGameState } from '../engine/HorseDecisionRecord.js';
 import { composeObserverDecisionView, type ReplayObserverMemory } from './ReplayObserverMemory.js';
+import type { ReplayOneOpponentMemory } from './ReplayOneOpponentMemory.js';
 import type { ReplayMemoryArm } from './ReplayMemoryArm.js';
 import { takeEntryFloorRead } from '../engine/horseDecision/entryReadFloorReceipt.js';
 import { takeFloorPfrRead } from '../engine/horseDecision/floorPfrReadReceipt.js';
@@ -445,6 +446,8 @@ export interface MemoryInputs {
    * sandbox. Needs `history`. Absent: no arm reads a floor window.
    */
   entryFloor?: ReplayEntryReadFloor | null;
+  /** horseHoldsOneMemoryOfAnOpponent: the one-memory store as of each decision, read by an arm with the option on. */
+  oneMemory?: ReplayOneOpponentMemory | null;
   /**
    * The deciding Horse's own observer view (horse-memory-replay.ts --observer-memory; ReplayObserverMemory): each
    * decision reads the view the live worker decides in (observerReads.ts), the floor memory's per-opponent exploit
@@ -610,6 +613,8 @@ export interface ReplayLine {
    *  window and whether any of the three reads differs from the replay memory's own (the change marker, bar B8) */
   entryFloorLearned?: number;
   entryFloor?: Record<string, { players: number; differs: boolean }>;
+  /** horseHoldsOneMemoryOfAnOpponent: hands held on the seated opponents, summed, that an arm with it on read */
+  oneMemoryHeld?: Record<string, number>;
   /** preflopRaiseReadsTheFloorRecordWindowed: for each arm that read the floor's pfr windows, the players with a window
    *  and whether the pfr rate differs from the replay memory's own (the change marker, BARS-B2 B8) */
   floorPfr?: Record<string, { players: number; differs: boolean }>;
@@ -862,6 +867,13 @@ export function replayJob(
       // it, or (without --observer-memory) the one floor memory
       const observer = opts.memory.observer ?? null;
       let decisionSandbox = history ? history.sandbox : null;
+      const oneMemory = opts.memory.oneMemory ?? null;
+      let oneSandbox: typeof decisionSandbox = null;
+      let oneHeld = 0;
+      if (oneMemory) {
+        if (t === null) throw new Error('no action time: the one memory needs the decision time');
+        oneMemory.learnThrough(t, hand.handId);
+      }
       if (observer && history) {
         if (t === null)
           throw new Error('no action time: the observer view needs the decision time');
@@ -881,14 +893,21 @@ export function replayJob(
           t,
           hand.handId
         );
-        decisionSandbox = composeObserverDecisionView(view.sandbox, history.sandbox, {
+        const composed = {
           seatedIds: gs.players.map((p) => p.user_id),
           variant: hand.variant,
           dealt: hand.players.length,
           actionHistory: gs.actionHistory,
           players: gs.players,
           bigBlind: Number(gs.bigBlind ?? st.pn.bigBlind),
-        });
+        };
+        decisionSandbox = composeObserverDecisionView(view.sandbox, history.sandbox, composed);
+        // horseHoldsOneMemoryOfAnOpponent: the same view with the one memory laid over it, as observerReads.run lays it
+        if (oneMemory) {
+          const laid = oneMemory.lay(view.sandbox, node.userId ?? '', composed);
+          oneSandbox = composeObserverDecisionView(laid.sandbox, history.sandbox, composed);
+          oneHeld = laid.held;
+        }
         line.observerLearned = view.learned;
       }
       if (decisionSandbox)
@@ -1022,11 +1041,16 @@ export function replayJob(
           takeFloorPfrRead();
           (line.floorPfr ??= {})[arm] = { players: pfrArm.size, differs };
         }
-        const armSandbox = decisionSandbox
+        const oneArm = set.horseHoldsOneMemoryOfAnOpponent === 'on';
+        if (oneArm && !oneSandbox)
+          throw new Error(
+            'horseHoldsOneMemoryOfAnOpponent on needs the floor hands (--entry-floor)'
+          );
+        if (oneArm) (line.oneMemoryHeld ??= {})[arm] = oneHeld;
+        const readSandbox = oneArm ? oneSandbox : decisionSandbox;
+        const armSandbox = readSandbox
           ? {
-              ...(planContext
-                ? plans.view(decisionSandbox, arm, hand.handId, n.seat)
-                : decisionSandbox),
+              ...(planContext ? plans.view(readSandbox, arm, hand.handId, n.seat) : readSandbox),
               ...(styleArm ? { styleMaps: styleArm.maps } : {}),
               ...(entryArm ? { entryFloorReads: entryArm } : {}),
               ...(pfrArm ? { floorPfrReads: pfrArm } : {}),

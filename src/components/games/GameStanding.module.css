@@ -1,0 +1,129 @@
+/* The standing notice of a Diamond Spins page: #SmarterDesign, the arena
+   workspace's thin chrome case over dark glass. The chrome is the workspace's
+   own painted slice (console-art/chrome-case.webp); the glass and the inks
+   are the workspace's values. Laid over the game, so nothing under it moves. */
+.veil {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: radial-gradient(ellipse at 50% 42%, rgba(3, 11, 20, 0.72), rgba(3, 11, 20, 0.9));
+  pointer-events: none;
+}
+.notice {
+  box-sizing: border-box;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  width: min(100%, 330px);
+  padding: 20px 20px 18px;
+  text-align: center;
+  color: #f1f5fc;
+  background:
+    radial-gradient(ellipse at 90% -40%, #1e3853, transparent 63%),
+    linear-gradient(145deg, #091727, #030b14 74%);
+  background-origin: border-box;
+  background-clip: border-box;
+  border-style: solid;
+  border-width: 1px;
+  border-color: transparent;
+  border-image-source: url('../lobby/console-art/chrome-case.webp');
+  border-image-slice: 41;
+  border-image-width: 19px;
+  border-image-repeat: stretch;
+  box-shadow:
+    0 18px 38px rgba(0, 0, 0, 0.62),
+    0 0 26px rgba(69, 173, 255, 0.16);
+}
+.lamp {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #d9f1ff, #45adff 46%, #0d4d86 100%);
+  box-shadow:
+    0 0 0 2px rgba(6, 18, 30, 0.9),
+    0 0 0 3px rgba(190, 205, 222, 0.55),
+    0 0 14px rgba(69, 173, 255, 0.9);
+}
+.veil[data-game-standing='resuming'] .lamp {
+  animation: standingLamp 1.4s ease-in-out infinite;
+}
+.veil[data-game-standing='paused'] .lamp {
+  background: radial-gradient(circle at 35% 30%, #e8edf4, #8fa2b6 48%, #2a3a4b 100%);
+  box-shadow:
+    0 0 0 2px rgba(6, 18, 30, 0.9),
+    0 0 0 3px rgba(190, 205, 222, 0.5);
+}
+.title {
+  font:
+    800 19px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: -0.2px;
+  color: #e4e7ec;
+  text-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.85),
+    0 -1px 0 rgba(255, 255, 255, 0.14);
+}
+.detail {
+  font:
+    500 12.5px/1.4 Arial,
+    sans-serif;
+  color: #a8ccdf;
+  max-width: 270px;
+}
+.track {
+  position: relative;
+  width: 132px;
+  height: 4px;
+  margin-top: 5px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #06121e;
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.9),
+    0 1px 0 rgba(190, 205, 222, 0.18);
+}
+.track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, #45adff 45%, #d9f1ff 60%, transparent);
+}
+.veil[data-game-standing='resuming'] .track i {
+  animation: standingRun 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.veil[data-game-standing='paused'] .track i {
+  left: 31%;
+  opacity: 0.35;
+}
+@keyframes standingLamp {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes standingRun {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .veil[data-game-standing='resuming'] .lamp,
+  .veil[data-game-standing='resuming'] .track i {
+    animation: none;
+  }
+  .veil[data-game-standing='resuming'] .track i {
+    left: 31%;
+  }
+}
