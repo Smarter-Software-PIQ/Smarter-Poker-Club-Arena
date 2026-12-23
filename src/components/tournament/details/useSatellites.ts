@@ -55,6 +55,7 @@ import {
   getTournamentEntryCapacity,
   tournamentStartsWhenFull,
 } from '../../../utils/tournamentPresentation';
+import { tournamentInPlay } from '../../../utils/tournamentEntryWindow';
 import { totalBuyIn, type BookedBuyInContext } from '../../../utils/buyIn';
 import { TOURNAMENT_ARENA_EMBED } from '../../../services/TournamentService';
 import type { TournamentArenaEmbed } from './types';
@@ -75,6 +76,7 @@ export const SATELLITE_COLUMNS = [
   'tournament_type',
   'variant',
   'game_type',
+  'free_buy',
   'satellite_target_id',
   'satellite_target',
   /* NOT `buy_in`. There is no such column: the price is stored split, as
@@ -100,6 +102,10 @@ export const SATELLITE_COLUMNS = [
   'prize_pool_finalized',
   'late_reg_mins',
   'addon_levels',
+  'add_on_available',
+  'addon_from_start',
+  'addon_period_started_at',
+  'addon_period_ends_at',
   'is_rebuy',
   'is_reentry',
   'is_bounty',
@@ -145,8 +151,8 @@ export function mapSatelliteRowToCard(sat: SatelliteRow) {
 
   let status: CardStatus = 'finished';
   const rawStatus = String(sat.status || '').toUpperCase();
-  if (['ANNOUNCED', 'REGISTERING', 'LATE_REG'].includes(rawStatus)) status = 'registering';
-  else if (rawStatus === 'RUNNING') status = 'running';
+  if (['ANNOUNCED', 'REGISTERING'].includes(rawStatus)) status = 'registering';
+  else if (tournamentInPlay(rawStatus)) status = 'running';
   // Between days, never "finished" by default.
   else if (rawStatus === 'BAGGED') status = 'bagged';
   else if (['CANCELLED', 'ABORTED'].includes(rawStatus)) status = 'cancelled';
@@ -162,6 +168,7 @@ export function mapSatelliteRowToCard(sat: SatelliteRow) {
     union_id: typeof sat.union_id === 'string' ? sat.union_id : null,
     buy_in_amount: num(sat.buy_in_amount),
     buy_in_fee: num(sat.buy_in_fee),
+    free_buy: typeof sat.free_buy === 'boolean' ? sat.free_buy : null,
     storedStatus: rawStatus,
     arena: sat.arena,
     variant: typeof sat.variant === 'string' ? sat.variant : null,
@@ -210,6 +217,12 @@ export function mapSatelliteRowToCard(sat: SatelliteRow) {
     late_reg_mins: num(sat.late_reg_mins) || undefined,
     current_level: sat.current_level == null ? null : Number(sat.current_level),
     addon_levels: num(sat.addon_levels) || undefined,
+    add_on_available: sat.add_on_available === true,
+    addon_from_start: sat.addon_from_start === true,
+    addon_period_started_at:
+      typeof sat.addon_period_started_at === 'string' ? sat.addon_period_started_at : null,
+    addon_period_ends_at:
+      typeof sat.addon_period_ends_at === 'string' ? sat.addon_period_ends_at : null,
     isRebuy: Boolean(sat.is_rebuy),
     is_reentry: Boolean(sat.is_reentry),
     isBounty: Boolean(sat.is_bounty),
