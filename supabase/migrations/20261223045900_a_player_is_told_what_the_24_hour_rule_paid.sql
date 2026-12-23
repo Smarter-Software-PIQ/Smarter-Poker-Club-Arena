@@ -24,6 +24,9 @@
 --   * diamond_spins_unplayed_notice_acks: one row per settlement read. The
 --     settlement table itself is not altered (it belongs to 20261223021500 and
 --     is insert-only for the rule).
+-- NO INDEX. The settlement table gains one row per game left unplayed for a day
+-- (nine rows on its first night), so the owner's read is a scan of a page or
+-- two. If it ever grows, the index is built CONCURRENTLY in its own migration.
 --
 -- WHO MAY CALL. Both functions are SECURITY DEFINER, read auth.uid() and act
 -- only on the caller's own rows. EXECUTE is granted to authenticated and to
@@ -70,10 +73,6 @@ COMMENT ON TABLE public.diamond_spins_unplayed_notice_acks IS
 ALTER TABLE public.diamond_spins_unplayed_notice_acks ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.diamond_spins_unplayed_notice_acks FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.diamond_spins_unplayed_notice_acks TO service_role;
-
--- The read is by owner and club on every wheel visit; the table only grows.
-CREATE INDEX diamond_spins_unplayed_settlements_owner_idx
-  ON public.diamond_spins_unplayed_settlements (user_id, club_id, settled_at);
 
 CREATE FUNCTION public.fn_diamond_spins_unplayed_notices(p_club_id uuid)
 RETURNS jsonb

@@ -14,7 +14,7 @@ Migration `20261223045900_a_player_is_told_what_the_24_hour_rule_paid.sql`. Noth
 
 - `fn_diamond_spins_unplayed_notices(p_club_id uuid)`: the caller's own paid or finished settlements in that club that they have not acknowledged, oldest first, at most twenty. A voided settlement is never returned.
 - `fn_diamond_spins_unplayed_ack(p_club_id uuid, p_ids uuid[])`: marks those read. Idempotent, at most 100 ids, and an id that is not the caller's own is ignored rather than refused.
-- `diamond_spins_unplayed_notice_acks`: one row per settlement read. The rule's own table is not altered; it gains one index (owner, club, settled time) because the list is read on every wheel visit.
+- `diamond_spins_unplayed_notice_acks`: one row per settlement read. The rule's own table is not altered. It gains one row per game left unplayed for a day, so its read needs no index yet.
 
 Both functions are SECURITY DEFINER with a pinned search path, read `auth.uid()`, and are granted to `authenticated` only.
 
