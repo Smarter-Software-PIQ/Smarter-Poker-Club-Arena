@@ -6,10 +6,12 @@
  *   'trial'   never a member, and some of the one free taste of PLAYER_HUD_TRIAL_HANDS hands remains;
  *   'locked'  neither, or the engine could not find out. A locked viewer is sent no seat.
  *
- * VIP SOURCE OF TRUTH. The same test the engine applies before it sells a previous-hand rabbit hunt
- * (ServerTableEngineSettlement.callerHasActiveVip, itself the billing rule of migration 20260909203940): the
- * viewer's profiles row has is_vip true AND (vip_tier is 'lifetime' OR vip_expires_at is null OR it is in the
- * future). The rollout's beta list is a separate read (PlayerHudBetaList.ts); nothing here reads profiles.role.
+ * VIP SOURCE OF TRUTH. The database's one answer, fn_vip_entitlement (migration 20261223065216, 2026-12-23), the
+ * same one ServerTableEngineSettlement.callerHasActiveVip and the charges use: its feature `player_hud` is open to
+ * VIP, Lifetime, the free first week and a pass, and each of them is 'vip' here. When that answer could not be read
+ * (`included` absent) the viewer's profiles row decides, as before: is_vip true AND (vip_tier is 'lifetime' OR
+ * vip_expires_at is null OR it is in the future). The free week is not the 100-hand trial below: that is still
+ * there, unspent, when the week ends. The rollout's beta list is a separate read (PlayerHudBetaList.ts); nothing here reads profiles.role.
  *
  * ONE MEMBERSHIP READ AT A TIME PER VIEWER, AND IT CANNOT HANG (review M7). A verdict is kept for
  * PLAYER_HUD_VIP_CACHE_MS. When it is older, ONE read is started for the viewer however many requests arrive
@@ -72,17 +74,21 @@ export const PLAYER_HUD_ENTITLEMENT_MAX_VIEWERS = 50_000;
 export const PLAYER_HUD_TRIAL_GRANTS_REMEMBERED = 32;
 
 export interface PlayerHudMembershipRow {
+  /** fn_vip_entitlement's answer for the feature player_hud; absent when it could not be read */
+  included?: boolean;
   is_vip?: boolean | null;
   vip_tier?: string | null;
   vip_expires_at?: string | null;
 }
 
-/** Pure: is this membership row an active VIP at `now` (the rabbit hunt's test, to the letter). */
+/** Pure: is the HUD open to this viewer at `now`: the entitlement answer, or without one the membership row. */
 export function playerHudMembershipActive(
   row: PlayerHudMembershipRow | null | undefined,
   now: number
 ): boolean {
-  if (!row || row.is_vip !== true) return false;
+  if (!row) return false;
+  if (row.included !== undefined) return row.included;
+  if (row.is_vip !== true) return false;
   if (row.vip_tier === 'lifetime') return true;
   return row.vip_expires_at == null || new Date(row.vip_expires_at).getTime() > now;
 }
@@ -134,7 +140,7 @@ export interface PlayerHudTrialPersistence {
 
 export interface PlayerHudEntitlementDeps {
   /**
-   * the viewer's membership row (profiles: is_vip, vip_tier, vip_expires_at). May reject. `signal` aborts
+   * the viewer's membership row (profiles: is_vip, vip_tier, vip_expires_at) and entitlement. May reject. `signal` aborts
    * after PLAYER_HUD_MEMBERSHIP_READ_TIMEOUT_MS; the wait ends then whether or not the reader honours it.
    */
   readMembership(userId: string, signal: AbortSignal): Promise<PlayerHudMembershipRow | null>;
