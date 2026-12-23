@@ -590,7 +590,7 @@ function PromotionsAccount({
                         {promo.prize_pool != null && promo.prize_pool > 0 && (
                           <span className="promo-row__fact">
                             <span className="promo-row__label">Prize</span>
-                            <span className="promo-row__figure" data-tone="gold">
+                            <span className="promo-row__figure" data-tone="blue">
                               {compactChips(promo.prize_pool)}
                             </span>
                           </span>
@@ -600,7 +600,7 @@ function PromotionsAccount({
                             <span className="promo-row__label">Left</span>
                             <span
                               className="promo-row__figure"
-                              data-tone={endingSoon ? 'red' : 'gold'}
+                              data-tone={endingSoon ? 'red' : 'blue'}
                             >
                               {getTimeRemaining(promo.end_date)}
                             </span>
