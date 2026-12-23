@@ -1,6 +1,4 @@
 {
   "_owner": "agent/cw-vip/first-load. useClubArenaWelcome.ts (1kB) is the decision of the first-run welcome. It was already in the entry inside ClubArenaWelcomeModal.tsx; that popup, its styles and copy have left the entry, so the entry is smaller.",
-  "modules": [
-    "src/components/modals/useClubArenaWelcome.ts"
-  ]
+  "modules": ["src/components/modals/useClubArenaWelcome.ts"]
 }
