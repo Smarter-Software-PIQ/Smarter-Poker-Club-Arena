@@ -50,7 +50,8 @@ describe('the pulls are read-only and carry no unshown card', () => {
         expect(sql, kind).toContain(
           'join public.profiles hp on hp.id = c.user_id and hp.is_horse is true'
         );
-        if (kind === 'nlh-tournament-reshove') {
+        // the two tournament pulls that also carry the facts row's cards, only behind is_horse (shortcalls, reraise25)
+        if (['nlh-tournament-reshove', 'nlh-tournament-reraise'].includes(kind)) {
           expect(sql, kind).toMatch(/case when p\.is_horse then coalesce\(o\.own/);
           expect(sql.match(/\bhole_cards\b/g)?.length, kind).toBe(2);
         } else {
