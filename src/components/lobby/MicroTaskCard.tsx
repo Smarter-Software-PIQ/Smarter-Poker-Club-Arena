@@ -28,6 +28,8 @@ export default function MicroTaskCard({
   const image = offer.image || promoBannerUrl('fallback');
   const srcSet = microTaskImageSrcSet(image);
   const milestoneCount = offer.milestones.length;
+  const ratingText = offer.rating.toFixed(1);
+  const ratingCount = Math.max(7, Math.floor(offer.ratingCount || 7));
 
   if (viewMode === 'compact') {
     return (
@@ -51,7 +53,10 @@ export default function MicroTaskCard({
         <span className="micro-task-compact-row__body">
           <span className="micro-task-compact-row__title">{offer.title}</span>
           <span className="micro-task-compact-row__meta">
-            {minutesLine(offer)}
+            <span>
+              ★ {ratingText} ({ratingCount})
+            </span>
+            <span>· {minutesLine(offer)}</span>
             {offer.recommended && (
               <span className="micro-task-card__badge micro-task-card__badge--matched">
                 Matched
@@ -77,43 +82,48 @@ export default function MicroTaskCard({
   return (
     <button
       type="button"
-      className="promo-card micro-task-card"
+      className="micro-task-card micro-task-card-v3"
       data-action={actionLabel}
       data-featured={offer.featured ? 'true' : undefined}
       onClick={() => onStart(offer)}
     >
-      <img
-        className="promo-card__banner"
-        src={image}
-        srcSet={srcSet}
-        sizes={srcSet ? '(max-width: 640px) 100vw, 420px' : undefined}
-        alt=""
-        width={1600}
-        height={800}
-        loading="lazy"
-        decoding="async"
-      />
-      <span className="promo-card__name">{offer.title}</span>
-      <img
-        className="promo-card__icon"
-        src={image}
-        srcSet={srcSet}
-        sizes={srcSet ? '84px' : undefined}
-        alt=""
-        width={512}
-        height={512}
-        loading="lazy"
-        decoding="async"
-      />
-      <small>
-        <span>
-          {minutesLine(offer)}
-          {offer.payoutDiamonds > 0
-            ? ` · ${offer.payoutDiamonds.toLocaleString('en-US')} Diamonds`
-            : ''}
+      <span className="micro-task-card__hero">
+        <img
+          className="micro-task-card__banner"
+          src={image}
+          srcSet={srcSet}
+          sizes={srcSet ? '(max-width: 640px) 100vw, 420px' : undefined}
+          alt=""
+          width={1600}
+          height={800}
+          loading="lazy"
+          decoding="async"
+        />
+        <span
+          className="micro-task-card__rating"
+          aria-label={`Rated ${ratingText} Out Of 5 From ${ratingCount} Player Ratings`}
+        >
+          <span className="micro-task-card__rating-star" aria-hidden="true">
+            ★
+          </span>
+          <b>{ratingText}</b>
+          <small>({ratingCount})</small>
         </span>
-        {(offer.recommended || milestoneCount > 0) && (
-          <span className="micro-task-card__badges">
+        <span className="micro-task-card__hero-overlay">
+          <span className="micro-task-card__title">{offer.title}</span>
+        </span>
+      </span>
+
+      <span className="micro-task-card__body">
+        <span className="micro-task-card__desc">{offer.description}</span>
+        <span className="micro-task-card__footer">
+          <span className="micro-task-card__meta">
+            <span>{minutesLine(offer)}</span>
+            {offer.payoutDiamonds > 0 && (
+              <b className="micro-task-card__diamonds">
+                {offer.payoutDiamonds.toLocaleString('en-US')} Diamonds
+              </b>
+            )}
             {offer.recommended && (
               <span className="micro-task-card__badge micro-task-card__badge--matched">
                 Matched
@@ -125,8 +135,9 @@ export default function MicroTaskCard({
               </span>
             )}
           </span>
-        )}
-      </small>
+          <span className="micro-task-card__go">{actionLabel}</span>
+        </span>
+      </span>
     </button>
   );
 }

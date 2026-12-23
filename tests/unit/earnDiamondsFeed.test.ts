@@ -259,6 +259,7 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
       'reward_asc',
       'time_asc',
       'time_desc',
+      'rating_desc',
       'rate',
       'likelihood',
       'recommended',
