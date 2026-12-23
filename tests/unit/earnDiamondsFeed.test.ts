@@ -3,13 +3,21 @@ import {
   CATEGORY_FALLBACK_MINUTES,
   EARN_DIAMONDS_FEED_PATH,
   MICRO_TASK_CATEGORIES,
+  MICRO_TASK_DEVICE_OPTIONS,
+  MICRO_TASK_QUICK_FILTER_OPTIONS,
   MICRO_TASK_SORT_OPTIONS,
   OFFERWALL_ACTIVITY_PATH,
   OFFERWALL_LAUNCH_PATH,
   OFFERWALL_MISSING_CLAIM_PATH,
   PLAYER_SURVEY_PATH,
+  dedupeAdjacentOfferArt,
+  detectCurrentDevice,
+  detectNewlyCompletedOffer,
   estimateMicroTaskMinutes,
+  formatMissingClaimCountdown,
+  isFastCreditOffer,
   isFeaturedPlayerSurvey,
+  isMilestonePaid,
   launchPartnerMicroTask,
   microTaskImageSrcSet,
   microTaskStartPath,
@@ -17,11 +25,15 @@ import {
   readEarnDiamondsFeed,
   readEarnFeedBundle,
   readEarnFeedPayload,
+  readSavedMicroTaskIds,
   recordMicroTaskStart,
   rememberStartedMicroTask,
+  resolvePartnerCreditEtaMinutes,
+  savedMicroTasksStorageKey,
   sortAndFilterMicroTasks,
   startMicroTask,
   submitMissingDiamondsClaim,
+  toggleSavedMicroTaskId,
   type EarnOffer,
 } from '../../src/lib/earnDiamondsFeed';
 
@@ -640,5 +652,154 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
       sessionErr,
       'earnDiamondsFeed.missingClaim_session'
     );
+  });
+
+  it('v4: dedupes adjacent identical hero art deterministically without mutating inputs', () => {
+    const sharedImg = 'https://smarter.poker/images/micro-tasks/games-01.webp';
+    const offers = [1, 2, 3, 4, 5].map((n) =>
+      makeOffer({
+        id: `offerwallgg:dup-${n}`,
+        title: `Game Quest ${n}`,
+        category: 'games',
+        image: sharedImg,
+      })
+    );
+    const dedupedA = dedupeAdjacentOfferArt(offers);
+    const dedupedB = dedupeAdjacentOfferArt(offers);
+    expect(dedupedA.map((o) => o.image)).toEqual(dedupedB.map((o) => o.image));
+    for (let i = 1; i < dedupedA.length; i += 1) {
+      expect(dedupedA[i].image).not.toBe(dedupedA[i - 1].image);
+    }
+    // Original offers remain unmutated
+    expect(offers.every((o) => o.image === sharedImg)).toBe(true);
+  });
+
+  it('v4: persists per-user saved bookmarks and supports combinable quick filters & platform detection', () => {
+    expect(MICRO_TASK_QUICK_FILTER_OPTIONS.map((p) => p.label)).toEqual([
+      'Quick Wins < 5 Min',
+      '1,000+ Diamonds',
+      'Top Rated 4.5+',
+      'Saved',
+    ]);
+    expect(MICRO_TASK_DEVICE_OPTIONS.map((d) => d.label)).toEqual([
+      'My Device',
+      'All Devices',
+      'IOS',
+      'Android',
+      'Web',
+    ]);
+    expect(detectCurrentDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)')).toBe('ios');
+    expect(detectCurrentDevice('Mozilla/5.0 (Linux; Android 14)')).toBe('android');
+    expect(detectCurrentDevice('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('web');
+
+    expect(savedMicroTasksStorageKey('u-99')).toBe('sp_micro_tasks_saved_u-99');
+    expect(toggleSavedMicroTaskId('u-99', 'offery:quick-1')).toEqual(['offery:quick-1']);
+    expect(readSavedMicroTaskIds('u-99')).toEqual(['offery:quick-1']);
+    expect(toggleSavedMicroTaskId('u-99', 'offery:quick-1')).toEqual([]);
+
+    const quickHighRated = makeOffer({
+      id: 'offery:quick-1',
+      title: 'Quick High Rated',
+      payoutDiamonds: 1500,
+      estimatedMinutes: 3,
+      rating: 4.9,
+    });
+    const slowLow = makeOffer({
+      id: 'admantum:slow-1',
+      title: 'Slow Low Task',
+      payoutDiamonds: 200,
+      estimatedMinutes: 25,
+      rating: 3.8,
+    });
+    const list = [quickHighRated, slowLow];
+    expect(
+      sortAndFilterMicroTasks(list, {
+        quickFilters: ['quick_wins', 'high_payout', 'top_rated', 'saved'],
+        savedIds: ['offery:quick-1'],
+      }).map((o) => o.id)
+    ).toEqual(['offery:quick-1']);
+  });
+
+  it('v4: evaluates Fast Credit, milestone Paid state, partner ETA, exact Xh Ym claim countdown, post-credit snapshot, streak & referralProgress', () => {
+    const fastOffer = normalizeEarnOffer({
+      id: 'offery:fast-1',
+      provider: 'offery',
+      title: 'Fast Survey',
+      category: 'surveys',
+      payoutDiamonds: 500,
+      typicalCreditMinutes: 10,
+      clickUrl: 'https://offery.io/click/fast-1',
+      paidMilestones: ['m2'],
+      milestones: [
+        { id: 'm1', title: 'Install', payoutDiamonds: 100, paid: true },
+        { id: 'm2', title: 'Level 5', payoutDiamonds: 200 },
+        { id: 'm3', title: 'Level 10', payoutDiamonds: 200 },
+      ],
+    })!;
+    expect(isFastCreditOffer(fastOffer)).toBe(true);
+    expect(isFastCreditOffer({ fastCredit: false, typicalCreditMinutes: 45 })).toBe(false);
+    expect(isMilestonePaid(fastOffer.milestones[0], fastOffer.paidMilestones)).toBe(true);
+    expect(isMilestonePaid(fastOffer.milestones[1], fastOffer.paidMilestones)).toBe(true);
+    expect(isMilestonePaid(fastOffer.milestones[2], fastOffer.paidMilestones)).toBe(false);
+
+    expect(resolvePartnerCreditEtaMinutes('offery', null)).toBe(15);
+    expect(resolvePartnerCreditEtaMinutes('offery', 8)).toBe(8);
+
+    const nowMs = Date.parse('2026-12-23T12:00:00Z');
+    const startedAt = '2026-12-23T02:28:00Z'; // 9h 32m ago -> 14h 28m left
+    expect(formatMissingClaimCountdown({ startedAt, canClaimMissing: false }, nowMs)).toBe(
+      '14h 28m'
+    );
+    expect(formatMissingClaimCountdown({ startedAt, canClaimMissing: true }, nowMs)).toBeNull();
+
+    // Post-credit newly completed offer detection
+    const firstCompleted = [
+      {
+        id: 'offery:c1',
+        provider: 'offery',
+        title: 'First Done',
+        payoutDiamonds: 120,
+        completedAt: '2026-12-23T10:00:00Z',
+        status: 'credited',
+        category: 'surveys' as const,
+        categoryLabel: 'Surveys',
+        image: '',
+      },
+    ];
+    expect(detectNewlyCompletedOffer('player-7', firstCompleted)).toBeNull();
+    const secondCompleted = [
+      {
+        id: 'offery:c2',
+        provider: 'offery',
+        title: 'Brand New Credit',
+        payoutDiamonds: 650,
+        completedAt: '2026-12-23T11:00:00Z',
+        status: 'credited',
+        category: 'surveys' as const,
+        categoryLabel: 'Surveys',
+        image: '',
+      },
+      ...firstCompleted,
+    ];
+    expect(detectNewlyCompletedOffer('player-7', secondCompleted)?.id).toBe('offery:c2');
+
+    // Streak & Referral Progress parsing
+    const bundle = readEarnFeedBundle({
+      offers: [videoRaw],
+      streak: { currentDays: 4, bestDays: 9, activeToday: true },
+      referralProgress: {
+        completedCount: 3,
+        pendingCount: 2,
+        chipsEarned: 30,
+        totalReferrals: 5,
+      },
+    });
+    expect(bundle.streak).toEqual({ currentDays: 4, bestDays: 9, activeToday: true });
+    expect(bundle.referralProgress).toEqual({
+      completedCount: 3,
+      pendingCount: 2,
+      chipsEarned: 30,
+      totalReferrals: 5,
+    });
   });
 });

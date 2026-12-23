@@ -182,15 +182,15 @@ const METRIC_OPTIONS: {
     globalSupported: true,
   },
   {
-    value: 'bb100',
-    label: 'BB/100',
-    description: 'Big Blinds Won Per 100 Hands - Comparable Across Stakes',
-    globalSupported: true,
-  },
-  {
     value: 'hands_played',
     label: 'Hands Played',
     description: 'Total Hands Dealt In',
+    globalSupported: true,
+  },
+  {
+    value: 'bb100',
+    label: 'BB/100',
+    description: 'Big Blinds Won Per 100 Hands - Comparable Across Stakes',
     globalSupported: true,
   },
   {
@@ -1617,12 +1617,6 @@ export default function LeaderboardPage() {
       className={`leaderboard-page ${showStickyPrizeBar ? 'has-sticky-prize-bar' : ''}`}
       data-arena-surface="leaderboard-console"
     >
-      <PageBar
-        title="Leaderboards"
-        titleAs={false}
-        summary="See Who Leads Your Clubs Or All Of Club Arena, By Period, In Cash Games And Tournaments."
-        steps={LEADERBOARD_TOUR}
-      />
       <SpadeConsole
         className="lb-console"
         title="Club Arena Leaderboard"
@@ -1698,136 +1692,140 @@ export default function LeaderboardPage() {
           {/* ── 2. COLLAPSIBLE "YOUR STANDING" SUMMARY CARD (TOP ON MOBILE, RIGHT SIDEBAR ON DESKTOP) ── */}
           {activeTab === 'rankings' && (
             <aside className="lb-sidebar-standing" aria-label="Your Standing Summary">
-              <section className="lb-standing-card lb-metallic-panel">
-                <div className="lb-standing-head">
-                  <span className="lb-standing-kicker">Your Standing</span>
-                  <button
-                    type="button"
-                    className="lb-standing-toggle"
-                    aria-expanded={standingExpanded}
-                    aria-controls="lb-standing-body"
-                    aria-label={
-                      standingExpanded ? 'Collapse Your Standing' : 'Expand Your Standing'
-                    }
-                    onClick={() => setStandingExpanded((open) => !open)}
+              <div className="lb-standing-frame">
+                <section className="lb-standing-card lb-metallic-panel">
+                  <div className="lb-standing-head">
+                    <span className="lb-standing-kicker">Your Standing</span>
+                    <button
+                      type="button"
+                      className="lb-standing-toggle"
+                      aria-expanded={standingExpanded}
+                      aria-controls="lb-standing-body"
+                      aria-label={
+                        standingExpanded ? 'Collapse Your Standing' : 'Expand Your Standing'
+                      }
+                      onClick={() => setStandingExpanded((open) => !open)}
+                    >
+                      <ChevronIcon direction={standingExpanded ? 'down' : 'up'} />
+                    </button>
+                  </div>
+
+                  <div
+                    id="lb-standing-body"
+                    className={`lb-standing-body ${standingExpanded ? 'is-open' : 'is-collapsed'}`}
                   >
-                    <ChevronIcon direction={standingExpanded ? 'down' : 'up'} />
-                  </button>
-                </div>
-
-                <div
-                  id="lb-standing-body"
-                  className={`lb-standing-body ${standingExpanded ? 'is-open' : 'is-collapsed'}`}
-                >
-                  <div className="lb-standing-main">
-                    <div className="lb-standing-identity">
-                      <RankShield
-                        rank={userRank?.rank ?? null}
-                        label={userRank ? `#${userRank.rank}` : '#-'}
-                        size="hero"
-                      />
-                      <div className="lb-standing-avatar">
-                        <img
-                          src={getAvatarWithFallback(
-                            currentUserEntry?.avatar || user?.avatar_url,
-                            user?.id || 'self',
-                            standingDisplayName,
-                            48
-                          )}
-                          alt=""
-                          onError={handleAvatarImageError}
+                    <div className="lb-standing-main">
+                      <div className="lb-standing-identity">
+                        <RankShield
+                          rank={userRank?.rank ?? null}
+                          label={userRank ? `#${userRank.rank}` : '#-'}
+                          size="hero"
                         />
-                      </div>
-                      <div className="lb-standing-user">
-                        <strong className="lb-standing-name">You ({standingDisplayName})</strong>
-                        <span className="lb-standing-tier">
-                          {currentUserEntry?.isVIP
-                            ? 'VIP Member'
-                            : `Level ${currentUserEntry?.level || 1}`}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="lb-standing-progress">
-                      <div className="lb-progress-meta">
-                        <span>{standingProgress.label}:</span>
-                        <strong>{standingProgress.pct}%</strong>
-                      </div>
-                      <div
-                        className="lb-progress-track"
-                        role="progressbar"
-                        aria-valuenow={standingProgress.pct}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-label={standingProgress.label}
-                      >
-                        <div
-                          className="lb-progress-fill"
-                          style={{ width: `${standingProgress.pct}%` }}
-                        >
-                          {standingProgress.pct > 0 && <span className="lb-progress-orb" />}
+                        <div className="lb-standing-avatar">
+                          <img
+                            src={getAvatarWithFallback(
+                              currentUserEntry?.avatar || user?.avatar_url,
+                              user?.id || 'self',
+                              standingDisplayName,
+                              48
+                            )}
+                            alt=""
+                            onError={handleAvatarImageError}
+                          />
+                        </div>
+                        <div className="lb-standing-user">
+                          <strong className="lb-standing-name">You ({standingDisplayName})</strong>
+                          <span className="lb-standing-tier">
+                            {currentUserEntry?.isVIP
+                              ? 'VIP Member'
+                              : `Level ${currentUserEntry?.level || 1}`}
+                          </span>
                         </div>
                       </div>
-                      <span className="lb-progress-caption">{standingProgress.caption}</span>
+
+                      <div className="lb-standing-progress">
+                        <div className="lb-progress-meta">
+                          <span>{standingProgress.label}:</span>
+                          <strong>{standingProgress.pct}%</strong>
+                        </div>
+                        <div
+                          className="lb-progress-track"
+                          role="progressbar"
+                          aria-valuenow={standingProgress.pct}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label={standingProgress.label}
+                        >
+                          <div
+                            className="lb-progress-fill"
+                            style={{ width: `${standingProgress.pct}%` }}
+                          >
+                            {standingProgress.pct > 0 && <span className="lb-progress-orb" />}
+                          </div>
+                        </div>
+                        <span className="lb-progress-caption">{standingProgress.caption}</span>
+                      </div>
+
+                      {userRankError && (
+                        <span className="lb-position-warning" role="status">
+                          {userRank
+                            ? 'Your Position Could Not Be Refreshed. Showing The Last Verified Position.'
+                            : 'Your Position Could Not Be Loaded.'}
+                          <button type="button" onClick={retryUserRank} disabled={userRankLoading}>
+                            Retry Position
+                          </button>
+                        </span>
+                      )}
                     </div>
 
-                    {userRankError && (
-                      <span className="lb-position-warning" role="status">
+                    <div className="lb-standing-chart-inline">
+                      <StandingSparkline
+                        value={userRank?.value ?? currentUserEntry?.value ?? null}
+                        change={currentUserEntry?.change ?? null}
+                        formattedValue={standingFormattedValue}
+                        periodTag={periodShortTag}
+                      />
+                    </div>
+                  </div>
+
+                  <div
+                    className="lb-standing-footer lb-telemetry"
+                    role="group"
+                    aria-label="Current Leaderboard Summary"
+                  >
+                    <div className="lb-telemetry-item">
+                      <strong>
+                        {currentUserEntry?.hands != null
+                          ? compactChips(currentUserEntry.hands)
+                          : totalRanked != null
+                            ? compactChips(totalRanked)
+                            : '-'}
+                      </strong>
+                      <span>{currentUserEntry?.hands != null ? 'Hands' : 'Ranked'}</span>
+                    </div>
+                    <span className="lb-telemetry-dot" aria-hidden="true" />
+                    <div className="lb-telemetry-item">
+                      <strong>
+                        {standingRatePct != null
+                          ? `${standingRatePct}%`
+                          : activeMetric?.label || 'Profit'}
+                      </strong>
+                      <span>{standingRatePct != null ? 'Win Rate' : 'Signal'}</span>
+                    </div>
+                    <span className="lb-telemetry-dot" aria-hidden="true" />
+                    <div className="lb-telemetry-item">
+                      <strong>
+                        {userRank ? `Rank ${getRankLabel(userRank.rank)}` : 'Unranked'}
+                      </strong>
+                      <span>
                         {userRank
-                          ? 'Your Position Could Not Be Refreshed. Showing The Last Verified Position.'
-                          : 'Your Position Could Not Be Loaded.'}
-                        <button type="button" onClick={retryUserRank} disabled={userRankLoading}>
-                          Retry Position
-                        </button>
+                          ? `Of ${userRank.total.toLocaleString('en-US')}`
+                          : 'Enter The Field'}
                       </span>
-                    )}
+                    </div>
                   </div>
-
-                  <div className="lb-standing-chart-inline">
-                    <StandingSparkline
-                      value={userRank?.value ?? currentUserEntry?.value ?? null}
-                      change={currentUserEntry?.change ?? null}
-                      formattedValue={standingFormattedValue}
-                      periodTag={periodShortTag}
-                    />
-                  </div>
-                </div>
-
-                <div
-                  className="lb-standing-footer lb-telemetry"
-                  role="group"
-                  aria-label="Current Leaderboard Summary"
-                >
-                  <div className="lb-telemetry-item">
-                    <strong>
-                      {currentUserEntry?.hands != null
-                        ? compactChips(currentUserEntry.hands)
-                        : totalRanked != null
-                          ? compactChips(totalRanked)
-                          : '-'}
-                    </strong>
-                    <span>{currentUserEntry?.hands != null ? 'Hands' : 'Ranked'}</span>
-                  </div>
-                  <span className="lb-telemetry-dot" aria-hidden="true" />
-                  <div className="lb-telemetry-item">
-                    <strong>
-                      {standingRatePct != null
-                        ? `${standingRatePct}%`
-                        : activeMetric?.label || 'Profit'}
-                    </strong>
-                    <span>{standingRatePct != null ? 'Win Rate' : 'Signal'}</span>
-                  </div>
-                  <span className="lb-telemetry-dot" aria-hidden="true" />
-                  <div className="lb-telemetry-item">
-                    <strong>{userRank ? `Rank ${getRankLabel(userRank.rank)}` : 'Unranked'}</strong>
-                    <span>
-                      {userRank
-                        ? `Of ${userRank.total.toLocaleString('en-US')}`
-                        : 'Enter The Field'}
-                    </span>
-                  </div>
-                </div>
-              </section>
+                </section>
+              </div>
 
               {/* Desktop-only dedicated Weekly Performance chart card */}
               <section
@@ -2285,6 +2283,12 @@ export default function LeaderboardPage() {
                       Export CSV
                     </button>
                   )}
+                  <PageBar
+                    title="Leaderboards"
+                    titleAs={false}
+                    summary="See Who Leads Your Clubs Or All Of Club Arena, By Period, In Cash Games And Tournaments."
+                    steps={LEADERBOARD_TOUR}
+                  />
                 </div>
               </div>
 

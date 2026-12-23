@@ -31,6 +31,7 @@ import { cashBuyInLabel } from '../lib/cashBuyIn';
  *     through the table's own buy-in confirmation.
  */
 import { freezeRefusalText, useEntryFreeze, withFreezeTime } from '../hooks/useEntryFreeze';
+import { showMaintenanceBreakDialog } from '../components/tournament/maintenanceBreakDialog';
 import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner';
 import {
   useCallback,
@@ -289,6 +290,7 @@ export default function LightningEntryPage() {
            failure (2026-11-07, #9952). */
         reportError(err, 'LightningEntryPage.entry_frozen', { clusterId });
         toast.warning(frozen);
+        showMaintenanceBreakDialog({ tournamentName: 'Lightning' });
         return;
       }
       reportError(err, 'LightningEntryPage.buyin_context_failed', { clusterId });
@@ -388,6 +390,7 @@ export default function LightningEntryPage() {
         }
       );
       toast.warning(frozen ?? joinGameRefusalText(err));
+      if (frozen) showMaintenanceBreakDialog({ tournamentName: 'Lightning' });
     } finally {
       if (ownsPage()) {
         activeJoin.current = null;

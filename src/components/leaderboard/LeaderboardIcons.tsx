@@ -20,27 +20,27 @@ export function TrophyCrestIcon({ className = '' }: { className?: string }) {
           gradientUnits="userSpaceOnUse"
         >
           <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="40%" stopColor="#B8CADC" />
-          <stop offset="100%" stopColor="#5C7086" />
+          <stop offset="38%" stopColor="#C8D8E8" />
+          <stop offset="100%" stopColor="#586C82" />
         </linearGradient>
       </defs>
       <path
         d="M8.5 5H19.5V10.8C19.5 13.95 17.04 16.5 14 16.5C10.96 16.5 8.5 13.95 8.5 10.8V5Z"
         fill="url(#lb-trophy-metal)"
-        stroke="#E4EFFA"
+        stroke="#ECF4FC"
         strokeWidth="1.1"
       />
       <path
         d="M8.5 6.8H5.4C5.4 9.8 6.6 11.4 8.6 11.8M19.5 6.8H22.6C22.6 9.8 21.4 11.4 19.4 11.8"
-        stroke="#C4D4E6"
+        stroke="#C8D8E8"
         strokeWidth="1.35"
         strokeLinecap="round"
       />
-      <path d="M14 16.5V20.5" stroke="#D2E0EE" strokeWidth="2.1" strokeLinecap="round" />
+      <path d="M14 16.5V20.5" stroke="#D5E3F0" strokeWidth="2.1" strokeLinecap="round" />
       <path
         d="M9.8 20.8H18.2L19.4 23.5H8.6L9.8 20.8Z"
         fill="url(#lb-trophy-metal)"
-        stroke="#E4EFFA"
+        stroke="#ECF4FC"
         strokeWidth="0.9"
       />
     </svg>
@@ -66,28 +66,28 @@ export function GoldTrophyIcon({ className = '' }: { className?: string }) {
           y2="22"
           gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0%" stopColor="#FFF5C4" />
-          <stop offset="45%" stopColor="#F0BC4C" />
-          <stop offset="100%" stopColor="#8F5E14" />
+          <stop offset="0%" stopColor="#FFF7C8" />
+          <stop offset="42%" stopColor="#F2BE4B" />
+          <stop offset="100%" stopColor="#8A5910" />
         </linearGradient>
       </defs>
       <path
         d="M7 3.8H17V9.4C17 12.2 14.76 14.5 12 14.5C9.24 14.5 7 12.2 7 9.4V3.8Z"
         fill="url(#lb-gold-trophy)"
-        stroke="#FFECB0"
+        stroke="#FFEFB8"
         strokeWidth="1.1"
       />
       <path
         d="M7 5.8H4.4C4.4 8.7 5.5 10.2 7.2 10.5M17 5.8H19.6C19.6 8.7 18.5 10.2 16.8 10.5"
-        stroke="#F0BC4C"
+        stroke="#F2BE4B"
         strokeWidth="1.3"
         strokeLinecap="round"
       />
-      <path d="M12 14.5V18" stroke="#F0BC4C" strokeWidth="2" strokeLinecap="round" />
+      <path d="M12 14.5V18" stroke="#F2BE4B" strokeWidth="2" strokeLinecap="round" />
       <path
         d="M8.4 18.4H15.6L16.6 21H7.4L8.4 18.4Z"
         fill="url(#lb-gold-trophy)"
-        stroke="#FFECB0"
+        stroke="#FFEFB8"
         strokeWidth="0.9"
       />
     </svg>
@@ -98,18 +98,18 @@ export function HeaderChevronWing({ side }: { side: 'left' | 'right' }) {
   return (
     <svg
       className={`lb-title-wing lb-title-wing--${side}`}
-      viewBox="0 0 42 26"
+      viewBox="0 0 46 28"
       width="34"
       height="22"
       fill="none"
       aria-hidden="true"
       style={side === 'right' ? { transform: 'scaleX(-1)' } : undefined}
     >
-      <path d="M0 13H26" stroke="#3FA3D9" strokeOpacity="0.45" strokeWidth="1" />
-      <path d="M14 5L26 13L14 21" stroke="#65D8FF" strokeOpacity="0.4" strokeWidth="1" />
+      <path d="M0 14H28" stroke="#4CAEE0" strokeOpacity="0.45" strokeWidth="1" />
+      <path d="M10 6L24 14L10 22" stroke="#5CC9F5" strokeOpacity="0.34" strokeWidth="1" />
       <path
-        d="M36 3L27 13L36 23"
-        stroke="#7EDBFF"
+        d="M40 3L29 14L40 25"
+        stroke="#88DFFF"
         strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -164,6 +164,59 @@ export function ChevronIcon({
   );
 }
 
+const SHIELD_GRADIENTS: Record<
+  'hero' | 'gold' | 'silver' | 'bronze' | 'steel',
+  {
+    outerTop: string;
+    outerBot: string;
+    innerTop: string;
+    innerBot: string;
+    stroke: string;
+    wing: string;
+  }
+> = {
+  hero: {
+    outerTop: '#96B5D4',
+    outerBot: '#294260',
+    innerTop: '#244568',
+    innerBot: '#0F1F35',
+    stroke: '#DCEAF8',
+    wing: '#BCD4EC',
+  },
+  gold: {
+    outerTop: '#FFE9A3',
+    outerBot: '#8A5B10',
+    innerTop: '#9E701B',
+    innerBot: '#462C06',
+    stroke: '#FFF0BA',
+    wing: '#F7CE66',
+  },
+  silver: {
+    outerTop: '#F0F6FC',
+    outerBot: '#55677B',
+    innerTop: '#63788E',
+    innerBot: '#273445',
+    stroke: '#F4F9FF',
+    wing: '#D4E1EE',
+  },
+  bronze: {
+    outerTop: '#FFC796',
+    outerBot: '#743B16',
+    innerTop: '#8C4C22',
+    innerBot: '#3C1D0B',
+    stroke: '#FFD2A8',
+    wing: '#EA9F64',
+  },
+  steel: {
+    outerTop: '#4A5F78',
+    outerBot: '#1B283A',
+    innerTop: '#1A293E',
+    innerBot: '#0C1422',
+    stroke: '#8197B0',
+    wing: '#8197B0',
+  },
+};
+
 export function RankShield({
   rank,
   label,
@@ -183,47 +236,109 @@ export function RankShield({
           : rank === 3
             ? 'bronze'
             : 'steel';
-  const hasWings = tier === 'hero' || tier === 'gold' || tier === 'silver' || tier === 'bronze';
+  const hasWings = tier !== 'steel';
+  const pal = SHIELD_GRADIENTS[tier];
+  const uid = `lb-sh-${tier}-${size}`;
 
   return (
     <span className={`lb-shield lb-shield--${tier} lb-shield--${size}`}>
       {hasWings ? (
-        <svg className="lb-shield-bg" viewBox="0 0 60 50" fill="none" aria-hidden="true">
-          {/* Left & Right Metallic Laurel Wings */}
+        <svg className="lb-shield-bg" viewBox="0 0 64 52" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient
+              id={`${uid}-o`}
+              x1="16"
+              y1="3"
+              x2="48"
+              y2="48"
+              gradientUnits="userSpaceOnUse"
+            >
+              <stop offset="0%" stopColor={pal.outerTop} />
+              <stop offset="100%" stopColor={pal.outerBot} />
+            </linearGradient>
+            <linearGradient
+              id={`${uid}-i`}
+              x1="20"
+              y1="7"
+              x2="44"
+              y2="44"
+              gradientUnits="userSpaceOnUse"
+            >
+              <stop offset="0%" stopColor={pal.innerTop} />
+              <stop offset="100%" stopColor={pal.innerBot} />
+            </linearGradient>
+          </defs>
+          {/* Sculpted Laurel Wings */}
           <path
-            d="M11 12L4 15L8 20L5 25L10 29L8 34L15 36"
+            d="M12 11L3 14.5L9 19.5L4.5 24.5L10.5 29L7.5 34.5L16.5 37.5"
             className="lb-shield-wing"
-            strokeWidth="2"
+            stroke={pal.wing}
+            strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
           <path
-            d="M49 12L56 15L52 20L55 25L50 29L52 34L45 36"
+            d="M52 11L61 14.5L55 19.5L59.5 24.5L53.5 29L56.5 34.5L47.5 37.5"
             className="lb-shield-wing"
-            strokeWidth="2"
+            stroke={pal.wing}
+            strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
           {/* Outer Beveled Shield Crest */}
           <path
-            d="M30 3L48 10V24.5C48 35.2 40.3 42.3 30 46.8C19.7 42.3 12 35.2 12 24.5V10L30 3Z"
-            className="lb-shield-fill"
+            d="M32 3L50 10V25C50 35.8 42.3 43.2 32 47.8C21.7 43.2 14 35.8 14 25V10L32 3Z"
+            fill={`url(#${uid}-o)`}
+            stroke={pal.stroke}
+            strokeWidth="1.6"
           />
-          {/* Inner Metallic Rim */}
+          {/* Inner Recessed Metallic Shield */}
           <path
-            d="M30 6.5L44.5 12.2V24.2C44.5 32.8 38.2 38.7 30 42.4C21.8 38.7 15.5 32.8 15.5 24.2V12.2L30 6.5Z"
-            className="lb-shield-inner"
+            d="M32 6.8L46.4 12.5V24.6C46.4 33.4 40.1 39.4 32 43.2C23.9 39.4 17.6 33.4 17.6 24.6V12.5L32 6.8Z"
+            fill={`url(#${uid}-i)`}
+            stroke={pal.outerTop}
+            strokeOpacity="0.65"
+            strokeWidth="1.1"
           />
         </svg>
       ) : (
         <svg className="lb-shield-bg" viewBox="0 0 44 48" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient
+              id={`${uid}-o`}
+              x1="8"
+              y1="3"
+              x2="36"
+              y2="45"
+              gradientUnits="userSpaceOnUse"
+            >
+              <stop offset="0%" stopColor={pal.outerTop} />
+              <stop offset="100%" stopColor={pal.outerBot} />
+            </linearGradient>
+            <linearGradient
+              id={`${uid}-i`}
+              x1="10"
+              y1="7"
+              x2="34"
+              y2="41"
+              gradientUnits="userSpaceOnUse"
+            >
+              <stop offset="0%" stopColor={pal.innerTop} />
+              <stop offset="100%" stopColor={pal.innerBot} />
+            </linearGradient>
+          </defs>
           <path
             d="M22 3L39 10V24C39 34.2 31.8 41.2 22 45.2C12.2 41.2 5 34.2 5 24V10L22 3Z"
-            className="lb-shield-fill"
+            fill={`url(#${uid}-o)`}
+            stroke={pal.stroke}
+            strokeWidth="1.6"
           />
           <path
-            d="M22 6.5L35.8 12.2V23.8C35.8 32 30 37.8 22 41.2C14 37.8 8.2 32 8.2 23.8V12.2L22 6.5Z"
-            className="lb-shield-inner"
+            d="M22 6.8L35.6 12.4V23.8C35.6 31.9 29.8 37.6 22 41C14.2 37.6 8.4 31.9 8.4 23.8V12.4L22 6.8Z"
+            fill={`url(#${uid}-i)`}
+            stroke="#94AFCB"
+            strokeOpacity="0.35"
+            strokeWidth="1"
           />
         </svg>
       )}
@@ -251,10 +366,6 @@ function smoothSvgPath(pts: { x: number; y: number }[]): string {
   return d;
 }
 
-/**
- * Compact 7-day smooth Bezier sparkline built from the player's real period
- * value and rank movement direction.
- */
 export function StandingSparkline({
   value,
   change,
@@ -309,11 +420,10 @@ export function StandingSparkline({
       >
         <defs>
           <linearGradient id="lb-spark-area" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#00E5FF" stopOpacity="0.32" />
+            <stop offset="0%" stopColor="#00E5FF" stopOpacity="0.34" />
             <stop offset="100%" stopColor="#00E5FF" stopOpacity="0.01" />
           </linearGradient>
         </defs>
-        {/* Horizontal & vertical subtle gridlines matching mockup */}
         <line x1="6" y1="12" x2="162" y2="12" className="lb-spark-grid" />
         <line x1="6" y1="26" x2="162" y2="26" className="lb-spark-grid" />
         <line x1="6" y1="40" x2="162" y2="40" className="lb-spark-grid" />
