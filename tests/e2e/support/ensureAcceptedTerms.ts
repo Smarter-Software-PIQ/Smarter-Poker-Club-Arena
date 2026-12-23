@@ -3,24 +3,6 @@ import { TERMS_REVISION } from '../../../src/components/legal/legalDates';
 
 type TermsGateStatus = 'accepted' | 'not_accepted' | 'unknown';
 
-/**
- * True for a read that carries the player's Terms acceptance. The guard asks
- * `profiles` for the two columns itself, or shares the whole own-profile read
- * (`get_my_full_profile`) when that one is already in flight (src/lib/ownProfile.ts).
- */
-export function isTermsRead(method: string, address: string): boolean {
-  const url = new URL(address);
-  const columns = (url.searchParams.get('select') ?? '').split(',').map((column) => column.trim());
-  const carriesTerms = ['club_arena_tos_accepted_at', 'club_arena_tos_revision'].every((column) =>
-    columns.includes(column)
-  );
-  if (!carriesTerms) return false;
-  return (
-    (method === 'GET' && url.pathname === '/rest/v1/profiles') ||
-    (method === 'POST' && url.pathname === '/rest/v1/rpc/get_my_full_profile')
-  );
-}
-
 const DECIDED_TERMS_SELECTOR = '[data-tos-gate-status]:not([data-tos-gate-status="checking"])';
 
 async function waitForTermsDecision(page: Page, timeout = 60_000): Promise<TermsGateStatus> {
@@ -43,6 +25,23 @@ async function waitForTermsDecision(page: Page, timeout = 60_000): Promise<Terms
  * profile column again; neither a hidden DOM mutation nor a client-only state
  * flip can satisfy this preflight.
  */
+/**
+ * True when a PostgREST `GET /rest/v1/profiles` URL requests both canonical
+ * Terms Of Service columns (whether standalone or coalesced into the shared
+ * `ownProfile` select introduced in PR #14013).
+ */
+export function isCanonicalTosProfileReadUrl(rawUrl: string): boolean {
+  const url = new URL(rawUrl);
+  if (url.pathname !== '/rest/v1/profiles') return false;
+  const columns = new Set(
+    (url.searchParams.get('select') ?? '')
+      .split(',')
+      .map((column) => column.trim())
+      .filter(Boolean)
+  );
+  return columns.has('club_arena_tos_accepted_at') && columns.has('club_arena_tos_revision');
+}
+
 export async function ensureAcceptedTerms(page: Page): Promise<boolean> {
   const status = await waitForTermsDecision(page);
   if (status === 'accepted') return false;
@@ -100,7 +99,7 @@ export async function ensureAcceptedTerms(page: Page): Promise<boolean> {
   const verification = await page.context().newPage();
   try {
     const canonicalRead = verification.waitForResponse(
-      (result) => isTermsRead(result.request().method(), result.url()),
+      (result) => result.request().method() === 'GET' && isCanonicalTosProfileReadUrl(result.url()),
       { timeout: remaining() }
     );
     const [, profileResponse] = await Promise.all([
