@@ -1,4 +1,5 @@
 import { detachPlain } from '../lib/detachPlain.js';
+import { packRuntimeSettings } from './runtimeSettings/packed.js';
 import { SUPERSEDED } from '../lib/abortedWork.js';
 import type { HorseVpipDecisionInputs } from './HorsePublicActionNode.js';
 import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
@@ -512,7 +513,11 @@ export abstract class ServerTableEngineBase {
     const fields: Record<string, unknown> = {};
     for (const k of Object.keys(self)) {
       if (k.startsWith('currentHand')) {
-        fields[k] = ServerTableEngineBase.cloneContinuationValue(self[k]);
+        // The settings cannot change during a hand: one short text per version, not every setting on every action.
+        fields[k] =
+          k === 'currentHandRuntimeSettings'
+            ? packRuntimeSettings(self[k])
+            : ServerTableEngineBase.cloneContinuationValue(self[k]);
       }
     }
     return {
