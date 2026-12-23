@@ -1112,6 +1112,7 @@ function DiamondPlinkoGame() {
           stakeChips={
             result.diamonds_per_chip > 0 ? result.bet_diamonds / result.diamonds_per_chip : null
           }
+          playOut={result.payout_version === 5}
           detail={
             incremental?.guarantee_top_up_chips
               ? `${result.drops.length} Drops Completed. Guarantee Added ${gameChips(incremental.guarantee_top_up_chips)} Chips.`
