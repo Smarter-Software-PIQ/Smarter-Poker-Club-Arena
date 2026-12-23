@@ -28,17 +28,8 @@
 --   9. Dynamic taper collapse window (75% of taper_minutes) in fn_cash_lightning_taper_health
 --      and bounded LIMIT 2000 retention DELETE in fn_lightning_prime_time_check.
 --
--- @live-proof: public.fn_cash_cluster_human_demand(uuid,timestamp with time zone) = bfd2b3beb94c3f5dd97c61afcc4cf7bc
--- @live-proof: public.fn_ca_horse_lightning_pool_room(uuid,uuid) = 22a89594d968e4d33e776cde8e8bdf80
--- @live-proof: public.fn_cash_prime_time_census(uuid) = a3809d2420be7a3f05936ce1d5463d8b
--- @live-proof: public.fn_cash_lightning_taper_health(uuid,text,jsonb,timestamp with time zone) = c9783e3e5f8208543e3a0638ba51bc5d
--- @live-proof: public.fn_cash_lightning_morning_digest(date) = bf55adccb00113d5221b04362cb50006
--- @live-proof: public.fn_cash_lightning_dormant_demand(integer) = 52d0b16cd3649effca058fb25ede17db
--- @live-proof: public.fn_lightning_prime_time_check() = 239a3680a4eca5eca367c54df80bf917
--- @live-proof: public.fn_lightning_alert_raise(text,uuid,text,text,text,jsonb) = 25b1578be118c9ccc17ad2c8d128381e
--- @live-proof: public.fn_lightning_prime_time_evening_report(date) = bb3199c098431408e4b5d6f0e1f8e84b
--- @live-proof: public.fn_ca_lightning_reap_orphaned_sessions(text,timestamp with time zone,integer) = 7e78ab54d726c4adf1a06ba371803c6c
--- @live-proof: public.fn_lightning_prime_time_lobby_read(uuid,uuid,timestamp with time zone) = ab7958a3be649c293989e053170b7678
+-- @live-proof: md5(pg_get_functiondef('public.fn_cash_cluster_human_demand(uuid,timestamp with time zone)'::regprocedure)) = 'bfd2b3beb94c3f5dd97c61afcc4cf7bc' AND md5(pg_get_functiondef('public.fn_ca_horse_lightning_pool_room(uuid,uuid)'::regprocedure)) = '22a89594d968e4d33e776cde8e8bdf80' AND md5(pg_get_functiondef('public.fn_cash_prime_time_census(uuid)'::regprocedure)) = 'a3809d2420be7a3f05936ce1d5463d8b' AND md5(pg_get_functiondef('public.fn_cash_lightning_taper_health(uuid,text,jsonb,timestamp with time zone)'::regprocedure)) = 'c9783e3e5f8208543e3a0638ba51bc5d' AND md5(pg_get_functiondef('public.fn_cash_lightning_morning_digest(date)'::regprocedure)) = 'bf55adccb00113d5221b04362cb50006' AND md5(pg_get_functiondef('public.fn_cash_lightning_dormant_demand(integer)'::regprocedure)) = '52d0b16cd3649effca058fb25ede17db' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) = '239a3680a4eca5eca367c54df80bf917' AND md5(pg_get_functiondef('public.fn_lightning_alert_raise(text,uuid,text,text,text,jsonb)'::regprocedure)) = '25b1578be118c9ccc17ad2c8d128381e' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_evening_report(date)'::regprocedure)) = 'bb3199c098431408e4b5d6f0e1f8e84b' AND md5(pg_get_functiondef('public.fn_ca_lightning_reap_orphaned_sessions(text,timestamp with time zone,integer)'::regprocedure)) = '7e78ab54d726c4adf1a06ba371803c6c' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_lobby_read(uuid,uuid,timestamp with time zone)'::regprocedure)) = 'ab7958a3be649c293989e053170b7678' AND EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_index i ON i.indexrelid = c.oid WHERE n.nspname = 'public' AND c.relname = 'idx_lightning_pool_session_player_id' AND i.indisvalid) AND EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_index i ON i.indexrelid = c.oid WHERE n.nspname = 'public' AND c.relname = 'idx_cash_player_session_cluster_opened' AND i.indisvalid)
+-- @nullable: cash_player_session.cluster_id
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_lightning_pool_session_player_id
   ON public.lightning_pool_session (player_id);
@@ -48,6 +39,29 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_cash_player_session_cluster_opened
   WHERE cluster_id IS NOT NULL;
 
 BEGIN;
+
+-- Verify concurrent preamble indexes are present and valid (indisvalid = true).
+DO $assert_concurrent_indexes$
+DECLARE
+  v_idx text;
+  v_valid boolean;
+BEGIN
+  FOREACH v_idx IN ARRAY ARRAY[
+    'idx_lightning_pool_session_player_id',
+    'idx_cash_player_session_cluster_opened'
+  ] LOOP
+    SELECT i.indisvalid INTO v_valid
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_index i ON i.indexrelid = c.oid
+     WHERE n.nspname = 'public'
+       AND c.relname = v_idx;
+    IF v_valid IS DISTINCT FROM true THEN
+      RAISE EXCEPTION 'Concurrent preamble index public.% is missing or invalid (indisvalid=%)',
+        v_idx, coalesce(v_valid::text, 'NULL');
+    END IF;
+  END LOOP;
+END $assert_concurrent_indexes$;
 
 -- Pre-image MD5 guards verified live on production (2026-12-22T20:27Z).
 DO $preimage_guard$
