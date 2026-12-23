@@ -19781,7 +19781,7 @@ function LiveTablePage({
                 }));
                 if (data.payload?.active) {
                   setAnnouncement({ type: 'hand_for_hand', data: data.payload });
-                  toast?.info?.('Hand-for-hand play activated - bubble approaching');
+                  toast?.info?.('Hand-For-Hand Play Activated. Bubble Approaching.');
                 }
               } else if (data?.type === 'final_table') {
                 // DEAD-WIRING FIX 2026-08-15: the server has always broadcast
@@ -30610,8 +30610,9 @@ function LiveTablePage({
     hotkeys: desktopPrefs.hotkeys,
     onToggleCheatSheet: () => setShowDesktopShortcutSheet((v) => !v),
     onFixDisplay: () => {
-      triggerDesktopDisplayRepair();
-      toast?.success?.('Display Refreshed');
+      desktopFit.repairDisplay();
+      desktopFit.dismissZoomHint();
+      handleResyncTable({ toastMessage: 'Display Refreshed' });
     },
     onToggleTournamentDock: () => {
       if (!tableState.isTournament || !tableState.tournamentId) return;
