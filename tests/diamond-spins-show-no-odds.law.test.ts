@@ -9,15 +9,20 @@
  * host's Lifetime Game Averages (average return, average crash point, losses).
  *
  * The server still sends its probability fields and the client still verifies
- * them (src/utils/wheelAward.ts, src/utils/wheelFairness.ts): that contract is
- * untouched and is what keeps the games provable. What a PLAYER PAGE may not do
+ * them (the wheelAward and wheelFairness utilities): that contract is untouched and is what keeps the games provable. What a PLAYER PAGE may not do
  * is print a chance, an average or a return. Operator pages are not in scope.
  *
  * Registry: docs/laws.d/diamond-spins-show-no-odds.md
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import fixture from './fixtures/diamond-spins/wheel-v6-postgres-receipts.json';
+import { assertWheelAward } from '../src/utils/wheelAward';
+import { verifyWheelReceiptFairness } from '../src/utils/wheelFairness';
+import { parseWheelSpinReceipt } from '../src/services/DiamondWheelService';
+
+vi.mock('../src/lib/supabase', () => ({ supabase: {} }));
 
 const ROOT = join(__dirname, '..');
 /** Source without comments: history may be explained, never printed. */
@@ -63,9 +68,25 @@ describe('diamond spins show a player no odds', () => {
     expect(existsSync(join(ROOT, 'src/components/games/GameLifetimeAverages.tsx'))).toBe(false);
   });
 
-  it('the server contract and its verifier are untouched: odds stay internal, not unverified', () => {
-    // The wheel still refuses an award whose stated probabilities do not add up.
-    expect(code('src/utils/wheelAward.ts')).toMatch(/probability/i);
-    expect(code('src/utils/wheelFairness.ts')).toMatch(/probability/i);
+  /* THE ODDS ARE HIDDEN, NOT UNVERIFIED. The real verifiers are run on receipts
+     PostgreSQL sealed: the honest one passes, and the same receipt with one
+     stated probability changed is refused. Reading the verifiers' text could
+     not tell a check that runs from a check that is merely written. */
+  it('a sealed receipt still verifies, and one with a changed probability is refused', async () => {
+    const raw = Object.values(fixture.receipts as unknown as Record<string, object>).find(
+      (receipt) => 'secondary' in receipt && receipt.secondary
+    );
+    expect(raw, 'the fixture holds an upgraded spin').toBeTruthy();
+    // The same door every live spin comes through; it runs assertWheelAward.
+    const upgraded = parseWheelSpinReceipt(raw);
+    expect((await verifyWheelReceiptFairness(upgraded)).fair).toBe(true);
+
+    const main = structuredClone(upgraded);
+    main.segments![0].probability += 0.01;
+    expect((await verifyWheelReceiptFairness(main)).fair).toBe(false);
+
+    const upgrade = structuredClone(upgraded);
+    upgrade.secondary!.segments[0].probability += 0.01;
+    expect(() => assertWheelAward(upgrade)).toThrow('The Wheel Award Could Not Be Confirmed');
   });
 });
