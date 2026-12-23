@@ -173,7 +173,7 @@ describe('an unplayed Diamond Spins game pays its guarantee after a day', () => 
       `REVOKE ALL ON FUNCTION ${FN}(integer) FROM PUBLIC, anon, authenticated;`
     );
     expect(sql).toContain(`GRANT EXECUTE ON FUNCTION ${FN}(integer) TO service_role;`);
-    expect(sql).toContain(`SELECT cron.schedule('${JOB}', '7-59/10 * * * *',`);
+    expect(sql).toContain(`SELECT cron.schedule('${JOB}', '2-59/10 * * * *',`);
     expect(sql).toContain(`VALUES ('cron', '${JOB}',`);
     for (const table of ['diamond_spins_unplayed_settlements', 'diamond_choice_round_moves']) {
       expect(sql).toContain(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;`);

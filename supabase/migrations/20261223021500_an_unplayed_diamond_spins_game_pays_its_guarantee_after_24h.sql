@@ -572,7 +572,7 @@ INSERT INTO public.ca_guard_inventory (kind, object_a, note)
 VALUES ('cron', 'diamond-spins-unplayed-games-24h',
         'owner rule 2026-12-22: an unplayed Diamond Spins game pays its 150% guarantee (or is voided) 24 hours after it was won (20261223021500)');
 
-SELECT cron.schedule('diamond-spins-unplayed-games-24h', '7-59/10 * * * *',
+SELECT cron.schedule('diamond-spins-unplayed-games-24h', '2-59/10 * * * *',
   $job$SET statement_timeout = '45s'; SET lock_timeout = '5s'; SELECT public.fn_diamond_spins_expire_unplayed(100);$job$);
 
 COMMIT;

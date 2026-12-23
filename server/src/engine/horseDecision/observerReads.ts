@@ -92,8 +92,27 @@ export interface HorseObserverReadReceipt {
   readonly historyHands?: number;
   readonly historyCapped?: boolean;
 }
+/**
+ * WHICH VIEW A DECISION READ (2026-12-22, PLO lead-24 worker membug25). RECORD ONLY: the decision record's `om`.
+ * A Horse's memory of an opponent is the observer view its decision ran in, and nothing in the stored record said
+ * which view that was or why it was empty, so a hand count that fell inside one boot could not be told from a new
+ * view (docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md). Built from values run() already
+ * holds, after the view is chosen; nothing reads it to decide.
+ *   v: the view's serial on this worker since the boot (0 = no resident view: the decision ran on an empty one)
+ *   d: the read receipt's disposition
+ *   n: the view's dealt count (0 when there is no context)
+ *   h: the own public history window loaded into the view, in hands (-1 = none loaded, -2 = still pending)
+ */
+export interface HorseObserverViewNote {
+  readonly v: number;
+  readonly d: HorseObserverReadReceipt['disposition'];
+  readonly n: number;
+  readonly h: number;
+}
 type Entry = {
   readonly context: HorseObserverReadContext;
+  /** RECORD ONLY: this view's serial on this worker since the boot (HorseObserverViewNote.v). */
+  serial?: number;
   state: HorseMindSandbox;
   observedAt: number;
   /** Last time this horse actually decided through this entry (run), ms. */
@@ -135,8 +154,11 @@ export class HorseObserverReads {
       boundary: { observedAt: number };
       receipt: HorseObserverReadReceipt;
       historyAckDigest: string | null;
+      note: HorseObserverViewNote;
     }
   >();
+  /** RECORD ONLY: the serial the next new view gets (HorseObserverViewNote.v); never read to decide. */
+  private viewSerial = 0;
   /**
    * OBSERVER MEMORY IS BOUNDED BY USE, NOT BY ARRIVAL (2026-11-05).
    *
@@ -608,6 +630,7 @@ export class HorseObserverReads {
       state.winnerReads = this.winnerBankFor(context).state;
       entry = {
         context: Object.freeze({ ...context }),
+        serial: ++this.viewSerial,
         state,
         observedAt: 0,
         lastRunAtMs: at,
@@ -662,6 +685,8 @@ export class HorseObserverReads {
     // while losing the dedupe keys that made those counters meaningful.
     if (HorseObserverReads.overCapacity(entry)) {
       HorseObserverReads.capacityReset(entry, winnerBank);
+      // RECORD ONLY: an emptied view is a new view to the decision record (HorseObserverViewNote.v).
+      if (historyEntry) historyEntry.serial = ++this.viewSerial;
       disposition = 'capacity_reset';
     }
     if (historyEntry) {
@@ -1036,6 +1061,12 @@ export class HorseObserverReads {
           : {}),
       }),
       historyAckDigest: historyEntry?.historyAckDigest ?? null,
+      note: Object.freeze({
+        v: historyEntry?.serial ?? 0,
+        d: pooled && disposition === 'independent' ? 'pooled_public' : disposition,
+        n: entry.context?.dealtCount ?? 0,
+        h: history ? history.hands : historyEntry?.historyPhase === 'pending' ? -2 : -1,
+      }),
     });
     if (entry.context && anchor.status === 'anchored') {
       const key = horseHandAnchorKey(anchor);
@@ -1074,6 +1105,10 @@ export class HorseObserverReads {
   }
   receipt(request: FastHorseDecisionRequest): HorseObserverReadReceipt | null {
     return this.requests.get(request)?.receipt ?? null;
+  }
+  /** RECORD ONLY: which view run(request, ...) read (the decision record's `om`); null when run() did not execute. */
+  viewNote(request: FastHorseDecisionRequest): HorseObserverViewNote | null {
+    return this.requests.get(request)?.note ?? null;
   }
   historyAcknowledgement(request: FastHorseDecisionRequest): string | null {
     return this.requests.get(request)?.historyAckDigest ?? null;
@@ -1213,6 +1248,7 @@ export class HorseObserverReads {
       if (HorseObserverReads.overCapacity(entry)) {
         const wb = this.sharedWinnerBanks.get(HorseObserverReads.winnerBankKey(entry.context));
         HorseObserverReads.capacityReset(entry, wb);
+        entry.serial = ++this.viewSerial; // record only (HorseObserverViewNote.v)
       }
     }
     this.unlinkFromHands(idleEvicted);

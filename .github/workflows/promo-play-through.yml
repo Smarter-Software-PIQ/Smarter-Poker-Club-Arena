@@ -71,6 +71,8 @@ jobs:
             scripts/ci/test-signup-promo-identity.py
             tests/fixtures/signup-promo-identity/**
             scripts/ci/test-promo-play-through.py
+            scripts/ci/test-promo-engine.py
+            tests/sql/promo-engine.sql
             scripts/ci/test-promo-activation.py
             scripts/ci/test-promo-p2-player-live-refresh.py
             scripts/ci/test-promo-profit*.py
@@ -199,6 +201,9 @@ jobs:
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-signup-promo-identity.py --output artifacts/signup-promo-identity
+      - name: The promo engine pays one claim once, from one verdict, inside its budget
+        if: steps.relevant.outputs.run == 'true'
+        run: python3 -B scripts/ci/test-promo-engine.py --pg-bin /usr/lib/postgresql/17/bin
       - name: Promo fees preserve gross rake and exclude free earnings
         if: steps.relevant.outputs.run == 'true'
         run: python3 -B scripts/ci/test-promo-fee-basis.py --pg-bin /usr/lib/postgresql/17/bin --output artifacts/promo-fee-basis
