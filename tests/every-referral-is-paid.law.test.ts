@@ -243,6 +243,20 @@ describe('a referral reward waits for a verified member, and is really paid (202
     );
   });
 
+  it('records a referrer saved on the account on every settling event (2026-12-22)', () => {
+    const event = latest('smarter_private.referral_settle_if_waiting');
+    // Recorded before the pending check, so the same event can pay it.
+    const recorded = event.indexOf('INSERT INTO public.referrals');
+    expect(recorded).toBeGreaterThan(0);
+    expect(event.indexOf("r.status = 'pending'")).toBeGreaterThan(recorded);
+    expect(event).toMatch(/smarter_private\.signup_record_referrer\(u\.id\)/);
+    // Bound by the server, or a new account: an old one cannot name a referrer later.
+    expect(event).toMatch(
+      /raw_app_meta_data \? 'signup_referral' OR u\.created_at > now\(\) - interval '30 days'/
+    );
+    expect(event).toMatch(/a\.inviter_id = p\.id AND a\.status = 'blocked'/);
+  });
+
   it('lets no browser write a referral', () => {
     const files = readdirSync(DIR).filter((f) => f.endsWith('.sql') && f >= '20261222202526');
     const all = files.map((f) => readFileSync(join(DIR, f), 'utf8')).join('\n');
