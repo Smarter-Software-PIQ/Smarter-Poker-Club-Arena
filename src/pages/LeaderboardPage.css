@@ -1103,7 +1103,7 @@
 .leaderboard-page .leaderboard-entry {
   position: relative;
   display: grid;
-  grid-template-columns: 38px 38px minmax(0, 1fr) 92px auto;
+  grid-template-columns: 38px 38px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   min-height: 64px;
@@ -1123,16 +1123,13 @@
     transform 0.18s ease;
 }
 
-.leaderboard-page .podium-section .podium-place {
-  margin-bottom: 0;
+.leaderboard-page .podium-place:has(.entry-rate),
+.leaderboard-page .leaderboard-entry:has(.entry-rate) {
+  grid-template-columns: 38px 38px minmax(0, 1fr) 92px auto;
 }
 
-.leaderboard-page .podium-place:hover,
-.leaderboard-page .leaderboard-entry:hover {
-  border-color: rgba(0, 229, 255, 0.48);
-  box-shadow:
-    inset 0 1px 0 rgba(226, 240, 255, 0.18),
-    0 8px 20px rgba(0, 0, 0, 0.55);
+.leaderboard-page .podium-section .podium-place {
+  margin-bottom: 0;
 }
 
 /* Rank #1 Gold Metallic Row */
@@ -1217,22 +1214,22 @@
 .leaderboard-page .entry-info {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
+  overflow: hidden;
 }
 
 .leaderboard-page .entry-name,
 .leaderboard-page .player-name {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
+  display: block;
   color: var(--lb-text-primary);
   font:
-    700 14px/1.2 'Roboto Condensed',
+    700 13.5px/1.25 'Roboto Condensed',
     Inter,
     sans-serif;
   letter-spacing: 0.02em;
   overflow-wrap: anywhere;
+  min-height: 2.5em;
 }
 
 .leaderboard-page .current-user .entry-name,
@@ -1887,9 +1884,14 @@
 
   .leaderboard-page .podium-place,
   .leaderboard-page .leaderboard-entry {
-    grid-template-columns: 34px 34px minmax(0, 1fr) 74px auto;
+    grid-template-columns: 34px 34px minmax(0, 1fr) auto;
     gap: 7px;
     padding: 9px 10px 9px 9px;
+  }
+
+  .leaderboard-page .podium-place:has(.entry-rate),
+  .leaderboard-page .leaderboard-entry:has(.entry-rate) {
+    grid-template-columns: 34px 34px minmax(0, 1fr) 74px auto;
   }
 
   .leaderboard-page .entry-avatar {
@@ -1965,9 +1967,14 @@
 
   .leaderboard-page .podium-place,
   .leaderboard-page .leaderboard-entry {
-    grid-template-columns: 42px 40px minmax(0, 1fr) 136px 108px;
+    grid-template-columns: 42px 40px minmax(0, 1fr) 108px;
     gap: 12px;
     padding: 11px 16px 11px 14px;
+  }
+
+  .leaderboard-page .podium-place:has(.entry-rate),
+  .leaderboard-page .leaderboard-entry:has(.entry-rate) {
+    grid-template-columns: 42px 40px minmax(0, 1fr) 136px 108px;
   }
 
   .leaderboard-page .tournament-stats-header {
