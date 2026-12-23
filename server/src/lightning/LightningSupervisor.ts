@@ -96,6 +96,7 @@ import { RateLimitedLog } from './RateLimitedLog.js';
 import type { LightningHosting } from './LightningRegistry.js';
 import { lightningFrontTable } from '../services/supabase/lightningAnchor.js';
 import { lightningPoolVpipJudge, type LightningPoolVpipJudge } from './LightningPoolVpipJudge.js';
+import { lightningConsecutiveTimeouts } from './LightningConsecutiveTimeouts.js';
 
 export interface LightningSupervisorDeps {
   /** This process's anchor-table presence (GameServer's engines). */
@@ -612,6 +613,21 @@ export class LightningSupervisor {
       const out = await lightningConfig(this.rpc, clusterId);
       if (!this.running || generation !== this.generation) return;
       if (out.status !== 'ok') {
+        if (out.status === 'error') {
+          const existing = this.workers.get(clusterId);
+          if (existing) {
+            // Transient RPC/DB error reading config must never tear down an
+            // already-running worker and void live hands in flight.
+            qualifying.set(clusterId, existing.currentConfig);
+            if (this.failureLog.shouldLog('config:' + clusterId)) {
+              this.logger.error(
+                `[LightningSupervisor] config for ${clusterId} transiently unreadable (error); keeping running worker`,
+                out.error
+              );
+            }
+            continue;
+          }
+        }
         if (out.status !== 'unavailable' && this.failureLog.shouldLog('config:' + clusterId)) {
           this.logger.error(
             `[LightningSupervisor] config for ${clusterId} unreadable (${out.status}); treated as off`,
@@ -642,6 +658,7 @@ export class LightningSupervisor {
       );
       this.tellStatus(clusterId, null);
       this.vpipJudge.resetCluster(clusterId);
+      lightningConsecutiveTimeouts.resetCluster(clusterId);
       await worker.stop();
       // After LIGHTNING -> MUST_MOVE nothing is left to abandon: the commit
       // waited for every hand to settle. Lightning switched off never lands
@@ -697,6 +714,7 @@ export class LightningSupervisor {
     const onFrozen = (id: string): void => {
       if (this.workers.get(id) === worker) this.workers.delete(id);
       this.vpipJudge.resetCluster(id);
+      lightningConsecutiveTimeouts.resetCluster(id);
       this.metrics.setWorkers(this.workers.size);
       void worker.stop().catch(() => undefined);
       void hosting?.abortCluster(id, 'cluster_frozen').catch(() => undefined);
@@ -769,7 +787,10 @@ export class LightningSupervisor {
     const workers = [...this.workers.values()];
     this.workers.clear();
     this.statusTold.clear();
-    for (const clusterId of clusterIds) this.vpipJudge.resetCluster(clusterId);
+    for (const clusterId of clusterIds) {
+      this.vpipJudge.resetCluster(clusterId);
+      lightningConsecutiveTimeouts.resetCluster(clusterId);
+    }
     await Promise.allSettled(workers.map((w) => w.stop()));
     // Leadership is gone: no hand this process formed may be settled under it.
     await this.deps.hosting?.abortAll('leadership_lost');

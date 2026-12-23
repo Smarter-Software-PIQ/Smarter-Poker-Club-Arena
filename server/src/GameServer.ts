@@ -4574,6 +4574,20 @@ export class GameServer {
     // Lightning Phase 10: auto-rebuy is asked for between hands only, at the
     // settled boundary; the database validates and moves every chip.
     autoRebuy: new LightningAutoRebuyExecutor(),
+    // Wave 4: surface player-agnostic IP/device overlap telemetry cleanly.
+    onCollusionConflict: (event) => {
+      reportError(
+        new Error(`Lightning hand collusion identity overlap (${event.conflicts.length} pair(s))`),
+        'LightningHosting.collusion_conflict',
+        {
+          clusterId: event.clusterId,
+          handId: event.handId,
+          instanceId: event.instanceId,
+          pairCount: event.conflicts.length,
+          pairs: event.conflicts,
+        }
+      );
+    },
   });
   /**
    * ENGINE-ONLY CHANGE FEED (2026-12-05). cash_cluster_events reaches this
