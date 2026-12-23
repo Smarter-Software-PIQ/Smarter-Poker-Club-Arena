@@ -41,7 +41,8 @@
 -- Perks. The function refuses to commit if the receipt says anything else.
 --
 -- LOCKS: ACCESS EXCLUSIVE on digital_purchase_receipts (12,113 rows, 5 MB, read
--- 2026-12-23) for one CHECK constraint swap, with a short lock_timeout.
+-- 2026-12-23) for one CHECK constraint swap, with a short lock_timeout. No table
+-- row is locked by the new function itself; deduct_diamonds locks the profile.
 -- MONEY: installing this moves nothing. The probe's purchase is always undone.
 -- ROLLBACK: a new migration that drops the two functions. Leave the CHECK wide:
 --   receipts of the new kind may exist.
@@ -72,7 +73,9 @@ END $preimage$;
 ALTER TABLE public.digital_purchase_receipts
   DROP CONSTRAINT digital_purchase_receipts_purchase_kind_check,
   ADD CONSTRAINT digital_purchase_receipts_purchase_kind_check
-    CHECK (purchase_kind = ANY (ARRAY['rabbit_hunt'::text, 'time_bank'::text, 'feature'::text, 'premium_pass'::text]));
+    CHECK (purchase_kind = ANY (ARRAY['rabbit_hunt'::text, 'time_bank'::text, 'feature'::text, 'premium_pass'::text])) NOT VALID;
+ALTER TABLE public.digital_purchase_receipts
+  VALIDATE CONSTRAINT digital_purchase_receipts_purchase_kind_check;
 
 -- ---------------------------------------------------------------------------
 -- 1. The passes, written once.
@@ -152,13 +155,13 @@ BEGIN
       'error', 'This Pass Is Not For Sale');
   END IF;
 
-  -- Held until commit: the balance and the membership cannot change between
-  -- these refusals and the debit.
+  -- Read without a row lock. deduct_diamonds takes the profile lock, once and at
+  -- its own strength; taking a weaker one here first would be a lock upgrade on a
+  -- hot row. What could change in between is settled after the debit, below.
   SELECT p.is_vip, p.vip_expires_at, COALESCE(p.diamonds, 0) AS diamonds
     INTO v_profile
     FROM public.profiles p
-   WHERE p.id = p_user_id
-     FOR UPDATE;
+   WHERE p.id = p_user_id;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('success', false, 'code', 'USER_NOT_FOUND',
       'error', 'Player Not Found');
@@ -205,6 +208,12 @@ BEGIN
       'feature_key', p_feature_key, 'duration_hours', v_pass.duration_hours),
     p_reference_id     := 'premium_pass:' || p_user_id::text || ':' || p_request_id::text
   );
+  IF v_deduct->>'error' = 'Insufficient diamonds' THEN
+    RETURN jsonb_build_object('success', false, 'code', 'INSUFFICIENT_DIAMONDS',
+      'error', 'Insufficient Diamonds',
+      'required', v_pass.diamond_cost,
+      'balance', (v_deduct->>'balance')::bigint);
+  END IF;
   IF COALESCE((v_deduct->>'success')::boolean, false) IS NOT TRUE THEN
     RETURN jsonb_build_object('success', false, 'code', 'CHARGE_FAILED',
       'error', 'Diamond Charge Failed', 'reason', v_deduct->>'error');
@@ -217,6 +226,16 @@ BEGIN
      OR v_deduct->>'counterparty' IS DISTINCT FROM 'revenue:feature_unlock' THEN
     RAISE EXCEPTION 'premium pass debit receipt is not a new spend of % diamonds: %',
       v_pass.diamond_cost, v_deduct;
+  END IF;
+
+  -- The profile row is locked now. A membership that arrived while the debit
+  -- waited for it undoes the purchase; the retry is told VIP_INCLUDED.
+  PERFORM 1 FROM public.profiles p
+   WHERE p.id = p_user_id AND p.is_vip IS TRUE
+     AND (p.vip_expires_at IS NULL OR p.vip_expires_at > now());
+  IF FOUND THEN
+    RAISE EXCEPTION 'the player became a VIP during a premium pass purchase'
+      USING ERRCODE = '40001';
   END IF;
 
   v_expires := now() + make_interval(hours => v_pass.duration_hours);
@@ -253,7 +272,6 @@ GRANT EXECUTE ON FUNCTION public.fn_purchase_premium_pass(uuid, text, uuid) TO s
 DO $probe$
 DECLARE
   v_user    uuid;
-  v_before  bigint;
   v_request uuid := gen_random_uuid();
   v_first   jsonb;
   v_again   jsonb;
@@ -271,19 +289,20 @@ BEGIN
     RAISE EXCEPTION 'an unknown pass was priced: %', v_first;
   END IF;
 
-  SELECT p.id, p.diamonds INTO v_user, v_before
+  SELECT p.id INTO v_user
     FROM public.profiles p
    WHERE p.is_vip IS NOT TRUE AND p.diamonds >= 25
      AND NOT EXISTS (SELECT 1 FROM public.premium_feature_access a WHERE a.user_id = p.id)
-   LIMIT 1
-     FOR UPDATE OF p SKIP LOCKED;
+   LIMIT 1;
   IF v_user IS NOT NULL THEN
     v_first := public.fn_purchase_premium_pass(v_user, 'bankroll_pro', v_request);
     v_again := public.fn_purchase_premium_pass(v_user, 'bankroll_pro', v_request);
     IF (v_first->>'success')::boolean IS NOT TRUE OR v_again IS DISTINCT FROM v_first THEN
       RAISE EXCEPTION 'premium pass purchase or its retry failed: % then %', v_first, v_again;
     END IF;
-    IF (SELECT p.diamonds FROM public.profiles p WHERE p.id = v_user) IS DISTINCT FROM v_before - 25 THEN
+    IF (SELECT p.diamonds FROM public.profiles p WHERE p.id = v_user) IS DISTINCT FROM (v_first->>'balance')::bigint
+       OR (SELECT sum(t.amount) FROM public.diamond_transactions t
+            WHERE t.user_id = v_user AND t.reference_id LIKE 'premium_pass:%' || v_request::text) IS DISTINCT FROM -25 THEN
       RAISE EXCEPTION 'premium pass charged something other than 25 once';
     END IF;
     SELECT t.issuance_class, t.counterparty,

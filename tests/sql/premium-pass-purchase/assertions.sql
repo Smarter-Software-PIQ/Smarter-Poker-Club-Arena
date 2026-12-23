@@ -140,6 +140,7 @@ BEGIN
     FOREACH v_sql IN ARRAY ARRAY[
       'SELECT public.fn_purchase_premium_pass(gen_random_uuid(), ''lives'', gen_random_uuid())',
       'SELECT * FROM public.fn_premium_pass_catalog()',
+      'SELECT public.deduct_diamonds(gen_random_uuid(), 1)',
       'INSERT INTO public.premium_feature_access (user_id, feature_key, expires_at) VALUES (gen_random_uuid(), ''lives'', now())'
     ] LOOP
       BEGIN
@@ -150,7 +151,7 @@ BEGIN
       RESET ROLE;
     END LOOP;
   END LOOP;
-  PERFORM pg_temp.ok('browser roles are refused', v_refused = 6, v_refused::text);
+  PERFORM pg_temp.ok('browser roles are refused', v_refused = 8, v_refused::text);
 END $$;
 SET ROLE service_role;
 SELECT public.fn_purchase_premium_pass('00000000-0000-4000-8000-000000000140', 'lives', gen_random_uuid())->>'success' AS sold \gset

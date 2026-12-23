@@ -106,7 +106,16 @@ beforeAll(() => {
   run('initdb', ['-D', data, '-A', 'trust']);
   const log = resolve(scratch, 'postgres.log');
   showServerLogWhenStartFails(log, () =>
-    run('pg_ctl', ['-D', data, '-l', log, '-o', scratchPostgresListenOptions(socket), '-w', 'start'])
+    run('pg_ctl', [
+      '-D',
+      data,
+      '-l',
+      log,
+      '-o',
+      scratchPostgresListenOptions(socket),
+      '-w',
+      'start',
+    ])
   );
   started = true;
   file(`${FIXTURES}/fixture.sql`);
@@ -164,5 +173,30 @@ describe('fn_purchase_premium_pass', () => {
     expect(first.success).toBe(true);
     expect(second).toEqual(first);
     expect(books(id)).toBe('75/1/1');
+  }, 30_000);
+
+  it('a player who becomes a VIP while the debit waits is not charged', async () => {
+    const id = '00000000-0000-4000-8000-000000000203';
+    newPlayer(id);
+    const membership = spawn(`${bin}/psql`, ['-X', '-q', '-v', 'ON_ERROR_STOP=1'], {
+      cwd: scratch,
+      env,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    const committed = new Promise((done) => membership.on('close', done));
+    const holding = new Promise((done) => membership.stdout.once('data', done));
+    membership.stdin.end(`
+      BEGIN;
+      UPDATE public.profiles SET is_vip = true, vip_expires_at = now() + interval '30 days' WHERE id = '${id}';
+      SELECT 'holding';
+      SELECT pg_sleep(1.5);
+      COMMIT;
+    `);
+    await holding;
+    const request = '44444444-4444-4444-8444-444444444444';
+    await expect(buyHolding(id, 'lives', request, 0)).rejects.toThrow(/became a VIP/);
+    await committed;
+    expect(books(id)).toBe('100/0/0');
+    expect(await buyHolding(id, 'lives', request, 0)).toMatchObject({ code: 'VIP_INCLUDED' });
   }, 30_000);
 });
