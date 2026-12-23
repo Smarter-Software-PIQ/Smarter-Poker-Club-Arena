@@ -1239,7 +1239,7 @@ import {
   PLO_MIN_OPEN_BB,
   type PreflopPosition,
 } from './HorsePreflop.js';
-import { tournamentShoveDiscipline } from './HorseTournamentShoveDiscipline.js';
+import { legalRaise, tournamentShoveDiscipline } from './HorseTournamentShoveDiscipline.js';
 import {
   pairedBoardFoldYieldsToShortAllIn,
   shortAllInCallFloor,
@@ -1456,6 +1456,21 @@ import {
   SHORT_OPEN_JAM_NEXT_LEVEL_MINUTES,
   type ShortOpenJamOpponent,
 } from './HorseHoldemTournamentShortStackOpenJamPrize.js';
+import {
+  FIRST_IN_MAX_BB,
+  FIRST_IN_MIN_BB,
+  FIRST_IN_NEAR_MONEY_SHARE,
+  FIRST_IN_OPEN_BB,
+  FIRST_IN_SHOVE_SHARE,
+  firstInClassIndex,
+  firstInOpenBeatsFold,
+  firstInOpenBeatsShove,
+  firstInOpenWasPlayed,
+  firstInPrices,
+  type FirstInPrices,
+  type FirstInSpot,
+  type FirstInWhyNot,
+} from './HorseHoldemFirstInShortStackPrice.js';
 import {
   deadSmallBlindPostsOf,
   deadSmallBlindRing,
@@ -4571,6 +4586,232 @@ function openJamMadeForAHead(): boolean {
     (head) => head !== null && head.path === 'open_jam' && head.changed
   );
 }
+/**
+ * A SHORT STACK FIRST IN PRICES ALL THREE (HorseHoldemFirstInShortStackPrice.ts; PLO lead-24 firstin24, 2026-12-22):
+ * holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen (a shove against the 2.2 bb open) and
+ * holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen (a fold against it), both default OFF. The read answers for
+ * every first-in decision of a Horse at 25 bb effective or less: fold, small open and shove each have a price or a declared
+ * reason (FIRST_IN_WHY_NOT); null only where the decision is not a first-in short-stack one.
+ */
+export interface FirstInShortStackRead {
+  spot: FirstInSpot | null;
+  prices: FirstInPrices | null;
+  /** why the small open is not compared with the shove / with the fold here; null = it is */
+  notAgainstShove: FirstInWhyNot | null;
+  notAgainstFold: FirstInWhyNot | null;
+  /** the raise the open would be */
+  raise: HorseDecision | null;
+}
+let firstInShortStackLast: FirstInShortStackRead | null = null;
+/** The read of the last decision that made one (tests and the grade's replay; read by nothing that decides). */
+export function firstInShortStackOfLastDecision(): FirstInShortStackRead | null {
+  return firstInShortStackLast;
+}
+/** Exported for the option's law; the engine calls it only with one of the two switches on. */
+export function firstInShortStackRead(
+  gs: HorseGameStateV2,
+  player: SeatPlayer
+): FirstInShortStackRead | null {
+  const bb = gs.bigBlind;
+  if (gs.stage !== 'preflop' || !isTournamentMode(gs)) return null;
+  if (String(gs.gameVariant ?? 'nlh') !== 'nlh' || player.cards.length !== 2 || !(bb > 0))
+    return null;
+  if (!(player.stack > 0)) return null;
+  // folded to: nothing but folds before it, at most one big blind to call
+  if (gs.straddleActive === true || gs.currentBet - player.bet > bb) return null;
+  if ((gs.actionHistory ?? []).some((a) => a.stage === 'preflop' && a.action !== 'fold'))
+    return null;
+  const live = gs.players.filter(
+    (p) => p.seat !== player.seat && !p.is_folded && !p.is_sitting_out && p.stack + p.bet > 0
+  );
+  if (live.length === 0) return null;
+  const heroChips = player.stack + player.bet;
+  const deepest = Math.max(...live.map((p) => p.stack + p.bet));
+  const effectiveBB = Math.min(heroChips, deepest) / bb;
+  if (effectiveBB > FIRST_IN_MAX_BB) return null;
+  const dealt =
+    gs.dealtSeatIds !== undefined
+      ? horsePolicyDealtPlayers(gs.players, player.seat, gs.dealtSeatIds)
+      : gs.players;
+  const seats = dealt.map((p) => p.seat).sort((a, b) => a - b);
+  const posted = postedBlindSeatsOf(gs, seats);
+  if (posted?.bigBlind === player.seat) return null;
+
+  const none = (why: FirstInWhyNot): FirstInShortStackRead => ({
+    spot: null,
+    prices: null,
+    notAgainstShove: why,
+    notAgainstFold: why,
+    raise: null,
+  });
+  if (!posted) return none('blinds_unknown');
+  if (gs.allInOrFold === true) return none('all_in_or_fold');
+  if (seats.length < 3) return none('two_dealt');
+  if (!(effectiveBB > FIRST_IN_MIN_BB)) return none('outside_the_priced_depths');
+  if (!(anteOrbitCostBB(gs.ante ?? 0, seats.length, bb, gs.bigBlindAnte === true) > 0))
+    return none('no_ante');
+  const t = trustedTournamentContext(gs);
+  if (!t || !((t.playersLeft ?? 0) > 2)) return none('no_trusted_context');
+  if (t.satellite === true) return none('satellite');
+  const entryOpen =
+    t.lateRegistrationOpen === true || t.reentryOpen === true || t.rebuyOpen === true;
+  if (!entryOpen) {
+    const toBust = (t.playersLeft ?? 0) - (t.spotsPaid ?? 0);
+    if (!((t.spotsPaid ?? 0) > 0) || !((t.entrants ?? 0) > 0)) return none('no_trusted_context');
+    if (toBust > 0 && toBust <= Math.max(1, FIRST_IN_NEAR_MONEY_SHARE * t.entrants!))
+      return none('near_the_money');
+  }
+  const classIndex = firstInClassIndex(player.cards);
+  if (classIndex === null) return none('never_played_here');
+  const spot: FirstInSpot = {
+    classIndex,
+    effectiveBB,
+    ownBB: heroChips / bb,
+    behind: live.length,
+    smallBlind: posted.smallBlind === player.seat,
+    covers: heroChips > deepest + 0.01 * bb,
+    potBB: gs.pot / bb,
+    postedBB: player.bet / bb,
+  };
+  const againstShove = firstInOpenWasPlayed('shove', spot);
+  const againstFold = firstInOpenWasPlayed('fold', spot);
+  if (!againstShove && !againstFold) return { ...none('never_played_here'), spot };
+  const raise = legalRaise({ action: 'raise', thinkTime: 0 }, player, gs, bb * FIRST_IN_OPEN_BB);
+  if (raise === null || !((raise.amount ?? 0) < FIRST_IN_SHOVE_SHARE * effectiveBB * bb))
+    return { ...none('no_legal_raise'), spot };
+
+  // the knockout head: the mean over the players behind the Horse covers (it is won from one of them)
+  const heads = live
+    .filter((p) => heroChips >= p.stack + p.bet)
+    .map((p) =>
+      exactHeadChips({
+        tournament: t,
+        targetUserId: p.user_id,
+        heroTotalChips: heroChips,
+        targetTotalChips: p.stack + p.bet,
+      })
+    );
+  // no head is live in an event without bounties, or in a mystery event before its chests open: nothing to add there
+  const headUnknown = dueHeadKind(t) !== null && heads.some((h) => h === null);
+  const headBB = heads.length
+    ? heads.reduce((a, h) => a + (h?.chips ?? 0), 0) / heads.length / bb
+    : 0;
+
+  let field: Parameters<typeof firstInPrices>[0]['field'] = null;
+  if (!entryOpen) {
+    const payoutWeight = Math.min(1, payoutWeightOfPools(t));
+    if (!(payoutWeight > 0) || !Array.isArray(t.payoutPct) || t.payoutPct.length < 1)
+      return { ...none('no_payout_weight'), spot };
+    if (!Array.isArray(t.stacks) || t.stacks.length < 3 || !t.stackByUser)
+      return { ...none('no_stack_slot'), spot };
+    // this table's chips are read from the hand, the rest of the field as it stands
+    const otherTables = t.stacks.slice();
+    const take = (userId: string): boolean => {
+      const seen = Object.hasOwn(t.stackByUser!, userId) ? t.stackByUser![userId] : undefined;
+      if (typeof seen !== 'number' || !(seen > 0)) return false;
+      const slot = otherTables.findIndex((v) => Math.abs(v - seen) <= 0.005);
+      if (slot < 0) return false;
+      otherTables.splice(slot, 1);
+      return true;
+    };
+    if (!take(player.user_id) || !live.every((p) => take(p.user_id)))
+      return { ...none('no_stack_slot'), spot };
+    const folded = gs.players
+      .filter((p) => p.seat !== player.seat && !live.includes(p) && take(p.user_id))
+      .map((p) => p.stack)
+      .filter((s) => s > 0);
+    field = {
+      otherTables,
+      folded,
+      behindLeft: live.map((p) => p.stack),
+      payouts: t.payoutPct.map((p) => (Number.isFinite(p) && p > 0 ? p : 0)),
+      payoutWeight,
+      bustPaysPlace: icmBustPaysPlaceOn(),
+    };
+    if (!field.payouts.some((p) => p > 0)) return { ...none('no_payout_weight'), spot };
+  }
+  const prices = firstInPrices({ spot, bigBlind: bb, stackBehind: player.stack, headBB, field });
+  return {
+    spot,
+    prices,
+    // a shove wins more heads than an open: without the head the comparison would lean to the open
+    notAgainstShove: headUnknown ? 'head_unknown' : againstShove ? null : 'never_played_here',
+    // against a fold a missing head only makes the open look smaller than it is
+    notAgainstFold: againstFold ? null : 'never_played_here',
+    raise,
+  };
+}
+/**
+ * The two options' sites on the finished preflop answer, around shortfix24's: a shove becomes the small open first, then a
+ * remaining shove may fold (holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost), then a fold, whoever made it,
+ * may become the small open. Off, or anything else: the same object.
+ */
+function firstInShovePricedAgainstTheOpen(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen !== true) return decision;
+  if (gs.stage !== 'preflop') return decision;
+  const read = (firstInShortStackLast ??= firstInShortStackRead(gs, player));
+  if (!read) return decision;
+  const shoves =
+    decision.action === 'all_in' ||
+    (decision.action === 'raise' &&
+      read.spot !== null &&
+      Number.isFinite(decision.amount) &&
+      (decision.amount as number) >= FIRST_IN_SHOVE_SHARE * read.spot.effectiveBB * gs.bigBlind);
+  if (!shoves || openJamMadeForAHead()) return decision;
+  if (read.notAgainstShove !== null || !read.prices || !read.raise) {
+    if (telemetryOn(opts)) noteFire('holdem_tournament_first_in_shove_v_open_unpriced_seen');
+    return decision;
+  }
+  if (!firstInOpenBeatsShove(read.prices)) {
+    if (telemetryOn(opts)) noteFire('holdem_tournament_first_in_shove_v_open_kept_seen');
+    return decision;
+  }
+  const raise: HorseDecision = { ...read.raise, thinkTime: decision.thinkTime };
+  if (telemetryOn(opts)) {
+    noteFire('holdem_tournament_first_in_shove_became_the_open');
+    noteDecisionRuleReceipt(
+      'holdem_tournament_first_in_shove_became_the_open',
+      { action: decision.action, amount: decision.amount ?? null },
+      { action: raise.action, amount: raise.amount ?? null }
+    );
+  }
+  return raise;
+}
+function firstInFoldPricedAgainstTheOpen(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen !== true) return decision;
+  if (gs.stage !== 'preflop' || decision.action !== 'fold') return decision;
+  const read = (firstInShortStackLast ??= firstInShortStackRead(gs, player));
+  if (!read) return decision;
+  if (read.notAgainstFold !== null || !read.prices || !read.raise) {
+    if (telemetryOn(opts)) noteFire('holdem_tournament_first_in_fold_v_open_unpriced_seen');
+    return decision;
+  }
+  if (!firstInOpenBeatsFold(read.prices)) {
+    if (telemetryOn(opts)) noteFire('holdem_tournament_first_in_fold_v_open_kept_seen');
+    return decision;
+  }
+  const raise: HorseDecision = { ...read.raise, thinkTime: decision.thinkTime };
+  if (telemetryOn(opts)) {
+    noteFire('holdem_tournament_first_in_fold_became_the_open');
+    noteDecisionRuleReceipt(
+      'holdem_tournament_first_in_fold_became_the_open',
+      { action: 'fold', amount: null },
+      { action: raise.action, amount: raise.amount ?? null }
+    );
+  }
+  return raise;
+}
+
 /** The option's one site: the finished preflop answer. Off, or anything but a priced first-in all in: the same object. */
 function shortOpenJamPricedOnPrize(
   decision: HorseDecision,
@@ -30405,6 +30646,7 @@ export class HorseLogic {
     clearReshovePending();
     shortOpenJamPrizeLast = null;
     coldCallBehindLast = null;
+    firstInShortStackLast = null;
     clearReshoveOcPending();
     barrelOutlookAppliedPending = false;
     omahaPricedInPlacePending = 0;
@@ -32122,17 +32364,29 @@ export class HorseLogic {
       // holdemTournamentPrizePressureIsPricedPerDecision (default OFF): the stack-off the owner rules leave, priced on
       // prizes per decision (HorseHoldemTournamentPrizePrice); off, exactly the decision given.
       // holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost (default OFF) reads the finished answer, after both
-      const d = shortOpenJamPricedOnPrize(
-        namedStep(
-          'all_in_prize',
-          namedStep(
-            'prize_priced',
-            namedStep('holdem_tournament_first_bet_priced', given, (stepIn) =>
-              this.holdemTournamentFirstBetPriced(stepIn, player, gs, vi, opts)
+      // holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen before it and
+      // holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen after it (both default OFF): fold, open and shove all priced
+      const d = firstInFoldPricedAgainstTheOpen(
+        shortOpenJamPricedOnPrize(
+          firstInShovePricedAgainstTheOpen(
+            namedStep(
+              'all_in_prize',
+              namedStep(
+                'prize_priced',
+                namedStep('holdem_tournament_first_bet_priced', given, (stepIn) =>
+                  this.holdemTournamentFirstBetPriced(stepIn, player, gs, vi, opts)
+                ),
+                (stepIn) => prizePricedFinal(stepIn)
+              ),
+              (stepIn) => allInPrizeFinal(stepIn)
             ),
-            (stepIn) => prizePricedFinal(stepIn)
+            player,
+            gs,
+            opts
           ),
-          (stepIn) => allInPrizeFinal(stepIn)
+          player,
+          gs,
+          opts
         ),
         player,
         gs,

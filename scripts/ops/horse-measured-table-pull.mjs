@@ -198,6 +198,16 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 3,
     cards: 'horse-own',
   },
+  'nlh-tournament-first-in': {
+    what: "every NLH tournament hand: public actions, the first public snapshot, end stacks and results, and a Horse's own hand class only (server/scripts/holdem-first-in-short-stack-fit/first-in-export.sql; people's cards never selected)",
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-first-in-short-stack-fit/first-in-export.sql')
+        .replace('__FROM__', a)
+        .replace('__TO__', b),
+    rows: unwrap('j'),
+    pageHours: 1,
+    cards: 'horse-class',
+  },
 });
 
 /** The re-raised opener's export (HorseHoldemTournamentReraisedOpenerAllIn.data.ts), like reshoveSql below. */
