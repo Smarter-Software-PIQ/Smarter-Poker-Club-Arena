@@ -19,6 +19,7 @@ export function summarize(profile) {
   for (const n of profile.nodes) for (const child of n.children || []) parents.set(child, n);
   const totals = new Map();
   const inclusive = new Map();
+  const detail = new Map();
   let totalUs = 0;
   // Only code coordinates leave the process. No source text or runtime values.
   const keyOf = (f) => {
@@ -27,14 +28,36 @@ export function summarize(profile) {
       : url.startsWith('/app/') || url.startsWith('node:') ? url : '(runtime)';
     return JSON.stringify([f.functionName || '(anonymous)', file, f.lineNumber + 1]);
   };
+  // Where in a function the ticks fell, and why V8 last threw its optimized code
+  // away: a function that slows with uptime looks the same without them.
+  for (const n of profile.nodes) {
+    const key = keyOf(n.callFrame);
+    const d = detail.get(key) || { lines: new Map(), deopts: new Set(), longestRunUs: 0 };
+    detail.set(key, d);
+    for (const t of n.positionTicks || [])
+      if (Number.isInteger(t.line) && Number.isInteger(t.ticks)) d.lines.set(t.line, (d.lines.get(t.line) || 0) + t.ticks);
+    if (typeof n.deoptReason === 'string' && /^[ -~]{1,80}$/.test(n.deoptReason) && n.deoptReason !== 'no reason') d.deopts.add(n.deoptReason);
+  }
+  let runKey = null;
+  let runUs = 0;
+  let startupUs = 0;
   for (let i = 0; i < profile.samples.length; i++) {
     const n = nodes.get(profile.samples[i]);
-    const us = profile.timeDeltas[i];
+    let us = profile.timeDeltas[i];
     if (!n) throw new Error('profile_sample_invalid_node');
     if (!Number.isFinite(us)) throw new Error('profile_sample_invalid_delta');
     if (us < 0) throw new Error('profile_sample_invalid_negative_delta');
+    // The first tick waits while V8 lists every compiled function: over a second
+    // in the engine, charged to whichever function was running. That is this tool's
+    // cost, not the engine's, so it is reported apart.
+    if (i === 0 && profile.samples.length > 1) { startupUs = us; us = 0; }
     const key = keyOf(n.callFrame);
     totals.set(key, (totals.get(key) || 0) + us);
+    // One long stall and many short visits cost the same total.
+    runUs = key === runKey ? runUs + us : us;
+    runKey = key;
+    const d = detail.get(key);
+    if (runUs > d.longestRunUs) d.longestRunUs = runUs;
     // Time under a function, counted once per sample however often it recurs.
     const seen = new Set();
     for (let at = n; at; at = parents.get(at.id)) seen.add(keyOf(at.callFrame));
@@ -46,8 +69,12 @@ export function summarize(profile) {
     const [functionName,file,line] = JSON.parse(key);
     return { functionName,file,line,[field]:us,percent:Math.round(us/totalUs*10000)/100 };
   });
-  return { samples: profile.samples.length, sampledUs: totalUs,
-    topSelf: top(totals,'selfUs',40), topInclusive: top(inclusive,'inclusiveUs',80) };
+  return { samples: profile.samples.length, sampledUs: totalUs, startupUs,
+    topSelf: top(totals,'selfUs',40).map((entry,i) => {
+      const d = detail.get([...totals].sort((a,b) => b[1]-a[1])[i][0]);
+      return { ...entry, longestRunUs: d.longestRunUs, deoptReasons: [...d.deopts].slice(0,4),
+        hotLines: [...d.lines].sort((a,b) => b[1]-a[1]).slice(0,4).map(([line,ticks]) => ({line,ticks})) };
+    }), topInclusive: top(inclusive,'inclusiveUs',80) };
 }
 
 async function inspectorSession(endpoint, expectedPid, operation) {

@@ -16,17 +16,103 @@ export interface PrivateHandContinuation {
   batch: HandContinuationBatch;
 }
 
+const CONTINUATION_REPLACER_BAILOUT = Symbol('continuation_replacer_bailout');
+
+function continuationSlowReplacer(_key: string, v: unknown): unknown {
+  if (typeof v === 'bigint') return { continuationBigInt: v.toString() };
+  if (v instanceof Map) return { continuationMap: [...v] };
+  if (v instanceof Set) return { continuationSet: [...v] };
+  return v;
+}
+
+/**
+ * Copy-on-write normalization of `Map`, `Set`, and `bigint` values so V8's
+ * native C++ `FastJsonStringifier` can serialize the continuation envelope
+ * without invoking a JS replacer callback across hundreds of keys on every
+ * tournament action batch. Any exotic prototype, custom `toJSON`, or cycle
+ * bails out cleanly to `continuationSlowReplacer` so wire bytes remain 100%
+ * identical in every case.
+ */
+function prepareContinuationFastJson(v: unknown, depth: number): unknown {
+  if (typeof v === 'bigint') return { continuationBigInt: v.toString() };
+  if (v === null || typeof v !== 'object') return v;
+  if (depth > 32) return CONTINUATION_REPLACER_BAILOUT;
+  if (v instanceof Map) {
+    if (typeof (v as unknown as { toJSON?: unknown }).toJSON === 'function') {
+      return CONTINUATION_REPLACER_BAILOUT;
+    }
+    const entries = [...v];
+    const out = prepareContinuationFastJson(entries, depth + 1);
+    if (out === CONTINUATION_REPLACER_BAILOUT) return CONTINUATION_REPLACER_BAILOUT;
+    return { continuationMap: out };
+  }
+  if (v instanceof Set) {
+    if (typeof (v as unknown as { toJSON?: unknown }).toJSON === 'function') {
+      return CONTINUATION_REPLACER_BAILOUT;
+    }
+    const items = [...v];
+    const out = prepareContinuationFastJson(items, depth + 1);
+    if (out === CONTINUATION_REPLACER_BAILOUT) return CONTINUATION_REPLACER_BAILOUT;
+    return { continuationSet: out };
+  }
+  if (Array.isArray(v)) {
+    if (typeof (v as unknown as { toJSON?: unknown }).toJSON === 'function') {
+      return CONTINUATION_REPLACER_BAILOUT;
+    }
+    let cloned: unknown[] | null = null;
+    for (let i = 0; i < v.length; i++) {
+      const elem = v[i];
+      const next = prepareContinuationFastJson(elem, depth + 1);
+      if (next === CONTINUATION_REPLACER_BAILOUT) return CONTINUATION_REPLACER_BAILOUT;
+      if (next !== elem && cloned === null) {
+        cloned = v.slice(0, i);
+      }
+      if (cloned !== null) cloned.push(next);
+    }
+    return cloned ?? v;
+  }
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) {
+    return CONTINUATION_REPLACER_BAILOUT;
+  }
+  const record = v as Record<string, unknown>;
+  if ('toJSON' in record && typeof record.toJSON === 'function') {
+    return CONTINUATION_REPLACER_BAILOUT;
+  }
+  const keys = Object.keys(record);
+  let clonedObj: Record<string, unknown> | null = null;
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i]!;
+    const prop = record[k];
+    const next = prepareContinuationFastJson(prop, depth + 1);
+    if (next === CONTINUATION_REPLACER_BAILOUT) return CONTINUATION_REPLACER_BAILOUT;
+    if (next !== prop && clonedObj === null) {
+      clonedObj = {};
+      for (let j = 0; j < i; j++) {
+        const prevKey = keys[j]!;
+        clonedObj[prevKey] = record[prevKey];
+      }
+    }
+    if (clonedObj !== null) clonedObj[k] = next;
+  }
+  return clonedObj ?? v;
+}
+
 /** Exact bytes are the write identity, including the original private deck. */
 export function encodePrivateHandContinuation(value: PrivateHandContinuation): {
   payload: string;
   sha256: string;
 } {
-  const payload = JSON.stringify(value, (_key, v) => {
-    if (typeof v === 'bigint') return { continuationBigInt: v.toString() };
-    if (v instanceof Map) return { continuationMap: [...v] };
-    if (v instanceof Set) return { continuationSet: [...v] };
-    return v;
-  });
+  let payload: string;
+  if (!('toJSON' in BigInt.prototype)) {
+    const prepared = prepareContinuationFastJson(value, 0);
+    payload =
+      prepared !== CONTINUATION_REPLACER_BAILOUT
+        ? JSON.stringify(prepared)
+        : JSON.stringify(value, continuationSlowReplacer);
+  } else {
+    payload = JSON.stringify(value, continuationSlowReplacer);
+  }
   if (Buffer.byteLength(payload) > 1048576) throw new Error('Hand Continuation Is Too Large');
   return { payload, sha256: createHash('sha256').update(payload).digest('hex') };
 }

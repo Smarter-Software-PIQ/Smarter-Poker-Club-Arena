@@ -1836,7 +1836,17 @@ export class TournamentManager extends TournamentManagerEliminations {
         if (!this.eliminationMutationAllowed()) return false;
       }
       try {
-        await visit(state);
+        const sourceEngine = this.tableEngines.get(state.source_table_id);
+        const sourceAlreadyParked =
+          Boolean(sourceEngine) &&
+          this.gameServer.ownsTournamentTableEngine(state.source_table_id, sourceEngine!) &&
+          (sourceEngine!.awaitsTournamentMoveClaim?.() === true ||
+            sourceEngine!.hasClaimedTournamentMoveBoundary?.() === true);
+        if (sourceAlreadyParked) {
+          await runWithEventDbPriority('high', () => visit(state));
+        } else {
+          await visit(state);
+        }
       } catch (error) {
         reportError(error, 'Tournament.break_recovery_unresolved', {
           tournamentId: this.tournamentId,
@@ -5344,7 +5354,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     // visitTournamentBreakPage): the same window, opened for the same unit.
     this.tournamentBreakVisitOpen = true;
     try {
-      await this.recoverTournamentBreak(state);
+      await runWithEventDbPriority('high', () => this.recoverTournamentBreak(state));
     } catch (error) {
       reportError(error, 'Tournament.break_recovery_unresolved', {
         tournamentId: this.tournamentId,
@@ -5542,7 +5552,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     )
       return;
     const preparedAtMs = Date.now();
-    const promise = (async () => {
+    const promise = runWithEventDbPriority('high', async () => {
       try {
         const liveTableIds = await this.liveTournamentTableIdsWithPlayers(true);
         if (liveTableIds === null || epoch !== this.balanceBoardEpoch) {
@@ -5566,7 +5576,7 @@ export class TournamentManager extends TournamentManagerEliminations {
           tournamentId: this.tournamentId,
         });
       }
-    })();
+    });
     const inFlight = { epoch, promise };
     this.preparingBoundaryPlan = inFlight;
     void promise.finally(() => {

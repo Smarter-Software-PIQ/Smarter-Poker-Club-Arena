@@ -68,6 +68,7 @@ import {
   isCashoutStartCurrent,
 } from '../hooks/usePreparedCashoutOperations';
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import CashierClubSwitcher from '../components/club/CashierClubSwitcher';
 
 import { useToast } from '../components/common/Toast';
@@ -2168,8 +2169,11 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             if (isMounted.current) setIsProcessing(false);
             return;
           }
-          loadBalances(user.id);
+          if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+            ownProfileMod.invalidateOwnProfileCache(user.id);
+          }
           masterBus.emit('BALANCE_UPDATED', { source: 'chip_mint', userId: user.id });
+          void loadBalances(user.id, true);
           notifyWalletChange(user.id, value);
         } else if (action === 'buyin') {
           // ─── TABLE BUY-IN ───

@@ -571,7 +571,6 @@ export function TableMenu({
 
     // Optimistic local storage update
     localStorage.setItem(STORAGE_KEYS.USE_REAL_NAME, String(newValue));
-    masterBus.emit('SETTINGS_CHANGED', { setting: 'useRealName', value: newValue });
 
     if (user?.id) {
       const updateRealName = async () => {
@@ -581,14 +580,19 @@ export function TableMenu({
             .update({ use_real_name: newValue } as any)
             .eq('id', user.id);
           if (error) throw error;
-          invalidateOwnProfileCache(user.id);
+          if (typeof invalidateOwnProfileCache === 'function') {
+            invalidateOwnProfileCache(user.id);
+          }
+          masterBus.emit('SETTINGS_CHANGED', { setting: 'useRealName', value: newValue });
         } catch (err: any) {
           reportError(err, 'TableMenu.Error_updating_use_real_name');
           localStorage.setItem(STORAGE_KEYS.USE_REAL_NAME, String(!newValue));
           setUseRealName(!newValue);
         }
       };
-      updateRealName();
+      void updateRealName();
+    } else {
+      masterBus.emit('SETTINGS_CHANGED', { setting: 'useRealName', value: newValue });
     }
   };
 

@@ -470,6 +470,12 @@ function PromotionsAccount({
         </button>
       </div>
 
+      {!user?.id && view === 'micro' && (
+        <section className="arena-case arena-ops-case club-offers-list" aria-label="Micro Tasks">
+          <h2 className="arena-section-title">Micro Tasks</h2>
+          <ArenaState tone="empty" title="Sign In To See Micro Tasks" />
+        </section>
+      )}
       {user?.id && offerClub?.scope === inviteScope && (
         <ClubPromotions
           key={inviteScope}

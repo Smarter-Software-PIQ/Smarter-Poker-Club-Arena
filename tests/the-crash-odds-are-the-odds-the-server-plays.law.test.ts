@@ -79,26 +79,22 @@ const installed = (fn: string) => {
 };
 
 describe('the crash odds are the odds the server plays', () => {
-  it('the lobby computes its crash odds instead of printing a figure', () => {
+  it('the lobby prints no odds at all: they are internal (owner ruling 2026-12-22)', () => {
+    // "you don't need to show the odds of the game. thats internal use only."
+    // The lobby used to compute and print the instant-crash chance and the
+    // average crash for both award kinds. The functions stay in
+    // diamondGamesFairness for the verifier and the operator pages; the
+    // player's lobby no longer calls them or prints what they return.
     const src = code(LOBBY);
-    expect(src).toContain("from '../utils/diamondGamesFairness'");
-    expect(src).toMatch(/awardInstantCrashChances\(1,/);
-    expect(src).toMatch(/awardInstantCrashChances\(2,/);
-    expect(src).toMatch(/oneInRangeLabel\(/);
-    // No odds typed into the page: "1 In 5" was true only before the minimum.
+    expect(src).not.toMatch(
+      /awardInstantCrashChances|oneInRangeLabel|awardAverageCrash|averageRangeLabel|crashPointFloorCents/
+    );
     expect(src).not.toMatch(/1 In \d/);
-    // The odds belong to an award kind, and the page says which.
-    expect(src).toMatch(/Ordinary Award/);
-    expect(src).toMatch(/Super Award/);
-    // CONTRACT 5 (2026-10-12): priced by the contract the server says it deals,
-    // and contract 4 when it says nothing, so the lobby is right on both sides
-    // of the release. The average crash is computed the same way, never typed.
-    expect(src).toMatch(/crash\?\.config\?\.payout_version \?\? CRASH_FLOORED_VERSION/);
-    expect(src).toMatch(/awardInstantCrashChances\(1, crashRate, crashContract\)/);
-    // Every contract-5 award flight is sealed at exactly 20x, so that is its average's cap.
-    expect(src).toMatch(/crashContract >= 5 \? CRASH_CAP_CENTS : crashTop/);
-    expect(src).toMatch(/awardAverageCrash\(1, crashRate, crashContract, crashAverageCap\)/);
-    expect(src).not.toMatch(/Average Crash[^']*\d\.\dx/);
+    expect(src).not.toMatch(/Instant Crash|Average Crash|Earliest Crash|Equal Odds/);
+    expect(src).not.toMatch(/Ordinary Award|Super Award/);
+    // What it still prints is the server's own cap for the game.
+    expect(src).toContain("from '../utils/diamondGamesFairness'");
+    expect(src).toMatch(/multiplierLabel\(crashTop\)/);
   });
 
   it('the crash page shows where a booked flight would have crashed, from the round', () => {

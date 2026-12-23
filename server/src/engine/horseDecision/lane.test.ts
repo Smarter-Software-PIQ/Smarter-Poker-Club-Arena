@@ -22,6 +22,12 @@ import {
   startLiveHorseDecisionWorker,
   stopLiveHorseDecisionWorker,
 } from './lane.js';
+import { detachPlain } from '../../lib/detachPlain.js';
+
+vi.mock('../../lib/detachPlain.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/detachPlain.js')>();
+  return { ...actual, detachPlain: vi.fn(actual.detachPlain) };
+});
 
 /**
  * The lane is N clients and one routing rule. client.test.ts owns every FIFO,
@@ -543,7 +549,8 @@ describe('ONE FLOOR, ONE READ: every shard learns every completed hand (2026-10-
       horseTurnClocks: { u1: 1234 },
     };
     const owner = horseDecisionShard(hand.fence, workers.length);
-    const cloneSpy = vi.spyOn(globalThis, 'structuredClone');
+    const cloneSpy = vi.mocked(detachPlain);
+    cloneSpy.mockClear();
     let clones = 0;
     try {
       const ack = pool.observeCompletedHand(hand as any);
@@ -551,7 +558,6 @@ describe('ONE FLOOR, ONE READ: every shard learns every completed hand (2026-10-
       for (const worker of workers) worker.ackAll();
       await expect(ack).resolves.toMatchObject({ type: 'ACK' });
     } finally {
-      cloneSpy.mockRestore();
       const stopping = pool.stop();
       await Promise.resolve();
       for (const worker of workers) worker.emit({ type: 'STOPPED' } as never);
