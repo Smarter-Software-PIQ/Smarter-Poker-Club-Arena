@@ -1294,6 +1294,8 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
       //    the real bounded Supabase client over a stubbed global fetch.
       const beforeSnap = backgroundDatabaseBulkhead.snapshot();
       let peakBgInFlightDuringObservation = 0;
+      let peakBgInFlightDuringExactRead = 0;
+      let exactProfilesReadCalls = 0;
       const acquireSources: string[] = [];
       const originalAcquire = backgroundDatabaseBulkhead.acquire.bind(backgroundDatabaseBulkhead);
       const acquireSpy = vi
@@ -1329,10 +1331,18 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
             url.includes('/rest/v1/horse_exploit_profiles') ||
             url.includes('/rest/v1/rpc/fn_horse_exact_profiles_read')
           ) {
+            const currentBgInFlight = backgroundDatabaseBulkhead.snapshot().inFlight;
             peakBgInFlightDuringObservation = Math.max(
               peakBgInFlightDuringObservation,
-              backgroundDatabaseBulkhead.snapshot().inFlight
+              currentBgInFlight
             );
+            if (url.includes('/rest/v1/rpc/fn_horse_exact_profiles_read')) {
+              exactProfilesReadCalls += 1;
+              peakBgInFlightDuringExactRead = Math.max(
+                peakBgInFlightDuringExactRead,
+                currentBgInFlight
+              );
+            }
             observedObservationHeaders.push({
               actor: headers.get('x-smarter-data-actor'),
               tid: headers.get('x-smarter-tournament-id'),
@@ -1408,6 +1418,8 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
       expect(acquireSpy).toHaveBeenCalled();
       expect(acquireSources).toContain('horse_completed_hand_observation');
       expect(peakBgInFlightDuringObservation).toBeGreaterThan(0);
+      expect(exactProfilesReadCalls).toBeGreaterThan(0);
+      expect(peakBgInFlightDuringExactRead).toBeGreaterThan(0);
       expect(afterSnap.admittedTotal).toBeGreaterThan(beforeSnap.admittedTotal);
       expect(observedObservationHeaders.length).toBeGreaterThan(0);
       for (const h of observedObservationHeaders) {
