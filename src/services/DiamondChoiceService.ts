@@ -1,6 +1,7 @@
 import { choiceLossGuarantee } from '../utils/choiceProgressiveGuarantee';
 import { isRoadCoinVersion, roadCoinEnd, roadCoinPrizes } from '../utils/roadCoin';
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import { earnedReceiptBudget } from '../utils/bonusGameBudget';
 import { earnedWheelMinimum, validBonusMinimum } from '../utils/diamondBonusPayout';
 import {
@@ -377,6 +378,9 @@ export const DiamondChoiceService = {
       round.picked.some((cell, index) => next.picked[index] !== cell)
     )
       throw new Error('The Result Does Not Match Your Saved Round');
+    if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+      ownProfileMod.invalidateOwnProfileCache();
+    }
     return next;
   },
 };

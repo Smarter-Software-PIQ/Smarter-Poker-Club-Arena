@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import { normaliseState, type GameState } from './DiamondGamesService';
 import { parseChoiceState, type ChoiceState } from './DiamondChoiceService';
 import type { BonusGame } from './DiamondBonusService';
@@ -268,6 +269,12 @@ export const WheelBonusEntryService = {
           ? parseChoiceState(g, club, game)
           : normaliseState(g);
       quote = parseBonusGuarantee(g, award, game);
+    }
+    if (
+      award?.status === 'redeemed' &&
+      typeof ownProfileMod.invalidateOwnProfileCache === 'function'
+    ) {
+      ownProfileMod.invalidateOwnProfileCache();
     }
     return { enabled: v.enabled, award, gameState, quote };
   },
