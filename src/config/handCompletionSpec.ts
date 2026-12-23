@@ -700,14 +700,15 @@ export function boardClearMs(wentToShowdown: boolean): number {
  */
 export const ENGINE_BETWEEN_HANDS_BUDGET_MS = 250;
 
+/** Maximum tournament rule-hold wait credited by SQL hand-gap grading (< 60 s pair ceiling). */
+export const RULE_HOLD_MAX_MS = 60000;
+
 export function owedBetweenHandsMs(
   opts: HandCompletionOpts & { rebuyPauseMs?: number; ruleHoldMs?: number }
 ): number {
   const rest = Math.max(HAND_COMPLETION.NEXT_HAND_REST_MS, boardClearMs(opts.wentToShowdown));
-  const boundedRuleHold = Math.min(60000, Math.max(0, opts.ruleHoldMs ?? 0));
+  const ruleHold = Math.min(RULE_HOLD_MAX_MS, Math.max(0, opts.ruleHoldMs ?? 0));
   return (
-    handCompletionHoldMs(opts) +
-    Math.max(rest, Math.max(0, opts.rebuyPauseMs ?? 0)) +
-    boundedRuleHold
+    handCompletionHoldMs(opts) + Math.max(rest, Math.max(0, opts.rebuyPauseMs ?? 0)) + ruleHold
   );
 }

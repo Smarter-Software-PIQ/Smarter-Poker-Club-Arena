@@ -1,4 +1,5 @@
 import { ChipContinuityTracker, hitRunHandsRemaining } from './ChipContinuity.js';
+import { readVipEntitlement, vipEntitlementIncludes } from '../services/vipEntitlement.js';
 import {
   isBigPot,
   orbitHandsOwed,
@@ -323,7 +324,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     }
     if (!feltWindowPurchase && !(await this.callerHasActiveVip(userId))) {
       // VIP-only, checked BEFORE any charge like every other free gate. The
-      // profiles read fails CLOSED: on a lookup fault a previous hand is
+      // check fails CLOSED: on a lookup fault a previous hand is
       // refused rather than sold, and the felt window is never affected.
       return { success: false, error: 'Rabbit Hunting A Previous Hand Is A VIP Feature' };
     }
@@ -625,14 +626,20 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
   }
 
   /**
-   * Is the caller a VIP right now? The same test the billing RPCs apply
-   * (20260909203940: COALESCE(is_vip,false) AND (lifetime OR unexpired)),
-   * read from profiles, because the previous-hand rabbit hunt is VIP-only
-   * (Dan 2026-11-01) and the refusal must land BEFORE any charge. Fails
-   * CLOSED: a lookup fault answers "not a VIP", which refuses a previous
-   * hand rather than selling one that should not have been sold.
+   * Does the caller have the VIP rabbit hunt right now? The answer the billing
+   * RPC itself uses (fn_vip_entitlement, 20261223065216: VIP, Lifetime, the
+   * free first week or a pass), because the previous-hand rabbit hunt is
+   * VIP-only (Dan 2026-11-01) and the refusal must land BEFORE any charge.
+   * When that answer cannot be read the profile row decides, as it did before.
+   * Fails CLOSED: with neither, a previous hand is refused rather than sold.
+   * On the player's own request, never on the path of a hand.
    */
   protected async callerHasActiveVip(userId: string): Promise<boolean> {
+    try {
+      return vipEntitlementIncludes(await readVipEntitlement(userId), 'rabbit_hunt');
+    } catch (err) {
+      reportError(err, 'ServerTableEngine.rabbit_hunt_entitlement_read_error');
+    }
     try {
       const { data, error } = await supabase
         .from('profiles')

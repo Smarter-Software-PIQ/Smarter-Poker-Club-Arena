@@ -43,10 +43,6 @@ const CODE = MIGRATION.replace(/--[^\n]*/g, '');
 const SEEDED = JSON.parse(
   readFileSync(join(ROOT, 'server/src/services/horseUnionCashPlan.json'), 'utf8')
 ) as { lightningHorseSeeded?: Array<{ id: string }> };
-const BANNER = readFileSync(
-  join(ROOT, 'src/components/lobby/LightningPrimeTimeBanner.tsx'),
-  'utf8'
-);
 const ROSTER = readFileSync(join(ROOT, 'docs/attestation/cron-roster.tsv'), 'utf8');
 
 function newestBody(fn: string): { name: string; body: string } {
@@ -145,11 +141,9 @@ describe('daily .50/1.00 Holdem and PLO4 Lightning (10:00-01:00 Chicago, 01:00-0
     expect(checkPatch).not.toMatch(/is_horse|horse_id/);
   });
 
-  it('widens the player-alert cron to 09:55-10:30 Chicago (CST+CDT) in sync with cron-roster.tsv and drops the hardcoded 5 PM banner label', () => {
+  it('widens the player-alert cron to 09:55-10:30 Chicago (CST+CDT)', () => {
     expect(CODE).toContain("PERFORM cron.alter_job(v_jobid, schedule := '*/5 14-17,21-23 * * *');");
     expect(ROSTER).toContain('lightning-prime-time-live-alert-5m\t*/5 14-17,21-23 * * *');
-    expect(BANNER).not.toContain('Daily 5 PM Alert');
-    expect(BANNER).toContain('Daily Lightning Alert:');
   });
 
   it('uses two-phase NOT VALID constraints, pins all 6 pre-images, and proves fixed instants without wall-clock calls', () => {

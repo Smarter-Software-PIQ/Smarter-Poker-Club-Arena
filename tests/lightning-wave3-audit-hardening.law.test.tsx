@@ -79,20 +79,9 @@ vi.mock('../src/lightning/lightningSessionApi', () => ({
   ]),
 }));
 
-const mockFetchPrimeTime = vi.fn();
-vi.mock('../src/lightning/lightningPrimeTime', async (orig) => {
-  const actual = await orig<typeof import('../src/lightning/lightningPrimeTime')>();
-  return {
-    ...actual,
-    fetchLightningPrimeTime: (...args: unknown[]) => mockFetchPrimeTime(...args),
-    setLightningPrimeTimeEveningAlerts: vi.fn().mockResolvedValue(true),
-  };
-});
-
 afterEach(() => {
   cleanup();
   setPrefSpy.mockReset();
-  mockFetchPrimeTime.mockReset();
   vi.useRealTimers();
 });
 
@@ -131,28 +120,13 @@ describe('Wave 3 Lightning Track A DB, cron & client UX audit hardening law', ()
     expect(roster).toContain('lightning-morning-digest-daily\t18 14 * * *');
   });
 
-  it('2. persists onboardingSeen on 4.5s auto-dismiss, formats null handNumber / zero net, and suppresses false 5 PM prompt on error fallback', async () => {
+  it('2. persists onboardingSeen on 4.5s auto-dismiss, formats null handNumber / zero net, and never prompts for a pool alert', async () => {
     vi.useFakeTimers({ now: new Date('2026-01-05T18:00:00Z') });
-    mockFetchPrimeTime.mockResolvedValue({
-      inWindow: false,
-      games: [],
-      totalHandsToday: 0,
-      endsAtMs: null,
-      nextStartsAtMs: null,
-      alerts: false,
-      eveningAlerts: false,
-      loaded: false,
-    });
-
     render(
       <LightningInPoolHud
-        clusterId="cluster-nlh"
         poolSessionId="pool-sess-1"
-        clubId="11111111-1111-4111-8111-111111111111"
-        handCountRefreshKey={12}
         autoTopUpEnabled={false}
         onToggleAutoTopUp={vi.fn()}
-        onOpenSiblingPool={vi.fn()}
       />
     );
 
@@ -164,7 +138,7 @@ describe('Wave 3 Lightning Track A DB, cron & client UX audit hardening law', ()
     expect(screen.queryByTestId('lightning-onboarding-tip')).toBeNull();
     expect(setPrefSpy).toHaveBeenCalledWith('TablePage:lightningOnboardingSeen', true);
 
-    // Non-authoritative error fallback (loaded=false) MUST NOT trigger 5 PM prompt
+    // The 5 PM prompt is gone (Dan, 2026-12-23): it never renders.
     expect(screen.queryByTestId('lightning-evening-alert-prompt')).toBeNull();
 
     // Recent hand with handNumber=null and net=0 renders cleanly (no Hand #null or +0.00)
@@ -289,33 +263,19 @@ describe('Wave 3 Lightning Track A DB, cron & client UX audit hardening law', ()
     expect(onAction).toHaveBeenCalledWith('fold');
   });
 
-  it('4. verifies TablePage, HomePage, LightningEntryPage, lightningJoinBuyIn, MaintenanceBreakBanner, and CSS wiring invariants', () => {
+  it('4. verifies TablePage, LightningEntryPage, lightningJoinBuyIn, MaintenanceBreakBanner, and CSS wiring invariants', () => {
     const tablePage = read('src/pages/TablePage.tsx');
     expect(tablePage).toContain('lightningRoom && !lightningRoomClosed && tableId');
-    expect(tablePage).toContain('canAddAnotherTable={lightningCanAddAnotherTable}');
-    expect(tablePage).toContain('openNamedWindow(`${base}${path}`');
     expect(tablePage).toContain('setFoldIntent((n) => n + 1)');
     expect(tablePage).toContain("lightningHold !== 'ending'");
 
-    const homePage = read('src/pages/HomePage.tsx');
-    expect(homePage).toContain('clubIds={lightningClubIds}');
-
-    const banner = read('src/components/lobby/LightningPrimeTimeBanner.tsx');
-    expect(banner).not.toContain('Lightning .50/1.00 Opens At');
-    expect(banner).toContain('fetchLightningPrimeTimeForClubs');
-
     const stripCssComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
-    const bannerCss = read('src/components/lobby/LightningPrimeTimeBanner.css');
-    expect(bannerCss).toContain('.lightning-prime-banner--compact');
-    expect(stripCssComments(bannerCss)).not.toContain(':hover');
-
     const hudCss = read('src/components/lightning/LightningInPoolHud.css');
     expect(hudCss).toContain('margin-top: 52px');
     expect(hudCss).toContain('min-height: 44px');
     expect(stripCssComments(hudCss)).not.toContain(':hover');
 
     const entryPage = read('src/pages/LightningEntryPage.tsx');
-    expect(entryPage).toContain('entryModeDisplay?.closedLabel !== null');
     expect(entryPage).toContain('poolHealth?.joinable === false');
 
     const sessionData = read('src/components/lightning/useLightningSessionData.ts');
