@@ -40,12 +40,17 @@ export function summarize(profile) {
   }
   let runKey = null;
   let runUs = 0;
+  let startupUs = 0;
   for (let i = 0; i < profile.samples.length; i++) {
     const n = nodes.get(profile.samples[i]);
-    const us = profile.timeDeltas[i];
+    let us = profile.timeDeltas[i];
     if (!n) throw new Error('profile_sample_invalid_node');
     if (!Number.isFinite(us)) throw new Error('profile_sample_invalid_delta');
     if (us < 0) throw new Error('profile_sample_invalid_negative_delta');
+    // The first tick waits while V8 lists every compiled function: over a second
+    // in the engine, charged to whichever function was running. That is this tool's
+    // cost, not the engine's, so it is reported apart.
+    if (i === 0 && profile.samples.length > 1) { startupUs = us; us = 0; }
     const key = keyOf(n.callFrame);
     totals.set(key, (totals.get(key) || 0) + us);
     // One long stall and many short visits cost the same total.
@@ -64,7 +69,7 @@ export function summarize(profile) {
     const [functionName,file,line] = JSON.parse(key);
     return { functionName,file,line,[field]:us,percent:Math.round(us/totalUs*10000)/100 };
   });
-  return { samples: profile.samples.length, sampledUs: totalUs,
+  return { samples: profile.samples.length, sampledUs: totalUs, startupUs,
     topSelf: top(totals,'selfUs',40).map((entry,i) => {
       const d = detail.get([...totals].sort((a,b) => b[1]-a[1])[i][0]);
       return { ...entry, longestRunUs: d.longestRunUs, deoptReasons: [...d.deopts].slice(0,4),
