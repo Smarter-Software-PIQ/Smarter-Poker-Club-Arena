@@ -17,6 +17,7 @@
  */
 import { supabase } from './supabase/client.js';
 import { reportError } from './errorReporter.js';
+import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import {
   decideLightningBankTheWin,
   onLightningBankTheWin,
@@ -44,6 +45,8 @@ export function startLightningBankTheWin(
 ): void {
   onLightningBankTheWin(({ clusterId, playerId, stackCeiling, settle }) => {
     void (async () => {
+      // Never burn MAX_LEAVE_ATTEMPTS during a platform maintenance freeze.
+      if (isMaintenanceFrozen()) return settle('not_ready');
       let facts: LightningBankReading | null = null;
       try {
         facts = await readFacts(clusterId, playerId);

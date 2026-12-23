@@ -1,0 +1,3 @@
+# server/src/engine/aMultiwayBettingBarNeverRisesWithOpponents.law.test.ts
+
+A postflop betting bar on equity against the whole field never rises with the number of opponents without a priced reason: `multiwayValueBar` with its 0.03 step falls from one to four opponents, every equity comparison in `HorseLogic.ts` that reads the opponent count is on that scale or is a named, counted, shrink-only exception (the V58 low-stack bet and the river thin-value frequency are recorded there as known defects), and `priceHoldemTournamentLowSprDecision`, whose lowest betting equity rises from heads-up to three ways, may exist only while `holdemTournamentAggressionIsPriced` is default OFF.
