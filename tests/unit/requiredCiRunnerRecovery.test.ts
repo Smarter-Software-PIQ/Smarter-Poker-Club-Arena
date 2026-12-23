@@ -506,6 +506,24 @@ const normalizePhoneTableLayoutAddition = (job: { steps: Array<Record<string, un
   job.steps.splice(start, 1);
 };
 
+const movedSeatGate = {
+  name: 'Moved seat never flashes gate',
+  if: "matrix.partition == 'general' && matrix.shard == 2",
+  env: { LIVE_TURN_DIST: 'dist' },
+  run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/moved-seat.pw.ts --project=chromium',
+};
+
+const normalizeMovedSeatAddition = (job: { steps: Array<Record<string, unknown>> }) => {
+  const start = job.steps.findIndex((step) => step.name === movedSeatGate.name);
+  expect(job.steps.filter((step) => step.name === movedSeatGate.name)).toHaveLength(1);
+  expect(job.steps[start - 1]?.name).toBe(phoneTableLayoutGate.name);
+  expect(job.steps[start]).toStrictEqual(movedSeatGate);
+  expect(job.steps[start + 1]?.name).toBe('Stop the shared preview');
+  // Enforce the exact added browser gate (2026-12-22, a moved seat changes
+  // tables once), retaining every historical job hash.
+  job.steps.splice(start, 1);
+};
+
 const normalizeCashDecisionAddition = (job: { steps: Array<Record<string, unknown>> }) => {
   const start = job.steps.findIndex((step) => step.name === cashDecisionGate.name);
   expect(job.steps.filter((step) => step.name === cashDecisionGate.name)).toHaveLength(1);
@@ -1627,6 +1645,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       '5cafa0ce62a7e31478f2cbffb620b8d5760363388be02579f596e71852892ef1'
     );
     browserJob.steps.splice(install + 1, 1);
+    normalizeMovedSeatAddition(browserJob);
     normalizePhoneTableLayoutAddition(browserJob);
     normalizeTournamentRebuyHeroCardsAddition(browserJob);
     normalizeLightningHeroCardsAddition(browserJob);

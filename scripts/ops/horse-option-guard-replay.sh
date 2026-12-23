@@ -265,6 +265,11 @@ if [[ "$GV" == *nlh* ]]; then
   q "select jsonb_agg(jsonb_build_object('street', street, 'game_family', game_family, 'position', position, 'depth_bucket', depth_bucket,
        'texture_class', texture_class, 'facing', facing, 'hand_matrix', hand_matrix)) from gto_postflop_compact" | gzip > $R/solver-store.json.gz
   echo "solver open-node cells $(gzip -dc $R/solver-store.json.gz | python3 -c "import json,sys; r=json.load(sys.stdin); assert r, 'empty solver store'; print(len(r))")"
+  # and the no-ante push/fold charts a short Hold'em stack answers from before the flop (the live loader's own row set)
+  q "select jsonb_agg(jsonb_build_object('chart_id', chart_id, 'game_type', game_type, 'stack_depth', stack_depth, 'hero_position', hero_position,
+       'villain_action', villain_action, 'hand_matrix', hand_matrix, 'created_at', created_at)) from memory_charts_gold
+     where game_type in ('Cash', 'Tournament') and villain_action in ('fold_to_hero', 'sb_push')" | gzip > $R/push-fold-charts.json.gz
+  echo "push/fold charts $(gzip -dc $R/push-fold-charts.json.gz | python3 -c "import json,sys; r=json.load(sys.stdin); assert r, 'no push/fold charts'; print(len(r))")"
 fi
 q "with ids as (select distinct pl->>'userId' u from hand_history h cross join lateral jsonb_array_elements(h.players) pl
      where h.has_human and h.tournament_id is null and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE')
@@ -321,7 +326,7 @@ if [ "$TOURN" = yes ]; then BOUNTY="--bounty-asof $R/bounty-events.json"; else B
     --switch $R/switch-rows.json --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof --betread-boots $R/boots.json \
     --observer-boots $R/boots.json --runtime-settings $R/runtime-settings.json \
     $( ls $R/hud/part*.jsonl.gz >/dev/null 2>&1 && echo "--hud-asof $R/hud --hud-population $R/hud-population.json --hud-stored $R/hud-stored.jsonl.gz" ) \
-    $( [ -s $R/solver-store.json.gz ] && echo "--solver-store $R/solver-store.json.gz" ) \
+    $( [ -s $R/solver-store.json.gz ] && echo "--solver-store $R/solver-store.json.gz --push-fold-charts $R/push-fold-charts.json.gz" ) \
     $BOUNTY --seeds 1,7,42 \
     ${EVERY:+--betread-every-hand "$EVERY"} --arms "$ARMS" ) > $log 2>&1 &
 pid=$!

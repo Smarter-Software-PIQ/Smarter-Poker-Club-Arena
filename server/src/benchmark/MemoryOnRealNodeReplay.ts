@@ -27,9 +27,11 @@
  * excluded) from every hand that ended before the decision, the population priors of the hand's stake when given, the
  * same buildHudPacket. It is installed only around each arm's decisions and cleared after. meta.hud names the mode.
  */
+import type { GtoChartRow } from '../engine/GtoCharts.js';
 import type { GtoPostflopRow } from '../engine/GtoPostflop.js';
 import {
   ReplayHandPlans,
+  installReplayPushFoldCharts,
   installReplaySolverStore,
   replayPhaseModeOpts,
   replayPlanContext,
@@ -37,6 +39,7 @@ import {
   type ReplayStoredHudProfiles,
 } from './ReplayLiveDecisionInputs.js';
 import { performance } from 'node:perf_hooks';
+import { HAND_OPTION_RECEIPT_OPTIONS } from '../engine/HorseHandOptionReceipts.js';
 import {
   actionKind,
   recordedBountyEvent,
@@ -633,6 +636,8 @@ export interface ReplayLine {
     {
       kinds: Record<string, number>;
       receipts: string[];
+      /** per seed, the option receipt texts the live hand would have kept: decisions an option CHANGED (memory on) */
+      handReceipts?: string[][];
       seeds: Array<{ k: string; bb: number | null }>;
       /** wall milliseconds per decision (mean over the seeds) of this arm at this node: the cost figure */
       ms?: number;
@@ -719,6 +724,7 @@ export function replayJob(
      *  the output's meta: the solver open-node store and the stored lifetime profiles of the opponents who have one */
     liveInputs?: {
       solverStore?: readonly GtoPostflopRow[] | null;
+      pushFoldCharts?: readonly GtoChartRow[] | null;
       storedProfiles?: ReplayStoredHudProfiles | null;
     } | null;
     /** the published runtime settings (horse-memory-replay.ts --runtime-settings); absent: the compiled defaults */
@@ -735,10 +741,16 @@ export function replayJob(
     runtimeSettings: 'published' | 'compiled';
     /** 'loaded' = the solver open-node store a live Hold'em decision with nothing to call reads; 'none' = empty */
     solverStore: ReplaySolverStore;
+    /** 'loaded' = the no-ante push/fold charts a short live Hold'em stack answers from before the flop; 'none' = empty */
+    pushFoldCharts: ReplaySolverStore;
     /** stored lifetime profiles laid over the as-of HUD packet (players); 0 = none given */
     storedHudProfiles: number;
     /** decisions whose Horse carried a plan from an earlier street of the hand (memory on only) */
     planCarried: number;
+    /** 'live-writer' = arms.<arm>.handReceipts holds the texts the live worker writes for the hand (memory on) */
+    handReceipts: 'live-writer' | 'none';
+    /** the options whose changes the live writer records; any other option is silent on both sides */
+    handReceiptOptions: readonly string[];
     /** which opponent memory every decision read (ReplayMemoryArm.ts); a verdict copies it */
     memoryArm: ReplayMemoryArm;
     /** 'none' = every Horse read the one floor memory; else the observer views' window and counts (ReplayObserverMemory) */
@@ -766,6 +778,8 @@ export function replayJob(
   installOmahaTurn4bHudProviders();
   const solverRows = opts.liveInputs?.solverStore ?? null;
   if (solverRows) installReplaySolverStore(solverRows);
+  const chartRows = opts.liveInputs?.pushFoldCharts ?? null;
+  if (chartRows) installReplayPushFoldCharts(chartRows);
   const storedProfiles = opts.liveInputs?.storedProfiles ?? null;
   const plans = new ReplayHandPlans();
   let planCarried = 0;
@@ -1058,6 +1072,7 @@ export function replayJob(
         done[arm] = {
           kinds: r.kinds,
           receipts: Object.keys(r.receipts),
+          ...(r.handReceipts?.some((x) => x.length > 0) ? { handReceipts: r.handReceipts } : {}),
           seeds: r.decisions.map((x) => ({ k: x.kind, bb: x.amountBb })),
           ms: Math.round(ms * 1000) / 1000,
         };
@@ -1077,6 +1092,9 @@ export function replayJob(
       bands: opts.bands ? 'file' : 'none',
       runtimeSettings: opts.runtimeSettings ? 'published' : 'compiled',
       solverStore: solverRows ? 'loaded' : 'none',
+      pushFoldCharts: chartRows ? 'loaded' : 'none',
+      handReceipts: opts.memory.history ? 'live-writer' : 'none',
+      handReceiptOptions: [...HAND_OPTION_RECEIPT_OPTIONS],
       storedHudProfiles: storedProfiles?.size ?? 0,
       planCarried,
       memoryArm: !opts.memory.history ? 'off' : opts.memory.observer ? 'per-horse' : 'pooled',

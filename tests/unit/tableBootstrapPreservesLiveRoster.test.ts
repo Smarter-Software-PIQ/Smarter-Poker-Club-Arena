@@ -1,4 +1,5 @@
 import { cashAutoTopUpTarget } from '../../src/lib/cashBuyIn';
+import { fitSeats } from '../../src/lib/tableSeatGeometry';
 import {
   isRetiredTournamentTable,
   RETIRED_TOURNAMENT_IDS,
@@ -57,7 +58,7 @@ function bootstrapHarness() {
     cashAutoTopUpTarget,
     formatGameTitle: (name: string) => name,
     formatBlindPair: (small: number, big: number) => `${small}/${big}`,
-    createEmptySeats: (width: number) => Array(width).fill(null),
+    fitSeats,
     rememberTableIsTournament: vi.fn(),
     rememberTableTournamentId: vi.fn(),
   };
@@ -276,4 +277,15 @@ it('ignores tournament metadata returned after identity cleanup', async () => {
   await loading;
   expect(setTableState).not.toHaveBeenCalled();
   expect(presentPersistedAddOnOffer).not.toHaveBeenCalled();
+});
+
+it('keeps the players painted before the engine answered (2026-12-22)', async () => {
+  const h = bootstrapHarness();
+  const loading = h.run();
+  const live = h.installLive();
+  h.env.engineSnapshotRef.current = null; // drawn from the warm-up, not the engine
+  h.answer();
+  await loading;
+  expect(h.read().players).toEqual(live.players);
+  expect(h.read().tableName).toBe('Heads Up');
 });
