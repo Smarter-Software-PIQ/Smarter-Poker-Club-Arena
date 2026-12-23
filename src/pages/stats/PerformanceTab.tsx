@@ -131,13 +131,19 @@ export default function PerformanceTab({
                     : `${(overall.three_bet_percent * 100).toFixed(1)}%`
             }
             color="#c0e7ff"
-            evidence={formatRateEvidence(
-              exactThreeBet && threeBetMeasured
-                ? exactThreeBet.actions / exactThreeBet.opportunities
-                : overall.three_bet_percent,
-              exactThreeBet?.opportunities ?? metricAvailability?.three_bet_opportunities,
-              exactThreeBet ? threeBetMeasured : metricAvailability?.three_bet_percent === true
-            )}
+            evidence={
+              ratesLocked
+                ? undefined
+                : formatRateEvidence(
+                    exactThreeBet && threeBetMeasured
+                      ? exactThreeBet.actions / exactThreeBet.opportunities
+                      : overall.three_bet_percent,
+                    exactThreeBet?.opportunities ?? metricAvailability?.three_bet_opportunities,
+                    exactThreeBet
+                      ? threeBetMeasured
+                      : metricAvailability?.three_bet_percent === true
+                  )
+            }
           />
           <StatRow
             label="Fold To 3-Bet"
@@ -149,11 +155,15 @@ export default function PerformanceTab({
                   : `${(overall.fold_to_three_bet * 100).toFixed(1)}%`
             }
             color="#c0e7ff"
-            evidence={formatRateEvidence(
-              overall.fold_to_three_bet,
-              metricAvailability?.fold_to_three_bet_opportunities,
-              metricAvailability?.fold_to_three_bet === true
-            )}
+            evidence={
+              ratesLocked
+                ? undefined
+                : formatRateEvidence(
+                    overall.fold_to_three_bet,
+                    metricAvailability?.fold_to_three_bet_opportunities,
+                    metricAvailability?.fold_to_three_bet === true
+                  )
+            }
           />
         </div>
       </section>
@@ -177,13 +187,17 @@ export default function PerformanceTab({
                     : `${(overall.cbet_flop * 100).toFixed(1)}%`
             }
             color="#c0e7ff"
-            evidence={formatRateEvidence(
-              exactCbet && cbetMeasured
-                ? exactCbet.actions / exactCbet.opportunities
-                : overall.cbet_flop,
-              exactCbet?.opportunities ?? metricAvailability?.cbet_flop_opportunities,
-              exactCbet ? cbetMeasured : metricAvailability?.cbet_flop === true
-            )}
+            evidence={
+              ratesLocked
+                ? undefined
+                : formatRateEvidence(
+                    exactCbet && cbetMeasured
+                      ? exactCbet.actions / exactCbet.opportunities
+                      : overall.cbet_flop,
+                    exactCbet?.opportunities ?? metricAvailability?.cbet_flop_opportunities,
+                    exactCbet ? cbetMeasured : metricAvailability?.cbet_flop === true
+                  )
+            }
           />
           <StatRow
             label="WTSD"
@@ -195,11 +209,15 @@ export default function PerformanceTab({
                   : `${(overall.wtsd * 100).toFixed(1)}%`
             }
             color="#c0e7ff"
-            evidence={formatRateEvidence(
-              overall.wtsd,
-              metricAvailability?.wtsd_opportunities,
-              metricAvailability?.wtsd === true
-            )}
+            evidence={
+              ratesLocked
+                ? undefined
+                : formatRateEvidence(
+                    overall.wtsd,
+                    metricAvailability?.wtsd_opportunities,
+                    metricAvailability?.wtsd === true
+                  )
+            }
           />
           {/* See the Overview tab: the provable empty sample is "no hands". */}
           <StatRow
@@ -214,12 +232,16 @@ export default function PerformanceTab({
                     )
             }
             color="#c0e7ff"
-            evidence={formatSampleEvidence(
-              metricAvailability?.aggression_factor_denominator,
-              'Passive Action',
-              'Passive Actions',
-              metricAvailability?.aggression_factor === true
-            )}
+            evidence={
+              ratesLocked
+                ? undefined
+                : formatSampleEvidence(
+                    metricAvailability?.aggression_factor_denominator,
+                    'Passive Action',
+                    'Passive Actions',
+                    metricAvailability?.aggression_factor === true
+                  )
+            }
           />
           <StatRow
             label="Showdown Win %"

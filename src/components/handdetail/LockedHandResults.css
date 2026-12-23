@@ -1,5 +1,7 @@
-/* The results table of an old hand. Three columns that hold at 320px. */
-.hdv-locked {
+/* The results table of an old hand. Three columns that hold at 320px. The phone rule for
+   every table makes it a scrolling block, which would stop short of the panel's edge. */
+table.hdv-locked {
+  display: table !important;
   width: 100%;
   border-collapse: collapse;
   font-size: 0.8125rem;

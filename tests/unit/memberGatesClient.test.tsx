@@ -151,5 +151,7 @@ describe('advanced stats the server withheld', () => {
     );
     expect(screen.getAllByText('With VIP')).toHaveLength(5);
     expect(screen.getByText('40.0%')).toBeTruthy();
+    // A withheld rate is not a missing sample.
+    expect(document.body.textContent).not.toMatch(/Denominator Unavailable/i);
   });
 });
