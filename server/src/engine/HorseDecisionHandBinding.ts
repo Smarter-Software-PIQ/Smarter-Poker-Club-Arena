@@ -194,7 +194,7 @@ export function horseDecisionHandCoordinates(snapshot: {
   return {
     tableId: tableId!.toLowerCase(),
     handNumber: Number(hand),
-    leaseGeneration: fourth,
+    leaseGeneration: fourth!.toLowerCase(),
     earlyLook: false,
   };
 }
@@ -309,10 +309,10 @@ export function horseCompletedHandKey(hand: CompletedHandObservation): string | 
     !horseJournalLeaseIdentityIsValid(p[2]) ||
     p[3] !== 'observe' ||
     hand.generation !== Number(p[1]) ||
-    hand.handKey !== `${p[0]}:${p[1]}`
+    hand.handKey.toLowerCase() !== `${p[0]!.toLowerCase()}:${p[1]}`
   )
     return null;
-  return `${p[0]!.toLowerCase()}:${p[1]}:${p[2]}`;
+  return `${p[0]!.toLowerCase()}:${p[1]}:${p[2]!.toLowerCase()}`;
 }
 
 /** Reconcile against the already accepted producer observation. A successful

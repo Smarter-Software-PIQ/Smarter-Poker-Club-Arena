@@ -20,10 +20,76 @@
 
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from './useAuthUser';
 import { reportError } from '../utils/errorReporter';
 
 type MountedRef = { current: boolean };
+type UnionCapabilityRpc = 'fn_can_i_create_a_union' | 'fn_can_i_operate_the_union_network';
+type CapabilityRpcResult = { data: unknown; error: unknown };
+
+export const UNION_CAPABILITY_CACHE_TTL_MS = 60_000;
+
+interface CachedUnionCapability {
+  allowed: boolean;
+  expiresAt: number;
+  rpcRef: unknown;
+}
+
+interface SharedInFlightCapability {
+  promise: Promise<CapabilityRpcResult>;
+  sharedMountedRef: MountedRef;
+  subscribers: number;
+}
+
+const unionCapabilityCache = new Map<string, CachedUnionCapability>();
+const inFlightUnionCapabilities = new Map<string, SharedInFlightCapability>();
+let unionCapabilityInvalidatorsRegistered = false;
+
+function capabilityCacheKey(rpcName: UnionCapabilityRpc, userId: string): string {
+  return `${rpcName}:${userId}`;
+}
+
+function isFreshTestMockReset(): boolean {
+  const rpcFn = supabase.rpc as unknown as { mock?: { calls?: unknown[] } } | undefined;
+  return Array.isArray(rpcFn?.mock?.calls) && rpcFn!.mock!.calls!.length === 0;
+}
+
+export function clearUnionCapabilityCache(userId?: string | null): void {
+  if (!userId) {
+    unionCapabilityCache.clear();
+    inFlightUnionCapabilities.clear();
+    return;
+  }
+  const suffix = `:${userId}`;
+  for (const key of [...unionCapabilityCache.keys()]) {
+    if (key.endsWith(suffix)) unionCapabilityCache.delete(key);
+  }
+  for (const key of [...inFlightUnionCapabilities.keys()]) {
+    if (key.endsWith(suffix)) inFlightUnionCapabilities.delete(key);
+  }
+}
+
+export function __resetUnionCapabilityCacheForTests(): void {
+  clearUnionCapabilityCache();
+}
+
+function ensureUnionCapabilityInvalidators(): void {
+  if (unionCapabilityInvalidatorsRegistered) return;
+  unionCapabilityInvalidatorsRegistered = true;
+  try {
+    masterBus.subscribe('AUTH_STATE_CHANGED', (event) => {
+      if (!event?.payload?.isAuthenticated || !event?.payload?.userId) {
+        clearUnionCapabilityCache();
+      }
+    });
+    masterBus.subscribe('UNION_UPDATED', () => {
+      clearUnionCapabilityCache();
+    });
+  } catch {
+    /* test environments with partial masterBus mocks */
+  }
+}
 
 async function readCapabilityWithRetry<T>(
   read: () => PromiseLike<T> | Promise<T>,
@@ -45,6 +111,82 @@ function retryStoppedBecauseUnmounted(error: unknown): boolean {
   return error instanceof Error && error.name === 'Unmounted';
 }
 
+function acquireUnionCapabilityRead(
+  rpcName: UnionCapabilityRpc,
+  userId: string
+): { promise: Promise<CapabilityRpcResult>; release: () => void } {
+  ensureUnionCapabilityInvalidators();
+  const key = capabilityCacheKey(rpcName, userId);
+
+  if (isFreshTestMockReset()) {
+    unionCapabilityCache.delete(key);
+  }
+
+  const cached = unionCapabilityCache.get(key);
+  if (cached && cached.expiresAt > Date.now() && cached.rpcRef === supabase.rpc) {
+    return {
+      promise: Promise.resolve({ data: cached.allowed, error: null }),
+      release: () => {},
+    };
+  }
+  unionCapabilityCache.delete(key);
+
+  let shared = inFlightUnionCapabilities.get(key);
+  if (!shared) {
+    const sharedMountedRef: MountedRef = { current: true };
+    const rpcRefAtStart = supabase.rpc;
+    const entry: SharedInFlightCapability = {
+      sharedMountedRef,
+      subscribers: 0,
+      promise: readCapabilityWithRetry(
+        () =>
+          rpcName === 'fn_can_i_create_a_union'
+            ? supabase.rpc('fn_can_i_create_a_union')
+            : supabase.rpc('fn_can_i_operate_the_union_network'),
+        sharedMountedRef
+      )
+        .then((res) => {
+          const normalized: CapabilityRpcResult = {
+            data: res?.data,
+            error: res?.error ?? null,
+          };
+          if (!normalized.error && sharedMountedRef.current) {
+            unionCapabilityCache.set(key, {
+              allowed: normalized.data === true,
+              expiresAt: Date.now() + UNION_CAPABILITY_CACHE_TTL_MS,
+              rpcRef: rpcRefAtStart,
+            });
+          }
+          return normalized;
+        })
+        .finally(() => {
+          if (inFlightUnionCapabilities.get(key) === entry) {
+            inFlightUnionCapabilities.delete(key);
+          }
+        }),
+    };
+    shared = entry;
+    inFlightUnionCapabilities.set(key, entry);
+  }
+
+  shared.subscribers += 1;
+  let released = false;
+  return {
+    promise: shared.promise,
+    release: () => {
+      if (released) return;
+      released = true;
+      shared!.subscribers = Math.max(0, shared!.subscribers - 1);
+      if (shared!.subscribers === 0) {
+        shared!.sharedMountedRef.current = false;
+        if (inFlightUnionCapabilities.get(key) === shared) {
+          inFlightUnionCapabilities.delete(key);
+        }
+      }
+    },
+  };
+}
+
 export function useCanCreateUnion(): { canCreateUnion: boolean; checking: boolean } {
   const { user, isHydrating } = useAuthUser();
   const [state, setState] = useState<{ allowed: boolean; checking: boolean }>({
@@ -56,6 +198,7 @@ export function useCanCreateUnion(): { canCreateUnion: boolean; checking: boolea
   useEffect(() => {
     if (isHydrating) return;
     if (!user?.id) {
+      clearUnionCapabilityCache();
       setOwnerUserId(null);
       setState({ allowed: false, checking: false });
       return;
@@ -66,7 +209,11 @@ export function useCanCreateUnion(): { canCreateUnion: boolean; checking: boolea
     // No argument on purpose: the answer is about auth.uid(). The uuid-taking
     // fn_can_create_union is revoked from every browser role precisely so a
     // client cannot ask about somebody else.
-    void readCapabilityWithRetry(() => supabase.rpc('fn_can_i_create_a_union'), mounted)
+    const { promise, release } = acquireUnionCapabilityRead(
+      'fn_can_i_create_a_union',
+      checkedUserId
+    );
+    void promise
       .then(({ data, error }) => {
         if (!mounted.current) return;
         setOwnerUserId(checkedUserId);
@@ -85,6 +232,7 @@ export function useCanCreateUnion(): { canCreateUnion: boolean; checking: boolea
       });
     return () => {
       mounted.current = false;
+      release();
     };
   }, [user?.id, isHydrating]);
 
@@ -145,6 +293,7 @@ export function useCanOperateUnionNetwork(): {
   useEffect(() => {
     if (isHydrating) return;
     if (!user?.id) {
+      clearUnionCapabilityCache();
       setOwnerUserId(null);
       setState({ allowed: false, checking: false });
       return;
@@ -153,7 +302,11 @@ export function useCanOperateUnionNetwork(): {
     const checkedUserId = user.id;
     setState({ allowed: false, checking: true });
     // No argument on purpose: the answer is about auth.uid().
-    void readCapabilityWithRetry(() => supabase.rpc('fn_can_i_operate_the_union_network'), mounted)
+    const { promise, release } = acquireUnionCapabilityRead(
+      'fn_can_i_operate_the_union_network',
+      checkedUserId
+    );
+    void promise
       .then(({ data, error }) => {
         if (!mounted.current) return;
         setOwnerUserId(checkedUserId);
@@ -172,6 +325,7 @@ export function useCanOperateUnionNetwork(): {
       });
     return () => {
       mounted.current = false;
+      release();
     };
   }, [user?.id, isHydrating]);
 

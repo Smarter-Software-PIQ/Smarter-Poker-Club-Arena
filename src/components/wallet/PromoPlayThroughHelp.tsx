@@ -3,8 +3,13 @@ import { createPortal } from 'react-dom';
 import styles from '../club/DataHelpTip.module.css';
 
 /** Promo Help Escapes The Clipped Roster And Scrollable Wallet Panels. */
-export default function PromoPlayThroughHelp({ children }: { children: ReactNode }) {
-  const label = 'Promo Play Through Details';
+export default function PromoPlayThroughHelp({
+  children,
+  label = 'Promo Play Through Details',
+}: {
+  children: ReactNode;
+  label?: string;
+}) {
   const id = useId();
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);

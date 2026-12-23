@@ -39,7 +39,12 @@ vi.mock('@/stores/useWalletStore', () => {
     }),
   };
 });
-vi.mock('@/hooks/useVisibilityRefresh', () => ({ useVisibilityRefresh: () => {} }));
+const tab = vi.hoisted(() => ({ returns: () => {} }));
+vi.mock('@/hooks/useVisibilityRefresh', () => ({
+  useVisibilityRefresh: (refresh: () => void) => {
+    tab.returns = refresh;
+  },
+}));
 vi.mock('@/hooks/useRealtimeFinancials', () => ({ useRealtimeFinancials: () => {} }));
 vi.mock('@/hooks/useDiamondWalletSummary', () => ({
   useDiamondWalletSummary: () => ({ summary: undefined, load: async () => {} }),
@@ -226,6 +231,31 @@ describe('Rewards page account ownership', () => {
     expect(fixtures.progress.mock.calls.at(-1)?.[0]).toMatchObject({ expectedUserId: accountB });
   });
 
+  it('a new day gives the claim back without reopening the wallet', async () => {
+    fixtures.progress
+      .mockResolvedValueOnce(progress(4, true))
+      .mockResolvedValueOnce(progress(4, false))
+      .mockResolvedValueOnce(progress(5, true));
+    render(
+      <MemoryRouter>
+        <PlayerWalletPage />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Earn' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Claimed Today' })).toBeDisabled()
+    );
+    // Midnight passed while the tab was away.
+    await act(async () => tab.returns());
+    expect(screen.getByRole('button', { name: 'Claim Daily Diamonds' })).toBeEnabled();
+    // Opening the pane again asks again too.
+    fireEvent.click(screen.getByRole('tab', { name: 'Send' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Earn' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Claimed Today' })).toBeDisabled()
+    );
+  });
+
   it('a delayed old-player progress read cannot replace the new player', async () => {
     const old = deferred<any>();
     fixtures.progress.mockReturnValueOnce(old.promise).mockResolvedValueOnce(progress(3, false));
@@ -298,25 +328,36 @@ describe('Rewards page account ownership', () => {
     }
   );
 
-  it('delayed claims from the old player cannot mark the new player claimed', async () => {
-    const old = deferred<any[]>();
-    fixtures.claims.mockReturnValueOnce(old.promise).mockResolvedValueOnce([]);
-    const view = render(
+  it('an announced event offers no claim, because nothing would pay it', async () => {
+    // Its Claim recorded a promotion_claims row and moved no chips. An offer a
+    // player claims is a promo engine campaign (promo-engine-pays-what-it-shows).
+    render(
       <MemoryRouter>
         <PromotionsPage />
       </MemoryRouter>
     );
     await screen.findByText('Live Offer');
-    fixtures.account = accountB;
-    view.rerender(
+    expect(screen.queryByRole('button', { name: 'Claim' })).toBeNull();
+  });
+
+  it('the offers stay on screen while they are read again', async () => {
+    fixtures.claims.mockResolvedValue([]);
+    render(
       <MemoryRouter>
         <PromotionsPage />
       </MemoryRouter>
     );
-    await waitFor(() => expect(fixtures.claims).toHaveBeenCalledTimes(2));
-    await act(async () => old.resolve([{ promotionId: 'offer-1' }]));
-    expect(screen.queryByText('Claimed')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Claim' })).toBeTruthy();
+    await screen.findByText('Live Offer');
+    let done: unknown;
+    act(() => {
+      done = tab.returns();
+    });
+    expect(screen.getByText('Live Offer')).toBeTruthy();
+    expect(screen.queryByText('Reading The Offer Index')).toBeNull();
+    await act(async () => {
+      await done;
+    });
+    expect(screen.getByText('Live Offer')).toBeTruthy();
   });
 
   it('a send confirmation from the previous account cannot send as the new account', async () => {

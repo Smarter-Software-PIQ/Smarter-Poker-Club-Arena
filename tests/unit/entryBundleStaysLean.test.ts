@@ -7,7 +7,7 @@
  * in the entry chunk that EVERY player downloads before first paint:
  *
  *   TournamentStartingTicker  mounts at the app root, outside <Routes>
- *   TableService              reached from App via TournamentRankingHost
+ *   TableService              reached from App via TournamentRankingHost (until 2026-12-23)
  *
  * Table Management shipped with a static import in each, and the measured
  * cost was +11kB gzipped on the initial load: a 1,482-line lobby view-model
@@ -44,6 +44,16 @@ describe('the eager app shell stays free of lazy-only code', () => {
     expect(app).toContain("import('./components/lightning/LightningSessionSummary')");
   });
 
+  it('measures web vitals in development only, so no player downloads the library', () => {
+    // Its one reader is the development console. A static import put it in every
+    // first download and left main on its size gate (2026-12-22, 321kB of 320kB).
+    const vitals = read('src/core/WebVitals.ts');
+    expect(vitals).not.toMatch(/^import\s+(?!type\b)[^;]*['"]web-vitals['"]/m);
+    const init = sliceBlockAfter(vitals, 'export function initWebVitals()');
+    expect(init.indexOf('if (!isDev) return;')).toBeGreaterThan(-1);
+    expect(init.indexOf('if (!isDev) return;')).toBeLessThan(init.indexOf("import('web-vitals')"));
+  });
+
   it('the ranking host loads persisted format routing only inside Play Again', () => {
     const host = read('src/components/tournament/TournamentRankingHost.tsx');
     expect(host).not.toMatch(/\bfrom\s+['"][^'"]*tournamentPresentation['"]/);
@@ -57,6 +67,19 @@ describe('the eager app shell stays free of lazy-only code', () => {
     expect(guarded).toContain('isTournamentEntryUnavailable(candidate,');
     expect(action).toContain('play_again_sibling_lookup_failed');
     expect(action).toContain('playAgainBusyRef.current = false');
+  });
+
+  it('nothing in the first load imports the table service statically', () => {
+    // The two paths that put the 27kB module there: the root-mounted ranking host (one use, in
+    // Play Again) and useTableStore, which MasterBus imports. Main was over its size gate again
+    // (2026-12-23, 321kB of 320kB).
+    const host = read('src/components/tournament/TournamentRankingHost.tsx');
+    const store = read('src/stores/useTableStore.ts');
+    for (const source of [host, store])
+      expect(source).not.toMatch(/^import\s+(?!type\b)[^;]*TableService['"]/m);
+    const action = sliceBlockAfter(host, 'const playAgain = useCallback');
+    expect(sliceBlockAfter(action, 'try')).toContain("await import('../../services/TableService')");
+    expect(store).toContain("await import('../services/TableService')");
   });
 
   it('keeps the complete Daily Challenges fallback graph behind its route', () => {

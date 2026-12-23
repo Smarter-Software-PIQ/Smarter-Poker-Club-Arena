@@ -10,7 +10,7 @@
  *  1. ProviderAccountWatchCoverageGap (`fn_provider_account_observe` +
  *     `alert-producer-resolution.json`): resolves firing
  *     `worldhub.provider-account-watch` alerts once a later run actually
- *     queries that provider and observes zero responses with that alert's HTTP
+ *     completes every affected endpoint and observes zero responses with that alert's HTTP
  *     status (401/403).
  *  2. Engine maintenance break announcement starvation
  *     (`smarter_private.maintenance_write_admission`): retains the bounded
@@ -95,8 +95,17 @@ describe('Needs Your Attention (5) root-cause fixes and hardening (2026121500132
     );
     expect(latest.sql).toContain("WHERE a.source = 'worldhub.provider-account-watch'");
     expect(latest.sql).toContain("AND a.alertname = 'ProviderAccountWatchCoverageGap'");
-    expect(latest.sql).toContain("WHERE e.key LIKE (a.payload->>'provider') || ':%'");
-    expect(latest.sql).toContain("AND e.value::text = (a.payload->>'http_status')");
+    expect(latest.sql).toContain("WHERE split_part(e.key, ':', 1) = p_payload->>'provider'");
+    expect(latest.sql).toContain("AND e.value = p_payload->>'http_status'");
+    expect(latest.sql).toContain(
+      'AND smarter_private.fn_provider_coverage_restored(a.payload, p_coverage)'
+    );
+    expect(latest.sql).toContain("to_jsonb(r.id) = original.payload->'resolved_by_run_id'");
+    expect(latest.sql).toContain('AND r.at >= v_last_firing_at');
+    expect(latest.sql).toContain(
+      'AND smarter_private.fn_provider_coverage_restored(original.payload, r.coverage)'
+    );
+    expect(latest.sql).toContain("AND original.alertname='ProviderAccountWatchCoverageGap') THEN");
   });
 
   it('LAW 2: smarter_private.maintenance_write_admission keeps its bounded queued lock wait against shared-holder starvation', () => {

@@ -79,3 +79,17 @@ describe('cashier batch exact amount and receipt contract', () => {
     expect(text).toContain('Batch: batch-1');
   });
 });
+
+it('requires the issuing wallet and ticket UUID for promo acknowledgements', () => {
+  const row = {
+    user_id: 'a',
+    success: true,
+    source: 'promo_wallet',
+    ticket_id: '11111111-1111-4111-8111-111111111111',
+  };
+  const outcome = (item: unknown) => cashierBatchAcknowledgement([item], 'a', true).outcome;
+  expect(outcome(row)).toBe('Confirmed');
+  expect(outcome({ ...row, source: 'player_wallet' })).toBe('Outcome Needs Verification');
+  expect(outcome({ ...row, ticket_id: 'bad' })).toBe('Outcome Needs Verification');
+  expect(outcome({ ...row, success: false })).toBe('Refused');
+});

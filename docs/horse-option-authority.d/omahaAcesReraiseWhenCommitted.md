@@ -71,3 +71,12 @@ Bars written in the lane BUILD.md (lane folder l11-aces) before any grade ran.
 
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer fb71286dad8; source placed verdict-only; arm AC vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm AC vs off; replayed 2697 of 2697
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: one pooled memory of every people hand before the decision, whichever Horse decides (no live Horse holds it).
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 212 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 212 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 212 are the same, 0 disappear, 0 appear, 0 become another action.
+- Chips against people per changed decision, from the decision on: +55.4 +/- 4.3 bb (n 137) then, +55.4 +/- 4.3 bb (n 137) now; without the most frequent person +31.2 bb (one decision) then, +31.2 bb (one decision) now; against Horses +45.3 +/- 17.8 bb (n 4) now.
+- Finding: **STANDS**. Every change is the same under both memories.

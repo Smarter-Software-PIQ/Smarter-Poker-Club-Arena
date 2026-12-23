@@ -7,6 +7,7 @@ import {
   createTemporaryCustomizationAccount,
   readServiceRows,
   requireCustomizationCertificationEnvironment,
+  requireMembershipWindow,
 } from './support/temporaryCustomizationAccount';
 import { CHANNEL_TRANSPORT_PAGE } from './support/engineSocketTransportPage';
 
@@ -269,6 +270,7 @@ test('exact serving engine refuses absent and departed financial club channels',
       await positiveControl();
       await engineIdentity();
     }
+    await requireMembershipWindow(environment);
     await admissionCohort();
     expect(await members(account.id)).toHaveLength(0);
     await negative('absent');
@@ -288,6 +290,7 @@ test('exact serving engine refuses absent and departed financial club channels',
     cachedAt = Date.now();
     observed.push({ label: 'active', ...(await state(activeSocket)) });
     await close(activeSocket);
+    await requireMembershipWindow(environment);
     const departed = await staffClient.rpc('fn_remove_settled_club_member', {
       p_club_id: CLUB,
       p_user_id: account.id,

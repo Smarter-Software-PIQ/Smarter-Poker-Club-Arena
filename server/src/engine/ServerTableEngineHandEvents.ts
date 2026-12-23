@@ -8,6 +8,7 @@
  * declarations for the hooks each layer calls on the layer below.
  */
 
+import { lightningDealPresentationMs as dealPresentationMs } from '../lightning/LightningDealPresentation.js';
 import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
 import {
   accumulateBoard,
@@ -167,6 +168,8 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
         // so the client can immediately reset visual state (clear last action
         // badges, clear community cards, trigger the deal animation) without
         // waiting for the snapshot to arrive and diff-detect.
+        // The client deals on this frame; see unshownDealMs.
+        this.dealShownAtMs = Date.now() + dealPresentationMs(players.length);
         this.hub?.emitEvent(
           this.tableId,
           handStartedFrame({

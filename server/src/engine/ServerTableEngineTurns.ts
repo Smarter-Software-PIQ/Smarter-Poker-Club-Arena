@@ -1,6 +1,9 @@
 import { ownTurnArmRefusal } from './PreActionOnOwnTurn.js';
+import { horseDecisionShard } from './horseDecision/shard.js';
 import { confirmedHuman } from './HorseConfirmedSeatRole.js';
 import {
+  opponentHudReadInstantsBySeat,
+  opponentKnowledgeHeldBySeat,
   opponentHudSnapshotField,
   opponentRecordSnapshotField,
 } from '../services/OpponentHudStore.js';
@@ -99,7 +102,7 @@ import {
   countHandOptionReceipts,
   noteHandOptionReceiptPointers,
 } from './HorseHandOptionReceipts.js';
-import { noteHorseDecisionRecord } from './HorseDecisionRecord.js';
+import { horseDecisionOwnVpipOf, noteHorseDecisionRecord } from './HorseDecisionRecord.js';
 import { horsesInvested, noteHandTrialReceipt } from './HorseTrialHandReceipts.js';
 import { ServerTableEngineSeating } from './ServerTableEngineSeating.js';
 // Static watchdog thresholds live on the Base class (single source of truth).
@@ -3880,7 +3883,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       this.tableId,
       player.user_id,
       canCheckForPreAction,
-      Date.now() + actionTime * 1000 + 2000
+      Date.now() + actionTime * 1000 + this.unshownDealMs() + 2000
     );
     if (!playerCanAct) {
       // Player is disconnected or sitting out — DisconnectEngine will handle
@@ -3952,7 +3955,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       this.startTurnTimer(
         player.user_id,
         seat,
-        effectiveActionTime + this.turnLagMs / 1000,
+        effectiveActionTime + (this.turnLagMs + this.unshownDealMs()) / 1000,
         'primary',
         2000 + 2 * this.turnLagMs
       );
@@ -4274,6 +4277,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         committedPrizePoolCents: tctx?.committedPrizePoolCents ?? null,
         dueAddOnPricingPoolCents: tctx?.dueAddOnPricingPoolCents ?? null,
         dueAddOnChips: tctx?.dueAddOnChips ?? null,
+        finalPoolCentsPerChip: tctx?.finalPoolCentsPerChip ?? null,
         ...(tctx?.payoutTermsVersion === 1
           ? {
               payoutTermsVersion: 1 as const,
@@ -4460,6 +4464,15 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     let pendingOptionReceipts: unknown;
     // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): the worker's record of the decision this turn acts on.
     let pendingDecisionRecord: unknown;
+    // RECORD ONLY (2026-12-18): the read instants of the opponent HUD profiles behind this turn's packet, by seat.
+    // Kept here, beside the snapshot; never in the snapshot, the worker request or the decision key.
+    let pendingHudReadInstants: unknown;
+    // RECORD ONLY (2026-12-18): the decision-worker shard this turn's fence routes to (lane.ts). Never a decision input.
+    let pendingWorkerShard: unknown;
+    // RECORD ONLY (2026-12-21, inputs24): the Horse's own judged VPIP this turn's decision read at a floored table (`ov`).
+    // Read from the snapshot's game state after the key is built; never a decision input.
+    let pendingOwnVpip: unknown;
+    let pendingKnowledgeHeld: unknown;
     // THE TRIAL (2026-12-03, HorseTrialHandReceipts): the fast reply's trial receipt; kept with its node on accept.
     let pendingTrialReceipt: unknown;
 
@@ -4889,6 +4902,24 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       ...opponentRecordSnapshotField(gameState, decisionPlayer.user_id),
     };
     decisionSnapshot.decisionKey = buildHorseDecisionKey(decisionSnapshot);
+    // After the key is built, and outside the snapshot: record only.
+    pendingHudReadInstants = opponentHudReadInstantsBySeat(
+      gameState,
+      decisionPlayer.user_id,
+      (decisionSnapshot as { opponentHud?: unknown }).opponentHud !== undefined
+    );
+    pendingOwnVpip = horseDecisionOwnVpipOf(gameState);
+    // RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`); never a decision input.
+    pendingKnowledgeHeld = opponentKnowledgeHeldBySeat(gameState, decisionPlayer.user_id);
+    try {
+      const laneWorkers = (getLiveHorseDecisionWorker() as { workerCount?: unknown }).workerCount;
+      pendingWorkerShard =
+        typeof laneWorkers === 'number' && Number.isSafeInteger(laneWorkers) && laneWorkers >= 1
+          ? horseDecisionShard(decisionSnapshot.fence, laneWorkers)
+          : undefined;
+    } catch {
+      pendingWorkerShard = undefined;
+    }
 
     // ROOT-CAUSE CAPACITY FIX (2026-09-08). HorseLogic is CPU-heavy and owns
     // process-global RNG, opponent memory and solver stores. Running it in
@@ -6325,6 +6356,10 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     decided: action,
                     fallback: !intendedApplied,
                     optionReceipts: intendedApplied ? pendingOptionReceipts : undefined,
+                    hudReadInstants: pendingHudReadInstants,
+                    workerShard: pendingWorkerShard,
+                    ownVpip: pendingOwnVpip,
+                    knowledgeHeld: pendingKnowledgeHeld,
                   }
                 );
               const matchesUtilitySelection =

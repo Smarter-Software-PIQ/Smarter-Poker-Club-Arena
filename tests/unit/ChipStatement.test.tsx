@@ -718,6 +718,7 @@ describe('every money figure is pinned before its frame moves (2026-11-27)', () 
         ],
         "hooks": [
           "data-scope=player",
+          "data-testid=data-help-tip",
         ],
       }
     `);

@@ -1,9 +1,9 @@
-/* Consent prompt (store readiness, phase 3). A sheet, never a wall. */
+/* Consent prompt (store readiness, phase 3). Top-anchored sheet, never a wall. */
 .ca-consent {
   position: fixed;
   left: 12px;
   right: 12px;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  top: var(--ca-notice-top, calc(12px + env(safe-area-inset-top, 0px)));
   z-index: 1200;
   display: flex;
   justify-content: center;

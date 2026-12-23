@@ -462,6 +462,14 @@ Type=oneshot
 # the required control script is unavailable after installation.
 ExecStart=/bin/bash $CONTROL_DIR/verify-recovery-stack.sh
 Environment=ENGINE_CONTROL_DIR=$CONTROL_DIR
+# A failed audit asks again every ten minutes until it passes (2026-12-18,
+# incident 7a5ee5ab). Four of its assertions read live state (engine health,
+# scrape targets). The daily run landed inside the Hetzner outage, published 4
+# failures, and nothing measured again for a day, so a critical alarm stayed lit
+# for hours after the engine was healthy. The audit is read-only: this re-reads,
+# it repairs nothing. Ten minutes is inside RecoveryStackDegraded's 15.
+Restart=on-failure
+RestartSec=600
 UNIT
 
 # The audit runs after the daily 04:00-04:05 America/Chicago release window

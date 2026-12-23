@@ -27,9 +27,15 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../.." && pwd)
 PG_BIN=${PG_BIN:-/usr/lib/postgresql/17/bin}
 MIG="$ROOT/supabase/migrations/20261212000543_a_provider_account_change_reaches_production_alerts.sql"
-WORK=$(mktemp -d /tmp/provider-watch-proof.XXXXXX); chmod 755 "$WORK"
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/p.XXXXXX"); chmod 755 "$WORK"
 AS=(); if [ "$(id -u)" = 0 ]; then chown postgres "$WORK" 2>/dev/null || true; AS=(runuser -u postgres --); fi
-cleanup() { "${AS[@]}" "$PG_BIN/pg_ctl" -D "$WORK/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$WORK"; }
+cleanup() { "${AS[@]}" "$PG_BIN/pg_ctl" -D "$WORK/data" -m immediate stop >/dev/null 2>&1 || true
+  if [[ $OSTYPE == darwin* ]]; then
+    python3 "$HOME/Library/Application Support/SmarterPoker/guarded-delete.py" "$WORK"
+  else
+    rm -rf "$WORK"
+  fi
+}
 trap cleanup EXIT
 "${AS[@]}" "$PG_BIN/initdb" -D "$WORK/data" -A trust -U supabase_admin >/dev/null
 "${AS[@]}" "$PG_BIN/pg_ctl" -D "$WORK/data" -o "-c listen_addresses='' -k $WORK -c fsync=off" -l "$WORK/log.txt" -w start >/dev/null
@@ -130,5 +136,49 @@ expect_match "$(observe '[{"provider":"vercel","kind":"access-client","key":"p1|
 
 # 10. Coverage.
 expect "$(su "SELECT coverage->'endpoints'->>'github:/user/keys' FROM smarter_private.provider_account_runs ORDER BY id LIMIT 1")" "403" "every run records what each endpoint answered"
+
+# 11. Exercise the same observer that production installs, including both
+# intervening qualified releases. The digest has a separate dependency tree.
+MIGRATIONS="$ROOT/supabase/migrations"
+FIX="$MIGRATIONS/20261221020729_provider_coverage_requires_complete_observations.sql"
+sed -n '/^DO \$edit_provider_observe\$$/,/^END \$edit_provider_observe\$;/p' "$MIGRATIONS"/20261215001322_*.sql | "${PG[@]}"
+sed -n '/^DO \$edit_provider_observe_wave3\$$/,/^END \$edit_provider_observe_wave3\$;/p' "$MIGRATIONS"/20261215143714_*.sql | "${PG[@]}"
+GAP='{"provider":"vercel","http_status":403,"endpoint_count":2,"endpoints":["vercel:user-tokens","vercel:team-events"]}'
+record_gap() { svc "SELECT public.fn_record_operational_alert('worldhub.provider-account-watch','$1','ProviderAccountWatchCoverageGap','firing','critical','$GAP')"; }
+gap_status() { su "SELECT status FROM public.operational_alert_events WHERE id=$1"; }
+PARTIAL='{"endpoints":{"vercel:user-tokens":503},"gaps":{"vercel:token":"unavailable"}}'
+old_id=$(record_gap before)
+expect_match "$(observe '[]' '[]' "$PARTIAL")" '"findings":' "before: the old observer ran"
+expect "$(gap_status "$old_id")" resolved "before: a single 503 falsely clears a multi-endpoint gap"
+
+sed -n '1,/^END \$require_complete_observations\$;/p' "$FIX" > "$WORK/observer.sql"
+echo 'COMMIT;' >> "$WORK/observer.sql"
+"${PG[@]}" -f "$WORK/observer.sql"
+for r in anon authenticated service_role; do
+  expect "$(su "SELECT has_function_privilege('$r','smarter_private.fn_provider_coverage_restored(jsonb,jsonb)','EXECUTE')")" f "$r cannot directly invoke private recovery proof"
+done
+id=$(record_gap after)
+change=$(svc "SELECT public.fn_record_operational_alert('provider-account-watch','change','ProviderAccountChange','firing','critical','{\"provider\":\"github\",\"kind\":\"ruleset\"}')")
+event=$(svc "SELECT public.fn_record_operational_alert('provider-account-watch','event','ProviderAccountChange','firing','critical','{\"provider\":\"vercel\",\"kind\":\"event\"}')")
+for bad in "$PARTIAL" \
+  '{"endpoints":{"vercel:team-members":200},"gaps":{},"complete":["vercel:member"]}' \
+  '{"endpoints":{"vercel:user-tokens":200,"vercel:team-events":200},"gaps":{},"complete":["vercel:token","vercel:access-client"]}' \
+  '{"endpoints":{"vercel:user-tokens":200,"vercel:team-events":200},"gaps":{"vercel:events":"partial"},"complete":["vercel:token"]}'; do
+  expect_match "$(observe '[]' '[]' "$bad")" '"findings":' "partial observation recorded"
+  expect "$(gap_status "$id")" firing "blind or partial reads preserve the gap"
+done
+expect "$(gap_status "$event")" firing "no event cursor does not absorb an event"
+expect "$(gap_status "$change")" firing "an unrelated inventory does not absorb a change"
+GOOD='{"endpoints":{"vercel:user-tokens":200,"vercel:team-events":200,"vercel:user-events":200},"complete":["vercel:token","vercel:access-client"],"events_complete":["vercel"],"gaps":{}}'
+expect_match "$(observe '[]' '[]' "$GOOD")" '"findings":' "complete observation recorded"
+expect "$(gap_status "$id")" resolved "all named reads complete"
+expect "$(gap_status "$event")" resolved "a complete event stream absorbs the event"
+expect "$(gap_status "$change")" firing "other providers still untouched"
+witness=$(su "SELECT payload->>'resolved_by_run_id' FROM public.operational_alert_events WHERE id=$id")
+expect "$(su "SELECT count(*) FROM smarter_private.provider_account_runs WHERE id=$witness AND coverage='$GOOD'")" 1 "resolution points at the precise complete run"
+expect_match "$(observe "$I2" '[]' "$COV")" '"findings":' "complete GitHub inventory recorded"
+expect "$(gap_status "$change")" resolved "matching complete inventory absorbs the change"
+expect "$(su "SELECT payload->>'resolved_by_run_id' FROM public.operational_alert_events WHERE id=$id")" "$witness" "next run preserves original proof"
+"${PG[@]}" -f "$HERE/coverage.sql"
 
 echo "PASS: provider account watch native proof"

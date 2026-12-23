@@ -47,6 +47,7 @@ describe('hand-gap performance & anti-regression laws (1e532243)', () => {
       'fn_ca_operator_floor_state',
       'fn_ca_resolve_unbound_pending_addons',
       'fn_ca_process_hand_post_commit_obligations',
+      'fn_ca_hand_post_commit_with_f06_receipt',
       'fn_move_tournament_player',
     ]) {
       expect(EVENT_DB_HIGH_PRIORITY_RPCS.has(rpc), `${rpc} must stay high priority`).toBe(true);
@@ -296,9 +297,7 @@ describe('hand-gap performance & anti-regression laws (1e532243)', () => {
     expect(tmSrc).toContain('prefetched?.roster');
     const prepFresh = sliceMethod(tmSrc, 'private async prepareFreshTableBalance(');
     expect(prepFresh).toContain('this.prefetchRosterOnNextBoardRead = true;');
-    expect(tmBaseSrc).toContain(
-      'this.prefetchRosterOnNextBoardRead && this.tableEngines.size >= 2'
-    );
+    expect(tmBaseSrc).toContain('const withRoster = includeRoster || wantRosterPrefetch;');
     expect(prepFresh.indexOf('this.liveTournamentTableIdsWithPlayers()')).toBeLessThan(
       prepFresh.indexOf("from('tournament_players')")
     );

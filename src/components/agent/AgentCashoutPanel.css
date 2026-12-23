@@ -217,6 +217,47 @@
   text-align: center;
 }
 
+.acp-verify {
+  margin-top: 2cqw;
+  padding: 2cqw 0.5cqw;
+  border-top: 1px solid #000;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+  color: #dce5ef;
+  font:
+    500 2.6cqw/1.35 Inter,
+    system-ui,
+    sans-serif;
+}
+
+.acp-verify-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(26cqw, 1fr));
+  gap: 1.6cqw;
+}
+
+.acp-verify-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3cqw;
+}
+
+.acp-verify-label {
+  color: #9aa5b3;
+  font-size: 2.2cqw;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.acp-verify-val {
+  color: #f4f7fb;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.acp-verify-status {
+  color: #9aa5b3;
+}
+
 /* ── Empty, and failed ────────────────────────────────────────────────── */
 
 .acp-error {

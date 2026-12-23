@@ -85,26 +85,23 @@ export interface RakeRules {
   headsUpPercent: number;
   /** Two-handed cap = round(fullCap * headsUpCapFactor, 2). */
   headsUpCapFactor: number;
-  /** Three-handed cap = round(fullCap * shortHandedCapFactor, 2). */
+  /** Three-handed cap = round(fullCap * shortHandedCapFactor, 2). 1.00 = full cap (no discount). */
   shortHandedCapFactor: number;
   /** Player count at which the short-handed factor applies (exactly). */
   shortHandedMaxPlayers: number;
   /**
-   * Seats a table must HAVE for the three-handed discount to exist at all.
+   * Retained in the schema and canonical JSON for backwards compatibility.
    *
-   * Dan 2026-09-14: "HEADS UP GAMES SHOULD BE REDUCED MAX RAKE (50% OF MAX
-   * RAKE) AND 3 HANDED GAMES 75% MAX RAKE (ON 75% RAKE REDUCTION ON 9HANDED
-   * GAMES ONLY). ONCE ANY 6-8 HANDED GAME REACHES 3+ PLAYERS FULL RAKE + BBJ
-   * IS APPLIED."
+   * Dan 2026-12-21: "the only discount on rake is given heads up, everything
+   * other then heads up is full rake."
    *
-   * Three-handed means something different on a 9-max than on a 6-max. On a
-   * nine-seat table three players is a table that has emptied out and is being
-   * kept alive; on a six-seat table it is most of a game. So the discount is
-   * seat-gated: at or above this many seats a three-handed pot pays
-   * `shortHandedCapFactor`, below it a three-handed pot pays the full cap.
+   * Prior to 2026-12-21 (Dan 2026-09-14), nine-seat tables gave a 75% cap
+   * reduction three-handed (`shortHandedCapFactor = 0.75`, `shortHandedMinSeats = 9`).
+   * With `shortHandedCapFactor = 1`, three-handed pays the full cap at every
+   * table size, including nine-max.
    *
-   * HEADS-UP IS NOT GATED. Two players is two players at any table size, and
-   * Dan's 50% is unconditional - only the three-handed rung moves.
+   * HEADS-UP IS NOT GATED. Two players is two players at any table size: 5%
+   * ceiling and 50% of full cap unconditionally.
    */
   shortHandedMinSeats: number;
   /** No flop, no drop: a hand that never saw a flop is raked nothing. */
@@ -282,11 +279,11 @@ const TIER_ORDER: readonly string[] = ['nano', 'micro', 'small', 'mid', 'high', 
 const RULES: RakeRules = {
   // Dan 2026-08-27: "Rake is 10% with a max cap. Heads up is 5% rake."
   headsUpPercent: 5,
-  // FIX 166 / Bible V8 §7.19: heads-up 50% of cap, 3-handed short, 4+ full.
-  // Dan 2026-09-14 moved the three-handed rung from 67% to 75% and gated it on
-  // a nine-seat table; see shortHandedMinSeats for the ruling in full.
+  // FIX 166 / Bible V8 §7.19: heads-up 50% of cap; 3+ dealt pays full cap.
+  // Dan 2026-12-21: "the only discount on rake is given heads up, everything
+  // other then heads up is full rake." Moved shortHandedCapFactor 0.75 -> 1.
   headsUpCapFactor: 0.5,
-  shortHandedCapFactor: 0.75,
+  shortHandedCapFactor: 1,
   shortHandedMaxPlayers: 3,
   shortHandedMinSeats: 9,
   // Bible V8 §2.9 / Appendix A, and Dan 2026-08-29: no flop, no drop.
@@ -549,9 +546,9 @@ export function resolveStake(
  *   2. an owner override may only move DOWNWARD: clamp to the ceilings, then
  *      min() against the published price;
  *   3. heads-up (dealt <= 2): percent = min(percent, headsUpPercent);
- *   4. cap by players dealt: 2 -> round2(cap * 0.5), 3 -> round2(cap * 0.75)
- *      on a nine-seat table and the full cap below that (Dan 2026-09-14),
- *      4+ -> cap, and fewer than 2 (never dealt) -> the full cap;
+ *   4. cap by players dealt: 2 -> round2(cap * 0.5), 3+ -> full cap at every
+ *      table size (Dan 2026-12-21: only heads-up receives a rake discount),
+ *      and fewer than 2 (never dealt) -> the full cap;
  *   5. no flop, no drop -> 0; else rake = min(Math.round(pot * percent) / 100, cap).
  */
 export function effectiveRake(

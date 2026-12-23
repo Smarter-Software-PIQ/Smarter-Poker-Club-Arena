@@ -5,7 +5,10 @@ import { ServerTableEngine } from './ServerTableEngine.js';
 
 const engines: any[] = [];
 afterEach(() => {
-  for (const e of engines.splice(0)) e.preciseTimer.dispose();
+  for (const e of engines.splice(0)) {
+    e.preciseTimer.dispose();
+    e.engineTelemetry?.dispose();
+  }
 });
 
 it.each([
@@ -78,7 +81,15 @@ it.each([
   async ({ seats, veterans, button, bb, expected }) => {
     const engine = new ServerTableEngine('cash-button-boundary') as any;
     engines.push(engine);
-    engine.tableInfo = { game_variant: 'nlh', game_type: 'cash', tournament_id: null };
+    engine.tableInfo = {
+      game_variant: 'nlh',
+      game_type: 'cash',
+      tournament_id: null,
+      small_blind: 1,
+      big_blind: 2,
+      ante: 0,
+      max_players: 6,
+    };
     engine.lastButtonSeat = button;
     engine.lastBigBlindSeat = bb;
     engine.dealtInUserIds = new Set(veterans.map((s) => `u${s}`));
@@ -88,19 +99,27 @@ it.each([
       user_id: `u${seat}`,
       username: `P${seat}`,
       stack: 100,
+      seat_id: `00000000-0000-4000-8000-0000000000${String(seat).padStart(2, '0')}`,
+      seat_joined_at: '2026-11-13T00:00:00.000Z',
       occupancy_id: `occupancy-${seat}`,
     }));
     engine.seatedPlayers = players;
     const predicted = engine.predictButtonSeat(players);
 
-    // Exercise the actual deal through button selection, stopping before cards,
-    // financial writes, or time banks. Eligibility is first recorded AFTER it.
-    const stop = new Error('button selected');
-    vi.spyOn(engine.dealtInUserIds, 'add').mockImplementation(() => {
+    // Stop at the time-bank boundary. Selection must not make an entrant
+    // eligible until the exact controller starts, even after a canceled deal.
+    const stop = new Error('controller prepared');
+    engine.fetchTimeBankExtras = () => {
       throw stop;
-    });
+    };
     await expect(engine.dealHand(players)).rejects.toBe(stop);
     expect(engine.currentHandDealerSeat).toBe(expected);
     expect(predicted).toBe(expected);
+    expect(engine.lastButtonSeat).toBe(button);
+    expect(engine.dealtInUserIds).toEqual(new Set(veterans.map((s) => `u${s}`)));
+    engine.handController.start();
+    expect(engine.handController.getDealerSeat()).toBe(expected);
+    expect(engine.lastButtonSeat).toBe(expected);
+    expect(engine.dealtInUserIds).toEqual(new Set(seats.map((s) => `u${s}`)));
   }
 );

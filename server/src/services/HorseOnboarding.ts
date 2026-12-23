@@ -42,6 +42,7 @@
  */
 
 import { supabase } from './supabase.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 import { styledAlias, usernameFromAlias } from './horseAliasStyles.js';
 import { HORSE_ASSIGNED_STYLE } from '../types.js';
@@ -427,69 +428,71 @@ export async function sweepIncompleteHorses(
   skipped: number;
   fixes: Record<string, number>;
 }> {
-  const fixes: Record<string, number> = {};
-  let checked = 0;
-  let repaired = 0;
-  let skipped = 0;
-  const size = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : SWEEP_PAGE_SIZE;
-  try {
-    let after: string | null = null;
-    for (;;) {
-      if (!shouldContinue()) break;
-      let query = supabase
-        .from('profiles')
-        .select(
-          'id, display_name, username, alias, player_number, avatar_url:arena_avatar_url, is_vip, vip_tier, horse_profile, status, horse_status'
-        )
-        .eq('is_horse', true)
-        .order('id', { ascending: true })
-        .limit(size);
-      if (after !== null) query = query.gt('id', after);
-      const { data, error } = await query;
-      if (!shouldContinue()) break;
-      if (error) throw new Error(error.message);
-      const page = (data ?? []) as HorseRow[];
-      for (const row of page) {
+  return runInBackgroundDbLane('HorseOnboarding', async () => {
+    const fixes: Record<string, number> = {};
+    let checked = 0;
+    let repaired = 0;
+    let skipped = 0;
+    const size = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : SWEEP_PAGE_SIZE;
+    try {
+      let after: string | null = null;
+      for (;;) {
         if (!shouldContinue()) break;
-        if (!isSweepEligible(row)) {
-          skipped++;
-          continue;
-        }
-        checked++;
-        try {
-          const done = await ensureHorseComplete(row, shouldContinue);
+        let query = supabase
+          .from('profiles')
+          .select(
+            'id, display_name, username, alias, player_number, avatar_url:arena_avatar_url, is_vip, vip_tier, horse_profile, status, horse_status'
+          )
+          .eq('is_horse', true)
+          .order('id', { ascending: true })
+          .limit(size);
+        if (after !== null) query = query.gt('id', after);
+        const { data, error } = await query;
+        if (!shouldContinue()) break;
+        if (error) throw new Error(error.message);
+        const page = (data ?? []) as HorseRow[];
+        for (const row of page) {
           if (!shouldContinue()) break;
-          if (done.length > 0) {
-            repaired++;
-            for (const f of done) fixes[f] = (fixes[f] ?? 0) + 1;
+          if (!isSweepEligible(row)) {
+            skipped++;
+            continue;
           }
-        } catch (err) {
-          reportError(err, 'HorseOnboarding.ensureHorseComplete');
+          checked++;
+          try {
+            const done = await ensureHorseComplete(row, shouldContinue);
+            if (!shouldContinue()) break;
+            if (done.length > 0) {
+              repaired++;
+              for (const f of done) fixes[f] = (fixes[f] ?? 0) + 1;
+            }
+          } catch (err) {
+            reportError(err, 'HorseOnboarding.ensureHorseComplete');
+          }
         }
+        if (page.length < size) break;
+        const last = page[page.length - 1].id;
+        // id order is strict, so the cursor must move; if it ever did not, a
+        // second read of the same page would loop for ever
+        if (after !== null && last <= after) throw new Error('sweep cursor did not advance');
+        after = last;
       }
-      if (page.length < size) break;
-      const last = page[page.length - 1].id;
-      // id order is strict, so the cursor must move; if it ever did not, a
-      // second read of the same page would loop for ever
-      if (after !== null && last <= after) throw new Error('sweep cursor did not advance');
-      after = last;
+      if (repaired > 0) {
+        console.log(
+          `[HorseOnboarding] completed ${repaired}/${checked} horses (${skipped} closed or benched skipped): ` +
+            Object.entries(fixes)
+              .map(([k, v]) => `${k}=${v}`)
+              .join(' ')
+        );
+      } else {
+        console.log(
+          `[HorseOnboarding] all ${checked} horses complete (${skipped} closed or benched skipped)`
+        );
+      }
+    } catch (err) {
+      reportError(err, 'HorseOnboarding.sweep');
     }
-    if (repaired > 0) {
-      console.log(
-        `[HorseOnboarding] completed ${repaired}/${checked} horses (${skipped} closed or benched skipped): ` +
-          Object.entries(fixes)
-            .map(([k, v]) => `${k}=${v}`)
-            .join(' ')
-      );
-    } else {
-      console.log(
-        `[HorseOnboarding] all ${checked} horses complete (${skipped} closed or benched skipped)`
-      );
-    }
-  } catch (err) {
-    reportError(err, 'HorseOnboarding.sweep');
-  }
-  return { checked, repaired, skipped, fixes };
+    return { checked, repaired, skipped, fixes };
+  });
 }
 
 /** Escape a value for an exact, case-insensitive ilike match. */

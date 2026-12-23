@@ -887,7 +887,7 @@
       "mathRandom": 0
     },
     "server/standby/player-reconnect.test.mjs": {
-      "dateNow": 2,
+      "dateNow": 1,
       "mathRandom": 0
     },
     "server/tests/HorseOpponentMemory.postgres.test.ts": {

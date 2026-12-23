@@ -625,6 +625,12 @@ export interface ProfileReplay {
    */
   decisions: Array<{ kind: ActionKind; amountBb: number | null }>;
   receipts: Record<string, number>;
+  /**
+   * One entry per seed (memory-on replay only): the texts the live worker would have written to the hand's option
+   * receipts for this decision, by the same functions (handOptionReceiptsOf, handOptionReceiptText). `receipts` above
+   * names every counter that fired, a rule that looked and changed nothing included; this names changes only.
+   */
+  handReceipts?: string[][];
   reproduced: number;
 }
 

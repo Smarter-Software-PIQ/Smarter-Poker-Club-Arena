@@ -445,6 +445,43 @@ describe('warm table state survives entry', () => {
   );
 });
 
+describe('a warm table says who it is waiting on (2026-12-22)', () => {
+  it('follows a turn that starts, passes and ends while the table is warming', () => {
+    const warm = engineSocketMux.acquireWarm('https://engine.example', T1, 'jwt')!;
+    warm.retainWarmState();
+    const ws = lastSocket();
+    ws._open();
+    expect(engineSocketMux.peekWarmActor(T1)).toBeNull();
+    ws._frame({ type: 'SNAPSHOT', tableId: T1, seq: 1, state: { current_player: null } });
+    expect(engineSocketMux.peekWarmActor(T1)).toBeNull();
+    const turn = (seq: number, value: unknown) =>
+      ws._frame({
+        type: 'DELTA',
+        tableId: T1,
+        prev: seq - 1,
+        seq,
+        patch: [{ op: 'replace', path: '/current_player', value }],
+      });
+    turn(2, 'hero');
+    expect(engineSocketMux.peekWarmActor(T1)).toBe('hero');
+    turn(3, 'villain');
+    expect(engineSocketMux.peekWarmActor(T1)).toBe('villain');
+    turn(4, null);
+    expect(engineSocketMux.peekWarmActor(T1)).toBeNull();
+    expect(engineSocketMux.peekWarmActor('unknown')).toBeNull();
+  });
+
+  it('a gap in the stream claims no turn', () => {
+    const warm = engineSocketMux.acquireWarm('https://engine.example', T1, 'jwt')!;
+    warm.retainWarmState();
+    const ws = lastSocket();
+    ws._open();
+    ws._frame({ type: 'SNAPSHOT', tableId: T1, seq: 1, state: { current_player: 'hero' } });
+    ws._frame({ type: 'DELTA', tableId: T1, prev: 5, seq: 6, patch: [] });
+    expect(engineSocketMux.peekWarmActor(T1)).toBeNull();
+  });
+});
+
 describe('speculative tables yield to real table entry', () => {
   it('releases speculative slots before subscribing a real table', () => {
     for (const id of ['warm1', 'warm2', 'warm3', 'warm4']) {

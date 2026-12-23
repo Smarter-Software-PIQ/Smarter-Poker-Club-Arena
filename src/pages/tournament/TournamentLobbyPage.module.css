@@ -458,3 +458,62 @@
     animation: none;
   }
 }
+
+.page[data-lobby-view].page {
+  padding: 7px 6px var(--bottom-nav-clearance, 112px);
+}
+.filterDrawer > summary {
+  min-height: 44px;
+  line-height: 1.25;
+  cursor: pointer;
+  padding: 12px;
+  color: var(--lobby-signal);
+  font: 700 16px var(--lobby-font);
+  background: var(--arena-tile);
+}
+.filterDrawer .filters > button {
+  flex-basis: max-content;
+}
+.page[data-lobby-view] .groupLabel {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: 800 18px/1.2 var(--lobby-font);
+  color: var(--lobby-signal);
+}
+
+.eventDetails {
+  min-width: 0;
+  scroll-margin-top: 80px;
+}
+.eventDetails > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.eventDetails > summary::-webkit-details-marker {
+  display: none;
+}
+.eventDetails[open] > summary::after {
+  content: '⌄';
+}
+.eventDetails > summary > strong {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.eventDetails > summary > strong > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -1;
+  mask-image: linear-gradient(90deg, transparent, #000);
+}
+.fadeInUp:nth-child(even) .eventDetails {
+  --lobby-scene: url('../../components/lobby/console-art/vegas-suite.webp');
+  --lobby-icon: url('../../components/lobby/console-art/mtt-chip.webp');
+}
+.fadeInUp:nth-child(3n) .eventDetails {
+  --lobby-scene: url('../../components/lobby/console-art/vegas-fountains.webp');
+  --lobby-icon: url('../../components/lobby/console-art/mtt-laurel.webp');
+}

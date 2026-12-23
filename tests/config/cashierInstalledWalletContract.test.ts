@@ -169,3 +169,26 @@ it.each([
   expect(contract).toContain("NOT has_function_privilege('authenticated', v_oid, 'EXECUTE')");
   expect(contract).toContain("NOT has_function_privilege('service_role', v_oid, 'EXECUTE')");
 });
+
+it('pins final refusals to the installed migration and each qualified function', () => {
+  const sql = readFileSync(
+    'supabase/migrations/20261220223912_record_final_cashier_send_refusals_and_block_late_payments.sql',
+    'utf8'
+  );
+  expect(contract).toContain("version = '20261220223912'");
+  expect(contract).toContain(
+    "md5(statements[1]) = '" + createHash('md5').update(sql).digest('hex') + "'"
+  );
+  for (const name of [
+    'fn_cashier_refuse_send',
+    'fn_cashier_operation_intent_guard',
+    'fn_cashier_exact_intent_finish',
+  ]) {
+    const body = sql.split('FUNCTION public.' + name + '(')[1].split('$function$')[1];
+    const digest = createHash('md5').update(body).digest('hex');
+    expect(contract).toContain(
+      (name === 'fn_cashier_refuse_send' ? "'hash'" : "'send_refusal_hash'") + ", '" + digest + "'"
+    );
+  }
+  expect(contract).toContain("'send_refusal_hash', '497b942e39b5a63a0fbba70459a2e0bd'");
+});

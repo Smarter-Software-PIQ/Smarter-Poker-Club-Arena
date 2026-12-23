@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { provideGnuDate } from './helpers/gnuDate';
 
 const ROOT = resolve(__dirname, '..');
 const workflow = parse(
@@ -80,6 +81,8 @@ esac
 `
     );
     chmodSync(join(dir, 'gh'), 0o755);
+    // The loop is Ubuntu bash: `date -d` must be GNU date here too.
+    provideGnuDate(dir);
     writeFileSync(join(dir, 'decide.sh'), 'set -uo pipefail\n' + queueDecision());
     const out = spawnSync('bash', [join(dir, 'decide.sh')], {
       encoding: 'utf8',

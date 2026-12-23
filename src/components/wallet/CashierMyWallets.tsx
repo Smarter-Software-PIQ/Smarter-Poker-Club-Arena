@@ -4,6 +4,7 @@ import DynamicWallet from './DynamicWallet';
 import WalletCashierModal from './WalletCashierModal';
 import PlayerWalletModal from './PlayerWalletModal';
 import DiamondWalletModal from './DiamondWalletModal';
+import ClubBBJModal from '../bbj/ClubBBJModal';
 import { DEFAULT_CASHIER_WALLET } from './cashierModes';
 import UnionWalletModal, { type UnionWalletKey } from '../union/UnionWalletModal';
 import UnionTreasuryDetailModal, {
@@ -40,9 +41,14 @@ export default function CashierMyWallets({
   const [unionWalletModal, setUnionWalletModal] = useState<{
     key: UnionWalletKey;
     label: string;
-    balance: number;
+    balance: number | null;
   } | null>(null);
-  const [unionTreasuryModal, setUnionTreasuryModal] = useState<TreasuryDetailMode | null>(null);
+  /** The rake figure its row showed, for the Send Out that leaves the detail. */
+  const [unionRakeBalance, setUnionRakeBalance] = useState<number | null>(null);
+  const [unionTreasuryModal, setUnionTreasuryModal] = useState<Extract<
+    TreasuryDetailMode,
+    'rake' | 'backup'
+  > | null>(null);
   const [standaloneRakeModal, setStandaloneRakeModal] = useState(false);
   const [standaloneSpinsModal, setStandaloneSpinsModal] = useState(false);
   // Dan 2026-08-24: "PLAYER WALLET NEEDS TO BE FULLY CLICKABLE AND OPEN TO SEE
@@ -50,6 +56,7 @@ export default function CashierMyWallets({
   // member's own statement - a read-only view, so it is not an activeCashier.
   const [showPlayerWallet, setShowPlayerWallet] = useState(false);
   const [showDiamondWallet, setShowDiamondWallet] = useState(false);
+  const [showBBJInfo, setShowBBJInfo] = useState(false);
 
   return (
     <section
@@ -133,12 +140,15 @@ export default function CashierMyWallets({
             onOpenClubBank={() => setActiveCashier('club_bank')}
             onOpenBBJ={() => {
               haptic.medium();
-              navigate(`/clubs/${clubId}/jackpot`);
+              setShowBBJInfo(true);
             }}
             onOpenUnionBank={(balance) => {
               setUnionWalletModal({ key: 'chips', label: 'Union Bank', balance });
             }}
-            onOpenUnionRake={() => setUnionTreasuryModal('rake')}
+            onOpenUnionRake={(balance) => {
+              setUnionRakeBalance(balance);
+              setUnionTreasuryModal('rake');
+            }}
             onOpenUnionBackupBBJ={() => setUnionTreasuryModal('backup')}
             onOpenUnionPromo={(balance) => {
               setUnionWalletModal({ key: 'promo', label: 'Promo Wallet', balance });
@@ -182,13 +192,13 @@ export default function CashierMyWallets({
             unionTreasuryModal === 'backup'
               ? undefined
               : () => {
-                  const isRake = unionTreasuryModal === 'rake';
                   setUnionTreasuryModal(null);
                   setUnionWalletModal({
-                    key: isRake ? 'rake' : 'bbj',
-                    label: isRake ? 'Rake Treasury' : 'BBJ Pool',
-                    // The wallet modal fetches the true balance anyway, so 0 is fine
-                    balance: 0,
+                    key: 'rake',
+                    label: 'Rake Treasury',
+                    // UnionWalletModal never reads a balance: it shows and caps
+                    // by the one it is handed (a 0 here refused every send).
+                    balance: unionRakeBalance,
                   });
                 }
           }
@@ -231,6 +241,13 @@ export default function CashierMyWallets({
         isOpen={showDiamondWallet}
         onClose={() => setShowDiamondWallet(false)}
         onBuyClick={() => navigate(withClubContext('/vip', clubId))}
+        cashierDialog={consoleLayout}
+      />
+      <ClubBBJModal
+        isOpen={showBBJInfo}
+        onClose={() => setShowBBJInfo(false)}
+        clubId={clubId}
+        currentUserId={userId}
       />
     </section>
   );

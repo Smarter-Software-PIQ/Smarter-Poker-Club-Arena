@@ -1,4 +1,5 @@
 import { subscribeRealtime } from '../lib/subscribeRealtime';
+import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import type { RealtimeChannel } from '@supabase/supabase-js';
@@ -199,10 +200,18 @@ class PostgresSyncHooksService {
     if (this.cleanupWakeListeners || typeof window === 'undefined') return;
     const recoverIfNeeded = () => {
       if (!this.initialized || this._userId !== userId) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (
+        (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false)
+      )
+        return;
       const state = (this.channel as unknown as { state?: string } | null)?.state;
-      const isLive = state === 'joined' || state === 'joining';
-      if (!this.channel || !isLive || this.retryCount >= PostgresSyncHooksService.MAX_RETRIES) {
+      const retiredByFailure = Boolean(
+        (this.channel as unknown as { __retiredByRealtimeFailure?: boolean } | null)
+          ?.__retiredByRealtimeFailure
+      );
+      const isLive = (state === 'joined' || state === 'joining') && !retiredByFailure;
+      if (!this.channel || !isLive) {
         if (this.reconnectTimer) {
           clearTimeout(this.reconnectTimer);
           this.reconnectTimer = null;
@@ -224,12 +233,22 @@ class PostgresSyncHooksService {
     };
     window.addEventListener('online', recoverIfNeeded);
     window.addEventListener('focus', recoverIfNeeded);
+    window.addEventListener('pageshow', recoverIfNeeded);
+    window.addEventListener(NATIVE_RESUME_EVENT, recoverIfNeeded);
+    const conn =
+      typeof navigator !== 'undefined'
+        ? (navigator as unknown as { connection?: EventTarget | null }).connection
+        : null;
+    conn?.addEventListener?.('change', recoverIfNeeded);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibility);
     }
     this.cleanupWakeListeners = () => {
       window.removeEventListener('online', recoverIfNeeded);
       window.removeEventListener('focus', recoverIfNeeded);
+      window.removeEventListener('pageshow', recoverIfNeeded);
+      window.removeEventListener(NATIVE_RESUME_EVENT, recoverIfNeeded);
+      conn?.removeEventListener?.('change', recoverIfNeeded);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibility);
       }
@@ -570,6 +589,7 @@ class PostgresSyncHooksService {
           case 'CLOSED':
             console.info(`[PostgresSync] Channel closed for user ${userId}.`);
             masterBus.emit('REALTIME_DISCONNECTED', { channelName, reason: 'Channel closed' });
+            this.scheduleReconnect(userId);
             break;
         }
       },
@@ -578,15 +598,16 @@ class PostgresSyncHooksService {
   }
 
   /**
-   * Phase 16: Exponential backoff reconnect.
-   * Tears down the dead channel and re-inits after a delay.
+   * Phase 16: Capped exponential backoff reconnect with jitter.
+   * Tears down the dead channel and re-inits after a bounded delay (up to 30s),
+   * never permanently dying because global_db_sync is not registered in MasterBus.
    */
   private scheduleReconnect(userId: string): void {
-    if (this.retryCount >= PostgresSyncHooksService.MAX_RETRIES) {
-      console.warn(
-        `[PostgresSync] Max retries (${PostgresSyncHooksService.MAX_RETRIES}) reached - ` +
-          `will rely on MasterBus health monitor or IdentityDNA token refresh for recovery.`
-      );
+    if (
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
+      // attachWakeListeners resumes immediately when foregrounded or online.
       return;
     }
 
@@ -596,9 +617,7 @@ class PostgresSyncHooksService {
       ];
     this.retryCount++;
 
-    console.info(
-      `[PostgresSync] Reconnect attempt ${this.retryCount}/${PostgresSyncHooksService.MAX_RETRIES} in ${delay}ms`
-    );
+    console.info(`[PostgresSync] Reconnect attempt ${this.retryCount} in ${delay}ms`);
 
     // Clear any pending reconnect timer
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);

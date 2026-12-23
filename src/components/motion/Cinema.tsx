@@ -1,3 +1,4 @@
+import { startJackpotFilm } from './jackpotFilm';
 import React, { useEffect, useRef, useState } from 'react';
 import { soundService } from '../../services/SoundService';
 import { getAvatarWithFallback } from '../../utils/avatarGenerator';
@@ -111,41 +112,49 @@ export function Cinema({
     const start = performance.now();
     set(false);
     fail(false);
-    prepare(kind, JSON.parse(signature))
-      .then((f) => {
-        if (stopped) {
-          dispose(f);
-          return;
-        }
-        film = f;
-        host.append(f.canvas);
-        const tick = () => {
-          if (stopped) return;
-          const t = Math.min(
-            (performance.now() - start) / 1000,
-            kind === 'heads' || kind === 'final' ? 7.97 : 10.96
-          );
-          try {
-            f.draw(t);
-          } catch (e) {
-            fail(true);
-            reportError(e, 'Arena animation');
+    const startOnPage = () => {
+      void prepare(kind, JSON.parse(signature))
+        .then((f) => {
+          if (stopped) {
+            dispose(f);
             return;
           }
-          if (t < (kind === 'heads' || kind === 'final' ? 7.97 : 10.96))
-            id = requestAnimationFrame(tick);
-        };
-        tick();
-        set(true);
-      })
-      .catch((e) => {
-        if (!stopped) {
-          fail(true);
-          reportError(e, 'Arena film ' + kind);
-        }
-      });
+          film = f;
+          host.append(f.canvas);
+          const tick = () => {
+            if (stopped) return;
+            const t = Math.min(
+              (performance.now() - start) / 1000,
+              kind === 'heads' || kind === 'final' ? 7.97 : 10.96
+            );
+            try {
+              f.draw(t);
+            } catch (e) {
+              fail(true);
+              reportError(e, 'Arena animation');
+              return;
+            }
+            if (t < (kind === 'heads' || kind === 'final' ? 7.97 : 10.96))
+              id = requestAnimationFrame(tick);
+          };
+          tick();
+          set(true);
+        })
+        .catch((e) => {
+          if (!stopped) {
+            fail(true);
+            reportError(e, 'Arena film ' + kind);
+          }
+        });
+    };
+    const stopWorker =
+      kind === 'bbj'
+        ? startJackpotFilm(host, JSON.parse(signature), start, () => set(true), startOnPage)
+        : undefined;
+    if (!stopWorker) startOnPage();
     return () => {
       stopped = true;
+      stopWorker?.();
       cancelAnimationFrame(id);
       if (film) dispose(film);
     };

@@ -178,6 +178,12 @@ export interface PreActionSyncInput {
   ) => Promise<PreActionReply>;
   setPreAction: (next: PreActionChoice | null) => void;
   toastError: (message: string) => void;
+  /**
+   * A notice that is not a fault (2026-12-22). The page's error toast files
+   * every sentence it shows as a client error; a notice that only says "look
+   * again" is shown through this instead. Absent, the error toast is used.
+   */
+  toastNotice?: (message: string) => void;
   reportError: (err: unknown, context: string) => void;
   /** Local telemetry: an arm is being sent to the engine. */
   onArmSent?: (serverAction: string) => void;
@@ -321,8 +327,14 @@ export function syncPreActionToEngine(input: PreActionSyncInput): void {
           if (res && res.hint?.engineCode === 'STALE_ACTION') {
             /* The turn reached this player before the arm did, at a decision
                this page had not shown yet. Nothing was armed or played: the
-               real decision is on the table now. Expected, not a fault. */
-            input.toastError('The Action Changed. Review The Table And Act.');
+               real decision is on the table now. Expected, not a fault.
+               The engine's refusal is already filed once, with its code, by
+               GameServerAPI's refusal door; showing it through the error
+               toast filed the same moment a second time (2026-12-21: 52 of
+               60 such rows had that refusal within three seconds). */
+            (input.toastNotice ?? input.toastError)(
+              'The Action Changed. Review The Table And Act.'
+            );
           } else if (res && classifyPreActionReply(res) === 'refused') {
             reportError(
               new Error(`preaction-arm refused: ${res.error || 'no reason given'}`),

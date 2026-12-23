@@ -106,32 +106,56 @@ export function subscribeDiamondJackpot(
   let feed = feeds.get(clubId);
   if (!feed) {
     let alive = true,
-      reading = false;
+      inFlight: Promise<DiamondJackpotSnapshot | null> | null = null,
+      dirtyWhileReading = false,
+      initialReadSucceeded = false,
+      subscribedOnce = false,
+      hadDisconnect = false;
     const owned: Feed = { listeners: new Set(), last: null, stop: () => {} };
     feeds.set(clubId, owned);
     feed = owned;
-    const read = async () => {
-      if (!alive || reading) return;
-      reading = true;
-      try {
-        const { data, error } = await supabase.rpc('fn_poker_diamond_jackpot_for_club', {
-          p_club_id: clubId,
-        });
-        if (error) throw error;
-        const snapshot = parseDiamondJackpotSnapshot(data);
-        if (alive) {
-          owned.last = snapshot;
-          for (const item of owned.listeners) item.snapshot(snapshot);
+    const read = (forceTrailing = false): Promise<DiamondJackpotSnapshot | null> => {
+      if (!alive) return Promise.resolve(null);
+      if (inFlight) {
+        if (forceTrailing) {
+          dirtyWhileReading = true;
         }
-      } catch (error) {
-        if (alive) {
-          owned.last = null;
-          reportError(error, 'DiamondJackpot.read');
-          for (const item of owned.listeners) item.error?.();
-        }
-      } finally {
-        reading = false;
+        return inFlight;
       }
+      const runCycle = async (): Promise<DiamondJackpotSnapshot | null> => {
+        dirtyWhileReading = false;
+        try {
+          const { data, error } = await supabase.rpc('fn_poker_diamond_jackpot_for_club', {
+            p_club_id: clubId,
+          });
+          if (error) throw error;
+          const snapshot = parseDiamondJackpotSnapshot(data);
+          initialReadSucceeded = true;
+          if (alive) {
+            owned.last = snapshot;
+            for (const item of owned.listeners) item.snapshot(snapshot);
+          }
+          if (alive && dirtyWhileReading) {
+            return await runCycle();
+          }
+          return snapshot;
+        } catch (error) {
+          if (alive) {
+            owned.last = null;
+            reportError(error, 'DiamondJackpot.read');
+            for (const item of owned.listeners) item.error?.();
+          }
+          if (alive && dirtyWhileReading) {
+            return await runCycle();
+          }
+          return null;
+        }
+      };
+      const promise = runCycle().finally(() => {
+        if (inFlight === promise) inFlight = null;
+      });
+      inFlight = promise;
+      return promise;
     };
     const channel = supabase
       .channel('diamond-jackpot:' + clubId)
@@ -144,36 +168,38 @@ export function subscribeDiamondJackpot(
           filter: 'arena_id=eq.' + clubId,
         },
         (payload) => {
-          void read();
+          const snapshotPromise = read(true);
           const row = payload.new as { id?: string; paid?: boolean; kind?: string };
           if (row.paid !== true || row.kind !== 'main' || !row.id) return;
-          void (async () => {
-            try {
-              const { data, error } = await supabase.rpc('fn_poker_diamond_jackpot_for_club', {
-                p_club_id: clubId,
-              });
-              if (error) throw error;
-              const hit = parseDiamondJackpotSnapshot(data).hits.find((h) => h.id === row.id);
-              if (!alive || !hit) return;
-              masterBus.emit('BBJ_HIT_GLOBAL', {
-                tableId: hit.table_id,
-                tableName: 'Diamond Arena',
-                gameVariant: 'Poker',
-                bigBlind: 0,
-                winnerName: hit.loser_name,
-                amount: hit.receipt.loser.share,
-                handNumber: hit.hand_number,
-                emittedAt: Date.parse(hit.created_at),
-                asset: 'diamonds',
-              });
-            } catch (error) {
-              if (alive) reportError(error, 'DiamondJackpot.announcement');
-            }
-          })();
+          void snapshotPromise.then((snapshot) => {
+            if (!alive || !snapshot) return;
+            const hit = snapshot.hits.find((h) => h.id === row.id);
+            if (!hit) return;
+            masterBus.emit('BBJ_HIT_GLOBAL', {
+              tableId: hit.table_id,
+              tableName: 'Diamond Arena',
+              gameVariant: 'Poker',
+              bigBlind: 0,
+              winnerName: hit.loser_name,
+              amount: hit.receipt.loser.share,
+              handNumber: hit.hand_number,
+              emittedAt: Date.parse(hit.created_at),
+              asset: 'diamonds',
+            });
+          });
         }
       )
       .subscribe((status) => {
-        if (status === 'SUBSCRIBED') void read();
+        if (status === 'SUBSCRIBED') {
+          const isInitialCleanSubscribe = !subscribedOnce && !hadDisconnect;
+          subscribedOnce = true;
+          hadDisconnect = false;
+          if (!isInitialCleanSubscribe || (!inFlight && !initialReadSucceeded)) {
+            void read();
+          }
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          hadDisconnect = true;
+        }
       });
     const timer = setInterval(() => {
       if (document.visibilityState !== 'hidden') void read();

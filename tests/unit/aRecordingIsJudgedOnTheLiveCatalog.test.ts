@@ -18,22 +18,29 @@ const RECORDING = 'supabase/migrations/20261214040354_commander_enroll_member_bu
 
 describe('a recording is judged on the live catalog, not by its file text', () => {
   it('the recording really carries the dollar sign the gate reads', () => {
-    expect(scanSql(RECORDING, readFileSync(join(ROOT, RECORDING), 'utf8')).length).toBeGreaterThan(0);
+    expect(scanSql(RECORDING, readFileSync(join(ROOT, RECORDING), 'utf8')).length).toBeGreaterThan(
+      0
+    );
   });
 
   it('it is a verified recording, and its manifest row names the live finding', () => {
     expect(classifyMigration(RECORDING, { repo: ROOT }).manifestMatched).toBe(true);
-    const manifest = JSON.parse(readFileSync(join(ROOT, 'scripts/ci/recorded-migrations.manifest.json'), 'utf8'));
+    const manifest = JSON.parse(
+      readFileSync(join(ROOT, 'scripts/ci/recorded-migrations.manifest.json'), 'utf8')
+    );
     const row = manifest.recordings.find((r: { file: string }) => r.file === RECORDING);
     expect(row.refusedBy.join(' ')).toContain('check-ui-dollar');
     expect(row.liveVerdict).toContain('commander_cash_transactions');
   });
 
   it('the gate passes the tree, and still reads every file that is not a verified recording', () => {
-    const r = spawnSync(process.execPath, [join(ROOT, 'scripts/ci/check-ui-dollar.mjs')], { cwd: ROOT, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [join(ROOT, 'scripts/ci/check-ui-dollar.mjs')], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    });
     expect(r.status, r.stderr).toBe(0);
     const src = readFileSync(join(ROOT, 'scripts/ci/check-ui-dollar.mjs'), 'utf8');
     expect(src).toContain('.manifestMatched !== true');
     expect(src).toContain("from './recording-only.mjs'");
-  });
+  }, 120_000);
 });

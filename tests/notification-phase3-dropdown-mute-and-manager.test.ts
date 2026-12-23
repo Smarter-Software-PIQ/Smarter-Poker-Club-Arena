@@ -17,13 +17,14 @@ describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-ty
     ]);
   });
 
-  it('NotificationsPage renders Muted Notifications manager and per-row Muted pill', () => {
+  it('NotificationsPage renders the Turned Off manager and hides turned-off rows instead of labelling them', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/pages/NotificationsPage.tsx'), 'utf8');
     expect(src).toMatch(/listMutedNotificationTargets/);
     expect(src).toMatch(/data-testid="ca-notif-muted-manager-trigger"/);
     expect(src).toMatch(/data-testid="ca-notif-muted-manager-sheet"/);
-    expect(src).toMatch(/data-testid="ca-notif-row-muted-pill"/);
-    expect(src).toMatch(/Muted Notifications/);
+    expect(src).not.toMatch(/ca-notif-row-muted-pill/);
+    expect(src).toMatch(/Turned Off Notifications/);
+    expect(src).toMatch(/isNotificationTypeTurnedOff\(n, mutedTypeKeys\)/);
     expect(src).toMatch(/Turn On/);
   });
 
@@ -209,7 +210,7 @@ describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-ty
     );
     expect(dropdownSrc).toMatch(/\/api\/notifications\/feed\?limit=20&bust=1/);
     expect(dropdownSrc).toMatch(/markingAllReadRef/);
-    expect(dropdownSrc).toMatch(/aria-label=\{unreadCount > 0/);
+    expect(dropdownSrc).toMatch(/aria-label=\{\s*shownUnreadCount > 0/);
 
     const bannerSrc = fs.readFileSync(
       path.join(ROOT, 'src/components/notifications/PushEnableBanner.tsx'),
@@ -222,6 +223,7 @@ describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-ty
     expect(settingsSrc).toMatch(/fetchMutedNotificationTypes/);
     expect(settingsSrc).toMatch(/setNotificationTypeEnabled/);
     expect(settingsSrc).toMatch(/data-testid="settings-muted-push-types"/);
+    expect(settingsSrc).toMatch(/Turned Off Notification Types/);
 
     const friendListSrc = fs.readFileSync(
       path.join(ROOT, 'src/components/social/FriendListPanel.tsx'),

@@ -20,7 +20,9 @@ import { describe, expect, it } from 'vitest';
 // function too.
 //
 // This law runs on every pull request (Client Unit Tests) and refuses the
-// shape before merge: for every fn_lightning_* function whose LATEST
+// shape before merge (CREATE FUNCTION as well as CREATE OR REPLACE since
+// 2026-12-18: #13646 created fn_lightning_prime_time_check with a horse read
+// through plain CREATE FUNCTION, unseen here, and readiness read false): for every fn_lightning_* function whose LATEST
 // definition in supabase/migrations reads horse identity, a readiness
 // recognition naming that exact signature must exist at the same or a later
 // version. A definition that drops the horse read needs nothing.
@@ -39,7 +41,7 @@ type Definition = { file: string; readsHorse: boolean };
 function latestDefinitions(): Map<string, Definition> {
   const latest = new Map<string, Definition>();
   const create =
-    /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.(fn_lightning_[a-z0-9_]+)\s*\(([^)]*)\)[\s\S]*?\bAS\s+(\$[A-Za-z_]*\$)/gi;
+    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.(fn_lightning_[a-z0-9_]+)\s*\(([^)]*)\)[\s\S]*?\bAS\s+(\$[A-Za-z_]*\$)/gi;
   for (const file of files) {
     const sql = readFileSync(resolve(dir, file), 'utf8');
     for (const m of sql.matchAll(create)) {

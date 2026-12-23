@@ -60,6 +60,7 @@
  */
 
 import { supabase } from './supabase.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 
 export interface HorseFleetSnapshot {
@@ -139,53 +140,55 @@ export class HorseFleetMetrics {
   /** Read the counts. Never throws, never zeroes a good snapshot on failure. */
   async refresh(): Promise<void> {
     if (this.refreshing || this.stopped) return;
-    const generation = this.generation;
-    this.refreshing = true;
-    try {
-      const read = await supabase.rpc('fn_ca_horse_fleet_metrics', {
-        p_decided_minutes: DECIDED_MINUTES,
-      });
-      if (this.stopped || generation !== this.generation) return;
-      const row = Array.isArray(read.data) ? read.data[0] : read.data;
-      if (read.error || !row) {
-        this.noteFailure(read.error?.message ?? 'no row returned');
-        return;
-      }
-      const n = (value: unknown): number => {
-        if (
-          (typeof value !== 'number' && typeof value !== 'string') ||
-          (typeof value === 'string' && !/^[0-9]+$/.test(value))
-        )
-          throw new Error('required fleet count is missing or malformed');
-        const count = Number(value);
-        if (!Number.isSafeInteger(count) || count < 0) {
-          throw new Error('required fleet count is not a nonnegative integer');
+    return runInBackgroundDbLane('HorseFleetMetrics', async () => {
+      const generation = this.generation;
+      this.refreshing = true;
+      try {
+        const read = await supabase.rpc('fn_ca_horse_fleet_metrics', {
+          p_decided_minutes: DECIDED_MINUTES,
+        });
+        if (this.stopped || generation !== this.generation) return;
+        const row = Array.isArray(read.data) ? read.data[0] : read.data;
+        if (read.error || !row) {
+          this.noteFailure(read.error?.message ?? 'no row returned');
+          return;
         }
-        return count;
-      };
-      this.snapshot = {
-        running: n(row.running),
-        decided: n(row.decided),
-        decidedOverMinutes: n(row.decided_over_minutes),
-        oldestDecidedMinutes: n(row.oldest_decided_minutes),
-        horsesSeated: n(row.horses_seated),
-        horsesInDecided: n(row.horses_in_decided),
-        unbatchedFeeRunning: n(row.unbatched_fee_running),
-        laneGWaiters: n(row.lane_g_waiters),
-        laneFWaiters: n(row.lane_f_waiters),
-        laneBWaiters: n(row.lane_b_waiters),
-        laneWaitersOldestMs: n(row.lane_waiters_oldest_ms),
-        deadlocksTotal: n(row.deadlocks_total),
-        collectedAt: Date.now(),
-      };
-      this.consecutiveFailures = 0;
-      this.reportedBlind = false;
-    } catch (err) {
-      if (this.stopped || generation !== this.generation) return;
-      this.noteFailure(err instanceof Error ? err.message : String(err));
-    } finally {
-      this.refreshing = false;
-    }
+        const n = (value: unknown): number => {
+          if (
+            (typeof value !== 'number' && typeof value !== 'string') ||
+            (typeof value === 'string' && !/^[0-9]+$/.test(value))
+          )
+            throw new Error('required fleet count is missing or malformed');
+          const count = Number(value);
+          if (!Number.isSafeInteger(count) || count < 0) {
+            throw new Error('required fleet count is not a nonnegative integer');
+          }
+          return count;
+        };
+        this.snapshot = {
+          running: n(row.running),
+          decided: n(row.decided),
+          decidedOverMinutes: n(row.decided_over_minutes),
+          oldestDecidedMinutes: n(row.oldest_decided_minutes),
+          horsesSeated: n(row.horses_seated),
+          horsesInDecided: n(row.horses_in_decided),
+          unbatchedFeeRunning: n(row.unbatched_fee_running),
+          laneGWaiters: n(row.lane_g_waiters),
+          laneFWaiters: n(row.lane_f_waiters),
+          laneBWaiters: n(row.lane_b_waiters),
+          laneWaitersOldestMs: n(row.lane_waiters_oldest_ms),
+          deadlocksTotal: n(row.deadlocks_total),
+          collectedAt: Date.now(),
+        };
+        this.consecutiveFailures = 0;
+        this.reportedBlind = false;
+      } catch (err) {
+        if (this.stopped || generation !== this.generation) return;
+        this.noteFailure(err instanceof Error ? err.message : String(err));
+      } finally {
+        this.refreshing = false;
+      }
+    });
   }
 
   /** One report per outage, not one per attempt (see TournamentMetrics). */

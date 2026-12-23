@@ -22,13 +22,33 @@
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
       "condition": "a later complete check no longer finds that condition"
     },
+    "charity-scraper": {
+      "kind": "twin-event",
+      "via": "World Hub scripts/operational_alerts.py resolve_scraper_alerts (:resolved twin)"
+    },
+    "club-arena.club-create-certification": {
+      "kind": "twin-event",
+      "via": "scripts/ci/record-post-deploy-verdict.mjs (club-create-certification.yml resolved verdict)"
+    },
     "club-arena.deploy-monitoring": {
       "kind": "twin-event",
       "via": "deploy-monitoring.yml resolved verdict"
     },
+    "club-arena.heads-up-rematch-certification": {
+      "kind": "twin-event",
+      "via": "scripts/ci/record-post-deploy-verdict.mjs (heads-up-rematch-certification.yml resolved verdict)"
+    },
+    "club-arena.migration-merge-window": {
+      "kind": "twin-event",
+      "via": "scripts/ci/migration-merge-window.mjs resolved verdict when window clears"
+    },
     "club-arena.post-deploy-e2e": {
       "kind": "twin-event",
       "via": "scripts/ci/record-post-deploy-verdict.mjs"
+    },
+    "club-arena.rabbit-hunt-certification": {
+      "kind": "twin-event",
+      "via": "scripts/ci/record-post-deploy-verdict.mjs (rabbit-hunt-certification.yml resolved verdict)"
     },
     "club-invite-notifications": {
       "kind": "in-function",
@@ -42,7 +62,11 @@
     },
     "daily-window": {
       "kind": "in-function",
-      "resolvers": ["fn_ca_daily_window_lobby_close_page"]
+      "resolvers": [
+        "fn_ca_daily_window_lobby_close_page",
+        "fn_daily_window_close_seat_first_lobbies",
+        "daily_window_lobby_watchdog"
+      ]
     },
     "drift-incidents-backfill": {
       "kind": "mirror",
@@ -86,17 +110,31 @@
       "since": "20261217183242_home_game_operations_signals (Home Games round two)",
       "condition": "hg_ops_watch observes the check clear; hg_ops_signal records the resolved twin and resolves the firing row"
     },
+    "horse-exposure-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_horse_exposure_watch"],
+      "since": "20261121011654 (ca-horse-exposure-watch-hourly)",
+      "condition": "fn_ca_horse_exposure_watch resolves prior exposure observation when window clears"
+    },
     "host-heartbeat": {
       "kind": "in-function",
       "resolvers": ["record_host_heartbeat", "host_heartbeat_check"],
-      "since": "Z2: every alert source clears on its own condition (2026-11-24)",
-      "condition": "the host heartbeats again (silence); the volume is back above 5% free (disk)"
+      "since": "Z2: every alert source clears on its own condition (2026-11-24); HostVolumeNotMounted & HostEnvCredentialRejected resolved in operations/ops-mac/heartbeat.sh",
+      "condition": "the host heartbeats again (silence); the volume is mounted and back above 5% free (disk); accepted Supabase credentials clear HostEnvCredentialRejected"
     },
     "install-queue": {
       "kind": "in-function",
       "resolvers": ["fn_resolve_operational_alerts"],
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
       "condition": "operations/ops-mac/heartbeat.sh: the queue process runs (queue-down); the failed job's migration is recorded installed or its PR closed (failed)"
+    },
+    "kings-club-ad-offers": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/acquisition/kingsClubAdOfferPayout.mjs resolveOpenKingsClubAlerts (:resolved twin + resolves_event_ids)"
+    },
+    "ledger-fingerprint": {
+      "kind": "twin-event",
+      "via": "scripts/ci/ledger-fingerprint.mjs (.github/workflows/ledger-fingerprint.yml verify pass)"
     },
     "local.pokeratlas-runtime": {
       "kind": "twin-event",
@@ -106,6 +144,10 @@
       "kind": "twin-event",
       "via": "World Hub scripts/local_scraper_runtime.py outbox resolve"
     },
+    "local.tour-scraper-runtime": {
+      "kind": "twin-event",
+      "via": "World Hub scripts/tour_stealth_scraper.py and scripts/operational_alerts.py resolve_local_runtime_alert"
+    },
     "local.tournaments-runtime": {
       "kind": "twin-event",
       "via": "World Hub scripts/local_scraper_runtime.py outbox resolve"
@@ -114,20 +156,42 @@
       "kind": "twin-event",
       "via": "World Hub scripts/local_scraper_runtime.py outbox resolve"
     },
+    "mac-studio.ssd-watch": {
+      "kind": "twin-event",
+      "via": "operations/ops-mac/ssd-watch/ssd-watch.py resolves episodes when external SSD volumes are mounted with sufficient free space"
+    },
     "mac-studio-git-maintenance": {
       "kind": "in-function",
       "resolvers": ["fn_resolve_operational_alerts"],
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
       "condition": "operations/ops-mac/git-maintenance-guard.sh: the repo is back at or under PACK_LIMIT pack files"
     },
+    "meta-oauth-canary": {
+      "kind": "twin-event",
+      "via": "World Hub pages/api/cron/meta-oauth-canary.js resolveOpenMetaCanaryAlerts (:resolved twin + resolves_event_ids)"
+    },
     "midway-weekly-payout-followup": {
       "kind": "informational",
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
       "reason": "a single follow-up recorded once on 2026-11-02 (issue #9413); no producer records it again, and the Z2 migration resolved that row after checking the live fn_ca_engine_release_stall_check declares v_open uuid"
     },
+    "hetzner-network-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_hetzner_network_report", "fn_ca_hetzner_network_watch"]
+    },
     "migration-install-watch": {
       "kind": "in-function",
       "resolvers": ["fn_ca_merged_migration_install_watch"]
+    },
+    "money-tripwire": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_money_tripwire"],
+      "since": "20261211213707 (ca-money-tripwire-5m)",
+      "condition": "fn_ca_money_tripwire resolves tripwire alerts when signal clears"
+    },
+    "news-scraper": {
+      "kind": "twin-event",
+      "via": "smarter-poker-workers news-scraper resolved twin"
     },
     "notification-producers": {
       "kind": "in-function",
@@ -146,12 +210,35 @@
     },
     "owner-operational-notifications": {
       "kind": "in-function",
-      "resolvers": ["fn_ca_incident_resolution_reaches_the_alerts"],
-      "since": "#11221"
+      "resolvers": [
+        "fn_ca_incident_resolution_reaches_the_alerts",
+        "fn_ca_promo_run_scheduled_leak_audit"
+      ],
+      "since": "#11221 + 20261222143556"
+    },
+    "owner-operational-push": {
+      "kind": "in-function",
+      "resolvers": [
+        "fn_ca_incident_resolution_reaches_the_alerts",
+        "fn_ca_promo_run_scheduled_leak_audit"
+      ],
+      "since": "#11221 + 20261222143556"
+    },
+    "player-timeout-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_player_timeout_signal"],
+      "since": "20261206195814 (member_timeout_report)",
+      "condition": "fn_ca_player_timeout_signal(p_failing => false) resolves signal via reliability_apply_signal when player sits back in"
     },
     "production-integrity-audit": {
       "kind": "twin-event",
       "via": "production integrity audit resolved verdict"
+    },
+    "promo-leak-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_promo_run_scheduled_leak_audit"],
+      "since": "20261222143556_classify_and_resolve_all_remaining_operational_alert_sources",
+      "condition": "fn_ca_promo_run_scheduled_leak_audit emits promo_untracked_leak:active:resolved and resolves mirror rows once leak_count returns to 0"
     },
     "provider-account-watch": {
       "kind": "in-function",
@@ -185,6 +272,10 @@
       "resolvers": ["fn_sp_critical_scan", "fn_sp_digest_sent_resolves_its_missing_alert"],
       "since": "#11197"
     },
+    "tour-scraper": {
+      "kind": "twin-event",
+      "via": "World Hub scripts/operational_alerts.py resolve_scraper_alerts (:resolved twin)"
+    },
     "weekly-payout": {
       "kind": "in-function",
       "resolvers": ["weekly_payout_paid_resolves_its_alerts", "weekly_payout_readiness_check"],
@@ -195,15 +286,61 @@
       "kind": "twin-event",
       "via": "World Hub deploy error poll resolved twin"
     },
+    "workers.scraper-watchdog": {
+      "kind": "twin-event",
+      "via": "smarter-poker-workers scraper-watchdog resolved twin"
+    },
+    "worldhub.auth-anomaly": {
+      "kind": "informational",
+      "since": "2026-12-21 (VIP money-integrity & cross-repo alert-resolution audit)",
+      "reason": "World Hub hourly security anomaly burst summary; reviewed per episode in operational_alert_events"
+    },
+    "worldhub.cron-health": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/ops/cronFailureAlerts.mjs resolved twin (resolves_event_ids)"
+    },
+    "worldhub.csp-report": {
+      "kind": "informational",
+      "since": "2026-12-21 (VIP money-integrity & cross-repo alert-resolution audit)",
+      "reason": "World Hub CSP violation episode spike summary; reviewed per episode in operational_alert_events"
+    },
+    "worldhub.deploy-monitor": {
+      "kind": "twin-event",
+      "via": "World Hub pages/api/deploy-monitor.js resolved twin (resolves_event_ids)"
+    },
+    "worldhub.hetzner-silence": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/ops/hetznerSilence.mjs resolved twin (resolves_event_ids)"
+    },
     "worldhub.provider-account-watch": {
       "kind": "in-function",
       "resolvers": ["fn_provider_account_observe"],
       "since": "20261215001322 + 20261215143714 (Needs Your Attention 5 root-cause & Wave 3 hardening)",
-      "condition": "ProviderAccountWatchCoverageGap resolves when a later run queries that provider with zero matching 401/403 responses; ProviderAccountTokenExpiringSoon resolves when a complete vercel:token run no longer sees that token expiring within 14 days"
+      "condition": "ProviderAccountWatchCoverageGap resolves only on a later run with complete HTTP 200 reads of every named endpoint and zero matching 401/403 responses; ProviderAccountTokenExpiringSoon resolves when a complete vercel:token run no longer sees that token expiring within 14 days"
     },
     "worldhub.push-health": {
       "kind": "twin-event",
       "via": "World Hub push-health resolved twin"
+    },
+    "worldhub.revenuecat-webhook": {
+      "kind": "twin-event",
+      "via": "World Hub pages/api/store/webhooks/revenuecat.js resolveIapSettlementAlerts and public.fn_iap_settle_event (:resolved twin + resolves_event_ids when paid RevenueCat IAP event settles)"
+    },
+    "worldhub.scheduled-job-watch": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/ops/scheduledJobWatch.mjs resolved twin (resolves_event_ids)"
+    },
+    "worldhub.stripe-webhook": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/store/vipPromoAwards.mjs resolvePaidVipWebhookAlerts / resolvePaidStripeCheckoutAlerts and smarter_private.vip_resolve_paid_invoice_alert / smarter_private.resolve_paid_stripe_checkout_alert (:resolved twin + resolves_event_ids when paid VIP invoice or paid non-VIP checkout settles)"
+    },
+    "worldhub.text-channel": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/ops/textChannel.mjs resolved twin (resolves_event_ids)"
+    },
+    "worldhub.trivia-money-watch": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/trivia/moneyWatch.mjs resolved twin (resolves_event_ids)"
     },
     "worldhub.trivia-questions": {
       "kind": "twin-event",

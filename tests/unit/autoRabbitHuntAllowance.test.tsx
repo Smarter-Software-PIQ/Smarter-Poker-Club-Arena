@@ -26,7 +26,7 @@ describe('Auto Run Rabbit Hunt explains its cost', () => {
   it('the description names the order it draws on', () => {
     const meta = TABLE_SETTINGS_META.find((m) => m.key === 'auto_rabbit_hunt');
     expect(meta?.description).toMatch(
-      /Unlimited With Lifetime VIP, 100 A Month With VIP, Then Credits, Then Diamonds/
+      /Unlimited With Lifetime VIP, 500 A Month With VIP, Then Credits, Then Diamonds/
     );
   });
   it('a VIP sees the live allowance under the setting', async () => {

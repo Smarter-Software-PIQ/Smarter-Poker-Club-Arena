@@ -65,6 +65,13 @@ export interface CashierRosterRpcRow extends Record<string, unknown> {
   role_rank: number;
 }
 
+// The Hub image policy blocks Facebook's external profile-photo CDN. Use the
+// approved default before the roster or Send Ticket preview issues a request.
+function cashierAvatar(value: unknown): string | null {
+  const url = typeof value === 'string' ? value.trim() : '';
+  return !url || /^(?:https?:)?\/\/(?:[\w-]+\.)*fbsbx\.com(?:[/:?#]|$)/i.test(url) ? null : url;
+}
+
 /**
  * Every row the RPC returned, in order. Nothing is dropped here: the roster
  * used to delete the viewer's own row on arrival, and an owner searching for
@@ -81,7 +88,7 @@ export const mapCashierRoster = (rows: CashierRosterRpcRow[], viewerId: string):
       isSelf: userId === viewerId,
       name: (row.name as string) || 'Player',
       username: (row.username as string) || '',
-      avatarUrl: (row.avatar_url as string) || null,
+      avatarUrl: cashierAvatar(row.avatar_url),
       role: (row.role as string) || 'player',
       chipBalance: Number(row.chip_balance) || 0,
       ...(typeof row.chip_balance === 'number' &&

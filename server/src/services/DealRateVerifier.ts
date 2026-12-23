@@ -60,6 +60,7 @@
  */
 
 import { supabase } from './supabase.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { reportError } from './errorReporter.js';
 import { IN_LIST_CHUNK } from './supabase/chunkedIn.js';
@@ -789,166 +790,167 @@ export class DealRateVerifier {
 
   async check(): Promise<void> {
     if (!this.acceptingChecks) return;
-    const releaseLifecycle = this.openLifecycleScope();
-    const generation = this.isRunning ? this.lifecycleGeneration : null;
-    try {
-      if (this.lifecycleEnded(generation)) return;
-      /**
-       * A PLATFORM-WIDE FREEZE IS NOT A FLEET COLLAPSE (Dan 2026-09-01).
-       *
-       * During the :55 maintenance break every table is parked on purpose, so
-       * both of this class's questions - "is the fleet above the floor?" and
-       * "are dealing tables producing hands?" - have a denominator of zero for
-       * five legitimate minutes. The first attempt at handling this fed the
-       * verifier an empty table list from GameServer, which was WORSE than
-       * nothing: an empty list IS the below-floor condition, so it primed
-       * `ClubArenaFleetFloorLost` (critical) to fire on the third tick of
-       * every single break, hourly, forever.
-       *
-       * The check is skipped outright instead, and the counters are reset so a
-       * pre-break streak cannot resume where it left off and fire one tick
-       * after the thaw on evidence gathered before the freeze.
-       */
-      if (isMaintenanceFrozen()) {
-        this.belowFloorChecks = 0;
-        this.silentChecks = 0;
-        this.handsInWindow = null;
-        this.fleetLoopStalledChecks = 0;
-        this.lastCheckedAt = Date.now();
-        return;
-      }
+    return runInBackgroundDbLane('DealRateVerifier', async () => {
+      const releaseLifecycle = this.openLifecycleScope();
+      const generation = this.isRunning ? this.lifecycleGeneration : null;
+      try {
+        if (this.lifecycleEnded(generation)) return;
+        /**
+         * A PLATFORM-WIDE FREEZE IS NOT A FLEET COLLAPSE (Dan 2026-09-01).
+         *
+         * During the :55 maintenance break every table is parked on purpose, so
+         * both of this class's questions - "is the fleet above the floor?" and
+         * "are dealing tables producing hands?" - have a denominator of zero for
+         * five legitimate minutes. The first attempt at handling this fed the
+         * verifier an empty table list from GameServer, which was WORSE than
+         * nothing: an empty list IS the below-floor condition, so it primed
+         * `ClubArenaFleetFloorLost` (critical) to fire on the third tick of
+         * every single break, hourly, forever.
+         *
+         * The check is skipped outright instead, and the counters are reset so a
+         * pre-break streak cannot resume where it left off and fire one tick
+         * after the thaw on evidence gathered before the freeze.
+         */
+        if (isMaintenanceFrozen()) {
+          this.belowFloorChecks = 0;
+          this.silentChecks = 0;
+          this.handsInWindow = null;
+          this.fleetLoopStalledChecks = 0;
+          this.lastCheckedAt = Date.now();
+          return;
+        }
 
-      this.checkFleetLoopPulse();
+        this.checkFleetLoopPulse();
 
-      const tableIds = this.dealingTableIds();
-      this.tablesExpectedDealing = tableIds.length;
-      const floorTables = await this.resolveFleetFloorTables(generation);
-      if (this.lifecycleEnded(generation)) return;
-      this.fleetFloorTargetTables = floorTables;
+        const tableIds = this.dealingTableIds();
+        this.tablesExpectedDealing = tableIds.length;
+        const floorTables = await this.resolveFleetFloorTables(generation);
+        if (this.lifecycleEnded(generation)) return;
+        this.fleetFloorTargetTables = floorTables;
 
-      // Guard 2: too small a fleet to conclude anything about the DEAL RATE
-      // from. But standing down silently is the canary hole - a failure that also
-      // empties the fleet would switch this detector off exactly when it matters.
-      // So the floor is watched separately, and losing it is its own alarm.
-      if (tableIds.length < floorTables) {
-        try {
-          /**
-           * ── A RESTART LOOP NEVER OUTLIVES THE STARTUP GRACE (2026-08-30) ─────
-           *
-           * The grace is right: a cold start genuinely has no dealable tables for
-           * minutes, and crying wolf during a slow boot is worse than not alarming
-           * at all. But `startedAt` is THIS PROCESS's clock, and it resets on every
-           * restart - so the grace silences the alarm completely in the one
-           * scenario it exists for.
-           *
-           * Observed on 2026-08-30: Supabase went into RESIZING, the engine could
-           * not win its leadership claim, and it restarted roughly every two
-           * minutes for over forty minutes. Every one of those processes died well
-           * inside the five-minute grace, so `belowFloorChecks` was never even
-           * INCREMENTED, let alone reached three. The entire fleet was dark, the
-           * detector written for exactly that was structurally unable to fire, and
-           * nobody was told. It was found by a person looking at a lobby.
-           *
-           * So the grace now has to justify itself against something that survives
-           * a restart. The database remembers when the fleet last dealt a hand; a
-           * booting engine and a dead one look identical from inside the process
-           * and completely different from there.
-           */
-          if (Date.now() - this.startedAt < STARTUP_GRACE_MS) {
-            const darkAcrossRestarts = await this.fleetDarkAcrossRestarts();
-            if (this.lifecycleEnded(generation)) return;
-            if (!darkAcrossRestarts) {
-              // Genuinely still booting - hands are being dealt somewhere, or the
-              // database could not be asked, and neither is evidence of collapse.
+        // Guard 2: too small a fleet to conclude anything about the DEAL RATE
+        // from. But standing down silently is the canary hole - a failure that also
+        // empties the fleet would switch this detector off exactly when it matters.
+        // So the floor is watched separately, and losing it is its own alarm.
+        if (tableIds.length < floorTables) {
+          try {
+            /**
+             * ── A RESTART LOOP NEVER OUTLIVES THE STARTUP GRACE (2026-08-30) ─────
+             *
+             * The grace is right: a cold start genuinely has no dealable tables for
+             * minutes, and crying wolf during a slow boot is worse than not alarming
+             * at all. But `startedAt` is THIS PROCESS's clock, and it resets on every
+             * restart - so the grace silences the alarm completely in the one
+             * scenario it exists for.
+             *
+             * Observed on 2026-08-30: Supabase went into RESIZING, the engine could
+             * not win its leadership claim, and it restarted roughly every two
+             * minutes for over forty minutes. Every one of those processes died well
+             * inside the five-minute grace, so `belowFloorChecks` was never even
+             * INCREMENTED, let alone reached three. The entire fleet was dark, the
+             * detector written for exactly that was structurally unable to fire, and
+             * nobody was told. It was found by a person looking at a lobby.
+             *
+             * So the grace now has to justify itself against something that survives
+             * a restart. The database remembers when the fleet last dealt a hand; a
+             * booting engine and a dead one look identical from inside the process
+             * and completely different from there.
+             */
+            if (Date.now() - this.startedAt < STARTUP_GRACE_MS) {
+              const darkAcrossRestarts = await this.fleetDarkAcrossRestarts();
+              if (this.lifecycleEnded(generation)) return;
+              if (!darkAcrossRestarts) {
+                // Genuinely still booting - hands are being dealt somewhere, or the
+                // database could not be asked, and neither is evidence of collapse.
+                this.silentChecks = 0;
+                this.handsInWindow = null;
+                this.lastCheckedAt = Date.now();
+                return;
+              }
+              // Not booting: nothing has dealt anywhere for the whole grace window.
+              // Fall through and judge the floor on this process's first check.
+            }
+            /**
+             * AN OWNER FLOOR PARK IS NOT A LOST FLOOR (2026-10-15). On 2026-10-15
+             * the owner parked seven clubs that hold every cash table for a horse
+             * wallet reset, and this alarm paged at 17:33 for a stop he had
+             * scheduled. While a fresh read says a park holds at least half the
+             * floor, the floor being below FLEET_FLOOR_TABLES is the park's doing:
+             * stand down exactly as for the break, counters reset so a streak
+             * gathered under the park cannot fire one tick after it ends. A park
+             * that nobody keeps is paged by the floor-hold watchdog instead, and a
+             * read that fails says 0 here, so this never hides a real loss for
+             * longer than a lease. See FloorParkWatch.ts.
+             */
+            if (fleetIsParkedByOwner()) {
+              this.belowFloorChecks = 0;
               this.silentChecks = 0;
               this.handsInWindow = null;
               this.lastCheckedAt = Date.now();
               return;
             }
-            // Not booting: nothing has dealt anywhere for the whole grace window.
-            // Fall through and judge the floor on this process's first check.
-          }
-          /**
-           * AN OWNER FLOOR PARK IS NOT A LOST FLOOR (2026-10-15). On 2026-10-15
-           * the owner parked seven clubs that hold every cash table for a horse
-           * wallet reset, and this alarm paged at 17:33 for a stop he had
-           * scheduled. While a fresh read says a park holds at least half the
-           * floor, the floor being below FLEET_FLOOR_TABLES is the park's doing:
-           * stand down exactly as for the break, counters reset so a streak
-           * gathered under the park cannot fire one tick after it ends. A park
-           * that nobody keeps is paged by the floor-hold watchdog instead, and a
-           * read that fails says 0 here, so this never hides a real loss for
-           * longer than a lease. See FloorParkWatch.ts.
-           */
-          if (fleetIsParkedByOwner()) {
-            this.belowFloorChecks = 0;
+            /**
+             * A FLOOR STILL FILLING AFTER THE DESIGNED CLOSED WINDOW IS NOT A
+             * LOST FLOOR (owner order 2026-12-10). Inside the window the target
+             * is 0 and this branch is never reached. For
+             * CASH_CLOSED_WINDOW_REOPEN_GRACE_MS after it the tables are opening
+             * by design: stand down exactly as for a park, counters reset. A
+             * floor still short after the grace pages as before.
+             */
+            const reopening = await this.reopeningAfterDesignedClosedWindow(generation);
+            if (this.lifecycleEnded(generation)) return;
+            if (reopening) {
+              this.designedCashWindow = 'reopening';
+              this.belowFloorChecks = 0;
+              this.silentChecks = 0;
+              this.handsInWindow = null;
+              this.lastCheckedAt = Date.now();
+              return;
+            }
+            this.belowFloorChecks++;
             this.silentChecks = 0;
             this.handsInWindow = null;
             this.lastCheckedAt = Date.now();
+            if (this.belowFloorChecks >= CONSECUTIVE_BELOW_FLOOR) {
+              this.launchAlert(
+                raiseEngineAlert({
+                  alertname: 'ClubArenaFleetFloorLost',
+                  severity: 'critical',
+                  component: COMPONENT,
+                  // Preserve urgent incident priority in the Codex investigation task.
+                  page: true,
+                  summary:
+                    'Only ' +
+                    tableIds.length +
+                    ' table(s) should be dealing - the fleet has collapsed',
+                  description:
+                    'The horse fleet normally keeps tables dealing around the clock per ' +
+                    'fn_cash_hourly_table_range. Below the active floor target (' +
+                    floorTables +
+                    ') the deal-rate check cannot judge anything, so ' +
+                    'this is the alarm that covers it. Check HorseFleetManager and table discovery.',
+                  labels: {
+                    tables: String(tableIds.length),
+                    floor_target: String(floorTables),
+                  },
+                }),
+                'DealRateVerifier.fleet_floor_alert_failed'
+              );
+            }
             return;
+          } finally {
+            await this.observeSmallFleetHands(tableIds, generation, floorTables);
           }
-          /**
-           * A FLOOR STILL FILLING AFTER THE DESIGNED CLOSED WINDOW IS NOT A
-           * LOST FLOOR (owner order 2026-12-10). Inside the window the target
-           * is 0 and this branch is never reached. For
-           * CASH_CLOSED_WINDOW_REOPEN_GRACE_MS after it the tables are opening
-           * by design: stand down exactly as for a park, counters reset. A
-           * floor still short after the grace pages as before.
-           */
-          const reopening = await this.reopeningAfterDesignedClosedWindow(generation);
-          if (this.lifecycleEnded(generation)) return;
-          if (reopening) {
-            this.designedCashWindow = 'reopening';
-            this.belowFloorChecks = 0;
-            this.silentChecks = 0;
-            this.handsInWindow = null;
-            this.lastCheckedAt = Date.now();
-            return;
-          }
-          this.belowFloorChecks++;
-          this.silentChecks = 0;
-          this.handsInWindow = null;
-          this.lastCheckedAt = Date.now();
-          if (this.belowFloorChecks >= CONSECUTIVE_BELOW_FLOOR) {
-            this.launchAlert(
-              raiseEngineAlert({
-                alertname: 'ClubArenaFleetFloorLost',
-                severity: 'critical',
-                component: COMPONENT,
-                // Preserve urgent incident priority in the Codex investigation task.
-                page: true,
-                summary:
-                  'Only ' +
-                  tableIds.length +
-                  ' table(s) should be dealing - the fleet has collapsed',
-                description:
-                  'The horse fleet normally keeps tables dealing around the clock per ' +
-                  'fn_cash_hourly_table_range. Below the active floor target (' +
-                  floorTables +
-                  ') the deal-rate check cannot judge anything, so ' +
-                  'this is the alarm that covers it. Check HorseFleetManager and table discovery.',
-                labels: {
-                  tables: String(tableIds.length),
-                  floor_target: String(floorTables),
-                },
-              }),
-              'DealRateVerifier.fleet_floor_alert_failed'
-            );
-          }
-          return;
-        } finally {
-          await this.observeSmallFleetHands(tableIds, generation, floorTables);
         }
-      }
-      this.belowFloorChecks = 0;
-      this.launchAlert(
-        resolveEngineAlert('ClubArenaFleetFloorLost', COMPONENT, 'Fleet is back above the floor'),
-        'DealRateVerifier.fleet_floor_resolve_failed'
-      );
+        this.belowFloorChecks = 0;
+        this.launchAlert(
+          resolveEngineAlert('ClubArenaFleetFloorLost', COMPONENT, 'Fleet is back above the floor'),
+          'DealRateVerifier.fleet_floor_resolve_failed'
+        );
 
-      const since = new Date(Date.now() - LOOKBACK_MS).toISOString();
-      try {
-        /* THE ID LIST IS CHUNKED, AND A FAILURE IS SAID OUT LOUD (2026-09-03).
+        const since = new Date(Date.now() - LOOKBACK_MS).toISOString();
+        try {
+          /* THE ID LIST IS CHUNKED, AND A FAILURE IS SAID OUT LOUD (2026-09-03).
          `tableIds` is every table this process is dealing - 1,131 on the floor
          the day this was written - and one `.in()` that long is a ~40 KB URL
          that PostgREST answers with HTTP 400 (the ceiling is about 675 ids).
@@ -957,111 +959,112 @@ export class DealRateVerifier {
          only job is noticing the fleet stopped dealing had silently switched
          itself off, and precisely at the scale where a fleet outage matters.
          It also said nothing, so nothing else could notice either. */
-        let count = 0;
-        let error: { message: string } | null = null;
-        for (let i = 0; i < tableIds.length; i += IN_LIST_CHUNK) {
-          const { count: c, error: e } = await supabase
-            .from('hand_history')
-            .select('id', { count: 'exact', head: true })
-            .in('table_id', tableIds.slice(i, i + IN_LIST_CHUNK))
-            .gt('created_at', since);
-          if (this.lifecycleEnded(generation)) return;
-          if (e) {
-            error = e;
-            reportError(
-              new Error(
-                `[DealRateVerifier] hand count failed on the chunk at ${i} of ${tableIds.length}: ${e.message}`
-              ),
-              'DealRateVerifier.hand_count_chunk_failed'
-            );
-            break;
+          let count = 0;
+          let error: { message: string } | null = null;
+          for (let i = 0; i < tableIds.length; i += IN_LIST_CHUNK) {
+            const { count: c, error: e } = await supabase
+              .from('hand_history')
+              .select('id', { count: 'exact', head: true })
+              .in('table_id', tableIds.slice(i, i + IN_LIST_CHUNK))
+              .gt('created_at', since);
+            if (this.lifecycleEnded(generation)) return;
+            if (e) {
+              error = e;
+              reportError(
+                new Error(
+                  `[DealRateVerifier] hand count failed on the chunk at ${i} of ${tableIds.length}: ${e.message}`
+                ),
+                'DealRateVerifier.hand_count_chunk_failed'
+              );
+              break;
+            }
+            count += c ?? 0;
           }
-          count += c ?? 0;
-        }
 
-        // Guard 1: an error is NOT evidence of silence.
-        if (error) {
-          this.silentChecks = 0;
-          this.handsInWindow = null;
+          // Guard 1: an error is NOT evidence of silence.
+          if (error) {
+            this.silentChecks = 0;
+            this.handsInWindow = null;
+            this.lastCheckedAt = Date.now();
+            return;
+          }
+
+          const hands = count ?? 0;
+          this.handsInWindow = hands;
           this.lastCheckedAt = Date.now();
-          return;
-        }
 
-        const hands = count ?? 0;
-        this.handsInWindow = hands;
-        this.lastCheckedAt = Date.now();
+          await this.checkKillRate(generation);
+          if (this.lifecycleEnded(generation)) return;
 
-        await this.checkKillRate(generation);
-        if (this.lifecycleEnded(generation)) return;
+          if (hands > 0) {
+            // Guard 4: a single hand anywhere clears the alarm.
+            this.silentChecks = 0;
+            this.launchAlert(
+              resolveEngineAlert('ClubArenaFleetSilent', COMPONENT, 'Hands are being dealt again'),
+              'DealRateVerifier.fleet_silent_resolve_failed'
+            );
+            return;
+          }
 
-        if (hands > 0) {
-          // Guard 4: a single hand anywhere clears the alarm.
-          this.silentChecks = 0;
-          this.launchAlert(
-            resolveEngineAlert('ClubArenaFleetSilent', COMPONENT, 'Hands are being dealt again'),
-            'DealRateVerifier.fleet_silent_resolve_failed'
-          );
-          return;
-        }
+          // Guard 2 (silence judge floor): even when an early-morning fleet is at
+          // its designed 2-table floor (tableIds.length >= floorTables), fewer
+          // than MIN_TABLES_TO_JUDGE (3) tables is too small a sample to declare
+          // the entire engine process dead and trigger a Docker restart.
+          if (tableIds.length < MIN_TABLES_TO_JUDGE) {
+            this.silentChecks = 0;
+            return;
+          }
 
-        // Guard 2 (silence judge floor): even when an early-morning fleet is at
-        // its designed 2-table floor (tableIds.length >= floorTables), fewer
-        // than MIN_TABLES_TO_JUDGE (3) tables is too small a sample to declare
-        // the entire engine process dead and trigger a Docker restart.
-        if (tableIds.length < MIN_TABLES_TO_JUDGE) {
-          this.silentChecks = 0;
-          return;
-        }
-
-        this.silentChecks++;
-        if (this.silentChecks >= CONSECUTIVE_TO_DECLARE_DEAD) {
-          this.launchAlert(
-            raiseEngineAlert({
-              alertname: 'ClubArenaFleetSilent',
-              severity: 'critical',
-              component: COMPONENT,
-              // Preserve urgent incident priority in the Codex investigation task.
-              page: true,
-              summary:
-                'ZERO hands in ' +
+          this.silentChecks++;
+          if (this.silentChecks >= CONSECUTIVE_TO_DECLARE_DEAD) {
+            this.launchAlert(
+              raiseEngineAlert({
+                alertname: 'ClubArenaFleetSilent',
+                severity: 'critical',
+                component: COMPONENT,
+                // Preserve urgent incident priority in the Codex investigation task.
+                page: true,
+                summary:
+                  'ZERO hands in ' +
+                  Math.round(LOOKBACK_MS / 60_000) +
+                  'min across ' +
+                  tableIds.length +
+                  ' tables that should be dealing',
+                description:
+                  'The database confirms no hands were recorded while this process believes ' +
+                  'these tables are dealing. /health is reporting liveness "dead"; Docker will ' +
+                  'restart the container. If this repeats, the restart is not fixing the cause.',
+                labels: { tables: String(tableIds.length) },
+              }),
+              'DealRateVerifier.fleet_silent_alert_failed'
+            );
+          }
+          reportError(
+            new Error(
+              'Database confirms ZERO hands in ' +
                 Math.round(LOOKBACK_MS / 60_000) +
                 'min across ' +
                 tableIds.length +
-                ' tables that should be dealing',
-              description:
-                'The database confirms no hands were recorded while this process believes ' +
-                'these tables are dealing. /health is reporting liveness "dead"; Docker will ' +
-                'restart the container. If this repeats, the restart is not fixing the cause.',
-              labels: { tables: String(tableIds.length) },
-            }),
-            'DealRateVerifier.fleet_silent_alert_failed'
+                ' tables this process says should be dealing (' +
+                this.silentChecks +
+                '/' +
+                CONSECUTIVE_TO_DECLARE_DEAD +
+                ')'
+            ),
+            'DealRateVerifier.fleet_silent',
+            { tables: tableIds.length, silentChecks: this.silentChecks }
           );
+        } catch (err) {
+          // Guard 1 again, for a throw rather than a returned error.
+          if (this.lifecycleEnded(generation)) return;
+          this.silentChecks = 0;
+          this.handsInWindow = null;
+          this.lastCheckedAt = Date.now();
+          reportError(err, 'DealRateVerifier.check_threw');
         }
-        reportError(
-          new Error(
-            'Database confirms ZERO hands in ' +
-              Math.round(LOOKBACK_MS / 60_000) +
-              'min across ' +
-              tableIds.length +
-              ' tables this process says should be dealing (' +
-              this.silentChecks +
-              '/' +
-              CONSECUTIVE_TO_DECLARE_DEAD +
-              ')'
-          ),
-          'DealRateVerifier.fleet_silent',
-          { tables: tableIds.length, silentChecks: this.silentChecks }
-        );
-      } catch (err) {
-        // Guard 1 again, for a throw rather than a returned error.
-        if (this.lifecycleEnded(generation)) return;
-        this.silentChecks = 0;
-        this.handsInWindow = null;
-        this.lastCheckedAt = Date.now();
-        reportError(err, 'DealRateVerifier.check_threw');
+      } finally {
+        releaseLifecycle();
       }
-    } finally {
-      releaseLifecycle();
-    }
+    });
   }
 }

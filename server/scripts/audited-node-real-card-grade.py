@@ -3,9 +3,9 @@
 usage: audited-node-real-card-grade.py <set> <arm> <replay.jsonl> <job.json> <cards.json> <fold-prior.json> <out.json>
 Value of each action from the decision point, in bb, with every live hand's REAL cards; hero's pot share = equity over
 the unseen runout given the board at the decision (exact on the river, 600 seeded runouts otherwise), no later betting.
-Cards: Horse = the job's private-table cards; person = cards shown at showdown (hand_history.hole_cards), else
-ca_hand_facts.hole_cards only when he put chips in voluntarily in that hand (call/bet/raise/all-in); otherwise the
-decision is not graded. A wager's response: heads-up, the villain folds with probability p (measured fold of his kind,
+Cards: Horse = the job's private-table cards; person = cards shown at showdown (hand_history.hole_cards,
+which never holds a mucked hand); otherwise the decision is not graded. Since 2026-12-22 an unshown hand of a person is
+never read, chips in or not (law: a-persons-cards-are-read-only-when-shown). A wager's response: heads-up, the villain folds with probability p (measured fold of his kind,
 person or Horse, family, mode, street, bet-or-raise, size bucket; fitted before the audit days) when his real hand is
 weak on that board, else calls; multiway: everyone calls (p 0). Preflop wager changes against a live non-all-in
 opponent are not graded (no preflop response model); preflop fold/call/all-in-call changes are."""
@@ -90,12 +90,9 @@ where = {}
 for it in job['hands']:
     h = it['hand']; acts = {a['ord']: a for a in h['actions']}
     for n in it['nodes']: where[(h['handId'], n['seat'], n['street'], n['k'])] = (h, acts[n['ord']])
-VOL = {'call', 'bet', 'raise', 'all_in'}
 def person_cards(h, uid, seat):
     c = cards.get(h['handId']) or {}
     if (c.get('shown') or {}).get(uid): return c['shown'][uid], 'shown'
-    put = any(a.get('seat') == seat and a.get('action') in VOL and a.get('origin') != 'forced' for a in h['actions'])
-    if put and (c.get('facts') or {}).get(uid): return c['facts'][uid], 'facts'
     return None, None
 rows = []; skipped = collections.Counter(); seen = 0
 for line in open(REPLAY):

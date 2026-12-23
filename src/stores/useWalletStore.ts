@@ -11,6 +11,11 @@ import { supabase } from '../lib/supabase';
 import { WalletService } from '../services/WalletService';
 import { DiamondService } from '../services/DiamondService';
 import { reportError } from '../utils/errorReporter';
+import {
+  bumpWalletMutationEpoch,
+  getWalletMutationEpoch,
+  isWalletReadCurrent,
+} from '../lib/walletLiveSync';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // MODULE-LEVEL CIRCUIT BREAKERS — prevent repeated error reporting floods on persistent RLS errors
@@ -216,6 +221,7 @@ const BALANCE_FRESH_MS = 30_000;
 type OwnedLoad = {
   userId: string;
   refreshAgain: boolean;
+  forceFresh?: boolean;
   promise: Promise<void>;
 };
 
@@ -264,9 +270,13 @@ export const useWalletStore = create<WalletState>()(
           try {
             do {
               load.refreshAgain = false;
+              const startedEpoch = getWalletMutationEpoch(userId);
               try {
                 const walletBalances = await WalletService.getBalances(userId);
                 if (_balanceLoad !== load) return;
+                if (!isWalletReadCurrent(startedEpoch, userId)) {
+                  load.refreshAgain = true;
+                }
                 if (load.refreshAgain) continue;
                 const balances = {
                   BUSINESS: createEmptyBalance('BUSINESS'),
@@ -312,7 +322,10 @@ export const useWalletStore = create<WalletState>()(
         if (_diamondLoad?.userId === userId) {
           // A forced caller knows the balance changed after the in-flight read
           // began: queue one trailing read rather than inheriting the old one.
-          if (opts?.force) _diamondLoad.refreshAgain = true;
+          if (opts?.force) {
+            _diamondLoad.refreshAgain = true;
+            _diamondLoad.forceFresh = true;
+          }
           return _diamondLoad.promise;
         }
         // Another account's pending read loses ownership even when this
@@ -327,7 +340,12 @@ export const useWalletStore = create<WalletState>()(
           return;
         }
 
-        const load: OwnedLoad = { userId, refreshAgain: false, promise: Promise.resolve() };
+        const load: OwnedLoad = {
+          userId,
+          refreshAgain: false,
+          forceFresh: Boolean(opts?.force),
+          promise: Promise.resolve(),
+        };
         _diamondLoad = load;
         if (!(st._diamondsUserId === userId && st._diamondsAt > 0)) {
           /* Phase 11 line 7: a figure this account does not own - another
@@ -344,10 +362,16 @@ export const useWalletStore = create<WalletState>()(
           try {
             do {
               load.refreshAgain = false;
+              const startedEpoch = getWalletMutationEpoch(userId);
               try {
                 // Load diamonds via centralized DiamondService (profiles.diamonds source-of-truth)
-                const wallet = await DiamondService.getBalance(userId);
+                const wallet = load.forceFresh
+                  ? await DiamondService.getBalance(userId, { fresh: true })
+                  : await DiamondService.getBalance(userId);
                 if (_diamondLoad !== load) return;
+                if (!isWalletReadCurrent(startedEpoch, userId)) {
+                  load.refreshAgain = true;
+                }
                 if (load.refreshAgain) continue;
                 set({
                   diamonds: wallet.balance || 0,
@@ -431,9 +455,11 @@ export const useWalletStore = create<WalletState>()(
       },
 
       mintChips: async (clubId: string, chips: number, idempotencyKey: string) => {
+        bumpWalletMutationEpoch(get()._balancesUserId);
         try {
           const result = await WalletService.mintChips(clubId, chips, idempotencyKey);
           if (result.success) {
+            bumpWalletMutationEpoch(get()._balancesUserId);
             // Refresh balances after minting
             return { chips: result.chipsAdded, success: true };
           }

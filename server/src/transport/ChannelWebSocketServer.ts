@@ -7,12 +7,23 @@ import {
 import { defaultOpenSession } from '../services/supabase/pgListenSession.js';
 import { resolveEngineListenConnectionString } from '../services/leaseHeartbeatSession.js';
 import { privateRecordTransportReady } from '../services/supabase/privateRecordTransportReady.js';
-import { PrivateRecordSubscriptions } from './PrivateRecordSubscriptions.js';
+import {
+  PRIVATE_RECORD_MAX_TOPICS_PER_CONNECTION,
+  PrivateRecordSubscriptions,
+} from './PrivateRecordSubscriptions.js';
 import { PrivateRecordListener } from '../services/supabase/privateRecordListener.js';
 import { privateRecordTopicAllowed } from '../services/supabase/client.js';
 import { reportError } from '../services/errorReporter.js';
 import { AuthorizedPrivateSend } from './AuthorizedPrivateSend.js';
-import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
+import * as PlayerSessionAccess from '../services/PlayerSessionAccess.js';
+
+const playerSessionVerdict = (userId: string, token: string) =>
+  PlayerSessionAccess.playerSessionVerdict(userId, token);
+function evictSessionVerdictCache(userId: string): void {
+  if ('invalidatePlayerSessionVerdictCache' in PlayerSessionAccess) {
+    PlayerSessionAccess.invalidatePlayerSessionVerdictCache(userId);
+  }
+}
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * ChannelWebSocketServer — WebSocket transport for /ws/channel
@@ -62,6 +73,8 @@ import { supabase } from '../services/supabase.js';
 import {
   extractBearerToken,
   verifySupabaseToken,
+  invalidateTokenCacheForUser,
+  invalidateCachedSupabaseToken,
   authRejectionReason,
   tokenDenial,
   recordWsAuthRefusal,
@@ -75,6 +88,7 @@ import {
   WS_PER_MESSAGE_DEFLATE,
   type TokenVerdict,
 } from './wsHelpers.js';
+import { invalidateHttpAuthCacheForUser } from '../http/auth.js';
 import { channelHub } from '../hub/ChannelHub.js';
 // One definition of the protocol gate for every socket on this engine. A
 // second copy of the number is how two sockets end up disagreeing about which
@@ -98,13 +112,18 @@ import {
   type ConnectionFloodGuard,
 } from './connectionFloodGuard.js';
 import { upgradeSocketOpen } from './upgradeSocketGuard.js';
+import {
+  admitChannelFrame,
+  channelInboundBurst,
+  newChannelFrameRateState,
+} from './inboundFrameRate.js';
 
 /** B13: how long a club-membership verdict may be reused. */
 const CLUB_MEMBERSHIP_TTL_MS = 60_000;
 const CLUB_MEMBERSHIP_CACHE_MAX = 10_000;
 const MAX_PENDING_CLUB_JOINS = 64;
-const MAX_CLUB_SUBSCRIPTIONS_PER_USER = 64;
-const MAX_TOURNAMENT_SUBSCRIPTIONS_PER_USER = 64;
+export const MAX_CLUB_SUBSCRIPTIONS_PER_USER = 64;
+export const MAX_TOURNAMENT_SUBSCRIPTIONS_PER_USER = 64;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HAND_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PRESENCE_TABLE_ID_LEN = 64;
@@ -125,8 +144,20 @@ const HEARTBEAT_TIMEOUT_MS = 60_000;
  * the peer only ever sees 1006, so the reason never reaches a single client.
  */
 const TERMINATE_GRACE_MS = 250;
-const INBOUND_RATE_LIMIT = 30; // messages per second per connection
-const INBOUND_RATE_WINDOW_MS = 1_000;
+/**
+ * THE LARGEST SUBSCRIPTION REPLAY THIS SERVER PERMITS, IN FRAMES (2026-12-21). A fresh socket has no
+ * subscriptions, so the client re-sends every one it holds: a JOIN_CLUB and the latest UPDATE_PRESENCE per
+ * club, a JOIN_TOURNAMENT per tournament, a JOIN_PRIVATE_RECORD per topic and one JOIN_LOBBY. The caps above
+ * allow 64 clubs and 64 tournaments, and the old fixed limit closed the socket on frame 31 of that replay.
+ * The inbound allowance (inboundFrameRate.ts) is computed from these caps, so a replay of everything the
+ * server itself allows can never close the socket. The steady rate is unchanged.
+ */
+export const CHANNEL_PERMITTED_REPLAY_FRAMES =
+  MAX_CLUB_SUBSCRIPTIONS_PER_USER * 2 +
+  MAX_TOURNAMENT_SUBSCRIPTIONS_PER_USER +
+  PRIVATE_RECORD_MAX_TOPICS_PER_CONNECTION +
+  1;
+export const CHANNEL_INBOUND_BURST = channelInboundBurst(CHANNEL_PERMITTED_REPLAY_FRAMES);
 const MAX_INBOUND_MESSAGE_BYTES = 8 * 1024;
 /* Enforced by the library while a message is still arriving; the
    MAX_INBOUND_MESSAGE_BYTES check only runs once a whole message has been
@@ -160,8 +191,9 @@ interface ConnectionState {
   userId: string;
   ws: WebSocket;
   lastPongAt: number;
-  inboundCount: number;
-  inboundWindowStart: number;
+  /** Frames this socket may still send right now, and when that was last refilled (inboundFrameRate.ts). */
+  inboundAllowance: number;
+  inboundRefilledAt: number;
   /**
    * Phase 5 audit (2026-09-06). This socket had no periodic re-check and no
    * per-user cap: Phase 5 gave both to the TABLE sockets and skipped this one,
@@ -204,10 +236,21 @@ type InboundMessage =
 // 2026-09-04: the verdict says WHY (see wsHelpers) so a revoked session can
 // be refused with a close code the browser can read, and an auth outage can
 // be told apart from it.
-async function verifyToken(token: string): Promise<TokenVerdict> {
-  const verdict = await verifySupabaseToken(supabase.auth, token);
+async function verifyToken(
+  token: string,
+  options?: { bypassCache?: boolean }
+): Promise<TokenVerdict> {
+  const verdict = await verifySupabaseToken(supabase.auth, token, {
+    ...options,
+    onInvalidatedPreviousUser: (previousUserId) => {
+      evictSessionVerdictCache(previousUserId);
+    },
+  });
   if (!verdict.userId) return verdict;
   const session = await playerSessionVerdict(verdict.userId, token);
+  if (session === 'revoked') {
+    invalidateCachedSupabaseToken(supabase.auth, token);
+  }
   return session === 'alive'
     ? verdict
     : {
@@ -233,11 +276,14 @@ export class ChannelWebSocketServer {
   );
   /** Close only the target's definitively revoked sessions; active hands retain normal disconnect handling. */
   public async revokePlayerSessions(userId: string, isCurrent = () => true): Promise<void> {
+    const normalizedUserId = typeof userId === 'string' ? userId.trim().toLowerCase() : '';
+    if (!normalizedUserId) return;
+    invalidateTokenCacheForUser(normalizedUserId);
     for (const [ws, connection] of Array.from(this.connections)) {
       if (this.closing || !isCurrent()) return;
-      if (connection.userId !== userId) continue;
+      if (connection.userId.trim().toLowerCase() !== normalizedUserId) continue;
       const token = connection.token;
-      if ((await playerSessionVerdict(userId, token)) !== 'revoked') continue;
+      if ((await playerSessionVerdict(connection.userId, token)) !== 'revoked') continue;
       if (
         this.closing ||
         !isCurrent() ||
@@ -259,33 +305,48 @@ export class ChannelWebSocketServer {
       await this.revokePlayerSessions(userId, isCurrent);
     }
   }
+  /** Drop cached club/tournament channel grants after a club_members Realtime recovery. */
+  public revalidateClubAccess(isCurrent = () => true): void {
+    if (this.closing || !isCurrent()) return;
+    this.clubMembershipCache.clear();
+    this.tournamentAccessCache.clear();
+  }
   /**
    * Promptly evict a user's club channel access after a kick, ban or suspension.
    * Clears cached membership verdicts immediately so reconnects cannot ride a
    * stale 60s grant, cancels pending club joins, and leaves the active room.
    */
   public revokeClubAccess(userId: string, clubId?: string | null): number {
+    const normalizedUserId = typeof userId === 'string' ? userId.trim().toLowerCase() : '';
+    if (!normalizedUserId) return 0;
+    invalidateTokenCacheForUser(normalizedUserId);
+    invalidateHttpAuthCacheForUser(normalizedUserId);
+    const trimmedClubId = typeof clubId === 'string' ? clubId.trim() : '';
     const normalizedClubId =
-      typeof clubId === 'string' && UUID_RE.test(clubId) ? clubId.toLowerCase() : null;
-    const prefix = `${userId}|`;
+      trimmedClubId.length > 0 && UUID_RE.test(trimmedClubId) ? trimmedClubId.toLowerCase() : null;
+    const prefix = `${normalizedUserId}|`;
     if (normalizedClubId) {
-      this.clubMembershipCache.delete(`${userId}|${normalizedClubId}`);
+      const targetKey = `${normalizedUserId}|${normalizedClubId}`;
+      this.clubMembershipCache.delete(targetKey);
+      for (const key of Array.from(this.clubMembershipCache.keys())) {
+        if (key.toLowerCase() === targetKey) this.clubMembershipCache.delete(key);
+      }
     } else {
       for (const key of Array.from(this.clubMembershipCache.keys())) {
-        if (key.startsWith(prefix)) this.clubMembershipCache.delete(key);
+        if (key.toLowerCase().startsWith(prefix)) this.clubMembershipCache.delete(key);
       }
     }
     // Club membership loss also invalidates cached club tournament access verdicts.
     for (const key of Array.from(this.tournamentAccessCache.keys())) {
-      if (key.startsWith(prefix)) this.tournamentAccessCache.delete(key);
+      if (key.toLowerCase().startsWith(prefix)) this.tournamentAccessCache.delete(key);
     }
     let evicted = 0;
     for (const [ws, conn] of Array.from(this.connections)) {
-      if (conn.userId !== userId) continue;
+      if (conn.userId.trim().toLowerCase() !== normalizedUserId) continue;
       if (normalizedClubId) {
         this.cancelClubJoin(conn, normalizedClubId);
-        if (channelHub.isInClub(userId, normalizedClubId)) {
-          channelHub.leaveClub(userId, normalizedClubId);
+        if (channelHub.isInClub(conn.userId, normalizedClubId)) {
+          channelHub.leaveClub(conn.userId, normalizedClubId);
           evicted++;
           if (ws.readyState === WebSocket.OPEN) {
             channelHub.sendWs(ws, {
@@ -443,6 +504,7 @@ export class ChannelWebSocketServer {
             return;
           }
           if (!upgradeSocketOpen(socket)) {
+            invalidateCachedSupabaseToken(supabase.auth, token);
             socket.destroy();
             return;
           }
@@ -565,8 +627,7 @@ export class ChannelWebSocketServer {
       userId,
       ws,
       lastPongAt: Date.now(),
-      inboundCount: 0,
-      inboundWindowStart: Date.now(),
+      ...newChannelFrameRateState(CHANNEL_INBOUND_BURST, Date.now()),
       token,
       nextReauthAt: staggeredReauthAt(REAUTH_INTERVAL_MS),
     };
@@ -966,14 +1027,9 @@ export class ChannelWebSocketServer {
       conn.ws.readyState !== WebSocket.OPEN
     )
       return;
-    // Rate limiting — sliding window
-    const now = Date.now();
-    if (now - conn.inboundWindowStart >= INBOUND_RATE_WINDOW_MS) {
-      conn.inboundWindowStart = now;
-      conn.inboundCount = 0;
-    }
-    conn.inboundCount++;
-    if (conn.inboundCount > INBOUND_RATE_LIMIT) {
+    // The steady rate refills an allowance sized for the largest replay this server permits
+    // (CHANNEL_INBOUND_BURST). Nothing is dropped: a spent allowance is a flood and closes the socket.
+    if (!admitChannelFrame(conn, CHANNEL_INBOUND_BURST, Date.now())) {
       this.retireConnection(conn.ws, CLOSE_RATE_LIMITED, 'rate-limited');
       return;
     }
@@ -1343,8 +1399,14 @@ export class ChannelWebSocketServer {
       now,
       connections: this.connections,
       path: () => 'channel' as const,
-      verify: (t) => verifyToken(t),
+      verify: (t) => verifyToken(t, { bypassCache: true }),
       close: (ws, code, reason) => {
+        const conn = this.connections.get(ws);
+        if (conn?.userId) {
+          invalidateTokenCacheForUser(conn.userId);
+          invalidateHttpAuthCacheForUser(conn.userId);
+          evictSessionVerdictCache(conn.userId);
+        }
         try {
           ws.close(code, reason);
         } catch {

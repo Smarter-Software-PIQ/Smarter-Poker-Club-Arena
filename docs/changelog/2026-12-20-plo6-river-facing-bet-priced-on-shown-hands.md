@@ -1,0 +1,3 @@
+# PLO6 river facing a bet is priced on what PLO6 bettors show (2026-12-20)
+
+New default-OFF Horse option `plo6RiverFacingBetIsPricedOnShownHands` (PLO lead-24 worker plo6river24): PLO6 cash river, the Horse facing a wager (or a raise of its own), heads-up or multiway: fold <-> call priced on the measured PLO6 shown-hand composition of the wager cell (each player counted once, PLO6 only, dominated cells refused), only outside 2 errors of the price. Nothing is switched; registered off by `20261221022652`. Two laws, the PLO6 family root-cause file (with the resolved judge for PLO6 grades) and the fit tool. Authority: `docs/horse-option-authority.d/plo6RiverFacingBetIsPricedOnShownHands.md`.

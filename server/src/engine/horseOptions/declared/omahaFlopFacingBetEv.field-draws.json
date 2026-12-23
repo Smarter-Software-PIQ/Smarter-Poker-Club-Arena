@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaFlopFacingBetEv",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaFieldDraws.ts": "the field draws of the five joint multiway Omaha samplers (walkfix24, 2026-12-20; docs/horse-root-causes.d/omaha-multiway-field-draws-share-one-walk.md): one seeded stream per other player, drawn only when a sampler is given a field; every caller that passes a field is behind a default-off option (omahaFlopFacingBetEv, omahaFacingBetEvShownField, plo6FacingBetIsPriced, plo6FacingBetIsPricedV2), and with no field it draws nothing and the counts are the numbers of the code before (heads-up hash pinned by HorseOmahaFieldDrawsAreIndependent.law.test.ts), so no reference decision depends on it; its trace seam is set only by tests"
+  }
+}

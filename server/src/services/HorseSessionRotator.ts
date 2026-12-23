@@ -1,4 +1,5 @@
 import { readPloLightningDemand } from './PloLightningDemandRead.js';
+import { readPloLightningPostHumanDemandCoalesced } from './ploLightningPostHumanDemandCache.js';
 import { PLO_LIGHTNING_GAME, ploWindDownFor } from './PloLightningDemand.js';
 import { horseCashGameAllowed } from './HorseCashSchedule.js';
 import {
@@ -116,12 +117,16 @@ import {
 import { horseSitOutPlan } from './HorseSitOutChoice.js';
 import { holdemPersonaFor, ploPersonaFor } from '../engine/HorsePersona.js';
 import { varietyDrainingTables } from './HorseVarietyFirst.js';
+import { LightningPoolHandoff, seatedByRuledGame } from './HorseLightningHandoff.js';
+import { lightningPrimeRuleRead } from './HorseLightningPrimeRead.js';
 
 const CYCLE_MS = 90_000; // examine the floor every 90s
 const GLOBAL_DEPARTURES_PER_CYCLE = 4;
 
 const MIN_SESSION_MINUTES = 20; // nobody hit-and-runs a 5-minute session
 const MEAN_SESSION_MINUTES = 75;
+/** Hard marathon ceiling for a Horse sitting in a Lightning pool (2026-12-21): bypasses holdsFull while still obeying hand-off floor & spacing. */
+export const LIGHTNING_MAX_SESSION_MINUTES = 180;
 // V8: session-behavior knobs
 const TOPUP_MIN_MINUTES = 8; // no instant top-ups after sitting down
 const TOPUP_STACK_FRAC = 0.45; // top up when below 45% of a standard buy-in
@@ -251,6 +256,17 @@ export class HorseSessionRotator {
    * zero; this is the same courtesy here.
    */
   private leaveHeld = new Map<string, number>();
+  /**
+   * A RULED LIGHTNING POOL IS HANDED OFF, NEVER DRAINED (2026-12-18). The last
+   * discretionary Horse exit per ruled game (HorseLightningHandoff), and the
+   * once-a-minute read of fn_lightning_prime_time_targets it is judged by.
+   */
+  private lightningLastExitAt = new Map<string, number>();
+  private lastLightningHolds = { floor: 0, spacing: 0 };
+  /** Discretionary exits held for a ruled Lightning pool last cycle. */
+  get lightningHandoffHolds(): { floor: number; spacing: number } {
+    return { ...this.lastLightningHolds };
+  }
   /** `${tableId}:${horseId}` -> when an off-duty horse first waited for a
    *  person's sake (HorseWorkSchedule.offDutyExitNow's grace). Pruned each
    *  cycle to the seats that still exist. */
@@ -328,6 +344,11 @@ export class HorseSessionRotator {
 
   /** Every leave goes through here after the door answers, so a refusal that
    *  names its own duration is remembered for exactly that long. */
+  private readonly clusterGameFlagsByTableSnapshot = new WeakMap<
+    ReadonlyMap<string, ReadonlyArray<unknown>>,
+    Promise<{ complete: boolean; disabled: Set<string>; lightning: Set<string> }>
+  >();
+
   /**
    * The switched-off games among the ones these seats sit in, read once per
    * pass. Fails OPEN: an error or an unreadable answer returns an empty set,
@@ -336,25 +357,65 @@ export class HorseSessionRotator {
   private async readDisabledGameIds(
     byTable: ReadonlyMap<string, ReadonlyArray<unknown>>
   ): Promise<Set<string>> {
-    const clusterIds = new Set<string>();
-    for (const tableSeats of byTable.values()) {
-      const cid = (tableSeats[0] as { tables?: { cluster_id?: string | null } } | undefined)?.tables
-        ?.cluster_id;
-      if (cid) clusterIds.add(String(cid));
-    }
-    if (clusterIds.size === 0) return new Set();
     try {
-      const read = await selectInChunks<{ id: string }>(
-        [...clusterIds],
-        (batch) => supabase.from('cash_games').select('id').in('id', batch).eq('enabled', false),
-        'HorseSessionRotator.disabledGames'
-      );
+      const read = await this.readClusterCashGameFlags(byTable);
       if (!read.complete) return new Set();
-      return buildDisabledGameIds(read.rows);
+      return new Set(read.disabled);
     } catch (err) {
       reportError(err, 'HorseSessionRotator.disabledGamesRead');
       return new Set();
     }
+  }
+
+  /**
+   * Collapses the per-pass `.eq('enabled', false)` and `.eq('lightning_enabled', true)`
+   * `public.cash_games` reads into a single chunked `select('id, enabled, lightning_enabled')`
+   * memoized per `byTable` snapshot via `WeakMap`.
+   */
+  private readClusterCashGameFlags(
+    byTable: ReadonlyMap<string, ReadonlyArray<unknown>>
+  ): Promise<{ complete: boolean; disabled: Set<string>; lightning: Set<string> }> {
+    const cached = this.clusterGameFlagsByTableSnapshot.get(byTable);
+    if (cached) return cached;
+    const pending = (async () => {
+      const clusterIds = new Set<string>();
+      for (const tableSeats of byTable.values()) {
+        const cid = (tableSeats[0] as { tables?: { cluster_id?: string | null } } | undefined)
+          ?.tables?.cluster_id;
+        if (cid) clusterIds.add(String(cid));
+      }
+      if (clusterIds.size === 0) {
+        return { complete: true, disabled: new Set<string>(), lightning: new Set<string>() };
+      }
+      try {
+        const read = await selectInChunks<{
+          id: string;
+          enabled?: boolean | null;
+          lightning_enabled?: boolean | null;
+        }>(
+          [...clusterIds],
+          (batch) =>
+            supabase.from('cash_games').select('id, enabled, lightning_enabled').in('id', batch),
+          'HorseSessionRotator.clusterCashGameFlags'
+        );
+        if (!read.complete) {
+          return { complete: false, disabled: new Set<string>(), lightning: new Set<string>() };
+        }
+        const disabled = buildDisabledGameIds(read.rows.filter((r) => r?.enabled === false));
+        const lightning = new Set<string>();
+        for (const r of read.rows) {
+          if (r?.lightning_enabled === true && r.id != null) {
+            lightning.add(String(r.id));
+          }
+        }
+        return { complete: true, disabled, lightning };
+      } catch (err) {
+        reportError(err, 'HorseSessionRotator.clusterCashGameFlagsRead');
+        return { complete: false, disabled: new Set<string>(), lightning: new Set<string>() };
+      }
+    })();
+    this.clusterGameFlagsByTableSnapshot.set(byTable, pending);
+    return pending;
   }
 
   /** Lightning-enabled Clusters among these tables. Null = unread; the caller
@@ -363,22 +424,10 @@ export class HorseSessionRotator {
   private async readLightningGameIds(
     byTable: ReadonlyMap<string, ReadonlyArray<unknown>>
   ): Promise<Set<string> | null> {
-    const clusterIds = new Set<string>();
-    for (const tableSeats of byTable.values()) {
-      const cid = (tableSeats[0] as { tables?: { cluster_id?: string | null } } | undefined)?.tables
-        ?.cluster_id;
-      if (cid) clusterIds.add(String(cid));
-    }
-    if (clusterIds.size === 0) return new Set();
     try {
-      const read = await selectInChunks<{ id: string }>(
-        [...clusterIds],
-        (batch) =>
-          supabase.from('cash_games').select('id').in('id', batch).eq('lightning_enabled', true),
-        'HorseSessionRotator.lightningGames'
-      );
+      const read = await this.readClusterCashGameFlags(byTable);
       if (!read.complete) return null;
-      return new Set(read.rows.map((r) => String(r.id)));
+      return new Set(read.lightning);
     } catch (err) {
       reportError(err, 'HorseSessionRotator.lightningGamesRead');
       return null;
@@ -1265,6 +1314,14 @@ export class HorseSessionRotator {
        (fails open, as the fleet's own read does). */
     const disabledGameIds = await this.readDisabledGameIds(byTable);
     const lightningGameIds = await this.readLightningGameIds(byTable);
+    /* Ruled Lightning pools in their window: a shift ends one Horse at a time,
+       and never below the floor (HorseLightningHandoff). Seats only. */
+    const primeRules = await lightningPrimeRuleRead.read();
+    const handoff = new LightningPoolHandoff(
+      primeRules,
+      seatedByRuledGame(byTable as any, primeRules, (x) => HorseSessionRotator.isLeaving(x)),
+      this.lightningLastExitAt
+    );
     if (!this.lifecycleIsCurrent(generation)) return;
     let rosterLeaves = 0;
     /* TWO CASH TABLES, AND A CASH SEAT GIVEN UP FOR A SHORT GUARANTEE (owner
@@ -1302,7 +1359,9 @@ export class HorseSessionRotator {
       lightningGameIds
     );
     const ploDemand = await readPloLightningDemand(() =>
-      supabase.rpc('fn_plo_lightning_post_human_demand')
+      readPloLightningPostHumanDemandCoalesced(supabase, () =>
+        supabase.rpc('fn_plo_lightning_post_human_demand')
+      )
     );
     const occupiedHumanGames = new Set<string>();
     for (const seats of byTable.values()) {
@@ -1455,11 +1514,20 @@ export class HorseSessionRotator {
           recordOffDutyDeferred();
           continue;
         }
+        /* A RULED LIGHTNING POOL IS HANDED OFF (2026-12-18): the end of a shift
+           or a rest day waits for the pool's floor and the one-at-a-time
+           spacing; the daily cap and the overlay / two-table call do not. */
+        const handoffHard = !onlyOffDuty || dutyReason === 'daily_cap' || forEvents;
+        if (!handoff.mayLeave(t?.cluster_id ?? null, handoffHard)) {
+          recordOffDutyDeferred();
+          continue;
+        }
         try {
           const result = await runOutsideBackgroundDbLane(async () => await engine.leaveTable(uid));
           if (!this.lifecycleIsCurrent(generation)) return;
           this.noteLeaveResult(tableId, uid, result);
           if (result.success) {
+            handoff.noteLeft(t?.cluster_id ?? null, !handoffHard);
             rosterLeaves++;
             if (dutyReason !== null) {
               offDutyLeaves++;
@@ -1921,6 +1989,13 @@ export class HorseSessionRotator {
          money decisions, and a horse that plays past its stop-loss is a bug in
          a different law. */
       const tableRow = (tableSeats[0] as any)?.tables;
+      const isLightningTable =
+        !!tableRow?.cluster_id && lightningGameIds?.has(String(tableRow.cluster_id)) === true;
+      const lightningTaperHere =
+        isLightningTable &&
+        handoff.taperOverTarget(tableRow?.cluster_id ?? null) &&
+        !lightningHumanGames?.has(String(tableRow.cluster_id)) &&
+        !occupiedHumanGames.has(String(tableRow.cluster_id));
       const maxPlayers = Number(tableRow?.max_players) || tableSeats.length;
       const openSeats = Math.max(0, maxPlayers - tableSeats.length);
       const tableGameKey = tableRow?.cluster_id ? String(tableRow.cluster_id) : String(tableId);
@@ -1948,7 +2023,12 @@ export class HorseSessionRotator {
         ploWindDownFor(tableRow?.cluster_id, ploDemand, occupiedHumanGames);
       if (windingDown && ploDepartureThisCycle) continue;
       // The owner's 80% branch keeps ordinary session departures below three.
-      if (!windingDown && releaseWanted === 0 && tableSeats.length < (humanPresent ? 5 : 4))
+      if (
+        !windingDown &&
+        !lightningTaperHere &&
+        releaseWanted === 0 &&
+        tableSeats.length < (humanPresent ? 5 : 4)
+      )
         continue;
 
       const engine = this.getEngine(tableId);
@@ -1983,9 +2063,17 @@ export class HorseSessionRotator {
               if (sa !== sb) return sa - sb;
               return new Date(b.joined_at).getTime() - new Date(a.joined_at).getTime();
             })
-          : askable;
+          : lightningTaperHere
+            ? [...askable].sort(
+                (a, b) => new Date(a.joined_at).getTime() - new Date(b.joined_at).getTime()
+              )
+            : askable;
 
       // One candidate per table per cycle, chosen by highest leave pressure.
+      // `p = Infinity` is reserved strictly for hard limits (person waiting,
+      // open-chair quota, stop-loss) — NEVER discretionary wantsTableChange
+      // (which uses p = 1: always fires Math.random() < 1 while keeping
+      // certainDeparture = false so Prime Time floor and 3-min hand-off spacing apply).
       let best: { seat: (typeof tableSeats)[number]; p: number } | null = null;
       for (const seat of order) {
         // Somebody is waiting: certain departure, one per cycle, no hazard
@@ -2037,11 +2125,13 @@ export class HorseSessionRotator {
           minutes >= MIN_SESSION_MINUTES / 2 &&
           wantsTableChange(seat.user_id, tableId, tableSeats.length, minutes)
         ) {
-          best = { seat, p: Number.POSITIVE_INFINITY };
+          // p = 1 guarantees Math.random() < 1 without marking certainDeparture = true,
+          // so Prime Time floor and 3-min hand-off spacing always apply.
+          best = { seat, p: 1 };
           break;
         }
 
-        if (minutes < MIN_SESSION_MINUTES) continue;
+        if (!lightningTaperHere && minutes < MIN_SESSION_MINUTES) continue;
 
         // Base hazard: exponential session with ~MEAN_SESSION_MINUTES mean,
         // expressed per 90s cycle.
@@ -2099,14 +2189,37 @@ export class HorseSessionRotator {
            home. */
         if (holdsFull || shiftChangedHere) p = 0;
 
+        /* LIGHTNING MARATHON CAP & ACTIVE 1-2 AM TAPER PACING (2026-12-21):
+           Keep certain = false so the ordinary leave door below enforces
+           owesHands, owesBigPotOrbit, AND handoff.mayLeave (floor + 3-minute
+           spacing) through the single reviewed leaveTable() call site. When a
+           taper or marathon candidate still owes hands or a big-pot orbit, skip
+           boosting them so the next eligible horse in `order` can depart cleanly
+           instead of stalling the entire table behind order[0]. */
+        const marathonLightning =
+          isLightningTable && minutes >= LIGHTNING_MAX_SESSION_MINUTES && !shiftChangedHere;
+        if (marathonLightning || (lightningTaperHere && !shiftChangedHere)) {
+          if (
+            !this.owesHands(tableId, seat.user_id, engine) &&
+            !this.owesBigPotOrbit(seat.user_id, engine)
+          ) {
+            p = Math.max(p, 1);
+          }
+        }
+
         if (!best || p > best.p) best = { seat, p };
       }
 
+      /* A RULED LIGHTNING POOL IS HANDED OFF (2026-12-18): an ordinary session
+         end or table change waits for the floor and the spacing; a certain
+         departure (stop-loss, a person waiting, the open-chair quota) does not. */
+      const certainDeparture = best?.p === Number.POSITIVE_INFINITY;
       if (
         best &&
         Math.random() < best.p &&
         !this.owesHands(tableId, best.seat.user_id, engine) &&
-        !this.owesBigPotOrbit(best.seat.user_id, engine)
+        !this.owesBigPotOrbit(best.seat.user_id, engine) &&
+        handoff.mayLeave(tableRow?.cluster_id ?? null, certainDeparture)
       ) {
         try {
           const result = await runOutsideBackgroundDbLane(
@@ -2115,6 +2228,7 @@ export class HorseSessionRotator {
           if (!this.lifecycleIsCurrent(generation)) return;
           this.noteLeaveResult(tableId, best.seat.user_id, result);
           if (result.success) {
+            handoff.noteLeft(tableRow?.cluster_id ?? null, !certainDeparture);
             departures++;
             if (windingDown) ploDepartureThisCycle = true;
             departedThisCycle.add(`${tableId}:${best.seat.user_id}`);
@@ -2176,6 +2290,8 @@ export class HorseSessionRotator {
         }
       }
     }
+
+    this.lastLightningHolds = handoff.heldCounts();
 
     // THE SEAT CHANGE, last, because it needs to know who is already leaving.
     await this.considerSeatChanges(

@@ -147,6 +147,15 @@ describe('own tournament last-hour VPIP', () => {
         ['lte', 'played_at', '2026-11-01T02:00:00.000Z'],
       ])
     );
+    state.response.data = Array.from({ length: 1001 }, () => ({
+      played_at: '2026-11-01T01:30:00Z',
+      vpip: true,
+    }));
+    expect(await readTournamentHourVpip('event', 'hero', state.now)).toBeNull();
+    state.response.data = Array.from({ length: 1000 }, () => ({
+      played_at: '2026-11-01T01:30:00Z',
+      vpip: true,
+    }));
     state.response.count = 1001;
     expect(await readTournamentHourVpip('event', 'hero', state.now)).toBeNull();
   });

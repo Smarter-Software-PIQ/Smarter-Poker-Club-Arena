@@ -105,6 +105,7 @@ import {
   type OmahaFlopDefenceTreeInputs,
   type OmahaFlopDefenceTreeResult,
 } from './HorseOmahaFlopDefenceTree.js';
+import { omahaFieldDraws } from './HorseOmahaFieldDraws.js';
 
 /** PLO4 and PLO5 only. PLO6 is not opened by omahaStrategyInPlo6: the six-card flop is unmeasured. */
 export const OMAHA_FLOP_FACING_BET_EV_VARIANTS: ReadonlySet<string> = new Set(['plo4', 'plo5']);
@@ -664,13 +665,13 @@ export function omahaFlopEvCounts(
     }
     return omahaFastBestPre(poolPairs, p * poolStride, np, runTriples);
   };
-  // The walk of each region: the bettor's value holdings, his others, and one per other player.
+  // The walk of each of the bettor's regions (his value holdings, his others). Every other player draws from his own
+  // seeded stream, one draw per showdown set (HorseOmahaFieldDraws): never on a walk locked to the bettor's.
   let walkValue = pick();
   let walkOther = pick();
-  const walkField = new Float64Array(others);
+  const fieldDraws = omahaFieldDraws('flop', seed, others, A);
   const fieldCount = new Int32Array(others);
   for (let f = 0; f < others; f++) {
-    walkField[f] = pick();
     fieldCount[f] = Math.max(1, Math.min(P, Math.round((f < A ? always[f] : behindShare) * P)));
   }
   const fieldScore = new Float64Array(others);
@@ -721,13 +722,13 @@ export function omahaFlopEvCounts(
           walkOther = (walkOther + WALK) % 1;
           p = draw(walkOther, vc, P - vc, boardLo, boardHi);
         }
+        fieldDraws.next(isValue ? walkValue : walkOther, isValue);
         if (p < 0) continue;
         let usedLo = boardLo | lo[p];
         let usedHi = boardHi | hi[p];
         let whole = true;
         for (let f = 0; f < others; f++) {
-          walkField[f] = (walkField[f] + WALK) % 1;
-          const g = draw(walkField[f], 0, fieldCount[f], usedLo, usedHi);
+          const g = draw(fieldDraws.unit[f], 0, fieldCount[f], usedLo, usedHi);
           if (g < 0) {
             whole = false;
             break;

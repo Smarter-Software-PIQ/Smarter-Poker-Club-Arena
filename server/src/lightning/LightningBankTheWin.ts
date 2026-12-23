@@ -39,8 +39,10 @@ export interface LightningBankParticipant {
   stackBefore: number;
 }
 
-/** Leave attempts (refused, or uncertain and verified not left) per pool session. */
+/** Leave attempts (refused, or uncertain and verified not left) per burst before cooling down. */
 export const MAX_LEAVE_ATTEMPTS = 3;
+/** Cooldown after a burst of failed leave attempts before retrying so winning stacks are never stranded permanently. */
+export const RETRY_COOLDOWN_MS = 5 * 60_000;
 /** An ask still unanswered after this long is abandoned; its late answer is ignored. */
 export const ASK_STALE_MS = 30_000;
 
@@ -71,6 +73,8 @@ interface PoolSessionState {
   askedAtMs: number | null;
   finished: boolean;
   attempts: number;
+  /** Epoch ms until which a burst of failed leave attempts cools down before retrying. */
+  cooldownUntilMs: number | null;
 }
 
 let nextToken = 0;
@@ -109,10 +113,22 @@ export function noteLightningHandForBankTheWin(
     let s = sessions.get(p.poolSessionId);
     if (!s) {
       if (sessions.size >= MAX_TRACKED) sessions.delete(sessions.keys().next().value as string);
-      s = { start: null, askToken: 0, askedAtMs: null, finished: false, attempts: 0 };
+      s = {
+        start: null,
+        askToken: 0,
+        askedAtMs: null,
+        finished: false,
+        attempts: 0,
+        cooldownUntilMs: null,
+      };
       sessions.set(p.poolSessionId, s);
     }
     if (s.finished || !handler) continue;
+    if (s.cooldownUntilMs !== null) {
+      if (nowMs < s.cooldownUntilMs) continue;
+      s.cooldownUntilMs = null;
+      s.attempts = 0;
+    }
     if (s.askedAtMs !== null && nowMs - s.askedAtMs < ASK_STALE_MS) continue; // in flight
     // Unknown basis: ask once to learn it. Known: ask only at the line.
     if (
@@ -124,6 +140,7 @@ export function noteLightningHandForBankTheWin(
     const token = ++nextToken;
     s.askToken = token;
     s.askedAtMs = nowMs;
+    const askedAt = nowMs;
     out.push(p.playerId);
     const state = s;
     const settle = (outcome: LightningBankOutcome, startBasis?: number | null): void => {
@@ -134,7 +151,9 @@ export function noteLightningHandForBankTheWin(
       if (outcome === 'done') state.finished = true;
       else if (outcome === 'attempt_failed') {
         state.attempts += 1;
-        if (state.attempts >= MAX_LEAVE_ATTEMPTS) state.finished = true;
+        if (state.attempts >= MAX_LEAVE_ATTEMPTS) {
+          state.cooldownUntilMs = askedAt + RETRY_COOLDOWN_MS;
+        }
       }
     };
     try {

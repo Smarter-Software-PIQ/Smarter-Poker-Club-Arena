@@ -841,7 +841,62 @@ jobs:
               exit 1 ;;
           esac
 
+  # The activation helper proves each release's signature with /usr/bin/gh. The
+  # old origin had it by hand; the replacement box did not, and the first gateway
+  # release there stopped with ENOENT (2026-12-22, issue #13928). Every gateway
+  # release now makes sure the pinned program is there before it activates. The
+  # gateway's own publisher identity can only activate, so this is its own job.
+  install-record-gateway-verifier:
+    if: >-
+      (github.repository_id == '1132369872' && github.ref == 'refs/heads/main' && github.workflow_ref == format('{0}/.github/workflows/publish-club-arena.yml@refs/heads/main', github.repository) && (github.event_name == 'push' || github.event_name == 'repository_dispatch') &&
+      (inputs.component == 'private-record-gateway' && inputs.gateway_build_result == 'success')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      ORIGIN_HOST: ${{ secrets.CA_ORIGIN_HOST }}
+    steps:
+      - name: Checkout the admitted verifier controls
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.target_sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+      - name: Qualify every verifier refusal and the atomic install
+        run: node --test scripts/ci/private-record-gateway-verifier.test.mjs
+      - name: Fetch the pinned official verifier
+        run: |
+          set -euo pipefail
+          umask 077
+          WORK="$RUNNER_TEMP/gateway-verifier"
+          mkdir "$WORK"
+          ARCHIVE=$(node scripts/ci/private-record-gateway-verifier-transport.mjs archive)
+          curl -fsSL --proto '=https' --retry 3 --max-time 120 -o "$WORK/archive.tar.gz" "https://github.com/cli/cli/releases/download/$ARCHIVE"
+          node scripts/ci/private-record-gateway-verifier-transport.mjs prepare "$WORK/archive.tar.gz" "$WORK/transport.mjs"
+      - name: Install the pinned verifier unless the origin already has it
+        env:
+          KEY: ${{ secrets.CA_ORIGIN_SSH_KEY }}
+          HOST_KEY: ${{ secrets.CA_ORIGIN_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$ORIGIN_HOST" =~ ^[A-Za-z0-9.-]+$ ]] && [ -n "$KEY" ] && [ -n "$HOST_KEY" ] || { echo '::error::Canonical origin host, key or pinned host key unavailable'; exit 1; }
+          umask 077
+          WORK="$RUNNER_TEMP/gateway-verifier"
+          printf '%s\n' "$KEY" > "$WORK/key"
+          printf '%s\n' "$HOST_KEY" > "$WORK/host"
+          timeout 180s ssh -i "$WORK/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$WORK/host" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=2 "ci@$ORIGIN_HOST" sudo -n /usr/bin/node --input-type=module - < "$WORK/transport.mjs" > "$WORK/verdict.json" && CODE=0 || CODE=$?
+          node scripts/ci/private-record-gateway-verifier-transport.mjs verdict "$WORK/verdict.json" "$CODE"
+      - name: Remove only this runner's verifier inputs
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/gateway-verifier"
+
   publish-record-gateway:
+    needs: install-record-gateway-verifier
     if: >-
       (github.repository_id == '1132369872' && github.ref == 'refs/heads/main' && github.workflow_ref == format('{0}/.github/workflows/publish-club-arena.yml@refs/heads/main', github.repository) && (github.event_name == 'push' || github.event_name == 'repository_dispatch') &&
       (inputs.component == 'private-record-gateway' && inputs.gateway_build_result == 'success')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
@@ -1089,12 +1144,13 @@ jobs:
           printf '%s\n' "$HOST_KEY" > "$WORK/host"
           node --input-type=module <<'NODE'
           import {readFileSync,writeFileSync} from 'node:fs';
+          import {reviewedHelperHashes} from './scripts/ci/private-record-gateway-rebind-transport.mjs';
           const path=process.env.RUNNER_TEMP+'/private-record-inspect/';
           const identity=readFileSync('scripts/ci/private-record-gateway-host-identity.mjs').toString('base64');
           const needle="'./private-record-gateway-host-identity.mjs'";
           const source=readFileSync('scripts/ci/private-record-gateway-inspect.mjs','utf8');
           if(source.split(needle).length!==2) throw Error('Reviewed inspector import binding changed');
-          writeFileSync(path+'transport.mjs',source.replace(needle,JSON.stringify('data:text/javascript;base64,'+identity))+'\nrunInspectionCli(process.argv.slice(2));\n');
+          writeFileSync(path+'transport.mjs',source.replace(needle,JSON.stringify('data:text/javascript;base64,'+identity))+'\nrunInspectionCli(process.argv.slice(2),undefined,'+JSON.stringify(reviewedHelperHashes(process.cwd()))+');\n');
           writeFileSync(path+'preimage',readFileSync('infra/ca-origin/private-record-gateway.caddy-preimage').toString('base64'));
           NODE
           PREIMAGE=$(cat "$WORK/preimage")
@@ -1106,6 +1162,8 @@ jobs:
           const result=JSON.parse(text);
           if(result.schema!==1 || result.component!=='private-record-host-inspection' || result.status!=='observed') throw Error('Host metadata is incomplete');
           console.log(JSON.stringify(result));
+          if(result.hostIdentity?.qualified!==true) console.log('::warning::Gateway publication is refused on this host: '+(result.hostIdentity?.failed??['unknown']).join(', '));
+          if(result.helpers?.current!==true) console.log('::warning::Installed gateway helpers are not this checkout: '+(result.helpers?.files??[]).filter(f=>!f.current).map(f=>f.name).join(', '));
           NODE
       - name: Retain nonsecret host metadata
         if: always()
@@ -1118,3 +1176,58 @@ jobs:
       - name: Remove only this runner's inspection inputs
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/private-record-inspect"
+
+  # The origin moved to a new box on 2026-12-13 and its machine id changed, so
+  # the host refused every gateway release (issue #13928). This corrects that
+  # one recorded value and nothing else, and only while the host proves it is
+  # the established origin. It is a dry run unless the payload says otherwise.
+  # Procedure: infra/ca-origin/PRIVATE-RECORD-GATEWAY.md.
+  rebind-record-gateway-host:
+    if: >-
+      (github.repository_id == '1132369872' && github.ref == 'refs/heads/main' && github.workflow_ref == format('{0}/.github/workflows/publish-club-arena.yml@refs/heads/main', github.repository) && (github.event_name == 'push' || github.event_name == 'repository_dispatch') &&
+      (inputs.component == 'private-record-rebind')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      ORIGIN_HOST: ${{ secrets.CA_ORIGIN_HOST }}
+      REVISION: ${{ inputs.target_sha }}
+    steps:
+      - name: Checkout exact protected rebind controls
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.target_sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+      - name: Qualify every rebind refusal, the atomic write and rollback
+        run: node --test scripts/ci/private-record-gateway-rebind.test.mjs
+      - name: Admit the dispatch against the public gateway route
+        env:
+          EXPECTED_MACHINE_ID_SHA256: ${{ github.event.client_payload.expected_machine_id_sha256 || '' }}
+          REBIND_APPLY_JSON: ${{ toJSON(github.event.client_payload.rebind_apply) }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir "$RUNNER_TEMP/private-record-rebind"
+          node scripts/ci/private-record-gateway-rebind-transport.mjs prepare "$RUNNER_TEMP/private-record-rebind/transport.mjs"
+      - name: Check or rebind the recorded origin identity on the established host
+        env:
+          KEY: ${{ secrets.CA_ORIGIN_SSH_KEY }}
+          HOST_KEY: ${{ secrets.CA_ORIGIN_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$ORIGIN_HOST" =~ ^[A-Za-z0-9.-]+$ ]] && [ -n "$KEY" ] && [ -n "$HOST_KEY" ] || { echo '::error::Canonical origin host, key or pinned host key unavailable'; exit 1; }
+          umask 077
+          WORK="$RUNNER_TEMP/private-record-rebind"
+          printf '%s\n' "$KEY" > "$WORK/key"
+          printf '%s\n' "$HOST_KEY" > "$WORK/host"
+          timeout 60s ssh -i "$WORK/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$WORK/host" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=2 "ci@$ORIGIN_HOST" sudo -n /usr/bin/node --input-type=module - < "$WORK/transport.mjs" > "$WORK/verdict.json" && CODE=0 || CODE=$?
+          node scripts/ci/private-record-gateway-rebind-transport.mjs verdict "$WORK/verdict.json" "$CODE"
+      - name: Remove only this runner's rebind inputs
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/private-record-rebind"

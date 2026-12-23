@@ -162,7 +162,7 @@ export default function HandHistoryPage() {
   /* Rabbit hunting a previous hand is VIP only past the felt window (Dan
      2026-11-01); the modal shows a non-VIP the note instead of a button the
      engine would refuse. The engine is the authority either way. */
-  const { isVIP: viewerIsVip } = useVIPStatus();
+  const { isVIP: viewerIsVip, known: viewerVipKnown } = useVIPStatus();
   const drilldownKey = searchParams.toString();
   const statsDrilldown = useMemo(
     () => readStatsDrilldown(new URLSearchParams(drilldownKey)),
@@ -218,7 +218,7 @@ export default function HandHistoryPage() {
   const [hasMore, setHasMore] = useState(true);
   const [filter, setFilter] = usePlayerPreference<HistoryFilter>('HandHistoryPage:filter', 'all');
   /* Phase 5: the free-text term, and the caller's own notes keyed by hand id. */
-  const [search, setSearch] = usePlayerPreference('HandHistoryPage:search', '');
+  const [search, setSearch] = useState('');
   /* Phase 5 promised a variant and a date range beside the free text. The
      predicate has always understood all three; until the deep dive nothing
      rendered a control for the last two, so two of its terms could not be
@@ -1061,9 +1061,18 @@ export default function HandHistoryPage() {
             id="hh-search-input"
             className="hh-search__input arena-ops-well"
             type="search"
+            autoComplete="off"
+            spellCheck={false}
             value={search}
             placeholder="Hand Number, Opponent, Tag Or Note"
             onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && search) {
+                e.preventDefault();
+                e.stopPropagation();
+                setSearch('');
+              }
+            }}
           />
           {variantsPresent.length > 1 && (
             <select
@@ -1138,7 +1147,8 @@ export default function HandHistoryPage() {
               key={mode}
               className={`hh-filter-chip${gameMode === mode ? ' active' : ''}`}
               aria-pressed={gameMode === mode}
-              onClick={() =>
+              onClick={() => {
+                if (mode !== gameMode) setSearch('');
                 setSearchParams((current) => {
                   const next = new URLSearchParams(current);
                   next.set('gameMode', mode);
@@ -1146,8 +1156,8 @@ export default function HandHistoryPage() {
                   next.delete('statsSession');
                   next.delete('statsMetric');
                   return next;
-                })
-              }
+                });
+              }}
             >
               {mode === 'cash' ? 'Cash Games' : 'Tournaments'}
             </button>
@@ -1609,7 +1619,7 @@ export default function HandHistoryPage() {
                 : undefined
             }
             rabbitUserId={userId}
-            rabbitIsVIP={viewerIsVip}
+            rabbitIsVIP={viewerVipKnown ? viewerIsVip : undefined}
             rabbitTableId={detailHand.tableId ?? null}
             onReplay={(hand) => {
               setDetailSelection(null);

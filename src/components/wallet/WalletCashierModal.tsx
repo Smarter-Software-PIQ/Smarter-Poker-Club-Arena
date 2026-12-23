@@ -10,7 +10,8 @@ import {
   type ClaimSource,
   CLAIM_SOURCE_LABELS,
 } from '../../services/ownerWalletClaim';
-import { PROMO_PLAY_THROUGH_SENDER_TERMS } from '../legal/promoPlayThroughTerms';
+import PromoChipRulesHelp from './PromoChipRulesHelp';
+import PromoPlayThroughHelp from './PromoPlayThroughHelp';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import { holdUnsavedWork } from '../../lib/navigationGuard';
 import {
@@ -123,6 +124,7 @@ import { reportError } from '../../utils/errorReporter';
 import {
   reserveCashierWalletOperation,
   clearCashierWalletOperation,
+  closeFailedWalletSend,
   releaseCashierWalletOperationInFlight,
 } from '../../services/CashierWalletRecovery';
 import { readCashierBalances } from '../../services/cashierBalanceRead';
@@ -418,6 +420,8 @@ export default function WalletCashierModal({
    */
   const [reversible, setReversible] = useState<ReversibleSend[]>([]);
   const [reversibleLoading, setReversibleLoading] = useState(false);
+  /** The read FAILED, which is not the same as having nothing to claim back. */
+  const [reversibleError, setReversibleError] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   /**
    * THE COUNTDOWN IS THE SERVER'S, NOT THE PHONE'S (Dan 2026-08-25).
@@ -741,6 +745,7 @@ export default function WalletCashierModal({
     async (uuid: string) => {
       const scope = balanceScopeRef.current;
       setReversibleLoading(true);
+      setReversibleError(false);
       const { data, error } = await supabase.rpc('fn_agent_wallet_reversible', {
         p_club_id: uuid,
       });
@@ -749,6 +754,7 @@ export default function WalletCashierModal({
         reportError(error, 'WalletCashierModal.loadReversible');
         setReversible([]);
         setReversibleAnchor(null);
+        setReversibleError(true);
       } else {
         setReversible(((data || []) as ReversibleSend[]).map((r) => ({ ...r })));
         // Anchor the server's countdown against a monotonic local stopwatch.
@@ -1361,7 +1367,11 @@ export default function WalletCashierModal({
           p_reason: reason.trim() || null,
           p_op_id: opIdRef.current,
         });
-        if (error) throw error;
+        if (error) {
+          if (await closeFailedWalletSend(operation, error.code))
+            throw new CashierRefusal('Send Closed. No Chips Were Sent');
+          throw error;
+        }
         res = Array.isArray(data) ? data[0] : data;
       } else if (spendWallet === 'promo_wallet') {
         // Dan 2026-08-24: the promo wallet sends to a player wallet (as cash)
@@ -1377,7 +1387,11 @@ export default function WalletCashierModal({
           p_reason: reason.trim() || null,
           p_op_id: opIdRef.current,
         });
-        if (error) throw error;
+        if (error) {
+          if (await closeFailedWalletSend(operation, error.code))
+            throw new CashierRefusal('Send Closed. No Chips Were Sent');
+          throw error;
+        }
         res = Array.isArray(data) ? data[0] : data;
       } else if (spendWallet === 'agent_wallet') {
         /* THE AGENT WALLET IS AN ACCOUNT NOW. This used to call
@@ -1394,7 +1408,11 @@ export default function WalletCashierModal({
           p_reason: reason.trim() || null,
           p_op_id: opIdRef.current,
         });
-        if (error) throw error;
+        if (error) {
+          if (await closeFailedWalletSend(operation, error.code))
+            throw new CashierRefusal('Send Closed. No Chips Were Sent');
+          throw error;
+        }
         res = Array.isArray(data) ? data[0] : data;
       } else {
         const { data, error } = await supabase.rpc('fn_club_bank_send', {
@@ -1405,7 +1423,11 @@ export default function WalletCashierModal({
           p_reason: reason.trim() || null,
           p_op_id: opIdRef.current,
         });
-        if (error) throw error;
+        if (error) {
+          if (await closeFailedWalletSend(operation, error.code))
+            throw new CashierRefusal('Send Closed. No Chips Were Sent');
+          throw error;
+        }
         res = Array.isArray(data) ? data[0] : data;
       }
       // The RPCs return refusals as { success: false, error } rather than
@@ -1775,10 +1797,10 @@ export default function WalletCashierModal({
 
   const cashierTitle =
     walletType === 'promo_wallet'
-      ? 'PROMO WALLET'
+      ? 'Promo Wallet'
       : walletType === 'agent_wallet'
-        ? 'AGENT WALLET'
-        : 'CLUB BANK';
+        ? 'Agent Wallet'
+        : 'Club Bank';
 
   /* THE FOOT PAINTS BOTH PLATES, so it is only used where there are genuinely
      two actions: the send and claim forms, which have a cancel and a confirm.
@@ -1854,11 +1876,7 @@ export default function WalletCashierModal({
         aria-label={`${cashierTitle} Cashier`}
         onClick={closeIfIdle}
       >
-        <div
-          ref={panelRef}
-          className={`cbc-panel wcm ac-popup${bankTransfer ? ' cbc-bank-transfer' : ''}`}
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div ref={panelRef} className="cbc-panel wcm ac-popup" onClick={(e) => e.stopPropagation()}>
           <SpadeConsole
             onClose={inFlight || showMint ? undefined : closeIfIdle}
             as="div"
@@ -1873,17 +1891,10 @@ export default function WalletCashierModal({
                travelling or the Chip Mint is up, exactly as the cashout sheet
                and the mint hide theirs; the overlay, Escape and every Close
                word guard the same. */
-            className={bankTransfer || personalClaim ? transferStyles.console : undefined}
-            eyebrow={
-              ownerClaim
-                ? clubName || 'Club Arena'
-                : bankTransfer
-                  ? `${clubName || 'Club Arena'} · Club Bank`
-                  : clubName || 'Club Arena'
-            }
-            title={bankTransfer ? (tab === 'claim' ? 'Claim Back' : 'Send Out') : cashierTitle}
-            pill={bankTransfer ? (inFlight ? 'Working' : 'Ready') : roleLabel(viewerRole)}
-            pillInk={bankTransfer ? (inFlight ? 'blue' : 'green') : 'blue'}
+            className={transferStyles.walletDialog}
+            eyebrow={clubName || 'Club Arena'}
+            title={cashierTitle}
+            pill={inFlight ? 'Working' : roleLabel(viewerRole)}
             foot={formTab ? 'plates' : 'foot'}
             plates={
               formTab
@@ -1916,10 +1927,7 @@ export default function WalletCashierModal({
                 : undefined
             }
           >
-            <button type="button" className="cbc-word" disabled={inFlight} onClick={refresh}>
-              Refresh Balances
-            </button>
-            <div className="cbc-bank" hidden={bankTransfer}>
+            <div className="cbc-bank">
               <span>
                 {walletType === 'promo_wallet'
                   ? promoBalanceLabel(promoSource)
@@ -1944,6 +1952,9 @@ export default function WalletCashierModal({
               {/* The line a send may draw past the float, printed only when
                   there is one, so a prepaid agent reads what they always read. */}
             </div>
+            <button type="button" className="cbc-word" disabled={inFlight} onClick={refresh}>
+              Refresh Balances
+            </button>
 
             {/* TWO PROMO ACCOUNTS, ONE SWITCH (2026-09-05). Offered only when the
                 viewer can stand at both: a Club Bank role who also holds a
@@ -2037,6 +2048,7 @@ export default function WalletCashierModal({
                         walletType === 'promo_wallet' ? 'club_promo_wallet' : walletType
                       );
                     }
+                    if (t !== tab) setSearch('');
                     setTab(t);
                   }}
                 >
@@ -2048,7 +2060,7 @@ export default function WalletCashierModal({
             <div className="cbc-body">
               {tab === 'send' &&
                 (spendWallet === 'promo_wallet' || destination === 'promo_wallet') && (
-                  <p className="cbc-note">{PROMO_PLAY_THROUGH_SENDER_TERMS}</p>
+                  <PromoChipRulesHelp />
                 )}
 
               {walletType === 'agent_wallet' && tab === 'send' && holdsPlayerWallet(viewerRole) && (
@@ -2128,7 +2140,12 @@ export default function WalletCashierModal({
                   >
                     Claim From My Wallets
                   </button>
-                  <p className="cbc-note">Your Personal Chips Can Be Claimed Back At Any Time.</p>
+                  <div className="promo-chip-rules">
+                    <span>Your Own Chips</span>
+                    <PromoPlayThroughHelp label="When Your Own Chips Can Be Claimed">
+                      <p>Your Personal Chips Can Be Claimed Back At Any Time.</p>
+                    </PromoPlayThroughHelp>
+                  </div>
                   {unconfirmed === 'undo' && (
                     <div className="cbc-warn" role="alert" ref={revealOnMount}>
                       That Claim Back Got No Answer And May Have Gone Through. Tapping It Again
@@ -2138,7 +2155,20 @@ export default function WalletCashierModal({
                   {reversibleLoading && (
                     <div className="cbc-empty">Reading Your Recent Sends...</div>
                   )}
-                  {!reversibleLoading && stillClaimable.length === 0 && (
+                  {!reversibleLoading && reversibleError && (
+                    <>
+                      <div className="cbc-empty cbc-empty--bad" role="alert">
+                        Could Not Read Your Recent Sends.
+                      </div>
+                      <button
+                        className="cbc-more"
+                        onClick={() => clubUuid && void loadReversible(clubUuid)}
+                      >
+                        Retry
+                      </button>
+                    </>
+                  )}
+                  {!reversibleLoading && !reversibleError && stillClaimable.length === 0 && (
                     <div className="cbc-empty">
                       Nothing To Claim Back. Only Sends Made In The Last Ten Minutes Can Be Undone.
                     </div>
@@ -2218,15 +2248,19 @@ export default function WalletCashierModal({
                     <p role="alert">Wallet Search Is Unavailable. Edit Your Search To Retry.</p>
                   )}
                   <div className="cbc-field" hidden={showRecipientCard}>
-                    <label className="cbc-label cbc-destination-label">
+                    <span className="cbc-label">
                       {tab === 'claim' ? 'Claim From' : 'Send Into'}
-                    </label>
-                    <div className="cbc-seg">
+                    </span>
+                    <div
+                      className="cbc-seg"
+                      role="group"
+                      aria-label={tab === 'claim' ? 'Claim From' : 'Send Into'}
+                    >
                       {destinations.map((key) => (
                         <button
                           key={key}
                           disabled={inFlight}
-                          className={destination === key ? 'cbc-seg-on' : ''}
+                          aria-pressed={destination === key}
                           onClick={() => setDestination(key)}
                         >
                           {destinationLabel(key)}
@@ -2237,10 +2271,7 @@ export default function WalletCashierModal({
 
                   {/* Recipient (send) or holder (claim) */}
                   {showRecipientCard && recipient && (
-                    /* Outside the Club Bank the dialog is not the transfer
-                       console, so the card brings the console's scope with it
-                       (its frame and inks are scoped to .console). */
-                    <div className={bankTransfer ? undefined : transferStyles.console}>
+                    <div>
                       <section
                         ref={revealOnMount}
                         className={transferStyles.playerCard}
@@ -2499,30 +2530,25 @@ export default function WalletCashierModal({
                   )}
                   {/* Amount */}
                   <div className="cbc-field">
-                    <label className={bankTransfer ? transferStyles.entryRow : undefined}>
-                      {bankTransfer && <span className={transferStyles.entryRowSlot}>Amount</span>}
-                      <span className={bankTransfer ? transferStyles.entryRowPlate : undefined}>
-                        <span className="cbc-label" hidden={bankTransfer}>
-                          Amount
-                        </span>
-                        <input
-                          id="cbc-amount"
-                          disabled={inFlight}
-                          className={bankTransfer ? transferStyles.entryInput : 'cbc-input'}
-                          type="text"
-                          inputMode="decimal"
-                          min={0.01}
-                          step={0.01}
-                          value={formatCashierAmountInput(amount)}
-                          onChange={(e) => setAmount(cashierAmountInputValue(e.target.value))}
-                          placeholder="Chips"
-                          /* aria-label was the EMPTY STRING, which is worse than
+                    <label className={`cbc-field ${transferStyles.entryRow}`}>
+                      <span className="cbc-label">Amount</span>
+                      <input
+                        id="cbc-amount"
+                        disabled={inFlight}
+                        className="cbc-input"
+                        type="text"
+                        inputMode="decimal"
+                        min={0.01}
+                        step={0.01}
+                        value={formatCashierAmountInput(amount)}
+                        onChange={(e) => setAmount(cashierAmountInputValue(e.target.value))}
+                        placeholder="Chips"
+                        /* aria-label was the EMPTY STRING, which is worse than
                          absent: it overrides the visible <label> and announces an
                          unnamed spin button to a screen reader on the one field
                          that decides how much money moves. */
-                          aria-label={tab === 'claim' ? 'Chips To Claim Back' : 'Chips To Send'}
-                        />
-                      </span>
+                        aria-label={tab === 'claim' ? 'Chips To Claim Back' : 'Chips To Send'}
+                      />
                     </label>
                     {bankTransfer && (
                       <div className={transferStyles.modalTotal}>
@@ -2779,6 +2805,7 @@ export default function WalletCashierModal({
                     <div className="cbc-chips">
                       <button
                         className={typeFilter === null ? 'cbc-chip cbc-chip--on' : 'cbc-chip'}
+                        aria-pressed={typeFilter === null}
                         onClick={() => setTypeFilter(null)}
                       >
                         Everything
@@ -2787,6 +2814,7 @@ export default function WalletCashierModal({
                         <button
                           key={t}
                           className={typeFilter === t ? 'cbc-chip cbc-chip--on' : 'cbc-chip'}
+                          aria-pressed={typeFilter === t}
                           onClick={() => setTypeFilter(t)}
                         >
                           {enumToTitleCase(t)}

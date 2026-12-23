@@ -1230,6 +1230,114 @@ gh() {
           );
         });
       });
+      // 2026-12-18, run 50415063175: 75d6c3a9eaf's forward swap asked for its
+      // break at 01:00:00Z inside the rehearsal engine's own 7 PM CST routine
+      // break and was published as refused. The exact rejected row of that run.
+      describe("the rehearsal engine's own routine break is no verdict", () => {
+        const observation = {
+          activeReleaseAt: null,
+          announcedAt: '2026-12-19T00:58:00+00:00',
+          count: 74,
+          declaredBy: '7f6294f9',
+          evidenceKind: 'active',
+          fingerprint: '6132d2c465b77450cb808df6521018bf',
+          frozen: true,
+          observationStartedAt: '2026-12-19T01:00:00.010215+00:00',
+          observedAt: '2026-12-19T01:00:00.018145+00:00',
+          phase: 'last_hand',
+          reason: 'Scheduled Engine Maintenance',
+          releaseAt: null,
+          startedAt: null,
+          token: 'e8fc7ead-8553-487e-8e3b-fa0266f68785',
+        };
+        const met = (
+          change: Record<string, unknown> = {},
+          reasons = ['swap_rehearsal_failed_from_7f6294f9a3e3'],
+          cause = 'frozen_seat_capture_failed'
+        ) =>
+          JSON.stringify({
+            verdict: 'fail',
+            reasons,
+            rehearsalFailure: {
+              at: '2026-12-19T01:00:00Z',
+              cause,
+              direction: 'forward',
+              rejectedSeatObservation: {
+                observation: { ...observation, ...change },
+                reason: 'frozen_seat_boundary:active_freeze_row_unavailable',
+              },
+            },
+          });
+        const ran = {
+          ...env,
+          PENDING: 'success',
+          POLICY: 'success',
+          REFRESH: 'success',
+          TURN: '1',
+          RC: '1',
+        };
+        it.each([
+          ['forward, as in run 50415063175', ['swap_rehearsal_failed_from_7f6294f9a3e3']],
+          ['rollback', ['rollback_rehearsal_failed_to_7f6294f9a3e3']],
+        ])('a %s rehearsal that met it is error, never a refusal', (_name, reasons) => {
+          const result = shell(fakeGh('pending') + publish.run, ran, {
+            'certificate.json': met({}, reasons as string[]),
+          });
+          expect(result.calls).toContain('-f state=error');
+          expect(result.calls).not.toContain('-f state=failure');
+          expect(result.calls).toContain('own routine break (not this build)');
+          expect(result.calls).not.toContain('Backup Engine refused');
+          const written = /description=(.*?) -f target_url/.exec(result.calls)?.[1] ?? '';
+          expect(written.length).toBeGreaterThan(0);
+          expect(written.length).toBeLessThanOrEqual(140);
+        });
+        it('never replaces a success this run did not overwrite', () => {
+          const result = shell(
+            fakeGh('success') + publish.run,
+            { ...ran, PENDING: 'skipped' },
+            {
+              'certificate.json': met(),
+            }
+          );
+          expect(result.calls).not.toContain('-f state=');
+        });
+        it.each([
+          [
+            "the rejected row is the trial's own Deployment Recovery break",
+            met({ reason: 'Deployment Recovery' }),
+          ],
+          ['the row was not frozen', met({ frozen: false })],
+          [
+            'the row was a certified tail, not an active break',
+            met({ evidenceKind: 'certified_tail' }),
+          ],
+          [
+            'another cause',
+            met({}, ['swap_rehearsal_failed_from_7f6294f9a3e3'], 'frozen_seat_boundary_failed'),
+          ],
+          [
+            'a second reason stands beside it',
+            met({}, ['swap_rehearsal_failed_from_7f6294f9a3e3', 'restarted_during_soak']),
+          ],
+          ['a reason that is not a rehearsal', met({}, ['memory_growth'])],
+        ])('stays a refusal when %s', (_name, certificate) => {
+          const result = shell(fakeGh('pending') + publish.run, ran, {
+            'certificate.json': certificate,
+          });
+          expect(result.calls).toContain('-f state=failure');
+          expect(result.calls).not.toContain('-f state=error');
+        });
+        it('stays a refusal when the refresh did not succeed', () => {
+          const result = shell(
+            fakeGh('pending') + publish.run,
+            { ...ran, REFRESH: 'failure' },
+            {
+              'certificate.json': met(),
+            }
+          );
+          expect(result.calls).toContain('-f state=failure');
+        });
+      });
       it('a certified run still writes success', () => {
         const result = shell(fakeGh('missing') + publish.run, {
           ...env,

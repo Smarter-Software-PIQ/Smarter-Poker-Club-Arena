@@ -6,11 +6,27 @@
  * (horse-option-guard-replay.sh) as v2 hands, so the replay's changed decisions are valued by the same code.
  * The bundle holds user ids and cards shown at showdown: keep it in a local evidence folder, never in the repository.
  */
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { queryReadOnly } from './horse-exploit-report.mjs';
-import { buildHistoryDaySql, buildReceiptHandsSql, foldOf, pointerTableSql, pricingContext } from './horse-option-guard-v2-lib.mjs';
+import {
+  buildHistoryDaySql,
+  buildReceiptHandsSql,
+  foldOf,
+  pointerTableSql,
+  pricingContext,
+} from './horse-option-guard-v2-lib.mjs';
 import { frequencyRowsOfHands, walkHand } from './horse-option-guard-price-lib.mjs';
 
 /** Sum two lists of response-count rows. */
@@ -33,7 +49,11 @@ const first = (raw, key) => {
 };
 export const utcDays = (sinceMs, untilMs) => {
   const out = [];
-  for (let t = Date.parse(`${new Date(sinceMs).toISOString().slice(0, 10)}T00:00:00Z`); t < untilMs; t += DAY)
+  for (
+    let t = Date.parse(`${new Date(sinceMs).toISOString().slice(0, 10)}T00:00:00Z`);
+    t < untilMs;
+    t += DAY
+  )
     out.push(new Date(t).toISOString().slice(0, 10));
   return out;
 };
@@ -42,11 +62,24 @@ export const utcDays = (sinceMs, untilMs) => {
  * { options, hands, shown, freq, hasPointers } for receipt hands in [sinceMs, untilMs) and pricing history from
  * historySinceMs. options: 'recent' (switched ON in recentDays and still on) or 'all' (every option ON now).
  */
-export function fetchBundle({ sinceMs, untilMs, historySinceMs, options, recentDays, cache = null, query = queryReadOnly, supabaseWorkdir = null, log = () => {} }) {
+export function fetchBundle({
+  sinceMs,
+  untilMs,
+  historySinceMs,
+  options,
+  recentDays,
+  cache = null,
+  query = queryReadOnly,
+  supabaseWorkdir = null,
+  log = () => {},
+}) {
   const q = (sql) => query(sql, { supabaseWorkdir });
   const hasPointers = !!first(q(pointerTableSql()), 'has_pointers');
   log(`pointer table ${hasPointers ? 'present' : 'absent (receipts located by legality)'}`);
-  const g = first(q(buildReceiptHandsSql({ sinceMs, untilMs, options, recentDays, withPointers: hasPointers })), 'guard');
+  const g = first(
+    q(buildReceiptHandsSql({ sinceMs, untilMs, options, recentDays, withPointers: hasPointers })),
+    'guard'
+  );
   log(`options ${g.options.length}, receipt hands ${g.hands.length}`);
   const shown = [];
   const freqHands = [];
@@ -65,7 +98,9 @@ export function fetchBundle({ sinceMs, untilMs, historySinceMs, options, recentD
     freq = mergeFrequencyRows(freq, frequencyRowsOfHands(rows));
     freqHands.push(rows.length);
   }
-  log(`history hands ${freqHands.reduce((s, x) => s + x, 0)}, showdown hands ${shown.length}, response-count rows ${freq.length}`);
+  log(
+    `history hands ${freqHands.reduce((s, x) => s + x, 0)}, showdown hands ${shown.length}, response-count rows ${freq.length}`
+  );
   return { options: g.options, hands: g.hands, shown, freq, hasPointers };
 }
 
@@ -125,7 +160,11 @@ function fullHands(file) {
 /** Median of a list of numbers (null when empty). */
 const median = (xs) => {
   const a = xs.filter((x) => Number.isFinite(x)).sort((x, y) => x - y);
-  return a.length ? (a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2) : null;
+  return a.length
+    ? a.length % 2
+      ? a[(a.length - 1) / 2]
+      : (a[a.length / 2 - 1] + a[a.length / 2]) / 2
+    : null;
 };
 const WAGER = new Set(['raise', 'jam']);
 /** A size change is a difference of more than this share of the pot (the replay's own rule, MemoryOnRealNodeReplay). */
@@ -143,16 +182,25 @@ export function armChange(line, base = 'off', arm = 'on') {
   const a = line.arms?.[base];
   const b = line.arms?.[arm];
   if (!a || !b) return null;
-  const maj = (v) => Object.entries(v.kinds ?? {}).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0]?.[0] ?? null;
+  const maj = (v) =>
+    Object.entries(v.kinds ?? {}).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0]?.[0] ??
+    null;
   const off = maj(a);
   const on = maj(b);
   if (!off || !on) return null;
-  const bbOf = (v, k) => (WAGER.has(k) ? median((v.seeds ?? []).filter((x) => x.k === k).map((x) => x.bb)) : null);
+  const bbOf = (v, k) =>
+    WAGER.has(k) ? median((v.seeds ?? []).filter((x) => x.k === k).map((x) => x.bb)) : null;
   const offBb = bbOf(a, off);
   const onBb = bbOf(b, on);
   if (off !== on) return { off, on, offBb, onBb, size: false };
   const pot = Number(line.potBb) > 0 ? Number(line.potBb) : null;
-  if (WAGER.has(off) && offBb !== null && onBb !== null && pot !== null && Math.abs(offBb - onBb) > SIZE_CHANGE_POT_SHARE * pot)
+  if (
+    WAGER.has(off) &&
+    offBb !== null &&
+    onBb !== null &&
+    pot !== null &&
+    Math.abs(offBb - onBb) > SIZE_CHANGE_POT_SHARE * pot
+  )
     return { off, on, offBb, onBb, size: true };
   return null;
 }
@@ -165,7 +213,11 @@ export function armChange(line, base = 'off', arm = 'on') {
  * neither arm (the live engine was a different build, or its random draw fell elsewhere) are counted as `neither`.
  * sinceMs / untilMs keep only hands in [since, until).
  */
-export function replayHands(dir, option, { sinceMs = -Infinity, untilMs = Infinity, onoff = 'replay/out/people-onoff.jsonl' } = {}) {
+export function replayHands(
+  dir,
+  option,
+  { sinceMs = -Infinity, untilMs = Infinity, onoff = 'replay/out/people-onoff.jsonl' } = {}
+) {
   const full = fullHands(join(dir, 'full/f-all.jsonl.gz'));
   const hands = [];
   let nodes = 0;
@@ -179,7 +231,9 @@ export function replayHands(dir, option, { sinceMs = -Infinity, untilMs = Infini
     const t = Date.parse(h.ca);
     if (!(t >= sinceMs && t < untilMs)) return;
     nodes++;
-    const ch = armChange(r);
+    // a run whose option pre-empts ON options carries `fallback` = production without the option (dead24,
+    // 2026-12-21): the change the option makes live is on against fallback, never against `off` (neither)
+    const ch = armChange(r, r.arms.fallback ? 'fallback' : 'off');
     if (!ch) return;
     changed++;
     const bb = Number(h.bb);
@@ -207,7 +261,8 @@ export function replayHands(dir, option, { sinceMs = -Infinity, untilMs = Infini
     }
     // the guard's words: a wager with nothing to call is a bet; a jam is all_in
     const word = (k) => (k === 'jam' ? 'all_in' : k === 'raise' && e.toCall <= 1e-9 ? 'bet' : k);
-    const [fromK, fromBb, toK] = live === 'on' ? [ch.off, ch.offBb, ch.on] : [ch.on, ch.onBb, ch.off];
+    const [fromK, fromBb, toK] =
+      live === 'on' ? [ch.off, ch.offBb, ch.on] : [ch.on, ch.onBb, ch.off];
     const receipt = `${option}:${word(fromK)}>${word(toK)}`;
     hands.push({
       id: h.id,
@@ -221,10 +276,19 @@ export function replayHands(dir, option, { sinceMs = -Infinity, untilMs = Infini
       sizeOnly: ch.size,
       players: (h.pl ?? []).map((p) => ({ s: p.s, u: p.u, h: !!p.h })),
       acts,
-      horseCards: Object.fromEntries((h.pl ?? []).filter((p) => p.h && p.cards).map((p) => [p.u, p.cards])),
+      horseCards: Object.fromEntries(
+        (h.pl ?? []).filter((p) => p.h && p.cards).map((p) => [p.u, p.cards])
+      ),
       facts: h.facts ?? [],
       pointers: [
-        { receipt, ord: Number(r.ord) - 1, street: r.street, seat: r.seat, off: word(fromK), offTo: fromBb === null ? null : fromBb * bb },
+        {
+          receipt,
+          ord: Number(r.ord) - 1,
+          street: r.street,
+          seat: r.seat,
+          off: word(fromK),
+          offTo: fromBb === null ? null : fromBb * bb,
+        },
       ],
     });
   });
@@ -236,7 +300,11 @@ export function replayHands(dir, option, { sinceMs = -Infinity, untilMs = Infini
  * { option: { status ({ actedSource, actedNodes, replayed, why }) | null, hands, nodes, changed, neither } }.
  * status null: the option was not in the run. sinceOf(option) bounds the hands (an option is judged from its switch ON).
  */
-export function readReplayRoot(root, optionNames, { sinceOf = () => -Infinity, untilMs = Infinity } = {}) {
+export function readReplayRoot(
+  root,
+  optionNames,
+  { sinceOf = () => -Infinity, untilMs = Infinity } = {}
+) {
   const out = {};
   for (const opt of optionNames) {
     const d = join(root, `opt-${opt}`);
@@ -246,7 +314,9 @@ export function readReplayRoot(root, optionNames, { sinceOf = () => -Infinity, u
       continue;
     }
     const status = JSON.parse(readFileSync(sf, 'utf8'));
-    out[opt] = status.replayed ? { status, ...replayHands(d, opt, { sinceMs: sinceOf(opt), untilMs }) } : { status };
+    out[opt] = status.replayed
+      ? { status, ...replayHands(d, opt, { sinceMs: sinceOf(opt), untilMs }) }
+      : { status };
   }
   return out;
 }
@@ -264,22 +334,55 @@ function metaOf(file) {
   }
 }
 /**
+ * Which opponent memory the replays of a root decided from, off their own header lines (meta.memoryArm,
+ * server/src/benchmark/ReplayMemoryArm.ts; replayaudit24, 2026-12-21). Until that date every replay gave every Horse one
+ * pooled memory and no output said so; an output that does not name its arm is 'unrecorded', never assumed live-like.
+ */
+export function memoryArmOf(metas) {
+  const arms = [...new Set(metas.map((m) => m?.memoryArm ?? 'unrecorded'))];
+  const memoryArm = arms.length === 1 ? arms[0] : 'mixed';
+  const memoryText =
+    memoryArm === 'per-horse'
+      ? "opponent memory per-horse (each decision reads the deciding Horse's own view, as live)"
+      : `opponent memory ${memoryArm.toUpperCase()} (${arms.join(', ')}): NOT the memory a live Horse holds, so read no option that reads its opponents from these numbers`;
+  return { memoryArm, memoryText };
+}
+
+/**
  * Which bet-read record the replays of a root read, in words for the page. A live engine worker holds only the 72
  * hours before its last boot; a replay run with --betread-boots restarts the record at every boot (meta.betReadBoots),
  * one without it reads every hand since the history began. Every replay of the root must agree, or it says so.
  */
 export function replayRecordOf(root, optionNames = []) {
   const files = [join(root, 'base/replay/out/base.jsonl')].concat(
-    optionNames.map((o) => join(root, `opt-${o}`, 'replay/out/people-onoff.jsonl')).filter((f) => existsSync(f))
+    optionNames
+      .map((o) => join(root, `opt-${o}`, 'replay/out/people-onoff.jsonl'))
+      .filter((f) => existsSync(f))
   );
-  const boots = files.map((f) => metaOf(f)?.betReadBoots ?? null);
-  if (!boots.length || boots[0] === undefined) return { kind: 'unknown', text: 'unknown (no replay output found)' };
+  const metas = files.map((f) => metaOf(f));
+  const boots = metas.map((m) => m?.betReadBoots ?? null);
+  if (!boots.length || boots[0] === undefined)
+    return { kind: 'unknown', memoryArm: 'unrecorded', text: 'unknown (no replay output found)' };
+  const { memoryArm, memoryText } = memoryArmOf(metas);
   const withBoots = boots.filter((b) => Number(b) > 0).length;
   if (withBoots === boots.length)
-    return { kind: 'boots', boots: boots[0], text: `the live record: restarted at each of ${boots[0]} engine boots from the 72 hours before it (${boots.length} replay outputs, all the same)` };
+    return {
+      kind: 'boots',
+      boots: boots[0],
+      memoryArm,
+      text: `${memoryText}; the live record: restarted at each of ${boots[0]} engine boots from the 72 hours before it (${boots.length} replay outputs, all the same)`,
+    };
   if (withBoots === 0)
-    return { kind: 'long', text: `the LONG record, never restarted (${boots.length} replay outputs): a live Horse holds only the 72 hours before its engine's last boot, so replayed decisions can differ from live ones; read these replay numbers as such` };
-  return { kind: 'mixed', text: `MIXED: ${withBoots} of ${boots.length} replay outputs restarted the record at the engine boots, the others did not; do not read the replay numbers as one result` };
+    return {
+      kind: 'long',
+      memoryArm,
+      text: `${memoryText}; the LONG record, never restarted (${boots.length} replay outputs): a live Horse holds only the 72 hours before its engine's last boot, so replayed decisions can differ from live ones; read these replay numbers as such`,
+    };
+  return {
+    kind: 'mixed',
+    memoryArm,
+    text: `${memoryText}; MIXED: ${withBoots} of ${boots.length} replay outputs restarted the record at the engine boots, the others did not; do not read the replay numbers as one result`,
+  };
 }
 
 /**

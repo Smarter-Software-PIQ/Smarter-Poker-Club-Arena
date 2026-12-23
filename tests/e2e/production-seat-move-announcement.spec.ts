@@ -25,6 +25,15 @@ import {
 } from './support/productionFixture';
 import { lobbyTabLabel, selectLobbyAllStatuses } from './support/lobbyGameTabs';
 
+// Both the seat and the first occupied chair can change between browser
+// calls. Keep the exact displayed name and player id from the same render.
+function readSeatIdentity(seat: Element) {
+  return {
+    actorId: seat.getAttribute('data-player-id'),
+    alias: seat.querySelector<HTMLElement>('.seat__name')!.innerText.trim(),
+  };
+}
+
 const CLUB_ID = process.env.E2E_CLUB_ID || 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 const ENGINE_HOST = 'engine.smarter.poker';
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -231,7 +240,7 @@ test('the published table explains controlled seat moves without moving a player
         } catch {
           /* refused below */
         }
-        if (!isReadOnlySpectatorSocketType(type)) {
+        if (!isReadOnlySpectatorSocketType(type, message)) {
           writes.push({
             transport: 'websocket',
             operation: type || 'unreadable-frame',
@@ -256,6 +265,20 @@ test('the published table explains controlled seat moves without moving a player
     expect(rewrite.run_id).toBe(origin.run_id);
     expect(origin.built_by).toBe('publish-club-arena.yml');
     return { ca_sha: origin.ca_sha as string, run_id: String(origin.run_id) };
+  };
+  // A protected publish during the proof leaves no single build it could
+  // certify. Every re-read of the build identity names that case exactly; the
+  // workflow step classifies it as a NON-VERDICT only when the release window
+  // confirms a forward publish. A bare toEqual here reported a mid-proof
+  // publish as a defect (run 46145685859, aaeead9b -> 51b966e2).
+  const requireSameBuild = async () => {
+    const now = await readBuild();
+    if (JSON.stringify(now) !== JSON.stringify(evidence.before)) {
+      throw new Error(
+        `PRODUCTION_ADVANCED_DURING_PROOF ${JSON.stringify(evidence.before)} -> ${JSON.stringify(now)}`
+      );
+    }
+    return now;
   };
 
   try {
@@ -381,11 +404,6 @@ test('the published table explains controlled seat moves without moving a player
     const seats = page.locator('.seat[data-player-id]');
     await expect.poll(() => seats.count()).toBeGreaterThanOrEqual(2);
     const actor = seats.filter({ has: page.locator('.seat__name') }).first();
-    const actorId = await actor.getAttribute('data-player-id');
-    const alias = (await actor.locator('.seat__name').innerText()).trim();
-    expect(actorId).not.toBe(fixtureUserId);
-    expect(actorId).toMatch(UUID);
-    expect(alias).not.toBe('');
     await expect.poll(() => clients.length).toBeGreaterThan(0);
     expect(
       realIncomingFrames,
@@ -394,6 +412,10 @@ test('the published table explains controlled seat moves without moving a player
     const openChat = page.getByRole('button', { name: /^Open Table Chat/ });
     if (await openChat.isVisible()) await openChat.click();
     await expect(page.getByRole('dialog', { name: 'Table Chat', exact: true })).toBeVisible();
+    const { actorId, alias } = await actor.evaluate(readSeatIdentity);
+    expect(actorId).not.toBe(fixtureUserId);
+    expect(actorId).toMatch(UUID);
+    expect(alias).not.toBe('');
     const routeBefore = page.url();
     const exactText = (selector: string, text: string) =>
       page
@@ -454,8 +476,7 @@ test('the published table explains controlled seat moves without moving a player
       body: await page.screenshot(),
       contentType: 'image/png',
     });
-    evidence.after = await readBuild();
-    expect(evidence.after).toEqual(evidence.before);
+    evidence.after = await requireSameBuild();
     Object.assign(evidence, {
       sourceTableId: source.id,
       actorId,
@@ -517,8 +538,8 @@ test('the published table explains controlled seat moves without moving a player
     if (await openChat.isVisible()) await openChat.click();
     const chat = page.getByRole('dialog', { name: 'Table Chat', exact: true });
     await expect(chat).toBeVisible();
-    const diagnosticActorId = await currentActor.getAttribute('data-player-id');
-    const diagnosticAlias = (await currentActor.locator('.seat__name').innerText()).trim();
+    const { actorId: diagnosticActorId, alias: diagnosticAlias } =
+      await currentActor.evaluate(readSeatIdentity);
     expect(diagnosticActorId).toMatch(UUID);
     expect(diagnosticActorId).not.toBe(fixtureUserId);
     // Block every write and upstream frame before delivering a synthetic own
@@ -751,15 +772,7 @@ test('the published table explains controlled seat moves without moving a player
     expect(refusedSynthetic.http).toBeGreaterThan(0);
     expect(forwardedSyntheticUpstream).toBe(0);
     expect(heroDiagnostics).toEqual([]);
-    const afterSynthetic = await readBuild();
-    // A protected publish during the proof leaves no single build it could
-    // certify. Name that case exactly; the workflow step classifies it as a
-    // NON-VERDICT only when the release window confirms a forward publish.
-    if (JSON.stringify(afterSynthetic) !== JSON.stringify(evidence.before)) {
-      throw new Error(
-        `PRODUCTION_ADVANCED_DURING_PROOF ${JSON.stringify(evidence.before)} -> ${JSON.stringify(afterSynthetic)}`
-      );
-    }
+    const afterSynthetic = await requireSameBuild();
     evidence.heroDiagnostic = {
       source: 'synthetic-reserved-row-browser-input',
       actualServedParserMapperAndEffect: true,

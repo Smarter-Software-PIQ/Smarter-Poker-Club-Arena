@@ -88,9 +88,11 @@ describe('the lobby board', () => {
     );
     expect(lobby).toMatch(/tournament\.status === 'BAGGED'\s*\?\s*'bagged'/);
     const service = read('src/services/TournamentService.ts');
-    expect(service.match(/\.in\('status', \['REGISTERING', 'RUNNING', 'BAGGED'\]\)/g)).toHaveLength(
-      2
-    );
+    expect(
+      service.match(
+        /\.in\('status', \['REGISTERING', 'LATE_REG', 'LATE_REGISTRATION', 'RUNNING', 'BAGGED'\]\)/g
+      )
+    ).toHaveLength(2);
   });
 });
 

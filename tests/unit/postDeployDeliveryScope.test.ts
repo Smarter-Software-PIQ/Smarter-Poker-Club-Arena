@@ -324,11 +324,113 @@ describe('post-publication verification belongs to its delivered component', () 
           }
         );
         expect(ready.status, ready.stderr).toBe(event === 'repository_dispatch' ? 1 : 0);
+        const runtime = engineSteps.find((s: any) => s.id === 'runtime');
+        expect(runtime).toBeDefined();
+        const read = (key: string) =>
+          readFileSync(output, 'utf8')
+            .split('\n')
+            .find((line) => line.startsWith(key + '='))
+            ?.split('=')[1];
+        const source = read('source');
+        const pinned = event === 'repository_dispatch';
+        expect(source).toBe(pinned ? 'pinned' : 'serving');
+        if (!pinned) {
+          expect(read('candidate')).toBe(serving);
+          // A cutover between the first two health reads must also advance
+          // the ancestry floor, without letting an explicit request retarget.
+          const gateOutput = join(cwd, 'forward');
+          const newer = JSON.stringify({ releaseSha: pending, running: true, liveness: 'ok' });
+          const forward = spawnSync('bash', ['-c', onFixtureEngine(admission.run, newer)], {
+            cwd,
+            encoding: 'utf8',
+            timeout: 10000,
+            env: {
+              ...common,
+              ENGINE_SOURCE: source,
+              EXPECTED_ENGINE_SHA: sha,
+              GITHUB_OUTPUT: gateOutput,
+            },
+          });
+          expect(forward.status, forward.stderr).toBe(0);
+          expect(readFileSync(gateOutput, 'utf8')).toBe(
+            'candidate=' + pending + '\ncurrent=true\n'
+          );
+        }
+
+        // Between browser installation and sampling the client, the next release
+        // starts serving. Run the real shell, CLI, ancestry check and health parser.
+        // No production requests or dependence on the runner's local wall clock.
+        writeFileSync(
+          join(cwd, 'fixture.mjs'),
+          `
+          Date.now = () => Date.parse('2026-12-21T13:09:00Z');
+          globalThis.fetch = async () => new Response(process.env.FIXTURE_HEALTH);
+        `
+        );
+        const bind = (candidate: string, releaseSha: string) =>
+          spawnSync('bash', ['-c', runtime.run], {
+            cwd,
+            env: {
+              ...common,
+              NODE_OPTIONS: '--import=./fixture.mjs',
+              GITHUB_OUTPUT: join(cwd, 'binding'),
+              ENGINE_SOURCE: source,
+              CANDIDATE: candidate,
+              FIXTURE_HEALTH: JSON.stringify({
+                releaseSha,
+                running: true,
+                liveness: 'ok',
+                maintenance: {
+                  active: false,
+                  phase: 'idle',
+                  resumeWaves: { done: 2, total: 2 },
+                  schedule: {
+                    frequency: 'daily',
+                    timeZone: 'America/Chicago',
+                    startHour: 4,
+                    startMinute: 0,
+                    durationMs: 300_000,
+                    hourlyCashFreeze: false,
+                  },
+                },
+              }),
+            },
+            encoding: 'utf8',
+            timeout: 10000,
+          });
+        const bound = bind(pinned ? pending : serving, pending);
+        expect(bound.status, bound.stderr).toBe(0);
+        expect(readFileSync(join(cwd, 'binding'), 'utf8')).toBe('sha=' + pending + '\n');
+        expect(bind(pinned ? serving : pending, serving).status).toBe(1);
+        expect(readFileSync(join(cwd, 'binding'), 'utf8')).toBe('sha=' + pending + '\n');
       } finally {
         rmSync(cwd, { recursive: true, force: true });
       }
     }
   );
+
+  it('locks the admitted identity before reading the client and never reselects after that point', () => {
+    const runtime = engineSteps.find((s: any) => s.id === 'runtime');
+    expect(runtime.if).toBe("steps.engine_gate.outputs.current == 'true'");
+    expect(admission.env.ENGINE_SOURCE).toBe('${{ steps.engine.outputs.source }}');
+    expect(runtime.env.ENGINE_TRIGGER_SHA).toBe(
+      '${{ needs.publication-gate.outputs.engine_trigger_sha }}'
+    );
+    expect(runtime.env.ENGINE_SOURCE).toBe('${{ steps.engine.outputs.source }}');
+    expect(runtime.env.CANDIDATE).toBe('${{ steps.engine_gate.outputs.candidate }}');
+    expect(engineSteps.indexOf(runtime)).toBeGreaterThan(
+      engineSteps.findIndex((s: any) => s.name === 'Install Chromium and WebKit')
+    );
+    expect(engineSteps.indexOf(runtime)).toBeLessThan(
+      engineSteps.findIndex((s: any) => s.id === 'live')
+    );
+    expect(engine.outputs.engine_sha).toBe('${{ steps.runtime.outputs.sha }}');
+    for (const step of engineSteps.slice(engineSteps.indexOf(runtime) + 1)) {
+      if (step.env?.EXPECTED_ENGINE_SHA)
+        expect(step.env.EXPECTED_ENGINE_SHA).toBe('${{ steps.runtime.outputs.sha }}');
+      expect(step.run ?? '').not.toContain('--select-serving');
+    }
+  });
 
   it('requires steps.engine_gate.outputs.current == "true" on both browser steps', () => {
     const chromium = engineSteps.find((s: any) => s.name === 'Install Chromium and WebKit');

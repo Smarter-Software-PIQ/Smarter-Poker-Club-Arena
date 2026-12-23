@@ -15,6 +15,7 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { isClubStaff } from '../types/clubRoles';
 import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useReturnToPlace } from '../hooks/useReturnToPlace';
 import {
   tournamentService,
   tournamentUnregisterSuccessText,
@@ -22,6 +23,7 @@ import {
 } from '../services/TournamentService';
 import {
   tournamentEntryWindowOpen,
+  tournamentInPlay,
   type TournamentEntryWindowRow,
 } from '../utils/tournamentEntryWindow';
 import {
@@ -106,6 +108,7 @@ import { ClubPageSection } from '../components/club/ClubPageSection';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { relayTournamentEvent } from '../services/tournamentEventBridge';
 import { useTournamentRegistration } from '../hooks/useTournamentRegistration';
+import { useEntryFreeze } from '../hooks/useEntryFreeze';
 import { gameInviteText, shareLink, tournamentShareUrl } from '../lib/share';
 import { useTournamentSenderInviteCode } from '../hooks/useSenderInviteCode';
 import { ShareLinkFallback } from '../components/common/ShareLinkFallback';
@@ -140,7 +143,9 @@ const GUEST_USER = { id: 'guest', username: 'Guest' };
 const CLUB_TOURNAMENT_LIST_REFRESH_MS = 30_000;
 
 export default function TournamentPage() {
+  useReturnToPlace();
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration();
+  const { label: entryHeld } = useEntryFreeze();
 
   useEffect(() => {
     document.title = 'Tournaments | Smarter Poker';
@@ -713,6 +718,8 @@ export default function TournamentPage() {
         name: selectedTournament.name,
         buy_in_amount: selectedTournament.buy_in_amount,
         buy_in_fee: selectedTournament.buy_in_fee,
+        free_buy: (selectedTournament as any).free_buy ?? null,
+        tournament_type: (selectedTournament as any).tournament_type ?? null,
         /* 2026-08-25 audit: same card everywhere means the same ROWS
            everywhere. Without these the Bounty and Start Time rows silently
            vanished on this surface only. */
@@ -942,23 +949,32 @@ export default function TournamentPage() {
     const id = selectedTournament?.id;
     if (!id) return;
     let alive = true;
+    let pulling = false;
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
     const pull = async () => {
-      const { data, error } = await readMttArtworkProjection<Partial<Tournament> | null>((extra) =>
-        supabase
-          .from('tournaments')
-          .select(
-            'id, name, status, current_players, max_players, prize_pool, guaranteed_prize' +
-              extra +
-              ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
-          )
-          .eq('id', id)
-          .maybeSingle()
-      );
-      if (!alive || error || !data || typeof data !== 'object') return;
-      setSelectedTournament((prev) =>
-        prev && prev.id === id ? ({ ...prev, ...data } as Tournament) : prev
-      );
+      if (!alive || pulling) return;
+      pulling = true;
+      try {
+        const { data, error } = await readMttArtworkProjection<Partial<Tournament> | null>(
+          (extra) =>
+            supabase
+              .from('tournaments')
+              .select(
+                'id, name, status, current_players, max_players, prize_pool, guaranteed_prize' +
+                  extra +
+                  ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
+              )
+              .eq('id', id)
+              .maybeSingle()
+        );
+        if (!alive || error || !data || typeof data !== 'object') return;
+        setSelectedTournament((prev) =>
+          prev && prev.id === id ? ({ ...prev, ...data } as Tournament) : prev
+        );
+      } finally {
+        pulling = false;
+      }
     };
 
     const channelKey = `tournament-detail-${id}`;
@@ -973,14 +989,24 @@ export default function TournamentPage() {
       )
       .subscribe();
 
-    // Backstop for the case realtime is degraded — the pane is open and being
-    // read, so a slow poll here is worth it.
-    const iv = setInterval(() => void pull(), 15_000);
-    void pull();
+    // Backstop for the case realtime is degraded — pause while hidden and catch up on return.
+    const iv = setInterval(() => {
+      if (!isHidden()) void pull();
+    }, 15_000);
+    const onVisibilityChange = () => {
+      if (!isHidden()) void pull();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (!isHidden()) void pull();
 
     return () => {
       alive = false;
       clearInterval(iv);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
       masterBus.removeRegisteredChannel(channelKey, channel);
     };
   }, [selectedTournament?.id]);
@@ -1347,11 +1373,23 @@ export default function TournamentPage() {
         busy = false;
       }
     };
-    void load();
-    const iv = setInterval(load, 20_000);
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (!isHidden()) void load();
+    const iv = setInterval(() => {
+      if (!isHidden()) void load();
+    }, 20_000);
+    const onVisibilityChange = () => {
+      if (!isHidden()) void load();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
     return () => {
       controller.abort();
       clearInterval(iv);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, [selectionOwner, selectedTournament?.status]);
 
@@ -1539,7 +1577,7 @@ export default function TournamentPage() {
   /** The state, as one short word for the well's painted pill slot. */
   const statePill = (t: Tournament): { label: string; ink: ConsoleInk } => {
     if (t.status === 'REGISTERING') return { label: 'Open Registration', ink: 'green' };
-    if (t.status === 'RUNNING')
+    if (tournamentInPlay(t.status))
       return isLateRegOpen(t)
         ? { label: 'Late Reg Open', ink: 'gold' }
         : { label: 'Running', ink: 'blue' };
@@ -1604,14 +1642,33 @@ export default function TournamentPage() {
           : isTournamentEntryUnavailable(t, t.current_players)
             ? { label: 'Entry Unavailable', ink: 'muted' as const, disabled: true }
             : {
-                label: `Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`,
-                ink: 'white' as const,
-                disabled: isRegisteringMtt,
+                label:
+                  entryHeld ??
+                  `Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`,
+                ink: entryHeld ? ('muted' as const) : ('white' as const),
+                disabled: isRegisteringMtt || entryHeld !== undefined,
                 onClick: handleRegister,
               },
       };
     }
-    if (t.status === 'RUNNING') {
+    if (tournamentInPlay(t.status)) {
+      if (
+        !isRegistered &&
+        isLateRegOpen(t) &&
+        !isTournamentEntryUnavailable(t, t.current_players)
+      ) {
+        return {
+          secondary: back,
+          primary: {
+            label:
+              entryHeld ??
+              `Late Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`,
+            ink: entryHeld ? ('muted' as const) : ('white' as const),
+            disabled: isRegisteringMtt || entryHeld !== undefined,
+            onClick: handleRegister,
+          },
+        };
+      }
       /* Dan 2026-08-25 (binding): a running tournament must be watchable.
          This was `disabled` with the label "Tournament in Progress" - a
          literal greyed-out dead end, on the one screen a player lands on when

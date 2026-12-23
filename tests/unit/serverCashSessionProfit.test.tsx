@@ -33,6 +33,10 @@ function page(rows: Array<{ hand_id: string; net: number | string | null }>, cou
     chain[method] = vi.fn(() => chain);
   }
   chain.range = vi.fn(async () => ({ data: rows, count, error: null }));
+  chain.then = (
+    resolve: (value: { data: typeof rows; count: number; error: null }) => unknown,
+    reject?: (reason: unknown) => unknown
+  ) => Promise.resolve({ data: rows, count, error: null }).then(resolve, reject);
   return chain;
 }
 
@@ -79,12 +83,17 @@ describe('server-owned cash session profit', () => {
           1001
         )
       )
+      .mockImplementationOnce(() => page([], 1001))
       .mockImplementationOnce(() => page([{ hand_id: '1000', net: '-20.13' }], 1001));
     expect(await readServerCashSessionProfit('table', 'hero')).toMatchObject({
       hands: 1001,
       net: 79.87,
     });
-    expect(mocks.from.mock.results[1].value.range).toHaveBeenCalledWith(1000, 1999);
+    expect(mocks.from.mock.results[1].value.select).toHaveBeenCalledWith('hand_id', {
+      count: 'exact',
+      head: true,
+    });
+    expect(mocks.from.mock.results[2].value.range).toHaveBeenCalledWith(1000, 1999);
   });
 
   it('never turns missing or invalid hand evidence into a zero or partial total', async () => {

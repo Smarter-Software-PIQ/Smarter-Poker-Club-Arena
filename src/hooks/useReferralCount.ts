@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { reportError } from '../utils/errorReporter';
 
-/** Unknown reads stay unknown, and an old account's response cannot replace the current one. */
+/**
+ * Players on record as referred by this account. public.referrals is where they
+ * are recorded; referral_redemptions, read here until 2026-12-22, never held a
+ * row, so everybody saw 0.
+ *
+ * Unknown reads stay unknown, and an old account's response cannot replace the current one.
+ */
 export function useReferralCount(accountId: string | null): number | null {
   const [reading, setReading] = useState<{ owner: string; count: number | null } | null>(null);
   useEffect(() => {
@@ -11,7 +17,7 @@ export function useReferralCount(accountId: string | null): number | null {
     void (async () => {
       try {
         const { count, error } = await supabase
-          .from('referral_redemptions')
+          .from('referrals')
           .select('id', { count: 'exact', head: true })
           .eq('referrer_id', accountId);
         if (cancelled) return;

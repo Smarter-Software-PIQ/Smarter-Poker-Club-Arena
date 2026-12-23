@@ -104,10 +104,45 @@ export function generateDefaultAvatar(size = 128): string {
 /** The World Hub serves the avatar library art (Club Arena is hosted under its origin) */
 const HUB_ORIGIN = 'https://smarter.poker';
 
-/**
- * Default poker avatar persisted and rendered when a player has not chosen one
- * (owner direction, 2026-12-11: Shadow Ninja).
- */
+// The final three random bits of a player's UUID select one free portrait.
+// Mirror the database assignment when a seat arrives before the profile.
+// Anonymous surfaces with no player ID use the neutral library portrait.
+const portraits = [
+  'ninja',
+  'fox',
+  'knight',
+  'cowboy',
+  'lion',
+  'pirate',
+  'wizard',
+  'samurai',
+] as const;
+export function assignedPokerAvatar(id: string): string {
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return DEFAULT_POKER_AVATAR_URL;
+  return (
+    '/avatars/table/free_' + portraits[parseInt(id.slice(-1), 16) % portraits.length] + '@2x.webp'
+  );
+}
+
+export function missingPokerAvatar(value?: string | null): boolean {
+  const url = value?.trim();
+  return (
+    !url ||
+    isLegacyLetterAvatarSvg(url) ||
+    /^(?:[a-z0-9?]{1,3}|null|undefined)$/i.test(url) ||
+    /^(?:https?:)?\/\/(?:[a-z0-9-]+\.)*(?:dicebear\.(?:com|net)|ui-avatars\.com)(?:[/:]|$)/i.test(
+      url
+    )
+  );
+}
+
+// Keep the entry lightweight. The table bundles the full offline portrait.
+export const OFFLINE_POKER_AVATAR =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#112746"/><path fill="#e2efff" d="M32 9C28 18 12 24 12 35A11 11 0 0 0 30 43L25 54H39L34 43A11 11 0 0 0 52 35C52 24 36 18 32 9Z"/></svg>'
+  );
+
 export const DEFAULT_POKER_AVATAR_URL = '/avatars/table/free_ninja@2x.webp' as const;
 
 /** Versioned absolute URL of the default Ninja poker avatar. */
@@ -134,15 +169,12 @@ export function handleAvatarImageError(event: {
         ? event.target
         : null;
   if (!image) return;
-  if (image.dataset.avatarFallbackApplied === '1') {
-    image.onerror = null;
-    return;
-  }
-  const ninjaUrl = getDefaultPokerAvatarUrl();
+  const current = image.getAttribute('src');
+  if (current === OFFLINE_POKER_AVATAR) return;
+  image.removeAttribute('srcset');
   image.dataset.avatarFallbackApplied = '1';
-  if (image.getAttribute('src') !== ninjaUrl && image.src !== ninjaUrl) {
-    image.src = ninjaUrl;
-  }
+  image.src =
+    image.src === getDefaultPokerAvatarUrl() ? OFFLINE_POKER_AVATAR : getDefaultPokerAvatarUrl();
 }
 
 /**
@@ -243,7 +275,7 @@ export function getAvatarWithFallback(
   displayPx?: number
 ): string {
   const trimmed = avatarUrl?.trim();
-  if (trimmed && !isLegacyLetterAvatarSvg(trimmed)) {
+  if (trimmed && !missingPokerAvatar(trimmed)) {
     // Preferences retain their stable catalog identity. Image requests use the
     // matching artwork revision and its 2x variant, so a cached old image cannot
     // be combined with newly measured bust gain and crown bounds.
@@ -256,8 +288,5 @@ export function getAvatarWithFallback(
     // Full URL (Supabase storage custom avatars, etc.)
     return displayPx ? sizedStorageUrl(trimmed, displayPx) : trimmed;
   }
-  // Default to Shadow Ninja when no poker avatar has been selected (owner direction, 2026-12-11).
-  void seed;
-  void name;
-  return getDefaultPokerAvatarUrl();
+  return versionedTableAvatarArt(HUB_ORIGIN + assignedPokerAvatar(seed));
 }

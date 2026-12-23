@@ -94,6 +94,21 @@ beforeEach(() => {
 });
 
 describe('Session History request ownership', () => {
+  it('keeps the session details, summary and export in the same calendar range', async () => {
+    render(page());
+    await resolve(0, [row('only', 'player-a', 7)]);
+    fireEvent.click(screen.getByText('7 Hands'));
+    expect(screen.getByText(/Buy-In .*Cash-Out/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Start Date'), { target: { value: '2026-10-03' } });
+    expect(screen.getByText('No Sessions Within These Dates.')).toBeVisible();
+    expect(screen.queryByText('7 Hands')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Dates' }));
+    expect(screen.getByText('7 Hands')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
+    expect(mocks.reads).toHaveLength(1);
+  });
+
   it('loads the new filter without dropping it while the previous read is pending', async () => {
     render(page());
     expect(mocks.reads).toHaveLength(1);

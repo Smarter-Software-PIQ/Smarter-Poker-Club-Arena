@@ -1,8 +1,9 @@
+import { pokerSpinScene } from './pokerSpinScene';
+import { useLobbyBoardDesign } from './useLobbyDesign';
 import { MttArtwork, mttTitle } from '@/components/tournament/MttArtwork';
 import { lobbyLightningMarker } from './lobbyLightningMarker';
 import { isFixedLimitVariant } from '../../lib/bettingStructure';
 import { FIXED_LIMIT_GAME_NAMES } from '../../lib/fixedLimitNames';
-import { AtlasSprite } from '../../throwables/AtlasSprite';
 import { useMttLobbyEntryCounts } from '../../hooks/useMttLobbyEntryCounts';
 import { isRecordedSatelliteTournament } from '../../utils/tournamentFilters';
 import { tournamentStartsWhenFull } from '../../utils/tournamentPresentation';
@@ -421,66 +422,65 @@ const TOURNAMENT_ICON_LABELS: Record<TournamentFormatIcon, string> = {
   standard: 'Tournament',
 };
 
-function LobbyArtSymbol({ kind }: { kind: 'target' }) {
-  return (
-    <svg
-      className="lt-lobby-art-icon"
-      data-lobby-art={kind}
-      viewBox="0 0 66 66"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <AtlasSprite src="rocket" rect={[815, 105, 430, 435]} x={0} y={0} width={66} height={66} />
-    </svg>
-  );
-}
-
 function TournamentFormatIcon({ entry }: { entry: LobbyEntry }) {
   const kind = tournamentFormatIcon(entry);
   if (!kind) return null;
   // The Spin board paints the rotor for every structure, including Deep Stack.
-  const label = entry.kind === 'spin' ? 'Spin Tournament' : TOURNAMENT_ICON_LABELS[kind];
+  const spin = entry.kind === 'spin';
+  const rebuy = kind === 'rebuy' && !spin;
+  const hasRebuy = rebuy && entry.rules.some((rule) => rule.key === 'rebuy');
+  const hasAddOn = rebuy && entry.rules.some((rule) => rule.key === 'addon');
+  const label = spin
+    ? 'Spin Tournament'
+    : hasRebuy && hasAddOn
+      ? 'Rebuy + Add On Tournament'
+      : TOURNAMENT_ICON_LABELS[kind];
   const badgeFiles: Partial<Record<TournamentFormatIcon, string>> = {
-    pko: 'progressive-ko-v1.webp',
-    mystery: 'mystery-chest-v2.webp',
-    turbo: 'turbo-wordmark-v1.webp',
+    bounty: 'game-card-icons/bounty-steel-target-v1.webp',
+    pko: 'game-card-icons/progressive-ko-v1.webp',
+    mystery: 'game-card-icons/mystery-chest-cobalt-v1.webp',
+    freeroll: 'assets/club-buttons/lobby/chrome-arena-emblems-v2/freeroll-opt-v1.webp',
+    turbo: 'game-card-icons/turbo-wordmark-v1.webp',
   };
-  const badge = entry.kind === 'spin' ? undefined : badgeFiles[kind];
-  const art = entry.kind === 'spin' ? null : kind === 'bounty' ? 'target' : null;
-  const chip =
-    entry.kind === 'spin' || (entry.kind === 'sng' && !badge && !art && kind !== 'rebuy');
+  const badgeCaptions: Partial<Record<TournamentFormatIcon, string>> = {
+    bounty: 'Bounty',
+    pko: 'Progressive Knockout',
+    mystery: 'Mystery Bounty',
+    freeroll: 'Free Buy Event',
+  };
+  const badge = spin ? undefined : badgeFiles[kind];
+  const caption = badge ? badgeCaptions[kind] : undefined;
+  const chip = spin || (entry.kind === 'sng' && !badge && !rebuy);
   return (
     <span
       className="lt-tournament-icon"
       data-tournament-icon={kind}
-      data-lobby-symbol={badge ? kind : (art ?? undefined)}
+      data-lobby-symbol={badge ? kind : undefined}
       data-chip-icon={chip || undefined}
       role="img"
       aria-label={label}
       title={label}
     >
       {badge ? (
-        <img
-          className="lt-format-badge"
-          src={`${import.meta.env.BASE_URL}game-card-icons/${badge}`}
-          alt=""
-        />
-      ) : kind === 'rebuy' && entry.kind !== 'spin' ? (
+        <>
+          <img className="lt-format-badge" src={`${import.meta.env.BASE_URL}${badge}`} alt="" />
+          {caption && <span className="lt-format-caption">{caption}</span>}
+        </>
+      ) : rebuy ? (
         <>
           <img
             className="lt-rebuy-addon-art"
-            src={`${import.meta.env.BASE_URL}game-card-icons/rebuy-addon-raised-chip-v1.png`}
+            src={`${import.meta.env.BASE_URL}game-card-icons/rebuy-addon-chip-stack-v1.webp`}
             alt=""
             aria-hidden="true"
           />
-          <span className="lt-rebuy-addon-caption">
-            {entry.rules.some((rule) => rule.key === 'rebuy') &&
-            entry.rules.some((rule) => rule.key === 'addon') ? (
+          <span className="lt-format-caption">
+            {hasRebuy && hasAddOn ? (
               <>
-                <span>REBUY &amp; </span>
-                <span>ADD ON</span>
+                <span>Rebuy + </span>
+                <span>Add On</span>
               </>
-            ) : entry.rules.some((rule) => rule.key === 'rebuy') ? (
+            ) : hasRebuy ? (
               'REBUY'
             ) : entry.rules.some((rule) => rule.key === 'reentry') ? (
               'RE-ENTRY'
@@ -489,8 +489,6 @@ function TournamentFormatIcon({ entry }: { entry: LobbyEntry }) {
             )}
           </span>
         </>
-      ) : art ? (
-        <LobbyArtSymbol kind={art} />
       ) : (
         <SignalIcon kind={kind} />
       )}
@@ -1011,10 +1009,12 @@ function TournamentHeadingRow({
   onSelect: (entry: LobbyEntry) => void;
   onActivate: (entry: LobbyEntry) => void;
 }) {
+  const boardAttributes = useLobbyBoardDesign(entry, boardScene(entry));
   const inviteInHeading = sngInviteInHeading(entry);
   const heading =
     entry.kind === 'cash'
-      ? cashTitleLines(entry).headline
+      ? [isLightningCashRow(entry) && 'Lightning', entry.gameLabel].filter(Boolean).join(' ') ||
+        entry.name
       : entry.kind === 'mtt'
         ? mttTitleLine(entry)
         : entry.name;
@@ -1053,9 +1053,6 @@ function TournamentHeadingRow({
       >
         <td colSpan={colSpan} role="gridcell">
           <MttArtwork tournament={row} variant="card">
-            <span className={compact ? 'compact-lobby__title' : 'lt-name__line1'}>
-              <TournamentFormatIcon entry={entry} />
-            </span>
             <span className="lt-tournament-heading__name">
               <span
                 className="mtt-scene-title premium-lobby-title-fit"
@@ -1065,20 +1062,27 @@ function TournamentHeadingRow({
               </span>
               {freeBuyKind && <span className="lt-tournament-heading__format">{freeBuyKind}</span>}
             </span>
-            <strong className="lt-tournament-heading__guarantee mtt-scene-gtd">{plate}</strong>
-            <span className="mtt-scene-meta">
-              {entry.gameLabel}
-              {entry.guaranteeValue > 0 &&
-                ` · ${entry.buyInLabel}${entry.buyInValue > 0 ? ' Chips' : ''}`}
-            </span>
-            <span className="lt-mtt-context">
-              {notedCtx?.registeredIds.has(entry.id) && <strong>Registered</strong>}
-              {notedCtx && (
-                <span className="lt-heading-badges">
-                  <NotedSeatMarks entry={entry} ctx={notedCtx} heading />
-                  <TaggedSeatMark entry={entry} ctx={notedCtx} />
+            <span className="lt-mtt-panel">
+              <span className={compact ? 'compact-lobby__title' : 'lt-name__line1'}>
+                <TournamentFormatIcon entry={entry} />
+              </span>
+              <span className="lt-mtt-summary">
+                <strong className="lt-tournament-heading__guarantee mtt-scene-gtd">{plate}</strong>
+                <span className="mtt-scene-meta">
+                  {entry.gameLabel}
+                  {entry.guaranteeValue > 0 &&
+                    ` · ${entry.buyInLabel}${entry.buyInValue > 0 ? ' Chips' : ''}`}
                 </span>
-              )}
+                <span className="lt-mtt-context">
+                  {notedCtx?.registeredIds.has(entry.id) && <strong>Registered</strong>}
+                  {notedCtx && (
+                    <span className="lt-heading-badges">
+                      <NotedSeatMarks entry={entry} ctx={notedCtx} heading />
+                      <TaggedSeatMark entry={entry} ctx={notedCtx} />
+                    </span>
+                  )}
+                </span>
+              </span>
             </span>
           </MttArtwork>
         </td>
@@ -1089,6 +1093,7 @@ function TournamentHeadingRow({
     <tr
       className={`lt-tournament-header ${tournamentRowClasses(entry)}${entry.featured ? ' is-featured' : ''}`}
       data-game-heading={entry.id}
+      {...boardAttributes}
       data-cash-style={cash ? (cashStyleLabel(entry) ?? undefined) : undefined}
       {...lobbyLedAttributes(entry)}
       data-cash-format={
@@ -1179,13 +1184,24 @@ function TournamentHeadingRow({
             ) : inviteInHeading ? (
               <InviteRowButton entry={entry} inviteCode={inviteCode} onFailed={onInviteFailed} />
             ) : (
-              plate
+              <CashStyleLine text={plate} />
             )}
           </strong>
         </span>
       </td>
     </tr>
   );
+}
+
+// Match the panorama to the game, so sorting and live counts never swap the art.
+function boardScene(entry: LobbyEntry) {
+  const omaha = /plo|omaha/i.test(entry.gameLabel);
+  if (entry.kind === 'spin') return pokerSpinScene(entry);
+  if (entry.kind === 'sng') return omaha ? 'sit-green' : 'sit-blue';
+  if (entry.kind === 'mtt')
+    return /nightly|night/i.test(entry.name) ? 'satellite-sky' : 'satellite-orbit';
+  if (isLightningCashRow(entry)) return omaha ? 'vegas-fountains' : 'vegas-strip';
+  return entry.stakesValue < 1 ? 'vegas-lounge' : 'vegas-suite';
 }
 
 function CashStyleLine({ text, title = text }: { text: string; title?: string }) {
@@ -1302,12 +1318,13 @@ const COL_NAME: ColumnDef = {
   },
 };
 const COL_TNAME: ColumnDef = { ...COL_NAME, label: 'Tournament Name' };
-function CashStakesValue({ text }: { text: string | null }) {
-  const fitRef = useFitText<HTMLSpanElement>(text ?? '', 1, 0.5);
+function CashStakesValue({ text, stakes = false }: { text: string | null; stakes?: boolean }) {
+  const display = stakes && text ? `${text} Stakes` : text;
+  const fitRef = useFitText<HTMLSpanElement>(display ?? '', 1, 0.45);
   return (
     <span className="premium-cash-stakes-zone">
       <span ref={fitRef} className="premium-cash-stakes-value">
-        {text}
+        {display}
       </span>
     </span>
   );
@@ -1318,7 +1335,7 @@ const COL_STAKES: ColumnDef = {
   className: 'lt-col-num',
   sortable: true,
   sortValue: (e) => e.stakesValue,
-  render: (e) => (e.stakesLabel ? <CashStakesValue text={e.stakesLabel} /> : null),
+  render: (e) => (e.stakesLabel ? <CashStakesValue text={e.stakesLabel} stakes /> : null),
 };
 /* THE ORDER OF THE GAMES lives in ./variantRank (one table for this board and
    the page-level Sort By comparator); re-exported here for existing callers. */
@@ -1611,7 +1628,7 @@ const COL_COST: ColumnDef = {
   sortValue: (e) => (e.kind === 'cash' ? e.stakesValue : e.buyInValue),
   render: (e) =>
     e.kind === 'cash' ? (
-      <CashStakesValue text={e.stakesLabel} />
+      <CashStakesValue text={e.stakesLabel} stakes />
     ) : (
       <CashStakesValue text={e.buyInLabel} />
     ),
@@ -2020,9 +2037,9 @@ const COL_ACTIONS: ColumnDef = {
             className={`lt-act ${registered ? 'lt-act--done' : 'lt-act--primary'}`}
             data-act={registered ? 'view' : 'register'}
             onClick={run}
-            aria-label={`${registered ? 'Registered For' : 'Register For'} ${e.name}`}
+            aria-label={`${registered ? 'Registered For' : e.status === 'late_reg' ? 'Late Register For' : 'Register For'} ${e.name}`}
           >
-            {registered ? 'Registered' : 'Register'}
+            {registered ? 'Registered' : e.status === 'late_reg' ? 'Late Register' : 'Register'}
           </button>
         )}
         {closedToEntry && ctx.onViewTable && (

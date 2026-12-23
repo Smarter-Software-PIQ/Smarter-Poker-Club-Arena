@@ -171,8 +171,8 @@ describe('the V53 pressure 4-bet on the variant_price route', () => {
       'Math.min(gs.maxRaiseTo, Math.max(gs.minRaiseTo, gs.currentBet * 2.3))'
     );
     expect(block).toContain("notePhase6Route('variant_fallback', 'variant_price')");
-    expect(block).toContain(
-      "return { action: 'raise', amount: Math.round(target53 * 100) / 100, thinkTime: 0 }"
+    expect(block).toMatch(
+      /return decidedAt\('p\.price_pressure_four_bet', \{\s*action: 'raise',\s*amount: Math\.round\(target53 \* 100\) \/ 100,\s*thinkTime: 0,\s*\}\);/
     );
     const gate = sliceBetween(source, 'let v53ThreeBet = false;', fourBet);
     for (const condition of [

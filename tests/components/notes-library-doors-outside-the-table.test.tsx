@@ -14,7 +14,7 @@
  * that page; this file renders the real drawer and pins the profile wiring.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -90,6 +90,11 @@ vi.mock('../../src/components/customization/AvatarGallery', () => ({
 vi.mock('../../src/components/avatars/AvatarCosmetics', () => ({ default: () => null }));
 vi.mock('../../src/components/haptics/TapHaptic', () => ({ TapHaptic: () => null }));
 
+const promoRead = vi.hoisted(() => vi.fn());
+vi.mock('../../src/services/PromoPlayThroughService', () => ({
+  readMyPromoPlayThrough: promoRead,
+}));
+import { useUserStore } from '../../src/stores/useUserStore';
 import HamburgerMenu from '../../src/components/navigation/HamburgerMenu';
 import { ToastProvider } from '../../src/components/common/Toast';
 import { usePlayerNoteDialogStore } from '../../src/stores/usePlayerNoteDialogStore';
@@ -113,6 +118,51 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   usePlayerNoteDialogStore.setState({ target: null, library: false });
+});
+
+describe('Wallet & Rewards in the same drawer', () => {
+  afterEach(() => {
+    useUserStore.setState({ currentClubId: null });
+    promoRead.mockReset();
+  });
+
+  it('only lists Promo Chip Rules for current Player Wallet restrictions, including when pinned', async () => {
+    useUserStore.setState({ currentClubId: 'club-a' });
+    promoRead
+      .mockResolvedValueOnce({ wallet_locked: 1 })
+      .mockResolvedValueOnce({ wallet_locked: 0, agent_locked: 20, locked: 20 })
+      .mockResolvedValueOnce({ wallet_profit_locked: 2 })
+      .mockRejectedValueOnce(new Error('offline'));
+    const drawer = (open: boolean) => (
+      <MemoryRouter>
+        <ToastProvider>
+          <HamburgerMenu isOpen={open} onClose={vi.fn()} />
+        </ToastProvider>
+      </MemoryRouter>
+    );
+    const view = render(drawer(false));
+    expect(promoRead).not.toHaveBeenCalled();
+    const toggle = async (open: boolean) => {
+      await act(async () => {
+        view.rerender(drawer(open));
+      });
+    };
+    await toggle(true);
+    expect(promoRead).toHaveBeenCalledWith('club-a', expect.any(AbortSignal));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pin Promo Chip Rules' }));
+    await toggle(false);
+    await toggle(true);
+    expect(screen.queryByText('Promo Chip Rules')).toBeNull();
+    await act(async () => {
+      useUserStore.setState({ currentClubId: 'club-b' });
+    });
+    expect(promoRead).toHaveBeenLastCalledWith('club-b', expect.any(AbortSignal));
+    expect(screen.getAllByText('Promo Chip Rules').length).toBeGreaterThan(0);
+    auth.user = { id: 'viewer-2' };
+    await toggle(true);
+    expect(screen.queryByText('Promo Chip Rules')).toBeNull();
+    expect(promoRead).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe('the main menu carries Player Notes', () => {

@@ -79,6 +79,7 @@ import {
 } from '../components/lightning/LightningMySessions';
 import LightningCashEntryCard from '../components/lightning/LightningCashEntryCard';
 import { useLightningPoolHealth } from '../components/lightning/useLightningSessionData';
+import { readTableFundingBalance } from '../services/TableFundingService';
 import { BuyInModal, type BuyInConfirmation } from '../components/table/BuyInModal';
 import {
   buyIntoLightning,
@@ -250,10 +251,18 @@ export default function LightningEntryPage() {
       if (!ownsPage()) return;
       if (existing) {
         const meta = phase.kind === 'entry' ? phase.meta : null;
+        writeLightningPrefs({
+          lastClusterId: clusterId,
+          lastClusterName: meta?.name ?? null,
+          lastStakes:
+            meta && meta.smallBlind > 0 && meta.bigBlind > 0
+              ? `${Number(meta.smallBlind)}/${Number(meta.bigBlind)}`
+              : null,
+        });
         markLightningJoinRejoined(existing.poolSessionId);
         registerLightningPoolSession({ poolSessionId: existing.poolSessionId, clusterId, meta });
         markLightningRoomEntering(existing.poolSessionId);
-        navigate(lightningRoomPath(existing.poolSessionId, meta));
+        navigate(lightningRoomPath(existing.poolSessionId, meta), { replace: true });
         return;
       }
       const context = await readLightningBuyInContext(clusterId, userId);
@@ -296,6 +305,7 @@ export default function LightningEntryPage() {
   const confirmLightningBuyIn = useCallback(
     async (amount: number): Promise<BuyInConfirmation> => {
       if (!clusterId || !buyIn) return false;
+      const opGen = routeGeneration.current;
       // A Confirm after a refusal times a new attempt; the refused one keeps its report.
       confirmLightningJoin(clusterId);
       const result = await buyIntoLightning({
@@ -311,7 +321,7 @@ export default function LightningEntryPage() {
         markLightningJoin('seated');
         bindLightningJoinRoom(result.poolSessionId);
       } else endLightningJoin(result.kind === 'rejected' ? 'refused' : 'failed', result.code);
-      if (!mounted.current) return result.kind === 'seated';
+      if (!mounted.current || opGen !== routeGeneration.current) return result.kind === 'seated';
       if (result.kind === 'rejected')
         return { status: 'rejected', message: await withFreezeTime(result.message) };
       if (result.kind === 'seated') rememberLightningBuyIn(clusterId, amount);
@@ -400,8 +410,12 @@ export default function LightningEntryPage() {
     if (!clusterId || autoJoinDone.current === clusterId) return;
     if (new URLSearchParams(location.search).get('join') !== '1') return;
     if (phase.kind !== 'entry' || !joinsLightning) return;
+    // Wait until the player's active Lightning session list has settled so
+    // ?join=1 never auto-opens the buy-in while at the device table limit.
+    if (mine.rows === null) return;
     const meta = phase.meta;
     const open =
+      !entryFreeze.freeze.frozen &&
       meta?.enabled !== false &&
       clusterModeDisplay(meta?.clusterMode ?? null).closedLabel === null &&
       poolHealth?.joinable !== false &&
@@ -416,6 +430,8 @@ export default function LightningEntryPage() {
     location.pathname,
     phase,
     joinsLightning,
+    entryFreeze.freeze.frozen,
+    mine.rows,
     poolHealth,
     withinLimit,
     navigate,
@@ -587,6 +603,24 @@ export default function LightningEntryPage() {
           maxBuyIn={buyIn.maxBuyIn}
           defaultBuyIn={clusterId ? rememberedLightningBuyIn(clusterId, buyIn) : undefined}
           accountBalance={buyIn.balance}
+          cashoutRestriction={buyIn.cashoutRestriction}
+          cashoutRestrictionExpiresAt={buyIn.rejoinFloorExpiresAt}
+          onRetryBalance={() => {
+            const target = buyIn;
+            const gen = routeGeneration.current;
+            void readTableFundingBalance(target.userId, { tableId: target.tableId })
+              .then(({ balance }) => {
+                if (!mounted.current || gen !== routeGeneration.current) return;
+                setBuyIn((prev) =>
+                  prev && prev.tableId === target.tableId
+                    ? { ...prev, balance: balance ?? null }
+                    : prev
+                );
+              })
+              .catch((err: unknown) => {
+                reportError(err, 'LightningEntryPage.balance_retry_failed', { clusterId });
+              });
+          }}
           bigBlind={buyIn.bigBlind || meta?.bigBlind || 0}
         />
       ) : null}

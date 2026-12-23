@@ -38,7 +38,7 @@ describe('Promo payment request identity', () => {
         paid += payload.p_amount;
         throw new Error('network response lost after commit');
       }
-      return { data: { success: true, replayed: true }, error: null };
+      return { data: { success: true, replayed: true, amount: 10 }, error: null };
     });
     await WalletService.disbursePromo('club-1', 'player-1', 10, undefined, uuid());
     expect(rpc).toHaveBeenCalledTimes(2);
@@ -48,7 +48,7 @@ describe('Promo payment request identity', () => {
   });
 
   it('two deliberate payments have different identities, one retried payment keeps its own', async () => {
-    rpc.mockResolvedValue({ data: { success: true }, error: null });
+    rpc.mockResolvedValue({ data: { success: true, amount: 10 }, error: null });
     await WalletService.disbursePromo('club-1', 'player-1', 10, undefined, uuid());
     await WalletService.disbursePromo('club-1', 'player-1', 10, undefined, uuid());
     expect(rpc.mock.calls[0][1].p_op_id).not.toBe(rpc.mock.calls[1][1].p_op_id);
@@ -71,7 +71,17 @@ describe('Promo payment request identity', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it.each([null, {}, { success: false, error: 'Insufficient Promo' }])(
+  it('a replayed receipt for another amount is never announced as this grant', async () => {
+    // fn_promo_disburse answers a used id with the ORIGINAL grant, whatever was
+    // asked this time. "Granted 800" over a receipt for 500 paid nobody.
+    rpc.mockResolvedValue({ data: { success: true, replayed: true, amount: 500 }, error: null });
+    await expect(
+      WalletService.disbursePromo('club-1', 'player-2', 800, undefined, uuid())
+    ).rejects.toThrow('The Promo Receipt Does Not Match This Grant');
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it.each([null, {}, { success: true }, { success: false, error: 'Insufficient Promo' }])(
     'an incomplete or refused receipt does not announce a paid disbursement: %j',
     async (data) => {
       rpc.mockResolvedValue({ data, error: null });

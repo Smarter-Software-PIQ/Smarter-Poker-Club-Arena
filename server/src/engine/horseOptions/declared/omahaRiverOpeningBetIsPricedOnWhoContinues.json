@@ -1,0 +1,88 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaRiverOpeningBetIsPricedOnWhoContinues",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-24 worker omahabluff25 2026-12-22 (audit omahariver25: the river bluff rules bet hands that are not bluffs; Horse opponents, every card known, PLO4 cash: bluff-rule bets -5.4 +/- 1.0 bb against the check, middling hands -8.8 +/- 1.6, very weak hands +0.8 +/- 1.7). PLO4/PLO5/PLO6 cash (table and Lightning, high only, one board, no bomb pot; never a tournament), heads-up river, nothing to call, the Horse's first river action: a BET that reaches the end of the river opening rules (the brain's, or one a live river bluff rule made) by a hand in the measured middle bands (the exact share of his holdings that beat it in (.10, .85]) is priced on WHO CONTINUES, from measured outcomes: the Horse's share when such a bet was answered, how often it was folded to, what a check returned, by game, band, size and position (HorseOmahaRiverWhoContinuesTables.json), his fold = the population cell moved by his own public river record shrunk hard (k 3,000). A value bet (it wins over half against the hands that continue) is never changed; otherwise the bet stands only when it beats the check by more than the errors of those cells and of his fold, else it becomes the check. Strong hands (share <= .10) and very weak hands (> .85, the true bluffs) are never touched. It never makes a bet, a raise, a call or a fold; no hand category, no fixed frequency, no random draw, no account, name or person/Horse label. Default off (read === true).",
+    "since": "2026-12-22",
+    "receipts": [
+      {
+        "key": "omaha_river_bet_priced_on_who_continues_checked",
+        "consumer": "HorseLogic.decidePostflop wager rules (omahaRiverWhoContinuesRule, omahaRiverOpeningBetIsPricedOnWhoContinues)",
+        "note": "default-off omahaRiverOpeningBetIsPricedOnWhoContinues: a heads-up river opening bet by a middling hand did not beat the check on who continues (measured outcomes, errors included) and became the check",
+        "since": "2026-12-22"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_river_bet_priced_on_who_continues_checked"]
+  },
+  "omahaGameScope": true,
+  "omahaBasis": {
+    "kind": "priced",
+    "range": "no range model: who continues is measured. The Horse's share of the final pot when its river opening bet was answered (w), the share of such bets folded to (f0) and the part of the pot a check returned (v), by game, band of q (the exact share of his holdings that beat the hand, card removal exact), size class and position (HorseOmahaRiverWhoContinuesTables.json; public actions and outcomes, the betting Horse's own cards only to band its own decision, every opponent with no label)",
+    "equity": "w' = the measured share against the hands that continue, moved for HIS fold: W = w (1 - f0) hands continue and lose, Bf = max(0, (1 - c) - (1 - f0)(1 - w)) folded hands were better; a player who folds more folds W first, one who folds less continues with Bf first (HorseOmahaRiverWhoContinues.ts)",
+    "realization": "river showdown (no later street, no realization factor); the check's value is the measured chips a check returned in that position, bets after the check included",
+    "price": "gain = f fw P + (1 - f)(w' (P + 2B) - B) - v P against a margin = the root sum of squares of the gain's move over one standard error of w, v and f; f = the population cell's fold moved by his own lifetime river record shrunk at k = 3,000 answers; a value bet (w' > 0.5) is never changed; the bet becomes the check only when gain <= margin"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_river_bet_priced_on_who_continues_checked": {
+      "kind": "priced",
+      "range": "no range model: who continues is measured. The Horse's share of the final pot when its river opening bet was answered (w), the share of such bets folded to (f0) and the part of the pot a check returned (v), by game, band of q (the exact share of his holdings that beat the hand, card removal exact), size class and position (HorseOmahaRiverWhoContinuesTables.json; public actions and outcomes, the betting Horse's own cards only to band its own decision, every opponent with no label)",
+      "equity": "w' = the measured share against the hands that continue, moved for HIS fold: W = w (1 - f0) hands continue and lose, Bf = max(0, (1 - c) - (1 - f0)(1 - w)) folded hands were better; a player who folds more folds W first, one who folds less continues with Bf first (HorseOmahaRiverWhoContinues.ts)",
+      "realization": "river showdown (no later street, no realization factor); the check's value is the measured chips a check returned in that position, bets after the check included",
+      "price": "gain = f fw P + (1 - f)(w' (P + 2B) - B) - v P against a margin = the root sum of squares of the gain's move over one standard error of w, v and f; f = the population cell's fold moved by his own lifetime river record shrunk at k = 3,000 answers; a value bet (w' > 0.5) is never changed; the bet becomes the check only when gain <= margin"
+    }
+  },
+  "omahaClass": {
+    "cls": "priced",
+    "note": "the PLO4/PLO5/PLO6 cash heads-up river opening bet of a middling hand priced on who continues (measured outcomes of such bets and of the check; a bet becomes the check only when it does not beat it beyond the errors; default OFF)"
+  },
+  "costLaw": "engine/anOmahaRiverOpeningBetIsPricedOnWhoContinues.law.test.ts",
+  "shadowStage": {
+    "games": [4, 5],
+    "streets": ["river"]
+  },
+  "actedReceipts": {
+    "prefixes": ["omaha_river_bet_priced_on_who_continues_"]
+  },
+  "league": [
+    {
+      "name": "{variant}_omaha_river_opening_bet_is_priced_on_who_continues",
+      "variants": ["plo4", "plo5"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "omahaRiverBluffIsPricedOnBlockers": true,
+        "omahaRiverBluffIsPricedOnPeopleFolds": true,
+        "omahaRiverBluffIsPricedOnRangeAdvantage": true,
+        "omahaRiverOpeningBetIsPricedOnWhoContinues": true
+      },
+      "b": {
+        "omahaRiverBluffIsPricedOnBlockers": true,
+        "omahaRiverBluffIsPricedOnPeopleFolds": true,
+        "omahaRiverBluffIsPricedOnRangeAdvantage": true
+      }
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaRiverWhoContinues.ts": "the default-off river opening bet priced on who continues (PLO lead-24 omahabluff25, 2026-12-22, omahaRiverOpeningBetIsPricedOnWhoContinues): a heads-up PLO cash river bet by a middling hand becomes the check when measured outcomes, errors included, do not say it beats the check; pure, no clock, no random draw; off it is never called past its first line",
+    "src/engine/HorseOmahaRiverWhoContinuesTables.json": "the rolling outcome table behind HorseOmahaRiverWhoContinues.ts (server/scripts/omaha-river-who-continues-fit.ts, run by scripts/ops/horse-measured-table-refit.mjs --table omaha-river-who-continues)"
+  },
+  "measuredTables": {
+    "src/engine/HorseOmahaRiverWhoContinuesTables.json": {
+      "options": ["omahaRiverOpeningBetIsPricedOnWhoContinues"],
+      "whose": "pooled",
+      "measures": "heads-up PLO4/PLO5/PLO6 cash river opening decisions of Horses: the share of the final pot a bet returned when answered, the share of bets folded to, the part of the pot a folded-to bet and a check returned, by game, band of the bettor's hand (the exact share of holdings that beat it), size class and position; and the fold share to such bets by game and record size class (public actions and outcomes; every opponent, no label)",
+      "fitWindow": {
+        "from": "2026-12-09",
+        "to": "2026-12-22",
+        "recorded": "the table's fitWindow (2026-12-09 06:00Z .. 2026-12-22 06:00Z); declared in the option's bars (amendment A1) before the fit; a rolling two weeks"
+      },
+      "horseShare": 0.988,
+      "horseShareRecorded": "lane record omahabluff25 (development replay of Dec 15-21): 12679 of 12828 recorded heads-up river opening bets were answered by a Horse; the bettors are Horses by construction",
+      "playChangedBy": ["^(omaha|plo)"],
+      "fit": "omaha-river-who-continues"
+    }
+  }
+}

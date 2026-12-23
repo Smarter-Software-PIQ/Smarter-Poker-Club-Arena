@@ -1,0 +1,3 @@
+# tests/a-table-notification-stays-at-the-top-and-fix-display-works.law.test.tsx
+
+2026-12-23: TheRake reported that the Auto-Fit bar's "Fix Display" button appeared dead and that the Hand-For-Hand notification covered the entire screen during a live hand; owner direction also requires all popup notifications to anchor at the top of the page, never the bottom. `TournamentAnnouncementOverlay` renders `hand_for_hand` as a compact top-of-page banner (never full-screen blur), the `boundary-hold-banner` sits at the top edge, `Fix Display` runs `repairDisplay()`, dismisses the hint bar, and resyncs with `'Display Refreshed'` feedback without un-dismissing the hint, and `Toast`, `FirstRunPushPrompt`, and `ConsentPrompt` all anchor at the top of the page.

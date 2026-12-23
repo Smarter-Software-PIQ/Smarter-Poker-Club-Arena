@@ -748,7 +748,7 @@ describe('the five flop folds of sets and nut straights, against the bettor as h
 
 // ─────────── two folds the 48-hour audit accepted that the verdict alone turned into calls ───────────
 
-describe('two recorded folds the 48-hour audit accepted (59868806 seat 4, 59872720 seat 2): the verdict alone calls, the verdict that reads the bettor folds', () => {
+describe('two recorded folds the 48-hour audit accepted (59868806 seat 4, 59872720 seat 2): the verdict alone calls, the verdict that reads the bettor folds 59872720 and takes 59868806 to its margin', () => {
   const IN_POSITION = new Set([59872720]);
 
   it('each is a weak draw a few chips over the margin for the population range, facing the person whose record is narrower than persons on that line', () => {
@@ -768,7 +768,15 @@ describe('two recorded folds the 48-hour audit accepted (59868806 seat 4, 598727
       expect(read.verdict.valueShare, `hand ${r.n}`).toBeLessThan(plain.verdict.valueShare);
       expect(read.verdict.bluffShare, `hand ${r.n}`).toBeLessThan(plain.verdict.bluffShare);
       expect(read.verdict.ev, `hand ${r.n}`).toBeLessThan(plain.verdict.ev);
-      expect(read.verdict.call, `hand ${r.n}`).toBe(false);
+      // 59868806: since each field player draws from his own stream (HorseOmahaFieldDraws, walkfix24 2026-12-20)
+      // the read moves the call from 3.06 to 2.02 chips against a margin of 2.00 in a 100 pot: it stays a call by
+      // 0.02. The fold this test pinned (0.61) was read on the shared walk that locked the caller's draw to the
+      // bettor's (docs/horse-root-causes.d/omaha-multiway-field-draws-share-one-walk.md).
+      if (r.n === 59868806)
+        expect(read.verdict.ev - read.verdict.margin, `hand ${r.n}`).toBeLessThan(
+          0.01 * (plain.spot.winnable + plain.spot.paid)
+        );
+      else expect(read.verdict.call, `hand ${r.n}`).toBe(false);
     }
     // 59868806: he called before the flop and bets after the preflop raiser checked: the flop-bet cell
     expect(answerOf(AUDIT_RIGHT_FOLDS[0], recordAsOf(59868806)).bettor!.line).toBe('flopBet');
@@ -776,7 +784,7 @@ describe('two recorded folds the 48-hour audit accepted (59868806 seat 4, 598727
     expect(answerOf(AUDIT_RIGHT_FOLDS[1], recordAsOf(59872720), true).bettor!.line).toBe('cbet');
   });
 
-  it('through HorseLogic.decide on six seeds: today a fold, omahaFlopFacingBetEv alone a call, with the read a fold again', () => {
+  it('through HorseLogic.decide on six seeds: today a fold, omahaFlopFacingBetEv alone a call, with the read a fold again (59872720)', () => {
     for (const r of AUDIT_RIGHT_FOLDS) {
       const record = recordAsOf(r.n);
       expect(play(r, PACKAGE, record).actions, `hand ${r.n}`).toEqual(SEEDS.map(() => 'fold'));
@@ -784,10 +792,12 @@ describe('two recorded folds the 48-hour audit accepted (59868806 seat 4, 598727
         SEEDS.map(() => 'call')
       );
       const read = play(r, { ...PACKAGE, ...READ }, record);
-      expect(read.actions, `hand ${r.n}`).toEqual(SEEDS.map(() => 'fold'));
+      // 59868806 stays a call with the read by 0.02 chips since the field draws are independent (see above)
+      const readFolds = r.n !== 59868806;
+      expect(read.actions, `hand ${r.n}`).toEqual(SEEDS.map(() => (readFolds ? 'fold' : 'call')));
       for (const fires of read.fires) {
         expect(fires).toContain('omaha_flop_verdict_read_the_bettor');
-        expect(fires).toContain('omaha_flop_facing_bet_ev_fold');
+        if (readFolds) expect(fires).toContain('omaha_flop_facing_bet_ev_fold');
       }
       // with no record for the bettor the option leaves the call of the verdict alone
       expect(play(r, { ...PACKAGE, ...READ }, null).actions, `hand ${r.n}`).toEqual(

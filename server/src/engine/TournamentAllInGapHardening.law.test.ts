@@ -132,7 +132,7 @@ const MANAGER_BASE_SRC = readFileSync(
   'utf8'
 );
 
-describe('Root Cause 1: fn_f06_hand_number_state is prefetched in parallel inside prepareNextHand', () => {
+describe('Root Cause 1: F06 eligibility overlaps the roster inside prepareNextHand', () => {
   it('exposes installF06HandStatePrefetch and runs it concurrently with loadSeatedPlayers inside prepareNextHand', async () => {
     const f = fixture();
     expect(typeof f.engine.installF06HandStatePrefetch).toBe('function');
@@ -172,7 +172,7 @@ describe('Root Cause 1: fn_f06_hand_number_state is prefetched in parallel insid
 
     const prep = f.engine.prepareNextHand();
     await vi.advanceTimersByTimeAsync(10);
-    // All three independent preparation reads started in parallel without waiting for each other.
+    // Allocation, the eligibility hook and the roster start without waiting on one another.
     expect(events).toEqual(['alloc:start', 'state:start', 'roster:start']);
     releaseState();
     releaseRoster();
@@ -198,8 +198,12 @@ describe('Root Cause 1: fn_f06_hand_number_state is prefetched in parallel insid
   it('TournamentManagerBase wires installF06HandStatePrefetch alongside installF06HandAdmission with age guard and fallback', () => {
     expect(MANAGER_BASE_SRC).toContain('installF06HandStatePrefetch?.(');
     expect(MANAGER_BASE_SRC).toContain('PREPARED_F06_HAND_STATE_MAX_AGE_MS');
-    expect(MANAGER_BASE_SRC).toContain("candidateData.blocked_reason === 'source_excluded'");
-    expect(MANAGER_BASE_SRC).toContain('if (!refreshed) {');
+    expect(MANAGER_BASE_SRC).toContain("latest.blocked_reason === 'source_excluded'");
+    expect(MANAGER_BASE_SRC).toContain('admission.handNumber === handNumber');
+    expect(MANAGER_BASE_SRC).toContain('age <= PREPARED_F06_HAND_STATE_MAX_AGE_MS');
+    expect(MANAGER_BASE_SRC).toMatch(
+      /if \(!exact\) \{\s+const refreshed = await readFreshHandState\(\);/
+    );
   });
 
   it('prepareTimeBankReads error or staleness falls back cleanly inline with zero unhandled rejection', async () => {

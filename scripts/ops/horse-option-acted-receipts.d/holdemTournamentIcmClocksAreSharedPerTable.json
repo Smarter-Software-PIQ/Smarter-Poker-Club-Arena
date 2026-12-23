@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentIcmClocksAreSharedPerTable (do not edit by hand)",
+  "option": "holdemTournamentIcmClocksAreSharedPerTable",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": ["holdem_tournament_icm_clocks_shared_per_table_seen"],
+    "prefixes": ["holdem_tournament_icm_clocks_shared_per_table_"],
+    "unlessOn": []
+  }
+}

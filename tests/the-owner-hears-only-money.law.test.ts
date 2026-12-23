@@ -181,12 +181,16 @@ describe('the owner hears only money', () => {
     const owners = blocks.filter((b) => b.includes(ownerEmail)).map((b) => b.split('\n')[0].trim());
     expect(owners).toEqual(['email-delivery-loss']);
     expect(AM).not.toContain('receiver: email-engine-crash');
-    const deliveryLoss = AM.slice(
-      AM.indexOf('receiver: email-delivery-loss') - 300,
-      AM.indexOf('receiver: email-delivery-loss')
-    );
-    expect(deliveryLoss).toContain(
-      'alertname=~"PagerDeliveryFailing|WorldHubUnreachableFromMonitoring|DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|TlsCertificateExpiresWithin7Days"'
+    const deliveryLoss = [
+      ...AM.matchAll(
+        /- alertname=~"([^"]+)"\n\s+- severity="critical"\n\s+receiver: email-delivery-loss/g
+      ),
+    ]
+      .map((m) => m[1])
+      .join('|');
+    expect(AM.match(/receiver: email-delivery-loss/g)).toHaveLength(2);
+    expect(deliveryLoss).toBe(
+      'PagerDeliveryFailing|WorldHubUnreachableFromMonitoring|DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|TlsCertificateExpiresWithin7Days'
     );
     expect(deliveryLoss).not.toMatch(/Engine|Drill|Cutover/);
   });

@@ -1,0 +1,95 @@
+.promo-expiry-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin: 8px 0 10px;
+  padding: 10px 14px;
+  border: 1px solid #d49635;
+  background: #17120a;
+  color: #f3e5c7;
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.promo-expiry-banner__body {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.promo-expiry-banner__eyebrow {
+  color: #f6b94c;
+  font:
+    800 11px/1.2 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.promo-expiry-banner__copy {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #f3e5c7;
+}
+
+.promo-expiry-banner__copy strong {
+  color: #fff;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.promo-expiry-banner__link {
+  color: #6bc1ff;
+  text-decoration: underline;
+  font-weight: 600;
+}
+
+.promo-expiry-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.promo-expiry-banner__cta {
+  appearance: none;
+  min-height: 44px;
+  min-width: 88px;
+  padding: 0 14px;
+  border: 1px solid #f6b94c;
+  background: #f6b94c;
+  color: #100c05;
+  font:
+    800 12px/1 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.promo-expiry-banner__dismiss {
+  appearance: none;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 10px;
+  border: 1px solid rgb(246 185 76 / 40%);
+  background: transparent;
+  color: #f3e5c7;
+  font:
+    700 11px/1 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.promo-expiry-banner__cta:focus-visible,
+.promo-expiry-banner__dismiss:focus-visible {
+  outline: 2px solid #45adff;
+  outline-offset: 2px;
+}

@@ -4384,6 +4384,14 @@ jobs:
         working-directory: .
         run: python3 -B scripts/ci/test-a-promo-player-lightning-hand-settles-postgres.py
 
+      # Two hands at once in one Lightning instance, or one player held by one
+      # game twice, is a double deal; an ordinary evening on one host table is
+      # not (20261219003146). Red on the installed body, green after.
+      - name: A double deal is found inside Lightning and an ordinary evening is silent
+        if: matrix.shard == 2
+        working-directory: .
+        run: python3 -B scripts/ci/test-double-deal-detector-postgres.py
+
       # BLOCKING. Named explicitly so it is obvious in the job log which
       # regressions are being defended, and so deleting them is a visible diff.
       # PHASE 2 (2026-09-02): the restart gate's pins ride the named regression
@@ -5869,6 +5877,16 @@ jobs:
         env:
           LIVE_TURN_DIST: dist
         run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium
+
+      # The same build, watched frame by frame while the engine moves the
+      # player's seat: the old felt gives way to the whole new one, once, in a
+      # tournament and a must-move game, whichever answer lands first
+      # (2026-12-22, TheRake). Answered in the browser.
+      - name: Moved seat never flashes gate
+        if: matrix.partition == 'general' && matrix.shard == 2
+        env:
+          LIVE_TURN_DIST: dist
+        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/moved-seat.pw.ts tests/live-turn/arriving-at-a-table.pw.ts --project=chromium
 
       # if: always() because the preview is now started outside the step that
       # uses it, so nothing else will reap it - and an orphaned --strictPort

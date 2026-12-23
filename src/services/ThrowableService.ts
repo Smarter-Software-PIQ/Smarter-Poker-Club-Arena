@@ -21,7 +21,8 @@ import { isThrowableEventId } from '../throwables/identity';
  */
 
 import { supabase } from '../lib/supabase';
-import { resolveVipStatus } from '../utils/vipStatus';
+import { invalidateOwnProfileCache } from '../lib/ownProfile';
+import { readVipEntitlement } from './vipEntitlement';
 import stillManifest from '../throwables/stills.generated.json';
 
 const premiumStills: Record<string, Record<string, string>> = stillManifest;
@@ -1190,7 +1191,6 @@ export function getThrowableImageUrl(id: string, displayPx?: number): string {
   return url;
 }
 
-const VIP_FREE_THROWS_PER_MONTH = 500;
 const MEMBER_FREE_THROWS_PER_MONTH = 30;
 const DIAMOND_COST_PER_THROW = 1;
 
@@ -1259,25 +1259,16 @@ class ThrowableServiceClass {
   /** Check the current server-backed throw entitlement. */
   async getThrowAllowance(userId: string): Promise<ThrowAllowance> {
     try {
-      const [profileResult, packResult] = await Promise.all([
-        supabase
-          .from('profiles')
-          .select('is_vip, vip_tier, vip_expires_at')
-          .eq('id', userId)
-          .maybeSingle(),
+      const [entitlement, packResult] = await Promise.all([
+        readVipEntitlement(userId),
         supabase
           .from('feature_purchases')
           .select('uses_remaining, expires_at')
           .eq('user_id', userId)
           .eq('feature', 'throwable'),
       ]);
-      if (profileResult.error) throw profileResult.error;
-
       const now = Date.now();
-      const profile = profileResult.data;
-      if (!profile) throw new Error('Profile unavailable');
-      const vipStatus = resolveVipStatus(profile);
-      if (vipStatus === 'lifetime') {
+      if (entitlement.state === 'lifetime') {
         return {
           isVip: true,
           unlimited: true,
@@ -1295,23 +1286,23 @@ class ThrowableServiceClass {
         .filter((row) => !row.expires_at || Date.parse(row.expires_at) > now)
         .reduce((sum, row) => sum + Math.max(0, Number(row.uses_remaining) || 0), 0);
 
-      const isVip = vipStatus === 'vip';
+      const included = entitlement.allowances.throwable;
+      const isVip = entitlement.features.throwable === true && included !== undefined;
 
-      // Every member receives the calendar-month allowance; VIP raises it to 500.
-      const monthStart = new Date();
-      monthStart.setUTCDate(1);
-      monthStart.setUTCHours(0, 0, 0, 0);
-
-      const { count, error } = await supabase
-        .from('throw_usage')
-        .select('*', { count: 'exact', head: true })
-        .eq('user_id', userId)
-        .gte('created_at', monthStart.toISOString());
-
-      if (error || count === null) throw error || new Error('Allowance count unavailable');
-      const used = count;
-      const limit = isVip ? VIP_FREE_THROWS_PER_MONTH : MEMBER_FREE_THROWS_PER_MONTH;
-      const remaining = Math.max(0, limit - used);
+      let remaining = included?.remaining ?? 0;
+      if (!isVip) {
+        // Every member receives the calendar-month allowance.
+        const monthStart = new Date();
+        monthStart.setUTCDate(1);
+        monthStart.setUTCHours(0, 0, 0, 0);
+        const { count, error } = await supabase
+          .from('throw_usage')
+          .select('*', { count: 'exact', head: true })
+          .eq('user_id', userId)
+          .gte('created_at', monthStart.toISOString());
+        if (error || count === null) throw error || new Error('Allowance count unavailable');
+        remaining = Math.max(0, MEMBER_FREE_THROWS_PER_MONTH - count);
+      }
 
       return {
         isVip,
@@ -1373,6 +1364,7 @@ class ThrowableServiceClass {
       if (!atomicErr && atomic && typeof (atomic as any).success === 'boolean') {
         this.finishUse(requestKey, requestId);
         if ((atomic as any).success === true) {
+          invalidateOwnProfileCache(userId);
           return {
             success: true,
             requestId,

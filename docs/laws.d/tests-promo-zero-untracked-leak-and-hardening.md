@@ -1,0 +1,3 @@
+# tests/promo-zero-untracked-leak-and-hardening.law.test.ts
+
+Verifies that migration `20261221130000_promo_leaderboard_bounty_consolidation_and_expiry_reminders.sql` closes the promo-funded leaderboard payout play-through leak, consolidates multiple PKO freeroll wallet payouts per tournament into a single open grant with idempotent receipts, suppresses AI Horse push notifications while preserving accounting milestones, sends idempotent 7-day and 24-hour expiry reminders to human players inside the existing expiry sweep, and wires the native PostgreSQL 17 proof and zero-leak watchdog into `.github/workflows/promo-play-through.yml`.

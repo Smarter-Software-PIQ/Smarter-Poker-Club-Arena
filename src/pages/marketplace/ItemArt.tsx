@@ -14,7 +14,7 @@
 import { useId, useState } from 'react';
 import styles from '../MarketplacePage.module.css';
 
-const THROWABLE_COLLECTION_ART = `${import.meta.env.BASE_URL}images/marketplace/throwables/all-throwables-access-v1.png`;
+const THROWABLE_COLLECTION_ART = `${import.meta.env.BASE_URL}images/marketplace/throwables/all-throwables-access-v1-opt-v1.webp`;
 
 /**
  * The World Hub already publishes the approved photoreal Club Shop product

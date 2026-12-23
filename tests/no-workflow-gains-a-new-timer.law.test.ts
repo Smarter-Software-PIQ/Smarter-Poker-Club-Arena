@@ -108,6 +108,19 @@ const TIMERS: ReadonlyArray<readonly [string, string]> = [
   // moves them to Storage in verified pages. Retention whose schedule is the
   // product (CLAUDE.md 10.12); never a release timer.
   ['horse-cold-archive.yml', '35 10 * * *'],
+  // Owner order 2026-12-18 18:21 Chicago (Lightning prime time, "FULLY BUILD,
+  // FIX AND ENHANCE ... FULLY WIRED IN AND TESTED"): the prime-time evening is
+  // played on tonight's build at 3:17 PM Chicago, an hour and three quarters
+  // before the 5:00 PM window, because on 2026-12-18 nothing tested it before
+  // the evening. One rehearsal per Chicago day: the slot reader keeps the DST
+  // twin that is 3 PM there (21:17 UTC in CST, 20:17 UTC in CDT) and the :47
+  // tick is the backstop that stands down once that hour's rehearsal passed
+  // (GitHub delivers schedules late or not at all, as above). Read-only on
+  // production: a schema capture and one alert call; never a release timer.
+  ['lightning-afternoon-rehearsal.yml', '17 21 * * *'],
+  ['lightning-afternoon-rehearsal.yml', '47 21 * * *'],
+  ['lightning-afternoon-rehearsal.yml', '17 20 * * *'],
+  ['lightning-afternoon-rehearsal.yml', '47 20 * * *'],
 ];
 
 /** Blank YAML `#` comments, quote-aware so a trailing note keeps its value. */
@@ -180,8 +193,8 @@ describe('no workflow gains a new timer', () => {
 
   it('the surface is the size it was measured at', () => {
     expect(found).toHaveLength(TIMERS.length);
-    expect(TIMERS).toHaveLength(22);
-    expect(new Set(TIMERS.map(([f]) => f)).size).toBe(16);
+    expect(TIMERS).toHaveLength(26);
+    expect(new Set(TIMERS.map(([f]) => f)).size).toBe(17);
   });
 
   it('schema-manifest-refresh keeps the two that three other laws bound it to', () => {

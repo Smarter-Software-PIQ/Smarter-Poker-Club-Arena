@@ -96,6 +96,14 @@ it('notifies holders, keeps the daily limit and records every take-back reason',
     started = true;
 
     sql(file('tests/unit/fixtures/cashier-ticket-book.sql'));
+    const [setup, checks] = file('tests/unit/fixtures/cashier-roster-tickets.sql').split('BEGIN;');
+    sql(setup);
+    const inventory = file(
+      'supabase/migrations/20261220151038_cashier_roster_ticket_inventory.sql'
+    );
+    sql(inventory);
+    sql(inventory);
+    sql('BEGIN;' + checks);
     // The triggers refuse to install before the book (their preimage check).
     expect(() => sql(file(TRIGGERS))).toThrow(/TICKET_TRIGGERS_PRECONDITION/);
     for (let pass = 0; pass < 2; pass++) {
