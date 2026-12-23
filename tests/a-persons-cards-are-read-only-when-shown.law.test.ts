@@ -41,6 +41,7 @@ const HORSE_OWN = [
   'scripts/ops/horse-option-guard-replay.sh',
   'scripts/ops/horse-option-guard-v2-lib.mjs',
   'scripts/ops/horse-shown-hands-bias.py',
+  'server/scripts/holdem-tournament-cold-call-behind-fit/first-in-all-in-export.sql',
   'server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql',
 ];
 const SHOWN = [
@@ -52,6 +53,8 @@ const SHOWN = [
 const NET_ONLY = [
   'scripts/ops/horse-audit-own-cards.mjs',
   'scripts/ops/horse-exploit-report-lib.mjs',
+  // the measured-table pulls: chips put in and returned out of the facts row; cards only through horseOwnCardsSql
+  'scripts/ops/horse-measured-table-pull.mjs',
   'scripts/ops/horse-regime-and-tell-report-lib.mjs',
   'server/scripts/holdem-river-chop-and-raise-fit/fit.py',
 ];
