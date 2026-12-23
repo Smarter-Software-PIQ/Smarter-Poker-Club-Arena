@@ -8942,7 +8942,7 @@
       "period",
       "engine",
       "budget_diamonds",
-      "spent_diamonds",
+      "issued_before_ledger",
       "updated_at"
     ],
     "diamond_reward_catalog": [
