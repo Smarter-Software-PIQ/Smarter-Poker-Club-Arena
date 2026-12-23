@@ -123,4 +123,16 @@ describe('promo notices observe original financial authority', () => {
       /Promo Principal|Qualifying Fees|Original Grant|Play-Through Fees/
     );
   });
+  it('says the refund, chip review and support notices in plain words too', () => {
+    const plain = read(
+      'supabase/migrations/20261222235704_promo_refund_and_support_notices_say_it_in_plain_words.sql'
+    );
+    expect(plain).toContain('You Still Need To Pay The Same Fees To Cash Them Out.');
+    expect(plain).toContain("'Your Chip Review Is Finished'");
+    expect(plain).toContain("'Support Updated Your Promo Chips'");
+    const statements = plain.replace(/^\s*--.*$/gm, '');
+    expect(statements).not.toMatch(
+      /Play[- ]Through|Promo Grant|Sponsor|Source Review|Restrictions/
+    );
+  });
 });
