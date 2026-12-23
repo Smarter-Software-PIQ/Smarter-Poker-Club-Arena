@@ -1,9 +1,8 @@
 /**
  * THE PLAYER IS TOLD WHAT THE 24-HOUR RULE PAID (owner ruling 2026-12-22: a
  * won game left unplayed for a day is settled by the server at 1.5x its spin,
- * in chips). The notice prints only what the server states, mends its own
- * read, and until the server's reading door is installed it sends nothing and
- * shows nothing.
+ * in chips). The notice prints only what the server states and mends its own
+ * read. Reading and acknowledging go through the player's own two functions.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -17,7 +16,6 @@ vi.mock('../../src/components/wheel/WheelPrizeArt', () => ({
 
 import UnplayedGameNotice from '../../src/components/games/UnplayedGameNotice';
 import {
-  UNPLAYED_NOTICE_DOOR,
   UnplayedGameService,
   parseUnplayedSettlements,
   unplayedNoticeCopy,
@@ -105,14 +103,31 @@ describe('the sentence the player reads', () => {
   });
 });
 
-describe('until the server door is installed', () => {
-  it('sends nothing and shows nothing', async () => {
-    expect(UNPLAYED_NOTICE_DOOR).toBeNull();
+describe("the player's two server functions", () => {
+  it("reads this club's settlements and prints what the server answered", async () => {
+    rpc.mockResolvedValue({ data: { ok: true, notices: [row] }, error: null });
     render(<UnplayedGameNotice clubId={CLUB} />);
     await tick(0);
-    expect(rpc).not.toHaveBeenCalled();
+    expect(rpc.mock.calls).toEqual([['fn_diamond_spins_unplayed_notices', { p_club_id: CLUB }]]);
+    expect(
+      screen.getByText('Your Unplayed Diamond Plinko Paid 1.5x: 1.50 Chips')
+    ).toBeInTheDocument();
+    rpc.mockResolvedValue({ data: { ok: true, acknowledged: 1 }, error: null });
+    fireEvent.click(screen.getByRole('button', { name: 'Got It' }));
+    await tick(0);
+    expect(rpc).toHaveBeenLastCalledWith('fn_diamond_spins_unplayed_ack', {
+      p_club_id: CLUB,
+      p_ids: [row.id],
+    });
+  });
+
+  it('shows nothing when nothing was settled, and acknowledges nothing', async () => {
+    rpc.mockResolvedValue({ data: { ok: true, notices: [] }, error: null });
+    render(<UnplayedGameNotice clubId={CLUB} />);
+    await tick(0);
     expect(document.querySelector('[data-unplayed-notice]')).toBeNull();
-    expect(await UnplayedGameService.unseen(CLUB)).toEqual([]);
+    await UnplayedGameService.acknowledge(CLUB, []);
+    expect(rpc).toHaveBeenCalledTimes(1);
   });
 });
 
