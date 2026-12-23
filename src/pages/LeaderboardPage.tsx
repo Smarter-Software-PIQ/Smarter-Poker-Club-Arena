@@ -44,6 +44,7 @@ import { LeaderboardSettlementCard } from '../components/leaderboard/Leaderboard
 import {
   ChevronIcon,
   GoldTrophyIcon,
+  HeaderChevronWing,
   RankShield,
   SearchGlassIcon,
   StandingSparkline,
@@ -176,7 +177,7 @@ const METRIC_OPTIONS: {
 }[] = [
   {
     value: 'profit',
-    label: 'Profit',
+    label: 'Net Profit',
     description: 'Net Chips Won (Winnings Minus Invested)',
     globalSupported: true,
   },
@@ -246,11 +247,11 @@ const LEADERBOARD_TOUR: TutorialStep[] = [
 
 const PAGE_SIZE = 50;
 
-const PERIOD_OPTIONS: { value: LeaderboardPeriod; label: string }[] = [
-  { value: 'daily', label: 'Today' },
-  { value: 'weekly', label: 'This Week' },
-  { value: 'monthly', label: 'This Month' },
-  { value: 'all_time', label: 'All Time' },
+const PERIOD_OPTIONS: { value: LeaderboardPeriod; label: string; ariaLabel: string }[] = [
+  { value: 'daily', label: 'Daily', ariaLabel: 'Today' },
+  { value: 'weekly', label: 'Weekly', ariaLabel: 'This Week' },
+  { value: 'monthly', label: 'Monthly', ariaLabel: 'This Month' },
+  { value: 'all_time', label: 'All-Time', ariaLabel: 'All Time' },
 ];
 
 export default function LeaderboardPage() {
@@ -1654,6 +1655,10 @@ export default function LeaderboardPage() {
             <TrophyCrestIcon className="lb-crest-trophy" />
             <span className="lb-crest-line" />
           </div>
+          <div className="lb-title-wings" aria-hidden="true">
+            <HeaderChevronWing side="left" />
+            <HeaderChevronWing side="right" />
+          </div>
           <div className="lb-club-pill-row">
             <div className="lb-club-pill">
               <span className="lb-club-pill-prefix">{scope === 'global' ? 'Arena:' : 'Club:'}</span>
@@ -1681,100 +1686,8 @@ export default function LeaderboardPage() {
               )}
               {scope === 'my-clubs' && selectedClubCode && (
                 <span className="lb-club-pill-code" title={selectedClubCode}>
-                  {selectedClubCode}
+                  · {selectedClubCode}
                 </span>
-              )}
-            </div>
-          </div>
-
-          <div className="lb-utility-strip">
-            <div className="leaderboard-tabs" role="tablist" aria-label="Leaderboard Views">
-              <button
-                id="leaderboard-rankings-tab"
-                className={`tab-btn ${activeTab === 'rankings' ? 'active' : ''}`}
-                onClick={() => setActiveTab('rankings')}
-                onKeyDown={handleTabKeyDown}
-                role="tab"
-                aria-selected={activeTab === 'rankings'}
-                aria-controls="leaderboard-content-panel"
-                tabIndex={activeTab === 'rankings' ? 0 : -1}
-              >
-                Rankings
-              </button>
-              {scope === 'my-clubs' && (
-                <button
-                  id="leaderboard-tournaments-tab"
-                  className={`tab-btn ${activeTab === 'tournaments' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('tournaments')}
-                  onKeyDown={handleTabKeyDown}
-                  role="tab"
-                  aria-selected={activeTab === 'tournaments'}
-                  aria-controls="leaderboard-content-panel"
-                  tabIndex={activeTab === 'tournaments' ? 0 : -1}
-                >
-                  Tournament Stats
-                </button>
-              )}
-            </div>
-
-            <div className="filter-group scope-toggle">
-              <button
-                className={scope === 'my-clubs' ? 'active' : ''}
-                onClick={() => setScope('my-clubs')}
-                aria-pressed={scope === 'my-clubs'}
-              >
-                My Clubs
-              </button>
-              <button
-                className={scope === 'global' ? 'active' : ''}
-                onClick={() => setScope('global')}
-                aria-pressed={scope === 'global'}
-              >
-                Global
-              </button>
-            </div>
-
-            <div className="lb-control-actions">
-              {ownerToolsError && (
-                <button
-                  className="lb-action-btn"
-                  onClick={() => void loadUserClubs(() => isMountedRef.current)}
-                  title={enumToTitleCase(ownerToolsError)}
-                >
-                  Retry Owner Tools
-                </button>
-              )}
-              {settingsError && scope !== 'global' && activeTab === 'rankings' && (
-                <button
-                  className="lb-action-btn lb-action-prize"
-                  onClick={() => setSettingsReloadKey((value) => value + 1)}
-                  title={enumToTitleCase(settingsError)}
-                >
-                  Retry Prize Setup
-                </button>
-              )}
-              {canManagePrizes && scope !== 'global' && activeTab === 'rankings' && (
-                <button
-                  className="lb-action-btn lb-action-prize"
-                  onClick={() => {
-                    if (!settings) return;
-                    setEditingSettings(settings);
-                    setShowSettings(true);
-                  }}
-                  title="Set Up Leaderboard Prizes"
-                  disabled={settingsLoading || !settings}
-                >
-                  {settingsLoading
-                    ? 'Loading Prize Setup'
-                    : settings?.setup_complete
-                      ? 'Review Prize Setup'
-                      : 'Set Up Prizes'}
-                </button>
-              )}
-              {canExport && (
-                <button className="lb-action-btn" onClick={exportLeaderboard}>
-                  Export CSV
-                </button>
               )}
             </div>
           </div>
@@ -1837,7 +1750,7 @@ export default function LeaderboardPage() {
 
                     <div className="lb-standing-progress">
                       <div className="lb-progress-meta">
-                        <span>{standingProgress.label}</span>
+                        <span>{standingProgress.label}:</span>
                         <strong>{standingProgress.pct}%</strong>
                       </div>
                       <div
@@ -1851,7 +1764,9 @@ export default function LeaderboardPage() {
                         <div
                           className="lb-progress-fill"
                           style={{ width: `${standingProgress.pct}%` }}
-                        />
+                        >
+                          {standingProgress.pct > 0 && <span className="lb-progress-orb" />}
+                        </div>
                       </div>
                       <span className="lb-progress-caption">{standingProgress.caption}</span>
                     </div>
@@ -1989,6 +1904,7 @@ export default function LeaderboardPage() {
                         key={opt.value}
                         type="button"
                         className={`lb-timeframe-btn ${period === opt.value ? 'active' : ''}`}
+                        aria-label={opt.ariaLabel}
                         onClick={() => {
                           setPeriod(opt.value);
                           setPeriodOffset(0);
@@ -1998,53 +1914,6 @@ export default function LeaderboardPage() {
                         {opt.label}
                       </button>
                     ))}
-                  </div>
-                  <div className="lb-live-rail" aria-live="polite">
-                    <span>
-                      {isRefreshing
-                        ? 'Refreshing Board'
-                        : currentError
-                          ? 'Update Delayed'
-                          : `Updated ${lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
-                    </span>
-                    {windowLabel && (
-                      <span
-                        className="lb-window-label"
-                        title="The Snapshot This Period Is Measured From"
-                      >
-                        {windowLabel}
-                      </span>
-                    )}
-                    {period !== 'all_time' && (
-                      <div className="lb-period-stepper">
-                        <button
-                          type="button"
-                          className="lb-step-btn"
-                          onClick={() => setPeriodOffset((o) => o - 1)}
-                          title="Previous Period"
-                          aria-label="Previous Period"
-                        >
-                          Previous
-                        </button>
-                        <span>
-                          {periodOffset === 0
-                            ? 'Current'
-                            : periodOffset === -1
-                              ? 'Last'
-                              : `${Math.abs(periodOffset)} Periods Ago`}
-                        </span>
-                        <button
-                          type="button"
-                          className="lb-step-btn"
-                          onClick={() => setPeriodOffset((o) => Math.min(0, o + 1))}
-                          disabled={periodOffset >= 0}
-                          title="Next Period"
-                          aria-label="Next Period"
-                        >
-                          Next
-                        </button>
-                      </div>
-                    )}
                   </div>
                 </div>
               )}
@@ -2323,6 +2192,151 @@ export default function LeaderboardPage() {
                   />
                 </div>
               ) : null}
+            </div>
+
+            {/* ── SECONDARY BOARD CONTROLS (SCOPE, TABS, HISTORY STEPPER, OWNER TOOLS) ── */}
+            <div className="lb-secondary-deck">
+              <div className="lb-utility-strip">
+                <div className="leaderboard-tabs" role="tablist" aria-label="Leaderboard Views">
+                  <button
+                    id="leaderboard-rankings-tab"
+                    className={`tab-btn ${activeTab === 'rankings' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('rankings')}
+                    onKeyDown={handleTabKeyDown}
+                    role="tab"
+                    aria-selected={activeTab === 'rankings'}
+                    aria-controls="leaderboard-content-panel"
+                    tabIndex={activeTab === 'rankings' ? 0 : -1}
+                  >
+                    Rankings
+                  </button>
+                  {scope === 'my-clubs' && (
+                    <button
+                      id="leaderboard-tournaments-tab"
+                      className={`tab-btn ${activeTab === 'tournaments' ? 'active' : ''}`}
+                      onClick={() => setActiveTab('tournaments')}
+                      onKeyDown={handleTabKeyDown}
+                      role="tab"
+                      aria-selected={activeTab === 'tournaments'}
+                      aria-controls="leaderboard-content-panel"
+                      tabIndex={activeTab === 'tournaments' ? 0 : -1}
+                    >
+                      Tournament Stats
+                    </button>
+                  )}
+                </div>
+
+                <div className="filter-group scope-toggle">
+                  <button
+                    className={scope === 'my-clubs' ? 'active' : ''}
+                    onClick={() => setScope('my-clubs')}
+                    aria-pressed={scope === 'my-clubs'}
+                  >
+                    My Clubs
+                  </button>
+                  <button
+                    className={scope === 'global' ? 'active' : ''}
+                    onClick={() => setScope('global')}
+                    aria-pressed={scope === 'global'}
+                  >
+                    Global
+                  </button>
+                </div>
+
+                <div className="lb-control-actions">
+                  {ownerToolsError && (
+                    <button
+                      className="lb-action-btn"
+                      onClick={() => void loadUserClubs(() => isMountedRef.current)}
+                      title={enumToTitleCase(ownerToolsError)}
+                    >
+                      Retry Owner Tools
+                    </button>
+                  )}
+                  {settingsError && scope !== 'global' && activeTab === 'rankings' && (
+                    <button
+                      className="lb-action-btn lb-action-prize"
+                      onClick={() => setSettingsReloadKey((value) => value + 1)}
+                      title={enumToTitleCase(settingsError)}
+                    >
+                      Retry Prize Setup
+                    </button>
+                  )}
+                  {canManagePrizes && scope !== 'global' && activeTab === 'rankings' && (
+                    <button
+                      className="lb-action-btn lb-action-prize"
+                      onClick={() => {
+                        if (!settings) return;
+                        setEditingSettings(settings);
+                        setShowSettings(true);
+                      }}
+                      title="Set Up Leaderboard Prizes"
+                      disabled={settingsLoading || !settings}
+                    >
+                      {settingsLoading
+                        ? 'Loading Prize Setup'
+                        : settings?.setup_complete
+                          ? 'Review Prize Setup'
+                          : 'Set Up Prizes'}
+                    </button>
+                  )}
+                  {canExport && (
+                    <button className="lb-action-btn" onClick={exportLeaderboard}>
+                      Export CSV
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {activeTab === 'rankings' && (
+                <div className="lb-live-rail" aria-live="polite">
+                  <span>
+                    {isRefreshing
+                      ? 'Refreshing Board'
+                      : currentError
+                        ? 'Update Delayed'
+                        : `Updated ${lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
+                  </span>
+                  {windowLabel && (
+                    <span
+                      className="lb-window-label"
+                      title="The Snapshot This Period Is Measured From"
+                    >
+                      {windowLabel}
+                    </span>
+                  )}
+                  {period !== 'all_time' && (
+                    <div className="lb-period-stepper">
+                      <button
+                        type="button"
+                        className="lb-step-btn"
+                        onClick={() => setPeriodOffset((o) => o - 1)}
+                        title="Previous Period"
+                        aria-label="Previous Period"
+                      >
+                        Previous
+                      </button>
+                      <span>
+                        {periodOffset === 0
+                          ? 'Current'
+                          : periodOffset === -1
+                            ? 'Last'
+                            : `${Math.abs(periodOffset)} Periods Ago`}
+                      </span>
+                      <button
+                        type="button"
+                        className="lb-step-btn"
+                        onClick={() => setPeriodOffset((o) => Math.min(0, o + 1))}
+                        disabled={periodOffset >= 0}
+                        title="Next Period"
+                        aria-label="Next Period"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
