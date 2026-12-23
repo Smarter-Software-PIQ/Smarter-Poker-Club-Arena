@@ -575,7 +575,7 @@ describe('ThemeSettingsModal hardening', () => {
     const back = await screen.findByRole('button', {
       name: 'Golden Sunburst, Ownership Unavailable',
     });
-    expect(back).toBeDisabled();
+    await waitFor(() => expect(back).toBeDisabled());
     fireEvent.click(await screen.findByRole('button', { name: 'Try Again' }));
     expect(vip.refresh).toHaveBeenCalled();
 
@@ -583,7 +583,9 @@ describe('ThemeSettingsModal hardening', () => {
     Object.assign(vip, { isVIP: true, known: true });
     view.rerender(studio());
     expect(screen.queryByText('Purchases Could Not Be Verified')).not.toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Golden Sunburst' })).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Golden Sunburst' })).toBeEnabled()
+    );
     Object.assign(vip, { isVIP: false });
   });
 
