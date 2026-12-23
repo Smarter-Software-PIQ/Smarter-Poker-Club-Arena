@@ -9,7 +9,7 @@ import { DIAMOND_GAME_TITLES } from './utils/diamondGameTitles';
  */
 
 import { Suspense, useState, useEffect } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import ClubBrandRedirect from './components/common/ClubBrandRedirect';
 const SessionSummaryHost = lazyWithRetry(() => import('./components/session/SessionSummaryHost'));
@@ -395,6 +395,18 @@ function LoadingSpinner() {
  */
 function TableRouteSurface() {
   return null;
+}
+
+/**
+ * The legacy `/clubs/:clubId/jackpot` page ("The Pools" / promo-slice breakdown)
+ * is removed from all public forward-facing routes (owner direction, 2026-12-23).
+ * Any direct link or bookmark redirects to the club lobby and opens the live
+ * Bad Beat Jackpot modal (current pool, previous winners, qualifying hands).
+ */
+function ClubJackpotModalRedirect() {
+  const { clubId } = useParams<{ clubId: string }>();
+  if (!clubId) return <Navigate to="/" replace />;
+  return <Navigate to={`/clubs/${clubId}?bbj=1`} replace />;
 }
 
 // Imported from centralized storage keys
@@ -1938,10 +1950,20 @@ function FullApp() {
                   element={
                     <AuthGuard>
                       <ClubMemberGuard>
+                        <ClubJackpotModalRedirect />
+                      </ClubMemberGuard>
+                    </AuthGuard>
+                  }
+                />
+                <Route
+                  path="admin/clubs/:clubId/jackpot"
+                  element={
+                    <AuthGuard>
+                      <PlatformStaffGuard>
                         <PageErrorBoundary pageName="Bad Beat Jackpot">
                           <BadBeatJackpotPage />
                         </PageErrorBoundary>
-                      </ClubMemberGuard>
+                      </PlatformStaffGuard>
                     </AuthGuard>
                   }
                 />
