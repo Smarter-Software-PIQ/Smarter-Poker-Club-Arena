@@ -389,6 +389,7 @@ import {
   type EnginePublicPlayer,
 } from '../utils/mapEngineSnapshot';
 import { resolveHandForHandState, selectBoundaryHoldBanner } from '../utils/boundaryHoldBanner';
+import { heroHasLiveHandForBreakPopup } from '../utils/liveHandBreakGuard';
 import { useTournamentAddOnBreak } from '../hooks/useTournamentAddOnBreak';
 import {
   foldRevealed,
@@ -37076,14 +37077,26 @@ function LiveTablePage({
           gate a break would stack four identical full-screen dialogs on top
           of each other. The break is platform-wide, so the foreground tile
           speaks for all of them. */}
-      <MaintenanceBreakScreen
-        isVisible={maintenanceBreak.active && (!isMultiTable || isActive)}
-        phase={maintenanceBreak.phase}
-        breakEndsAtMs={maintenanceBreak.breakEndsAtMs}
-        reason={maintenanceBreak.reason}
-        minimized={maintenanceBreakClosed}
-        onMinimize={() => setMaintenanceBreakClosed(true)}
-      />
+      {(() => {
+        const heroSeatPlayer =
+          tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1] : null;
+        const heroHasLiveHand = heroHasLiveHandForBreakPopup({
+          isHandInProgress: tableState.isHandInProgress,
+          heroHandIsOver,
+          heroStatus: heroSeatPlayer?.status,
+          heroCardCount: heroSeatPlayer?.holeCards?.length ?? 0,
+        });
+        return (
+          <MaintenanceBreakScreen
+            isVisible={maintenanceBreak.active && (!isMultiTable || isActive) && !heroHasLiveHand}
+            phase={maintenanceBreak.phase}
+            breakEndsAtMs={maintenanceBreak.breakEndsAtMs}
+            reason={maintenanceBreak.reason}
+            minimized={maintenanceBreakClosed}
+            onMinimize={() => setMaintenanceBreakClosed(true)}
+          />
+        );
+      })()}
       {/* HIT AND RUN (owner 2026-11-06): the full-screen leave confirmation. */}
       {(lightningLeaveAfterHand.owed ?? hitRunConfirmHands ?? 0) > 0 && (
         <Suspense fallback={null}>
@@ -37196,6 +37209,16 @@ function LiveTablePage({
         bombGameId={lightningRoom?.clusterId ?? tableState.clusterId ?? tableId}
         isActive={isActive}
         tableVisible={isVisible}
+        heroHasLiveHand={heroHasLiveHandForBreakPopup({
+          isHandInProgress: tableState.isHandInProgress,
+          heroHandIsOver,
+          heroStatus:
+            tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1]?.status : null,
+          heroCardCount:
+            tableState.heroSeat > 0
+              ? (tableState.players[tableState.heroSeat - 1]?.holeCards?.length ?? 0)
+              : 0,
+        })}
         /* THE DIAMONDS-TO-CHIPS DOOR (Dan 2026-09-10). The club the player
            came in through, never the union that hosts the table: membership,
            and therefore the games' own admission check, is against that one.
