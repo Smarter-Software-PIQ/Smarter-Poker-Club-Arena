@@ -10,6 +10,7 @@
  */
 import { Suspense, useMemo, type ReactNode } from 'react';
 import StatsJump from './StatsJump';
+import StatsLock from './StatsLock';
 import { StatsTrend } from './StatsTrend';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import LeakPanel from '../../components/stats/LeakPanel';
@@ -20,7 +21,6 @@ import {
   formatCard,
   handDate,
   OVERVIEW_RATE_FIELDS,
-  STATS_FREE_LINE,
 } from './format';
 import StatsEvidenceLink from '../../components/stats/StatsEvidenceLink';
 import { buildStatsHandEvidencePath } from '../../lib/statsEvidenceNavigation';
@@ -30,7 +30,6 @@ import { reportError } from '../../utils/errorReporter';
 import { enumToTitleCase } from '../../utils/titleCase';
 import type { StatsContractMetadata } from '../../services/statsContract';
 import type { StatsScope } from '../../services/statsScope';
-import MemberLock from '../../components/vip/MemberLock';
 import {
   RANGES,
   type FullStats,
@@ -228,9 +227,7 @@ export default function AnalysisTab({
 
       <PanelBoundary name="Betting And Showdown Statistics" resetKey={panelResetKey}>
         {full?.locked_sections?.includes('play_rates') ? (
-          <MemberLock title="Betting And Showdown Statistics" free={STATS_FREE_LINE}>
-            3-Bet, C-Bet, WTSD And Aggression Come With VIP.
-          </MemberLock>
+          <StatsLock tab="analysis" />
         ) : (
           <AdvancedStatsSummary initialData={advancedInitialData} rangeLabel={rangeLabel} />
         )}

@@ -14,7 +14,7 @@ import PanelBoundary from '../../components/stats/PanelBoundary';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import { playerDisplayName } from '../../utils/playerDisplayName';
 import { StatRow } from './StatRow';
-import { NOT_YET_MEASURED, WITH_VIP, ratioOrUnmeasured, aggressionFactorLabel } from './format';
+import { NOT_YET_MEASURED, ratioOrUnmeasured, aggressionFactorLabel } from './format';
 import { RANGES, type FullStats, type OverallStats, type HandEvidenceFilter } from './types';
 import type { StatsMetricAvailabilityContract } from '../../services/statsContract';
 
@@ -160,14 +160,13 @@ export default function OverviewTab({
             number here. */}
           <StatRow
             label={aggressionFactorLabel(overall.aggression_factor_basis)}
+            vip={full?.locked_sections?.includes('play_rates')}
             value={
-              full?.locked_sections?.includes('play_rates')
-                ? WITH_VIP
-                : clubId && !metricAvailability.aggression_factor
-                  ? NOT_YET_MEASURED
-                  : ratioOrUnmeasured(overall.aggression_factor, overall.total_hands, (v) =>
-                      v.toFixed(1)
-                    )
+              clubId && !metricAvailability.aggression_factor
+                ? NOT_YET_MEASURED
+                : ratioOrUnmeasured(overall.aggression_factor, overall.total_hands, (v) =>
+                    v.toFixed(1)
+                  )
             }
             color="#c0e7ff"
           />

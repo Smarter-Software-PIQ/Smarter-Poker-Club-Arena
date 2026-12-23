@@ -589,10 +589,8 @@ export function normalizeFull(data: any): FullStats {
 
   const lt = data?.lifetime ?? {};
 
-  const locked = arr(data?.locked_sections).filter((x) => typeof x === 'string') as string[];
-
   return {
-    ...(locked.length ? { locked_sections: locked } : {}),
+    locked_sections: arr(data?.locked_sections),
     contract: normalizeStatsContractMetadata(data),
     window_days: typeof data?.window_days === 'number' ? data.window_days : null,
     lifetime: {

@@ -10,10 +10,9 @@
  */
 import './StatsReadouts.css';
 import { useState, type ReactNode } from 'react';
+import StatsLock from './StatsLock';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import type { FullStats, HandEvidenceFilter } from './types';
-import { STATS_FREE_LINE } from './format';
-import MemberLock from '../../components/vip/MemberLock';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
 const PositionWinRates = lazyWithRetry(() => import('../../components/stats/PositionWinRates'));
@@ -132,9 +131,7 @@ export default function PositionsTab({
           at the button is a leak no table of rates makes obvious. Pure
           presentation over full.positions, which is already loaded. */}
       {full?.locked_sections?.includes('positions') ? (
-        <MemberLock title="Position Stats" free={STATS_FREE_LINE}>
-          Win Rate, Hands And Shape By Position Come With VIP.
-        </MemberLock>
+        <StatsLock tab="positions" />
       ) : (
         <>
           <PanelBoundary name="Positional Shape" resetKey={panelResetKey}>

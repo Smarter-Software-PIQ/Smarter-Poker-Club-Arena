@@ -14,14 +14,8 @@ import { Suspense } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import { StatRow } from './StatRow';
-import MemberLock from '../../components/vip/MemberLock';
-import {
-  NOT_YET_MEASURED,
-  STATS_FREE_LINE,
-  WITH_VIP,
-  ratioOrUnmeasured,
-  aggressionFactorLabel,
-} from './format';
+import StatsLock from './StatsLock';
+import { NOT_YET_MEASURED, ratioOrUnmeasured, aggressionFactorLabel } from './format';
 import type { OverallStats } from './types';
 import type { StatsMetricAvailabilityContract } from '../../services/statsContract';
 import { formatRateEvidence, formatSampleEvidence } from './binomialConfidence';
@@ -73,7 +67,7 @@ export default function PerformanceTab({
   cashOpportunityError = null,
   onRetryCashOpportunities,
   onOpenCashEvidence,
-  ratesLocked = false,
+  ratesLocked,
 }: PerformanceTabProps) {
   const exactThreeBet = cashOpportunityStats?.opportunities.three_bet;
   const exactCbet = cashOpportunityStats?.opportunities.cbet_flop;
@@ -119,51 +113,39 @@ export default function PerformanceTab({
           />
           <StatRow
             label="3-Bet %"
+            vip={ratesLocked}
             value={
-              ratesLocked
-                ? WITH_VIP
-                : exactThreeBet
-                  ? threeBetMeasured
-                    ? `${((exactThreeBet.actions / exactThreeBet.opportunities) * 100).toFixed(1)}%`
-                    : NOT_YET_MEASURED
-                  : metricAvailability?.three_bet_percent !== true
-                    ? NOT_YET_MEASURED
-                    : `${(overall.three_bet_percent * 100).toFixed(1)}%`
+              exactThreeBet
+                ? threeBetMeasured
+                  ? `${((exactThreeBet.actions / exactThreeBet.opportunities) * 100).toFixed(1)}%`
+                  : NOT_YET_MEASURED
+                : metricAvailability?.three_bet_percent !== true
+                  ? NOT_YET_MEASURED
+                  : `${(overall.three_bet_percent * 100).toFixed(1)}%`
             }
             color="#c0e7ff"
-            evidence={
-              ratesLocked
-                ? undefined
-                : formatRateEvidence(
-                    exactThreeBet && threeBetMeasured
-                      ? exactThreeBet.actions / exactThreeBet.opportunities
-                      : overall.three_bet_percent,
-                    exactThreeBet?.opportunities ?? metricAvailability?.three_bet_opportunities,
-                    exactThreeBet
-                      ? threeBetMeasured
-                      : metricAvailability?.three_bet_percent === true
-                  )
-            }
+            evidence={formatRateEvidence(
+              exactThreeBet && threeBetMeasured
+                ? exactThreeBet.actions / exactThreeBet.opportunities
+                : overall.three_bet_percent,
+              exactThreeBet?.opportunities ?? metricAvailability?.three_bet_opportunities,
+              exactThreeBet ? threeBetMeasured : metricAvailability?.three_bet_percent === true
+            )}
           />
           <StatRow
             label="Fold To 3-Bet"
+            vip={ratesLocked}
             value={
-              ratesLocked
-                ? WITH_VIP
-                : metricAvailability?.fold_to_three_bet !== true
-                  ? NOT_YET_MEASURED
-                  : `${(overall.fold_to_three_bet * 100).toFixed(1)}%`
+              metricAvailability?.fold_to_three_bet !== true
+                ? NOT_YET_MEASURED
+                : `${(overall.fold_to_three_bet * 100).toFixed(1)}%`
             }
             color="#c0e7ff"
-            evidence={
-              ratesLocked
-                ? undefined
-                : formatRateEvidence(
-                    overall.fold_to_three_bet,
-                    metricAvailability?.fold_to_three_bet_opportunities,
-                    metricAvailability?.fold_to_three_bet === true
-                  )
-            }
+            evidence={formatRateEvidence(
+              overall.fold_to_three_bet,
+              metricAvailability?.fold_to_three_bet_opportunities,
+              metricAvailability?.fold_to_three_bet === true
+            )}
           />
         </div>
       </section>
@@ -175,73 +157,58 @@ export default function PerformanceTab({
         <div className="stats-rate-grid">
           <StatRow
             label="C-Bet Flop"
+            vip={ratesLocked}
             value={
-              ratesLocked
-                ? WITH_VIP
-                : exactCbet
-                  ? cbetMeasured
-                    ? `${((exactCbet.actions / exactCbet.opportunities) * 100).toFixed(1)}%`
-                    : NOT_YET_MEASURED
-                  : metricAvailability?.cbet_flop !== true
-                    ? NOT_YET_MEASURED
-                    : `${(overall.cbet_flop * 100).toFixed(1)}%`
+              exactCbet
+                ? cbetMeasured
+                  ? `${((exactCbet.actions / exactCbet.opportunities) * 100).toFixed(1)}%`
+                  : NOT_YET_MEASURED
+                : metricAvailability?.cbet_flop !== true
+                  ? NOT_YET_MEASURED
+                  : `${(overall.cbet_flop * 100).toFixed(1)}%`
             }
             color="#c0e7ff"
-            evidence={
-              ratesLocked
-                ? undefined
-                : formatRateEvidence(
-                    exactCbet && cbetMeasured
-                      ? exactCbet.actions / exactCbet.opportunities
-                      : overall.cbet_flop,
-                    exactCbet?.opportunities ?? metricAvailability?.cbet_flop_opportunities,
-                    exactCbet ? cbetMeasured : metricAvailability?.cbet_flop === true
-                  )
-            }
+            evidence={formatRateEvidence(
+              exactCbet && cbetMeasured
+                ? exactCbet.actions / exactCbet.opportunities
+                : overall.cbet_flop,
+              exactCbet?.opportunities ?? metricAvailability?.cbet_flop_opportunities,
+              exactCbet ? cbetMeasured : metricAvailability?.cbet_flop === true
+            )}
           />
           <StatRow
             label="WTSD"
+            vip={ratesLocked}
             value={
-              ratesLocked
-                ? WITH_VIP
-                : metricAvailability?.wtsd !== true
-                  ? NOT_YET_MEASURED
-                  : `${(overall.wtsd * 100).toFixed(1)}%`
+              metricAvailability?.wtsd !== true
+                ? NOT_YET_MEASURED
+                : `${(overall.wtsd * 100).toFixed(1)}%`
             }
             color="#c0e7ff"
-            evidence={
-              ratesLocked
-                ? undefined
-                : formatRateEvidence(
-                    overall.wtsd,
-                    metricAvailability?.wtsd_opportunities,
-                    metricAvailability?.wtsd === true
-                  )
-            }
+            evidence={formatRateEvidence(
+              overall.wtsd,
+              metricAvailability?.wtsd_opportunities,
+              metricAvailability?.wtsd === true
+            )}
           />
           {/* See the Overview tab: the provable empty sample is "no hands". */}
           <StatRow
             label={aggressionFactorLabel(overall.aggression_factor_basis)}
+            vip={ratesLocked}
             value={
-              ratesLocked
-                ? WITH_VIP
-                : metricAvailability?.aggression_factor !== true
-                  ? NOT_YET_MEASURED
-                  : ratioOrUnmeasured(overall.aggression_factor, overall.total_hands, (v) =>
-                      v.toFixed(1)
-                    )
-            }
-            color="#c0e7ff"
-            evidence={
-              ratesLocked
-                ? undefined
-                : formatSampleEvidence(
-                    metricAvailability?.aggression_factor_denominator,
-                    'Passive Action',
-                    'Passive Actions',
-                    metricAvailability?.aggression_factor === true
+              metricAvailability?.aggression_factor !== true
+                ? NOT_YET_MEASURED
+                : ratioOrUnmeasured(overall.aggression_factor, overall.total_hands, (v) =>
+                    v.toFixed(1)
                   )
             }
+            color="#c0e7ff"
+            evidence={formatSampleEvidence(
+              metricAvailability?.aggression_factor_denominator,
+              'Passive Action',
+              'Passive Actions',
+              metricAvailability?.aggression_factor === true
+            )}
           />
           <StatRow
             label="Showdown Win %"
@@ -306,11 +273,7 @@ export default function PerformanceTab({
         </PanelBoundary>
       )}
 
-      {ratesLocked && (
-        <MemberLock title="Advanced Stats" free={STATS_FREE_LINE}>
-          3-Bet, C-Bet, WTSD, Aggression, Steals, Squeezes And Every Street Come With VIP.
-        </MemberLock>
-      )}
+      {ratesLocked && <StatsLock tab="performance" />}
       {isOwnProfile && !ratesLocked && (
         <PanelBoundary name="Cash Intelligence" resetKey={panelResetKey}>
           <Suspense

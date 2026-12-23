@@ -131,7 +131,7 @@ describe('advanced stats the server withheld', () => {
     );
     expect(screen.getByTestId('member-lock').textContent).toContain('Always Free');
     unmount();
-    expect(normalizeFull({ positions: [] }).locked_sections).toBeUndefined();
+    expect(normalizeFull({ positions: [] }).locked_sections).toEqual([]);
   });
 
   it('says With VIP for a withheld rate and keeps the headline', () => {
