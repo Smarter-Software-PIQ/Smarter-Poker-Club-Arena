@@ -1038,7 +1038,7 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
     }
   });
 
-  it('CA-P5-2: tournament showdowns (>=3000ms hold) pre-warm load_seats at hold tail once settlement completes, invalidate on pause/stale, and skip pre-warm on fold holds or in-flight settlement', async () => {
+  it('CA-P5-2: tournament fold & showdown holds (>=900ms) pre-warm load_seats at hold tail once settlement completes, invalidate on pause/stale, and skip pre-warm on clipped (<900ms) holds or still-running settlement', async () => {
     vi.useFakeTimers();
     const t0 = 1_797_910_000_000;
     vi.setSystemTime(t0);
@@ -1101,41 +1101,52 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
     e.refreshRakeConfig = vi.fn(async () => {});
     e.refreshDealingHalt = vi.fn(async () => {});
 
-    // 1) Fold hold (1850 ms < 3000 ms): must NOT pre-warm.
-    const cancelFold = e.scheduleShowdownLoadSeatsPrewarm(1850);
-    await vi.advanceTimersByTimeAsync(2000);
-    cancelFold();
+    // 1a) Clipped short hold (500 ms < 900 ms): must NOT pre-warm.
+    const cancelShort = e.scheduleShowdownLoadSeatsPrewarm(500);
+    await vi.advanceTimersByTimeAsync(600);
+    cancelShort();
     expect(seatQueryCount).toBe(0);
+
+    // 1b) Fold hold (1850 ms >= 900 ms) with settlement complete: pre-warms at 1850 - 650 = 1200 ms,
+    // and readNextHandInputs() consumes it with zero extra table_seats round trip (2026-12-23 02:46Z fix).
+    const cancelFold = e.scheduleShowdownLoadSeatsPrewarm(1850);
+    await vi.advanceTimersByTimeAsync(1199);
+    expect(seatQueryCount).toBe(0);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(seatQueryCount).toBe(1);
+    cancelFold();
+    expect(await e.readNextHandInputs()).toHaveLength(2);
+    expect(seatQueryCount).toBe(1);
 
     // 2) Showdown hold (4750 ms) with settlement STILL in flight: must NOT pre-warm prematurely.
     e.postHandTasksPromise = new Promise(() => {});
     const cancelBusy = e.scheduleShowdownLoadSeatsPrewarm(4750);
     await vi.advanceTimersByTimeAsync(4750);
     cancelBusy();
-    expect(seatQueryCount).toBe(0);
+    expect(seatQueryCount).toBe(1);
 
     // 3) Showdown hold (4750 ms) with settlement complete: pre-warms at 4750 - 650 = 4100 ms,
     // and readNextHandInputs() reuses that single call without firing a second table_seats read.
     e.postHandTasksPromise = null;
     const cancelShowdown = e.scheduleShowdownLoadSeatsPrewarm(4750);
     await vi.advanceTimersByTimeAsync(4099);
-    expect(seatQueryCount).toBe(0);
-    await vi.advanceTimersByTimeAsync(2);
     expect(seatQueryCount).toBe(1);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(seatQueryCount).toBe(2);
     cancelShowdown();
 
     const loaded = await e.readNextHandInputs();
     expect(loaded).toHaveLength(2);
-    expect(seatQueryCount).toBe(1);
+    expect(seatQueryCount).toBe(2);
 
     // 4) Stale pre-warm (> 1500 ms old) is discarded and readNextHandInputs() fetches fresh.
     const cancelStale = e.scheduleShowdownLoadSeatsPrewarm(4750);
     await vi.advanceTimersByTimeAsync(4150);
     cancelStale();
-    expect(seatQueryCount).toBe(2);
+    expect(seatQueryCount).toBe(3);
     vi.setSystemTime(Date.now() + 2000);
     await e.readNextHandInputs();
-    expect(seatQueryCount).toBe(3);
+    expect(seatQueryCount).toBe(4);
     expect(fromSpy).toHaveBeenCalled();
   });
 
