@@ -1,5 +1,12 @@
 import { rememberBonus, clearPendingBonus, PriorBonusPending } from './diamondBonusRecovery';
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
+
+function safeInvalidateOwnProfile(userId?: string): void {
+  if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+    ownProfileMod.invalidateOwnProfileCache(userId);
+  }
+}
 import { reportError } from '../utils/errorReporter';
 import {
   bonusAdded,
@@ -458,6 +465,7 @@ export const DiamondBonusService = {
     }
     forgetSends(input.commitId);
     clearPendingBonus(userId, input);
+    safeInvalidateOwnProfile(userId);
     return data;
   },
   async plinkoProgress(clubId: string): Promise<PlinkoProgress | null> {
@@ -489,6 +497,7 @@ export const DiamondBonusService = {
       throw new BonusRefusal(reply.error ?? 'The Drop Could Not Be Released');
     const progress = parsePlinkoProgress(data);
     if (progress.award_id !== awardId) throw new Error('The Plinko Award Could Not Be Verified');
+    safeInvalidateOwnProfile();
     return progress;
   },
   async latest(clubId: string, game: BonusGame): Promise<unknown | null> {

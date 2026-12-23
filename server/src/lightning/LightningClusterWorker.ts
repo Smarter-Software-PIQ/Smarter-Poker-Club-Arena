@@ -592,6 +592,7 @@ export class LightningClusterWorker {
    * The freed player (when named) is remembered for the idle-deadline pass.
    */
   wake(playerId?: string): void {
+    this.lastPassUnderpopulated = false;
     if (playerId) this.noteIdle(playerId);
     if (!this.running || this.stopped || this.config.workerMode !== 'form') return;
     // A draining (or held) Cluster forms nothing, so a freed player is no reason to run.

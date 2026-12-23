@@ -490,7 +490,28 @@ interface PassiveLobbyInFlightEntry {
 const PASSIVE_LOBBY_IN_FLIGHT_MAX_AGE_MS = 10_000;
 let passiveLobbyGeneration = 0;
 const passiveLobbyInFlight = new Map<string, PassiveLobbyInFlightEntry>();
+const knownLobbyGameIds = new Set<string>();
+const tableIdToLobbyGameId = new Map<string, string>();
 let passiveLobbyBusWired = false;
+let ambientPassiveLobbyViewerId: string | null | undefined = undefined;
+
+/**
+ * Run a 1-argument `fetchCashGameLobby(gameId)` call inside an ambient passive
+ * coalescing scope so existing callers/mocks asserting the single-argument call
+ * signature still coalesce onto active passive `(viewerId, gameId)` flights.
+ */
+export function withPassiveCashGameLobbyScope<T>(
+  viewerId: string | null | undefined,
+  fn: () => Promise<T>
+): Promise<T> {
+  const prev = ambientPassiveLobbyViewerId;
+  ambientPassiveLobbyViewerId = viewerId ?? null;
+  try {
+    return fn();
+  } finally {
+    ambientPassiveLobbyViewerId = prev;
+  }
+}
 
 function hasActiveLobbyBusListener(eventName: string): boolean {
   const busAny = masterBus as unknown as {
@@ -531,30 +552,63 @@ export function invalidateCashGameLobbyInFlight(gameId?: string): void {
     passiveLobbyInFlight.clear();
     return;
   }
-  const suffix = `\0${gameId}`;
+  const resolvedGameId = tableIdToLobbyGameId.get(gameId) ?? gameId;
+  const suffix = `\0${resolvedGameId}`;
+  let deleted = 0;
   for (const key of passiveLobbyInFlight.keys()) {
     if (key.endsWith(suffix)) {
       passiveLobbyInFlight.delete(key);
+      deleted += 1;
     }
+  }
+  // When called with a tableId before any lobby snapshot mapped tableId -> gameId,
+  // fail closed by detaching active passive flights rather than risking a stale join.
+  if (deleted === 0 && !knownLobbyGameIds.has(resolvedGameId)) {
+    passiveLobbyInFlight.clear();
   }
 }
 
 async function rawFetchCashGameLobby(gameId: string): Promise<CashGameLobby> {
+  if (gameId) {
+    knownLobbyGameIds.add(gameId);
+    if (knownLobbyGameIds.size > 256) {
+      const oldest = knownLobbyGameIds.values().next().value;
+      if (oldest !== undefined) knownLobbyGameIds.delete(oldest);
+    }
+  }
   const { data, error } = await supabase.rpc('fn_cash_game_lobby', { p_game_id: gameId });
   if (error) throw error;
-  return data as CashGameLobby;
+  const lobby = data as CashGameLobby;
+  const canonicalGameId = lobby?.game?.id || gameId;
+  if (canonicalGameId && Array.isArray(lobby?.tables)) {
+    for (const tbl of lobby.tables) {
+      if (tbl?.id) {
+        tableIdToLobbyGameId.set(tbl.id, canonicalGameId);
+        if (tableIdToLobbyGameId.size > 512) {
+          const oldestTbl = tableIdToLobbyGameId.keys().next().value;
+          if (oldestTbl !== undefined) tableIdToLobbyGameId.delete(oldestTbl);
+        }
+      }
+    }
+  }
+  return lobby;
 }
 
 export async function fetchCashGameLobby(
   gameId: string,
   options?: FetchCashGameLobbyOptions
 ): Promise<CashGameLobby> {
+  const ambientViewer = ambientPassiveLobbyViewerId;
+  const isPassive =
+    options?.passive === true || (options?.passive === undefined && ambientViewer !== undefined);
+  const resolvedViewerId =
+    options?.viewerId !== undefined ? options.viewerId : (ambientViewer ?? null);
   ensureCashGameLobbyBusInvalidators();
-  if (!options?.passive) {
+  if (!isPassive) {
     return rawFetchCashGameLobby(gameId);
   }
   const now = Date.now();
-  const key = `${options.viewerId ?? ''}\0${gameId}`;
+  const key = `${resolvedViewerId ?? ''}\0${gameId}`;
   const existing = passiveLobbyInFlight.get(key);
   if (
     existing &&
@@ -565,7 +619,7 @@ export async function fetchCashGameLobby(
     return existing.promise;
   }
   let flightPending = true;
-  const ownerCheck = options.isOwnerActive;
+  const ownerCheck = options?.isOwnerActive;
   const generation = passiveLobbyGeneration;
   const entry: PassiveLobbyInFlightEntry = {
     generation,

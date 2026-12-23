@@ -17,6 +17,7 @@ import {
   subscribePlayerSessionRevocations,
   subscribePlayerAccessRevocations,
 } from './services/PlayerSessionAccess.js';
+import { invalidateHttpAuthCacheForUser } from './http/auth.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * SMARTER POKER GAME SERVER — 24/7 Server-Side Game Engine (bootstrap only)
@@ -277,6 +278,7 @@ if (gameServer.getRollingHandoff()) {
 }
 const unsubscribePlayerRevocations = subscribePlayerSessionRevocations(
   (userId) => {
+    invalidateHttpAuthCacheForUser(userId);
     void Promise.all([
       engineWs.revokePlayerSessions(userId),
       channelWs.revokePlayerSessions(userId),
@@ -291,6 +293,7 @@ const unsubscribePlayerRevocations = subscribePlayerSessionRevocations(
 );
 const unsubscribePlayerAccessRevocations = subscribePlayerAccessRevocations({
   onClubAccessRevoked: (userId, clubId) => {
+    invalidateHttpAuthCacheForUser(userId);
     engineWs.recheckUserTableAccess(userId);
     channelWs.revokeClubAccess(userId, clubId);
   },

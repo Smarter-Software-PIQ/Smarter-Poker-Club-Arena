@@ -155,6 +155,13 @@ function summarizeSamples(
 
 export class NextHandGapRecorder {
   private samples: NextHandGapSample[] = [];
+  private mutationGen = 0;
+  private cachedSnapshot: {
+    gen: number;
+    nowMs: number;
+    secondBucket: number;
+    value: NextHandGapSnapshot;
+  } | null = null;
 
   constructor(private readonly restMs: number) {}
 
@@ -162,9 +169,43 @@ export class NextHandGapRecorder {
     this.samples.push(sample);
     if (this.samples.length > MAX_SAMPLES)
       this.samples.splice(0, this.samples.length - MAX_SAMPLES);
+    this.mutationGen++;
+  }
+
+  private static cloneSnapshot(src: NextHandGapSnapshot): NextHandGapSnapshot {
+    return {
+      ...src,
+      phaseP50Ms: { ...src.phaseP50Ms },
+      phaseP90Ms: { ...src.phaseP90Ms },
+      phaseP95Ms: { ...src.phaseP95Ms },
+      byMode: {
+        cash: {
+          ...src.byMode.cash,
+          phaseP50Ms: { ...src.byMode.cash.phaseP50Ms },
+          phaseP90Ms: { ...src.byMode.cash.phaseP90Ms },
+          phaseP95Ms: { ...src.byMode.cash.phaseP95Ms },
+        },
+        tournament: {
+          ...src.byMode.tournament,
+          phaseP50Ms: { ...src.byMode.tournament.phaseP50Ms },
+          phaseP90Ms: { ...src.byMode.tournament.phaseP90Ms },
+          phaseP95Ms: { ...src.byMode.tournament.phaseP95Ms },
+        },
+      },
+      slowest: src.slowest.map((s) => ({ ...s, phases: { ...s.phases } })),
+    };
   }
 
   snapshot(now: number = Date.now()): NextHandGapSnapshot {
+    const secondBucket = Math.floor(now / 1000);
+    if (
+      this.cachedSnapshot !== null &&
+      this.cachedSnapshot.gen === this.mutationGen &&
+      now >= this.cachedSnapshot.nowMs &&
+      secondBucket === this.cachedSnapshot.secondBucket
+    ) {
+      return NextHandGapRecorder.cloneSnapshot(this.cachedSnapshot.value);
+    }
     const cutoff = now - WINDOW_MS;
     this.samples = this.samples.filter((s) => s.at >= cutoff);
     const all = summarizeSamples(this.samples, this.restMs);
@@ -176,7 +217,7 @@ export class NextHandGapRecorder {
     }
     const { plain: _cashPlain, ...cash } = summarizeSamples(cashSamples, this.restMs);
     const { plain: _tournPlain, ...tournament } = summarizeSamples(tournamentSamples, this.restMs);
-    return {
+    const computed: NextHandGapSnapshot = {
       samples: all.samples,
       restMs: this.restMs,
       p50Ms: all.p50Ms,
@@ -198,5 +239,12 @@ export class NextHandGapRecorder {
         .map((s) => ({ ...s, phases: { ...s.phases } })),
       windowMs: WINDOW_MS,
     };
+    this.cachedSnapshot = {
+      gen: this.mutationGen,
+      nowMs: now,
+      secondBucket,
+      value: computed,
+    };
+    return NextHandGapRecorder.cloneSnapshot(computed);
   }
 }

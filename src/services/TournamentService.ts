@@ -47,6 +47,8 @@ import { SPIN_TIERS, SPIN_FREQ_DENOMINATOR } from '../config/spinSpec';
 import { supabase, getAuthUser } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { announceTicketsChanged } from '../hooks/useHeldTicketCount';
+import { invalidateTournamentStandingsCache } from './tournamentStandingsCache';
+import { invalidateTournamentHudSummaryCache } from './readTournamentHudSummary';
 import {
   readTournamentFormat,
   isSeatFirstTournamentFormat,
@@ -260,6 +262,16 @@ export function registerReasonText(reason: string | undefined): string {
   return REGISTER_REASON_TEXT[reason ?? ''] ?? `Could not register (${reason ?? 'unknown'})`;
 }
 
+/**
+ * A registration refusal that keeps the server's reason beside the sentence
+ * (BUG-8D358E96, 2026-12-23). A bare Error lost it, so a player refused by the
+ * maintenance freeze was filed as a plain ERROR and PlayersRefusedDuringFreeze
+ * never counted him.
+ */
+function registerRefusal(reason: string | undefined): Error {
+  return Object.assign(new Error(registerReasonText(reason)), { reason });
+}
+
 function unregisterReasonText(reason: string | undefined): string {
   return UNREGISTER_REASON_TEXT[reason ?? ''] ?? `Could not unregister (${reason ?? 'unknown'})`;
 }
@@ -328,6 +340,7 @@ export interface TournamentUnregisterResult {
   refundedDiamonds?: number;
   /** The Diamond wallet after the refund, when the receipt carried it. */
   diamondsAfter?: number;
+  tournamentId?: string;
 }
 
 /** A committed refusal is different from an unknown transport outcome. */
@@ -364,6 +377,7 @@ type TournamentUnregisterRpcResponse = {
   asset?: unknown;
   refunded_diamonds?: unknown;
   diamonds_after?: unknown;
+  tournament_id?: unknown;
 };
 
 function unregisterNumber(value: unknown): number | null {
@@ -406,6 +420,9 @@ export function parseTournamentUnregisterResult(
       returnedTicketValue: 0,
       refundedDiamonds,
       ...(diamondsAfter !== null && Number.isSafeInteger(diamondsAfter) ? { diamondsAfter } : {}),
+      ...(typeof response.tournament_id === 'string' && response.tournament_id.length > 0
+        ? { tournamentId: response.tournament_id }
+        : {}),
     };
   }
   const refundedChips = unregisterNumber(response?.refunded_chips);
@@ -423,7 +440,13 @@ export function parseTournamentUnregisterResult(
   ) {
     throw new Error('Tournament unregistration returned an invalid settlement receipt');
   }
-  return { refundedChips, returnedTicketValue };
+  return {
+    refundedChips,
+    returnedTicketValue,
+    ...(typeof response.tournament_id === 'string' && response.tournament_id.length > 0
+      ? { tournamentId: response.tournament_id }
+      : {}),
+  };
 }
 
 type TournamentUnregisterRpcCall = (
@@ -1746,7 +1769,7 @@ class TournamentService {
       );
       throw new Error('Could Not Check For A Tournament Ticket. No Chips Were Charged.');
     }
-    if (!res.ok) throw new Error(registerReasonText(res.reason));
+    if (!res.ok) throw registerRefusal(res.reason);
     if (res.ticket_id === null) return null;
 
     const ticketId = typeof res.ticket_id === 'string' ? res.ticket_id.trim() : '';
@@ -1952,7 +1975,7 @@ class TournamentService {
       } | null;
       const registrationId = res?.registration_id;
       // Maintenance break refusal is definitive (2026-10-16).
-      if (isPlatformFrozenError(rpcError)) throw new Error(registerReasonText('platform_frozen'));
+      if (isPlatformFrozenError(rpcError)) throw registerRefusal('platform_frozen');
       const ticketRefusal = freeBuyTicketRefusalReason(rpcError);
       if (ticketRefusal) throw new Error(registerReasonText(ticketRefusal));
       // The entry guard refused a seat held for an invited friend: say so.
@@ -1971,7 +1994,7 @@ class TournamentService {
             : 'Could Not Confirm Tournament Registration. Please Refresh Before Trying Again.'
         );
       }
-      if (res?.ok === false) throw new Error(registerReasonText(res.reason));
+      if (res?.ok === false) throw registerRefusal(res.reason);
       if (
         res?.ok !== true ||
         typeof registrationId !== 'string' ||
@@ -2206,6 +2229,8 @@ class TournamentService {
         announceTicketsChanged();
       }
       announceDiamondRefund(result);
+      invalidateTournamentStandingsCache(result.tournamentId);
+      invalidateTournamentHudSummaryCache(result.tournamentId);
       return result;
     });
   }
@@ -2849,6 +2874,8 @@ class TournamentService {
         return { newStack, tableId: receipt.table_id, seatNumber: Number(receipt.seat_number) };
       }
     );
+    invalidateTournamentStandingsCache(tournamentId);
+    invalidateTournamentHudSummaryCache(tournamentId);
     masterBus.emit('BALANCE_UPDATED', { source: 'tournament_rebuy', userId });
 
     /* The browser-side "broadcast rebuy event" that used to sit here was
@@ -2953,6 +2980,8 @@ class TournamentService {
         return confirmedTournamentPurchaseStack(data, 'addon');
       }
     );
+    invalidateTournamentStandingsCache(tournamentId);
+    invalidateTournamentHudSummaryCache(tournamentId);
     masterBus.emit('BALANCE_UPDATED', { source: 'tournament_addon', userId });
 
     /* The browser-side add-on broadcast was removed with the rebuy one

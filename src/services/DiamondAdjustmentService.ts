@@ -20,6 +20,7 @@
  * nothing, so a retried click is safe.
  */
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 
 export type DiamondAdjustmentTargetKind = 'diamond_wallet' | 'diamond_house';
 export type DiamondCorrectionSource = 'diamond_house' | 'new_issuance';
@@ -168,12 +169,21 @@ export async function settleDiamondAdjustment(
     throw new Error('Invalid Adjustment Receipt');
   }
   const amount = whole(answer.amount, 'Amount');
+  const targetKind = text(answer.target_kind, 'Target') as DiamondAdjustmentTargetKind;
+  const targetId = typeof answer.target_id === 'string' ? answer.target_id : null;
+  if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+    if (targetKind === 'diamond_wallet' && targetId) {
+      ownProfileMod.invalidateOwnProfileCache(targetId);
+    } else {
+      ownProfileMod.invalidateOwnProfileCache();
+    }
+  }
   return {
     ok: true,
     replayed: answer.replayed === true,
     adjustmentId: text(answer.adjustment_id, 'Id'),
-    targetKind: text(answer.target_kind, 'Target') as DiamondAdjustmentTargetKind,
-    targetId: typeof answer.target_id === 'string' ? answer.target_id : null,
+    targetKind,
+    targetId,
     amount,
     direction: amount < 0 ? 'debit' : 'credit',
     source: text(answer.source, 'Source') as DiamondCorrectionSource,

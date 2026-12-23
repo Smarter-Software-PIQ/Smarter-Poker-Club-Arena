@@ -35,6 +35,7 @@ import { fmt, fmtChips } from '../utils/format';
 import { jackpotChips } from '../utils/jackpotExact';
 import { reportError } from '../utils/errorReporter';
 import { useTournamentRegistration } from '../hooks/useTournamentRegistration';
+import { useEntryFreeze } from '../hooks/useEntryFreeze';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { ArenaReadings } from '../components/ops/ArenaOps';
 import GameCreationActions from '../components/club/GameCreationActions';
@@ -134,6 +135,7 @@ interface BBJPool {
 export default function UnionGamesPage() {
   useReturnToPlace();
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration();
+  const { label: entryHeld } = useEntryFreeze();
 
   const { user } = useAuthUser();
   const toast = useToast();
@@ -670,10 +672,12 @@ export default function UnionGamesPage() {
                       <>
                         <button
                           onClick={() => handleRegister(t.id)}
-                          disabled={isRegisteringMtt || unregisteringId === t.id}
+                          disabled={
+                            isRegisteringMtt || unregisteringId === t.id || entryHeld !== undefined
+                          }
                           className={styles.btnRegister}
                         >
-                          {isRegisteringMtt ? 'Registering...' : 'Register'}
+                          {isRegisteringMtt ? 'Registering...' : (entryHeld ?? 'Register')}
                         </button>
                         <button
                           onClick={() => handleUnregister(t.id)}
@@ -689,11 +693,12 @@ export default function UnionGamesPage() {
                         disabled={
                           isRegisteringMtt ||
                           unregisteringId === t.id ||
+                          entryHeld !== undefined ||
                           isTournamentEntryUnavailable(t, t.current_players ?? 0)
                         }
                         className={styles.btnRegister}
                       >
-                        {isRegisteringMtt ? 'Registering...' : 'Late Register'}
+                        {isRegisteringMtt ? 'Registering...' : (entryHeld ?? 'Late Register')}
                       </button>
                     ) : null}
                   </div>
