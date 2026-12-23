@@ -40,8 +40,8 @@ Plinko and cards count from the win: a Plinko result is already sealed, and a ca
 
 Two readers knew only `pending`, `starting` and `redeemed`:
 
-- `fn_wheel_bonus_state` served every award to the game page, whose parser refuses any other status. One expired award among a player's last 50 would have left him on "Reconnecting To Your Wheel Award" for that game, with a new award waiting. It now serves no expired award, so cached and native clients need no change, and an old link to one answers "no award".
-- `fn_wheel_v2_welcome_spent` counted every award that is not redeemed at its full reservation. One of the two awards paid on the first run is a welcome spin: it would have held 256.00 chips of the welcome budget after paying 1.50. It now counts what was paid.
+- `fn_wheel_bonus_state` served every award to the game page, whose parser refuses any other status. One expired award among a player's last 50 would have left him on "Reconnecting To Your Wheel Award" for that game, with a new award waiting. It now serves no expired award, so cached and native clients need no change, and an old link to one answers "no award". That function also quotes the game, so the migration does not restate it: it patches three filters into production's md5-pinned text and holds the result to a declared md5. No payout input is named or changed.
+- `fn_wheel_v2_welcome_spent` counted every award that is not redeemed at its full reservation. An expired welcome award would have gone on holding all of it for the rest of the budget's period (7 days today), leaving less for other new players. It now counts what was paid. The welcome award expired on the first run is older than that period, so it changes nothing today.
 
 Both cases fail in the isolated test without the change.
 

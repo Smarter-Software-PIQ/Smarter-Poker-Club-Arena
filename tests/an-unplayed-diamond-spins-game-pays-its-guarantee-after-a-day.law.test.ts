@@ -240,10 +240,14 @@ describe('an unplayed Diamond Spins game pays its guarantee after a day', () => 
   });
 
   it('serves no expired award to a game page, whose parser knows only pending and redeemed', () => {
-    const state = functionBody(sql, 'fn_wheel_bonus_state');
+    const patch = sql.slice(sql.indexOf('DO $patch$'), sql.indexOf('$patch$;'));
     // Both reads of the player's awards leave it out: the award itself and the list.
-    expect(state.match(/AND status<>'expired'/g)).toHaveLength(2);
-    expect(state).toContain("x.status='expired') THEN RETURN");
+    expect(patch).toContain("AND status<>'expired' AND (p_award_id IS NULL OR id=p_award_id)");
+    expect(patch).toContain("AND game=p_game AND status<>'expired' ORDER BY");
+    expect(patch).toContain("x.status='expired') THEN RETURN");
+    // Each filter is found exactly once in production's pinned body, and no quote is restated here.
+    expect(patch).toContain('<> 1 THEN');
+    expect(sql).not.toMatch(/FUNCTION\s+public\.fn_wheel_bonus_state\(p_club_id/);
     const parser = readFileSync(
       resolve(__dirname, '../src/services/WheelBonusEntryService.ts'),
       'utf8'
