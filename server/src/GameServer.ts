@@ -6048,6 +6048,12 @@ export class GameServer {
     return teardown;
   }
 
+  /** The last teardown step that finished, for the deadline's own row (stdout goes with the container). */
+  private lastShutdownStep: { step: string; atMs: number } | null = null;
+  getLastShutdownStep(): { step: string; atMs: number } | null {
+    return this.lastShutdownStep;
+  }
+
   private async performStop(
     tournamentManagersAtFence: Array<[string, TournamentManager]>,
     externalOwnership?: Promise<ExternalShutdownOwnershipResult>
@@ -6066,6 +6072,7 @@ export class GameServer {
         `[GameServer] shutdown step ${step} took ${now - shutdownStepStartedAt}ms (${now - shutdownStartedAt}ms since shutdown began)`
       );
       shutdownStepStartedAt = now;
+      this.lastShutdownStep = { step, atMs: now - shutdownStartedAt };
     };
     type OwnedStopResult =
       | { service: string; status: 'fulfilled' }

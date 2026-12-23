@@ -715,6 +715,10 @@ async function performShutdown(): Promise<void> {
   // is deliberately fatal: a missed deadline exits 1 and lets the supervisor
   // recover; only the completed ownership-release path may exit 0.
   const hardDeadline = setTimeout(() => {
+    // Name where it stood: run 51256224468 missed this deadline and the row
+    // said only that it had, because the step times went to a lost stdout.
+    // In detail only: read-scoped-runtime-errors.py matches the message whole.
+    const last = gameServer.getLastShutdownStep();
     const error = new Error(
       `[GameServer] graceful shutdown exceeded ${SHUTDOWN_DEADLINE_MS}ms before ownership release`
     );
@@ -724,7 +728,7 @@ async function performShutdown(): Promise<void> {
       event: 'shutdown_deadline',
       message: error.message,
       error,
-      detail: { deadlineMs: SHUTDOWN_DEADLINE_MS },
+      detail: { deadlineMs: SHUTDOWN_DEADLINE_MS, lastFinishedStep: last },
     });
     console.error(error.message);
     void flushEngineLifecycleLogs(500).finally(() => process.exit(1));
