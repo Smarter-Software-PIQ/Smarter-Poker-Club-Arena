@@ -309,6 +309,8 @@ export class MuxTableSocket {
   private warmSeq = -1;
   private warmBytes = 0;
   private warmStateAt = 0;
+  /** Who the held state is waiting on, kept through its deltas. */
+  private warmActor: string | null = null;
   private stateProbe: MuxStateProbe | null = null;
   private stateProbeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -393,6 +395,17 @@ export class MuxTableSocket {
     }
   }
 
+  /**
+   * The player a warm table is waiting on right now, or null. The snapshot
+   * alone would answer for the moment it was sent; a turn that begins while
+   * the table is still warming arrives as a delta (2026-12-22).
+   */
+  peekWarmActor(): string | null {
+    return this.warmFrames?.length && Date.now() - this.warmStateAt <= 15_000
+      ? this.warmActor
+      : null;
+  }
+
   /** @internal Transfer a bounded, contiguous state stream to the real client. */
   takeWarmState(): string[] {
     const frames = Date.now() - this.warmStateAt <= 15_000 ? (this.warmFrames ?? []) : [];
@@ -441,6 +454,7 @@ export class MuxTableSocket {
         if (frame.type === 'SNAPSHOT' && Number.isFinite(frame.seq) && frame.state) {
           if (this.warmFrames.length > 0 && frame.seq < this.warmSeq) return;
           this.warmFrames = raw.length <= 262_144 ? [raw] : [];
+          this.warmActor = frame.state.current_player || null;
           this.warmBytes = raw.length;
           this.warmSeq = frame.seq;
           this.warmStateAt = Date.now();
@@ -454,6 +468,9 @@ export class MuxTableSocket {
             this.warmBytes + raw.length <= 262_144
           ) {
             this.warmFrames.push(raw);
+            for (const op of Array.isArray(frame.patch) ? frame.patch : [])
+              if (op?.path === '/current_player')
+                this.warmActor = op.op === 'remove' ? null : op.value || null;
             this.warmBytes += raw.length;
             this.warmSeq = frame.seq;
             this.warmStateAt = Date.now();
@@ -750,6 +767,11 @@ class EngineSocketMuxImpl {
   isSubscribed(tableId: string): boolean {
     const f = this.facades.get(tableId);
     return !!f && f.readyState !== 3; /* CLOSED */
+  }
+
+  /** The player a warm subscription's table is waiting on, or null. */
+  peekWarmActor(tableId: string): string | null {
+    return this.facades.get(tableId)?.peekWarmActor() ?? null;
   }
 
   /** The state a warm subscription holds for this table, for a first paint. */

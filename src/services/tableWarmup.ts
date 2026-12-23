@@ -380,6 +380,11 @@ export function peekWarmTableState(tableId: string | null | undefined): EngineSn
     : null;
 }
 
+/** The player a warmed table's engine is waiting on right now, or null. */
+export function warmTableActor(tableId: string): string | null {
+  return engineSocketMux.peekWarmActor(tableId);
+}
+
 /**
  * The in-flight (or settled) roster read for a warmed table, so TablePage's
  * prefetch can await the read already in progress instead of starting another.

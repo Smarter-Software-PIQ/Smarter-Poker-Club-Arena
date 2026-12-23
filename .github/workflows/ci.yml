@@ -5886,7 +5886,7 @@ jobs:
         if: matrix.partition == 'general' && matrix.shard == 2
         env:
           LIVE_TURN_DIST: dist
-        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/moved-seat.pw.ts --project=chromium
+        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/moved-seat.pw.ts tests/live-turn/arriving-at-a-table.pw.ts --project=chromium
 
       # if: always() because the preview is now started outside the step that
       # uses it, so nothing else will reap it - and an orphaned --strictPort
