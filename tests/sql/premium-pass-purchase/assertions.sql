@@ -94,6 +94,9 @@ BEGIN
   u := pg_temp.player(5, 500, true, NULL);
   b := public.fn_purchase_premium_pass(u, 'daily_unlock_all', gen_random_uuid());
   PERFORM pg_temp.ok('a VIP with no end date is refused', b->>'code' = 'VIP_INCLUDED' AND pg_temp.books(u) = '500/0/0/0');
+  UPDATE public.profiles SET vip_tier = 'lifetime', vip_expires_at = now() - interval '1 day' WHERE id = u;
+  b := public.fn_purchase_premium_pass(u, 'lives', gen_random_uuid());
+  PERFORM pg_temp.ok('a Lifetime VIP is refused whatever the date says', b->>'code' = 'VIP_INCLUDED' AND pg_temp.books(u) = '500/0/0/0');
   u := pg_temp.player(6, 500, true, now() - interval '1 second');
   b := public.fn_purchase_premium_pass(u, 'lives', gen_random_uuid());
   PERFORM pg_temp.ok('a lapsed VIP can buy', (b->>'success')::boolean AND pg_temp.books(u) = '475/1/1/1', b::text);

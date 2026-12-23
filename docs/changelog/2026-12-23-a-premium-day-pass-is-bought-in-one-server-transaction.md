@@ -26,6 +26,9 @@ charges were moved to a server route at the time. The pass purchase was missed.
   active-pass refusal, debit through `deduct_diamonds` and the pass row in one
   transaction. A repeated request id gets its first receipt. There is no refund
   path, because there is no moment when a player is charged without a pass.
+- Whoever already has the features is refused before any debit: VIP, Lifetime, the
+  free first week, or an unexpired pass. The function asks `fn_vip_entitlement`
+  (migration `20261223065216`) once it is installed; the two install in either order.
 - `digital_purchase_receipts` accepts the kind `premium_pass`.
 - Both functions are `service_role` only. No browser role gained any right.
 - The pass keys are not rows of `feature_pricing`: a player may call

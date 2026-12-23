@@ -116,6 +116,7 @@ DECLARE
   v_pass     record;
   v_profile  record;
   v_active   record;
+  v_state    text;
   v_deduct   jsonb;
   v_expires  timestamptz;
   v_result   jsonb;
@@ -158,7 +159,7 @@ BEGIN
   -- Read without a row lock. deduct_diamonds takes the profile lock, once and at
   -- its own strength; taking a weaker one here first would be a lock upgrade on a
   -- hot row. What could change in between is settled after the debit, below.
-  SELECT p.is_vip, p.vip_expires_at, COALESCE(p.diamonds, 0) AS diamonds
+  SELECT p.is_vip, p.vip_tier, p.vip_expires_at, COALESCE(p.diamonds, 0) AS diamonds
     INTO v_profile
     FROM public.profiles p
    WHERE p.id = p_user_id;
@@ -167,12 +168,23 @@ BEGIN
       'error', 'Player Not Found');
   END IF;
 
-  -- The same test the gate runs (checkServerFeatureAccess in World Hub), so a
-  -- member who is already let in is never sold the way in.
-  IF v_profile.is_vip IS TRUE
-     AND (v_profile.vip_expires_at IS NULL OR v_profile.vip_expires_at > now()) THEN
+  -- Whoever already has the features is never sold them. fn_vip_entitlement
+  -- (20261223065216) is the one answer to who that is and also knows the free first
+  -- week. It installs separately, in either order, so it is asked by name once it
+  -- is there; until then the profile answers.
+  IF to_regprocedure('public.fn_vip_entitlement(uuid,timestamptz)') IS NOT NULL THEN
+    EXECUTE 'SELECT e.state FROM public.fn_vip_entitlement($1, now()) e' INTO v_state USING p_user_id;
+  END IF;
+  IF v_state IN ('lifetime', 'vip')
+     OR (v_profile.is_vip IS TRUE
+         AND (v_profile.vip_tier IS NOT DISTINCT FROM 'lifetime'
+              OR v_profile.vip_expires_at IS NULL OR v_profile.vip_expires_at > now())) THEN
     RETURN jsonb_build_object('success', false, 'code', 'VIP_INCLUDED',
       'error', 'Your VIP Membership Already Includes This');
+  END IF;
+  IF v_state = 'trial' THEN
+    RETURN jsonb_build_object('success', false, 'code', 'FREE_WEEK_ACTIVE',
+      'error', 'You Do Not Need A Pass During Your Free Week');
   END IF;
 
   SELECT a.feature_key, a.expires_at
@@ -232,7 +244,8 @@ BEGIN
   -- waited for it undoes the purchase; the retry is told VIP_INCLUDED.
   PERFORM 1 FROM public.profiles p
    WHERE p.id = p_user_id AND p.is_vip IS TRUE
-     AND (p.vip_expires_at IS NULL OR p.vip_expires_at > now());
+     AND (p.vip_tier IS NOT DISTINCT FROM 'lifetime'
+          OR p.vip_expires_at IS NULL OR p.vip_expires_at > now());
   IF FOUND THEN
     RAISE EXCEPTION 'the player became a VIP during a premium pass purchase';
   END IF;
@@ -258,7 +271,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public.fn_purchase_premium_pass(uuid, text, uuid) IS
-  'Buys one World Hub premium pass in one transaction: price from fn_premium_pass_catalog, debit through deduct_diamonds as a spend, the premium_feature_access row and the receipt. A repeated request id gets its first receipt. Refuses a VIP, an unexpired pass and a short balance. service_role only: the API names the buyer from the session.';
+  'Buys one World Hub premium pass in one transaction: price from fn_premium_pass_catalog, debit through deduct_diamonds as a spend, the premium_feature_access row and the receipt. A repeated request id gets its first receipt. Refuses a VIP, a player on the free first week, an unexpired pass and a short balance. service_role only: the API names the buyer from the session.';
 
 REVOKE ALL ON FUNCTION public.fn_premium_pass_catalog() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_purchase_premium_pass(uuid, text, uuid) FROM PUBLIC, anon, authenticated;

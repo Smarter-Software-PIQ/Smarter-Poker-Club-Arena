@@ -138,7 +138,7 @@ afterAll(() => {
 describe('fn_purchase_premium_pass', () => {
   it('sells, replays and refuses as the rules say', () => {
     const notices = file(`${FIXTURES}/assertions.sql`);
-    expect(notices.match(/NOTICE: {2}ok /g)).toHaveLength(25);
+    expect(notices.match(/NOTICE: {2}ok /g)).toHaveLength(26);
   }, 60_000);
 
   const newPlayer = (id: string) =>
@@ -198,5 +198,33 @@ describe('fn_purchase_premium_pass', () => {
     await committed;
     expect(books(id)).toBe('100/0/0');
     expect(await buyHolding(id, 'lives', request, 0)).toMatchObject({ code: 'VIP_INCLUDED' });
+  }, 30_000);
+
+  it('asks fn_vip_entitlement once it is installed, before any debit', async () => {
+    // The signature of migration 20261223065216, answering what the test says.
+    query(`CREATE TABLE public.fixture_entitlement (user_id uuid PRIMARY KEY, state text);
+      CREATE FUNCTION public.fn_vip_entitlement(p_user_id uuid, p_at timestamptz DEFAULT now())
+       RETURNS TABLE(state text, is_vip boolean, starts_at timestamptz, ends_at timestamptz,
+                     features jsonb, allowances jsonb, meter_source text, meter_key text,
+                     metered_from timestamptz, pass_ends_at timestamptz)
+       LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'public' AS $$
+        SELECT f.state, false, null::timestamptz, null::timestamptz, null::jsonb, null::jsonb,
+               null::text, null::text, null::timestamptz, null::timestamptz
+          FROM public.fixture_entitlement f WHERE f.user_id = p_user_id $$`);
+    const cases = [
+      ['trial', 'FREE_WEEK_ACTIVE'],
+      ['vip', 'VIP_INCLUDED'],
+      ['lifetime', 'VIP_INCLUDED'],
+      ['none', undefined],
+    ] as const;
+    for (const [n, [state, code]] of cases.entries()) {
+      const id = `00000000-0000-4000-8000-00000000030${n}`;
+      newPlayer(id);
+      query(`INSERT INTO public.fixture_entitlement VALUES ('${id}', '${state}')`);
+      const answer = await buyHolding(id, 'lives', `5555555${n}-5555-4555-8555-555555555555`, 0);
+      expect(answer.code, state).toBe(code);
+      expect(answer.success, state).toBe(code === undefined);
+      expect(books(id), state).toBe(code ? '100/0/0' : '75/1/1');
+    }
   }, 30_000);
 });
