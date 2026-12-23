@@ -1821,8 +1821,8 @@ export function accumulateHorseNets(input: HorseReviewInput): void {
       // carries that tournament's authority (see bindToProcessRoot).
       netFlushTimer = setInterval(
         bindToProcessRoot(() => {
-          void flushHorseNets().catch((err: unknown) =>
-            reportError(err, 'HorseHandReview.netFlush')
+          void runInBackgroundDbLane('horse_daily_nets_flush', () => flushHorseNets()).catch(
+            (err: unknown) => reportError(err, 'HorseHandReview.netFlush')
           );
         }),
         NET_FLUSH_MS
@@ -2198,10 +2198,10 @@ export const recordHorseHandReviews: (input: HorseReviewInput) => Promise<void> 
           bindToProcessRoot(() => {
             // supabase-js builders are PromiseLike without .catch — wrap in a
             // real Promise so the rejection handler exists and is typed.
-            void (async () => {
+            void runInBackgroundDbLane('horse_hand_review_prune', async () => {
               const { error: perr } = await supabase.rpc('sp_prune_horse_hand_reviews');
               if (perr) reportError(new Error(perr.message), 'HorseHandReview.prune');
-            })()
+            })
               .catch((err: unknown) => reportError(err, 'HorseHandReview.prune'))
               // RECEIPT RETENTION (20261008041150). The replay receipts are
               // pruned after the reviews, in their own statement: the review
@@ -2210,10 +2210,12 @@ export const recordHorseHandReviews: (input: HorseReviewInput) => Promise<void> 
               // The receipt prune removes at most 25,000 receipts whose review
               // row is gone and whose hand is past the 30-day publication
               // horizon, so it runs whether or not the review prune succeeded.
-              .then(async () => {
-                const { error: rerr } = await supabase.rpc('sp_prune_horse_hand_review_receipts');
-                if (rerr) reportError(new Error(rerr.message), 'HorseHandReview.prune_receipts');
-              })
+              .then(() =>
+                runInBackgroundDbLane('horse_hand_review_prune', async () => {
+                  const { error: rerr } = await supabase.rpc('sp_prune_horse_hand_review_receipts');
+                  if (rerr) reportError(new Error(rerr.message), 'HorseHandReview.prune_receipts');
+                })
+              )
               .catch((err: unknown) => reportError(err, 'HorseHandReview.prune_receipts'));
           }),
           10 * 60 * 1000

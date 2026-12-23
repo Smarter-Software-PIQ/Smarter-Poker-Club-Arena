@@ -1,5 +1,6 @@
 import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
 import { createLayoutPassBudget } from './layoutPassBudget';
+import { createFixedPoint, tablePicture } from './tablePicture';
 import {
   enlargeMobileAvatars,
   enlargeMobileFrames,
@@ -58,6 +59,9 @@ import {
 type SettledCardRow = { translate: string; width: string; step: string };
 
 /** Layout belongs to the table that paints it; no global selectors or game-state writes. */
+/** Clocks count down for a whole turn and move nothing else. */
+const CLOCKS = '.seat__timer-ring, .seat__timer-wipe, .seat__timer-ink';
+
 export function useProtectedCardLayout(
   root: RefObject<HTMLDivElement | null>,
   revision: string,
@@ -97,6 +101,9 @@ export function useProtectedCardLayout(
     const page = scaler?.closest('.table-page');
     if (!scaler || !page) return;
     let active = true;
+    /** The next pass was asked for by something the table's picture cannot show. */
+    let mustPlace = false;
+    const fixedPoint = createFixedPoint();
     const observedCardAnimations = new WeakSet<Animation>();
     const tournamentSideCaptions = new Set<HTMLElement>();
     const clearTournamentSideCaptions = () => {
@@ -799,9 +806,14 @@ export function useProtectedCardLayout(
       scaler,
       page as HTMLElement,
       opponentArt.current,
-      () => schedule()
+      () => {
+        // The portrait solver's own state moved on; the picture cannot show it.
+        mustPlace = true;
+        schedule();
+      }
     );
     let paintReady = false;
+    let ranToItsEnd = false;
     const placeBase = (
       remainingOwnerSpacingPasses = wagers().length,
       spacingOrigins?: Map<HTMLElement, { y: number; radius: number }>
@@ -3165,6 +3177,7 @@ export function useProtectedCardLayout(
       const restorePaint = retainMobilePaint(scaler);
       resetMobileAvatarPaint(scaler, true);
       paintReady = false;
+      ranToItsEnd = false;
       placeBase(...args);
       syncCollectionTargets();
       /* Off the phone, the post-it is cleared on EVERY pass, not only one
@@ -3188,6 +3201,7 @@ export function useProtectedCardLayout(
         paintReady &&
         !hasPendingCardMotion(Array.from(scaler.querySelectorAll<HTMLElement>('.seat__cards')))
       ) {
+        ranToItsEnd = true;
         const painted = enlargeMobileAvatars(
           scaler,
           page as HTMLElement,
@@ -3211,8 +3225,15 @@ export function useProtectedCardLayout(
         // A carried-over portrait changes nothing an observer watches, so ask
         // for the refit pass ourselves: one frame at a time, bounded, until
         // the table has refitted at its new geometry.
-        // Self-bounded (240 frames), so it does not ask the pass budget.
-        if (!keepPaint && carryOverPasses++ < 240) requestAnimationFrame(() => runFrame());
+        // Self-bounded (240 looks), and paused while a card is in the air.
+        if (!keepPaint && carryOverPasses++ < 240)
+          requestAnimationFrame(() => {
+            if (!active) return;
+            mustPlace = true;
+            const pause = pauseLeft();
+            if (pause > 0) runLater(pause);
+            else runFrame();
+          });
       } else {
         // The layout no longer takes the paint: drop the rest of it too.
         resetMobileAvatarPaint(scaler);
@@ -3264,25 +3285,66 @@ export function useProtectedCardLayout(
       if (frame !== null) return;
       frame = requestAnimationFrame(() => {
         frame = null;
+        const before = tablePicture(page);
+        // A pass from this very picture already ran and changed nothing.
+        if (!mustPlace && fixedPoint.known(before)) return;
+        mustPlace = false;
         budget.ran(performance.now());
         place();
+        budget.finished(performance.now());
+        // A pass that stopped early (art, a slot or a landing card still
+        // missing) proves nothing.
+        fixedPoint.learn(ranToItsEnd ? before : null, tablePicture(page));
       });
     };
+    const runLater = (wait: number) => {
+      if (heldTimer !== null || frame !== null) return;
+      heldTimer = setTimeout(() => {
+        heldTimer = null;
+        if (active) runFrame();
+      }, wait);
+    };
+    /** What a pass waits for is still landing: the cards, and until the
+     *  portraits have their permanent slots, the seats and captions too. On a
+     *  device where one pass is costly, anything but a clock that still moves. */
+    const stillLanding = () => {
+      const costly = budget.costly;
+      const waitsFor = artwork.ready()
+        ? '.seat__cards'
+        : '.seat__cards, .seat__avatar-wrap, .seat__action';
+      return (scaler.getAnimations?.({ subtree: true }) ?? []).some((animation) => {
+        const target = (animation.effect as KeyframeEffect | null)?.target;
+        return (
+          animation.playState === 'running' &&
+          Boolean(target && (costly ? !target.closest(CLOCKS) : target.closest(waitsFor))) &&
+          Number.isFinite(animation.effect?.getComputedTiming().iterations)
+        );
+      });
+    };
+    /** How long an unfinished pass may wait before it is looked at again. */
+    const pauseLeft = () => {
+      const pause = ranToItsEnd && !budget.costly ? 0 : budget.pause(performance.now());
+      return pause > 0 && stillLanding() ? pause : 0;
+    };
     const request = (external: boolean) => {
-      const wait = budget.request(external, performance.now());
-      if (wait > 0) {
-        if (heldTimer === null && frame === null)
-          heldTimer = setTimeout(() => {
-            heldTimer = null;
-            if (active) runFrame();
-          }, wait);
-        return;
+      if (external) mustPlace = true;
+      // The last pass stopped because something had not landed, or cost more
+      // than this device can pay for every small event. While the table still
+      // moves the next look waits its turn; coming to rest asks again and runs.
+      else {
+        const pause = pauseLeft();
+        if (pause > 0) {
+          runLater(pause);
+          return;
+        }
       }
-      if (heldTimer !== null) {
+      const wait = budget.request(external, performance.now());
+      if (heldTimer !== null && wait === 0) {
         clearTimeout(heldTimer);
         heldTimer = null;
       }
-      runFrame();
+      if (wait > 0) runLater(wait);
+      else runFrame();
     };
     /** The table's own reactions: observers, motion ends, metadata. */
     const schedule = () => request(false);
