@@ -702,7 +702,6 @@ describe('LAW: Wave 6 client forensic coherency & database CPU hardening (CA-C1.
     for (const rel of [
       'src/pages/TablePage.tsx',
       'src/components/navigation/HamburgerMenu.tsx',
-      'src/components/table/SettingsPanel.tsx',
       'src/components/auth/PlatformStaffGuard.tsx',
       'src/hooks/useFinancialAdminScope.ts',
       'src/services/PermissionService.ts',
@@ -716,6 +715,9 @@ describe('LAW: Wave 6 client forensic coherency & database CPU hardening (CA-C1.
         ".from('profiles')"
       );
     }
+    // SettingsPanel's one self-read was VIP. The entitlement answer replaced it (2026-12-23), so it
+    // reads no profile at all.
+    expect(readRepo('src/components/table/SettingsPanel.tsx')).not.toMatch(/from\('profiles'\)/);
   });
 
   it('CA-C5: ClubHomePage gates listsPaintedRef on tablesRead && tournamentsRead, resets & populates clubNames pre-lobbyPainted, and refreshes playersPlaying for Diamond Arena', () => {
