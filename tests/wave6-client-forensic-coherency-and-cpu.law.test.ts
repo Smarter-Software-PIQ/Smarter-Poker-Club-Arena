@@ -27,6 +27,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  sliceBetween,
+  sliceBlockAfter,
+  sliceEnclosingBlock,
+  sliceMethod,
+} from './helpers/sourceWindow';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const readRepo = (rel: string) => readFileSync(join(REPO_ROOT, rel), 'utf8');
@@ -652,10 +658,10 @@ describe('LAW: Wave 6 client forensic coherency & database CPU hardening (CA-C1.
     }
 
     const tableSrc = readRepo('src/pages/TablePage.tsx');
-    const replayBranchStart = tableSrc.indexOf(
+    const replayBranchSlice = sliceBlockAfter(
+      tableSrc,
       'if (result.idempotent === true && result.granted === false)'
     );
-    const replayBranchSlice = tableSrc.slice(replayBranchStart, replayBranchStart + 420);
     expect(replayBranchSlice).toContain('invalidateOwnProfileCache(requestedUserId)');
   });
 
@@ -675,8 +681,7 @@ describe('LAW: Wave 6 client forensic coherency & database CPU hardening (CA-C1.
 
     // Ordering contract in TableMenu.tsx: update -> invalidateOwnProfileCache -> SETTINGS_CHANGED
     const tableMenuSrc = readRepo('src/components/table/TableMenu.tsx');
-    const tmStart = tableMenuSrc.indexOf('const handleUseRealNameToggle');
-    const tmSlice = tableMenuSrc.slice(tmStart, tmStart + 1100);
+    const tmSlice = sliceMethod(tableMenuSrc, 'const handleUseRealNameToggle =');
     expect(tmSlice.indexOf('.update({ use_real_name: newValue }')).toBeGreaterThan(-1);
     expect(tmSlice.indexOf('invalidateOwnProfileCache(user.id)')).toBeGreaterThan(
       tmSlice.indexOf('.update({ use_real_name: newValue }')
@@ -687,8 +692,7 @@ describe('LAW: Wave 6 client forensic coherency & database CPU hardening (CA-C1.
 
     // Ordering contract in HamburgerMenu.tsx: await updateSetting -> SETTINGS_CHANGED
     const hmSrc = readRepo('src/components/navigation/HamburgerMenu.tsx');
-    const hmStart = hmSrc.indexOf('const handleUseRealNameToggle');
-    const hmSlice = hmSrc.slice(hmStart, hmStart + 900);
+    const hmSlice = sliceMethod(hmSrc, 'const handleUseRealNameToggle =');
     expect(hmSlice.indexOf('await updateSetting(')).toBeGreaterThan(-1);
     expect(hmSlice.indexOf("masterBus.emit('SETTINGS_CHANGED'")).toBeGreaterThan(
       hmSlice.indexOf('await updateSetting(')
@@ -718,32 +722,35 @@ describe('LAW: Wave 6 client forensic coherency & database CPU hardening (CA-C1.
     const src = readRepo('src/pages/ClubHomePage.tsx');
 
     // 1. listsPaintedRef.current = true ONLY inside `if (tablesRead && tournamentsRead)`
-    const completeBlockStart = src.indexOf(
+    const beforeComplete = sliceBetween(
+      src,
+      '// Merge club tournaments + XMTT tournaments',
       '// A failed or unconfirmed half is not a loaded list; the next load retries.'
     );
-    expect(completeBlockStart).toBeGreaterThan(-1);
-    const beforeComplete = src.slice(completeBlockStart - 800, completeBlockStart);
     expect(beforeComplete).not.toContain('listsPaintedRef.current = true');
-    const completeSlice = src.slice(completeBlockStart, completeBlockStart + 320);
-    expect(completeSlice).toContain('if (tablesRead && tournamentsRead)');
+    const completeSlice = sliceBlockAfter(src, 'if (tablesRead && tournamentsRead)');
     expect(completeSlice).toContain('listsPaintedRef.current = true');
+    expect(completeSlice).toContain('setGameListsLoaded(true)');
 
     // 2. setClubNames({}) in clubId reset effect, and setClubNames(home.club_names) BEFORE `if (lobbyPainted) return;`
-    const resetStart = src.indexOf('const prevClubIdRef = useRef');
-    const resetEnd = src.indexOf('}, [clubId]);', resetStart);
-    const resetSlice = src.slice(resetStart, resetEnd);
+    const resetSlice = sliceBetween(src, 'const prevClubIdRef = useRef', '}, [clubId]);');
     expect(resetSlice).toContain('setClubNames({})');
     expect(resetSlice).toContain('listsPaintedRef.current = false');
 
-    const fastRpcStart = src.indexOf("Promise.resolve(supabase.rpc('get_club_home'");
-    const lobbyPaintedGuardIdx = src.indexOf('if (lobbyPainted) return;', fastRpcStart);
-    const preGuardSlice = src.slice(fastRpcStart, lobbyPaintedGuardIdx);
+    const preGuardSlice = sliceBetween(
+      src,
+      "Promise.resolve(supabase.rpc('get_club_home'",
+      'if (lobbyPainted) return;'
+    );
     expect(preGuardSlice).toContain('home.club_names');
     expect(preGuardSlice).toContain('setClubNames(');
 
     // 3. Warm-reload get_club_players_playing gated on !isLightningClubArena (not !automaticMembershipRef.current)
-    const warmStart = src.indexOf('if (listsPaintedRef.current) {');
-    const warmSlice = src.slice(warmStart, fastRpcStart);
+    const warmSlice = sliceBetween(
+      src,
+      'if (listsPaintedRef.current) {',
+      "Promise.resolve(supabase.rpc('get_club_home'"
+    );
     expect(warmSlice).toContain('if (!isLightningClubArena)');
     expect(warmSlice).not.toContain('if (!automaticMembershipRef.current)');
   });
@@ -804,7 +811,8 @@ describe('LAW: Wave 6 client forensic coherency & database CPU hardening (CA-C1.
     }
 
     const panelSrc = readRepo('src/components/lobby/GameLobbyPanel.tsx');
-    expect(panelSrc).toMatch(/fetchCashGameLobby\(\s*gameId,\s*\{\s*passive:\s*true,\s*viewerId:/);
+    expect(panelSrc).toContain('withPassiveCashGameLobbyScope(viewerId, () =>');
+    expect(panelSrc).toContain('fetchCashGameLobby(gameId)');
   });
 
   it('CA-C7: TournamentService (processRebuy, processAddOn, leaveTournamentSeatAndRefund) & TournamentBreakScreen invalidate both Standings and HUD caches', async () => {
@@ -945,13 +953,16 @@ describe('LAW: Wave 6 client forensic coherency & database CPU hardening (CA-C1.
 
     // TablePage guards both bountyMapPollTimer and resolveTournamentLiveTable pollers while hidden + catches up on visibilitychange
     const tableSrc = readRepo('src/pages/TablePage.tsx');
-    const bountyIdx = tableSrc.indexOf('bountyMapPollTimer = setInterval(');
-    const bountySlice = tableSrc.slice(bountyIdx, bountyIdx + 1000);
+    const bountySlice = sliceEnclosingBlock(tableSrc, 'bountyMapPollTimer = setInterval(', 0, 2);
     expect(bountySlice).toContain("document.visibilityState === 'hidden'");
     expect(bountySlice).toContain('visibilitychange');
 
-    const liveTableIdx = tableSrc.indexOf('tableService.resolveTournamentLiveTable(tournId)');
-    const liveTableSlice = tableSrc.slice(liveTableIdx, liveTableIdx + 850);
+    const liveTableSlice = sliceEnclosingBlock(
+      tableSrc,
+      'tableService.resolveTournamentLiveTable(tournId)',
+      0,
+      2
+    );
     expect(liveTableSlice).toContain("document.visibilityState === 'hidden'");
     expect(liveTableSlice).toContain('visibilitychange');
   });
@@ -1040,15 +1051,26 @@ describe('LAW: Wave 6 client forensic coherency & database CPU hardening (CA-C1.
     expect(h1.result.current).toBe(4);
     expect(h2.result.current).toBe(4);
 
-    // Navigation remount + visibilitychange within 15s TTL hit L1 cache with ZERO extra PostgREST calls!
+    // Navigation remount within 15s TTL while another subscriber is mounted hits L1 cache with ZERO extra PostgREST calls!
     h1.unmount();
     const h3 = renderHook(() => useHeldTicketCount(CLUB_A));
     await act(async () => {
-      document.dispatchEvent(new Event('visibilitychange'));
       await flushMicrotasks();
     });
     expect(h3.result.current).toBe(4);
     expect(fx.ticketCountCalls).toBe(1);
+
+    // Tab visibility wake re-reads fresh from DB (honoring cashierTicketBookClient law) while coalescing
+    // BOTH mounted hooks (h2 & h3) onto 1 single-flight PostgREST head-count instead of 2!
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    fx.ticketCountResponder.mockResolvedValueOnce({ count: 5, error: null });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await flushMicrotasks();
+    });
+    expect(h2.result.current).toBe(5);
+    expect(h3.result.current).toBe(5);
+    expect(fx.ticketCountCalls).toBe(2);
 
     // Different club does not share CLUB_A's count
     fx.ticketCountResponder.mockResolvedValueOnce({ count: 1, error: null });
@@ -1057,7 +1079,7 @@ describe('LAW: Wave 6 client forensic coherency & database CPU hardening (CA-C1.
       await flushMicrotasks();
     });
     expect(hClubB.result.current).toBe(1);
-    expect(fx.ticketCountCalls).toBe(2);
+    expect(fx.ticketCountCalls).toBe(3);
 
     // announceTicketsChanged() synchronously bumps generation + clears cache/in-flight,
     // and both mounted CLUB_A hooks coalesce their immediate refresh onto 1 DB call!
@@ -1071,7 +1093,7 @@ describe('LAW: Wave 6 client forensic coherency & database CPU hardening (CA-C1.
     expect(h3.result.current).toBe(7);
     expect(hClubB.result.current).toBe(2);
     // Only +1 call for CLUB_A (coalesced across h2 & h3) and +1 call for CLUB_B!
-    expect(fx.ticketCountCalls).toBe(4);
+    expect(fx.ticketCountCalls).toBe(5);
 
     h2.unmount();
     h3.unmount();

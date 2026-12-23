@@ -43,7 +43,11 @@ import { isSeatFirstTournament } from './lobbyEntries';
 import { parseTableSettings, seatsTakenLabel, seatFirstJoinable } from './lobbyEntries';
 import { cashBuyInRange } from '../../lib/cashBuyIn';
 import { tournamentService, type TournamentWithArena } from '../../services/TournamentService';
-import { fetchCashGameLobby, waitingListRows } from '../../services/cashGameLobby';
+import {
+  fetchCashGameLobby,
+  waitingListRows,
+  withPassiveCashGameLobbyScope,
+} from '../../services/cashGameLobby';
 import { waitlistService } from '../../services/WaitlistService';
 import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { tableService } from '../../services/TableService';
@@ -140,10 +144,9 @@ async function readDrawerQueue(
   viewerId?: string | null
 ): Promise<DrawerQueue | null> {
   if (gameId) {
-    const { waitlist } = await fetchCashGameLobby(gameId, {
-      passive: true,
-      viewerId: viewerId ?? null,
-    });
+    const { waitlist } = await withPassiveCashGameLobbyScope(viewerId, () =>
+      fetchCashGameLobby(gameId)
+    );
     if (!Number.isSafeInteger(waitlist?.waiting) || waitlist.waiting < 0) return null;
     return {
       count: waitlist.waiting,

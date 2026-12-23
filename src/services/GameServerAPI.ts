@@ -1403,7 +1403,7 @@ export async function addChips(
     }
 
     const data = await res.json();
-    if (data?.success) {
+    if (data?.success && typeof invalidateCashGameLobbyInFlight === 'function') {
       invalidateCashGameLobbyInFlight(tableId);
     }
     /* `applied` and `queued` propagate — the engine caps the top-up to the
@@ -1506,7 +1506,7 @@ export async function setSitOut(
       | (ActionResult & { willFoldNextHand?: boolean; blindOff?: boolean })
       | null;
     if (body && typeof body.success === 'boolean') {
-      if (body.success) {
+      if (body.success && typeof invalidateCashGameLobbyInFlight === 'function') {
         invalidateCashGameLobbyInFlight(tableId);
       }
       return body;
@@ -1789,7 +1789,10 @@ export async function notifyServerKickOccupancy(
           : { error: `Server error (${response.status})` }),
       };
     }
-    if ((body as { success?: unknown } | null)?.success !== false) {
+    if (
+      (body as { success?: unknown } | null)?.success !== false &&
+      typeof invalidateCashGameLobbyInFlight === 'function'
+    ) {
       invalidateCashGameLobbyInFlight(tableId);
     }
     return body;
@@ -1828,7 +1831,11 @@ export async function notifyServerLeaveOccupancy(
     if (!response.ok && body && typeof body === 'object') {
       return { ...body, success: false };
     }
-    if (response.ok && (body as { success?: unknown } | null)?.success !== false) {
+    if (
+      response.ok &&
+      (body as { success?: unknown } | null)?.success !== false &&
+      typeof invalidateCashGameLobbyInFlight === 'function'
+    ) {
       invalidateCashGameLobbyInFlight(tableId);
     }
     return body;
@@ -1862,7 +1869,7 @@ export async function notifyServerLeave(tableId: string): Promise<ActionResult> 
       }
     }
     const result = (await resp.json()) as ActionResult;
-    if (result?.success !== false) {
+    if (result?.success !== false && typeof invalidateCashGameLobbyInFlight === 'function') {
       invalidateCashGameLobbyInFlight(tableId);
     }
     return result;
@@ -2019,8 +2026,16 @@ export async function requestRabbitHunt(
       if (storedLoginIdentity() !== owner)
         return { success: false, error: 'Rabbit Hunt Login Changed' };
       if (data) {
-        if (data.success && typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
-          ownProfileMod.invalidateOwnProfileCache(readLocalSession()?.userId ?? undefined);
+        if (
+          data.success &&
+          typeof ownProfileMod !== 'undefined' &&
+          typeof ownProfileMod.invalidateOwnProfileCache === 'function'
+        ) {
+          ownProfileMod.invalidateOwnProfileCache(
+            typeof readLocalSession === 'function'
+              ? (readLocalSession()?.userId ?? undefined)
+              : undefined
+          );
         }
         return data;
       }

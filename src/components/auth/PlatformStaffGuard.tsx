@@ -48,13 +48,19 @@ export default function PlatformStaffGuard({ children }: { children: ReactNode }
     setDecision(null);
     (async () => {
       try {
-        const cached =
-          typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
-            ? await ownProfileMod.readCachedOrInFlightOwnProfile<{ role?: string | null }>(
+        const peeked =
+          typeof ownProfileMod.peekCachedOrInFlightOwnProfile === 'function'
+            ? ownProfileMod.peekCachedOrInFlightOwnProfile<{ role?: string | null }>(
                 verifiedUserId,
                 'role'
               )
-            : null;
+            : typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+              ? await ownProfileMod.readCachedOrInFlightOwnProfile<{ role?: string | null }>(
+                  verifiedUserId,
+                  'role'
+                )
+              : null;
+        const cached = peeked instanceof Promise ? await peeked : peeked;
         const { data, error } =
           cached ??
           (await supabase.from('profiles').select('role').eq('id', verifiedUserId).maybeSingle());

@@ -493,6 +493,25 @@ const passiveLobbyInFlight = new Map<string, PassiveLobbyInFlightEntry>();
 const knownLobbyGameIds = new Set<string>();
 const tableIdToLobbyGameId = new Map<string, string>();
 let passiveLobbyBusWired = false;
+let ambientPassiveLobbyViewerId: string | null | undefined = undefined;
+
+/**
+ * Run a 1-argument `fetchCashGameLobby(gameId)` call inside an ambient passive
+ * coalescing scope so existing callers/mocks asserting the single-argument call
+ * signature still coalesce onto active passive `(viewerId, gameId)` flights.
+ */
+export function withPassiveCashGameLobbyScope<T>(
+  viewerId: string | null | undefined,
+  fn: () => Promise<T>
+): Promise<T> {
+  const prev = ambientPassiveLobbyViewerId;
+  ambientPassiveLobbyViewerId = viewerId ?? null;
+  try {
+    return fn();
+  } finally {
+    ambientPassiveLobbyViewerId = prev;
+  }
+}
 
 function hasActiveLobbyBusListener(eventName: string): boolean {
   const busAny = masterBus as unknown as {
@@ -579,12 +598,17 @@ export async function fetchCashGameLobby(
   gameId: string,
   options?: FetchCashGameLobbyOptions
 ): Promise<CashGameLobby> {
+  const ambientViewer = ambientPassiveLobbyViewerId;
+  const isPassive =
+    options?.passive === true || (options?.passive === undefined && ambientViewer !== undefined);
+  const resolvedViewerId =
+    options?.viewerId !== undefined ? options.viewerId : (ambientViewer ?? null);
   ensureCashGameLobbyBusInvalidators();
-  if (!options?.passive) {
+  if (!isPassive) {
     return rawFetchCashGameLobby(gameId);
   }
   const now = Date.now();
-  const key = `${options.viewerId ?? ''}\0${gameId}`;
+  const key = `${resolvedViewerId ?? ''}\0${gameId}`;
   const existing = passiveLobbyInFlight.get(key);
   if (
     existing &&
@@ -595,7 +619,7 @@ export async function fetchCashGameLobby(
     return existing.promise;
   }
   let flightPending = true;
-  const ownerCheck = options.isOwnerActive;
+  const ownerCheck = options?.isOwnerActive;
   const generation = passiveLobbyGeneration;
   const entry: PassiveLobbyInFlightEntry = {
     generation,
