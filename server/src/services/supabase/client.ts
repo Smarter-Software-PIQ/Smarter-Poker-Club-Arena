@@ -17,11 +17,8 @@ import { resolveMaintenanceClientTimeoutMs } from '../maintenanceClientTimeout.j
 import { resolveClientTimeoutMs } from '../cashAccountingBatchBudget.js';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { reportError } from '../errorReporter.js';
-import {
-  bindToProcessRoot,
-  currentTournamentIdOrNull,
-  stampOwnedDataActorHeaders,
-} from './dataActorContext.js';
+import { stampOwnedDataActorHeaders } from './dataActorContext.js';
+import { bindToProcessRoot, currentTournamentIdOrNull } from './dataActorContext.js';
 import { bindRealtimeCallbacksToRegistration } from './realtimeCallbackContext.js';
 import { observeFenceInResponse } from './tournamentManagerFence.js';
 import { measureLightningFoldFetch } from '../../lightning/LightningFoldTiming.js';
