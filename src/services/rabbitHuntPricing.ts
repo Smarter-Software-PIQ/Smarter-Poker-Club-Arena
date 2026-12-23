@@ -4,7 +4,7 @@
  * fn_rabbit_hunt_charge_preview answers, read only, what the caller's NEXT
  * rabbit hunt would draw on, in exactly fn_consume_rabbit_hunt_v2's order:
  * Lifetime VIP (free), the soonest-expiring credit, the monthly VIP allowance
- * (100), another credit, then diamonds. The engine still decides and charges;
+ * (fn_vip_monthly_allowance('rabbit_hunt')), another credit, then diamonds. The engine still decides and charges;
  * this only lets the player see the price before tapping.
  *
  * fn_rabbit_hunt_owned_runout returns the cards a player already bought for a

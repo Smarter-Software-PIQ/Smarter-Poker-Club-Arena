@@ -1161,14 +1161,12 @@ export default function ProfilePage() {
               </li>
               <li>
                 <strong>
-                  {user.vipStatus === 'lifetime'
-                    ? 'Unlimited'
-                    : `${VIP_MONTHLY_ALLOWANCES.timeBankSeconds}s`}
+                  {user.vipStatus === 'lifetime' ? 'Unlimited' : VIP_MONTHLY_ALLOWANCES.timeBanks}
                 </strong>
                 <span>
                   {user.vipStatus === 'lifetime'
                     ? '20-Second Time Bank Activations'
-                    : 'Time Bank / Mo'}
+                    : 'Time Banks / Mo'}
                 </span>
               </li>
               <li>
