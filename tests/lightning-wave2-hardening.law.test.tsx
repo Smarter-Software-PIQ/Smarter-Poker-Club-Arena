@@ -65,42 +65,6 @@ vi.mock('../src/lightning/lightningSessionApi', () => ({
   ]),
 }));
 
-vi.mock('../src/lightning/lightningPrimeTime', async (orig) => {
-  const actual = await orig<typeof import('../src/lightning/lightningPrimeTime')>();
-  return {
-    ...actual,
-    fetchLightningPrimeTime: vi.fn().mockResolvedValue({
-      inWindow: true,
-      games: [
-        {
-          gameId: 'cluster-nlh',
-          label: 'NLH .50/1.00',
-          players: 22,
-          liveTables: 4,
-          handsToday: 2450,
-          handsPerHour: 210,
-          medianWaitMs: 650,
-        },
-        {
-          gameId: 'cluster-plo',
-          label: 'PLO4 .50/1.00',
-          players: 19,
-          liveTables: 3,
-          handsToday: 1980,
-          handsPerHour: 180,
-          medianWaitMs: 820,
-        },
-      ],
-      totalHandsToday: 4430,
-      endsAtMs: Date.now() + 3600_000,
-      nextStartsAtMs: null,
-      alerts: true,
-      eveningAlerts: false,
-    }),
-    setLightningPrimeTimeEveningAlerts: vi.fn().mockResolvedValue(true),
-  };
-});
-
 afterEach(() => {
   cleanup();
 });

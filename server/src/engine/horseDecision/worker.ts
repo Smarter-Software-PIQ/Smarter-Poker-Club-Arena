@@ -20,6 +20,7 @@ import {
   defaultHorseDecisionWorkerDependencies,
   liveStyleEvidenceArming,
   liveEntryReadFloorArming,
+  liveOneOpponentMemoryArming,
   entryReadFloorArmedBy,
   startOwnedServices,
 } from './workerRuntime.js';
@@ -109,6 +110,11 @@ if (!isMainThread && parentPort) {
   // armed by it or by preflopRaiseReadsTheFloorRecordWindowed (the same floor's pfr window; BARS-B2 R1).
   liveEntryReadFloorArming.useSwitchProbe(() =>
     entryReadFloorArmedBy(styleEvidenceSwitchPeek.refresh(performance.now()))
+  );
+  // horseHoldsOneMemoryOfAnOpponent (oneOpponentMemory.ts): the same peek for the one-memory store's boot seed.
+  liveOneOpponentMemoryArming.useSwitchProbe(
+    () =>
+      styleEvidenceSwitchPeek.refresh(performance.now()).horseHoldsOneMemoryOfAnOpponent === 'on'
   );
   liveStyleEvidenceArming.useSwitchProbe(
     () =>

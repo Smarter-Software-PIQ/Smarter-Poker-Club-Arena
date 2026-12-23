@@ -77,6 +77,7 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { supersededBy } from './check-migrations-are-live.mjs';
 import { declaresMaintenanceWindow } from './maintenance-window-migrations.mjs';
+import { isNonEngineMigration } from './non-engine-migration.mjs';
 import {
   inReleaseSchemaFreeze,
   threeHourlyDeferralWindow,
@@ -124,10 +125,13 @@ const FILE = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 export function pendingOlderFiles({ target, files, readSql, installed }) {
   const t = FILE.exec(target);
   if (!t) throw new Error(`"${target}" is not a migration filename`);
+  const targetSql = readSql(target);
+  const targetIsNonEngine = typeof targetSql === 'string' && isNonEngineMigration(targetSql);
   const committed = committedVersions(files);
   const install = [];
   const windowQueued = [];
   const superseded = [];
+  const skippedEngineHeld = [];
   for (const f of [...files].sort()) {
     const m = FILE.exec(f);
     if (!m) continue;
@@ -143,9 +147,16 @@ export function pendingOlderFiles({ target, files, readSql, installed }) {
       windowQueued.push(f);
       continue;
     }
+    // Non-engine install lane isolation (2026-12-23): a non-engine target
+    // installs older pending non-engine migrations in strict version order,
+    // without being stalled by an older engine migration held for a cutover.
+    if (targetIsNonEngine && !isNonEngineMigration(sql)) {
+      skippedEngineHeld.push(f);
+      continue;
+    }
     install.push(f);
   }
-  return { install, windowQueued, superseded };
+  return { install, windowQueued, superseded, skippedEngineHeld };
 }
 
 /**

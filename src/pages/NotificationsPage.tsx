@@ -85,6 +85,7 @@ import {
   categoriseNotification,
   formatNotificationDisplayText,
   isInAppClubArenaRoute,
+  isSameSmarterPokerHost,
   resolveOperationalResolutionStatus,
   stripClubArenaBasePrefix,
   type NotificationGlyph,
@@ -1144,7 +1145,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
       if (path.startsWith('http://') || path.startsWith('https://')) {
         try {
           const url = new URL(path);
-          if (url.hostname === window.location.hostname || url.hostname === 'smarter.poker') {
+          if (isSameSmarterPokerHost(url.hostname)) {
             path = url.pathname + url.search + url.hash;
           } else {
             openInBrowser(path);
@@ -1361,8 +1362,18 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             const clickable = !!destinationOf(n);
             const joinNotice = readJoinNotice(n.joinNotice);
             const { glyph, bg } = categorise(n.type, n.message, n.data);
-            const displayTitle = formatNotificationDisplayText(n.title, n.type, n.data);
-            const displayMessage = formatNotificationDisplayText(n.message, n.type, n.data);
+            const displayTitle = formatNotificationDisplayText(
+              n.title,
+              n.type,
+              n.data,
+              n.operational_resolution
+            );
+            const displayMessage = formatNotificationDisplayText(
+              n.message,
+              n.type,
+              n.data,
+              n.operational_resolution
+            );
             const resolutionStatus = resolveOperationalResolutionStatus(n);
             const rowClass = [
               'ca-notif__row arena-ledger-row',
@@ -1591,7 +1602,8 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                     formatNotificationDisplayText(
                       actionSheetNotif.title,
                       actionSheetNotif.type,
-                      actionSheetNotif.data
+                      actionSheetNotif.data,
+                      actionSheetNotif.operational_resolution
                     ) ||
                     'Notification'}
                 </div>

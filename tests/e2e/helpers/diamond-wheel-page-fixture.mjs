@@ -33,7 +33,8 @@ export function diamondWheelPageFixture() {
     const stubs = {
       supabase: `export const supabase={rpc:async()=>({data:{ok:true,games:['wheel','mines','crossing','crash','plinko'].map(game=>({game,rounds:0,losses:0,average_return:null,average_safe_steps:null,average_before_loss:null,average_crash:null}))},error:null})};`,
       DiamondReplayService: `export const DiamondReplayService={list:async()=>[]}; export const bonusReplayTitle=()=> 'Diamond Plinko';`,
-      ClubArenaWelcomeModal: `export default()=>null;export const useClubArenaWelcome=()=>({isReady:false,showWelcome:false,acceptWelcome:()=>{}});`,
+      ClubArenaWelcomeModal: `export default()=>null;`,
+      useClubArenaWelcome: `export const useClubArenaWelcome=()=>({isReady:false,showWelcome:false,acceptWelcome:()=>{}});`,
       CompleteProfileModal: `export default()=>null;export const useCompleteProfile=()=>({isReady:false,showProfileModal:false,profileStatus:'complete',finishProfile:()=>{}});`,
       DailyBonusEntry: `export default()=>null;`,
       ClubWorkspaceContext: `export const ClubWorkspaceProvider=({children})=>children;export const useClubWorkspace=()=>({routeClubId:'fixture'});`,
@@ -97,6 +98,10 @@ export function diamondWheelPageFixture() {
       format: 'iife',
       define: { 'import.meta.env': '{"DEV":false,"BASE_URL":"/","VITE_NATIVE":"0"}' },
       external: ['/assets/*', '/fonts/*', 'https://*', '@capacitor/haptics'],
+      // The standing notice and the 24-hour notice wear the arena workspace's
+      // painted chrome (src/components/lobby/console-art), which the page's CSS
+      // imports by relative path: carried inline so the bundle stays two strings.
+      loader: { '.webp': 'dataurl' },
       plugins: [
         {
           name: 'local-wallet-boundaries',

@@ -35,6 +35,7 @@ const WAVE2_MIG1_NAME =
   '20261222003641_lightning_wave2_peak24_wait_pool_taper_health_and_rake_backf.sql';
 const WAVE2_MIG2_NAME = '20261222003742_lightning_wave2_state_alert_dedupe_and_lobby_telemetry.sql';
 const WAVE3_MIG_NAME = '20261222061318_lightning_wave3_audit_fixes_and_crons.sql';
+const WAVE4_MIG_NAME = '20261222204500_lightning_wave4_audit_hardening.sql';
 const MIG1 = readFileSync(join(ROOT, 'supabase/migrations', MIG1_NAME), 'utf8');
 const MIG2 = readFileSync(join(ROOT, 'supabase/migrations', MIG2_NAME), 'utf8');
 const MIG = `${MIG1}\n${MIG2}`;
@@ -73,12 +74,12 @@ describe('Track A SQL source fixes & hardening invariants', () => {
 
   it('guards against sitting-out AFK humans in demand and pool room while keeping open pool sessions active', () => {
     const demand = newestBody('fn_cash_cluster_human_demand');
-    expect(demand.name).toBe(MIG1_NAME);
+    expect([MIG1_NAME, WAVE4_MIG_NAME]).toContain(demand.name);
     expect(demand.body).toContain('AND NOT coalesce(s.is_sitting_out, false)');
     expect(demand.body).toContain('coalesce(s.is_sitting_out, false) IS TRUE');
 
     const room = newestBody('fn_ca_horse_lightning_pool_room');
-    expect(room.name).toBe(MIG1_NAME);
+    expect([MIG1_NAME, WAVE4_MIG_NAME]).toContain(room.name);
     expect(room.body).toContain('NOT coalesce(s.is_sitting_out, false)');
     expect(room.body).toContain('FROM public.lightning_pool_session ps');
     expect(room.body).toContain('WHERE NOT horse AND active_seat');
@@ -110,7 +111,7 @@ describe('Track A SQL source fixes & hardening invariants', () => {
     expect(rollup.body).toContain('person_rake = x.p_rake');
 
     const report = newestBody('fn_lightning_prime_time_evening_report');
-    expect([MIG2_NAME, WAVE3_MIG_NAME]).toContain(report.name);
+    expect([MIG2_NAME, WAVE3_MIG_NAME, WAVE4_MIG_NAME]).toContain(report.name);
     expect(report.body).toContain("'person_rake'");
     expect(report.body).toContain("'scoreboard'");
     expect(report.body).toContain("'taper'");

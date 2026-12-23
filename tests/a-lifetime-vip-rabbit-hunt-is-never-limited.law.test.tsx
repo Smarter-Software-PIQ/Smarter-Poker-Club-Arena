@@ -89,9 +89,9 @@ function tile(userId: string) {
 
 describe('1. the database never limits or charges a Lifetime VIP', () => {
   /** The newest migration that defines the function is what production runs. */
-  function newestBody(): string {
+  function newestBody(name = 'fn_consume_rabbit_hunt_v2'): string {
     const dir = join(ROOT, 'supabase', 'migrations');
-    const marker = 'CREATE OR REPLACE FUNCTION public.fn_consume_rabbit_hunt_v2(';
+    const marker = new RegExp(`CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`, 'g');
     // Only the newest matching definition is authoritative. Reading every
     // historical SQL body first exceeded the test's budget on a fresh SSD
     // checkout; walk newest-first and stop at that same definition instead.
@@ -99,10 +99,10 @@ describe('1. the database never limits or charges a Lifetime VIP', () => {
       .filter((f) => f.endsWith('.sql'))
       .sort()
       .reverse()
-      .find((f) => readFileSync(join(dir, f), 'utf8').includes(marker));
+      .find((f) => readFileSync(join(dir, f), 'utf8').search(marker) >= 0);
     expect(file).toBeDefined();
     const sql = readFileSync(join(dir, file!), 'utf8');
-    const start = sql.lastIndexOf(marker);
+    const start = [...sql.matchAll(marker)].pop()!.index;
     const end = sql.indexOf('$function$;', start);
     return sql.slice(start, end > start ? end : undefined);
   }
@@ -112,11 +112,20 @@ describe('1. the database never limits or charges a Lifetime VIP', () => {
     const lifetime = body.indexOf('IF v_is_lifetime THEN');
     const free = body.indexOf("'source', 'lifetime_vip'", lifetime);
     const returned = body.indexOf('RETURN v_result;', free);
-    const cap = body.indexOf('v_used < v_vip_monthly_cap');
+    const cap = body.indexOf('v_used < v_meter.allowance');
     const pack = body.indexOf('FROM public.feature_purchases');
     const debit = body.indexOf('public.deduct_diamonds');
 
-    expect(body).toContain("COALESCE(p.is_vip, false) AND p.vip_tier = 'lifetime'");
+    // Since 20261223065216 the one entitlement answer says who is Lifetime.
+    expect(body).toContain('v_is_lifetime := v_meter.unlimited;');
+    expect(newestBody('fn_vip_entitlement_meter')).toContain(
+      "e.state = 'lifetime', e.meter_source"
+    );
+    const answer = newestBody('fn_vip_entitlement');
+    expect(answer).toMatch(
+      /IF v_profile\.is_vip IS TRUE AND v_profile\.vip_tier IS NOT DISTINCT FROM 'lifetime' THEN\s+RETURN QUERY SELECT 'lifetime'/
+    );
+    expect(cap).toBeGreaterThan(-1);
     expect(lifetime).toBeGreaterThan(-1);
     expect(body.slice(lifetime, returned)).toContain("'unlimited', true");
     expect(body.slice(lifetime, returned)).toContain("'diamonds_spent', 0");

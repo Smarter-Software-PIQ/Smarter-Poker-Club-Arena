@@ -113,30 +113,29 @@ afterEach(() => {
 });
 
 describe('Marketplace native payment safety hold', () => {
-  it('keeps native Card controls unavailable while Diamond-paid VIP remains available', () => {
+  it('keeps native Card controls unavailable and offers no Diamond payment for VIP', () => {
     pretendNative(true);
     const { refreshDiamonds, refreshMembership } = renderMarketplacePaymentSurfaces();
 
     expect(screen.getByRole('button', { name: 'Buy 550 Diamonds For 4 USD' })).toBeDisabled();
     expect(screen.getByText('App Store Checkout Paused')).toBeVisible();
     expect(
-      screen.getByText(
-        'App Store Checkout Is Temporarily Unavailable. Use The Web Store Or Pay With Diamonds.'
-      )
+      screen.getByText('App Store Checkout Is Temporarily Unavailable. Use The Web Store.')
     ).toBeVisible();
     expect(
       screen.queryByRole('button', { name: 'Subscribe To VIP Monthly With Card' })
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Pay 2,000 Diamonds For VIP Monthly' })
-    ).toBeEnabled();
+      screen.queryByRole('button', { name: /Pay .* Diamonds For VIP/ })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Card Checkout Unavailable' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Manage Subscription' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Restore Purchases' })).toBeDisabled();
     expect(refreshDiamonds).not.toHaveBeenCalled();
     expect(refreshMembership).not.toHaveBeenCalled();
   });
 
-  it('preserves both verified Card rails and Diamond-paid VIP in the browser', () => {
+  it('preserves both verified Card rails in the browser, with no Diamond payment for VIP', () => {
     pretendNative(false);
     renderMarketplacePaymentSurfaces();
 
@@ -146,8 +145,8 @@ describe('Marketplace native payment safety hold', () => {
       screen.getByRole('button', { name: 'Subscribe To VIP Monthly With Card' })
     ).toBeEnabled();
     expect(
-      screen.getByRole('button', { name: 'Pay 2,000 Diamonds For VIP Monthly' })
-    ).toBeEnabled();
+      screen.queryByRole('button', { name: /Pay .* Diamonds For VIP/ })
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByText(/App Store Checkout Is Temporarily Unavailable/)
     ).not.toBeInTheDocument();

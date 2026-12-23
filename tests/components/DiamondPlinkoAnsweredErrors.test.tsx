@@ -16,6 +16,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import DiamondPlinkoPage from '../../src/pages/DiamondPlinkoPage';
 import { useLiveBonusGuard } from '../../src/hooks/useLiveBonusGuard';
+import { selfHealDoor } from '../../src/hooks/useSelfHeal';
+/** The page's one automatic refresh, watched instead of taken. */
+const reloads = vi.fn();
+beforeEach(() => {
+  reloads.mockClear();
+  selfHealDoor.reload = reloads;
+});
 import { BONUS_NOT_TAKEN, BONUS_SAVED } from '../../src/services/DiamondBonusService';
 import { PLINKO_TABLES } from '../../src/utils/diamondBonusPayout';
 
@@ -252,7 +259,7 @@ describe('an error the database answered is an answer', () => {
 });
 
 describe('an answer this browser cannot verify', () => {
-  it('stops after three, keeps the saved wager, lets the player go and reads the game again', async () => {
+  it('stops sending after three, keeps the saved wager, refreshes itself once, lets the player go and keeps reading', async () => {
     const wager = saveWager();
     startAnswer = () => ({ data: { ok: true, game: 'plinko' }, error: null });
     render(<DiamondPlinkoPage />);
@@ -267,9 +274,12 @@ describe('an answer this browser cannot verify', () => {
     await advance(120_000);
     expect(starts()).toHaveLength(3);
     expect(JSON.parse(sessionStorage.getItem(SAVED_KEY)!)).toEqual(wager);
+    // The page refreshes itself, once, to mend it (owner ruling 2026-12-22).
+    expect(reloads).toHaveBeenCalledTimes(1);
     expect(holding()).toBe(false);
     expect(backend.awardState.mock.calls.length).toBeGreaterThan(reads);
-    expect(statusLine()).toHaveTextContent(BONUS_SAVED);
+    expect(screen.getByText('Resuming Your Game')).toBeInTheDocument();
+    expect(screen.queryByText(BONUS_SAVED)).toBeNull();
     expect(screen.queryByText('Settling')).toBeNull();
     // Nothing is dealt or dropped over it: the plate stays shut.
     expect(backend.commit).not.toHaveBeenCalled();

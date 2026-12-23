@@ -450,17 +450,289 @@ try {
  assert.equal(currentCaps.daily_used,0,'A historical correction consumes its earned date, not the settlement date');
  assert.equal(currentCaps.monthly_used,0);
  assert.equal((await one('SELECT diamonds::int balance FROM profiles WHERE id=$1',[sharedMonth.uid])).balance,3300);
+ // ── REWARD TERMS (20261223045500): THE WEEKLY CHECK-IN LADDER, THE VIP DOUBLE AND THE PER-MEMBER LIMITS ──
+ // Bring the issuer and the profile guard to the production sources the migration pins, attach the
+ // guard to the wallet table as production does, and install the migration on top.
+ await first.query(await slurp('../../scripts/ci/fixtures/member-daily-rewards/live-20261222.sql'));
+ const termsName='20261223045500_daily_member_rewards_pay_a_weekly_check_in_ladder';
+ const termsMigration=await slurp('../../supabase/migrations/'+termsName+'.sql');
+ const replaced=[...termsMigration.matchAll(/^-- @replaces-md5: (\S+)=([0-9a-f]{32})$/gm)];
+ assert.equal(replaced.length,8);
+ for(const [,signature,hash] of replaced) {
+  assert.equal((await one('SELECT md5(pg_get_functiondef($1::regprocedure)) h',[signature])).h,hash,signature);
+ }
+ await first.query(`CREATE TRIGGER trg_guard_profile_privileged_columns BEFORE UPDATE ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.fn_guard_profile_privileged_columns()`);
+ await first.query(termsMigration);
+ const termsProofs=[...termsMigration.matchAll(/^-- @live-proof: (.+)$/gm)].map(match=>match[1]);
+ assert.equal(termsProofs.length,7);
+ for(const expression of termsProofs) assert.equal((await one('SELECT ('+expression+') AS passed')).passed,true,expression);
+ assert.deepEqual(await one('SELECT proname,ref FROM public.test_guard_declarations'),
+  {proname:'fn_guard_profile_privileged_columns',ref:'migration '+termsName});
+ for(const role of ['anon','authenticated','service_role']) {
+  const {rows:relations}=await first.query("SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='smarter_private' AND c.relkind IN ('r','v') AND starts_with(c.relname,'daily_v1_')");
+  const {rows:helpers}=await first.query("SELECT p.oid FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='smarter_private' AND starts_with(p.proname,'daily_v1_')");
+  assert.equal(relations.length,13); assert.equal(helpers.length,25);
+  for(const {oid} of relations) assert.equal((await one("SELECT has_table_privilege($1::name,$2::oid,'SELECT,INSERT,UPDATE,DELETE') AS allowed",[role,oid])).allowed,false);
+  for(const {oid} of helpers) assert.equal((await one("SELECT has_function_privilege($1::name,$2::oid,'EXECUTE') AS allowed",[role,oid])).allowed,false);
+ }
+ // The amounts and limits are rows, and no function body spells one.
+ const {rows:bodies}=await first.query(`SELECT p.oid::regprocedure::text name,p.prosrc FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+  WHERE (n.nspname='smarter_private' AND starts_with(p.proname,'daily_v1_')) OR p.proname='sp_daily_rewards_v1'`);
+ for(const {name,prosrc} of bodies) {
+  assert.doesNotMatch(prosrc,/diamonds\s*=\s*4\b|=\s*4\s+THEN|[+>]=?\s*(?:4|12|48)\b(?!\d)/,name+' still spells an opening-terms amount or limit');
+ }
+ assert.deepEqual((await first.query('SELECT days,reward_diamonds::int reward FROM public.daily_challenge_milestones ORDER BY days')).rows,
+  [{days:7,reward:150},{days:14,reward:400},{days:30,reward:250},{days:60,reward:500},{days:100,reward:1000}]);
+ await first.query("UPDATE smarter_private.daily_v1_rollout SET mode='active' WHERE mode<>'active'");
+ const FREE=[5,5,10,10,15,15,40], VIP=[10,10,20,20,30,30,80];
+ const balance=async uid=>(await one('SELECT diamonds::int AS balance FROM public.profiles WHERE id=$1',[uid])).balance;
+ const checkinRows=async uid=>(await first.query(`SELECT amount::int,reference_id,metadata->>'multiplier' multiplier
+  FROM public.diamond_transactions WHERE user_id=$1 AND transaction_type='daily_v1_checkin' ORDER BY created_at`,[uid])).rows;
+ // A member session as PostgREST presents it: the profile guard sees an authenticated JWT, not a service context.
+ async function ladderMember({vip=false,tier='monthly',prior=0,lane='hub',club=false,multiplier=1}={}) {
+  const uid=randomUUID();
+  await first.query(`INSERT INTO profiles(id,diamond_multiplier,is_vip,vip_tier,vip_expires_at)
+   VALUES($1,$2,$3,$4,CASE WHEN $3 AND $4<>'lifetime' THEN now()+interval '1 day' END)`,[uid,multiplier,vip,vip?tier:null]);
+  await first.query('INSERT INTO auth.users(id) VALUES($1)',[uid]);
+  if(club) await first.query("INSERT INTO public.club_members VALUES($1,true,'active',NULL)",[uid]);
+  const client=await member(uid);
+  await client.query("SELECT set_config('request.jwt.claims',$1,false)",[JSON.stringify({role:'authenticated',sub:uid})]);
+  await client.query('SET ROLE authenticated');
+  await rpc(client,'missions','sync');
+  if(prior) await first.query(`INSERT INTO smarter_private.daily_v1_days(user_id,lane,reward_date,ordinal,items)
+   SELECT $1,$4,$2::date-i,$3::int-i+1,ARRAY['stamp-1'] FROM generate_series(1,$3::int)i`,[uid,day,prior,lane]);
+  return {uid,client};
+ }
+ const travel=async(sql)=>first.query(`ALTER TABLE smarter_private.daily_v1_reward_terms DISABLE TRIGGER daily_reward_terms_are_versioned;
+  ${sql}; ALTER TABLE smarter_private.daily_v1_reward_terms ENABLE TRIGGER daily_reward_terms_are_versioned;`);
+ // Until the new terms take effect the programme pays exactly what it paid before: a visit earns a stamp and no diamonds.
+ const early=await ladderMember({prior:6});
+ const beforeTerms=await rpc(early.client,'hub','visit');
+ assert.equal(beforeTerms.terms.version,1);
+ assert.deepEqual(beforeTerms.terms.ladder,[0,0,0,0,0,0,0]);
+ assert.equal(beforeTerms.receipt.diamonds,0);assert.equal(beforeTerms.receipt.fundingReason,null);
+ assert.equal(beforeTerms.remaining7,12);assert.equal(beforeTerms.remaining30,48);
+ assert.equal(await balance(early.uid),0);
+ // ... and two board answers still earn the opening four, read from version 1 of the terms.
+ await rpc(early.client,'missions','answer',answer(0));
+ const openingMission=await rpc(early.client,'missions','answer',answer(1));
+ assert.equal(openingMission.diamonds,4);assert.equal(openingMission.terms.mission,4);
+ assert.equal(openingMission.remaining7,8);assert.equal(openingMission.remaining30,44);
+ assert.equal(await balance(early.uid),4);
+ // Terms in force are never rewritten, and a new version is dated after today.
+ await assert.rejects(()=>first.query('UPDATE smarter_private.daily_v1_reward_terms SET mission=99 WHERE version=1'),/Never Rewritten/);
+ await assert.rejects(()=>first.query('DELETE FROM smarter_private.daily_v1_reward_terms WHERE version=1'),/Never Rewritten/);
+ await assert.rejects(()=>first.query(`INSERT INTO smarter_private.daily_v1_reward_terms
+  SELECT 3,current_date-1,checkin,checkin_vip,mission,mission_vip,daily_limit,daily_limit_vip,window7_limit,window7_limit_vip,
+   window30_limit,window30_limit_vip,'backdated' FROM smarter_private.daily_v1_reward_terms WHERE version=2`),/Future Chicago Date/);
+ assert.equal((await one('SELECT effective_on::text d FROM smarter_private.daily_v1_reward_terms WHERE version=2')).d,
+  (await one("SELECT ($1::date+1)::text d",[day])).d);
+ // Travel to the first whole Chicago date of the new terms in this disposable database only.
+ await travel(`UPDATE smarter_private.daily_v1_reward_terms SET effective_on='${day}' WHERE version=2`);
+ // The earlier unpaid visit is asked again on the member's next visit: day seven of a full week.
+ const seventh=await rpc(early.client,'hub','visit');
+ assert.equal(seventh.newVisit,false);
+ assert.equal(seventh.terms.version,2);assert.equal(seventh.terms.streakDay,7);
+ assert.equal(seventh.receipt.diamonds,40);assert.equal(seventh.receipt.fundingReason,'funded');
+ assert.equal(seventh.terms.remainingToday,16);assert.equal(await balance(early.uid),44);
+ // Each day of the weekly streak, free and VIP, and day eight starts the next week.
+ for(const [amounts,vip] of [[FREE,false],[VIP,true]]) {
+  for(let prior=0;prior<=7;prior++) {
+   const m=await ladderMember({vip,prior,multiplier:3});
+   const state=await rpc(m.client,'hub','visit');
+   const expected=amounts[prior%7];
+   assert.equal(state.terms.vip,vip);assert.deepEqual(state.terms.ladder,amounts);
+   assert.equal(state.terms.streakDay,prior%7+1,'streak day after '+prior+' prior dates');
+   assert.equal(state.receipt.diamonds,expected,(vip?'VIP':'free')+' day '+(prior%7+1));
+   assert.equal(state.receipt.fundingReason,'funded');
+   assert.equal(state.terms.checkIn.diamonds,expected);assert.equal(state.terms.offer,0);
+   assert.equal(state.terms.dailyLimit,vip?120:60);assert.equal(state.terms.window30Limit,vip?1200:600);
+   assert.equal(state.terms.window7Limit,null);assert.equal(state.terms.remainingToday,(vip?120:60)-expected);
+   assert.equal(state.remaining30,(vip?1200:600)-expected);
+   assert.equal(await balance(m.uid),expected);
+   // The share-streak multiplier (3x on this profile) never applies; the VIP double is the terms' own.
+   assert.deepEqual(await checkinRows(m.uid),[{amount:expected,reference_id:'daily_v1_checkin:'+m.uid+':'+day,multiplier:'1.00'}]);
+  }
+ }
+ assert.equal((await rpc((await ladderMember({vip:true,tier:'lifetime'})).client,'hub','visit')).receipt.diamonds,10);
+ // A missed date starts the week again, and a Club Arena check-in keeps the streak as a World Hub visit does.
+ const gap=await ladderMember({prior:5});
+ await first.query("DELETE FROM smarter_private.daily_v1_days WHERE user_id=$1 AND reward_date=$2::date-2",[gap.uid,day]);
+ const afterGap=await rpc(gap.client,'hub','visit');
+ assert.equal(afterGap.terms.streakDay,2);assert.equal(afterGap.receipt.diamonds,5);
+ const mixed=await ladderMember({prior:2,lane:'arena'});
+ await first.query(`INSERT INTO smarter_private.daily_v1_days(user_id,lane,reward_date,ordinal,items)
+  VALUES($1,'hub',$2::date-3,1,ARRAY['stamp-1']),($1,'hub',$2::date-1,2,ARRAY['stamp-2'])`,[mixed.uid,day]);
+ const mixedVisit=await rpc(mixed.client,'hub','visit');
+ assert.equal(mixedVisit.terms.streakDay,4);assert.equal(mixedVisit.receipt.diamonds,10);
+ // One check-in payment per Chicago date: two devices race the World Hub visit and the Club Arena claim.
+ const both=await ladderMember({club:true,prior:2});
+ const otherDevice=await member(both.uid);
+ await otherDevice.query("SELECT set_config('request.jwt.claims',$1,false)",[JSON.stringify({role:'authenticated',sub:both.uid})]);
+ await otherDevice.query('SET ROLE authenticated');
+ const arenaChoice=(await rpc(otherDevice,'arena')).choices[0];
+ const raced=await Promise.all([rpc(both.client,'hub','visit'),rpc(otherDevice,'arena','claim',{day,item:arenaChoice})]);
+ assert.deepEqual(raced.map(r=>r.receipt.diamonds).sort((a,b)=>a-b),[0,10]);
+ assert.equal(raced.find(r=>r.receipt.diamonds===0).terms.checkIn.diamonds,10);
+ assert.equal(await balance(both.uid),10);
+ // Replays change nothing: a second visit, a second claim, and a forged or repeated issuer call.
+ const again=await Promise.all([rpc(both.client,'hub','visit'),rpc(otherDevice,'arena','claim',{day,item:arenaChoice}),rpc(otherDevice,'hub','visit')]);
+ assert.equal(again[0].receipt.diamonds+again[1].receipt.diamonds,10);
+ assert.equal(await balance(both.uid),10);assert.equal((await checkinRows(both.uid)).length,1);
+ const forged=async(uid,reference,metadata)=>(await one("SELECT public.award_diamonds_v2($1,'daily_v1_checkin',$2,NULL,$3::jsonb) a",[uid,reference,metadata])).a;
+ const source=JSON.stringify({_source:'sp_daily_rewards_v1'});
+ assert.equal((await forged(both.uid,'daily_v1_checkin:'+both.uid+':'+day,source)).reason,'checkin_receipt_required');
+ const noVisit=await ladderMember();
+ assert.equal((await forged(noVisit.uid,'daily_v1_checkin:'+noVisit.uid+':'+day,source)).reason,'checkin_receipt_required');
+ const unpaidVisit=await ladderMember();
+ await first.query("INSERT INTO smarter_private.daily_v1_days(user_id,lane,reward_date,ordinal,items) VALUES($1,'hub',$2,1,ARRAY['stamp-1'])",[unpaidVisit.uid,day]);
+ assert.equal((await forged(unpaidVisit.uid,'daily_v1_checkin:'+unpaidVisit.uid+':'+day,'{}')).reason,'checkin_receipt_required');
+ assert.equal((await forged(unpaidVisit.uid,'another-reference',source)).reason,'checkin_receipt_required');
+ assert.equal(await balance(unpaidVisit.uid),0);
+ // The wallet write really passes the production profile guard because the route is named in it:
+ // the same authenticated context writing the wallet outside a named route is refused.
+ await first.query('BEGIN');
+ await first.query(`SELECT set_config('request.jwt.claims','{"role":"authenticated"}',true)`);
+ await assert.rejects(()=>first.query('UPDATE public.profiles SET diamonds=diamonds+1 WHERE id=$1',[both.uid]),error=>error.code==='42501');
+ await first.query('ROLLBACK');
+ // Daily Missions pay the amount in force: five, or ten for VIP, with no seven-date limit.
+ // Fixture ordinals end on a multiple of 28 so today's board is the slot the answers were read from.
+ for(const [vip,expected] of [[false,5],[true,10]]) {
+  const m=await ladderMember({vip,multiplier:3});
+  await first.query(`INSERT INTO smarter_private.daily_v1_days(user_id,lane,reward_date,ordinal,items,diamonds,funding_reason)
+   SELECT $1,'missions',$2::date-i,i+53,ARRAY['mission-seal','mission-diamonds'],4,'funded' FROM generate_series(1,3)i`,[m.uid,day]);
+  assert.equal((await rpc(m.client,'missions')).terms.offer,expected);
+  await rpc(m.client,'missions','answer',answer(0));
+  const done=await rpc(m.client,'missions','answer',answer(1));
+  assert.equal(done.diamonds,expected);assert.equal(done.receipt.fundingReason,'funded');
+  assert.ok(done.receipt.items.includes('mission-diamonds'));
+  assert.equal(done.terms.mission,expected);assert.equal(done.remaining7,null);
+  assert.equal(done.remaining30,(vip?1200:600)-12-expected);
+  assert.equal((await rpc(m.client,'missions','claim',{day})).diamonds,expected);
+  assert.equal(await balance(m.uid),expected);
+  const visit=await rpc(m.client,'hub','visit');
+  assert.equal(visit.receipt.diamonds,vip?10:5);
+  assert.equal(visit.terms.remainingToday,(vip?120:60)-expected-(vip?10:5));
+  assert.equal(await balance(m.uid),expected+(vip?10:5));
+ }
+ // The daily limit: sixty for a free member, one hundred twenty for VIP. A payout larger than the room pays the room.
+ for(const [vip,already,expected] of [[false,30,30],[true,50,70],[false,60,0]]) {
+  const m=await ladderMember({vip,prior:6});
+  await first.query(`INSERT INTO smarter_private.daily_v1_days(user_id,lane,reward_date,ordinal,items,diamonds,funding_reason)
+   VALUES($1,'missions',$2,1,ARRAY['mission-seal'],$3,'funded')`,[m.uid,day,already]);
+  assert.equal((await rpc(m.client,'hub')).terms.offer,expected);
+  const state=await rpc(m.client,'hub','visit');
+  assert.equal(state.receipt.diamonds,expected);
+  assert.equal(state.receipt.fundingReason,expected?'funded':'rolling_cap');
+  assert.equal(state.terms.remainingToday,0);assert.equal(await balance(m.uid),expected);
+ }
+ // The rolling thirty-date limit: six hundred free, one thousand two hundred VIP. The thirty-first date back is outside it.
+ for(const [vip,limit] of [[false,600],[true,1200]]) {
+  const m=await ladderMember({vip});
+  await first.query(`INSERT INTO smarter_private.daily_v1_days(user_id,lane,reward_date,ordinal,items,diamonds,funding_reason)
+   SELECT $1,'missions',$2::date-i,i+54,ARRAY['mission-seal'],CASE WHEN i=30 THEN 500 WHEN i=29 THEN $3::int-7-28*20 ELSE 20 END,'funded'
+   FROM generate_series(1,30)i`,[m.uid,day,limit]);
+  assert.equal((await rpc(m.client,'hub')).remaining30,7);
+  const visit=await rpc(m.client,'hub','visit');
+  assert.equal(visit.receipt.diamonds,vip?7:5);assert.equal(visit.remaining30,vip?0:2);
+  await rpc(m.client,'missions','answer',answer(0));
+  const capped=await rpc(m.client,'missions','answer',answer(1));
+  assert.equal(capped.diamonds,vip?0:2);
+  assert.equal(capped.receipt.fundingReason,vip?'rolling_cap':'funded');
+  assert.equal(capped.remaining30,0);assert.equal(capped.funded,false);
+  assert.equal(await balance(m.uid),7);
+  assert.equal((await one(`SELECT sum(diamonds)::int total FROM smarter_private.daily_v1_days
+   WHERE user_id=$1 AND reward_date BETWEEN $2::date-29 AND $2::date`,[m.uid,day])).total,limit);
+ }
+ // The platform allowance is still whole or nothing, and the stamp survives a refusal.
+ const allowance=await ladderMember();
+ await earned(allowance.uid,106);
+ const refused=await rpc(allowance.client,'hub','visit');
+ assert.equal(refused.claimed,true);assert.equal(refused.receipt.diamonds,0);
+ assert.equal(refused.receipt.fundingReason,'insufficient_allowance');
+ assert.equal(await balance(allowance.uid),106);
+ // A wallet freeze refuses the check-in and keeps the stamp; the next visit after it clears is paid.
+ const frozenMember=await ladderMember();
+ await first.query("UPDATE public.ca_payout_freeze SET cleared_at=NULL WHERE scope='diamond_issuance'");
+ const held=await rpc(frozenMember.client,'hub','visit');
+ assert.equal(held.claimed,true);assert.equal(held.receipt.diamonds,0);assert.equal(held.funded,false);
+ assert.equal(held.receipt.fundingReason,'diamond_issuance_frozen');
+ await first.query("UPDATE public.ca_payout_freeze SET cleared_at=now() WHERE scope='diamond_issuance'");
+ assert.equal((await rpc(frozenMember.client,'hub')).funded,true);
+ assert.equal((await rpc(frozenMember.client,'hub','visit')).receipt.diamonds,5);
+ // A VIP membership that lapses mid-week: day four pays the VIP amount, day five the free amount, and the streak continues.
+ const lapsing=await ladderMember({vip:true,prior:3});
+ assert.equal((await rpc(lapsing.client,'hub','visit')).receipt.diamonds,20);
+ const dayBefore=(await one("SELECT ($1::date-1)::text d",[day])).d;
+ await first.query('UPDATE smarter_private.daily_v1_days SET reward_date=reward_date-1001 WHERE user_id=$1',[lapsing.uid]);
+ await first.query('UPDATE smarter_private.daily_v1_days SET reward_date=reward_date+1000 WHERE user_id=$1',[lapsing.uid]);
+ await first.query(`UPDATE public.diamond_transactions SET created_at=created_at-interval '1 day',reference_id=replace(reference_id,$2,$3)
+  WHERE user_id=$1 AND transaction_type='daily_v1_checkin'`,[lapsing.uid,day,dayBefore]);
+ await first.query("UPDATE public.profiles SET vip_expires_at=now()-interval '1 hour' WHERE id=$1",[lapsing.uid]);
+ const lapsed=await rpc(lapsing.client,'hub','visit');
+ assert.equal(lapsed.terms.vip,false);assert.equal(lapsed.terms.streakDay,5);assert.deepEqual(lapsed.terms.ladder,FREE);
+ assert.equal(lapsed.receipt.diamonds,15);assert.equal(lapsed.terms.dailyLimit,60);
+ assert.equal(await balance(lapsing.uid),35);
+ assert.deepEqual((await checkinRows(lapsing.uid)).map(r=>r.amount),[20,15]);
+ assert.deepEqual(lapsed.history.map(r=>r.diamonds).slice(0,2),[15,20]);
+ // A Staff Desk correction pays the mission amount in force on its earned date, and is counted at that amount.
+ const correctedToday=await currentCase(70);
+ await assert.rejects(()=>settle(staff,correctedToday.adjustment),/mission amount in force/);
+ const caseToday=(await one('SELECT case_id FROM smarter_private.daily_v1_recovery_cases WHERE user_id=$1',[correctedToday.uid])).case_id;
+ await assert.rejects(()=>correction({uid:correctedToday.uid,date:day,caseId:caseToday,amount:8}),/mission amount in force/);
+ assert.equal((await correction({uid:correctedToday.uid,date:day,caseId:caseToday,amount:5})).ok,true);
+ assert.equal((await rpc(correctedToday.client,'missions')).receipt.diamonds,5);
+ assert.deepEqual(await usage(correctedToday.uid,day),{daily:5,monthly:5});
+ const vipCase=await currentCase(71);
+ const caseVip=(await one('SELECT case_id FROM smarter_private.daily_v1_recovery_cases WHERE user_id=$1',[vipCase.uid])).case_id;
+ assert.equal((await correction({uid:vipCase.uid,date:day,caseId:caseVip,amount:10})).ok,true);
+ assert.deepEqual(await usage(vipCase.uid,day),{daily:10,monthly:10});
+ const openingCase=await capMember();
+ const openingDay=(await one("SELECT ($1::date-3)::text d",[day])).d;
+ await first.query('UPDATE smarter_private.daily_v1_members SET starts_on=least(starts_on,$2::date) WHERE user_id=$1',[openingCase.uid,openingDay]);
+ await first.query("INSERT INTO smarter_private.daily_v1_answers VALUES($1,$2::date,0,'daily_v1',$2::date::text||':0',NULL)",[openingCase.uid,openingDay]);
+ const openingEvidence=await one(`INSERT INTO smarter_private.daily_v1_recovery_cases
+  (user_id,reward_date,first_request_at,first_failure_at,evidence_sha256,failed_attempts)
+  VALUES ($1,$2::date,($2::date::timestamp+interval '12 hours') AT TIME ZONE 'America/Chicago',
+   (($2::date::timestamp+interval '12 hours') AT TIME ZONE 'America/Chicago')+interval '72 seconds',repeat('d',64),1)
+  RETURNING case_id`,[openingCase.uid,openingDay]);
+ await assert.rejects(()=>correction({uid:openingCase.uid,date:openingDay,caseId:openingEvidence.case_id,amount:5}),/mission amount in force/);
+ assert.equal((await correction({uid:openingCase.uid,date:openingDay,caseId:openingEvidence.case_id,amount:4})).ok,true);
+ assert.deepEqual(await usage(openingCase.uid,openingDay),{daily:4,monthly:4});
+ // What each client lane reads on day seven of a free member's week, kept for the client contract tests.
+ const showcase=await ladderMember({club:true,prior:6});
+ const termsArenaOffer=await rpc(showcase.client,'arena');
+ assert.equal(termsArenaOffer.terms.offer,40);assert.equal(termsArenaOffer.funded,true);
+ const termsArenaClaim=await rpc(showcase.client,'arena','claim',{day,item:termsArenaOffer.choices[0]});
+ assert.equal(termsArenaClaim.receipt.diamonds,40);assert.equal(termsArenaClaim.terms.checkIn.lane,'arena');
+ const termsHubVisit=await rpc(showcase.client,'hub','visit');
+ assert.equal(termsHubVisit.receipt.diamonds,0);assert.equal(termsHubVisit.terms.checkIn.diamonds,40);
+ const termsMissionOffer=await rpc(showcase.client,'missions');
+ assert.equal(termsMissionOffer.terms.offer,5);assert.equal(termsMissionOffer.funded,true);
+ await rpc(showcase.client,'missions','answer',answer(0));
+ const termsMissionSettlement=await rpc(showcase.client,'missions','answer',answer(1));
+ assert.equal(termsMissionSettlement.diamonds,5);assert.equal(termsMissionSettlement.terms.remainingToday,15);
+ assert.equal(await balance(showcase.uid),45);
+ // The accounts outside the programme keep the route they had.
+ await first.query('UPDATE profiles SET is_horse=true WHERE id=$1',[noVisit.uid]);
+ assert.equal((await rpc(noVisit.client,'hub','visit')).program,'legacy');
+ await first.query('UPDATE profiles SET is_horse=false WHERE id=$1',[noVisit.uid]);
+ console.log('Reward terms observations',JSON.stringify({free:FREE,vip:VIP,lapse:[20,15],dailyLimits:[60,120],window30:[600,1200]}));
  if(process.env.REWARD_CONTRACT_OUTPUT) {
   await writeFile(process.env.REWARD_CONTRACT_OUTPUT,JSON.stringify({
    provenance:'Isolated PostgreSQL Synthetic Members Only',hubVisit:visits[0],hubSelection:chosen[0],
-   arenaClaim:granted,arenaEquip:trial,missionAnswer:synced,missionSettlement:paid[0],arenaArchive:archive
+   arenaClaim:granted,arenaEquip:trial,missionAnswer:synced,missionSettlement:paid[0],arenaArchive:archive,
+   termsArenaOffer,termsArenaClaim,termsHubVisit,termsMissionOffer,termsMissionSettlement
   },null,2));
  }
  await first.query("UPDATE smarter_private.daily_v1_rollout SET mode='paused'");
  assert.equal((await rpc(first,'arena','claim',{day,item:'arena-bank'})).error,'program_paused');
  assert.equal((await rpc(first,'missions','collection')).receipt.diamonds,4);
- console.log('PASS PostgreSQL: Staged Defaults, Universal Human Eligibility, Legacy Baselines, Privileges, Two-Connection Races, Retained Answers During Wallet Refusal, Verified Historical Progress, Grant Replay, Actual Consumables, Exact VIP Payout, Native Issuer Caps, Original Calendar Month, Administrative Exemption, Serialized Correction Allowance, Legacy Issuer Guards, Paused Receipt Recovery');
+ console.log('PASS PostgreSQL: Staged Defaults, Universal Human Eligibility, Legacy Baselines, Privileges, Two-Connection Races, Retained Answers During Wallet Refusal, Verified Historical Progress, Grant Replay, Actual Consumables, Exact VIP Payout, Native Issuer Caps, Original Calendar Month, Administrative Exemption, Serialized Correction Allowance, Legacy Issuer Guards, Weekly Check-In Ladder, VIP Double, Daily And Thirty-Date Limits, Replay, VIP Lapse, Dated Corrections, Paused Receipt Recovery');
 } finally {
  for(const c of connections) await c.end();
  await admin.query('DROP DATABASE IF EXISTS '+db);await admin.end();
 }
+// The combined activity cap (20261223065439) installs on top of the terms, in its own scratch database.
+await import('./test-diamond-activity-cap-postgres.mjs');

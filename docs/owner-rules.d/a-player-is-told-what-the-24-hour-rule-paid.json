@@ -1,0 +1,9 @@
+{
+  "id": "a-player-is-told-what-the-24-hour-rule-paid",
+  "rule": "A player is told what the 24 hour rule paid",
+  "words": "games are lost or voided 24 hours after they aren't played. make that a rule as well. and it auto pays 1.5x there spin in chips if not played",
+  "wordsKind": "verbatim",
+  "date": "2026-12-22",
+  "dateSource": "stated in the law",
+  "law": "tests/a-player-is-told-what-the-24-hour-rule-paid.law.test.ts"
+}

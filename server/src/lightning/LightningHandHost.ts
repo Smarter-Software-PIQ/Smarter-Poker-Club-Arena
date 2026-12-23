@@ -1,3 +1,4 @@
+import { SUPERSEDED } from '../lib/abortedWork.js';
 import { ownTurnArmRefusal } from '../engine/PreActionOnOwnTurn.js';
 import { confirmedHuman } from '../engine/HorseConfirmedSeatRole.js';
 import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
@@ -1293,7 +1294,7 @@ export class LightningHandHost {
     if (!this.participants.get(userId)?.isHorse) return;
     if (this.horseTimer) clearTimeout(this.horseTimer);
     this.horseTimer = null;
-    this.horseAbort?.abort();
+    this.horseAbort?.abort(SUPERSEDED);
     this.horseAbort = null;
     this.announceDecision(userId);
   }
@@ -2041,7 +2042,7 @@ export class LightningHandHost {
     }
     if (this.horseTimer) clearTimeout(this.horseTimer);
     this.horseTimer = null;
-    this.horseAbort?.abort();
+    this.horseAbort?.abort(SUPERSEDED);
     this.horseAbort = null;
     this.turnUser = null;
     this.turnLookFirst = null;
@@ -2188,7 +2189,7 @@ export class LightningHandHost {
     // An open early look (with the lane, or a fold waiting out its press) is
     // superseded: the turn's own decision is that look, and it keeps the
     // moment the horse started looking and its press time.
-    prior?.abort?.abort();
+    prior?.abort?.abort(SUPERSEDED);
     const toCall = hc.getAuthoritativeActionState(userId)?.toCall ?? 0;
     if (!(toCall > 0.005)) {
       if (prior) this.horseLooks.delete(userId);
@@ -2256,7 +2257,7 @@ export class LightningHandHost {
     const me = hc.getState().players.find((p) => p.user_id === userId);
     if (!me) return;
     const abort = new AbortController();
-    this.horseLooks.get(userId)?.abort?.abort();
+    this.horseLooks.get(userId)?.abort?.abort(SUPERSEDED);
     const decisionAt = this.now();
     const reactionMs = lightningHorseFastFoldReactionMs({
       userId,
@@ -2537,7 +2538,7 @@ export class LightningHandHost {
 
   /** The hand is over: no early look may act on it. */
   private abortHorseLooks(): void {
-    for (const look of this.horseLooks.values()) look.abort?.abort();
+    for (const look of this.horseLooks.values()) look.abort?.abort(SUPERSEDED);
     this.horseLooks.clear();
   }
 
@@ -2955,7 +2956,7 @@ export class LightningHandHost {
     const rules = this.rules!;
     const me = hc.getState().players.find((p) => p.user_id === userId);
     if (!me) return;
-    this.horseAbort?.abort();
+    this.horseAbort?.abort(SUPERSEDED);
     const abort = new AbortController();
     this.horseAbort = abort;
     const generation = ++this.horseGeneration;

@@ -29,6 +29,12 @@ import {
   PLINKO_TABLES,
 } from '../utils/diamondBonusPayout';
 import { crashCashoutFloorCents } from '../utils/diamondGamesFairness';
+import {
+  SEALED_FLOOR_CENTS,
+  SEALED_PAYOUT_VERSION,
+  SEALED_PLINKO_TABLE,
+  SEALED_TOP_CENTS,
+} from '../utils/sealedGame';
 
 export type BonusGame = 'plinko' | 'crash' | 'crossing' | 'mines';
 /** The server said no and charged nothing. `ticketGone` marks the one refusal
@@ -164,8 +170,9 @@ export interface PlinkoBonus {
    *  Super award with the add-on what the player paid. */
   minimum_payout_chips?: number;
   wheel_minimum_payout_chips?: number;
-  /** 1: no floor (historical). 3: the Super half. 4: the paid floor. */
-  payout_version?: 1 | 3 | 4;
+  /** 1: no floor (historical). 3: the Super half. 4: the paid floor.
+   *  5: wheel contract 7, whose own board pays at least 1.5x a drop. */
+  payout_version?: 1 | 3 | 4 | 5;
   /** Contract 4: the spin entry plus the Double Diamonds add-on, in diamonds. */
   paid_diamonds?: number;
   /** Contract 4: the drops this batch played, the player's own split of the stake. */
@@ -339,6 +346,16 @@ function validPlinkoMinimum(v: PlinkoBonus, partial = false) {
       bet_chips: v.bet_diamonds / v.diamonds_per_chip,
     });
   }
+  // Wheel contract 7: board 8, every slot at least 1.5x and none above 50x.
+  if (version === SEALED_PAYOUT_VERSION.plinko)
+    return (
+      v.table_version === SEALED_PLINKO_TABLE &&
+      v.wheel_minimum_payout_chips === (v.bet_diamonds * 1.5) / v.diamonds_per_chip &&
+      v.multipliers_cents.every(
+        (m, i, all) => m >= SEALED_FLOOR_CENTS && m <= SEALED_TOP_CENTS && m === all[16 - i]
+      ) &&
+      (v.drop_count === undefined || v.drop_count === v.bet_diamonds / v.diamonds_per_drop)
+    );
   if (version !== 3) return false;
   try {
     return floor === diamondBonusMinimum(v.bet_diamonds / v.diamonds_per_chip, 2);
@@ -573,14 +590,17 @@ export function validateBonusReceipt(input: BonusStart, raw: Record<string, unkn
       ? input.budget.award.entryDiamonds + bonusAdded(input.budget)
       : bonusTotal(input.budget);
     const floor = diamondBonusFloor(betChips, boost, paidDiamonds, result.diamonds_per_chip);
-    const expectedTable =
-      result.payout_version === BONUS_PAYOUT_VERSION
+    const sealed = result.payout_version === SEALED_PAYOUT_VERSION.plinko;
+    const expectedTable = sealed
+      ? SEALED_PLINKO_TABLE
+      : result.payout_version === BONUS_PAYOUT_VERSION
         ? plinkoTableForFloor(betChips, floor, result.table_version < 7)
         : plinkoTableVersion(boost);
     if (
       result.table_version !== input.tableVersion ||
       (sealedWithRule && result.table_version !== expectedTable) ||
       (sealedWithRule &&
+        !sealed &&
         (result.payout_version === BONUS_PAYOUT_VERSION
           ? result.minimum_payout_chips !== floor ||
             (result.paid_diamonds !== undefined && result.paid_diamonds !== paidDiamonds)

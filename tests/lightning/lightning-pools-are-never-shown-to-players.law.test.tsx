@@ -94,7 +94,7 @@ describe('Lightning pools are never shown to players', () => {
     const job = 'lightning-prime-time-live-alert-5m';
     expect(read('docs/attestation/cron-roster.tsv')).not.toMatch(new RegExp(`^${job}\\t`, 'm'));
     const dir = 'supabase/migrations';
-    const retired = '20261223062500_lightning_pool_alerts_never_go_to_players.sql';
+    const retired = '20261223141500_lightning_pool_alerts_never_go_to_players.sql';
     expect(read(`${dir}/${retired}`)).toContain('PERFORM cron.unschedule(j.jobid)');
     const again = readdirSync(join(root, dir)).filter((f) => {
       if (f <= retired || !f.endsWith('.sql')) return false;

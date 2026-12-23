@@ -167,3 +167,16 @@ export function gameLobbyCardBundle(): Promise<FixtureBundle> {
     },
   });
 }
+
+/** The Must Move / Game Lobby roster fixture: the real modal and its real read. */
+export function mustMoveLobbyBundle(): Promise<FixtureBundle> {
+  return fixtureBundle({
+    entry: 'tests/e2e/support/mustMoveLobbyRosterFixture.tsx',
+    env: {
+      VITE_SUPABASE_URL: 'https://fixture.invalid',
+      VITE_SUPABASE_ANON_KEY: 'local-fixture',
+      DEV: true,
+      BASE_URL: '/',
+    },
+  });
+}

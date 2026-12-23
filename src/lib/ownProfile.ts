@@ -187,7 +187,6 @@ const INVALIDATING_BUS_EVENTS = new Set<string>([
   'SETTINGS_CHANGED',
   'DAILY_REWARD_CLAIMED',
   'MISSION_CLAIMED',
-  'WHEEL_SPIN_RESULT',
 ]);
 
 function getRpcScope(rpcFn: unknown): RpcScopeState | null {

@@ -42,9 +42,10 @@ export function campaignPath(destination: Destination, clubId: string): string {
   switch (destination) {
     case 'cash':
       return club;
+    case 'jackpot':
+      return `${club}?bbj=1`;
     case 'tournaments':
     case 'wheel':
-    case 'jackpot':
     case 'cashier':
       return `${club}/${destination}`;
     default:
@@ -73,6 +74,8 @@ export interface PromoCampaign {
   reason: string | null;
   amount: number;
   readyAt: string | null;
+  /** The club owner's or agent's number a first deposit is texted to. */
+  contactPhone: string | null;
 }
 
 type Raw = Record<string, unknown>;
@@ -130,6 +133,9 @@ export function normaliseCampaigns(raw: unknown): PromoCampaign[] {
       reason: text(c.reason),
       amount: Number(c.amount) || 0,
       readyAt: text(c.ready_at),
+      contactPhone: /^\+[1-9][0-9]{7,14}$/.test(String(c.contact_phone))
+        ? String(c.contact_phone)
+        : null,
     }));
 }
 
@@ -143,11 +149,40 @@ const when = (iso: string | null) =>
       })
     : 'Soon';
 
+/** +17085551234 reads 708-555-1234; any other country keeps its full number. */
+export const phoneWords = (e164: string) =>
+  /^\+1\d{10}$/.test(e164) ? `${e164.slice(2, 5)}-${e164.slice(5, 8)}-${e164.slice(8)}` : e164;
+
+/** Opens the player's own messages app with the request already written. */
+export function depositTextHref(c: PromoCampaign, playerNumber?: string | null): string | null {
+  if (c.state !== 'deposit' || !c.contactPhone) return null;
+  const who = playerNumber ? ` I Am Player ${playerNumber} On Smarter.Poker.` : '';
+  const words = `Hi, I Would Like To Make My First Deposit And Get The ${promoChips(c.matchPercent)}% ${c.title}.${who}`;
+  return `sms:${c.contactPhone}?&body=${encodeURIComponent(words)}`;
+}
+
+/** What a host may type for their number, as the server will store it. */
+export function mobileNumber(typed: string): string | null {
+  const digits = typed.replace(/\D/g, '');
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
+  return typed.trim().startsWith('+') && digits.length >= 8 && digits.length <= 15
+    ? `+${digits}`
+    : null;
+}
+
+/** Every part of an offer, one to a line, for the card when it is opened. */
+export const campaignDetails = (c: PromoCampaign): string[] =>
+  campaignLine(c).split(' · ').filter(Boolean);
+
 export const campaignName = (c: PromoCampaign) =>
   c.kind === 'deposit_match' ? `${promoChips(c.matchPercent)}% ${c.title}` : c.title;
 
 const REFUSED: Record<string, string> = {
   staff: 'Owner Preview. Players Claim This',
+  setup: 'Off. Turn It On And Link Your Mobile Number So Your Players See It',
+  club_off: 'Your Club Owner Has Not Turned This On Yet',
+  host_on: 'On For Your Players. They Text You To Deposit',
   returned: 'This Deposit Was Returned Or Cashed Out, So There Is No Bonus On It',
   phone_used: 'This Phone Number Already Claimed It',
   device_used: 'This Device Already Claimed It',
@@ -167,6 +202,10 @@ function standing(c: PromoCampaign): string | null {
     case 'open':
       return c.kind === 'deposit_match'
         ? `Your ${promoChips(c.amount)} Bonus Chips Are Ready`
+        : null;
+    case 'deposit':
+      return c.contactPhone
+        ? `Text ${phoneWords(c.contactPhone)} To Make Your First Deposit`
         : null;
     case 'verify_phone':
       return 'Verify Your Phone To Claim It';
@@ -216,7 +255,7 @@ export function campaignAction(c: PromoCampaign): string {
     case 'open':
       return c.kind === 'micro_task' ? 'Start' : `Claim ${promoChips(c.amount)}`;
     case 'deposit':
-      return 'Deposit Now';
+      return c.contactPhone ? 'Text Now' : 'Deposit Now';
     case 'verify_phone':
       return 'Verify';
     case 'info':
@@ -229,13 +268,22 @@ export function campaignAction(c: PromoCampaign): string {
     case 'claimed':
       return 'Claimed';
     default:
-      return c.reason === 'staff' ? 'Preview' : 'Closed';
+      return c.reason === 'setup'
+        ? 'Turn On'
+        : c.reason === 'staff' || c.reason === 'host_on'
+          ? 'Preview'
+          : c.reason === 'club_off'
+            ? 'Waiting'
+            : 'Closed';
   }
 }
 
 /** Nothing to press yet, but still on offer: shown bright, never greyed out. */
 export const campaignIsAhead = (c: PromoCampaign) =>
-  c.state === 'soon' || c.state === 'waiting' || c.state === 'pending' || c.reason === 'staff';
+  c.state === 'soon' ||
+  c.state === 'waiting' ||
+  c.state === 'pending' ||
+  ['staff', 'setup', 'club_off', 'host_on'].includes(c.reason ?? '');
 export const campaignIsReady = (c: PromoCampaign) => c.kind !== 'micro_task' && c.state === 'open';
 /** A one-time offer already taken has nothing left to say. */
 export const campaignShows = (c: PromoCampaign) => !(c.state === 'claimed' && c.cadence === 'once');

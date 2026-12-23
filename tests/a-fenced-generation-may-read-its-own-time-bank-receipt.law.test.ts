@@ -48,6 +48,37 @@ function passages(): [string, string][] {
   ];
 }
 
+/** What 20261223065216 wrote into fn_consume_time_bank, and what stood there before. */
+const ENTITLEMENT_EDITS: Array<[string, string]> = [
+  ['  v_meter       record;\n', ''],
+  [
+    `  PERFORM public.fn_vip_trial_record(p_user_id);
+  SELECT * INTO v_meter FROM public.fn_vip_entitlement_meter(p_user_id, 'time_bank_seconds');
+  v_is_vip := v_meter.entitled;
+  v_is_lifetime := v_meter.unlimited;
+  v_month := COALESCE(v_meter.meter_key, v_month);
+`,
+    `  SELECT
+    COALESCE(p.is_vip, false)
+      AND (p.vip_tier = 'lifetime' OR p.vip_expires_at IS NULL OR p.vip_expires_at > now()),
+    COALESCE(p.is_vip, false) AND p.vip_tier = 'lifetime'
+    INTO v_is_vip, v_is_lifetime
+    FROM public.profiles p
+   WHERE p.id = p_user_id;
+`,
+  ],
+  [
+    '    v_used := v_meter.used;\n',
+    `    SELECT COALESCE(SUM(usage_count), 0)::int INTO v_used
+      FROM public.vip_feature_usage_monthly
+     WHERE user_id = p_user_id
+       AND feature = 'time_bank_seconds'
+       AND month = v_month;
+`,
+  ],
+  ['v_meter.allowance - v_used', '120 - v_used'],
+];
+
 describe('a fenced generation may read its own time bank receipt', () => {
   it('installs the stated bodies over the inspected pre-images', () => {
     expect(md5(HOOK)).toBe(D.pre_post);
@@ -103,15 +134,54 @@ describe('a fenced generation may read its own time bank receipt', () => {
     expect(SQL.match(/^BEGIN;$/gm)?.length).toBe(1);
     expect(SQL.match(/^COMMIT;$/gm)?.length).toBe(1);
     expect(SQL).not.toMatch(/^GRANT /m);
+    const laterFiles = readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql') && f > FILE);
+    const later = laterFiles.filter((f) =>
+      readFileSync(join(MIGRATIONS, f), 'utf8').includes(
+        'FUNCTION smarter_private.fn_smarter_data_api_pre_request('
+      )
+    );
+    expect(later).toEqual([]);
+  });
+
+  /**
+   * 2026-12-22: 20261223044912 redefines fn_consume_time_bank so the monthly
+   * VIP seconds come from fn_vip_monthly_allowance('time_bank_seconds')
+   * instead of the literal 120. That is the one later definition, and the
+   * fenced receipt read is this law's to keep: a later body must be the body
+   * above with nothing changed but that allowance, so the marker is still
+   * answered only from a committed receipt, before any lock or write.
+   *
+   * 2026-12-23: 20261223065216 asks the one entitlement answer in place of the
+   * profiles test, the month's sum and that allowance. ENTITLEMENT_EDITS are
+   * the only differences: put back, the body is this law's own again.
+   */
+  it('a later definition of fn_consume_time_bank keeps this body, changing only the VIP allowance', () => {
     const later = readdirSync(MIGRATIONS)
       .filter((f) => f.endsWith('.sql') && f > FILE)
-      .filter((f) => {
-        const t = readFileSync(join(MIGRATIONS, f), 'utf8');
-        return (
-          t.includes('FUNCTION smarter_private.fn_smarter_data_api_pre_request(') ||
-          t.includes('FUNCTION public.fn_consume_time_bank(')
-        );
-      });
-    expect(later).toEqual([]);
+      .filter((f) =>
+        readFileSync(join(MIGRATIONS, f), 'utf8').includes('FUNCTION public.fn_consume_time_bank(')
+      );
+    expect(later).toEqual([
+      '20261223044912_vip_monthly_allowances_have_one_server_source.sql',
+      '20261223065216_the_first_week_is_free_and_one_function_answers_who_is_vip.sql',
+    ]);
+    for (const f of later) {
+      const sql = readFileSync(join(MIGRATIONS, f), 'utf8');
+      const at = sql.indexOf('FUNCTION public.fn_consume_time_bank(');
+      const open = sql.indexOf('AS $function$', at) + 'AS $function$'.length;
+      const now = sql.slice(open, sql.indexOf('$function$', open));
+      if (f.startsWith('20261223065216')) {
+        let undone = now;
+        for (const [asked, original] of ENTITLEMENT_EDITS) {
+          expect(undone.split(asked).length, `${f}: ${asked}`).toBe(2);
+          undone = undone.replace(asked, () => original);
+        }
+        expect(md5(undone), f).toBe(D.ctb_post);
+        continue;
+      }
+      const call = "public.fn_vip_monthly_allowance('time_bank_seconds')";
+      expect(now.split(call).length, f).toBe(2);
+      expect(md5(now.replace(call, '120')), f).toBe(D.ctb_post);
+    }
   });
 });

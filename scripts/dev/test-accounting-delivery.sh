@@ -486,3 +486,17 @@ run_game_probe daily-bonus-progressive-ladder 'NOTICE:  PASS Daily Bonus progres
 "${diamond_psql[@]}" -At -f "$diamond/snapshot.sql" > "$fixture/diamond-before.jsonl"
 run_game_probe diamond-spins-never-overpay 'NOTICE:  PASS Diamond Spins never overpay:'
 bash "$root/scripts/dev/test-diamond-wheel-single-spin-race.sh" "$fixture" diamond_games_probe fn_wheel_spin_v6
+
+# Diamond Spins contract 7 (owner rulings 2026-12-22): production's own bodies, the
+# 24 hour rule it settles against, then the sealed games, the prize pool and the
+# returns rows. It installs switched off; the probe turns it on inside its own
+# transaction. The race commits thousands of spins on one pool from many players.
+"${diamond_psql[@]}" -f "$diamond/production-doors-20261223.sql"
+"${diamond_psql[@]}" -c "SET cron.timezone='GMT'" \
+  -f "$root/supabase/migrations/20261223021500_an_unplayed_diamond_spins_game_pays_its_guarantee_after_24h.sql"
+"${diamond_psql[@]}" -f "$root/supabase/migrations/20261223102051_diamond_spins_contract_seven_seals_games_and_keeps_a_pool.sql"
+"${diamond_psql[@]}" -At -f "$diamond/snapshot.sql" > "$fixture/diamond-before.jsonl"
+run_game_probe diamond-spins-contract-seven 'NOTICE:  PASS Diamond Spins contract 7:'
+DIAMOND_HISTORICAL_ROUNDS="$diamond/historical-rounds-20261223.json" \
+  "${diamond_psql[@]}" -f "$root/tests/sql/diamond-spins-historical-rounds.sql"
+bash "$root/scripts/dev/test-diamond-spins-pool-race.sh" "$fixture/socket" 55487 diamond_games_probe 8 400
