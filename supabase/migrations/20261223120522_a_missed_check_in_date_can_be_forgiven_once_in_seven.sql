@@ -199,6 +199,7 @@ LANGUAGE sql STABLE SET search_path='' AS $function$
   AND smarter_private.daily_v1_streak_pass(u);
 $function$;
 
+REVOKE ALL ON FUNCTION smarter_private.daily_v1_streak_day(uuid,date) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.daily_v1_streak_pass(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.daily_v1_checked_in(uuid,date) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.daily_v1_forgives(uuid,date) FROM PUBLIC, anon, authenticated, service_role;
