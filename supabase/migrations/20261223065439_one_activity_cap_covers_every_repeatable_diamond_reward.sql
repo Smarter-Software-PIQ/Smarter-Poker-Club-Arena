@@ -354,6 +354,9 @@ BEGIN
   );
 END;
 $function$;
+-- As production holds it: the server reads this for a player, nobody else.
+REVOKE ALL ON FUNCTION public.fn_ca_daily_bonus_caps(uuid,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_daily_bonus_caps(uuid,boolean) TO service_role;
 
 -- ---------------------------------------------------------------------------------------------
 -- 4. THE INSTALLED AWARD PATHS ARE EDITED IN PLACE
