@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { reportError } from '../../utils/errorReporter';
 import { IS_NATIVE_BUILD } from '../../lib/appBase';
 import { usePromptTurn } from '../../lib/promptLane';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
@@ -33,7 +34,8 @@ const held: { userId: string | null; askedAt: number; offer: Offer | null } = {
 };
 
 async function session() {
-  const { data } = await supabase.auth.getSession();
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
   return data.session;
 }
 
@@ -75,7 +77,7 @@ export default function VipWeekOffer() {
       if (!held.offer && held.userId && Date.now() - held.askedAt < ASK_AGAIN_MS) return;
       busy = true;
       ask()
-        .catch(() => undefined) // asked again on a later visit
+        .catch((error) => reportError(error, 'VipWeekOffer.ask')) // asked again on a later visit
         .then(() => {
           busy = false;
           // Something may have opened while we were asking: then it waits for the next look.
