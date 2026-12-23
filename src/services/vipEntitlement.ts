@@ -63,6 +63,7 @@ const SHARE_MS = 2_000;
 
 const held = new Map<string, { entitlement: VipEntitlement; at: number }>();
 const reading = new Map<string, Promise<VipEntitlement>>();
+const latestAsk = new Map<string, number>();
 
 const count = (value: unknown): number => {
   const n = Number(value);
@@ -122,13 +123,15 @@ export async function readVipEntitlement(
   const current = reading.get(userId);
   if (current && !options.fresh) return current;
 
-  const request: Promise<VipEntitlement> = (async () => {
+  const turn = (latestAsk.get(userId) ?? 0) + 1;
+  latestAsk.set(userId, turn);
+  const request = (async () => {
     const { data, error } = await supabase.rpc('fn_my_vip_entitlement');
     if (error) throw new Error(`VIP entitlement unreadable: ${error.message || 'query failed'}`);
     const entitlement = parseVipEntitlement(data, userId);
     if (!entitlement) throw new Error('VIP entitlement unreadable: unexpected answer');
     // A slower, older read never replaces a newer one.
-    if (reading.get(userId) === request) held.set(userId, { entitlement, at: Date.now() });
+    if (latestAsk.get(userId) === turn) held.set(userId, { entitlement, at: Date.now() });
     return vipEntitlementNow(entitlement);
   })();
   reading.set(userId, request);
@@ -143,4 +146,5 @@ export async function readVipEntitlement(
 export function __resetVipEntitlement(): void {
   held.clear();
   reading.clear();
+  latestAsk.clear();
 }
