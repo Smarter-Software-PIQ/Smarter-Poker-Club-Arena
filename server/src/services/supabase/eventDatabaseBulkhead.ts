@@ -531,6 +531,14 @@ export function getEventDbPriorityOverride(): EventDbPriority | undefined {
 export const EVENT_DB_HIGH_PRIORITY_BURST_LIMIT = 4;
 
 /**
+ * Maximum consecutive high-priority admissions on an event whose `nonHighInFlight === 0`
+ * while `midhand` continuation writes are waiting with no `normal`/`rebuy` waiters.
+ * When `nonHighInFlight > 0` (the event already holds active `midhand` DB slots),
+ * between-hands `high` calls never yield to `midhand` and never drop from fleet rank 0.
+ */
+export const EVENT_DB_HIGH_OVER_MIDHAND_BURST_LIMIT = 16;
+
+/**
  * Hand-lifecycle and atomic seat-move RPCs that sit directly on the live
  * between-hands critical path. When a large tournament's bulkhead queue is
  * contended by multi-page sweep/balance scans or rebuy traffic, admitting
@@ -699,6 +707,7 @@ interface EventState {
   slowStreak: number;
   lastLoggedAt: number;
   consecutiveHighServed: number;
+  consecutiveHighOverMidhand: number;
   consecutiveMidhandServed: number;
   readonly highQueue: Waiter[];
   readonly midhandQueue: Waiter[];
@@ -940,6 +949,7 @@ export class EventDatabaseBulkhead {
         slowStreak: 0,
         lastLoggedAt: Number.NEGATIVE_INFINITY,
         consecutiveHighServed: 0,
+        consecutiveHighOverMidhand: 0,
         consecutiveMidhandServed: 0,
         highQueue: [],
         midhandQueue: [],
@@ -999,6 +1009,7 @@ export class EventDatabaseBulkhead {
         if (!isHigh) this.totalRebuyInFlight++;
       }
       state.consecutiveHighServed = 0;
+      state.consecutiveHighOverMidhand = 0;
       state.consecutiveMidhandServed = 0;
       return permit;
     }
@@ -1581,11 +1592,17 @@ export class EventDatabaseBulkhead {
       (state.rebuyQueue[0]?.priority === 'high'
         ? allowHigh && this.canAdmitRebuy(state)
         : nonHighAllowed && this.canAdmitRebuy(state));
-    const hasLowerThanHigh = hasMidhand || hasAnyNormal;
-    if (
-      hasHigh &&
-      (!hasLowerThanHigh || state.consecutiveHighServed < EVENT_DB_HIGH_PRIORITY_BURST_LIMIT)
-    ) {
+    // Normal/rebuy anti-starvation: after EVENT_DB_HIGH_PRIORITY_BURST_LIMIT consecutive
+    // high admissions while normal/rebuy waiters stand ready, yield directly to normal
+    // (rank 2) rather than letting midhand steal normal's anti-starvation turn.
+    if (hasAnyNormal && state.consecutiveHighServed >= EVENT_DB_HIGH_PRIORITY_BURST_LIMIT) {
+      return 2;
+    }
+    const yieldHighToStarvedMidhand =
+      hasMidhand &&
+      state.nonHighInFlight === 0 &&
+      state.consecutiveHighOverMidhand >= EVENT_DB_HIGH_OVER_MIDHAND_BURST_LIMIT;
+    if (hasHigh && !yieldHighToStarvedMidhand) {
       return 0;
     }
     if (
@@ -1739,24 +1756,29 @@ export class EventDatabaseBulkhead {
           ? bestAllowHigh && this.canAdmitRebuy(bestState)
           : nonHighAllowed && this.canAdmitRebuy(bestState);
       const hasAnyNormal = hasNormal || hasRebuy;
-      const hasLowerThanHigh = hasMidhand || hasAnyNormal;
-      const midhandAllowedByAntiStarvation = !forceNormalTurn || !hasAnyNormal;
+      const forceLocalNormalFromHigh =
+        hasAnyNormal && bestState.consecutiveHighServed >= EVENT_DB_HIGH_PRIORITY_BURST_LIMIT;
+      const yieldHighToStarvedMidhand =
+        hasMidhand &&
+        bestState.nonHighInFlight === 0 &&
+        bestState.consecutiveHighOverMidhand >= EVENT_DB_HIGH_OVER_MIDHAND_BURST_LIMIT;
+      const midhandAllowedByAntiStarvation =
+        !forceNormalTurn && !forceLocalNormalFromHigh ? true : !hasAnyNormal;
       let waiter: Waiter;
-      if (
-        hasHigh &&
-        (!hasLowerThanHigh || bestState.consecutiveHighServed < EVENT_DB_HIGH_PRIORITY_BURST_LIMIT)
-      ) {
+      if (hasHigh && !forceLocalNormalFromHigh && !yieldHighToStarvedMidhand) {
         waiter = bestState.highQueue.shift()!;
-        bestState.consecutiveHighServed = hasLowerThanHigh
-          ? bestState.consecutiveHighServed + 1
-          : 0;
+        bestState.consecutiveHighServed = hasAnyNormal ? bestState.consecutiveHighServed + 1 : 0;
+        bestState.consecutiveHighOverMidhand =
+          hasMidhand && bestState.nonHighInFlight === 0
+            ? bestState.consecutiveHighOverMidhand + 1
+            : 0;
       } else if (
         hasMidhand &&
         midhandAllowedByAntiStarvation &&
         (!hasAnyNormal || bestState.consecutiveMidhandServed < EVENT_DB_HIGH_PRIORITY_BURST_LIMIT)
       ) {
         waiter = bestState.midhandQueue.shift()!;
-        bestState.consecutiveHighServed = 0;
+        bestState.consecutiveHighOverMidhand = 0;
         bestState.consecutiveMidhandServed = hasAnyNormal
           ? bestState.consecutiveMidhandServed + 1
           : 0;
@@ -1764,6 +1786,7 @@ export class EventDatabaseBulkhead {
       } else {
         waiter = this.nextNormalOrLaneQueue(bestState, hasNormal, hasRebuy).shift()!;
         bestState.consecutiveHighServed = 0;
+        bestState.consecutiveHighOverMidhand = 0;
         bestState.consecutiveMidhandServed = 0;
         this.globalConsecutiveMidhandServed = 0;
       }

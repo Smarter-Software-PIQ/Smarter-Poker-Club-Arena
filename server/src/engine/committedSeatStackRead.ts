@@ -2,7 +2,7 @@
  * Transport failure cannot undo the commit. Retry only this read, never the
  * settlement or an add-on; lost authority discards every late result. */
 export type StackReadResult = {
-  data: Array<{ user_id: unknown; stack: unknown }> | null;
+  data: Array<{ user_id: unknown; stack: unknown; leave_pending?: unknown }> | null;
   error: unknown;
 };
 
