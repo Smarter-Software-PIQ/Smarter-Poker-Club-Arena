@@ -119,7 +119,7 @@
     sans-serif;
   color: #a0e6ff;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 14px rgb(255 201 60 / 28%);
+  text-shadow: 0 0 14px rgb(69 173 255 / 34%);
 }
 .readout[data-tone='bust'] {
   background: rgb(5 7 10 / 90%);
@@ -312,7 +312,7 @@
   border-color: var(--realism-chrome, #b8c3cd);
 }
 .street[data-hazard='2'] {
-  border-color: rgb(214 173 82 / 72%);
+  border-color: rgb(160 230 255 / 72%);
 }
 .street[data-hazard='3'] {
   border-color: #6eafff;

@@ -8,7 +8,9 @@
   align-content: start;
   gap: 8px;
   max-width: 680px;
-  --lobby-icon: url('../components/lobby/console-art/diamond.webp');
+  /* The lobby's diamond with its laurel in chrome: no yellow or gold is used on
+     smarter.poker (owner ruling 2026-12-17). */
+  --lobby-icon: url('../components/lobby/console-art/diamond-chrome-laurel.webp');
 }
 .diamondBalance {
   display: grid;

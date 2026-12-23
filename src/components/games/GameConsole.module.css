@@ -235,14 +235,14 @@
     box-shadow:
       var(--realism-bevel),
       0 0 0 1px var(--plate-gold),
-      inset 0 0 10px rgb(255 217 146 / 14%);
+      inset 0 0 10px rgb(69 173 255 / 14%);
   }
   50% {
     box-shadow:
       var(--realism-bevel),
       0 0 0 2px var(--plate-gold),
-      0 0 18px 3px rgb(255 217 146 / 55%),
-      inset 0 0 22px rgb(255 217 146 / 34%);
+      0 0 18px 3px rgb(69 173 255 / 55%),
+      inset 0 0 22px rgb(69 173 255 / 34%);
   }
 }
 /* Anything the setup panel puts in the controls is not this console's plate and

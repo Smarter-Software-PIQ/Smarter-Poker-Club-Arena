@@ -40,7 +40,7 @@
   background: radial-gradient(circle, transparent 50%, rgb(69 173 255 / 45%) 66%, transparent 75%);
 }
 .frame[data-upgraded] .aura {
-  background: radial-gradient(circle, transparent 50%, rgb(255 215 0 / 30%) 66%, transparent 75%);
+  background: radial-gradient(circle, transparent 50%, rgb(69 173 255 / 30%) 66%, transparent 75%);
 }
 .frame[data-presentation='assembly'] .aura {
   display: none;

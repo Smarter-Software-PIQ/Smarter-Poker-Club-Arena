@@ -903,11 +903,11 @@ const BURST_PALETTE = {
     dim: new THREE.Color(0xff5b6e),
   },
   max: {
-    flash: new THREE.Color(0xfff6d0),
+    flash: new THREE.Color(0xe8f6ff),
     fire: new THREE.Color(0x369cff).multiplyScalar(1.5),
     shock: new THREE.Color(0x369cff).multiplyScalar(1.4),
-    bright: new THREE.Color(0xfff6d0),
-    dim: new THREE.Color(0xffb300),
+    bright: new THREE.Color(0xe8f6ff),
+    dim: new THREE.Color(0x2f9dff),
   },
 } as const;
 /** Writes the flight, the ribbon, the wake, the sky and the burst for one frame. Allocates nothing. */
