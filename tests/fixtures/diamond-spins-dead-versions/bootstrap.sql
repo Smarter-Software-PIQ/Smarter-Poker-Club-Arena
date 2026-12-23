@@ -1,7 +1,7 @@
 -- Minimal estate for scripts/dev/test-diamond-spins-dead-versions-postgres.sh.
 -- The three functions the migration drops are NOT declared here: the runner
--- extracts their latest declarations from supabase/migrations, so the md5 pins
--- in the migration are tested against the repository's own text.
+-- extracts their latest declarations from supabase/migrations, so what is
+-- dropped is the repository's own text.
 DO $roles$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;

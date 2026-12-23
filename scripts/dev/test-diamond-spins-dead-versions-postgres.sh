@@ -97,10 +97,10 @@ fresh
 "${PSQL[@]}" -d rehearsal -c "GRANT EXECUTE ON FUNCTION public.claim_lucky_wheel_spin(uuid) TO authenticated"
 expect_refusal "a browser role holds EXECUTE" "a browser role holds EXECUTE" "$FUNCTIONS"
 
-# 5. The body is not the one that was read.
+# 5. An overload nobody read.
 fresh
-"${PSQL[@]}" -d rehearsal -c "CREATE OR REPLACE FUNCTION public.fn_wheel_v2_model() RETURNS TABLE(ord smallint, label text, kind text, game text, multiplier numeric, weight integer) LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS \$f\$ SELECT 1::smallint, 'x'::text, 'chips'::text, NULL::text, 1::numeric, 1 \$f\$"
-expect_refusal "a rewritten body" "is not the text read on 2026-12-22" "$FUNCTIONS"
+"${PSQL[@]}" -d rehearsal -c "CREATE FUNCTION public.fn_wheel_v2_model(p_table integer) RETURNS integer LANGUAGE sql IMMUTABLE AS \$f\$ SELECT p_table \$f\$"
+expect_refusal "an unread overload" "an unread overload of a function this file drops exists" "$FUNCTIONS"
 
 # 6. A stored round stops replaying: everything rolls back.
 fresh

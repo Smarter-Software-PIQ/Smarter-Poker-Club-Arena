@@ -107,7 +107,7 @@ Status: **dead** (dropped here), **history** (nothing calls it; stored rounds ne
 
 ## Proof that history still replays
 
-Migration `20261223021748` replays the oldest and the newest stored round of every version of every game through its door after its drops and before COMMIT, and rolls back if one does not answer. `scripts/dev/test-diamond-spins-dead-versions-postgres.sh` rehearses both files on a private PostgreSQL 17: two applications (production's shape, and a schema with no stored rounds) and seven refusals (a caller appeared, a round sealed under contract 2, a browser grant, a rewritten body, a round that stops replaying, a recorded lucky spin, a first-wheel spin without its label row), and two more refusals for the table file once it is present.
+Migration `20261223021748` replays the oldest and the newest stored round of every version of every game through its door after its drops and before COMMIT, and rolls back if one does not answer. `scripts/dev/test-diamond-spins-dead-versions-postgres.sh` rehearses both files on a private PostgreSQL 17: two applications (production's shape, and a schema with no stored rounds) and seven refusals (a caller appeared, a round sealed under contract 2, a browser grant, an unread overload, a round that stops replaying, a recorded lucky spin, a first-wheel spin without its label row), and two more refusals for the table file once it is present.
 
 ## So this is not skipped again
 

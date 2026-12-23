@@ -52,6 +52,13 @@
 -- fn_plinko_drop_result). One round that does not answer rolls the whole file
 -- back. The same reading on 2026-12-22 answered for all 7,029 rounds.
 --
+-- NO BODY PIN. The bodies are not pinned by md5: a migration that pins a body
+-- must declare the post-image it leaves (tests/a-patched-function-declares-
+-- its-post-image.law.test.ts), and a dropped function leaves none. What makes
+-- a drop safe is that nothing calls the function, no browser can, and no
+-- round was sealed under it; the preimage refuses on each of those, and on
+-- an overload that was not read.
+--
 -- LOCKS. Three function drops: catalogue rows only. No table is locked, no
 -- row is written, no payout rule changes.
 --
@@ -72,24 +79,18 @@ SET LOCAL statement_timeout = '8s';
 -- ---------------------------------------------------------------------------
 DO $pre$
 DECLARE
-  r record;
-  v_live text;
   v_bad text;
   v_n bigint;
 BEGIN
-  FOR r IN SELECT * FROM (VALUES
-      ('public.fn_wheel_v2_model()',                           'ce5afbbfeb0a615b4097d85f12a3cc46'),
-      ('public.fn_wheel_v2_segments(integer,integer,boolean)', '2aa60a100300d542f33f410e2a6b8f12'),
-      ('public.claim_lucky_wheel_spin(uuid)',                  'f1ff057349303130284d1b1f09dc4025')) AS x(sig, m)
-  LOOP
-    IF to_regprocedure(r.sig) IS NULL THEN
-      RAISE EXCEPTION 'preimage: % does not exist; read the live catalog before applying this file', r.sig;
-    END IF;
-    v_live := md5(pg_get_functiondef(to_regprocedure(r.sig)));
-    IF v_live IS DISTINCT FROM r.m THEN
-      RAISE EXCEPTION 'preimage: % is not the text read on 2026-12-22 (md5 %, expected %); re-read it before dropping it', r.sig, v_live, r.m;
-    END IF;
-  END LOOP;
+  -- The three exist under the signatures that were read.
+  SELECT string_agg(x.sig, ', ') INTO v_bad
+    FROM (VALUES ('public.fn_wheel_v2_model()'),
+                 ('public.fn_wheel_v2_segments(integer,integer,boolean)'),
+                 ('public.claim_lucky_wheel_spin(uuid)')) AS x(sig)
+   WHERE to_regprocedure(x.sig) IS NULL;
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'preimage: % does not exist; read the live catalog before applying this file', v_bad;
+  END IF;
 
   -- Each name has exactly one overload, so nothing survives the drops below.
   SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_bad

@@ -20,8 +20,8 @@
  *    its door AFTER the drops and before COMMIT: a round that stops answering
  *    rolls everything back;
  *  - the drops carry no CASCADE and no IF EXISTS, and the preimage refuses a
- *    new caller, a new browser grant, a rewritten body or a round sealed under
- *    contract 2, so the estate that is dropped is the estate that was read;
+ *    new caller, a new browser grant, an unread overload or a round sealed
+ *    under contract 2, so the estate that is dropped is the estate that was read;
  *  - nothing later recreates or names what was dropped, in SQL or in source;
  *  - no migration drops a door, a helper a door calls or a table a stored
  *    round lives in.
@@ -71,15 +71,12 @@ describe('three dead functions are dropped in one guarded transaction', () => {
     expect(F).not.toMatch(/\bCREATE\s+(OR\s+REPLACE\s+)?FUNCTION\b/i);
   });
 
-  it('pins each body it read and refuses an overload it did not', () => {
-    for (const md5 of [
-      'ce5afbbfeb0a615b4097d85f12a3cc46',
-      '2aa60a100300d542f33f410e2a6b8f12',
-      'f1ff057349303130284d1b1f09dc4025',
-    ])
-      expect(F).toContain(`'${md5}'`);
-    expect(F).toContain('is not the text read on 2026-12-22');
+  it('names the three signatures it read and refuses an overload it did not', () => {
+    expect(F).toContain('WHERE to_regprocedure(x.sig) IS NULL;');
     expect(F).toContain('an unread overload of a function this file drops exists');
+    // A pinned body must declare its post-image, and a dropped function has
+    // none (tests/a-patched-function-declares-its-post-image.law.test.ts).
+    expect(F).not.toContain('pg_get_functiondef');
   });
 
   it('refuses when a caller, a browser grant or a dependent round appeared', () => {
