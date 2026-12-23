@@ -2,7 +2,7 @@ import { serverNow } from '../utils/serverClock';
 
 /**
  * Isolated 1 Hz clock store so per-second turn/sit-out/decision countdowns
- * only re-renders tiny tab-bar / dock / urgent-queue chrome components — never
+ * only re-renders tiny tab-bar / dock chrome components — never
  * MultiTablePage itself, hidden ClubHomePage/TournamentDetails lobby tabs, or
  * mounted TablePage instances.
  */

@@ -29,6 +29,7 @@ import { bindLightningHorseObservationIdentity } from '../engine/HorseObservatio
 import { captureLightningHorseJournalCoordinate } from '../engine/HorseDecisionHandBinding.js';
 import { cashRakeScope } from '../config/cashRakePolicy.js';
 import { handRowEngineBuild } from '../releaseIdentity.js';
+import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
  *  ONE LIGHTNING HAND, DEALT (Lightning Phase 6, 2026-09-27)
@@ -4120,35 +4121,37 @@ export class LightningHandHost {
     const rules = this.rules!;
     const lane = this.deps.horseLane ?? getLiveHorseDecisionWorker;
     const custom = this.deps.horseObservation ?? {};
-    void observeLightningHand(
-      {
-        hostTableId: this.hostTableId,
-        handNumber: this.handNumber,
-        leaseGeneration,
-        handHistoryId,
-        publicMemoryDomain: publicMemoryDomainFromRules(
-          'lightning',
-          this.hc?.getBlindSnapshot().ante,
-          this.hc?.getBlindSnapshot().bigBlindAnte
-        ),
-        variant: String(rules.game_variant || 'nlh'),
-        bigBlind: Number(rules.big_blind) || 2,
-        dealtCount: state.players.length,
-        dealtHorseIds: [...this.participants.values()]
-          .filter((p) => p.isHorse)
-          .map((p) => p.playerId),
-        hasHuman: this.hasHumanParticipant(),
-        actions: acceptedActions,
-        showdown: this.showdown,
-        ...this.betReadReveal(),
-        ...(results ? { results } : {}),
-      },
-      {
-        lane,
-        schema: custom.schema ?? horseOpponentMemorySchema,
-        readProfiles: custom.readProfiles ?? readHorseOpponentProfiles,
-        report: custom.report ?? reportError,
-      }
+    void runInBackgroundDbLane('horse_completed_hand_observation', () =>
+      observeLightningHand(
+        {
+          hostTableId: this.hostTableId,
+          handNumber: this.handNumber,
+          leaseGeneration,
+          handHistoryId,
+          publicMemoryDomain: publicMemoryDomainFromRules(
+            'lightning',
+            this.hc?.getBlindSnapshot().ante,
+            this.hc?.getBlindSnapshot().bigBlindAnte
+          ),
+          variant: String(rules.game_variant || 'nlh'),
+          bigBlind: Number(rules.big_blind) || 2,
+          dealtCount: state.players.length,
+          dealtHorseIds: [...this.participants.values()]
+            .filter((p) => p.isHorse)
+            .map((p) => p.playerId),
+          hasHuman: this.hasHumanParticipant(),
+          actions: acceptedActions,
+          showdown: this.showdown,
+          ...this.betReadReveal(),
+          ...(results ? { results } : {}),
+        },
+        {
+          lane,
+          schema: custom.schema ?? horseOpponentMemorySchema,
+          readProfiles: custom.readProfiles ?? readHorseOpponentProfiles,
+          report: custom.report ?? reportError,
+        }
+      )
     );
   }
 

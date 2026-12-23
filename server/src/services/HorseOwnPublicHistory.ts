@@ -150,8 +150,20 @@ function storeRawReadEntry(
   window: HorseOwnPublicHistoryWindow,
   fetchedAtMs: number,
   readAtMs: number,
-  ownHandsSinceStart = 0
+  ownHandsSinceStart = 0,
+  expectedFlight?: InFlightRawRead
 ): void {
+  // Superseded flight fence: if a newer flight has already replaced `expectedFlight`
+  // in `inFlightRawReads` (whether still in flight or already settled and removed),
+  // or if `rawReadCache` already holds a newer `readAtMs` entry, never evict or
+  // overwrite the newer flight's cached entry.
+  if (expectedFlight !== undefined && inFlightRawReads.get(key) !== expectedFlight) {
+    return;
+  }
+  const existingCached = rawReadCache.get(key);
+  if (existingCached && existingCached.readAtMs > readAtMs) {
+    return;
+  }
   if (ownHandsSinceStart > 0 && ownPublicHistoryIsAsOfItsReadOn()) {
     evictRawReadEntry(key);
     return;
@@ -336,7 +348,7 @@ type RawBaseReadContext = Omit<HorseObserverReadContext, 'version' | 'publicMemo
 async function fetchRawHorseOwnPublicHistory(
   baseKey: string,
   baseContext: RawBaseReadContext,
-  flightState: { ownHandsSinceStart: number }
+  flightState: { ownHandsSinceStart: number; flight?: InFlightRawRead }
 ): Promise<RawReadOutcome> {
   // 2026-12-16 (Wave 7B): route background history loads through the 4-slot
   // BackgroundDatabaseBulkhead so concurrent cache misses across worker shards
@@ -399,7 +411,8 @@ async function fetchRawHorseOwnPublicHistory(
           emptyWindow,
           fetchedAtMs,
           readAtMs,
-          flightState.ownHandsSinceStart
+          flightState.ownHandsSinceStart,
+          flightState.flight
         );
         return { status: 'ok', window: emptyWindow, fetchedAtMs, readAtMs };
       }
@@ -482,7 +495,14 @@ async function fetchRawHorseOwnPublicHistory(
         }
       }
       if (categoryEnrichmentOk) {
-        storeRawReadEntry(baseKey, window, fetchedAtMs, readAtMs, flightState.ownHandsSinceStart);
+        storeRawReadEntry(
+          baseKey,
+          window,
+          fetchedAtMs,
+          readAtMs,
+          flightState.ownHandsSinceStart,
+          flightState.flight
+        );
       }
       return { status: 'ok', window, fetchedAtMs, readAtMs };
     } catch {
@@ -577,7 +597,9 @@ const readHorseOwnPublicHistoryAtRoot = bindToProcessRoot(
         format: context.format,
         dealtCount: context.dealtCount,
       };
-      const flightState = { ownHandsSinceStart: 0 };
+      const flightState: { ownHandsSinceStart: number; flight?: InFlightRawRead } = {
+        ownHandsSinceStart: 0,
+      };
       const promise = fetchRawHorseOwnPublicHistory(baseKey, baseContext, flightState);
       flight = Object.defineProperty(
         { startedAtMs: cutoffMs, promise, ownHandsSinceStart: 0 },
@@ -591,6 +613,7 @@ const readHorseOwnPublicHistoryAtRoot = bindToProcessRoot(
           configurable: true,
         }
       );
+      flightState.flight = flight;
       inFlightRawReads.set(baseKey, flight);
       trackObserverBaseKey(inFlightKeysByObserverId, baseKey);
       void promise.finally(() => {

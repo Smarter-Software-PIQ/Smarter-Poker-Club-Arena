@@ -172,8 +172,15 @@ async function discover() {
   }
 }
 
-async function health(expected) {
-  const r = await fetch('http://127.0.0.1:8080/health',{signal:AbortSignal.timeout(5000)});
+// A saturated engine is what this tool exists to measure, and it can answer
+// /health late (2026-12-22: one 5 s miss after the inspector had closed threw a
+// finished sample away). Three bounded asks; a wrong identity is never re-asked.
+export async function health(expected, { ask = fetch, attempts = 3, timeoutMs = 6000 } = {}) {
+  let r;
+  for (let i=1; !r; i++) {
+    try { r = await ask('http://127.0.0.1:8080/health',{signal:AbortSignal.timeout(timeoutMs)}); }
+    catch { if (i >= attempts) throw new Error('health_no_answer'); await delay(250); }
+  }
   if (!r.ok) throw new Error('health_unavailable');
   const h = await r.json();
   if (!h.version || h.releaseSha !== expected || !expected.startsWith(h.version) || h.status !== 'ok' || !h.instanceId
@@ -200,7 +207,7 @@ export async function main(expected) {
 
 // Only fixed refusal codes may leave the CLI; exception payloads may contain URLs.
 const refusalCodes = new Set([
-  'expected_sha_refused', 'engine_process_refused', 'health_unavailable',
+  'expected_sha_refused', 'engine_process_refused', 'health_unavailable', 'health_no_answer',
   'engine_identity_refused', 'inspector_already_active', 'inspector_open_unknown_no_retry',
   'profile_target_refused', 'profile_pid_mismatch', 'inspector_connect_failed',
   'inspector_connect_timeout', 'inspector_disconnected', 'inspector_command_refused',
