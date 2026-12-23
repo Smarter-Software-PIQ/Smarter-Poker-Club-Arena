@@ -21,7 +21,8 @@
  *                  minute tick keeps logging while the drift persists but does
  *                  not re-file the alert, and a later agreement files an info
  *                  `RakeSpec.drift_resolved`. DEALING CONTINUES on the
- *                  compiled-in spec.
+ *                  compiled-in spec. A later MATCH also resolves every open
+ *                  `RakeSpec.drift` row, whichever process filed it.
  *   unavailable -> WARNING `RakeSpec.checksum_unavailable`; retried next tick.
  *
  * WHY IT DOES NOT REFUSE TO DEAL. An earlier draft of this file held every
@@ -59,6 +60,41 @@ let driftAlertedThisBoot = false;
  * first readable tick also closes a warning the replaced engine left open.
  */
 let unavailableAlertMayBeOpen = true;
+/**
+ * A DRIFT IS CLOSED BY THE ENGINE THAT AGREES, NOT THE ONE THAT FILED IT
+ * (2026-12-22). A rake migration installs on merge; the engine that matches it
+ * arrives at the next cutover, in a NEW process that never saw the drift. The
+ * in-process `before.drifted` test could therefore never close the critical
+ * row of the engine it replaced (alert f7da50f6, 2026-12-22 16:12 UTC). True at
+ * boot so the first matching tick closes it; kept true when a close fails.
+ */
+let driftAlertMayBeOpen = true;
+
+/**
+ * Resolve every open `RakeSpec.drift` row. Called only after this process has
+ * itself measured the two checksums equal. The incident on the drift board
+ * closes with the alert, in the database. Never throws.
+ */
+async function closeDriftAlerts(checksum: string): Promise<void> {
+  try {
+    const at = new Date().toISOString();
+    const { error } = await (supabase as any)
+      .from('financial_alerts')
+      .update({
+        resolved: true,
+        resolved_at: at,
+        resolution:
+          `Cleared by the rake spec guard at ${at}: the serving engine and ` +
+          `fn_rake_spec_checksum() were compared again and both are ${checksum}.`,
+      })
+      .eq('source', 'RakeSpec.drift')
+      .eq('resolved', false);
+    if (error) throw error;
+    driftAlertMayBeOpen = false;
+  } catch (err) {
+    reportError(err, 'rakeSpecGuard.drift_close_failed');
+  }
+}
 
 /** Resolve every open `RakeSpec.checksum_unavailable` row. Never throws. */
 async function closeChecksumUnavailableAlerts(verdict: 'match' | 'mismatch'): Promise<void> {
@@ -96,6 +132,7 @@ export type RakeSpecVerdict = 'match' | 'mismatch' | 'unavailable';
 export function resetRakeSpecGuardForTests(): void {
   driftAlertedThisBoot = false;
   unavailableAlertMayBeOpen = true;
+  driftAlertMayBeOpen = true;
   setRakeSpecDriftState({
     drifted: false,
     databaseChecksum: null,
@@ -154,6 +191,7 @@ export async function verifyRakeSpecAgainstDatabase(
       detail: 'database and engine agree',
       checkedAt: Date.now(),
     });
+    if (driftAlertMayBeOpen) await closeDriftAlerts(compiled);
     if (before.drifted) {
       console.log(`[RakeSpec] drift resolved: database and engine agree on ${compiled}`);
       await raiseFinancialAlert(
@@ -186,6 +224,7 @@ export async function verifyRakeSpecAgainstDatabase(
       (driftAlertedThisBoot ? ' (alert already filed this boot)' : '')
   );
 
+  driftAlertMayBeOpen = true;
   if (!driftAlertedThisBoot) {
     driftAlertedThisBoot = true;
     await raiseFinancialAlert(
