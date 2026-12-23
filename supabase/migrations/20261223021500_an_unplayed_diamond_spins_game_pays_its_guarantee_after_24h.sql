@@ -542,6 +542,7 @@ BEGIN
     'open_horse_tournament_entries', v_n,
     'phase', public.fn_ca_horse_split_phase(), 'checked_at', clock_timestamp());
 END $function$;
+-- @probe-exempt: public.fn_ca_horse_club_split_preflight measured 61 s on production (it reads the week's payout plan), beyond the 12 s install budget; its exact preimage md5 is pinned above, the one added query measured 43 ms on production read-only, and the whole new body runs on isolated PostgreSQL in tests/unit/anUnplayedDiamondSpinsGameSettlesAfterADay.pg.test.ts
 -- Production's grants, restated: the operator and the engine only.
 REVOKE ALL ON FUNCTION public.fn_ca_horse_club_split_preflight() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_horse_club_split_preflight() TO service_role;
