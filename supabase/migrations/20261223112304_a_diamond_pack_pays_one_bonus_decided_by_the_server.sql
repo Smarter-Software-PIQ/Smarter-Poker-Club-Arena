@@ -127,12 +127,26 @@ CREATE TRIGGER pack_terms_reach_packages AFTER INSERT ON smarter_private.diamond
 -- ---------------------------------------------------------------------------------------------
 -- 2. ONE PURCHASE, PRICED
 -- ---------------------------------------------------------------------------------------------
+-- One double per person, whatever a later writer does. Written only by the card settlement, in the
+-- transaction that credits it. No foreign key: profiles is a hot table.
+CREATE TABLE smarter_private.diamond_first_pack_doubles (
+ user_id uuid PRIMARY KEY,
+ purchase_id uuid NOT NULL UNIQUE,
+ bonus integer NOT NULL CHECK (bonus > 0),
+ credited_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE smarter_private.diamond_first_pack_doubles ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE smarter_private.diamond_first_pack_doubles FROM PUBLIC, anon, authenticated, service_role;
+COMMENT ON TABLE smarter_private.diamond_first_pack_doubles IS
+ 'Who has had their first card purchase doubled, and which purchase it was. One row per person, never given back by a refund.';
+
 -- No other pack was ever paid for and credited. A purchase refunded later still counts: the double is
 -- once per person, not once per kept purchase. One refunded before it settled credited nothing.
 CREATE FUNCTION smarter_private.diamond_pack_first_open(u uuid, except_purchase uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path='' AS $first_open$
  SELECT u IS NOT NULL AND NOT EXISTS (SELECT FROM public.diamond_purchases d
-  WHERE d.user_id = u AND d.completed_at IS NOT NULL AND d.id IS DISTINCT FROM except_purchase);
+  WHERE d.user_id = u AND d.completed_at IS NOT NULL AND d.id IS DISTINCT FROM except_purchase)
+  AND NOT EXISTS (SELECT FROM smarter_private.diamond_first_pack_doubles f WHERE f.user_id = u);
 $first_open$;
 
 -- What a purchase pays. fresh: decide from the member as they are now (a quote). Otherwise the VIP
@@ -197,10 +211,6 @@ BEGIN
   'double_already_used', CASE WHEN quote ->> 'kind' = 'first_purchase' AND NOT first_purchase THEN true END,
   'package', CASE WHEN mismatch IS NOT NULL THEN jsonb_build_object('diamonds', line.diamonds, 'price_usd', line.price_usd, 'percent_bonus', line.percent_bonus) END));
 END $decide$;
-
--- One double per person, whatever a later writer does.
-CREATE UNIQUE INDEX ux_diamond_purchases_one_first_pack_double ON public.diamond_purchases (user_id)
- WHERE (metadata -> 'pack_bonus' ->> 'kind') = 'first_purchase';
 
 -- ---------------------------------------------------------------------------------------------
 -- 3. WHAT A MEMBER IS SHOWN, AND THE FREEZE
@@ -356,7 +366,17 @@ $after$),
            'redemption_status', CASE$before$,
    $after$         metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
            'pack_bonus', v_pack,
-           'redemption_status', CASE$after$)
+           'redemption_status', CASE$after$),
+  (5,
+   $before$  v_credit := public.add_diamonds_to_balance(v_purchase.user_id, v_total, 'purchase',
+$before$,
+   $after$  IF v_pack ->> 'kind' = 'first_purchase' THEN
+    INSERT INTO smarter_private.diamond_first_pack_doubles (user_id, purchase_id, bonus)
+    VALUES (v_purchase.user_id, v_purchase.id, v_purchase.bonus_diamonds);
+  END IF;
+
+  v_credit := public.add_diamonds_to_balance(v_purchase.user_id, v_total, 'purchase',
+$after$)
  ) AS edits(step,before_text,after_text) ORDER BY step LOOP
   IF length(edited)-length(replace(edited,e.before_text,''))<>length(e.before_text) THEN
    RAISE EXCEPTION 'Anchor % of the card settlement was not found exactly once',e.step;
@@ -373,7 +393,7 @@ END $in_place$;
 -- What this file leaves installed.
 DO $post$
 BEGIN
- IF md5(pg_get_functiondef('public.settle_diamond_card_purchase_atomic(uuid,text,text)'::regprocedure)) IS DISTINCT FROM '0444e4975bf68d681c87f252782de650' THEN
+ IF md5(pg_get_functiondef('public.settle_diamond_card_purchase_atomic(uuid,text,text)'::regprocedure)) IS DISTINCT FROM '720a8c066a998864bca8de4fa7b3f4fc' THEN
   RAISE EXCEPTION 'The card settlement is not the reviewed post-image: %', md5(pg_get_functiondef('public.settle_diamond_card_purchase_atomic(uuid,text,text)'::regprocedure));
  END IF;
 END $post$;

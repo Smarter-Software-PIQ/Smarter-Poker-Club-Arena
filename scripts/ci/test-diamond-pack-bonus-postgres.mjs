@@ -150,7 +150,8 @@ try {
   assert.equal(rows.filter(r=>r.metadata.pack_bonus.kind==='first_purchase').length,1);
   assert.equal(rows.filter(r=>r.metadata.pack_bonus.kind==='vip' && r.metadata.pack_bonus.double_already_used && r.bonus_diamonds===100).length,7);
   assert.equal(await balance(many),2000+7*1100+100);
-  await assert.rejects(()=>root.query("UPDATE public.diamond_purchases SET metadata=jsonb_set(metadata,'{pack_bonus,kind}','\"first_purchase\"') WHERE user_id=$1",[many]),/ux_diamond_purchases_one_first_pack_double/);
+  await assert.rejects(()=>root.query('INSERT INTO smarter_private.diamond_first_pack_doubles(user_id,purchase_id,bonus) VALUES($1,$2,1)',[many,randomUUID()]),/duplicate key/);
+  assert.equal((await one('SELECT count(*)::int n FROM smarter_private.diamond_first_pack_doubles WHERE user_id=$1',[many])).n,1);
  }
 
  // ── Refund: whole, in parts, after spending, and before settlement ──
@@ -204,6 +205,10 @@ try {
    assert.equal((await tampered(change)).refused_by,'DR8:purchase_price_disagrees_with_package',change);
   assert.equal((await settle(await open(id,{medium:1},{bonus:9000}))).error,'settlement_refused','an unquoted row cannot name its own bonus');
   assert.equal(await balance(id),0);
+  // A refused first purchase credits nothing and uses nothing.
+  const fresh=await person(),held=await open(fresh,{medium:1});await freeze(held,fresh);
+  await root.query('UPDATE public.diamond_purchases SET price_usd=1 WHERE id=$1',[held]);
+  assert.equal((await settle(held)).error,'settlement_refused');assert.equal((await offers(fresh)).first_purchase,true);
   assert.equal((await settle(await open(id,{medium:1},{snapshot:false}))).success,true,'a row with no cart is the pack it is named after');
  }
 

@@ -26,7 +26,8 @@ have been credited nothing. No cart has been paid yet, so nobody lost anything.
   Settlement recomputes it from that quote under the profile lock and credits it in the same
   transaction. A membership that lapses in between does not lower it.
 - **The double is asked again at settlement.** Of two open checkouts quoted the double, the first to
-  settle gets it and the other gets its percentage. A unique index allows one per person.
+  settle gets it and the other gets its percentage. `smarter_private.diamond_first_pack_doubles` holds one row per
+  person, written with the credit.
 - **App store purchases** settle through the same function. They have no checkout here, so the bonus is
   decided at settlement, and they count as the first purchase.
 - **Refund and dispute** are unchanged. They take back `diamonds_amount + bonus_diamonds` in

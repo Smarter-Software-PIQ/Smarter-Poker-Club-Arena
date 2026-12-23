@@ -49,8 +49,13 @@ describe('LAW: a diamond pack pays one bonus, decided by the server', () => {
   });
 
   it('gives one double per person in the database itself', () => {
-    expect(sql).toMatch(
-      /CREATE UNIQUE INDEX ux_diamond_purchases_one_first_pack_double ON public\.diamond_purchases \(user_id\) WHERE \(metadata -> 'pack_bonus' ->> 'kind'\) = 'first_purchase'/
+    expect(sql).toContain(
+      'CREATE TABLE smarter_private.diamond_first_pack_doubles ( user_id uuid PRIMARY KEY,'
+    );
+    // After every refusal and before the credit, in the same transaction.
+    const settled = MIG.slice(MIG.indexOf('(5,'));
+    expect(settled.indexOf('INSERT INTO smarter_private.diamond_first_pack_doubles')).toBeLessThan(
+      settled.lastIndexOf('v_credit := public.add_diamonds_to_balance(')
     );
   });
 
