@@ -1465,24 +1465,8 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   // AdvancedStatsSummary expects a player_stats-like object (fractions)
   const advancedInitialData = useMemo(
     () => ({
-      total_hands: overall.total_hands,
-      cash_hands: overall.cash_hands,
+      ...overall,
       metric_availability: statsContract.quality.metric_availability,
-      total_profit: overall.total_profit,
-      hours_played: overall.hours_played,
-      cash_hours_played: overall.cash_hours_played,
-      showdowns_won: overall.showdowns_won,
-      showdowns_total: overall.showdowns_total,
-      aggression_factor: overall.aggression_factor,
-      aggression_factor_basis: overall.aggression_factor_basis,
-      three_bet_percent: overall.three_bet_percent,
-      fold_to_three_bet: overall.fold_to_three_bet,
-      cbet_flop: overall.cbet_flop,
-      vpip: overall.vpip,
-      pfr: overall.pfr,
-      bb_per_100: overall.bb_per_100,
-      total_winnings: overall.total_winnings,
-      locked: overall.locked,
     }),
     [overall, statsContract.quality.metric_availability]
   );

@@ -10,6 +10,7 @@ import MemberLock from '../vip/MemberLock';
 import type { ReplayModel } from '../../utils/handReplay';
 import { playerDisplayName } from '../../utils/playerDisplayName';
 import { moneyForHand } from '../../utils/handFormat';
+import './HandDetailView.css';
 import './LockedHandResults.css';
 
 export default function LockedHandResults({
