@@ -3,11 +3,18 @@
  * Legacy RPCs remain exclusively for inactive hosts and old-request recovery. */
 
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import {
   assertWheelAward,
   assertWheelCardPick,
   assertWheelUpgradeTable,
 } from '../utils/wheelAward';
+
+function safeInvalidateOwnProfile(userId?: string): void {
+  if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+    ownProfileMod.invalidateOwnProfileCache(userId);
+  }
+}
 
 export type WheelContractVersion = 2 | 3 | 4 | 5 | 6;
 export type WheelDrawDomain =
@@ -1032,6 +1039,7 @@ const DiamondWheelService = {
       throw new Error(data?.error || 'Your Prize Is Still Reserved');
     if (typeof data.chips !== 'string' || !/^\d+(?:\.\d+)?$/.test(data.chips))
       throw new Error('The Paid Chip Amount Could Not Be Read');
+    safeInvalidateOwnProfile();
     return data.chips;
   },
   /** An explicit inactive contract permits legacy play; an unreadable one never does. */
@@ -1104,6 +1112,7 @@ const DiamondWheelService = {
       const result = parseWheelSpinReceipt(data);
       if (result.ok && contractVersion(result.contract_version) === undefined)
         throw new Error('The Diamond Spins Receipt Version Could Not Be Confirmed');
+      if (result.ok) safeInvalidateOwnProfile();
       return result;
     });
   },
@@ -1195,6 +1204,7 @@ const DiamondWheelService = {
       return { ok: false, error: typeof raw.error === 'string' ? raw.error : CARD_NOT_PICKED };
     const pick = normaliseCardPick(raw);
     assertWheelCardPick(pick, awardId, card);
+    safeInvalidateOwnProfile();
     return { ok: true, pick };
   },
 
@@ -1260,7 +1270,9 @@ const DiamondWheelService = {
       ) {
         throw new Error('Bonus Spin Receipt Could Not Be Confirmed. Retry The Same Spin');
       }
-      return parseWheelSpinReceipt(data);
+      const parsed = parseWheelSpinReceipt(data);
+      if (parsed.ok) safeInvalidateOwnProfile();
+      return parsed;
     });
   },
 
@@ -1295,7 +1307,11 @@ const DiamondWheelService = {
       { p_club_id: clubId, p_commit_id: commitId, p_client_seed: clientSeed },
       commitId
     );
-    return verifiedSpin(() => parseWheelSpinReceipt(data));
+    return verifiedSpin(() => {
+      const parsed = parseWheelSpinReceipt(data);
+      if (parsed.ok) safeInvalidateOwnProfile();
+      return parsed;
+    });
   },
 
   async history(clubId: string, limit = 25): Promise<WheelSpinResult[]> {
@@ -1333,7 +1349,11 @@ const DiamondWheelService = {
       { p_club_id: clubId, p_commit_id: commitId, p_client_seed: clientSeed },
       commitId
     );
-    return verifiedSpin(() => parseWheelSpinReceipt(data));
+    return verifiedSpin(() => {
+      const parsed = parseWheelSpinReceipt(data);
+      if (parsed.ok) safeInvalidateOwnProfile();
+      return parsed;
+    });
   },
 
   /** The operator's switch, budget and window for the welcome spin. The RPC decides who may. */

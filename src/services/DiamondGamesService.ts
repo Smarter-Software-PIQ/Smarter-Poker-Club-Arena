@@ -26,7 +26,14 @@ import { earnedWheelMinimum } from '../utils/diamondBonusPayout';
  */
 
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import { validateCrashSettlement } from '../utils/crashReceipt';
+
+function safeInvalidateOwnProfile(userId?: string): void {
+  if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+    ownProfileMod.invalidateOwnProfileCache(userId);
+  }
+}
 import { crashCashoutFloorCents, crashPointFloorCents } from '../utils/diamondGamesFairness';
 import { bonusAdded, bonusTotal, earnedReceiptBudget } from '../utils/bonusGameBudget';
 
@@ -744,7 +751,9 @@ const DiamondGamesService = {
       p_bet_diamonds: betDiamonds,
     });
     if (error) throw error;
-    return normaliseDrop(rec(data));
+    const drop = normaliseDrop(rec(data));
+    if (drop.ok) safeInvalidateOwnProfile();
+    return drop;
   },
 
   /** Start a round: the bet is taken, the crash point sealed, the payout reserved. */
@@ -763,7 +772,9 @@ const DiamondGamesService = {
       p_auto_cashout_cents: autoCashoutCents,
     });
     if (error) throw error;
-    return normaliseCrash(rec(data));
+    const round = normaliseCrash(rec(data));
+    if (round.ok) safeInvalidateOwnProfile();
+    return round;
   },
 
   /**
@@ -800,7 +811,9 @@ const DiamondGamesService = {
     if (error) throw error;
     const receipt = rec(data);
     validateCrashSettlement(receipt, roundId, expected);
-    return normaliseCrash(receipt);
+    const settled = normaliseCrash(receipt);
+    if (settled.ok) safeInvalidateOwnProfile();
+    return settled;
   },
 
   async plinkoHistory(clubId: string, limit = 25): Promise<PlinkoDrop[]> {
@@ -1066,6 +1079,7 @@ const DiamondGamesService = {
       return parsed;
     };
     if (typeof raw.replayed !== 'boolean') throw unknown();
+    safeInvalidateOwnProfile();
     return {
       ok: true,
       replayed: raw.replayed,

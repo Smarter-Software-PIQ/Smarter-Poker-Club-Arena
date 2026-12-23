@@ -574,7 +574,7 @@ describe('LAW: Wave 5 client coherency & database CPU hardening', () => {
     expect(warmCountIdx).toBeLessThan(coldRpcIdx);
 
     const warmBlock = src.slice(warmBranchIdx, coldRpcIdx);
-    expect(warmBlock).toContain('if (!automaticMembershipRef.current)');
+    expect(warmBlock).toContain('if (!isLightningClubArena)');
     expect(warmBlock).toContain(
       'if (error || stale() || (getIsMounted && !getIsMounted())) return;'
     );

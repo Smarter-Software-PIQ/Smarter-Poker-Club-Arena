@@ -838,6 +838,10 @@ export abstract class ServerTableEngineBase {
     this.hub?.emitEvent(room, { ...event });
   });
   protected tableInfo: TableInfo | null = null;
+
+  getTableInfo(): TableInfo | null {
+    return this.tableInfo;
+  }
   protected seatedPlayers: SeatedPlayer[] = [];
   /** True once `adoptSeatRoster` has adopted at least one authoritative DB seat
    *  roster so boot-time maintenance pause gates never publish a premature empty

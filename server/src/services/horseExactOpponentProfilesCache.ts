@@ -24,7 +24,7 @@
  *   while the underlying RPC continues uninterrupted for waiter B.
  */
 
-import { bindToProcessRoot } from './supabase/dataActorContext.js';
+import { bindToProcessRootPreservingBackgroundLane } from './supabase/dataActorContext.js';
 import type { DurableOpponentProfile } from '../engine/HorseOpponentMemory.js';
 
 export const HORSE_EXACT_OPPONENT_PROFILES_CACHE_TTL_MS = 2_000;
@@ -335,7 +335,9 @@ export async function readExactHorseOpponentProfilesCoalesced(params: {
   entryRef.promise = (async (): Promise<ExactProfilesSharedOutcome> => {
     let rawData: unknown;
     try {
-      const executeAtRoot = bindToProcessRoot(() => executeTransport(sharedSignal));
+      const executeAtRoot = bindToProcessRootPreservingBackgroundLane(() =>
+        executeTransport(sharedSignal)
+      );
       const transportPromise = executeAtRoot();
       const spyCallsAfterInvoke = getSpyCallCount(rpcRef);
       if (spyCallsAfterInvoke !== null) {
