@@ -67,7 +67,9 @@ export function buildSql(sinceMs, untilMs) {
   const u = new Date(untilMs).toISOString();
   const bound = OWN_HISTORY_WINDOW_HANDS + IMPLAUSIBLE_SLACK_HANDS;
   const over = `(CASE WHEN rd.om->>'d' = 'one' THEN rd.n > ${ONE_MEMORY_MAX_PLAUSIBLE_HANDS} ELSE rd.n > ${bound} + coalesce(co.c, 0) END)`;
-  return `WITH r AS MATERIALIZED (SELECT d.hand_id, d.played_at, d.game_variant gv, d.tournament trn, d.decisions, h.players FROM public.ca_horse_decision_records d JOIN public.hand_history h ON h.id = d.hand_id WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz),
+  // The hands are named by key: the read-only session turns nested loops off, and a plain join then walked the whole
+  // hand_history primary key and timed out on any window (2026-12-23; twelve minutes now read in under a second).
+  return `WITH r AS MATERIALIZED (SELECT d.hand_id, d.played_at, d.game_variant gv, d.tournament trn, d.decisions, h.players FROM public.ca_horse_decision_records d JOIN (SELECT id, players FROM public.hand_history WHERE id = ANY (ARRAY(SELECT d.hand_id FROM public.ca_horse_decision_records d WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz))) h ON h.id = d.hand_id WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz),
 pl AS MATERIALIZED (SELECT r.hand_id, (p->>'seat')::int seat, p->>'userId' uid FROM r, jsonb_array_elements(r.players) p WHERE p->>'seat' ~ '^[0-9]+$'),
 hd AS MATERIALIZED (SELECT hand_id, count(*)::int dealt FROM pl GROUP BY 1),
 e AS MATERIALIZED (SELECT r.hand_id, r.played_at, r.gv, r.trn, hd.dealt, (x->>'o')::int o, (x->>'s')::int s, coalesce((x->>'w')::int, -1) w, x->'om' om, x->'or' orr FROM r JOIN hd USING (hand_id), jsonb_array_elements(r.decisions) x WHERE x ? 'o' AND x ? 's' AND jsonb_typeof(x->'or') = 'array'),
