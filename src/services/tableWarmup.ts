@@ -51,6 +51,7 @@ import { isRetiredTableId } from '../lib/retiredTournamentVisibility';
 import { getFreshAccessToken } from '../lib/authToken';
 import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
 import { engineSocketMux, isMuxEnabled, type MuxTableSocket } from './EngineSocketMux';
+import type { EngineSnapshot } from './EngineStateClient';
 import { tableService } from './TableService';
 import { preloadRoute } from '../utils/ChunkPreloader';
 
@@ -358,6 +359,25 @@ export function peekWarmSeats(tableId: string | null | undefined): WarmSeat[] | 
   if (!entry || !entry.seats) return null;
   if (Date.now() - entry.seatsAt > SEATS_FRESH_MS) return null;
   return entry.seats;
+}
+
+/**
+ * Resolve once a warmed table holds the engine's own state. That state seats
+ * every player, so nothing here waits for the slower roster read. Rejects when
+ * the socket refuses or never answers.
+ */
+export async function waitForWarmTableState(tableId: string, signal: AbortSignal): Promise<void> {
+  await duringPreparation(entries.get(tableId)?.socketTask ?? Promise.resolve(), signal);
+  await engineSocketMux.waitForTableEntry(tableId, signal);
+}
+
+/** The engine's own state for a warmed table, for the felt's first paint. */
+export function peekWarmTableState(tableId: string | null | undefined): EngineSnapshot | null {
+  if (!tableId) return null;
+  const state = engineSocketMux.peekWarmSnapshot(tableId);
+  return state && state.table_id === tableId && Array.isArray(state.players)
+    ? (state as unknown as EngineSnapshot)
+    : null;
 }
 
 /**

@@ -69,7 +69,8 @@ describe('TablePage paints the art the loader decoded, and waits for it', () => 
     expect(preloader, 'an import inside a comment warms no artwork').toBe(true);
   });
   it('covers the table until the art can be revealed', () => {
-    expect(page).toContain('{!tableArt.reveal && !tableLoadFailure && (');
+    // Since 2026-12-22 the cover also waits, bounded, for who is seated.
+    expect(page).toContain('{!(tableArt.reveal && seatsKnown) && !tableLoadFailure && (');
     expect(page).toContain('className="table-art-cover"');
     expect(read('src/pages/TablePage.css')).toMatch(/\.table-art-cover\s*\{[^}]*z-index:\s*5000/);
   });
