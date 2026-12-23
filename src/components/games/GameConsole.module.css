@@ -80,6 +80,9 @@
 }
 .playfield {
   grid-area: play;
+  /* The page's standing notice (GameStanding) is laid over the playfield, so a
+     resuming or paused game never moves the layout under it. */
+  position: relative;
   min-width: 0;
   display: flex;
   flex-direction: column;

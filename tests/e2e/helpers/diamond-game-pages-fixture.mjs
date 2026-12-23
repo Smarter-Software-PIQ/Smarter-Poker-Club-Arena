@@ -175,7 +175,7 @@ export function diamondGamePagesFixture() {
           const budget=plinkoBudget({base:100,doubled:false,denomination:own?preference.denomination:null,award});
           const gameState=game==='mines'||game==='crossing'?fixtureChoiceState:fixtureGameState;
           return {budget,award,required:true,ready:true,refresh:async()=>{},consume:()=>{},
-            gameState,quote,recoveredResult:null,error:null,loading:false};
+            gameState,quote,recoveredResult:null,error:null,loading:false,failures:0,requested:true};
         };`,
       WheelBonusEntryService: `export const WheelBonusEntryService={state:async()=>null};export const bonusEntryKey=()=>'fixture';`,
     };
@@ -210,6 +210,10 @@ export function diamondGamePagesFixture() {
       format: 'iife',
       define: { 'import.meta.env': '{"DEV":false,"BASE_URL":"/","VITE_NATIVE":"0"}' },
       external: ['/assets/*', '/fonts/*', 'https://*', '@capacitor/haptics'],
+      // The standing notice and the 24-hour notice wear the arena workspace's
+      // painted chrome (src/components/lobby/console-art), which the page's CSS
+      // imports by relative path: carried inline so the bundle stays two strings.
+      loader: { '.webp': 'dataurl' },
       plugins: [
         {
           name: 'local-wallet-boundaries',

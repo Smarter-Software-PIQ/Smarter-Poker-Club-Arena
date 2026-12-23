@@ -97,6 +97,10 @@ export function diamondWheelPageFixture() {
       format: 'iife',
       define: { 'import.meta.env': '{"DEV":false,"BASE_URL":"/","VITE_NATIVE":"0"}' },
       external: ['/assets/*', '/fonts/*', 'https://*', '@capacitor/haptics'],
+      // The standing notice and the 24-hour notice wear the arena workspace's
+      // painted chrome (src/components/lobby/console-art), which the page's CSS
+      // imports by relative path: carried inline so the bundle stays two strings.
+      loader: { '.webp': 'dataurl' },
       plugins: [
         {
           name: 'local-wallet-boundaries',
