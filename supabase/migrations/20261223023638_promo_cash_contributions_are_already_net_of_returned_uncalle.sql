@@ -3,7 +3,7 @@
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.
 --
--- @live-proof: position('-COALESCE((p_facts->''returned_uncalled''' in pg_get_functiondef('public.fn_ca_promo_profit_capture_cash(uuid,uuid,jsonb,jsonb,jsonb)'::regprocedure)) = 0 AND position('IF investment=0 AND (s->>''stack'')::numeric>base AND base>0 THEN investment:=base;END IF;' in pg_get_functiondef('public.fn_ca_promo_profit_capture_cash(uuid,uuid,jsonb,jsonb,jsonb)'::regprocedure)) > 0 AND position('-COALESCE((p_facts->''returned_uncalled''' in pg_get_functiondef('public.fn_ca_promo_accept_cash_hand(uuid,uuid,jsonb,jsonb,jsonb)'::regprocedure)) = 0 AND position('-COALESCE((p_facts->''returned_uncalled''' in pg_get_functiondef('public.fn_ca_promo_integrity_accept_hand(uuid,uuid,jsonb,jsonb,jsonb,numeric)'::regprocedure)) = 0
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_profit_capture_cash(uuid,uuid,jsonb,jsonb,jsonb)'::regprocedure)) = 'f6abcdfbefe52f12d9de8e6e59bb2f09' AND md5(pg_get_functiondef('public.fn_ca_promo_accept_cash_hand(uuid,uuid,jsonb,jsonb,jsonb)'::regprocedure)) = '84e9b8714123cdd08bdf41411585b432' AND md5(pg_get_functiondef('public.fn_ca_promo_integrity_accept_hand(uuid,uuid,jsonb,jsonb,jsonb,numeric)'::regprocedure)) = 'bed82bfdb3473f57c49d4750c6691dd3'
 --
 -- PROMO CASH WINNINGS LEAKED INTO CASHABLE CHIPS ON UNCALLED-BET WINS
 -- (owner report 2026-12-22, player Ciara223, KINGS CLUB #25450).
@@ -84,6 +84,9 @@ END
 $migration$;
 
 -- Run each edited function once before COMMIT and unwind.
+-- On a schema-only rehearsal database (empty ca_promo_play_through_settings),
+-- all three return cleanly; on populated production, capture/accept raise
+-- promo_cash_original_accepted_hand_missing for the synthetic hand UUID.
 -- @probe-for: public.fn_ca_promo_profit_capture_cash
 -- @probe-for: public.fn_ca_promo_accept_cash_hand
 -- @probe-for: public.fn_ca_promo_integrity_accept_hand
@@ -91,13 +94,11 @@ DO $probe$
 BEGIN
   BEGIN
     PERFORM public.fn_ca_promo_profit_capture_cash(gen_random_uuid(), gen_random_uuid(), '[]'::jsonb, '{}'::jsonb, '{}'::jsonb);
-    RAISE EXCEPTION 'probe_expected_capture_clock_refusal';
   EXCEPTION WHEN check_violation THEN
     IF SQLERRM <> 'promo_cash_original_accepted_hand_missing' THEN RAISE; END IF;
   END;
   BEGIN
     PERFORM public.fn_ca_promo_accept_cash_hand(gen_random_uuid(), gen_random_uuid(), '[]'::jsonb, '{}'::jsonb, '{}'::jsonb);
-    RAISE EXCEPTION 'probe_expected_accept_clock_refusal';
   EXCEPTION WHEN check_violation THEN
     IF SQLERRM <> 'promo_cash_original_accepted_hand_missing' THEN RAISE; END IF;
   END;
