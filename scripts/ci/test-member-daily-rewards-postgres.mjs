@@ -736,3 +736,5 @@ try {
 }
 // The combined activity cap (20261223065439) installs on top of the terms, in its own scratch database.
 await import('./test-diamond-activity-cap-postgres.mjs');
+// The free first week pays the VIP double (20261223120116), on top of the cap, in its own scratch database.
+await import('./test-free-week-daily-double-postgres.mjs');
