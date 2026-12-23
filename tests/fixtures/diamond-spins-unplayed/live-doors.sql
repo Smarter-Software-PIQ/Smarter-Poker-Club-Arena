@@ -8,8 +8,9 @@
 -- For tests/unit/anUnplayedDiamondSpinsGameSettlesAfterADay.pg.test.ts: these
 -- are the real bodies the 24 hour rule (migration 20261223021500) walks
 -- through; the test stubs only what lies behind them (schema.sql). The
--- migration pins md5(prosrc) of fn_choice_immutable and
--- fn_ca_horse_club_split_preflight, so a stale copy of either fails the test.
+-- migration pins md5(prosrc) of fn_choice_immutable, fn_wheel_bonus_state,
+-- fn_wheel_v2_welcome_spent and fn_ca_horse_club_split_preflight, so a stale
+-- copy of any of them fails the test.
 -- Do not edit a body: capture it again.
 
 CREATE OR REPLACE FUNCTION public.fn_caller_is_engine()
@@ -381,6 +382,78 @@ BEGIN
   'fairness',jsonb_build_object('domain','wheel-v4-cards','roll',a.roll,'permutation',a.permutation,
    'server_seed',a.server_seed,'server_seed_hash',a.server_seed_hash,'client_seed',a.client_seed,'nonce',a.nonce));
 END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_wheel_bonus_public_award(a wheel_bonus_awards, p_double boolean)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+ SELECT jsonb_build_object('id',a.id,'game',a.game,'club_id',a.club_id,'entry_diamonds',a.entry_diamonds,'base_diamonds',a.base_diamonds,'boost_multiplier',a.boost_multiplier,
+ 'bet_diamonds',a.base_diamonds+CASE WHEN p_double THEN a.entry_diamonds ELSE 0 END,'added_diamonds',CASE WHEN p_double THEN a.entry_diamonds ELSE 0 END,
+ 'cap_cents',floor(a.cap_cents*a.base_diamonds::numeric/(a.base_diamonds+CASE WHEN p_double THEN a.entry_diamonds ELSE 0 END)),
+ 'original_cap_cents',a.cap_cents,'reserved_chips',a.reserved_chips,'status',a.status,'commit_id',a.commit_id,'result',public.fn_wheel_bonus_current_result(a),'created_at',a.created_at,'won_order',public.fn_wheel_prize_order(a.spin_id)) || public.fn_wheel_bonus_guarantee(a)
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_wheel_bonus_state(p_club_id uuid, p_game text, p_double boolean DEFAULT false, p_mode text DEFAULT NULL::text, p_award_id uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE a public.wheel_bonus_awards;awards jsonb;v_state jsonb;v_award jsonb;total bigint;cap integer;rate integer;prizes numeric[];lim integer:=0;k integer;v_paid bigint;v_floor numeric;
+BEGIN
+ IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok',false,'error','Sign In To Play'); END IF;
+ IF p_game IS NULL OR p_game NOT IN('plinko','crash','crossing','mines') OR p_double IS NULL THEN RETURN jsonb_build_object('ok',false,'error','Choose A Bonus Game'); END IF;
+ SELECT * INTO a FROM public.wheel_bonus_awards WHERE user_id=auth.uid() AND club_id=p_club_id AND game=p_game AND (p_award_id IS NULL OR id=p_award_id)
+ ORDER BY (status='pending') DESC,created_at DESC LIMIT 1;
+ IF p_award_id IS NOT NULL AND a.id IS NULL THEN RETURN jsonb_build_object('ok',false,'error','This Bonus Award Does Not Match This Game'); END IF;
+ SELECT COALESCE(jsonb_agg(public.fn_wheel_bonus_public_award(x,p_double) ORDER BY (x.status='pending') DESC,x.created_at DESC),'[]') INTO awards FROM
+  (SELECT * FROM public.wheel_bonus_awards WHERE user_id=auth.uid() AND club_id=p_club_id AND game=p_game ORDER BY (status='pending') DESC,created_at DESC LIMIT 50) x;
+ IF p_game IN('crossing','mines') THEN v_state:=public.fn_choice_state(p_club_id,p_game,public.fn_choice_mode(p_game),100);
+ ELSE v_state:=public.fn_diamond_game_state(p_club_id,p_game); END IF;
+ v_state:=v_state||jsonb_build_object('club_id',p_club_id,'game',p_game);
+ IF a.id IS NOT NULL THEN
+  v_award:=public.fn_wheel_bonus_public_award(a,p_double);total:=(v_award->>'bet_diamonds')::bigint;cap:=(v_award->>'cap_cents')::integer;rate:=public.fn_ca_bridge_rate();
+  v_state:=v_state||jsonb_build_object('cap_cents',cap,'bet_diamonds',total,'bets',jsonb_build_array(jsonb_build_object('bet_diamonds',total,'bet_chips',total::numeric/rate,'cap_cents',cap,'playable',cap>=101)));
+  IF v_award->>'payout_rules_version'='2' THEN v_state:=v_state||jsonb_build_object('payout_rules_version',2,'wheel_minimum_payout_chips',v_award->'wheel_minimum_payout_chips','wheel_diamonds_per_chip',v_award->'wheel_diamonds_per_chip')||jsonb_strip_nulls(jsonb_build_object('wheel_contract_version',v_award->'wheel_contract_version')); END IF;
+  v_paid:=a.entry_diamonds+(total-a.base_diamonds);
+  v_floor:=public.fn_diamond_bonus_floor(total::numeric/rate,a.boost_multiplier,v_paid,rate);
+  -- What this award starts with, from the server, so the client can show the guarantee before Start.
+  v_state:=v_state||jsonb_build_object('mode',public.fn_choice_mode(p_game),'plinko_table',public.fn_plinko_table_for_floor(total::numeric/rate,v_floor),
+   'minimum_payout_chips',v_floor,'guarantee',CASE WHEN a.boost_multiplier=2 THEN 'super' ELSE 'standard' END,
+   'payout_version',CASE WHEN p_game='crossing' THEN 8 WHEN p_game='crash' THEN 7 WHEN p_game='mines' AND COALESCE((v_award->>'wheel_minimum_payout_chips')::numeric,0)>0 THEN 9 WHEN p_game='mines' THEN 5 ELSE 4 END,'paid_diamonds',v_paid,'cashout_floor_cents',CASE WHEN p_game='crash' THEN 126 ELSE 111 END,'crash_floor_cents',CASE WHEN p_game='crash' THEN (SELECT div(t.return_cents*100,t.bet_cents) FROM public.fn_crash_v7_terms(total::numeric/rate,v_floor,(v_award->>'wheel_minimum_payout_chips')::numeric) t) ELSE 110 END,
+   'crash_return_ppm',CASE WHEN p_game='crash' THEN (SELECT div(t.return_cents*1000000,t.bet_cents)::integer FROM public.fn_crash_v7_terms(total::numeric/rate,v_floor,(v_award->>'wheel_minimum_payout_chips')::numeric) t) END,
+   'plinko_denominations',(SELECT COALESCE(jsonb_agg(DISTINCT d ORDER BY d),'[]'::jsonb) FROM unnest(ARRAY[1,2,4,5,10,20,25,50,100,250,500,total]) d WHERE total%d=0 AND total/d BETWEEN 1 AND 100));
+
+  IF p_game IN('crossing','mines') THEN
+   IF p_game='crossing' AND v_award->>'wheel_minimum_payout_chips' IS NOT NULL THEN
+    v_floor:=greatest(v_floor,(v_award->>'wheel_minimum_payout_chips')::numeric);
+   END IF;
+   prizes:=public.fn_choice_prizes_v9(p_game,public.fn_choice_mode(p_game),total::numeric/rate,v_floor,COALESCE((v_award->>'wheel_minimum_payout_chips')::numeric,0));
+   FOR k IN 1..cardinality(prizes) LOOP EXIT WHEN ceil(prizes[k]*100)/100>total::numeric/rate*cap/100;lim:=k;END LOOP;
+   v_state:=v_state||jsonb_build_object('max_steps',lim,'prizes',to_jsonb(COALESCE(prizes[1:lim],'{}'::numeric[])));
+  ELSIF p_game='plinko' THEN
+   v_state:=jsonb_set(v_state,'{tables}',COALESCE((SELECT jsonb_agg(t||jsonb_build_object('available',(t->>'max_multiplier_cents')::integer<=cap)) FROM jsonb_array_elements(v_state->'tables') t),'[]'::jsonb));
+  END IF;
+ END IF;
+ RETURN jsonb_build_object('ok',true,'contract_version',2,'enabled',public.fn_wheel_v2_enabled(),'award',v_award,'awards',awards,'game_state',v_state);
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_wheel_v2_welcome_spent(p_host uuid)
+ RETURNS numeric
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+ SELECT COALESCE(sum(CASE WHEN a.id IS NULL THEN s.prize_value_chips
+ WHEN a.status<>'redeemed' THEN a.reserved_chips
+ WHEN a.game='crash' THEN COALESCE((SELECT CASE WHEN r.status='open' THEN r.reserved_chips ELSE r.payout_chips END FROM public.crash_rounds r WHERE r.commit_id=a.commit_id),a.reserved_chips)
+ WHEN a.game IN('crossing','mines') THEN COALESCE((SELECT CASE WHEN r.status='open' THEN r.reserved_chips ELSE r.payout_chips END FROM public.diamond_choice_rounds r WHERE r.commit_id=a.commit_id),a.reserved_chips)
+ ELSE COALESCE((a.result->>'payout_chips')::numeric,a.reserved_chips) END),0)
+ FROM public.wheel_spins s JOIN public.wheel_configs cfg ON cfg.host_id=s.host_id LEFT JOIN public.wheel_bonus_awards a ON a.spin_id=s.id
+ WHERE s.host_id=p_host AND s.is_welcome AND (cfg.welcome_budget_period_days=0 OR s.created_at>=now()-make_interval(days=>cfg.welcome_budget_period_days))
+$function$;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_horse_assigned_club(p_horse uuid)
  RETURNS uuid

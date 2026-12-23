@@ -25,6 +25,8 @@
  * tests/unit/anUnplayedDiamondSpinsGameSettlesAfterADay.pg.test.ts.
  */
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { functionBody, migrationFiles, readMigration } from './helpers/migrations';
 
@@ -102,9 +104,24 @@ describe('an unplayed Diamond Spins game pays its guarantee after a day', () => 
       expect(sql).toContain(`to_regprocedure('${door}') IS NULL`);
     }
     expect(sql).toContain("AND p.prorettype <> 'jsonb'::regtype) THEN");
-    // Exactly two bodies are pinned: the guard it must not weaken and the check it redefines.
-    expect([...sql.matchAll(/IS DISTINCT FROM '([0-9a-f]{32})'/g)].map((m) => m[1]).sort()).toEqual(
-      [IMMUTABLE_MD5, IMMUTABLE_MD5, PREFLIGHT_MD5].sort()
+    // Pinned: the guard it must not weaken (before and after) and the three functions it redefines
+    // (preimage and post-image). No door it only calls.
+    const pinned = [
+      ...sql.matchAll(
+        /p\.oid = 'public\.(\w+)\([^)]*\)'::regprocedure\)\s+IS DISTINCT FROM '[0-9a-f]{32}'/g
+      ),
+    ].map((m) => m[1]);
+    expect(pinned.sort()).toEqual(
+      [
+        'fn_choice_immutable',
+        'fn_choice_immutable',
+        PREFLIGHT,
+        PREFLIGHT,
+        'fn_wheel_bonus_state',
+        'fn_wheel_bonus_state',
+        'fn_wheel_v2_welcome_spent',
+        'fn_wheel_v2_welcome_spent',
+      ].sort()
     );
   });
 
@@ -222,6 +239,28 @@ describe('an unplayed Diamond Spins game pays its guarantee after a day', () => 
     expect(createHash('md5').update(original).digest('hex')).toBe(PREFLIGHT_MD5);
   });
 
+  it('serves no expired award to a game page, whose parser knows only pending and redeemed', () => {
+    const state = functionBody(sql, 'fn_wheel_bonus_state');
+    // Both reads of the player's awards leave it out: the award itself and the list.
+    expect(state.match(/AND status<>'expired'/g)).toHaveLength(2);
+    expect(state).toContain("x.status='expired') THEN RETURN");
+    const parser = readFileSync(
+      resolve(__dirname, '../src/services/WheelBonusEntryService.ts'),
+      'utf8'
+    );
+    expect(parser).toContain("!['pending', 'redeemed'].includes(award.status)");
+  });
+
+  it('an expired welcome award holds only what it paid of the welcome budget', () => {
+    const spent = functionBody(sql, 'fn_wheel_v2_welcome_spent');
+    const expired = spent.indexOf("WHEN a.status='expired' THEN");
+    expect(expired).toBeGreaterThan(-1);
+    expect(spent.indexOf("WHEN a.status<>'redeemed' THEN a.reserved_chips")).toBeGreaterThan(
+      expired
+    );
+    expect(spent).toContain('FROM public.diamond_spins_unplayed_settlements u WHERE u.ref_id=a.id');
+  });
+
   it('no later migration unschedules the rule, drops its parts or loses the departure blocker', () => {
     for (const file of laterMigrations()) {
       const later = readMigration(file);
@@ -233,6 +272,11 @@ describe('an unplayed Diamond Spins game pays its guarantee after a day', () => 
       );
       if (new RegExp(`FUNCTION\\s+public\\.${PREFLIGHT}\\s*\\(`, 'i').test(later)) {
         expect(functionBody(later, PREFLIGHT), file).toContain('horse_unfinished_diamond_spins');
+      }
+      for (const reader of ['fn_wheel_bonus_state', 'fn_wheel_v2_welcome_spent']) {
+        if (new RegExp(`FUNCTION\\s+public\\.${reader}\\s*\\(`, 'i').test(later)) {
+          expect(functionBody(later, reader), `${file} ${reader}`).toContain("'expired'");
+        }
       }
     }
   });

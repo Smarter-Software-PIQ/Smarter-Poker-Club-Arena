@@ -25,7 +25,8 @@ import { resolve } from 'node:path';
  * What is real: fn_diamond_spins_expire_unplayed, the last-move trigger,
  * fn_choice_act, fn_choice_immutable, fn_wheel_plinko_release,
  * fn_wheel_diamond_cards_pick, fn_caller_session_is_live, fn_midway_prize_wait,
- * fn_wheel_bonus_guarantee and fn_ca_horse_club_split_preflight.
+ * fn_wheel_bonus_guarantee, fn_wheel_bonus_state, fn_wheel_v2_welcome_spent
+ * and fn_ca_horse_club_split_preflight.
  * What is a stand-in (schema.sql): the chip and diamond ledgers behind the
  * doors. They record one row per settlement key, so paying twice is a unique
  * violation, and the chip stand-in refuses with production's PMW01 detail.
@@ -236,7 +237,7 @@ describe('an unplayed Diamond Spins game settles after a day (real PostgreSQL)',
         public.diamond_choice_round_moves, public.diamond_choice_rounds, public.wheel_card_awards,
         public.wheel_midway_prize_claims, public.diamond_spins_unplayed_settlements, public.diamond_game_pools,
         public.diamond_game_configs, public.club_members, public.profiles, public.test_switch,
-        public.test_chip_payments, public.test_diamond_payments, public.test_incidents, public.test_plinko_notices,
+        public.test_chip_payments, public.test_diamond_payments, public.test_incidents, public.test_plinko_notices, public.wheel_configs,
         public.wheel_pools,
         public.ca_horse_club_assignments;
       COMMIT;
@@ -538,6 +539,57 @@ describe('an unplayed Diamond Spins game settles after a day (real PostgreSQL)',
     });
     expect(payments()).toEqual([]);
     expect(settlements()).toEqual([]);
+  });
+
+  it('an expired award is served to no game page, and never hides a new award', () => {
+    type State = {
+      ok: boolean;
+      error?: string;
+      award: { id: string; status: string } | null;
+      awards: Array<{ id: string; status: string }>;
+    };
+    const stateFor = (user: string, awardId: string | null) =>
+      JSON.parse(
+        run(
+          'psql',
+          ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-q'],
+          `SET request.jwt.claims = '{"sub":"${user}","role":"authenticated"}';
+           SELECT public.fn_wheel_bonus_state('${CLUB}', 'mines', false, NULL, ${awardId ? `'${awardId}'` : 'NULL'});`
+        ).trim()
+      ) as State;
+    sql(award(1, MEMBER, CLUB, 'mines', 30, 20));
+    expect(stateFor(MEMBER, null).award).toMatchObject({ id: id(1), status: 'pending' });
+    expect(sweep()).toMatchObject({ awards_paid: 1 });
+    // The client's parser refuses any status but pending and redeemed, in the award and in the list.
+    expect(stateFor(MEMBER, null)).toMatchObject({ ok: true, award: null, awards: [] });
+    // An old link to the expired award answers "no award", not an error the page retries for ever.
+    expect(stateFor(MEMBER, id(1))).toMatchObject({ ok: true, award: null, awards: [] });
+    // Somebody else's award, expired or not, is still refused.
+    expect(stateFor(LEFT, id(1))).toMatchObject({
+      ok: false,
+      error: 'This Bonus Award Does Not Match This Game',
+    });
+    // The next win on the same game is served as before.
+    sql(award(2, MEMBER, CLUB, 'mines', 1, 7));
+    const next = stateFor(MEMBER, null);
+    expect(next.award).toMatchObject({ id: id(2), status: 'pending' });
+    expect(next.awards.map((a) => a.id)).toEqual([id(2)]);
+  });
+
+  it('an expired welcome award holds only what it paid of the welcome budget', () => {
+    const spent = () =>
+      read<{ n: number }>(`SELECT public.fn_wheel_v2_welcome_spent('${HOST}') AS n`).n;
+    sql(
+      award(1, MEMBER, CLUB, 'crossing', 30, 256) +
+        award(2, LEFT, CLUB, 'crossing', 30, 100) +
+        award(3, MEMBER, CLUB, 'crossing', 1, 40) +
+        `INSERT INTO public.wheel_configs (host_id) VALUES ('${HOST}');
+         UPDATE public.wheel_spins SET host_id = '${HOST}', is_welcome = true WHERE id IS NOT NULL;`
+    );
+    expect(spent()).toBe(396);
+    expect(sweep()).toMatchObject({ awards_paid: 1, awards_voided: 1 });
+    // 1.50 paid, nothing for the voided award, and the fresh award's whole reservation.
+    expect(spent()).toBe(41.5);
   });
 
   it('is closed to the browser', () => {

@@ -36,6 +36,15 @@ Why this does not weaken the sealed round: the new trigger fires after the row i
 
 Plinko and cards count from the win: a Plinko result is already sealed, and a card is one pick.
 
+## Who Reads The New Status
+
+Two readers knew only `pending`, `starting` and `redeemed`:
+
+- `fn_wheel_bonus_state` served every award to the game page, whose parser refuses any other status. One expired award among a player's last 50 would have left him on "Reconnecting To Your Wheel Award" for that game, with a new award waiting. It now serves no expired award, so cached and native clients need no change, and an old link to one answers "no award".
+- `fn_wheel_v2_welcome_spent` counted every award that is not redeemed at its full reservation. One of the two awards paid on the first run is a welcome spin: it would have held 256.00 chips of the welcome budget after paying 1.50. It now counts what was paid.
+
+Both cases fail in the isolated test without the change.
+
 ## The Root Cause, Hardened
 
 `fn_ca_horse_club_split_preflight` now reports the blocker `horse_unfinished_diamond_spins` when a horse holds an unfinished award, open round, Plinko batch or unpicked card in a club that is not its assigned club. The body is production's with one declaration and one blocker added; the law test takes them back out and compares the rest with production's md5.

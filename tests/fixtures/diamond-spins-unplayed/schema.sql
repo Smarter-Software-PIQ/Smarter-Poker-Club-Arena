@@ -47,7 +47,9 @@ CREATE TABLE public.profiles (id uuid PRIMARY KEY, is_horse boolean NOT NULL DEF
 CREATE TABLE public.club_members (club_id uuid NOT NULL, user_id uuid NOT NULL, status text, chip_balance numeric NOT NULL DEFAULT 0,
   held_chips numeric, locked_chips numeric, promo_balance numeric, credit_used numeric, diamonds numeric,
   membership_lifecycle_status text NOT NULL DEFAULT 'active', PRIMARY KEY (club_id, user_id));
-CREATE TABLE public.wheel_spins (id uuid PRIMARY KEY, diamonds_per_chip integer NOT NULL DEFAULT 100, receipt_v2 jsonb, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE public.wheel_spins (id uuid PRIMARY KEY, diamonds_per_chip integer NOT NULL DEFAULT 100, receipt_v2 jsonb, created_at timestamptz NOT NULL DEFAULT now(),
+  host_id uuid, is_welcome boolean NOT NULL DEFAULT false, prize_value_chips numeric NOT NULL DEFAULT 0);
+CREATE TABLE public.wheel_configs (host_id uuid PRIMARY KEY, welcome_budget_period_days integer NOT NULL DEFAULT 0);
 CREATE TABLE public.diamond_game_configs (host_id uuid NOT NULL, game text NOT NULL, PRIMARY KEY (host_id, game));
 CREATE TABLE public.diamond_game_pools (host_id uuid NOT NULL, game text NOT NULL, rounds bigint NOT NULL DEFAULT 0,
   intake_diamonds numeric NOT NULL DEFAULT 0, chips_minted numeric NOT NULL DEFAULT 0, chips_paid numeric NOT NULL DEFAULT 0,
@@ -75,7 +77,7 @@ CREATE TABLE public.diamond_choice_rounds (
   payout_chips numeric NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), settled_at timestamptz,
   minimum_payout_chips numeric NOT NULL DEFAULT 0, payout_version integer,
   FOREIGN KEY (host_id, game) REFERENCES public.diamond_game_configs(host_id, game));
-CREATE TABLE public.crash_rounds (commit_id uuid, status text);
+CREATE TABLE public.crash_rounds (commit_id uuid, status text, reserved_chips numeric, payout_chips numeric);
 
 CREATE TABLE public.wheel_plinko_sessions (award_id uuid PRIMARY KEY REFERENCES public.wheel_bonus_awards(id), user_id uuid NOT NULL,
   club_id uuid NOT NULL, commit_id uuid NOT NULL UNIQUE, sealed_result jsonb, released_count integer NOT NULL DEFAULT 0,
@@ -153,3 +155,15 @@ BEGIN
   INSERT INTO public.test_diamond_payments VALUES (a.id, a.user_id, p_prize);
   UPDATE public.profiles SET diamonds = diamonds + p_prize WHERE id = a.user_id;
 END $$;
+
+-- What fn_wheel_bonus_state quotes around an award: the test reads which awards it serves, not the quote.
+CREATE FUNCTION public.fn_wheel_bonus_current_result(a public.wheel_bonus_awards) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT a.result $$;
+CREATE FUNCTION public.fn_choice_mode(p_game text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT 'normal' $$;
+CREATE FUNCTION public.fn_choice_state(p_club_id uuid, p_game text, p_mode text, p_bet integer) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{"ok":true}'::jsonb $$;
+CREATE FUNCTION public.fn_diamond_game_state(p_club_id uuid, p_game text) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{"ok":true}'::jsonb $$;
+CREATE FUNCTION public.fn_wheel_v2_enabled() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
+CREATE FUNCTION public.fn_diamond_bonus_floor(p_bet numeric, p_boost integer, p_paid_diamonds bigint, p_rate integer) RETURNS numeric LANGUAGE sql IMMUTABLE AS $$ SELECT 0.5 $$;
+CREATE FUNCTION public.fn_plinko_table_for_floor(p_bet numeric, p_floor numeric) RETURNS integer LANGUAGE sql IMMUTABLE AS $$ SELECT 4 $$;
+CREATE FUNCTION public.fn_crash_v7_terms(p_bet numeric, p_minimum numeric, p_guarantee numeric, OUT bet_cents bigint, OUT loss_cents bigint, OUT return_cents bigint)
+  RETURNS record LANGUAGE sql IMMUTABLE AS $$ SELECT 100::bigint, 50::bigint, 126::bigint $$;
+CREATE FUNCTION public.fn_choice_prizes_v9(p_game text, p_mode text, p_bet numeric, p_floor numeric, p_wheel_floor numeric) RETURNS numeric[] LANGUAGE sql IMMUTABLE AS $$ SELECT ARRAY[2.00, 3.00]::numeric[] $$;

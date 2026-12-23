@@ -45,6 +45,16 @@
 -- cash-outs and balances before a horse left a club, not unfinished Diamond
 -- Spins work. It now reports the blocker horse_unfinished_diamond_spins.
 --
+-- WHO READS THE NEW STATUS. Two readers knew only pending, starting and
+-- redeemed. fn_wheel_bonus_state served every award to the game page, whose
+-- parser refuses any other status: one expired award among a player's last 50
+-- would have left him on "Reconnecting To Your Wheel Award" for that game, with
+-- a new award waiting. It now serves no expired award, so cached and native
+-- clients need no change. fn_wheel_v2_welcome_spent counted every award that is
+-- not redeemed at its full reservation, so an expired welcome award would have
+-- held 256.00 chips of the welcome budget after paying 1.50. It now counts what
+-- was paid.
+--
 -- @live-proof: EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'diamond-spins-unplayed-games-24h') AND EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'fn_diamond_spins_expire_unplayed' AND pronamespace = 'public'::regnamespace) AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'diamond_choice_round_moved' AND tgrelid = 'public.diamond_choice_rounds'::regclass)
 
 BEGIN;
@@ -69,7 +79,7 @@ BEGIN
      IS DISTINCT FROM $c$CHECK ((status = ANY (ARRAY['pending'::text, 'starting'::text, 'redeemed'::text])))$c$ THEN
     RAISE EXCEPTION 'Unplayed Games Preimage Changed: the award status vocabulary moved';
   END IF;
-  -- The two bodies this migration must not weaken or silently replace are the
+  -- The bodies this migration must not weaken or silently replace are the
   -- ones read on production on 2026-12-23.
   IF (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = 'public.fn_choice_immutable()'::regprocedure)
      IS DISTINCT FROM '79d92490b9c8c48f0c64bf4a93745ad1' THEN
@@ -78,6 +88,14 @@ BEGIN
   IF (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = 'public.fn_ca_horse_club_split_preflight()'::regprocedure)
      IS DISTINCT FROM '7304cccb250272b9b31ad4c56042ba48' THEN
     RAISE EXCEPTION 'Unplayed Games Preimage Changed: fn_ca_horse_club_split_preflight moved; re-read it first';
+  END IF;
+  IF (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = 'public.fn_wheel_bonus_state(uuid,text,boolean,text,uuid)'::regprocedure)
+     IS DISTINCT FROM '4ae5f5d024940d214c1d3e44fb011530' THEN
+    RAISE EXCEPTION 'Unplayed Games Preimage Changed: fn_wheel_bonus_state moved; re-read it first';
+  END IF;
+  IF (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = 'public.fn_wheel_v2_welcome_spent(uuid)'::regprocedure)
+     IS DISTINCT FROM 'b26bf100181d71408221941509808479' THEN
+    RAISE EXCEPTION 'Unplayed Games Preimage Changed: fn_wheel_v2_welcome_spent moved; re-read it first';
   END IF;
   -- The three doors this rule only CALLS are held to their contract, not to a
   -- body. Another lane may change what a door does inside without changing
@@ -559,6 +577,88 @@ END $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_horse_club_split_preflight() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_horse_club_split_preflight() TO service_role;
 
+-- THE READERS OF THE NEW STATUS. Production's bodies (md5 pinned above) with only
+-- the expired award added; no quote, prize or payout line is changed.
+CREATE OR REPLACE FUNCTION public.fn_wheel_bonus_state(p_club_id uuid, p_game text, p_double boolean DEFAULT false, p_mode text DEFAULT NULL::text, p_award_id uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE a public.wheel_bonus_awards;awards jsonb;v_state jsonb;v_award jsonb;total bigint;cap integer;rate integer;prizes numeric[];lim integer:=0;k integer;v_paid bigint;v_floor numeric;
+BEGIN
+ IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok',false,'error','Sign In To Play'); END IF;
+ IF p_game IS NULL OR p_game NOT IN('plinko','crash','crossing','mines') OR p_double IS NULL THEN RETURN jsonb_build_object('ok',false,'error','Choose A Bonus Game'); END IF;
+ SELECT * INTO a FROM public.wheel_bonus_awards WHERE user_id=auth.uid() AND club_id=p_club_id AND game=p_game AND status<>'expired' AND (p_award_id IS NULL OR id=p_award_id)
+ ORDER BY (status='pending') DESC,created_at DESC LIMIT 1;
+ -- An award the 24 hour rule ended is served to no page: every client reads only pending and redeemed (20261223021500).
+ IF p_award_id IS NOT NULL AND a.id IS NULL AND NOT EXISTS(SELECT 1 FROM public.wheel_bonus_awards x WHERE x.id=p_award_id AND x.user_id=auth.uid() AND x.club_id=p_club_id AND x.game=p_game AND x.status='expired') THEN RETURN jsonb_build_object('ok',false,'error','This Bonus Award Does Not Match This Game'); END IF;
+ SELECT COALESCE(jsonb_agg(public.fn_wheel_bonus_public_award(x,p_double) ORDER BY (x.status='pending') DESC,x.created_at DESC),'[]') INTO awards FROM
+  (SELECT * FROM public.wheel_bonus_awards WHERE user_id=auth.uid() AND club_id=p_club_id AND game=p_game AND status<>'expired' ORDER BY (status='pending') DESC,created_at DESC LIMIT 50) x;
+ IF p_game IN('crossing','mines') THEN v_state:=public.fn_choice_state(p_club_id,p_game,public.fn_choice_mode(p_game),100);
+ ELSE v_state:=public.fn_diamond_game_state(p_club_id,p_game); END IF;
+ v_state:=v_state||jsonb_build_object('club_id',p_club_id,'game',p_game);
+ IF a.id IS NOT NULL THEN
+  v_award:=public.fn_wheel_bonus_public_award(a,p_double);total:=(v_award->>'bet_diamonds')::bigint;cap:=(v_award->>'cap_cents')::integer;rate:=public.fn_ca_bridge_rate();
+  v_state:=v_state||jsonb_build_object('cap_cents',cap,'bet_diamonds',total,'bets',jsonb_build_array(jsonb_build_object('bet_diamonds',total,'bet_chips',total::numeric/rate,'cap_cents',cap,'playable',cap>=101)));
+  IF v_award->>'payout_rules_version'='2' THEN v_state:=v_state||jsonb_build_object('payout_rules_version',2,'wheel_minimum_payout_chips',v_award->'wheel_minimum_payout_chips','wheel_diamonds_per_chip',v_award->'wheel_diamonds_per_chip')||jsonb_strip_nulls(jsonb_build_object('wheel_contract_version',v_award->'wheel_contract_version')); END IF;
+  v_paid:=a.entry_diamonds+(total-a.base_diamonds);
+  v_floor:=public.fn_diamond_bonus_floor(total::numeric/rate,a.boost_multiplier,v_paid,rate);
+  -- What this award starts with, from the server, so the client can show the guarantee before Start.
+  v_state:=v_state||jsonb_build_object('mode',public.fn_choice_mode(p_game),'plinko_table',public.fn_plinko_table_for_floor(total::numeric/rate,v_floor),
+   'minimum_payout_chips',v_floor,'guarantee',CASE WHEN a.boost_multiplier=2 THEN 'super' ELSE 'standard' END,
+   'payout_version',CASE WHEN p_game='crossing' THEN 8 WHEN p_game='crash' THEN 7 WHEN p_game='mines' AND COALESCE((v_award->>'wheel_minimum_payout_chips')::numeric,0)>0 THEN 9 WHEN p_game='mines' THEN 5 ELSE 4 END,'paid_diamonds',v_paid,'cashout_floor_cents',CASE WHEN p_game='crash' THEN 126 ELSE 111 END,'crash_floor_cents',CASE WHEN p_game='crash' THEN (SELECT div(t.return_cents*100,t.bet_cents) FROM public.fn_crash_v7_terms(total::numeric/rate,v_floor,(v_award->>'wheel_minimum_payout_chips')::numeric) t) ELSE 110 END,
+   'crash_return_ppm',CASE WHEN p_game='crash' THEN (SELECT div(t.return_cents*1000000,t.bet_cents)::integer FROM public.fn_crash_v7_terms(total::numeric/rate,v_floor,(v_award->>'wheel_minimum_payout_chips')::numeric) t) END,
+   'plinko_denominations',(SELECT COALESCE(jsonb_agg(DISTINCT d ORDER BY d),'[]'::jsonb) FROM unnest(ARRAY[1,2,4,5,10,20,25,50,100,250,500,total]) d WHERE total%d=0 AND total/d BETWEEN 1 AND 100));
+
+  IF p_game IN('crossing','mines') THEN
+   IF p_game='crossing' AND v_award->>'wheel_minimum_payout_chips' IS NOT NULL THEN
+    v_floor:=greatest(v_floor,(v_award->>'wheel_minimum_payout_chips')::numeric);
+   END IF;
+   prizes:=public.fn_choice_prizes_v9(p_game,public.fn_choice_mode(p_game),total::numeric/rate,v_floor,COALESCE((v_award->>'wheel_minimum_payout_chips')::numeric,0));
+   FOR k IN 1..cardinality(prizes) LOOP EXIT WHEN ceil(prizes[k]*100)/100>total::numeric/rate*cap/100;lim:=k;END LOOP;
+   v_state:=v_state||jsonb_build_object('max_steps',lim,'prizes',to_jsonb(COALESCE(prizes[1:lim],'{}'::numeric[])));
+  ELSIF p_game='plinko' THEN
+   v_state:=jsonb_set(v_state,'{tables}',COALESCE((SELECT jsonb_agg(t||jsonb_build_object('available',(t->>'max_multiplier_cents')::integer<=cap)) FROM jsonb_array_elements(v_state->'tables') t),'[]'::jsonb));
+  END IF;
+ END IF;
+ RETURN jsonb_build_object('ok',true,'contract_version',2,'enabled',public.fn_wheel_v2_enabled(),'award',v_award,'awards',awards,'game_state',v_state);
+END $function$;
+REVOKE ALL ON FUNCTION public.fn_wheel_bonus_state(uuid,text,boolean,text,uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_wheel_bonus_state(uuid,text,boolean,text,uuid) TO authenticated, service_role;
+
+-- @probe-for: public.fn_wheel_bonus_state
+DO $probe$
+BEGIN
+  -- A signed-in stranger asking for an award that does not exist runs the changed lookup and nothing after it.
+  PERFORM set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
+  IF public.fn_wheel_bonus_state(gen_random_uuid(), 'mines', false, NULL, gen_random_uuid())->>'error'
+     IS DISTINCT FROM 'This Bonus Award Does Not Match This Game' THEN
+    RAISE EXCEPTION 'fn_wheel_bonus_state no longer refuses an award that is not the caller''s';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+CREATE OR REPLACE FUNCTION public.fn_wheel_v2_welcome_spent(p_host uuid)
+ RETURNS numeric
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+ SELECT COALESCE(sum(CASE WHEN a.id IS NULL THEN s.prize_value_chips
+ WHEN a.status='expired' THEN COALESCE((SELECT u.paid_chips FROM public.diamond_spins_unplayed_settlements u WHERE u.ref_id=a.id),0)
+ WHEN a.status<>'redeemed' THEN a.reserved_chips
+ WHEN a.game='crash' THEN COALESCE((SELECT CASE WHEN r.status='open' THEN r.reserved_chips ELSE r.payout_chips END FROM public.crash_rounds r WHERE r.commit_id=a.commit_id),a.reserved_chips)
+ WHEN a.game IN('crossing','mines') THEN COALESCE((SELECT CASE WHEN r.status='open' THEN r.reserved_chips ELSE r.payout_chips END FROM public.diamond_choice_rounds r WHERE r.commit_id=a.commit_id),a.reserved_chips)
+ ELSE COALESCE((a.result->>'payout_chips')::numeric,a.reserved_chips) END),0)
+ FROM public.wheel_spins s JOIN public.wheel_configs cfg ON cfg.host_id=s.host_id LEFT JOIN public.wheel_bonus_awards a ON a.spin_id=s.id
+ WHERE s.host_id=p_host AND s.is_welcome AND (cfg.welcome_budget_period_days=0 OR s.created_at>=now()-make_interval(days=>cfg.welcome_budget_period_days))
+$function$;
+REVOKE ALL ON FUNCTION public.fn_wheel_v2_welcome_spent(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_wheel_v2_welcome_spent(uuid) TO service_role;
+
 -- NOTHING ABOVE WEAKENED THE SEALED ROUND: same body, same BEFORE trigger.
 DO $post$
 BEGIN
@@ -572,6 +672,19 @@ BEGIN
                     AND t.tgfoid = 'public.fn_choice_immutable()'::regprocedure
                     AND (t.tgtype & 2) = 2 AND (t.tgtype & 8) = 8 AND (t.tgtype & 16) = 16) THEN
     RAISE EXCEPTION 'Unplayed Games Postimage Wrong: the immutability trigger is not the BEFORE DELETE OR UPDATE row trigger';
+  END IF;
+  -- Post-images: the three functions redefined here are the bodies written above.
+  IF (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = 'public.fn_wheel_bonus_state(uuid,text,boolean,text,uuid)'::regprocedure)
+     IS DISTINCT FROM '2233c22566ba1e46eb1f0841b19bfcb6' THEN
+    RAISE EXCEPTION 'Unplayed Games Postimage Wrong: fn_wheel_bonus_state';
+  END IF;
+  IF (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = 'public.fn_wheel_v2_welcome_spent(uuid)'::regprocedure)
+     IS DISTINCT FROM 'f74f70a3b0804395e273c31f4d24403a' THEN
+    RAISE EXCEPTION 'Unplayed Games Postimage Wrong: fn_wheel_v2_welcome_spent';
+  END IF;
+  IF (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = 'public.fn_ca_horse_club_split_preflight()'::regprocedure)
+     IS DISTINCT FROM '2502b81244aa934dc851ddecfee83b2b' THEN
+    RAISE EXCEPTION 'Unplayed Games Postimage Wrong: fn_ca_horse_club_split_preflight';
   END IF;
 END
 $post$;
