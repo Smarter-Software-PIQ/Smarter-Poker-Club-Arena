@@ -76,7 +76,6 @@ BEGIN
   ('smarter_private.daily_v1_settle_missions(uuid,date,integer)','f8abf1638b7412577aa0d76a8145e100'),
   ('smarter_private.daily_v1_status(uuid,text,date)','f678f82de8622d433853216172638c74'),
   ('smarter_private.daily_v1_cap_usage(uuid,date)','a04c5dda98d0ff3064929e0ce3eabdc9'),
-  ('smarter_private.daily_v1_wallet_has_room(uuid,date)','187e92dc823af893cc1791226f2345ec'),
   ('smarter_private.daily_v1_record_staff_correction()','4793bb5c7df341d6d0a3ea9f1747ff00'),
   ('smarter_private.daily_v1_record_mission_day(uuid,date,integer)','54baea5a54607bba8fd70b48a9d54dc8'),
   ('smarter_private.daily_v1_uses_program(uuid,date)','c18e5654cd66ee148f50dbcbc7c71288')
@@ -85,6 +84,14 @@ BEGIN
    RAISE EXCEPTION 'Review the installed % before changing what Daily Member Rewards pays', r.signature;
   END IF;
  END LOOP;
+ -- daily_v1_wallet_has_room(uuid,date) is dropped below, so it leaves no post-image and is not
+ -- pinned by md5. Its replacement assumes exactly this shape: the four allowance numbers and the 4
+ -- diamonds asked about on both lines. Anything else stops here.
+ IF (SELECT p.prosrc !~ 'daily[ ]*[+][ ]*4[ ]*<=' OR p.prosrc !~ 'monthly[ ]*[+][ ]*4[ ]*<='
+       OR p.prosrc !~ '150' OR p.prosrc !~ '110' OR p.prosrc !~ '4500' OR p.prosrc !~ '3300'
+     FROM pg_proc p WHERE p.oid='smarter_private.daily_v1_wallet_has_room(uuid,date)'::regprocedure) THEN
+  RAISE EXCEPTION 'Review the installed daily_v1_wallet_has_room before replacing it';
+ END IF;
 END $pin$;
 
 -- ---------------------------------------------------------------------------------------------
@@ -701,4 +708,25 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN
  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
+
+-- Every pinned function's post-image: seven changed, two read and left exactly as they were.
+DO $post$
+DECLARE r record;
+BEGIN
+ FOR r IN SELECT * FROM (VALUES
+  ('public.award_diamonds_v2(uuid,text,text,text,jsonb)','b5c25fecbd64dc3a62e3106fd9cea23c'),
+  ('public.sp_daily_rewards_v1(text,text,date,text,integer,text)','de175aceffc7d2202e291f4ea6fc797f'),
+  ('public.fn_guard_profile_privileged_columns()','6ccdfd8d15ebdfb65977e1d00b3975dc'),
+  ('smarter_private.daily_v1_settle_missions(uuid,date,integer)','c0d06bb3fa29426f78987364669bd69c'),
+  ('smarter_private.daily_v1_status(uuid,text,date)','e7209aaa5c10c08ed54e3e7d9c8905f0'),
+  ('smarter_private.daily_v1_cap_usage(uuid,date)','d42f34d7b6c8e497f022aa2b6be90452'),
+  ('smarter_private.daily_v1_record_staff_correction()','886616bdbd22c545166b1439086caa5a'),
+  ('smarter_private.daily_v1_record_mission_day(uuid,date,integer)','54baea5a54607bba8fd70b48a9d54dc8'),
+  ('smarter_private.daily_v1_uses_program(uuid,date)','c18e5654cd66ee148f50dbcbc7c71288')
+ ) AS installed(signature,post) LOOP
+  IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
+   RAISE EXCEPTION 'Post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
+  END IF;
+ END LOOP;
+END $post$;
 COMMIT;
