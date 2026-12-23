@@ -346,3 +346,5 @@ try {
  await admin.query('DROP DATABASE IF EXISTS '+db+' WITH (FORCE)').catch(()=>{});
  await admin.end();
 }
+// The free first week pays the VIP double (20261223120116), on top of the cap, in its own scratch database.
+await import('./test-free-week-daily-double-postgres.mjs');
