@@ -4,7 +4,7 @@
  * the-re-jam-width-was-one-line-for-every-table.md).
  *
  * The all-in call price gave every all in over one raise the top 18% (8 bb) to 6% (25 bb) of hands, whatever the
- * format and the players dealt. People in Spins do it 33 to 44% of the time at 10 to 20 bb heads-up; in heads-up
+ * format and the players dealt. People in Spins do it 32 to 43% of the time at 10 to 20 bb heads-up; in heads-up
  * Sit & Gos 6% at 15 to 20 bb. A Horse that had opened folded hands whose call beats the fold even against the range
  * of the measured width that is worst for its own hand (20 of 85 heads-up Spin folds, 28.5 +/- 12.1 bb).
  *

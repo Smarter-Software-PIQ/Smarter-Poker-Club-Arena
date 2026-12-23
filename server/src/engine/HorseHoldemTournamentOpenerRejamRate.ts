@@ -4,7 +4,7 @@
  *
  * The defect. The all-in call price (holdemTournamentAllInCallIsPriced, on) gives anyone who moves all in over one raise
  * the top REJAM_WIDTH of hands: 18% at 8 big blinds to 6% at 25, whatever the format and however many are dealt. People in
- * Spins do it 35 to 41% of the time at 6 to 15 big blinds heads-up and 26% at 15 to 25; in heads-up Sit & Gos 15% and 4%.
+ * Spins do it 36 to 43% of the time at 6 to 15 big blinds heads-up and 32% at 15 to 20; in heads-up Sit & Gos 20% and 6%.
  * On the same decisions, call against fold, 20 of 85 folds of a Horse that had opened heads-up in a Spin lose to the call
  * even against the range of the measured width that is worst for the Horse's own hand (28.5 +/- 12.1 bb, both halves of
  * Nov 1 - Dec 22 2026).
