@@ -1949,9 +1949,11 @@ class TournamentService {
       );
       // A Free Buy ticket refusal rolled the whole registration back; asking
       // again cannot pass, so it is not retried (owner, 2026-11-06). Nor is a
-      // seat held for an invited friend: the rule gives the same answer.
+      // seat held for an invited friend or a maintenance/platform freeze: the
+      // rule gives the same definitive answer immediately.
       if (
         rpcCall.error &&
+        !isPlatformFrozenError(rpcCall.error) &&
         !freeBuyTicketRefusalReason(rpcCall.error) &&
         !isPrivateGameSeatHeldError(rpcCall.error)
       )
