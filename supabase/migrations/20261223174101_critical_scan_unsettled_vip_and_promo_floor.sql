@@ -221,7 +221,7 @@ DO $post$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_sp_critical_scan()', '582377fe84c488f64584aeac75967ec4')
+    ('public.fn_sp_critical_scan()', '62c3860707b2293cea9a06182b84ddbb')
   ) AS installed(signature, post) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
       RAISE EXCEPTION 'vip-sla-20261223: post-image mismatch on %: %', r.signature,
