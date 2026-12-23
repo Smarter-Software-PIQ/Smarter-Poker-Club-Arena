@@ -33,7 +33,7 @@
  */
 import type { ActionRecord, Card, SeatPlayer } from '../types.js';
 import { omahaBeatenHoldingShare, scoreOmahaHiPartial } from './HorseEval.js';
-import TABLES from './HorseOmahaPairedBoardFoldPriceTables.json';
+import TABLES from './HorseOmahaPairedBoardFoldPriceTables.json' with { type: 'json' };
 
 export const PAIRED_FOLD_PRICE_VERSION: string = (TABLES as { version: string }).version;
 /** Errors the equity must clear the price by. */
