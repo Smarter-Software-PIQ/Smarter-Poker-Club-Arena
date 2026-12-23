@@ -104,6 +104,8 @@ try {
   const day = (await one("SELECT ((now() AT TIME ZONE 'America/Chicago')::date)::text d")).d;
   const PRICE = 25;
 
+  let waits = false;
+
   /** A signed-in member. `ago` lists the dates before today that hold a check-in, 1 for yesterday. */
   const person = async ({
     ago = [],
@@ -168,6 +170,7 @@ try {
           ['daily_v1_forgiven_dates', 'missed_on'],
           ['daily_v1_streak_shields', 'bought_on'],
           ['daily_v1_streak_shields', 'used_for'],
+          ...(waits ? [['daily_v1_waiting_checkins', 'reward_date']] : []),
         ])
           for (let i = 0; i < n; i++)
             await root
@@ -249,6 +252,7 @@ try {
       )
   );
   await root.query(asks);
+  waits = true;
   if (process.argv.includes('--post-images')) {
     const out = {};
     for (const [, signature] of asks.matchAll(/^-- @replaces-md5: (\S+)=/gm))
@@ -479,6 +483,158 @@ try {
       assert.equal(state.receipt.diamonds, paid);
     }
   }
+  // ── A question left unanswered settles by itself, as "Start Again" ──
+  {
+    // The activity limits have been in force for a month.
+    await root.query(
+      'ALTER TABLE smarter_private.diamond_activity_terms DISABLE TRIGGER activity_terms_are_versioned; UPDATE smarter_private.diamond_activity_terms SET effective_on=effective_on-30; ALTER TABLE smarter_private.diamond_activity_terms ENABLE TRIGGER activity_terms_are_versioned;'
+    );
+    const at = async (n) => (await one('SELECT ($1::date-$2::int)::text d', [day, n])).d;
+    const credits = async (m) =>
+      (
+        await root.query(
+          "SELECT right(reference_id,10) d,amount::int n FROM public.diamond_transactions WHERE user_id=$1 AND transaction_type='daily_v1_checkin' ORDER BY 1",
+          [m.id]
+        )
+      ).rows.map((r) => r.d + '=' + r.n);
+    const counted = async (m) =>
+      (
+        await root.query(
+          'SELECT earned_on::text d,sum(awarded)::int n FROM smarter_private.diamond_activity_days WHERE user_id=$1 GROUP BY 1 ORDER BY 1',
+          [m.id]
+        )
+      ).rows.map((r) => r.d + '=' + r.n);
+    const device = async (m) => {
+      const c = await connect();
+      await c.query(
+        "SELECT set_config('request.jwt.claims',$1,false),set_config('request.jwt.claim.sub',$2,false)",
+        [JSON.stringify({ role: 'authenticated', sub: m.id }), m.id]
+      );
+      await c.query('SET ROLE authenticated');
+      return c;
+    };
+    const unanswered = async (options = {}) => {
+      const m = await person({ ago: [2, 3, 4, 5], ...options });
+      assert.equal((await m.ask()).waitsForChoice, true);
+      await m.later(1);
+      return m;
+    };
+    const yesterday = await at(1);
+    const both = [yesterday + '=5', day + '=5'];
+
+    // The next Hub visit pays both dates, each once and each counted on its own date.
+    const hub = await unanswered();
+    const before = await hub.balance();
+    await hub.status();
+    assert.equal(await hub.balance(), before, 'looking pays nothing');
+    const next = await hub.ask();
+    assert.equal(next.terms.streakDay, 2);
+    assert.equal(next.receipt.diamonds, 5);
+    assert.deepEqual(await credits(hub), both);
+    assert.deepEqual(await counted(hub), both);
+    await hub.ask();
+    await hub.visit();
+    assert.equal(await hub.balance(), before + 10, 'a repeat pays nothing');
+    const old = next.history.find((h) => h.date === yesterday);
+    assert.equal(old.diamonds, 5, 'the history shows the date paid');
+
+    // The next Arena check-in does the same.
+    const arena = await unanswered();
+    const offered = (await arena.status()).choices[0];
+    const claimed = (
+      await arena.c.query("SELECT public.sp_daily_rewards_v1('arena','claim',$1,$2) s", [
+        day,
+        offered,
+      ])
+    ).rows[0].s;
+    assert.equal(claimed.ok, true);
+    assert.deepEqual(await credits(arena), both);
+    assert.deepEqual(await counted(arena), both);
+
+    // Two devices at once: one payment for each date.
+    for (let i = 0; i < 5; i++) {
+      const m = await unanswered();
+      const two = await Promise.all([device(m), device(m)]);
+      await Promise.all([
+        two[0].query("SELECT public.sp_daily_rewards_v1('hub','visit',NULL,NULL,NULL,'can_ask')"),
+        two[1].query("SELECT public.sp_daily_rewards_v1('arena','claim',$1,$2)", [day, offered]),
+        m.ask(),
+      ]);
+      assert.deepEqual(await credits(m), both);
+      assert.deepEqual(await counted(m), both);
+    }
+
+    // A visit that is itself being asked still pays the older date.
+    const twice = await unanswered();
+    await twice.later(1);
+    const asked = await twice.ask();
+    assert.equal(asked.waitsForChoice, true);
+    assert.deepEqual(await credits(twice), [(await at(2)) + '=5']);
+    // The shield for the new miss is still for sale, and keeps the streak that restarted on that date.
+    assert.equal((await twice.buy()).shield.covers, yesterday);
+    assert.equal((await twice.ask()).terms.streakDay, 2);
+    assert.deepEqual(await credits(twice), [(await at(2)) + '=5', day + '=5']);
+
+    // A shield bought ahead, or VIP started, after the date does not reach back to it.
+    const ahead = await unanswered();
+    assert.equal((await ahead.buy()).shield.covers, null);
+    await ahead.ask();
+    assert.deepEqual(await credits(ahead), both);
+    assert.equal((await ahead.status()).protection.held, true);
+    const vip = await unanswered();
+    await root.query(
+      "UPDATE public.profiles SET is_vip=true,vip_tier='monthly',vip_expires_at=now()+interval '20 days' WHERE id=$1",
+      [vip.id]
+    );
+    await vip.ask();
+    assert.deepEqual(await credits(vip), [yesterday + '=5', day + '=10']);
+    // A shield bought on the date itself, with the answer lost after it, pays the day it kept.
+    const kept = await person({ ago: [2, 3, 4, 5] });
+    await kept.ask();
+    await kept.buy();
+    await kept.later(1);
+    await kept.ask();
+    assert.equal((await credits(kept))[0], yesterday + '=15');
+
+    // The limits are the ones of the date it was earned.
+    const fill = (m, on, n) =>
+      root.query(
+        "INSERT INTO smarter_private.diamond_activity_days(user_id,earned_on,kind,awarded) VALUES($1,$2,'trivia',$3)",
+        [m.id, on, n]
+      );
+    const full = await unanswered();
+    await fill(full, yesterday, 298);
+    await full.ask();
+    await full.visit();
+    assert.deepEqual(await credits(full), [day + '=5'], 'no room on that date, none paid for it');
+    const busy = await unanswered();
+    await fill(busy, day, 300);
+    await busy.ask();
+    assert.deepEqual(await credits(busy), [yesterday + '=5'], "today's limit is not that date's");
+
+    // An issuer that is frozen is asked again on the visit after.
+    const frozen = await unanswered();
+    await root.query(
+      "INSERT INTO public.ca_payout_freeze(scope,cleared_at) VALUES('diamond_issuance',NULL)"
+    );
+    await frozen.ask();
+    assert.deepEqual(await credits(frozen), []);
+    await root.query("DELETE FROM public.ca_payout_freeze WHERE scope='diamond_issuance'");
+    await frozen.ask();
+    assert.deepEqual(await credits(frozen), both);
+
+    // A date that never waited is never paid late, and no caller can name one.
+    const never = await person({ ago: [1, 2] });
+    await never.ask();
+    assert.deepEqual(await credits(never), [day + '=10']);
+    for (const caller of [never, hub]) {
+      const answer = await one(
+        "SELECT public.award_diamonds_v2($1,'daily_v1_checkin','daily_v1_checkin:'||$1::uuid||':'||$2::text,NULL,'{\"_source\":\"sp_daily_rewards_v1\"}') a",
+        [caller.id, yesterday]
+      );
+      assert.equal(answer.a.success, false);
+    }
+  }
   // ── Refused cleanly: nothing to protect, no diamonds, paused, no request id, signed out ──
   {
     const none = await person();
@@ -635,7 +791,7 @@ try {
     }
   }
   console.log(
-    'PASS PostgreSQL: installed switched off; VIP and the free week forgive one date in seven; the shield bought ahead, on the day, replayed, raced and refused; shield with VIP; window, month, year and clock-change edges; Trivia'
+    'PASS PostgreSQL: installed switched off; VIP and the free week forgive one date in seven; the shield bought ahead, on the day, replayed, raced and refused; shield with VIP; window, month, year and clock-change edges; an unanswered question settled on the next visit or check-in; Trivia'
   );
 } finally {
   for (const c of connections) await c.end().catch(() => {});

@@ -31,5 +31,8 @@ price the server sent.
 Migration `20261223132355`. A World Hub visit checks a member in by itself, so the date after a miss
 paid day 1 before the member had a choice. In that one case the visit is stamped and its diamonds
 wait for the answer: a shield, or "Start Again". Only a client that sends `can_ask` waits, and the
-World Hub change that sends it ships with this one. A question left unanswered until midnight in
-Chicago keeps the stamp and pays nothing for that date.
+World Hub change that sends it ships with this one.
+
+A question left unanswered until midnight in Chicago settles by itself as "Start Again" at the
+member's next Hub visit or Arena check-in: that date's own day 1 amount, once, inside that date's
+limits and counted on that date. A shield bought or VIP started later does not reach back to it.

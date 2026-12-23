@@ -16,6 +16,8 @@
  *      dates that are paid.
  *   6. A World Hub visit that can ask waits only while the shield offer covers
  *      yesterday and nothing is paid today. Every other visit settles at once.
+ *   7. A question left unanswered is settled by the next visit or check-in in
+ *      either app, for its own date. Only a date written down as waiting is.
  *
  * scripts/ci/test-streak-protection-postgres.mjs runs the rules on PostgreSQL.
  */
@@ -82,7 +84,14 @@ describe('a missed date is forgiven once in seven', () => {
       /NOT EXISTS\(.*j\.diamonds>0 OR j\.funding_reason IS NOT NULL.*daily_v1_shield_offer\(u,d\)->>'covers'/
     );
     expect(asks).toContain(
-      "IF p_answer IS DISTINCT FROM 'can_ask' OR NOT smarter_private.daily_v1_waits_for_choice(u,d) THEN PERFORM smarter_private.daily_v1_settle_checkin(u,d,'hub')"
+      "IF p_answer IS NOT DISTINCT FROM 'can_ask' AND smarter_private.daily_v1_waits_for_choice(u,d) THEN INSERT INTO smarter_private.daily_v1_waiting_checkins(user_id,reward_date) VALUES(u,d) ON CONFLICT DO NOTHING; ELSE PERFORM smarter_private.daily_v1_settle_checkin(u,d,'hub')"
+    );
+    expect(asks).toContain(
+      "IF p_action IN ('visit','claim') THEN PERFORM smarter_private.daily_v1_settle_waited(u); END IF;"
+    );
+    const waited = asks.slice(asks.indexOf('FUNCTION smarter_private.daily_v1_waited('));
+    expect(waited.slice(0, waited.indexOf('$function$;'))).toMatch(
+      /EXISTS\(SELECT FROM smarter_private\.daily_v1_waiting_checkins w .*AND NOT EXISTS\(.*j\.diamonds>0/
     );
     expect(asks).toContain("'waitsForChoice',smarter_private.daily_v1_waits_for_choice(u,d)");
   });
