@@ -3118,161 +3118,177 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          load and by unmount, so a late answer knows it is stale. */
       const stale = () => loadToken !== loadTokenRef.current;
       const fastTournamentRevisionAtRead = tournamentRevisionRef.current;
-      Promise.resolve(supabase.rpc('get_club_home', { p_club_key: clubId }))
-        .then(async ({ data: home, error: homeErr }) => {
-          if (homeErr || !home || home.found !== true) return;
-          if (stale() || (getIsMounted && !getIsMounted())) return;
+      if (listsPaintedRef.current) {
+        if (!automaticMembershipRef.current) {
+          Promise.resolve(supabase.rpc('get_club_players_playing', { p_club_key: clubData.id }))
+            .then(({ data, error }) => {
+              if (error || stale() || (getIsMounted && !getIsMounted())) return;
+              const next = Number(data);
+              if (Number.isFinite(next)) setPlayersPlaying(next);
+            })
+            .catch(() => {
+              // Warm count refresh is non-fatal; realtime and authoritative reads continue.
+            });
+        }
+      } else {
+        Promise.resolve(supabase.rpc('get_club_home', { p_club_key: clubId }))
+          .then(async ({ data: home, error: homeErr }) => {
+            if (homeErr || !home || home.found !== true) return;
+            if (stale() || (getIsMounted && !getIsMounted())) return;
 
-          /**
-           * PLAYERS CURRENTLY PLAYING.
-           *
-           * clubs.online_count is a denormalised column nothing keeps current,
-           * so get_club_home counts occupied live seats directly. The RPC now
-           * applies the same club/union visibility scope as the two game lists:
-           * a standalone club sees only its own players, and a union-attached
-           * club sees the players in the games available from that lobby.
-           * No club may inherit the platform-wide total from another room.
-           *
-           * SET BEFORE THE lobbyPainted GUARD, deliberately. That guard exists
-           * to stop a stale SNAPSHOT OF THE LISTS painting over fresher rows;
-           * this number is not in the lists and has no fresher writer. Behind
-           * the guard it was skipped on every warm load where the chain won
-           * the race, and the header fell back to the stale 12 - which is
-           * precisely the flapping being fixed here.
-           */
-          if (typeof home.players_playing === 'number') {
-            setPlayersPlaying(home.players_playing);
-          }
-
-          if (lobbyPainted) return; // the real chain already answered
-
-          /* WARM RELOAD: the authoritative chain has already painted this
-             club's lists, and its rows carry five columns this RPC does not
-             select. Painting now can only take information away, which is the
-             card-jumping Dan recorded. The fast path exists to remove
-             first-paint latency and there is none left to remove here.
-
-             NOT `hasDataRef` - that is seeded from a boot cache holding no
-             tournaments, so gating on it would skip the fast path on exactly
-             the visit that needs it and leave the MTT board blank. See the
-             declaration of listsPaintedRef. Cleared per club by the reset
-             effect, so switching clubs still gets the speed-up. */
-          if (listsPaintedRef.current) return;
-
-          if (stale() || (getIsMounted && !getIsMounted())) return;
-          lobbyPainted = true;
-          try {
-            if (home.club) {
-              setClub((prev) => ({
-                ...(prev || {}),
-                ...home.club,
-                member_count: home.member_count ?? home.club.member_count,
-              }));
+            /**
+             * PLAYERS CURRENTLY PLAYING.
+             *
+             * clubs.online_count is a denormalised column nothing keeps current,
+             * so get_club_home counts occupied live seats directly. The RPC now
+             * applies the same club/union visibility scope as the two game lists:
+             * a standalone club sees only its own players, and a union-attached
+             * club sees the players in the games available from that lobby.
+             * No club may inherit the platform-wide total from another room.
+             *
+             * SET BEFORE THE lobbyPainted GUARD, deliberately. That guard exists
+             * to stop a stale SNAPSHOT OF THE LISTS painting over fresher rows;
+             * this number is not in the lists and has no fresher writer. Behind
+             * the guard it was skipped on every warm load where the chain won
+             * the race, and the header fell back to the stale 12 - which is
+             * precisely the flapping being fixed here.
+             */
+            if (typeof home.players_playing === 'number') {
+              setPlayersPlaying(home.players_playing);
             }
-            if (Array.isArray(home.tables)) setTables((prev) => mergeFastRows(prev, home.tables));
-            if (Array.isArray(home.tournaments)) {
-              const fastTournaments = reconcileTournamentLobbyRead(
-                home.tournaments,
-                tournamentReadChangesRef.current,
-                fastTournamentRevisionAtRead
-              );
-              setTournaments((prev) => mergeFastRows(prev, fastTournaments));
-            }
-            if (home.union_id) {
-              setIsInUnion(true);
-              setUnionIdForCreate(home.union_id);
-            }
-            /* id -> name for every club whose games can land on this board.
-               A union lobby lists games from several clubs side by side and
-               had no way to say whose was whose. */
-            if (home.club_names && typeof home.club_names === 'object') {
-              setClubNames(home.club_names as Record<string, string>);
-            }
-            // Force a status check to ensure non-members and pending members get sent to the Invite page.
-            let localSession = readLocalSession();
-            if (!localSession?.userId) {
-              const authRes = await sharedAuthPromise;
-              if (authRes?.data?.user?.id) {
-                localSession = { userId: authRes.data.user.id } as any;
+
+            if (lobbyPainted) return; // the real chain already answered
+
+            /* WARM RELOAD: the authoritative chain has already painted this
+               club's lists, and its rows carry five columns this RPC does not
+               select. Painting now can only take information away, which is the
+               card-jumping Dan recorded. The fast path exists to remove
+               first-paint latency and there is none left to remove here.
+
+               NOT `hasDataRef` - that is seeded from a boot cache holding no
+               tournaments, so gating on it would skip the fast path on exactly
+               the visit that needs it and leave the MTT board blank. See the
+               declaration of listsPaintedRef. Cleared per club by the reset
+               effect, so switching clubs still gets the speed-up. */
+            if (listsPaintedRef.current) return;
+
+            if (stale() || (getIsMounted && !getIsMounted())) return;
+            lobbyPainted = true;
+            try {
+              if (home.club) {
+                setClub((prev) => ({
+                  ...(prev || {}),
+                  ...home.club,
+                  member_count: home.member_count ?? home.club.member_count,
+                }));
               }
-            }
-            if (automaticMembershipRef.current) {
-              /* An arena whose membership the server grants automatically has
-                 no `club_members` row to read and no invite page to be sent
-                 to, and ArenaAccessBoundary verified the entitlement before
-                 this page mounted. Guarding only the eviction was not enough:
-                 the read itself dereferenced `home.club.id`, and the fast-path
-                 payload carries no club row for the arena, so every arena load
-                 threw here and lost the fast path with it. */
-            } else if (localSession?.userId) {
-              const { data: memStat, error: memErr } = await readSharedMembership(
-                home.club.id,
-                localSession.userId,
-                () =>
-                  supabase
-                    .from('club_members')
-                    .select('role, status, chip_balance')
-                    .eq('club_id', home.club.id)
-                    .eq('user_id', localSession!.userId)
-                    .maybeSingle()
-              );
-              /* A FAILED READ IS NOT "NOT A MEMBER" (2026-08-28 audit).
-                 `error` was discarded here, and Supabase resolves
-                 `{ data: null, error }` on a query-level failure — so a
-                 timeout, a 500 or an RLS hiccup was indistinguishable from a
-                 stranger, and a paid-up member on a flaky connection was
-                 ejected from their own club onto the invite screen with no
-                 explanation. That is the exact anti-pattern this file's own
-                 doctrine forbids a hundred lines below ("the database has
-                 been timing statements out under load all day"), and which
-                 loadMyGameStates already handles correctly.
+              if (Array.isArray(home.tables)) setTables((prev) => mergeFastRows(prev, home.tables));
+              if (Array.isArray(home.tournaments)) {
+                const fastTournaments = reconcileTournamentLobbyRead(
+                  home.tournaments,
+                  tournamentReadChangesRef.current,
+                  fastTournamentRevisionAtRead
+                );
+                setTournaments((prev) => mergeFastRows(prev, fastTournaments));
+              }
+              if (home.union_id) {
+                setIsInUnion(true);
+                setUnionIdForCreate(home.union_id);
+              }
+              /* id -> name for every club whose games can land on this board.
+                 A union lobby lists games from several clubs side by side and
+                 had no way to say whose was whose. */
+              if (home.club_names && typeof home.club_names === 'object') {
+                setClubNames(home.club_names as Record<string, string>);
+              }
+              // Force a status check to ensure non-members and pending members get sent to the Invite page.
+              let localSession = readLocalSession();
+              if (!localSession?.userId) {
+                const authRes = await sharedAuthPromise;
+                if (authRes?.data?.user?.id) {
+                  localSession = { userId: authRes.data.user.id } as any;
+                }
+              }
+              if (automaticMembershipRef.current) {
+                /* An arena whose membership the server grants automatically has
+                   no `club_members` row to read and no invite page to be sent
+                   to, and ArenaAccessBoundary verified the entitlement before
+                   this page mounted. Guarding only the eviction was not enough:
+                   the read itself dereferenced `home.club.id`, and the fast-path
+                   payload carries no club row for the arena, so every arena load
+                   threw here and lost the fast path with it. */
+              } else if (localSession?.userId) {
+                const { data: memStat, error: memErr } = await readSharedMembership(
+                  home.club.id,
+                  localSession.userId,
+                  () =>
+                    supabase
+                      .from('club_members')
+                      .select('role, status, chip_balance')
+                      .eq('club_id', home.club.id)
+                      .eq('user_id', localSession!.userId)
+                      .maybeSingle()
+                );
+                /* A FAILED READ IS NOT "NOT A MEMBER" (2026-08-28 audit).
+                   `error` was discarded here, and Supabase resolves
+                   `{ data: null, error }` on a query-level failure — so a
+                   timeout, a 500 or an RLS hiccup was indistinguishable from a
+                   stranger, and a paid-up member on a flaky connection was
+                   ejected from their own club onto the invite screen with no
+                   explanation. That is the exact anti-pattern this file's own
+                   doctrine forbids a hundred lines below ("the database has
+                   been timing statements out under load all day"), and which
+                   loadMyGameStates already handles correctly.
 
-                 Eviction now requires PROOF: a successful read that says the
-                 viewer is not active/approved. An unreadable answer leaves
-                 them where they are — the club's own RLS is the real gate,
-                 so a genuine non-member still sees nothing.
+                   Eviction now requires PROOF: a successful read that says the
+                   viewer is not active/approved. An unreadable answer leaves
+                   them where they are — the club's own RLS is the real gate,
+                   so a genuine non-member still sees nothing.
 
-                 The EVICTION ITSELF goes through `bounceToInvite` (in-tab
-                 lobby round 2): on the club's own route that is the same
-                 redirect as before, but embedded in a table tab it renders a
-                 panel instead of navigating, because a route change there
-                 collapses MultiTablePage and takes the action bar with it
-                 while the player's other tables are still dealing. */
-              if (memErr) {
-                reportError(memErr, 'ClubHomePage.fastPath.membership_unreadable', {
-                  clubId: home.club.id,
-                });
-              } else if (!memStat || !['active', 'approved'].includes(memStat.status)) {
+                   The EVICTION ITSELF goes through `bounceToInvite` (in-tab
+                   lobby round 2): on the club's own route that is the same
+                   redirect as before, but embedded in a table tab it renders a
+                   panel instead of navigating, because a route change there
+                   collapses MultiTablePage and takes the action bar with it
+                   while the player's other tables are still dealing. */
+                if (memErr) {
+                  reportError(memErr, 'ClubHomePage.fastPath.membership_unreadable', {
+                    clubId: home.club.id,
+                  });
+                } else if (!memStat || !['active', 'approved'].includes(memStat.status)) {
+                  bounceToInvite();
+                  return;
+                }
+              } else {
+                /* No local session AND the auth read did not produce a user. On
+                   the fast path that is genuinely "signed out" — `readLocalSession`
+                   is a synchronous localStorage read, so there is no timeout to
+                   confuse it with. */
                 bounceToInvite();
                 return;
               }
-            } else {
-              /* No local session AND the auth read did not produce a user. On
-                 the fast path that is genuinely "signed out" — `readLocalSession`
-                 is a synchronous localStorage read, so there is no timeout to
-                 confuse it with. */
-              bounceToInvite();
-              return;
-            }
 
-            if (home.membership) {
-              setUserRole((home.membership.role as ClubRole) || 'player');
-              const chipBal = Number((home.membership as { chip_balance?: unknown }).chip_balance);
-              if (Number.isFinite(chipBal)) setClubMemberBalance(chipBal);
+              if (home.membership) {
+                setUserRole((home.membership.role as ClubRole) || 'player');
+                const chipBal = Number(
+                  (home.membership as { chip_balance?: unknown }).chip_balance
+                );
+                if (Number.isFinite(chipBal)) setClubMemberBalance(chipBal);
+              }
+              const bal = Number(home.bbj?.main_balance);
+              if (Number.isFinite(bal)) setJackpotAmount(bal);
+              if (home.bbj?.id) setBbjPoolId(home.bbj.id);
+              hasDataRef.current = true;
+              setLoading(false);
+            } catch (e) {
+              reportError(e, 'ClubHomePage.fastPath');
             }
-            const bal = Number(home.bbj?.main_balance);
-            if (Number.isFinite(bal)) setJackpotAmount(bal);
-            if (home.bbj?.id) setBbjPoolId(home.bbj.id);
-            hasDataRef.current = true;
-            setLoading(false);
-          } catch (e) {
-            reportError(e, 'ClubHomePage.fastPath');
-          }
-        })
-        .catch(() => {
-          // Best effort only. The authoritative chain below is untouched, so a
-          // failure here costs the speed-up and nothing else.
-        });
+          })
+          .catch(() => {
+            // Best effort only. The authoritative chain below is untouched, so a
+            // failure here costs the speed-up and nothing else.
+          });
+      }
 
       // Use resolved UUID for all downstream FK queries
       const resolvedId = clubData.id;

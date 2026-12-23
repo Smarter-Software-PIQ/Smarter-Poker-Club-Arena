@@ -24,6 +24,7 @@
  *   while the underlying RPC continues uninterrupted for waiter B.
  */
 
+import { bindToProcessRoot } from './supabase/dataActorContext.js';
 import type { DurableOpponentProfile } from '../engine/HorseOpponentMemory.js';
 
 export const HORSE_EXACT_OPPONENT_PROFILES_CACHE_TTL_MS = 2_000;
@@ -97,12 +98,19 @@ function getSpyCallCount(fn: unknown): number | null {
   return Array.isArray(calls) ? calls.length : null;
 }
 
+function normalizeExactUserId(userId: string): string {
+  return userId.trim().toLowerCase();
+}
+
 function getUserWriteEpoch(userId: string): number {
-  return userWriteEpochs.get(userId) ?? 0;
+  return userWriteEpochs.get(normalizeExactUserId(userId)) ?? 0;
 }
 
 function snapshotUserEpochs(sortedUserIds: readonly string[]): UserEpochSnapshot {
-  return sortedUserIds.map((id) => [id, getUserWriteEpoch(id)] as const);
+  return sortedUserIds.map((id) => {
+    const norm = normalizeExactUserId(id);
+    return [norm, userWriteEpochs.get(norm) ?? 0] as const;
+  });
 }
 
 function userEpochsStillValid(snapshot: UserEpochSnapshot): boolean {
@@ -172,10 +180,12 @@ export function invalidateExactHorseOpponentProfilesCache(userIds?: Iterable<str
   }
 
   for (const rawId of userIds) {
-    if (typeof rawId !== 'string' || rawId.length === 0) continue;
-    const nextEpoch = (userWriteEpochs.get(rawId) ?? 0) + 1;
-    userWriteEpochs.delete(rawId);
-    userWriteEpochs.set(rawId, nextEpoch);
+    if (typeof rawId !== 'string') continue;
+    const normId = normalizeExactUserId(rawId);
+    if (normId.length === 0) continue;
+    const nextEpoch = (userWriteEpochs.get(normId) ?? 0) + 1;
+    userWriteEpochs.delete(normId);
+    userWriteEpochs.set(normId, nextEpoch);
   }
 
   if (userWriteEpochs.size > MAX_TRACKED_USER_WRITE_EPOCHS) {
@@ -325,7 +335,8 @@ export async function readExactHorseOpponentProfilesCoalesced(params: {
   entryRef.promise = (async (): Promise<ExactProfilesSharedOutcome> => {
     let rawData: unknown;
     try {
-      const transportPromise = executeTransport(sharedSignal);
+      const executeAtRoot = bindToProcessRoot(() => executeTransport(sharedSignal));
+      const transportPromise = executeAtRoot();
       const spyCallsAfterInvoke = getSpyCallCount(rpcRef);
       if (spyCallsAfterInvoke !== null) {
         state.lastObservedSpyCalls = spyCallsAfterInvoke;

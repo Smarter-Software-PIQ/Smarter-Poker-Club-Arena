@@ -317,99 +317,18 @@ export default function GlobalWaitlistListener() {
 
     const channel = masterBus.getOrCreateChannel(WAITLIST_CHANNEL_KEY);
     waitlistChannelRef.current = channel;
-    channel.on(
-      'postgres_changes',
-      {
-        event: 'DELETE',
-        schema: 'public',
-        table: 'table_seats',
-        filter: `table_id=in.(${watched.join(',')})`,
-      },
-      async () => {
-        /* THIS HANDLER CANNOT READ THE TABLE OFF THE EVENT, and no publication
-           change would let it. Two documented Postgres Changes behaviours:
-
-             1. DELETE events are not filterable. The `table_id=in.(...)` filter
-                above is accepted and then ignored for DELETE, so if table_seats
-                were ever published this would receive every seat vacated
-                anywhere on the platform.
-             2. The old row carries only the REPLICA IDENTITY columns, and for
-                an RLS-enabled table Supabase documents that as the primary key
-                alone. table_seats is RLS-enabled with primary key `id`, so
-                `old.table_id` is undefined - and raising the table to REPLICA
-                IDENTITY FULL does not change that while RLS is on.
-
-           It read `old.table_id` and returned early when it was missing, so it
-           was a guaranteed no-op wearing the shape of a working handler.
-
-           The watched set is small - the tables THIS user is queued on - and it
-           is already known locally, so refreshing those positions needs nothing
-           from the payload. That is correct for an unfilterable DELETE too: an
-           unrelated table's event costs one bounded refresh of the user's own
-           queue rather than a wrong answer.
-
-           It still cannot fire today: table_seats is not published (14,582,928
-           writes, which is why the trim keeps it out). It is kept rather than
-           deleted because the authoritative position refresh below is the
-           behaviour a future carrier has to drive, and it is now correct for
-           one. The live position signal comes from table_waitlist changes. */
-        const watchedNow = [...watchedTableIdsRef.current];
-        if (watchedNow.length === 0 || !isWaitlistDocumentVisible()) return;
-
-        /* Dan 2026-08-26 waitlist fix — this used to AUTO-NAVIGATE whoever
-           read `position === 1` off their own row. That column is NOT NULL
-           DEFAULT 1 and is never renumbered, so effectively EVERYONE was
-           "#1", stale left/seated rows included, and players got yanked to
-           tables they had no claim on. The seat OFFER is now driven by the
-           engine's authoritative claim — the row flipping to 'notified',
-           handled on the watch channel below. This handler only refreshes
-           the queue-position badge, from a real FIFO count. */
-        await Promise.all(watchedNow.map((tableId) => refreshQueuePosition(tableId)));
-      }
-    );
-
-    // ── SEAT GRANTED ── when hero is INSERTed into a seat on a waited table,
-    // emit WAITLIST_CHANGED so ClubHomePage re-queries and clears the badge.
-    // Previously only DELETE was watched, so badges stuck when the engine seated
-    // someone via INSERT (no preceding DELETE on a fresh seat slot).
-    channel.on(
-      'postgres_changes',
-      {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'table_seats',
-        filter: `table_id=in.(${watched.join(',')})`,
-      },
-      (payload) => {
-        if ((payload.new as { user_id?: string })?.user_id === user.id) {
-          masterBus.emit('WAITLIST_CHANGED', undefined as void);
-        }
-      }
-    );
 
     /* ── THE QUEUE POSITION, FROM A TABLE THAT IS ACTUALLY PUBLISHED ────────
-       Both table_seats handlers above are dead and are going to stay dead: the
-       table carries 14,582,928 writes and publishing it to move a badge is the
-       exact trade the 2026-09-06 trim exists to refuse.
+       `public.table_seats` carries 14,582,928 writes and is intentionally NOT in
+       `supabase_realtime` (the 2026-09-06 publication trim); registering dead
+       `table_seats` WAL bindings only added server subscription-table overhead
+       without ever delivering an event.
 
-       But a vacated seat was only ever a PROXY for the thing the badge shows.
-       FIFO position is computed from table_waitlist, and that is where it
-       changes: somebody ahead leaves, is notified, or claims their seat. Those
-       are table_waitlist writes, and table_waitlist IS published - it is one of
-       the twenty-three restored on 2026-09-19, with 15 recorded writes, four
-       live rows and eight columns. The signal is both cheaper and more
-       authoritative than the seat event it replaces.
-
-       Scope: the tables THIS user is queued on. Other players' rows arrive
-       because `waitlist_public_queue_read` grants authenticated users SELECT on
-       any row whose status is 'waiting' or 'notified', so postgres_changes
-       passes them - the queue is deliberately public, and nothing private is
-       carried here. INSERT and UPDATE only: those accept a filter, and their
-       `new` row is complete regardless of replica identity. DELETE is left to
-       the handler above precisely because it can be neither filtered nor read.
-
-       The user's own row also matches this filter, and that is fine: one bounded
-       position read is the correct response either way. */
+       FIFO queue position is computed from `table_waitlist`, and that is where
+       it changes: somebody ahead leaves, is notified, or claims their seat.
+       `table_waitlist` IS in `supabase_realtime`, and `waitlist_public_queue_read`
+       grants authenticated users SELECT on `'waiting'` / `'notified'` rows so
+       filtered INSERT/UPDATE events drive `refreshQueuePosition` directly. */
     channel.on(
       'postgres_changes',
       {

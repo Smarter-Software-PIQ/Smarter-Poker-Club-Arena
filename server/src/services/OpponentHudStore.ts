@@ -84,7 +84,14 @@ import {
 } from '../engine/opponentRecord/OpponentRecordRead.js';
 import { OPPONENT_RECORD_CONSTANTS } from '../engine/opponentRecord/OpponentRecordConstants.js';
 import { optionSwitchDecisionOpts, parseOptionSwitchConfig } from '../engine/HorseOptionSwitch.js';
-import { bindToProcessRoot } from './supabase/dataActorContext.js';
+import {
+  currentBackgroundDbLaneSource,
+  runInBackgroundDbLane,
+} from './supabase/backgroundDatabaseBulkhead.js';
+import {
+  bindToProcessRoot,
+  bindToProcessRootPreservingBackgroundLane,
+} from './supabase/dataActorContext.js';
 
 export const HUD_DB_TIMEOUT_MS = 2_000;
 export const HUD_RETRY_MS = 15_000;
@@ -1760,14 +1767,16 @@ export class OpponentHudStore {
   start(): void {
     if (this.timer) return;
     this.timer = setInterval(
-      bindToProcessRoot(() => void this.persist()),
+      bindToProcessRoot(() => {
+        void runInBackgroundDbLane('opponent_hud_store', () => this.persist());
+      }),
       HUD_PERSIST_MS
     );
     (this.timer as { unref?: () => void }).unref?.();
     this.alertTimer = setInterval(
       bindToProcessRoot(() => {
         this.tickAlerts();
-        void this.maybeReconcile();
+        void runInBackgroundDbLane('opponent_hud_store', () => this.maybeReconcile());
       }),
       HUD_ALERT_WINDOW_MS
     );
@@ -2554,60 +2563,73 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
     clientForTest !== undefined
       ? (clientForTest as HudDbClient)
       : (await import('./supabase.js')).supabase;
+  const inHudBackgroundLane = <T>(fn: () => Promise<T>): Promise<T> =>
+    runInBackgroundDbLane(currentBackgroundDbLaneSource() ?? 'opponent_hud_store', fn);
   return {
-    read: bindToProcessRoot(async (userIds, family, signal) => {
-      const { data, error } = await (await client())
-        .rpc('fn_opponent_hud_profiles_read', { p_user_ids: userIds, p_family: family })
-        .abortSignal(signal);
-      if (error) throw new Error(missing(error) ? HUD_SCHEMA_MISSING : 'opponent hud read failed');
-      return (data ?? []) as HudStoredRow[];
-    }),
-    recent: bindToProcessRoot(async (family, sinceIso, afterUser, limit, signal) => {
-      const { data, error } = await (
-        await client()
-      )
-        .rpc('fn_opponent_hud_profiles_recent', {
-          p_family: family,
-          p_since: sinceIso,
-          p_after_user: afterUser,
-          p_limit: limit,
+    read: bindToProcessRootPreservingBackgroundLane(async (userIds, family, signal) =>
+      inHudBackgroundLane(async () => {
+        const { data, error } = await (await client())
+          .rpc('fn_opponent_hud_profiles_read', { p_user_ids: userIds, p_family: family })
+          .abortSignal(signal);
+        if (error)
+          throw new Error(missing(error) ? HUD_SCHEMA_MISSING : 'opponent hud read failed');
+        return (data ?? []) as HudStoredRow[];
+      })
+    ),
+    recent: bindToProcessRootPreservingBackgroundLane(
+      async (family, sinceIso, afterUser, limit, signal) =>
+        inHudBackgroundLane(async () => {
+          const { data, error } = await (
+            await client()
+          )
+            .rpc('fn_opponent_hud_profiles_recent', {
+              p_family: family,
+              p_since: sinceIso,
+              p_after_user: afterUser,
+              p_limit: limit,
+            })
+            .abortSignal(signal);
+          if (error) throw new Error('opponent hud recent failed');
+          return (data ?? []) as HudStoredRow[];
         })
-        .abortSignal(signal);
-      if (error) throw new Error('opponent hud recent failed');
-      return (data ?? []) as HudStoredRow[];
-    }),
-    handsPage: bindToProcessRoot(async (afterAt, afterId, limit, signal, untilIso) => {
-      const args = {
-        p_after_at: afterAt,
-        p_after_id: afterId,
-        p_until: untilIso ?? new Date().toISOString(),
-        p_limit: limit,
-      };
-      const c = await client();
-      let { data, error, status } = await c
-        .rpc('fn_opponent_hud_hands_page_v2', args)
-        .abortSignal(signal);
-      // N-1 fallback: if fn_opponent_hud_hands_page_v2 is not yet installed, fall back to fn_opponent_hud_hands_page.
-      if (error && missing(error)) {
-        ({ data, error, status } = await c
-          .rpc('fn_opponent_hud_hands_page', args)
-          .abortSignal(signal));
-      }
-      if (error) throw hudDbFailure('opponent hud hands page failed', error, status);
-      return (data ?? []) as { id: string; created_at: string }[];
-    }),
+    ),
+    handsPage: bindToProcessRootPreservingBackgroundLane(
+      async (afterAt, afterId, limit, signal, untilIso) =>
+        inHudBackgroundLane(async () => {
+          const args = {
+            p_after_at: afterAt,
+            p_after_id: afterId,
+            p_until: untilIso ?? new Date().toISOString(),
+            p_limit: limit,
+          };
+          const c = await client();
+          let { data, error, status } = await c
+            .rpc('fn_opponent_hud_hands_page_v2', args)
+            .abortSignal(signal);
+          // N-1 fallback: if fn_opponent_hud_hands_page_v2 is not yet installed, fall back to fn_opponent_hud_hands_page.
+          if (error && missing(error)) {
+            ({ data, error, status } = await c
+              .rpc('fn_opponent_hud_hands_page', args)
+              .abortSignal(signal));
+          }
+          if (error) throw hudDbFailure('opponent hud hands page failed', error, status);
+          return (data ?? []) as { id: string; created_at: string }[];
+        })
+    ),
     alert(name, firing, summary) {
       // Production Alerts through the sink the main process injects (index.ts): this module, on the decision closure
       // through the engine wiring, never imports an alert module (HorseDecisionClosure.test.ts).
       alertSink?.(name, firing, summary);
     },
-    upsert: bindToProcessRoot(async (rows, signal) => {
-      const { data, error } = await (await client())
-        .rpc('fn_opponent_hud_profiles_upsert', { p_rows: rows })
-        .abortSignal(signal);
-      if (error) throw new Error('opponent hud upsert failed');
-      return (data ?? []) as string[];
-    }),
+    upsert: bindToProcessRootPreservingBackgroundLane(async (rows, signal) =>
+      inHudBackgroundLane(async () => {
+        const { data, error } = await (await client())
+          .rpc('fn_opponent_hud_profiles_upsert', { p_rows: rows })
+          .abortSignal(signal);
+        if (error) throw new Error('opponent hud upsert failed');
+        return (data ?? []) as string[];
+      })
+    ),
     now: () => Date.now(),
   };
 }
