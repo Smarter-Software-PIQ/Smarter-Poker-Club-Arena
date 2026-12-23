@@ -37,7 +37,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '30s';
+SET LOCAL statement_timeout = '10s';
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 1. Schema: Default Downline Split Preset + Widened Mode/Notice Checks
