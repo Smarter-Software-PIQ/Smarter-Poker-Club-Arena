@@ -63,9 +63,11 @@ export class CashAndServiceDbTracker {
     if (currentInFlight > this.peakInFlight) {
       this.peakInFlight = currentInFlight;
     }
-    const held = Math.max(0, currentInFlight - this.countInTransit(attempt.startedAt));
-    if (held > this.peakPoolHeldEstimate) {
-      this.peakPoolHeldEstimate = held;
+    if (this.transitFloor.floorMs(attempt.startedAt) !== null) {
+      const held = Math.max(0, currentInFlight - this.countInTransit(attempt.startedAt));
+      if (held > this.peakPoolHeldEstimate) {
+        this.peakPoolHeldEstimate = held;
+      }
     }
     return attempt;
   }
@@ -83,12 +85,18 @@ export class CashAndServiceDbTracker {
       this.failuresTotal++;
     }
     if (answeredUnder500) {
-      const now = this.now();
+      const endedAt = this.now();
       const durationMs =
         typeof durationMsOverride === 'number' && Number.isFinite(durationMsOverride)
           ? Math.max(0, durationMsOverride)
-          : Math.max(0, now - attempt.startedAt);
-      this.transitFloor.record(durationMs, now);
+          : Math.max(0, endedAt - attempt.startedAt);
+      this.transitFloor.record(durationMs, endedAt);
+      if (this.transitFloor.floorMs(endedAt) !== null) {
+        const held = Math.max(0, this.active.size - this.countInTransit(endedAt));
+        if (held > this.peakPoolHeldEstimate) {
+          this.peakPoolHeldEstimate = held;
+        }
+      }
     }
   }
 
@@ -108,7 +116,7 @@ export class CashAndServiceDbTracker {
     const transitFloorMs = this.transitFloor.floorMs(now);
     const inTransit = this.countInTransit(now);
     const poolHeldEstimate = Math.max(0, inFlight - inTransit);
-    if (poolHeldEstimate > this.peakPoolHeldEstimate) {
+    if (transitFloorMs !== null && poolHeldEstimate > this.peakPoolHeldEstimate) {
       this.peakPoolHeldEstimate = poolHeldEstimate;
     }
     return {
