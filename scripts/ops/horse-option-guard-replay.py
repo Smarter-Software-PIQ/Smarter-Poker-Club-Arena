@@ -226,7 +226,7 @@ def mkjob(ext, out, only=None, variants=None, tournaments_only=False, records=No
         rec = (records or {}).get(h['handId']) or {}
         for n in ns:
             d = rec.get((n['ord'] - 1, n['seat']))
-            if d: n['record'] = {k: d[k] for k in ('a', 'or', 'ov', 'w', 'hi') if k in d}
+            if d: n['record'] = {k: d[k] for k in ('a', 'or', 'ov', 'w', 'hi', 'om') if k in d}
         if ns: hands.append({'hand': h, 'nodes': ns}); nodes += len(ns)
     json.dump({'hands': hands}, open(out, 'w'))
     withrec = sum(1 for x in hands for n in x['nodes'] if 'record' in n)
@@ -334,29 +334,72 @@ def same_action(recorded, replayed):
     return _KIND_CLASS.get(a, a) == _KIND_CLASS.get(b, b)
 
 
-def reconcile(option, live_state, acted, live_hands, replay_hands, job_hands, tolerance=RECONCILE_TOLERANCE):
+# LIKE WITH LIKE (checkgap24, 2026-12-22; lead's ruling). The live side of the reconcile is the hand's option receipts: one
+# text per decision the option CHANGED. The replay side used to be every hand where one of the option's ACTED counters
+# fired, a rule that looked and left the action alone included (holdemTurnBluffIsPricedOnPeople, Dec 20-22: 163 replay hands
+# against 37 live ones, 109 of them "priced, below the check"). The replay now carries the same texts, made by the live
+# worker's own functions (arms.<arm>.handReceipts, one list per seed), and a receipt that changed nothing counts on neither
+# side. Two limits instead of one: the disagreeing hands as before, and the live hands' own floor.
+RECONCILE_COVERAGE_FLOOR = 0.80
+
+
+def receipt_changed(text):
+    """`<option>:<before>><after>` names a change: another kind, or the same wager kind (the text keeps no size)."""
+    before, _, after = str(text).rpartition(':')[2].partition('>')
+    return bool(after) and (before != after or after in ('bet', 'raise', 'all_in'))
+
+
+def changed_receipts(texts, option):
+    return [t for t in (texts or []) if str(t).startswith(option + ':') and receipt_changed(t)]
+
+
+def replay_receipt_hands(rows, option):
+    """-> ({hand: [(recorded, ON kind)]} where any seed carries a changed receipt, {hands where most seeds do})."""
+    any_, most = collections.defaultdict(list), set()
+    for r in rows:
+        on = (r.get('arms') or {}).get('on') or {}
+        per = [bool(changed_receipts(x, option)) for x in (on.get('handReceipts') or [])]
+        if not any(per): continue
+        kinds = [x.get('k') for x, hit in zip(on.get('seeds') or [], per) if hit] or [None]
+        any_[r['hand']] += [(r.get('recorded'), k) for k in kinds]
+        if 2 * sum(per) > len(per): most.add(r['hand'])
+    return dict(any_), most
+
+
+def reconcile(option, live_state, acted, live_hands, replay_hands, job_hands, tolerance=RECONCILE_TOLERANCE, most=None, texts=True, writer=True, read=0):
     """Does the replay reproduce the option's live receipts?
     live_hands: {hand: [receipt text]} hands in the window with the option's own live per-hand receipt;
-    replay_hands: {hand: [(recorded kind, ON-arm kind)]} hands where the ON arm fired an acted receipt of the option;
-    acted: {'keys': [...], 'prefixes': [...]} or None when the option has no entry in the acted-receipt file.
+    replay_hands: {hand: [(recorded kind, ON-arm kind)]} hands where a seed of the ON arm carries a CHANGED receipt;
+    most: the hands where most seeds do (a hand only a minority of seeds change is no evidence against the replay);
+    acted: {'keys': [...], 'prefixes': [...]} or None when the option has no entry in the acted-receipt file;
+    texts: the replay output carries receipt texts; writer: the live writer records this option's changes;
+    read: decisions of the replay where the option's rule was read.
     -> dict(status REPRODUCED | UNKNOWN | NOT_APPLICABLE, reason, counts, the disagreeing hands)."""
     out = dict(option=option, live_state=live_state, tolerance=tolerance, job_hands=len(job_hands))
     if live_state != 'on':
         return dict(out, status='NOT_APPLICABLE', reason=f'the option is {live_state} live: it leaves no live receipt to compare with')
     if not acted or not (acted.get('keys') or acted.get('prefixes')):
         return dict(out, status='UNKNOWN', reason='the option has no acted receipt in horse-option-acted-receipts.json: the replay cannot be compared with its live receipts')
-    L = {h for h in live_hands if h in job_hands}; R = set(replay_hands)
-    both = L & R
+    if not texts:
+        return dict(out, status='UNKNOWN', reason='the replay output carries no per-hand receipt texts (an older replay): it cannot be compared with the live receipts; replay again')
+    L = {h for h, t in live_hands.items() if h in job_hands and changed_receipts(t, option)}
+    A = {h for h in replay_hands if h in job_hands}; M = set(A if most is None else most) & A
+    both = L & A
     wrong_action = sorted(h for h in both if not any(same_action(rec, on) for rec, on in replay_hands[h]))
-    live_only = sorted(L - R); replay_only = sorted(R - L)
+    live_only = sorted(L - A); replay_only = sorted(M - L)
     outside = sorted(h for h in live_hands if h not in job_hands)
-    union = L | R; disagree = len(live_only) + len(replay_only) + len(wrong_action)
+    union = L | M; disagree = len(live_only) + len(replay_only) + len(wrong_action)
     allowed = max(1, int(tolerance * len(union)))
-    out.update(live_receipt_hands=len(L), replay_acted_hands=len(R), both=len(both), live_only=live_only, replay_only=replay_only,
-               wrong_action=wrong_action, live_receipt_hands_not_in_the_job=len(outside), disagree=disagree, allowed=allowed)
+    covered = len(both) - len(wrong_action); need = min(len(L), math.ceil(RECONCILE_COVERAGE_FLOOR * len(L)))
+    out.update(live_receipt_hands=len(L), replay_acted_hands=len(M), replay_any_seed_hands=len(A), both=len(both), live_only=live_only, replay_only=replay_only,
+               wrong_action=wrong_action, live_receipt_hands_not_in_the_job=len(outside), disagree=disagree, allowed=allowed, covered=covered, coverage_needed=need)
+    if not writer and read:
+        return dict(out, status='UNKNOWN', reason=f'the option keeps no per-hand receipt of its changes: its rule was read at {read} decisions and neither side can show what it changed, so silence is not agreement')
+    if covered < need:
+        return dict(out, status='UNKNOWN', reason=f'the replay reproduces {covered} of the {len(L)} live hands the option changed (at least {need} needed); {disagree} of {len(union)} hands disagree (allowed {allowed})')
     if disagree > allowed:
         return dict(out, status='UNKNOWN', reason=f'{disagree} of {len(union)} hands disagree (allowed {allowed}): live only {len(live_only)}, replay only {len(replay_only)}, same hand but another action {len(wrong_action)}')
-    return dict(out, status='REPRODUCED', reason=f'{disagree} of {len(union)} hands disagree (allowed {allowed})')
+    return dict(out, status='REPRODUCED', reason=f'{disagree} of {len(union)} hands disagree (allowed {allowed}); {covered} of {len(L)} live hands reproduced')
 
 
 # ---------------------------------------------------------------- memory arm
@@ -378,8 +421,8 @@ def memory_arm_of(rows):
 def solver_store_missing(rows, families):
     """a Hold'em replay that ran without the solver open-node store (meta.solverStore, ReplayLiveDecisionInputs.ts) decides
     its decisions with nothing to call as no live Horse does (checkgap24, 2026-12-22). -> True when it must not be judged."""
-    store = next((r['meta'].get('solverStore') for r in rows if isinstance(r.get('meta'), dict)), None)
-    return 'nlh' in families and store != 'loaded'
+    meta = next((r['meta'] for r in rows if isinstance(r.get('meta'), dict)), {})
+    return 'nlh' in families and (meta.get('solverStore') != 'loaded' or meta.get('pushFoldCharts') != 'loaded')
 
 
 # ---------------------------------------------------------------- self-check
@@ -417,11 +460,21 @@ def draw_gap(kinds, recorded):
     return live, sum(c * (c - 1) for c in cls.values()) / (n * (n - 1))
 
 
+# A LIVE RECORD THAT IS NOT THE HORSE'S VIEW (membug25, 2026-12-22). Until the release that carries this fix the second
+# look stored the worker's process mind in `or` (up to 231,000 hands of a Horse; 710 of 1,291,809 decisions Dec 20-22),
+# not the view its decision read. No observer view can hold this many hands of one opponent inside a boot (it starts
+# from a 64-hand window), so such a record says nothing about the replay's memory: it gets its own label and is never
+# counted as "differs from live" (docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md).
+OR_NOT_A_VIEW_HANDS = 5000
+OR_NOT_A_VIEW_LABEL = "opponent record (or): LIVE RECORD IS NOT THE HORSE'S VIEW (a count of 5,000 or more: the worker's process mind)"
+
+
 def node_inputs(r, floored):
     """what is known about the node's inputs against the live record: the labels the self-check splits the excess by."""
     rec_or = (r.get('inputs') or {}).get('recordedOr')
     rep_or = (r.get('inputs') or {}).get('or')
     if rec_or is None: o = 'opponent record (or): no live record'
+    elif any(isinstance(p, (list, tuple)) and len(p) == 2 and isinstance(p[1], (int, float)) and p[1] >= OR_NOT_A_VIEW_HANDS for p in rec_or): o = OR_NOT_A_VIEW_LABEL
     else: o = 'opponent record (or): ' + ('as live' if sorted(map(tuple, rec_or)) == sorted(map(tuple, rep_or or [])) else 'differs from live')
     hud = r.get('liveHud')
     if hud is None: h = 'HUD packet: no live record'
@@ -515,6 +568,8 @@ def value(a):
             h = json.loads(l); EXT[h['handId']] = h
     rows = [json.loads(l) for l in open(os.path.join(a.replay, 'out/people-onoff.jsonl'))]
     MARM, MSAYS = memory_arm_of(rows)
+    TEXTS = any((r.get('meta') or {}).get('handReceipts') == 'live-writer' and 'handReceiptOptions' in r['meta'] for r in rows if isinstance(r.get('meta'), dict))
+    WRITER = any(a.option in ((r.get('meta') or {}).get('handReceiptOptions') or []) for r in rows if isinstance(r.get('meta'), dict))
     NOSTORE = solver_store_missing(rows, {str(h.get('variant')) for h in EXT.values()})
     rows = [r for r in rows if 'arms' in r]
     maj = lambda v: max(v['kinds'].items(), key=lambda kv: kv[1])[0]
@@ -565,7 +620,7 @@ def value(a):
     akeys = set((ACTED or {}).get('keys') or []); apref = tuple((ACTED or {}).get('prefixes') or [])
     try: LIVE_STATE = {x['option']: x['state'] for x in json.load(open(os.path.join(a.replay, 'switch-live.json')))}.get(a.option, 'absent')
     except (OSError, ValueError): LIVE_STATE = 'unknown'
-    REPLAY_ACTED = collections.defaultdict(list); ACTED_NODES = 0; JOB_HANDS = set()
+    ACTED_NODES = 0; JOB_HANDS = set()
     D = []; NODES = 0
     for r in rows:
         h = EXT.get(r['hand'])
@@ -575,7 +630,7 @@ def value(a):
         NODES += 1
         JOB_HANDS.add(r['hand'])
         if any(x in akeys or (apref and x.startswith(apref)) for x in (r['arms']['on'].get('receipts') or [])):
-            ACTED_NODES += 1; REPLAY_ACTED[r['hand']].append((norm(r['recorded']), norm(maj(r['arms']['on']))))
+            ACTED_NODES += 1
         off = norm(maj(r['arms'].get('fallback') or r['arms']['off'])); on = norm(maj(r['arms']['on'])); rec = norm(r['recorded'])
         if off == on: continue
         horse = {p['seat']: p['isHorse'] for p in h['players']}; uid = {p['seat']: p['userId'] for p in h['players']}
@@ -708,7 +763,8 @@ def value(a):
         if hf['t'] < SINCE or (a.until and hf['t'] >= ts(a.until)): continue
         got = [str(x.get('r')) for x in (hf.get('rec') or []) if str(x.get('r', '')).startswith(a.option + ':')]
         if got: LIVE[hid] = got
-    rc = reconcile(a.option, LIVE_STATE, ACTED, LIVE, REPLAY_ACTED, JOB_HANDS)
+    REPLAY_ACTED, REPLAY_MOST = replay_receipt_hands([r for r in rows if r['hand'] in JOB_HANDS], a.option)
+    rc = reconcile(a.option, LIVE_STATE, ACTED, LIVE, REPLAY_ACTED, JOB_HANDS, most=REPLAY_MOST, texts=TEXTS, writer=WRITER, read=ACTED_NODES)
     rc['replay_acted_nodes'] = ACTED_NODES
     res['reconcile'] = rc
     JR = [r for r in rows if r.get('hand') in JOB_HANDS]
@@ -740,7 +796,7 @@ def value(a):
     if rc['status'] == 'NOT_APPLICABLE':
         lines.append(f"  RECONCILE not applicable: {rc['reason']}")
     else:
-        lines.append(f"  RECONCILE {rc['status']}: live receipt hands {rc.get('live_receipt_hands', 'n/a')}, replay hands where the option acted {rc.get('replay_acted_hands', 'n/a')} ({ACTED_NODES} nodes), both {rc.get('both', 'n/a')}; {rc['reason']}")
+        lines.append(f"  RECONCILE {rc['status']}: live receipt hands {rc.get('live_receipt_hands', 'n/a')}, replay hands with a change by the option {rc.get('replay_acted_hands', 'n/a')} (rule read at {ACTED_NODES} nodes), both {rc.get('both', 'n/a')}; {rc['reason']}")
     try: PRE = json.load(open(os.path.join(a.replay, 'preempted.json')))
     except (OSError, ValueError): PRE = []
     PC = pair_counts(JR, norm, maj)
@@ -762,7 +818,7 @@ def value(a):
     if MARM != 'per-horse':
         res['verdict'] = dict(status='NOT JUDGEABLE', reason=f"memory arm {MARM}: {MSAYS}; run the replay on the per-Horse memory", inputs=['opponent memory'], **rc_extra)
     elif NOSTORE:
-        res['verdict'] = dict(status='NOT JUDGEABLE', reason="the replay ran without the solver open-node store a live Hold'em decision with nothing to call reads; run it with --solver-store", inputs=['solver open-node store'], **rc_extra)
+        res['verdict'] = dict(status='NOT JUDGEABLE', reason="the replay ran without the solver open-node store or the push/fold charts a live Hold'em decision reads; run it with --solver-store and --push-fold-charts", inputs=['solver open-node store', 'push/fold charts'], **rc_extra)
     elif SC['status'] == 'FAIL':
         why = ('the replay does not reproduce its own live arm: ' + '; '.join(f"{nm['cell']} excess {100 * nm['excess']:+.1f}% with {nm['input']}" for nm in SC['named'])
                + f" (cells failing: {', '.join(SC['failing'])}); receipt reconcile {rc['status']}: {rc_why}")
@@ -840,6 +896,21 @@ def selftest():
     r = reconcile('o', 'on', A, live, rep_, job); assert r['status'] == 'UNKNOWN' and len(r['wrong_action']) == 6, r
     # a live receipt hand outside the job is reported, never counted as a disagreement
     r = reconcile('o', 'on', A, {'zz': ['o:none>call']}, {}, job); assert r['status'] == 'REPRODUCED' and r['live_receipt_hands_not_in_the_job'] == 1, r
+    # like with like (checkgap24): a receipt that changed nothing counts on neither side, a size change does
+    assert receipt_changed('o:check>bet') and receipt_changed('o:none>call') and receipt_changed('o:bet>bet') and not receipt_changed('o:check>check') and not receipt_changed('o:fold>fold')
+    assert reconcile('o', 'on', A, {'h1': ['o:check>check']}, {}, job)['live_receipt_hands'] == 0
+    node = lambda h, per, ks: {'hand': h, 'recorded': 'raise', 'arms': {'on': {'handReceipts': per, 'seeds': [{'k': k} for k in ks]}}}
+    any_, most = replay_receipt_hands([node('h1', [['o:check>bet'], [], []], ['raise', 'check', 'check']), node('h2', [['o:check>bet'], ['o:check>bet'], ['p:check>bet']], ['raise'] * 3), node('h3', [['o:check>check']] * 3, ['check'] * 3)], 'o')
+    assert set(any_) == {'h1', 'h2'} and most == {'h2'} and any_['h1'] == [('raise', 'raise')], (any_, most)
+    # live coverage has its own floor: 7 of 10 live hands is refused although 3 of 40 disagreements are within the tolerance
+    big = {f'h{i}' for i in range(60)}; live = {f'h{i}': ['o:check>bet'] for i in range(10)}
+    rep_ = {f'h{i}': [('raise', 'raise')] for i in range(3, 10)}
+    r = reconcile('o', 'on', A, live, rep_, big); assert r['status'] == 'UNKNOWN' and r['covered'] == 7 and r['coverage_needed'] == 8 and 'reproduces 7 of the 10' in r['reason'], r
+    # an option that keeps no per-hand receipt is never reproduced by silence, whether or not the replay changed a decision
+    r = reconcile('o', 'on', A, {}, {}, job, writer=False, read=4); assert r['status'] == 'UNKNOWN' and 'keeps no per-hand receipt' in r['reason'], r
+    assert reconcile('o', 'on', A, {}, {}, job, read=4)['status'] == 'REPRODUCED'
+    # an output from before the texts is not compared
+    assert reconcile('o', 'on', A, {}, {}, job, texts=False)['status'] == 'UNKNOWN'
     assert same_action('bet', 'raise') and same_action('all_in', 'call') and same_action('raise', 'all_in') and not same_action('check', 'raise') and not same_action('all_in', 'fold')
     # pair arms: the option bets at 3 nodes; the pre-empted option makes the same bet at 1 when the option is off
     nm = lambda x: x
@@ -869,6 +940,10 @@ def selftest():
         return {'hand': f'h{i}', 'ord': 2, 'street': 'river', 'recorded': rec, 'arms': {'on': {'kinds': kinds}},
                 'liveHud': hud, 'inputs': {'or': [[1, 4]], 'recordedOr': [[1, 4]]}, 'ownVpip': 'none_recorded'}
     fam = lambda r: 'plo'; nofloor = lambda r: False
+    # a live record that carried the worker's process mind (membug25): its own label, never "differs from live"
+    big = mkrow(1, {'check': 3}, 'check', False); big['inputs'] = {'or': [[1, 4]], 'recordedOr': [[1, 163549], [2, 78]]}
+    assert node_inputs(big, False)[0] == OR_NOT_A_VIEW_LABEL, node_inputs(big, False)
+    assert node_inputs(mkrow(2, {'check': 3}, 'check', False), False)[0] == 'opponent record (or): as live'
     # a random 50/50 node the live Horse drew either way: no excess, PASS
     ok = [mkrow(i, {'check': 2, 'raise': 1} if i % 2 else {'check': 1, 'raise': 2}, 'check' if i % 3 else 'bet', False) for i in range(200)]
     sc = self_check(ok, 'on', {'plo river'}, nofloor, fam); assert sc['status'] == 'PASS', sc['cells']
@@ -886,7 +961,7 @@ def selftest():
     assert memory_arm_of([{'meta': {'memory': 'on'}}])[0] == 'unrecorded' and memory_arm_of([])[0] == 'unrecorded'
     # a Hold'em replay without the solver open-node store is never judged; a PLO one needs none
     assert solver_store_missing([{'meta': {'solverStore': 'none'}}], {'nlh', 'plo4'}) and solver_store_missing([{'meta': {}}], {'nlh'})
-    assert not solver_store_missing([{'meta': {'solverStore': 'loaded'}}], {'nlh'}) and not solver_store_missing([{'meta': {}}], {'plo4'})
+    assert solver_store_missing([{'meta': {'solverStore': 'loaded'}}], {'nlh'}) and not solver_store_missing([{'meta': {'solverStore': 'loaded', 'pushFoldCharts': 'loaded'}}], {'nlh'}) and not solver_store_missing([{'meta': {}}], {'plo4'})
     print('selftest ok')
 
 

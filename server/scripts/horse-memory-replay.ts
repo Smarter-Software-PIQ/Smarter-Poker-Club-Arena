@@ -47,6 +47,8 @@
  * store the live worker loads before it decides. A heads-up Hold'em Horse with the betting lead and nothing to call reads
  * his check / bet mix from it, and an empty store means "no advice", so without it those decisions are other decisions. A
  * memory-on job with a Hold'em hand refuses to run without it unless --no-solver-store says so by name.
+ * --push-fold-charts <memory_charts_gold rows, one JSON array, plain or .gz>: the no-ante push/fold charts a short Hold'em
+ * stack answers from before the flop. The same refusal; --no-push-fold-charts says so by name (meta.pushFoldCharts).
  * --hud-stored <opponent_hud_profiles.profile rows, JSON lines .gz> (needs --hud-asof): the stored lifetime profiles laid
  * over the as-of packet (the guard pulls the Horses' own: they hold thousands of hands with no person in them, which the
  * people rows of --hud-asof lack). meta.solverStore and meta.storedHudProfiles name both; the plan a Horse carries between
@@ -94,8 +96,10 @@ import { ReplayObserverMemory } from '../src/benchmark/ReplayObserverMemory.js';
 import { replayMemoryArmFor, replayMemoryArmStatement } from '../src/benchmark/ReplayMemoryArm.js';
 import {
   ReplayStoredHudProfiles,
+  replayPushFoldChartsFor,
   replaySolverStoreFor,
 } from '../src/benchmark/ReplayLiveDecisionInputs.js';
+import type { GtoChartRow } from '../src/engine/GtoCharts.js';
 import type { GtoPostflopRow } from '../src/engine/GtoPostflop.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
 import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
@@ -173,10 +177,23 @@ const memoryArm = replayMemoryArmFor({
 });
 if (args.includes('--observer-memory') && memoryArm !== 'per-horse')
   throw new Error('--observer-memory needs --history and refuses --pooled-memory');
+// --observer-view-key exact|table-size|one (MEASUREMENT ONLY, membug25 2026-12-22): how the per-Horse view is keyed.
+// `exact` (the default) is the live worker's key. The others are views no live Horse holds; they measure what the exact
+// key costs (docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md) and the run's stderr says so.
+const observerViewKey = opt('observer-view-key') ?? 'exact';
+if (observerViewKey !== 'exact' && observerViewKey !== 'table-size' && observerViewKey !== 'one')
+  throw new Error('--observer-view-key is exact, table-size or one');
+if (observerViewKey !== 'exact' && memoryArm !== 'per-horse')
+  throw new Error('--observer-view-key needs the per-Horse memory');
 if (memoryArm === 'per-horse')
   observer = new ReplayObserverMemory(historyHands, {
     boots: engineBootInstantsOf(JSON.parse(readFileSync(observerBootsFile!, 'utf8'))),
+    viewKey: observerViewKey,
   });
+if (observerViewKey !== 'exact')
+  console.error(
+    `MEASUREMENT RUN: observer views keyed "${observerViewKey}"; no live Horse holds this memory, and this output is not a grade`
+  );
 console.error(replayMemoryArmStatement(memoryArm));
 let betRead: AsOfBetRead | null = null;
 const bd = opt('betread');
@@ -324,6 +341,16 @@ console.error(
     without: args.includes('--no-solver-store'),
   })}`
 );
+const pf = opt('push-fold-charts');
+const pushFoldCharts = pf ? (JSON.parse(readRows(pf)) as GtoChartRow[]) : null;
+console.error(
+  `push/fold charts: ${replayPushFoldChartsFor({
+    given: pushFoldCharts !== null,
+    holdem: job.hands.some((x) => x.hand.variant === 'nlh'),
+    memoryOn: history !== null,
+    without: args.includes('--no-push-fold-charts'),
+  })}`
+);
 const hs = opt('hud-stored');
 if (hs && !hud) throw new Error('--hud-stored needs --hud-asof');
 const storedProfiles = hs
@@ -345,7 +372,7 @@ const { meta } = replayJob(job, rows, {
     : null,
   seeds,
   armSpecs,
-  liveInputs: { solverStore, storedProfiles },
+  liveInputs: { solverStore, pushFoldCharts, storedProfiles },
   memory: {
     history,
     betRead,
