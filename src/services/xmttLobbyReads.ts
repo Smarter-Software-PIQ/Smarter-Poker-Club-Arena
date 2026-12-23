@@ -25,6 +25,16 @@ export interface XmttTournament {
   bounty_pool?: number;
   total_rake?: number | null;
   prize_pool_finalized?: boolean | null;
+  late_reg_levels?: number | null;
+  late_reg_mins?: number | null;
+  rebuy_levels?: number | null;
+  started_at?: string | null;
+  current_level?: number | null;
+  add_on_available?: boolean | null;
+  addon_from_start?: boolean | null;
+  addon_period_started_at?: string | null;
+  addon_period_ends_at?: string | null;
+  free_buy?: boolean | null;
   club_id?: string;
 }
 const FILTERS = ['registering', 'running', 'completed'] as const;
@@ -46,7 +56,7 @@ export async function readXmttLobby(
       : supabase
           .from('tournaments')
           .select(
-            'format_contract, id, name, status, type:tournament_type, buy_in:buy_in_amount, buy_in_fee, max_players, registered_count:current_players, start_time, created_at, prize_pool, guaranteed_prize, bounty_pool, total_rake, prize_pool_finalized, club_id, union_id, game_type, is_bounty, bounty_amount, is_pko, is_mystery_bounty' +
+            'format_contract, id, name, status, type:tournament_type, free_buy, buy_in:buy_in_amount, buy_in_fee, max_players, registered_count:current_players, start_time, started_at, current_level, late_reg_levels, late_reg_mins, rebuy_levels, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, created_at, prize_pool, guaranteed_prize, bounty_pool, total_rake, prize_pool_finalized, club_id, union_id, game_type, is_bounty, bounty_amount, is_pko, is_mystery_bounty' +
               extraColumns
           );
     q = q

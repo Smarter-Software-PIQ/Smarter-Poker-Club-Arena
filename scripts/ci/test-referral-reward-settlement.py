@@ -9,6 +9,8 @@ import json, os, pathlib, shutil, subprocess, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / 'supabase/migrations/20261222202526_every_referral_reward_waits_for_a_verified_member_and_is_rea.sql'
+# A referrer saved on the account is recorded by every settling event.
+SAVED = next((ROOT / 'supabase/migrations').glob('*_a_saved_signup_referral_is_recorded_by_every_settling_event.sql'))
 BEFORE = ROOT / 'scripts/ci/fixtures/referral-reward/live-before.sql'
 PG = pathlib.Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin'))
 work = pathlib.Path(tempfile.mkdtemp(prefix='ref-rw-'))
@@ -87,10 +89,10 @@ BOTH = 'referral_qualified:500,referral_referee:100'
 SCHEMA = """
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 CREATE SCHEMA auth; CREATE SCHEMA smarter_private;
-CREATE TABLE auth.users(id uuid PRIMARY KEY, email_confirmed_at timestamptz, raw_app_meta_data jsonb);
+CREATE TABLE auth.users(id uuid PRIMARY KEY, email_confirmed_at timestamptz, raw_app_meta_data jsonb, created_at timestamptz DEFAULT now(), saved_referrer uuid);
 CREATE TABLE profiles(id uuid PRIMARY KEY, username text, alias text, phone text, email text, phone_verified boolean,
   email_verified boolean, referred_by uuid, diamonds integer DEFAULT 0, diamond_balance integer DEFAULT 0,
-  diamond_multiplier numeric DEFAULT 1, is_vip boolean DEFAULT false, vip_tier text, vip_expires_at timestamptz, updated_at timestamptz);
+  diamond_multiplier numeric DEFAULT 1, is_vip boolean DEFAULT false, vip_tier text, vip_expires_at timestamptz, updated_at timestamptz, player_number text);
 CREATE TABLE club_members(club_id uuid, user_id uuid, status text, chip_balance numeric, promo_balance numeric);
 CREATE TABLE referrals(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), referrer_id uuid, referee_id uuid UNIQUE,
   referral_code_used varchar, status varchar DEFAULT 'pending', reward_claimed_referrer boolean DEFAULT false,
@@ -110,6 +112,7 @@ CREATE TABLE smarter_private.daily_v1_days(user_id uuid, lane text, reward_date 
 CREATE TABLE smarter_private.daily_v1_answers(user_id uuid, reward_date date, owner text);
 CREATE FUNCTION smarter_private.daily_v1_uses_program(uuid,date) RETURNS boolean LANGUAGE sql AS 'SELECT false';
 CREATE FUNCTION fn_signup_referrer(uuid) RETURNS TABLE(referrer_id uuid, player_number text) LANGUAGE sql AS 'SELECT NULL::uuid, NULL::text WHERE false';
+CREATE FUNCTION smarter_private.signup_record_referrer(p uuid) RETURNS uuid LANGUAGE sql AS 'SELECT saved_referrer FROM auth.users WHERE id = p';
 CREATE FUNCTION fn_club_membership_lock(uuid) RETURNS void LANGUAGE sql AS 'SELECT';
 CREATE FUNCTION fn_club_invite_is_exempt(uuid) RETURNS boolean LANGUAGE sql AS 'SELECT false';
 CREATE FUNCTION smarter_private.remove_blocked_invite_placement(uuid,uuid,uuid) RETURNS void LANGUAGE sql AS 'SELECT';
@@ -224,6 +227,53 @@ try:
     procs = [subprocess.Popen(PSQL + ['-c', f"SELECT smarter_private.referral_settle_if_waiting('{f}')"]) for _ in range(6)]
     [p.wait() for p in procs]
     check('six events at once pay once', credits(f, boss) == BOTH)
+
+    # 2026-12-22: a Google or Facebook account has no referrer until just after it
+    # is created, and one that never finished signing up was never recorded.
+    def saved(by, bound=True, days=0, **kw):
+        u = person(**kw)
+        q(f"UPDATE auth.users SET saved_referrer='{by}', created_at=now()-interval '{days} days'"
+          + (", raw_app_meta_data=raw_app_meta_data||'{\"signup_referral\":{}}'" if bound else '') + f" WHERE id='{u}'")
+        return u
+
+    boss = person(phone=True)
+    lost, waiting = saved(boss), saved(boss)
+    phone(lost)
+    check('BEFORE: the phone ignores a saved referrer who was never recorded', record(lost) == '' and credits(lost, boss) == '')
+    q(SAVED.read_text())
+    check('installing records and settles the accounts already in that state',
+          credits(lost, boss) == BOTH and record(lost) == 'completed' and record(waiting) == 'pending' and credits(waiting, boss) == '')
+    phone(waiting)
+    check('and a waiting one pays on its phone', credits(waiting, boss) == BOTH)
+    f = saved(boss, days=200); phone(f)
+    check('a saved referrer is recorded and paid by the phone alone, however old the account', credits(f, boss) == BOTH
+          and q(f"SELECT referred_by FROM profiles WHERE id='{f}'") == boss)
+    f = saved(boss, club=None); phone(f)
+    check('it is recorded while the club is missing', record(f) == 'pending' and credits(f, boss) == '')
+    q(f"INSERT INTO club_members VALUES('{KINGS}','{f}','active',0,0); SELECT smarter_private.midway_referral_settle_friend('{f}')")
+    check('and paid by the join or the next app open', credits(f, boss) == BOTH)
+    f = saved(boss, bound=False, days=3); phone(f)
+    check('a new account needs no server binding', credits(f, boss) == BOTH)
+    f = saved(boss, bound=False, days=31); phone(f)
+    check('an old account cannot name a referrer later', record(f) == '' and credits(f, boss) == '')
+    f = person(); phone(f)
+    check('no referrer records nothing', record(f) == '')
+    f = saved(boss); q(f"UPDATE auth.users SET saved_referrer=id WHERE id='{f}'"); phone(f)
+    check('nobody refers himself', record(f) == '')
+    f = saved(boss); claim(f, boss)
+    q(f"UPDATE profiles SET phone=(SELECT phone FROM profiles WHERE id='{boss}') WHERE id='{f}'"); phone(f)
+    q(f"SELECT smarter_private.midway_referral_settle_friend('{f}')")
+    check('a blocked self referral is not recorded again', record(f) == '' and credits(f, boss) == '')
+    f, other = saved(boss), person(phone=True)
+    q(f"INSERT INTO referrals(referrer_id,referee_id) VALUES('{other}','{f}')"); phone(f)
+    check('a referral on record keeps its referrer', credits(f, other) == BOTH and 'qualified' not in credits(f, boss))
+    f = saved(boss)
+    q(f"SET session_replication_role=replica; UPDATE profiles SET phone_verified=true WHERE id='{f}'")
+    procs = [subprocess.Popen(PSQL + ['-c', f"SELECT smarter_private.referral_settle_if_waiting('{f}')"]) for _ in range(6)]
+    [p.wait() for p in procs]
+    check('six events at once record and pay once', credits(f, boss) == BOTH and q(f"SELECT count(*) FROM referrals WHERE referee_id='{f}'") == '1')
+    r = run(PSQL, f"SET ROLE authenticated; SELECT smarter_private.referral_settle_if_waiting('{f}')")
+    check('a browser still cannot call it', 'permission denied' in r.stderr)
     print(f'referral reward settlement: {passed} checks passed')
 finally:
     subprocess.run(owner + [str(PG / 'pg_ctl'), '-D', str(work / 'd'), '-m', 'immediate', 'stop'], capture_output=True)

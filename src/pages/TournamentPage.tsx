@@ -23,6 +23,7 @@ import {
 } from '../services/TournamentService';
 import {
   tournamentEntryWindowOpen,
+  tournamentInPlay,
   type TournamentEntryWindowRow,
 } from '../utils/tournamentEntryWindow';
 import {
@@ -715,6 +716,8 @@ export default function TournamentPage() {
         name: selectedTournament.name,
         buy_in_amount: selectedTournament.buy_in_amount,
         buy_in_fee: selectedTournament.buy_in_fee,
+        free_buy: (selectedTournament as any).free_buy ?? null,
+        tournament_type: (selectedTournament as any).tournament_type ?? null,
         /* 2026-08-25 audit: same card everywhere means the same ROWS
            everywhere. Without these the Bounty and Start Time rows silently
            vanished on this surface only. */
@@ -1572,7 +1575,7 @@ export default function TournamentPage() {
   /** The state, as one short word for the well's painted pill slot. */
   const statePill = (t: Tournament): { label: string; ink: ConsoleInk } => {
     if (t.status === 'REGISTERING') return { label: 'Open Registration', ink: 'green' };
-    if (t.status === 'RUNNING')
+    if (tournamentInPlay(t.status))
       return isLateRegOpen(t)
         ? { label: 'Late Reg Open', ink: 'gold' }
         : { label: 'Running', ink: 'blue' };
@@ -1644,7 +1647,22 @@ export default function TournamentPage() {
               },
       };
     }
-    if (t.status === 'RUNNING') {
+    if (tournamentInPlay(t.status)) {
+      if (
+        !isRegistered &&
+        isLateRegOpen(t) &&
+        !isTournamentEntryUnavailable(t, t.current_players)
+      ) {
+        return {
+          secondary: back,
+          primary: {
+            label: `Late Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`,
+            ink: 'white' as const,
+            disabled: isRegisteringMtt,
+            onClick: handleRegister,
+          },
+        };
+      }
       /* Dan 2026-08-25 (binding): a running tournament must be watchable.
          This was `disabled` with the label "Tournament in Progress" - a
          literal greyed-out dead end, on the one screen a player lands on when
