@@ -13374,19 +13374,28 @@ export class GameServer {
             const mergedReceipts: TournamentManagerWakeReceipt[] = [...active.merged.entries()].map(
               ([id, generation]) => ({ id, generation })
             );
-            void executeAckChunks(mergedReceipts).then((outcome) => {
-              const byId = new Map(outcome.current.map((entry) => [entry.id, entry]));
-              for (const waiter of active.waiters) {
-                const subset: TournamentManagerWakeDatabaseState[] = [];
-                let allFound = outcome.ok;
-                for (const id of waiter.ids) {
-                  const found = byId.get(id);
-                  if (found) subset.push(found);
-                  else allFound = false;
+            void executeAckChunks(mergedReceipts)
+              .then((outcome) => {
+                const byId = new Map(outcome.current.map((entry) => [entry.id, entry]));
+                for (const waiter of active.waiters) {
+                  const subset: TournamentManagerWakeDatabaseState[] = [];
+                  let allFound = outcome.ok;
+                  for (const id of waiter.ids) {
+                    const found = byId.get(id);
+                    if (found) subset.push(found);
+                    else allFound = false;
+                  }
+                  waiter.resolve({ ok: allFound, current: subset });
                 }
-                waiter.resolve({ ok: allFound, current: subset });
-              }
-            });
+              })
+              .catch((err) => {
+                reportError(err, 'GameServer.tournament_manager_wake_ack_batch_failed', {
+                  tournamentId,
+                });
+                for (const waiter of active.waiters) {
+                  waiter.resolve({ ok: false, current: [] });
+                }
+              });
           }, GameServer.WAKE_ACK_COALESCE_MS);
           (timer as { unref?: () => void }).unref?.();
           batch = { merged: new Map(), waiters: [], timer };
