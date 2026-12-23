@@ -838,6 +838,10 @@ export abstract class ServerTableEngineBase {
     this.hub?.emitEvent(room, { ...event });
   });
   protected tableInfo: TableInfo | null = null;
+
+  getTableInfo(): TableInfo | null {
+    return this.tableInfo;
+  }
   protected seatedPlayers: SeatedPlayer[] = [];
   /** True once `adoptSeatRoster` has adopted at least one authoritative DB seat
    *  roster so boot-time maintenance pause gates never publish a premature empty
@@ -1264,6 +1268,8 @@ export abstract class ServerTableEngineBase {
   // to a write, command, startup probe, idle table or already parked table.
   private static floorReadOverlap = false;
   private preparedOperatorFloor: Promise<void> | null = null;
+  protected preparedOperatorFloorAtMs: number | null = null;
+  private preparedOperatorFloorSequence: number | null = null;
   protected operatorCloseRequest: {
     operation_id: string;
     actor_id: string;
@@ -1272,36 +1278,68 @@ export abstract class ServerTableEngineBase {
 
   /**
    * Overlap the pure read-only `fn_ca_operator_floor_state` RPC with
-   * `prepareNextHand()` so it never adds a serial PostgREST round trip to
-   * every hand (incident 1e532243). Consumed once by
-   * `passOperatorFloorBoundary()`.
+   * `prepareNextHand()` (or pre-warm it during the post-settlement hold tail)
+   * so it never adds a serial PostgREST round trip to every hand (incident
+   * 1e532243). Consumed once by `passOperatorFloorBoundary()`.
    */
   protected startPreparedOperatorFloor(
     wrap?: <T>(work: Promise<T>) => Promise<T>,
-    restDeadline?: number | null
+    restDeadline?: number | null,
+    options?: { speculativePrewarm?: boolean }
   ): void {
-    const raw = this.refreshOperatorFloor(restDeadline);
+    const startedAtMs = Date.now();
+    const raw = this.refreshOperatorFloor(restDeadline, options?.speculativePrewarm === true);
+    const sequence = this.operatorFloorReadSequence;
     const work = wrap ? wrap(raw) : raw;
     // Observed by passOperatorFloorBoundary(); prevent unhandled rejection if
     // an earlier guard exits the iteration before the boundary is reached.
     work.catch(() => undefined);
     this.preparedOperatorFloor = work;
+    this.preparedOperatorFloorAtMs = startedAtMs;
+    this.preparedOperatorFloorSequence = sequence;
+  }
+
+  /**
+   * True when a post-settlement hold-tail pre-warm already launched an
+   * operator-floor read inside `maxAgeMs` and no external operator command has
+   * superseded `operatorFloorReadSequence` since it started.
+   */
+  protected hasFreshPreparedOperatorFloor(maxAgeMs: number): boolean {
+    if (
+      this.preparedOperatorFloor == null ||
+      typeof this.preparedOperatorFloorAtMs !== 'number' ||
+      !(this.preparedOperatorFloorAtMs > 0) ||
+      typeof this.preparedOperatorFloorSequence !== 'number' ||
+      this.preparedOperatorFloorSequence !== this.operatorFloorReadSequence ||
+      this.operatorFloorPaused
+    ) {
+      return false;
+    }
+    const ageMs = Date.now() - this.preparedOperatorFloorAtMs;
+    return ageMs >= 0 && ageMs <= maxAgeMs;
   }
 
   protected clearPreparedOperatorFloor(): void {
     this.preparedOperatorFloor = null;
+    this.preparedOperatorFloorAtMs = null;
+    this.preparedOperatorFloorSequence = null;
   }
 
   protected consumePreparedOperatorFloor(): Promise<void> | null {
     const prepared = this.preparedOperatorFloor;
     this.preparedOperatorFloor = null;
+    this.preparedOperatorFloorAtMs = null;
+    this.preparedOperatorFloorSequence = null;
     return prepared;
   }
 
   /** The dealer and operator commands share one ordering of floor decisions. */
-  public async refreshOperatorFloor(restDeadline?: number | null): Promise<void> {
+  public async refreshOperatorFloor(
+    restDeadline?: number | null,
+    speculativePrewarm = false
+  ): Promise<void> {
     const sequence = (this.operatorFloorReadSequence = (this.operatorFloorReadSequence ?? 0) + 1);
-    const work = this.readOperatorFloor(sequence, restDeadline);
+    const work = this.readOperatorFloor(sequence, restDeadline, speculativePrewarm);
     this.currentFloorRead = work;
     try {
       await work;
@@ -1328,7 +1366,11 @@ export abstract class ServerTableEngineBase {
     return Math.min(halfRest, Math.max(300, Math.round(floorMs * 3.5)));
   }
 
-  private async readOperatorFloor(sequence: number, restDeadline?: number | null): Promise<void> {
+  private async readOperatorFloor(
+    sequence: number,
+    restDeadline?: number | null,
+    speculativePrewarm = false
+  ): Promise<void> {
     // The installed RPC is a pure SELECT. In two live breaches it took
     // 2272/2236 ms over HTTP while other reads answered in about 100 ms.
     // After the transit-aware hedge delay (default half a rest), a fresh snapshot
@@ -1379,6 +1421,16 @@ export abstract class ServerTableEngineBase {
     const { data, error } = await selected;
     if (sequence !== this.operatorFloorReadSequence) return;
     if (error || !data || typeof data !== 'object' || !('hold' in data) || !('close' in data)) {
+      if (speculativePrewarm) {
+        // A speculative post-settlement hold-tail pre-warm never permits a deal
+        // on failure: drop the prepared slot so startPreDealReadOverlap() /
+        // passOperatorFloorBoundary() executes the authoritative fail-closed read
+        // at the boundary without prematurely latching operatorFloorPaused during hold.
+        if (this.preparedOperatorFloorSequence === sequence) {
+          this.clearPreparedOperatorFloor();
+        }
+        return;
+      }
       this.operatorFloorPaused = true;
       this.operatorFloorHoldRead = false;
       throw new Error('operator_floor_state_unknown');
@@ -3163,6 +3215,14 @@ export abstract class ServerTableEngineBase {
    */
   protected static readonly UNCONFIRMED_CASHOUT_QUARANTINE_MS = 35_000;
   protected unconfirmedCashoutOccupancies: Map<string, number> = new Map();
+  private evictionCashoutsInFlight?: Map<string, Promise<void>>;
+
+  private ensureEvictionCashoutsInFlight(): Map<string, Promise<void>> {
+    if (!this.evictionCashoutsInFlight) {
+      this.evictionCashoutsInFlight = new Map();
+    }
+    return this.evictionCashoutsInFlight;
+  }
 
   protected markCashoutOutcomeUnconfirmed(
     occupancyId: string | null | undefined,
@@ -3191,7 +3251,12 @@ export abstract class ServerTableEngineBase {
     // A departure cash-out this process is still waiting on is unconfirmed
     // for as long as it runs, whatever the clock says (2026-12-17): the deal
     // may have stopped waiting for it, the chair may not be dealt.
-    if (isDepartureCashoutInFlight(occupancyId)) return true;
+    if (
+      isDepartureCashoutInFlight(occupancyId) ||
+      Boolean(this.evictionCashoutsInFlight?.has(occupancyId))
+    ) {
+      return true;
+    }
     if (!this.unconfirmedCashoutOccupancies) return false;
     const expiresAt = this.unconfirmedCashoutOccupancies.get(occupancyId);
     if (expiresAt === undefined) return false;
@@ -15467,50 +15532,68 @@ export abstract class ServerTableEngineBase {
         toEvict.push(candidate);
       }
 
-      const cashoutOutcomes = await Promise.allSettled(
-        toEvict.map(async (candidate) => {
-          const { userId, seated, nitEvict } = candidate;
-          // BOOTED FOR LOW VPIP = BARRED FOR TWO HOURS (Dan 2026-09-05): the
-          // database writes the bar from this leave mode; every other eviction
-          // stays a plain system exit.
-          let cashoutRefused = false;
-          try {
-            await atomicCashout(userId, this.tableId, seated.seat_number, {
-              occupancyId: seated.occupancy_id,
-              ...(nitEvict ? { leaveMode: 'vpip_evicted' as const } : {}),
-              onLocked: () => {
-                cashoutRefused = true;
-                this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
-              },
-              onLightningHandInProgress: () => {
-                cashoutRefused = true;
-                this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
-              },
-            });
-            if (cashoutRefused) return { candidate, confirmed: false };
-            this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
-            return { candidate, confirmed: true };
-          } catch (err) {
-            this.markCashoutOutcomeUnconfirmed(seated.occupancy_id);
-            reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_evict_cashout');
-            // Keep the roster and tracking until the next pass confirms departure.
-            // Retrying through a different helper would discard the eviction mode.
-            return { candidate, confirmed: false };
-          }
-        })
+      const inFlightEvictions = this.ensureEvictionCashoutsInFlight();
+      const eligibleToEvict = toEvict.filter(
+        (c) => !c.seated.occupancy_id || !inFlightEvictions.has(c.seated.occupancy_id)
       );
+      if (eligibleToEvict.length === 0) return;
 
-      for (const settled of cashoutOutcomes) {
-        if (settled.status !== 'fulfilled' || !settled.value.confirmed) continue;
-        const { userId, seated, awayBlindEvict, nitEvict, abandonedEvict } =
-          settled.value.candidate;
+      const sweepStartedAt = Date.now();
+      const dealWait = this.departureDealWait();
+      let detached = false;
+      const settledOccupancies = new Set<string>();
+      const confirmedBeforeDetach: EvictionCandidate[] = [];
+
+      const finalizeConfirmedEviction = (candidate: EvictionCandidate, isLate: boolean): void => {
+        const { userId, seated, awayBlindEvict, nitEvict, abandonedEvict } = candidate;
+        if (isLate && (!this.lifecycleCanMutate() || this.terminal)) return;
         if (
           this.seatedPlayers.some(
             (p) => p.user_id === userId && p.occupancy_id !== seated.occupancy_id
           )
-        )
-          continue;
-        departed.add(seated.occupancy_id!);
+        ) {
+          return;
+        }
+        if (isLate) {
+          const wasStillSeated = this.seatedPlayers.some(
+            (p) => p.occupancy_id === seated.occupancy_id
+          );
+          if (seated.occupancy_id) {
+            this.seatedPlayers = this.seatedPlayers.filter(
+              (p) => p.occupancy_id !== seated.occupancy_id
+            );
+          } else {
+            this.seatedPlayers = this.seatedPlayers.filter((p) => p.user_id !== userId);
+          }
+          this.hub?.emitEvent(this.tableId, {
+            type: 'seat_left',
+            table_id: this.tableId,
+            seat: seated.seat_number,
+            user_id: userId,
+            mid_hand: false,
+            reason: awayBlindEvict
+              ? 'away_blind_cap'
+              : nitEvict
+                ? 'nit_game_vpip'
+                : abandonedEvict
+                  ? 'abandoned_seat'
+                  : 'sit_out_timeout',
+            timestamp: Date.now(),
+          });
+          this.disconnectEngine.unregisterPlayer(this.tableId, userId);
+          this.forgetTimeBank(userId);
+          this.straddleEngine.removePlayer(this.tableId, userId);
+          this.preActionEngine.removePlayer(this.tableId, userId);
+          this.leaveHeldByClock.delete(userId);
+          this.chipContinuity.forget(userId);
+          if (wasStillSeated) this.wakeClusterGame('seat_left');
+          return;
+        }
+        if (seated.occupancy_id) {
+          departed.add(seated.occupancy_id);
+        } else {
+          this.seatedPlayers = this.seatedPlayers.filter((p) => p.user_id !== userId);
+        }
         evicted++;
         this.hub?.emitEvent(this.tableId, {
           type: 'seat_left',
@@ -15533,6 +15616,88 @@ export abstract class ServerTableEngineBase {
         this.preActionEngine.removePlayer(this.tableId, userId);
         this.leaveHeldByClock.delete(userId);
         this.chipContinuity.forget(userId);
+      };
+
+      const evictionTasks = eligibleToEvict.map((candidate) => {
+        const { userId, seated, nitEvict } = candidate;
+        const occKey = seated.occupancy_id ?? null;
+        const runTask = (async () => {
+          // BOOTED FOR LOW VPIP = BARRED FOR TWO HOURS (Dan 2026-09-05): the
+          // database writes the bar from this leave mode; every other eviction
+          // stays a plain system exit.
+          let cashoutRefused = false;
+          try {
+            await atomicCashout(userId, this.tableId, seated.seat_number, {
+              occupancyId: seated.occupancy_id,
+              ...(nitEvict ? { leaveMode: 'vpip_evicted' as const } : {}),
+              onLocked: () => {
+                cashoutRefused = true;
+                this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+              },
+              onLightningHandInProgress: () => {
+                cashoutRefused = true;
+                this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+              },
+            });
+            if (occKey) settledOccupancies.add(occKey);
+            if (cashoutRefused) {
+              this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+              return;
+            }
+            this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+            if (detached) {
+              finalizeConfirmedEviction(candidate, true);
+            } else {
+              confirmedBeforeDetach.push(candidate);
+            }
+          } catch (err) {
+            if (occKey) settledOccupancies.add(occKey);
+            this.markCashoutOutcomeUnconfirmed(seated.occupancy_id);
+            reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_evict_cashout');
+            // Keep the roster and tracking until the next pass confirms departure.
+            // Retrying through a different helper would discard the eviction mode.
+          }
+        })().finally(() => {
+          if (occKey && inFlightEvictions.get(occKey) === runTask) {
+            inFlightEvictions.delete(occKey);
+          }
+        });
+        if (occKey) {
+          inFlightEvictions.set(occKey, runTask);
+        }
+        return runTask;
+      });
+
+      const allEvictions = Promise.allSettled(evictionTasks);
+      const waitMs = dealWait?.dealWaitMs;
+      if (dealWait && typeof waitMs === 'number' && Number.isFinite(waitMs) && waitMs >= 0) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const landed = await Promise.race([
+          allEvictions.then(() => true),
+          new Promise<false>((resolve) => {
+            const remaining = waitMs - Math.max(0, Date.now() - sweepStartedAt);
+            if (remaining <= 0) resolve(false);
+            else timer = setTimeout(() => resolve(false), remaining);
+          }),
+        ]).finally(() => clearTimeout(timer));
+        if (!landed) {
+          detached = true;
+          for (const candidate of eligibleToEvict) {
+            const occId = candidate.seated.occupancy_id;
+            if (occId && !settledOccupancies.has(occId)) {
+              dealWait.onDetached(candidate.userId, occId);
+            } else if (!occId) {
+              this.markCashoutOutcomeUnconfirmed(occId);
+            }
+          }
+          dealWait.onDetachedWork(allEvictions.then(() => undefined));
+        }
+      } else {
+        await allEvictions;
+      }
+
+      for (const confirmed of confirmedBeforeDetach) {
+        finalizeConfirmedEviction(confirmed, false);
       }
       this.seatedPlayers = this.seatedPlayers.filter(
         (p) => !p.occupancy_id || !departed.has(p.occupancy_id)

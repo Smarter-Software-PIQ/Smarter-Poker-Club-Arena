@@ -41,6 +41,7 @@
  */
 
 import { supabase } from './supabase.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 
 /** One slot, as the database describes it. */
@@ -96,50 +97,52 @@ export class ReplicationMetrics {
   /** Never throws, never zeroes a good snapshot on failure. */
   async refresh(): Promise<void> {
     if (this.refreshing) return;
-    this.refreshing = true;
-    try {
-      const { data, error } = await supabase.rpc('fn_replication_slot_metrics');
+    return runInBackgroundDbLane('ReplicationMetrics', async () => {
+      this.refreshing = true;
+      try {
+        const { data, error } = await supabase.rpc('fn_replication_slot_metrics');
 
-      const rows = Array.isArray(data) ? data : data ? [data] : [];
-      if (error || rows.length === 0) {
-        this.noteFailure(error?.message ?? 'no rows returned');
-        return;
+        const rows = Array.isArray(data) ? data : data ? [data] : [];
+        if (error || rows.length === 0) {
+          this.noteFailure(error?.message ?? 'no rows returned');
+          return;
+        }
+
+        /** A real measurement, or null. NEVER 0 — see the header. */
+        const f = (v: unknown): number | null => {
+          if (v === null || v === undefined) return null;
+          const x = Number(v);
+          return Number.isFinite(x) ? x : null;
+        };
+
+        const slots: ReplicationSlotSnapshot[] = rows
+          .filter((r: Record<string, unknown>) => typeof r?.slot_name === 'string')
+          .map((r: Record<string, unknown>) => ({
+            slotName: String(r.slot_name),
+            slotType: String(r.slot_type ?? 'unknown'),
+            active: r.active === true,
+            restartLagBytes: f(r.restart_lag_bytes),
+            flushLagBytes: f(r.flush_lag_bytes),
+          }));
+
+        if (slots.length === 0) {
+          this.noteFailure('rows returned but none carried a slot_name');
+          return;
+        }
+
+        this.snapshot = {
+          slots,
+          walPositionBytes: f((rows[0] as Record<string, unknown>).wal_position_bytes),
+          collectedAt: Date.now(),
+        };
+        this.consecutiveFailures = 0;
+        this.reportedBlind = false;
+      } catch (err) {
+        this.noteFailure(err instanceof Error ? err.message : String(err));
+      } finally {
+        this.refreshing = false;
       }
-
-      /** A real measurement, or null. NEVER 0 — see the header. */
-      const f = (v: unknown): number | null => {
-        if (v === null || v === undefined) return null;
-        const x = Number(v);
-        return Number.isFinite(x) ? x : null;
-      };
-
-      const slots: ReplicationSlotSnapshot[] = rows
-        .filter((r: Record<string, unknown>) => typeof r?.slot_name === 'string')
-        .map((r: Record<string, unknown>) => ({
-          slotName: String(r.slot_name),
-          slotType: String(r.slot_type ?? 'unknown'),
-          active: r.active === true,
-          restartLagBytes: f(r.restart_lag_bytes),
-          flushLagBytes: f(r.flush_lag_bytes),
-        }));
-
-      if (slots.length === 0) {
-        this.noteFailure('rows returned but none carried a slot_name');
-        return;
-      }
-
-      this.snapshot = {
-        slots,
-        walPositionBytes: f((rows[0] as Record<string, unknown>).wal_position_bytes),
-        collectedAt: Date.now(),
-      };
-      this.consecutiveFailures = 0;
-      this.reportedBlind = false;
-    } catch (err) {
-      this.noteFailure(err instanceof Error ? err.message : String(err));
-    } finally {
-      this.refreshing = false;
-    }
+    });
   }
 
   /** Reported ONCE per outage, not once per attempt. */

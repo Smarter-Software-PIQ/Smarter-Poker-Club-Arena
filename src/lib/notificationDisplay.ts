@@ -146,6 +146,27 @@ export function isInAppClubArenaRoute(rawPath: string): boolean {
   return firstSegment.length > 0 && IN_APP_CLUB_ARENA_TOP_ROUTES.has(firstSegment);
 }
 
+/**
+ * True when `hostname` belongs to the same Smarter.Poker app origin
+ * (`currentHostname`, `smarter.poker`, or `www.smarter.poker`) so notification
+ * taps keep navigation inside the Smarter.Poker SPA/Hub instead of opening an
+ * external browser tab.
+ */
+export function isSameSmarterPokerHost(hostname: string, currentHostname?: string): boolean {
+  const normalized = (hostname || '').trim().toLowerCase();
+  if (!normalized) return false;
+  const current = (
+    currentHostname ?? (typeof window !== 'undefined' ? window.location.hostname : '')
+  )
+    .trim()
+    .toLowerCase();
+  return (
+    (current.length > 0 && normalized === current) ||
+    normalized === 'smarter.poker' ||
+    normalized === 'www.smarter.poker'
+  );
+}
+
 export type OperationalResolutionStatus = 'resolved' | 'open';
 
 export function resolveOperationalResolutionStatus(
@@ -174,6 +195,8 @@ export function resolveOperationalResolutionStatus(
 
 const SYSTEM_TYPES = new Set([
   'system',
+  'operational_alert',
+  'admin_alert',
   'club_security',
   'page_completion_nudge',
   'weekly_wire_published',
@@ -205,13 +228,23 @@ export function isSystemAlertNotification(
 ): boolean {
   const t = (type || '').trim().toLowerCase();
   if (SYSTEM_TYPES.has(t)) return true;
-  if (
-    data &&
-    typeof data.source === 'string' &&
-    (data.source.trim() === 'owner-real-alert' ||
-      data.source.trim() === 'owner-route-reader-silence')
-  ) {
-    return true;
+  if (data && typeof data === 'object') {
+    if (typeof data.source === 'string') {
+      const source = data.source.trim();
+      if (
+        source === 'owner-real-alert' ||
+        source === 'owner-route-reader-silence' ||
+        source === 'owner-attention'
+      ) {
+        return true;
+      }
+    }
+    if (typeof data.alert_store === 'string' && data.alert_store.trim().length > 0) {
+      return true;
+    }
+    if (resolveOperationalResolutionStatus({ data }) !== null) {
+      return true;
+    }
   }
   return false;
 }
@@ -498,11 +531,27 @@ function humaniseAtomicOrCompoundToken(core: string): string {
 export function formatNotificationDisplayText(
   text: string | null | undefined,
   type: string | null | undefined,
-  data?: Record<string, unknown> | null
+  data?: Record<string, unknown> | null,
+  operationalResolution?: { status?: unknown } | null
 ): string {
   if (typeof text !== 'string' || !text) return text ?? '';
-  const cleaned = stripInternalEngineeringTokens(text);
-  if (!cleaned.includes('_') || !isOperationalTelemetryNotification(type, data)) return cleaned;
+  let cleaned = stripInternalEngineeringTokens(text);
+  const resolutionStatus = resolveOperationalResolutionStatus({
+    operational_resolution: operationalResolution,
+    data,
+  });
+  if (resolutionStatus === 'resolved') {
+    cleaned = cleaned.replace(
+      /It is still open and waiting for your review\.?(\s*)$/i,
+      (_match, trailingWs: string) => `Resolved.${trailingWs}`
+    );
+  }
+  if (
+    !cleaned.includes('_') ||
+    (!isOperationalTelemetryNotification(type, data) && resolutionStatus === null)
+  ) {
+    return cleaned;
+  }
 
   return cleaned.replace(/[^\s()[\]{}<>"',;]+/g, (word) => {
     if (

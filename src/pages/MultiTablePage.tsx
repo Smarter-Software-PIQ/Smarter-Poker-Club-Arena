@@ -168,7 +168,6 @@ import { anchorsShownByOpenRooms } from '../lightning/lightningAnchorTabs';
 import {
   captureCurrentWindowGeometry,
   computeDesktopGridLayout,
-  computeUrgentActionQueue,
   cycleDesktopMultiTableLayoutMode,
   DESKTOP_INTERACTIVE_GRID_MIN_H,
   DESKTOP_INTERACTIVE_GRID_MIN_W,
@@ -979,34 +978,6 @@ function buildTabInfos(tables: TableInstance[], nowMs: number): TabInfo[] {
   });
 }
 
-function buildUrgentActionQueue(
-  tables: TableInstance[],
-  hidden: boolean,
-  viewportW: number,
-  nowMs: number
-) {
-  if (hidden || tables.length < 2 || viewportW < DESKTOP_INTERACTIVE_GRID_MIN_W) {
-    return [];
-  }
-  return computeUrgentActionQueue(
-    tables.map((t) => {
-      const parsedDecision = parseTimed(t.decision);
-      return {
-        id: t.id,
-        name: arenaDisplayText(t.name),
-        gameCode: t.gameCode,
-        stakes: t.stakes,
-        isTable: isTableTab(t),
-        isMyTurn: t.isMyTurn,
-        turnDeadlineMs: t.turnDeadlineMs,
-        decisionDeadlineMs: parsedDecision ? parsedDecision.at : undefined,
-        decisionKind: parsedDecision?.kind,
-      };
-    }),
-    nowMs
-  );
-}
-
 function MultiTableClockConsumer({
   clock,
   children,
@@ -1017,125 +988,6 @@ function MultiTableClockConsumer({
   const nowMs = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
   return <>{children(nowMs)}</>;
 }
-
-const ClockedUrgentQueueBar = React.memo(function ClockedUrgentQueueBar({
-  clock,
-  tables,
-  hidden,
-  viewportW,
-  activeTableId,
-  onSelectTable,
-}: {
-  clock: MultiTableClockStore;
-  tables: TableInstance[];
-  hidden: boolean;
-  viewportW: number;
-  activeTableId: string;
-  onSelectTable: (id: string) => void;
-}) {
-  const nowMs = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
-  const urgentActionQueue = useMemo(
-    () => buildUrgentActionQueue(tables, hidden, viewportW, nowMs),
-    [tables, hidden, viewportW, nowMs]
-  );
-
-  // WCAG 2.1 AA polite screen-reader announcement when a background table enters
-  // the advisory urgent action queue (never switches tables automatically).
-  const [urgentQueueAnnouncement, setUrgentQueueAnnouncement] = useState('');
-  const lastAnnouncedUrgentKeyRef = useRef('');
-  useEffect(() => {
-    const firstBg = urgentActionQueue.find((entry) => entry.tableId !== activeTableId);
-    if (!firstBg) {
-      lastAnnouncedUrgentKeyRef.current = '';
-      setUrgentQueueAnnouncement('');
-      return;
-    }
-    const key = `${firstBg.tableId}:${firstBg.critical ? 'crit' : 'norm'}`;
-    if (key !== lastAnnouncedUrgentKeyRef.current) {
-      lastAnnouncedUrgentKeyRef.current = key;
-      setUrgentQueueAnnouncement(`Action Needed At ${firstBg.label}, Press Alt+U To Focus`);
-    }
-  }, [urgentActionQueue, activeTableId]);
-
-  const showStrip =
-    tables.filter(isTableTab).length >= 2 &&
-    urgentActionQueue.length > 0 &&
-    (urgentActionQueue.length >= 2 ||
-      urgentActionQueue.some((entry) => entry.tableId !== activeTableId));
-
-  return (
-    <>
-      {showStrip && (
-        <div
-          className="multi-table-page__urgent-strip"
-          role="region"
-          aria-label="Action Needed Queue"
-        >
-          <span className="multi-table-page__urgent-kicker">Action Queue (Alt+U)</span>
-          <div className="multi-table-page__urgent-list">
-            {urgentActionQueue.map((entry) => {
-              const isFocused = entry.tableId === activeTableId;
-              return (
-                <button
-                  key={entry.tableId}
-                  type="button"
-                  className={`multi-table-page__urgent-pill${entry.critical ? ' multi-table-page__urgent-pill--critical' : ''}${isFocused ? ' multi-table-page__urgent-pill--active' : ''}`}
-                  onClick={() => onSelectTable(entry.tableId)}
-                  title={`Focus ${entry.label}`}
-                >
-                  <span className="multi-table-page__urgent-name">{entry.label}</span>
-                  {entry.secondsLeft !== null && (
-                    <span className="multi-table-page__urgent-clock">{entry.secondsLeft}s</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-      {/* WCAG 2.1 AA polite urgent-queue announcer (PR 4C, strictly advisory) */}
-      <div
-        className="sr-only"
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        data-testid="multitable-urgent-announcer"
-      >
-        {urgentQueueAnnouncement}
-      </div>
-    </>
-  );
-});
-
-const ClockedUrgentTileRank = React.memo(function ClockedUrgentTileRank({
-  clock,
-  tables,
-  hidden,
-  viewportW,
-  tableId,
-}: {
-  clock: MultiTableClockStore;
-  tables: TableInstance[];
-  hidden: boolean;
-  viewportW: number;
-  tableId: string;
-}) {
-  const nowMs = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
-  const idx = buildUrgentActionQueue(tables, hidden, viewportW, nowMs).findIndex(
-    (entry) => entry.tableId === tableId
-  );
-  if (idx < 0) return null;
-  const urgentRank = idx + 1;
-  return (
-    <span
-      className="multi-table-grid__pane-rank"
-      aria-label={`Action Priority ${urgentRank}`}
-      data-testid="pane-urgent-rank"
-    >
-      #{urgentRank}
-    </span>
-  );
-});
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // COMPONENT
@@ -2977,7 +2829,7 @@ export default function MultiTablePage() {
      turnDeadlineMs, sitOutDeadlineMs, the decision deadline - was stamped by
      the engine, and the table's own ring has read them through serverNow()
      since Phase 5. Published through an isolated store so the 1 Hz tick ONLY
-     re-renders the small tab-bar / dock / urgent-queue chrome — never
+     re-renders the small tab-bar / dock chrome — never
      MultiTablePage itself, hidden lobby tabs, or mounted TablePage slots. */
   const nowMsClockRef = useRef<MultiTableClockStore | null>(null);
   if (!nowMsClockRef.current) {
@@ -3902,15 +3754,6 @@ export default function MultiTablePage() {
     [tables, activeIndex, trackedTimeout, navigate, hidden, location.pathname, location.search]
   );
   handleTabSelectRef.current = handleTabSelect;
-
-  // ─── Desktop Action-First Urgent Queue (advisory & user-triggered only) ───
-  // Strictly respects the NO AUTO TABLE SWITCHING law: displays waiting tables
-  // ordered by shortest remaining clock so the player can jump with 1 click or
-  // Alt+U. Never switches activeIndex automatically.
-  const viewportWidthRef = useRef(viewportDims.w);
-  viewportWidthRef.current = viewportDims.w;
-  const hiddenRef = useRef(hidden);
-  hiddenRef.current = hidden;
 
   // ─── Batch 3: quick-join sheet on "+" ─────────────────────────────────
   // Two taps to a new seat: "+" now offers up to five joinable cash tables
@@ -5755,20 +5598,12 @@ export default function MultiTablePage() {
         }
         return;
       }
-      // Desktop user-triggered urgent jump (Alt+U / macOS Option+U) and
-      // keyboard tab reorder (Alt+Shift+ArrowLeft / Alt+Shift+ArrowRight).
+      // Keyboard tab reorder (Alt+Shift+ArrowLeft / Alt+Shift+ArrowRight).
       if (
         handleMultiTableAltShortcut(e, {
           tables: tablesRef.current,
           activeIndex: activeIndexRef.current,
-          urgentQueue: buildUrgentActionQueue(
-            tablesRef.current,
-            hiddenRef.current,
-            viewportWidthRef.current,
-            serverNow()
-          ),
           modalOpen: Boolean(document.querySelector('[aria-modal="true"]') || modalOpen()),
-          onSelectTable: handleTabSelect,
           onReorder: handleReorder,
         })
       ) {
@@ -5835,8 +5670,8 @@ export default function MultiTablePage() {
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    // A hub frame's document forwards Alt-modified shortcuts (Alt+Shift+Arrow
-    // reorder, Alt+U urgent jump) here too (HubFrame 2), so they work with focus
+    // A hub frame's document forwards the Alt-modified shortcut (Alt+Shift+Arrow
+    // reorder) here too (HubFrame 2), so they work with focus
     // inside Social. Tab and digits stay with the page: a browser tab does not steal them.
     hubKeysRef.current = handleKeyDown;
     return () => {
@@ -6852,17 +6687,6 @@ export default function MultiTablePage() {
             </button>
           </div>
         )}
-        {/* Desktop Action-First Urgent Queue Strip + WCAG 2.1 AA polite announcer
-            isolated from MultiTablePage so 1 Hz countdown ticks never re-render
-            hidden lobby tabs or mounted tables. */}
-        <ClockedUrgentQueueBar
-          clock={nowMsClock}
-          tables={tables}
-          hidden={hidden}
-          viewportW={viewportDims.w}
-          activeTableId={activeTableId}
-          onSelectTable={handleTabSelect}
-        />
         {/* Batch 5: aggregated session popover */}
         {showSessionAgg && sessionAgg && (
           <>
@@ -7133,13 +6957,6 @@ export default function MultiTablePage() {
                       }}
                     >
                       <span className="multi-table-grid__pane-title">
-                        <ClockedUrgentTileRank
-                          clock={nowMsClock}
-                          tables={tables}
-                          hidden={hidden}
-                          viewportW={viewportDims.w}
-                          tableId={table.id}
-                        />
                         {table.name || table.gameCode || 'Table'}
                         {table.stakes ? ` · ${table.stakes}` : ''}
                       </span>

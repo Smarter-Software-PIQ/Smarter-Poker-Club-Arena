@@ -452,6 +452,7 @@ describe('Wave 6A behavioral hardening', () => {
         tournamentId: 't-freeze',
         phase: 'counting_down',
         endsAtMs: extendedEnd,
+        totalSeconds: 60,
         cost: 20,
         chips: 10000,
       });

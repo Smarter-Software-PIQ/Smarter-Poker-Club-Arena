@@ -27,6 +27,8 @@ import { registerCompactLobbyRowsCases } from './support/compactLobbyRowsCases';
 registerCompactLobbyRowsCases();
 import { registerGameLobbyCardCases } from './support/gameLobbyCardCases';
 registerGameLobbyCardCases();
+import { registerMustMoveLobbyRosterCases } from './support/mustMoveLobbyRosterCases';
+registerMustMoveLobbyRosterCases();
 import { registerDiamondJackpotReadoutCases } from './helpers/diamond-jackpot-readout-cases';
 import { registerTournamentLobbyActionCases } from './support/tournamentLobbyActionCases';
 import { registerTournamentLobbyTabPanelHeightCases } from './css/tournamentLobbyTabPanelHeightCases';

@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes } from 'react';
 import { useFitText } from '../lobby/game-cards/useFitText';
+import { useEntryFreeze } from '../../hooks/useEntryFreeze';
 import './TournamentRegisterButton.css';
 
 /**
@@ -51,5 +52,26 @@ export function TournamentRegisterButton({
         )}
       </span>
     </button>
+  );
+}
+
+/**
+ * The same plate on a door that buys a tournament entry. While the database
+ * refuses new entries it reads "Opens In 2:05" and cannot be pressed, then
+ * opens by itself (BUG-8D358E96, 2026-12-23). A door already shut for its own
+ * reason keeps its own words. Only this button re-renders each second, never
+ * the page around it.
+ */
+export function TournamentEntryButton({
+  children,
+  disabled,
+  ...props
+}: Parameters<typeof TournamentRegisterButton>[0]) {
+  const { label } = useEntryFreeze();
+  const held = disabled ? undefined : label;
+  return (
+    <TournamentRegisterButton {...props} disabled={disabled || held !== undefined}>
+      {held ?? children}
+    </TournamentRegisterButton>
   );
 }
