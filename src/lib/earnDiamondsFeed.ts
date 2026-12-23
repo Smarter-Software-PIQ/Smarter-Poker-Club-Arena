@@ -30,7 +30,10 @@ const APPLE_STORE_HOSTS = new Set(['apps.apple.com', 'itunes.apple.com']);
 const INTERNAL_HOSTS = new Set(['smarter.poker', 'www.smarter.poker']);
 const FEATURED_SURVEY_TITLE = /smarter\.?poker\s+player\s+survey/i;
 const LOCAL_STARTED_STORAGE_PREFIX = 'smarter_kings_started_micro_tasks:';
+const LOCAL_SAVED_STORAGE_PREFIX = 'sp_micro_tasks_saved_';
+const LOCAL_COMPLETED_SNAPSHOT_PREFIX = 'sp_micro_tasks_completed_snapshot_';
 const MISSING_CLAIM_WAIT_MS = 24 * 60 * 60 * 1000;
+const FAST_CREDIT_MAX_MINUTES = 15;
 
 export type MicroTaskCategoryId =
   | 'all'
@@ -54,7 +57,7 @@ export type MicroTaskSortId =
   | 'likelihood'
   | 'recommended';
 
-export type MicroTaskDeviceFilterId = 'all' | 'my_device' | 'ios' | 'android' | 'desktop';
+export type MicroTaskDeviceFilterId = 'all' | 'my_device' | 'ios' | 'android' | 'web' | 'desktop';
 
 export type MicroTaskTimeFilterId = 'any' | 'under_5' | '5_15' | '15_30' | '30_plus';
 
@@ -131,15 +134,53 @@ export const MICRO_TASK_CATEGORIES: readonly { id: MicroTaskCategoryId; label: s
   { id: 'other', label: 'Other' },
 ] as const;
 
+export type MicroTaskQuickFilterId = 'quick_wins' | 'high_payout' | 'top_rated' | 'saved';
+
+export const MICRO_TASK_QUICK_FILTER_OPTIONS: readonly {
+  id: MicroTaskQuickFilterId;
+  label: string;
+}[] = [
+  { id: 'quick_wins', label: 'Quick Wins < 5 Min' },
+  { id: 'high_payout', label: '1,000+ Diamonds' },
+  { id: 'top_rated', label: 'Top Rated 4.5+' },
+  { id: 'saved', label: 'Saved' },
+] as const;
+
+const PARTNER_TYPICAL_CREDIT_MINUTES: Record<string, number> = {
+  smarterpoker: 5,
+  smarter: 5,
+  offery: 15,
+  bitlabs: 15,
+  cpx: 15,
+  inbrain: 15,
+  rapidoreach: 15,
+  admantum: 30,
+  offerwallgg: 30,
+  ogads: 20,
+  gemiad: 30,
+  mylead: 30,
+  rewardtym: 30,
+};
+
+const CATEGORY_ART_VARIANTS: Record<MicroTaskOfferCategory, readonly string[]> = {
+  surveys: ['surveys-01.webp', 'surveys-02.webp', 'surveys-03.webp', 'surveys-04.webp'],
+  games: ['games-01.webp', 'games-02.webp', 'games-03.webp', 'games-04.webp'],
+  'app-installs': ['app-01.webp', 'app-02.webp', 'app-03.webp', 'app-04.webp'],
+  videos: ['video-01.webp', 'video-02.webp', 'video-03.webp', 'video-04.webp'],
+  signups: ['signup-01.webp', 'signup-02.webp', 'signup-03.webp', 'signup-04.webp'],
+  quizzes: ['quiz-01.webp', 'quiz-02.webp', 'quiz-03.webp', 'quiz-04.webp'],
+  other: ['other-01.webp', 'other-02.webp', 'other-03.webp', 'other-04.webp'],
+};
+
 export const MICRO_TASK_DEVICE_OPTIONS: readonly {
   id: MicroTaskDeviceFilterId;
   label: string;
 }[] = [
-  { id: 'all', label: 'All Devices' },
   { id: 'my_device', label: 'My Device' },
+  { id: 'all', label: 'All Devices' },
   { id: 'ios', label: 'IOS' },
   { id: 'android', label: 'Android' },
-  { id: 'desktop', label: 'Desktop' },
+  { id: 'web', label: 'Web' },
 ] as const;
 
 export const MICRO_TASK_TIME_OPTIONS: readonly {
@@ -157,6 +198,20 @@ export type EarnMilestone = {
   id?: string;
   title: string;
   payoutDiamonds: number;
+  paid?: boolean;
+};
+
+export type EarnFeedStreak = {
+  currentDays: number;
+  bestDays: number;
+  activeToday: boolean;
+};
+
+export type EarnFeedReferralProgress = {
+  completedCount: number;
+  pendingCount: number;
+  chipsEarned: number;
+  totalReferrals: number;
 };
 
 export type EarnOffer = {
@@ -170,6 +225,8 @@ export type EarnOffer = {
   categoryLabel: string;
   payoutDiamonds: number;
   estimatedMinutes: number;
+  typicalCreditMinutes?: number | null;
+  fastCredit?: boolean;
   devices: string[];
   rating: number;
   ratingCount: number;
@@ -177,6 +234,7 @@ export type EarnOffer = {
   conversion: number | null;
   recommended: boolean;
   milestones: EarnMilestone[];
+  paidMilestones?: string[];
   clickUrl: string;
   startUrl: string;
   kind: 'offer' | 'wall';
@@ -205,15 +263,18 @@ export type EarnInProgressOffer = {
   title: string;
   payoutDiamonds: number;
   estimatedMinutes: number;
+  typicalCreditMinutes?: number | null;
   category: MicroTaskOfferCategory;
   categoryLabel: string;
   startedAt: string;
+  claimEligibleAt?: string;
   canClaimMissing: boolean;
   claimSubmitted: boolean;
   image: string;
   clickUrl: string;
   startUrl: string;
   milestones: EarnMilestone[];
+  paidMilestones?: string[];
 };
 
 export type EarnFeedStatus = 'loading' | 'ready' | 'empty' | 'signed_out' | 'error';
@@ -223,6 +284,8 @@ export type EarnFeedState = {
   offers: EarnOffer[];
   inProgressOffers: EarnInProgressOffer[];
   completedOffers: EarnCompletedOffer[];
+  streak?: EarnFeedStreak | null;
+  referralProgress?: EarnFeedReferralProgress | null;
   error: string;
 };
 
@@ -234,6 +297,8 @@ export type MicroTaskFilter = {
   partner?: string;
   query?: string;
   userAgent?: string;
+  quickFilters?: readonly MicroTaskQuickFilterId[];
+  savedIds?: ReadonlySet<string> | readonly string[];
 };
 
 export type PartnerLaunchOutcome =
@@ -478,7 +543,7 @@ function normalizeDevices(raw: Record<string, unknown>): string[] {
       item === 'windows' ||
       item === 'linux'
     ) {
-      normalized.add('desktop');
+      normalized.add('web');
     } else {
       normalized.add(item);
     }
@@ -513,11 +578,125 @@ function normalizeMilestones(raw: Record<string, unknown>): EarnMilestone[] {
     );
     const payoutDiamonds = diamonds === null ? 0 : Math.max(0, Math.floor(diamonds));
     const id = text(item.id || item.eventId || item.event_id);
+    const status = text(item.status).toLowerCase();
+    const paid =
+      item.paid === true ||
+      item.completed === true ||
+      item.credited === true ||
+      status === 'paid' ||
+      status === 'credited';
     out.push({
       ...(id ? { id } : {}),
       title,
       payoutDiamonds,
+      ...(paid ? { paid: true } : {}),
     });
+  }
+  return out;
+}
+
+function normalizePaidMilestones(raw: Record<string, unknown>): string[] {
+  const source = raw.paidMilestones ?? raw.paid_milestones;
+  const out: string[] = [];
+  for (const entry of asList(source)) {
+    const token = text(entry);
+    if (token && !out.includes(token)) out.push(token);
+  }
+  return out;
+}
+
+export function isFastCreditOffer(
+  offer: Pick<EarnOffer, 'fastCredit' | 'typicalCreditMinutes'>
+): boolean {
+  if (offer.fastCredit === true) return true;
+  const mins = offer.typicalCreditMinutes;
+  return (
+    typeof mins === 'number' && Number.isFinite(mins) && mins > 0 && mins <= FAST_CREDIT_MAX_MINUTES
+  );
+}
+
+export function resolvePartnerCreditEtaMinutes(
+  provider: string,
+  explicitMinutes?: number | null
+): number {
+  if (
+    typeof explicitMinutes === 'number' &&
+    Number.isFinite(explicitMinutes) &&
+    explicitMinutes > 0
+  ) {
+    return Math.max(1, Math.round(explicitMinutes));
+  }
+  const key = text(provider).toLowerCase();
+  return PARTNER_TYPICAL_CREDIT_MINUTES[key] ?? 30;
+}
+
+export function isMilestonePaid(
+  milestone: EarnMilestone,
+  paidMilestones?: readonly string[]
+): boolean {
+  if (milestone.paid === true) return true;
+  if (!paidMilestones || paidMilestones.length === 0) return false;
+  if (milestone.id && paidMilestones.includes(milestone.id)) return true;
+  return paidMilestones.includes(milestone.title);
+}
+
+/**
+ * Deterministic adjacent-card hero art de-duplication (pure FNV-1a hashing).
+ * Ensures no two consecutive cards share the exact same hero image URL when
+ * alternate category/pool art variants exist.
+ */
+export function dedupeAdjacentOfferArt(offers: readonly EarnOffer[]): EarnOffer[] {
+  if (offers.length <= 1) return [...offers];
+
+  const feedPoolByCategory = new Map<MicroTaskOfferCategory, string[]>();
+  for (const offer of offers) {
+    const img = text(offer.image);
+    if (!img) continue;
+    const list = feedPoolByCategory.get(offer.category) ?? [];
+    if (!list.includes(img)) list.push(img);
+    feedPoolByCategory.set(offer.category, list);
+  }
+
+  const out: EarnOffer[] = [];
+  for (let i = 0; i < offers.length; i += 1) {
+    const offer = offers[i];
+    const currentImage = text(offer.image);
+    const prevImage = i > 0 ? text(out[i - 1]?.image) : '';
+    const nextImage = i + 1 < offers.length ? text(offers[i + 1]?.image) : '';
+
+    if (!currentImage || !prevImage || currentImage !== prevImage) {
+      out.push(offer);
+      continue;
+    }
+
+    const candidates: string[] = [];
+    const addCandidate = (url: string) => {
+      const clean = text(url);
+      if (clean && clean !== prevImage && !candidates.includes(clean)) {
+        candidates.push(clean);
+      }
+    };
+
+    if (offer.partnerImage) addCandidate(offer.partnerImage);
+    for (const poolImg of feedPoolByCategory.get(offer.category) ?? []) {
+      addCandidate(poolImg);
+    }
+
+    const baseMatch = currentImage.match(/^((?:https?:\/\/[^/]+)?\/images\/micro-tasks\/)/i);
+    const prefix = baseMatch ? baseMatch[1] : 'https://smarter.poker/images/micro-tasks/';
+    for (const file of CATEGORY_ART_VARIANTS[offer.category] ?? CATEGORY_ART_VARIANTS.other) {
+      addCandidate(`${prefix}${file}`);
+    }
+
+    if (candidates.length === 0) {
+      out.push(offer);
+      continue;
+    }
+
+    const preferred = candidates.filter((url) => url !== nextImage);
+    const pool = preferred.length > 0 ? preferred : candidates;
+    const picked = pool[fnv1a32(`${offer.id}:${i}`) % pool.length];
+    out.push({ ...offer, image: picked });
   }
   return out;
 }
@@ -632,7 +811,22 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     raw.estimatedMinutes ?? raw.estimated_minutes ?? raw.lengthMinutes ?? raw.loi
   );
   const milestones = normalizeMilestones(raw);
+  const paidMilestones = normalizePaidMilestones(raw);
   const partnerImg = text(raw.partnerImage || raw.partner_image || raw.iconUrl || raw.icon_url);
+  const typicalCreditRaw = finiteNumber(
+    raw.typicalCreditMinutes ??
+      raw.typical_credit_minutes ??
+      raw.creditEtaMinutes ??
+      raw.credit_eta_minutes
+  );
+  const typicalCreditMinutes =
+    typicalCreditRaw !== null && typicalCreditRaw > 0
+      ? Math.max(1, Math.round(typicalCreditRaw))
+      : null;
+  const fastCredit =
+    raw.fastCredit === true ||
+    raw.fast_credit === true ||
+    (typicalCreditMinutes !== null && typicalCreditMinutes <= FAST_CREDIT_MAX_MINUTES);
   const seed = initialMicroTaskRating(id, featured);
   const parsedRating = normalizeRating(raw.rating ?? raw.stars);
   const parsedCount = finiteNumber(raw.ratingCount ?? raw.rating_count);
@@ -660,6 +854,8 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     categoryLabel: categoryLabel(rawCategory),
     payoutDiamonds: effectiveDiamonds,
     estimatedMinutes,
+    ...(typicalCreditMinutes !== null ? { typicalCreditMinutes } : {}),
+    ...(fastCredit ? { fastCredit: true } : {}),
     devices: normalizeDevices(raw),
     rating,
     ratingCount,
@@ -667,6 +863,7 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     conversion: normalizeConversion(raw.conversion ?? raw.cvr ?? raw.successRate ?? raw.likelihood),
     recommended: Boolean(raw.recommended || raw.matched || text(raw.matchReason)),
     milestones,
+    ...(paidMilestones.length > 0 ? { paidMilestones } : {}),
     clickUrl: text(raw.clickUrl || raw.click_url),
     startUrl: readStartUrl(raw),
     kind: raw.kind === 'wall' ? 'wall' : 'offer',
@@ -709,6 +906,37 @@ function computeCanClaimMissing(raw: Record<string, unknown>, startedAt: string)
   return Date.now() - ts >= MISSING_CLAIM_WAIT_MS;
 }
 
+function computeClaimEligibleAt(raw: Record<string, unknown>, startedAt: string): string {
+  const explicit = text(raw.claimEligibleAt || raw.claim_eligible_at);
+  if (explicit && Number.isFinite(Date.parse(explicit))) return explicit;
+  if (!startedAt) return '';
+  const ts = Date.parse(startedAt);
+  if (!Number.isFinite(ts)) return '';
+  return new Date(ts + MISSING_CLAIM_WAIT_MS).toISOString();
+}
+
+export function formatMissingClaimCountdown(
+  item: Pick<EarnInProgressOffer, 'startedAt' | 'claimEligibleAt' | 'canClaimMissing'>,
+  nowMs: number = Date.now()
+): string | null {
+  if (item.canClaimMissing) return null;
+  let targetMs = NaN;
+  if (item.claimEligibleAt) {
+    targetMs = Date.parse(item.claimEligibleAt);
+  }
+  if (!Number.isFinite(targetMs) && item.startedAt) {
+    const startMs = Date.parse(item.startedAt);
+    if (Number.isFinite(startMs)) targetMs = startMs + MISSING_CLAIM_WAIT_MS;
+  }
+  if (!Number.isFinite(targetMs)) return null;
+  const remainingMs = targetMs - nowMs;
+  if (remainingMs <= 0) return null;
+  const totalMinutes = Math.ceil(remainingMs / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${hours}h ${minutes}m`;
+}
+
 function normalizeInProgressOffer(
   input: unknown,
   offerLookup: Map<string, EarnOffer>
@@ -724,10 +952,23 @@ function normalizeInProgressOffer(
   const rawCategory = text(raw.category) || matched?.category || 'other';
   const category = normalizeMicroTaskCategory(rawCategory);
   const startedAt = text(raw.startedAt || raw.started_at || raw.createdAt || raw.created_at);
+  const claimEligibleAt = computeClaimEligibleAt(raw, startedAt);
   const diamonds = finiteNumber(
     raw.payoutDiamonds ?? raw.listedDiamonds ?? raw.listed_diamonds ?? raw.diamonds
   );
   const claimSubmitted = Boolean(raw.claimSubmitted || raw.claim_submitted);
+  const typicalCreditRaw = finiteNumber(
+    raw.typicalCreditMinutes ??
+      raw.typical_credit_minutes ??
+      raw.creditEtaMinutes ??
+      raw.credit_eta_minutes ??
+      matched?.typicalCreditMinutes
+  );
+  const typicalCreditMinutes =
+    typicalCreditRaw !== null && typicalCreditRaw > 0
+      ? Math.max(1, Math.round(typicalCreditRaw))
+      : null;
+  const paidMilestones = normalizePaidMilestones(raw);
   return {
     id: matched?.id || compositeId,
     offerId: rawOfferId,
@@ -739,9 +980,11 @@ function normalizeInProgressOffer(
       rawCategory,
       raw.estimatedMinutes ?? raw.claimedMinutes ?? raw.claimed_minutes ?? matched?.estimatedMinutes
     ),
+    ...(typicalCreditMinutes !== null ? { typicalCreditMinutes } : {}),
     category,
     categoryLabel: categoryLabel(rawCategory),
     startedAt,
+    ...(claimEligibleAt ? { claimEligibleAt } : {}),
     canClaimMissing: computeCanClaimMissing(raw, startedAt),
     claimSubmitted,
     image: text(raw.image) || matched?.image || '',
@@ -749,6 +992,11 @@ function normalizeInProgressOffer(
     startUrl: text(raw.startUrl) || matched?.startUrl || '',
     milestones:
       normalizeMilestones(raw).length > 0 ? normalizeMilestones(raw) : (matched?.milestones ?? []),
+    ...(paidMilestones.length > 0
+      ? { paidMilestones }
+      : matched?.paidMilestones && matched.paidMilestones.length > 0
+        ? { paidMilestones: matched.paidMilestones }
+        : {}),
   };
 }
 
@@ -823,13 +1071,90 @@ function completedIds(payload: Record<string, unknown>): Set<string> {
   return ids;
 }
 
-export function detectCurrentDevice(userAgent?: string): 'ios' | 'android' | 'desktop' {
+export function savedMicroTasksStorageKey(userId?: string): string {
+  return `${LOCAL_SAVED_STORAGE_PREFIX}${text(userId) || 'anon'}`;
+}
+
+export function readSavedMicroTaskIds(userId?: string): string[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(savedMicroTasksStorageKey(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((id) => text(id)).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export function writeSavedMicroTaskIds(userId: string | undefined, ids: readonly string[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const unique = [...new Set(ids.map((id) => text(id)).filter(Boolean))];
+    window.localStorage.setItem(savedMicroTasksStorageKey(userId), JSON.stringify(unique));
+  } catch {
+    // Storage quota restrictions must never block bookmarking.
+  }
+}
+
+export function toggleSavedMicroTaskId(userId: string | undefined, offerId: string): string[] {
+  const cleanId = text(offerId);
+  const current = readSavedMicroTaskIds(userId);
+  if (!cleanId) return current;
+  const next = current.includes(cleanId)
+    ? current.filter((id) => id !== cleanId)
+    : [cleanId, ...current];
+  writeSavedMicroTaskIds(userId, next);
+  return next;
+}
+
+export function completedSnapshotStorageKey(userId?: string): string {
+  return `${LOCAL_COMPLETED_SNAPSHOT_PREFIX}${text(userId) || 'anon'}`;
+}
+
+export function detectNewlyCompletedOffer(
+  userId: string | undefined,
+  completedOffers: readonly EarnCompletedOffer[]
+): EarnCompletedOffer | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  const key = completedSnapshotStorageKey(userId);
+  const currentIds = completedOffers.map((item) => item.id).filter(Boolean);
+  let previousIds: Set<string> | null = null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        previousIds = new Set(parsed.map((id) => text(id)).filter(Boolean));
+      }
+    }
+  } catch {
+    previousIds = null;
+  }
+
+  try {
+    window.localStorage.setItem(key, JSON.stringify(currentIds));
+  } catch {
+    // Ignore storage quota errors.
+  }
+
+  if (!previousIds) return null;
+  for (const item of completedOffers) {
+    if (item.id && !previousIds.has(item.id)) {
+      return item;
+    }
+  }
+  return null;
+}
+
+export function detectCurrentDevice(userAgent?: string): 'ios' | 'android' | 'web' {
   const ua = (
     userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '')
   ).toLowerCase();
   if (/iphone|ipad|ipod/.test(ua)) return 'ios';
   if (/android/.test(ua)) return 'android';
-  return 'desktop';
+  return 'web';
 }
 
 function normalizeSortId(raw?: string): MicroTaskSortId {
@@ -860,7 +1185,11 @@ function matchesDeviceFilter(offer: EarnOffer, deviceFilter: string, userAgent?:
   const key = text(deviceFilter).toLowerCase();
   if (!key || key === 'all') return true;
   if (offer.devices.length === 0) return true;
-  const target = key === 'my_device' ? detectCurrentDevice(userAgent) : key;
+  const rawTarget = key === 'my_device' ? detectCurrentDevice(userAgent) : key;
+  const target = rawTarget === 'desktop' ? 'web' : rawTarget;
+  if (target === 'web') {
+    return offer.devices.includes('web') || offer.devices.includes('desktop');
+  }
   return offer.devices.includes(target);
 }
 
@@ -896,6 +1225,13 @@ export function sortAndFilterMicroTasks(
   const timeBucket = text(filter.timeBucket) || 'any';
   const query = text(filter.query);
   const sortBy = normalizeSortId(filter.sortBy);
+  const quickFilters = filter.quickFilters ?? [];
+  const savedSet =
+    filter.savedIds instanceof Set
+      ? filter.savedIds
+      : Array.isArray(filter.savedIds)
+        ? new Set(filter.savedIds)
+        : null;
 
   const filtered = offers.filter((offer) => {
     if (category && category !== 'all' && offer.category !== category) return false;
@@ -903,6 +1239,12 @@ export function sortAndFilterMicroTasks(
     if (!matchesDeviceFilter(offer, device, filter.userAgent)) return false;
     if (!matchesTimeBucket(offer, timeBucket)) return false;
     if (!matchesSearchQuery(offer, query)) return false;
+    for (const qf of quickFilters) {
+      if (qf === 'quick_wins' && !(offer.estimatedMinutes < 5)) return false;
+      if (qf === 'high_payout' && !(offer.payoutDiamonds >= 1000)) return false;
+      if (qf === 'top_rated' && !(offer.rating >= 4.5)) return false;
+      if (qf === 'saved' && (!savedSet || !savedSet.has(offer.id))) return false;
+    }
     return true;
   });
 
@@ -989,6 +1331,44 @@ export function pinFeaturedSurvey(offers: EarnOffer[]): EarnOffer[] {
   return [...featured, ...rest];
 }
 
+function normalizeStreak(input: unknown): EarnFeedStreak | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Record<string, unknown>;
+  const currentDays = finiteNumber(raw.currentDays ?? raw.current_days);
+  const bestDays = finiteNumber(raw.bestDays ?? raw.best_days);
+  if (currentDays === null && bestDays === null) return null;
+  return {
+    currentDays: Math.max(0, Math.floor(currentDays ?? 0)),
+    bestDays: Math.max(0, Math.floor(bestDays ?? currentDays ?? 0)),
+    activeToday: Boolean(raw.activeToday ?? raw.active_today),
+  };
+}
+
+function normalizeReferralProgress(input: unknown): EarnFeedReferralProgress | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Record<string, unknown>;
+  const completedCount = finiteNumber(raw.completedCount ?? raw.completed_count);
+  const pendingCount = finiteNumber(raw.pendingCount ?? raw.pending_count);
+  const chipsEarned = finiteNumber(raw.chipsEarned ?? raw.chips_earned);
+  const totalReferrals = finiteNumber(raw.totalReferrals ?? raw.total_referrals);
+  if (
+    completedCount === null &&
+    pendingCount === null &&
+    chipsEarned === null &&
+    totalReferrals === null
+  ) {
+    return null;
+  }
+  const completed = Math.max(0, Math.floor(completedCount ?? 0));
+  const pending = Math.max(0, Math.floor(pendingCount ?? 0));
+  return {
+    completedCount: completed,
+    pendingCount: pending,
+    chipsEarned: Math.max(0, Math.floor(chipsEarned ?? 0)),
+    totalReferrals: Math.max(0, Math.floor(totalReferrals ?? completed + pending)),
+  };
+}
+
 export function readEarnFeedBundle(
   payload: unknown,
   opts: { userId?: string } = {}
@@ -996,6 +1376,8 @@ export function readEarnFeedBundle(
   offers: EarnOffer[];
   inProgressOffers: EarnInProgressOffer[];
   completedOffers: EarnCompletedOffer[];
+  streak?: EarnFeedStreak | null;
+  referralProgress?: EarnFeedReferralProgress | null;
 } {
   const source = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
   const done = completedIds(source);
@@ -1041,7 +1423,18 @@ export function readEarnFeedBundle(
     inProgressOffers.push(normalized);
   }
 
-  return { offers, inProgressOffers, completedOffers };
+  const streak = normalizeStreak(source.streak);
+  const referralProgress = normalizeReferralProgress(
+    source.referralProgress ?? source.referral_progress
+  );
+
+  return {
+    offers,
+    inProgressOffers,
+    completedOffers,
+    ...(streak ? { streak } : {}),
+    ...(referralProgress ? { referralProgress } : {}),
+  };
 }
 
 export function readEarnFeedPayload(payload: unknown): EarnOffer[] {
@@ -1129,6 +1522,8 @@ export async function readEarnDiamondsFeed(
     offers: bundle.offers,
     inProgressOffers: bundle.inProgressOffers,
     completedOffers: bundle.completedOffers,
+    ...(bundle.streak ? { streak: bundle.streak } : {}),
+    ...(bundle.referralProgress ? { referralProgress: bundle.referralProgress } : {}),
     error: '',
   };
 }

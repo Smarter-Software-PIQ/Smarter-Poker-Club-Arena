@@ -1259,3 +1259,364 @@
     sans-serif;
   color: #bae6fd;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   v4 ENHANCEMENTS: Quick-Filter Pills, Device Pills, Save/Bookmark Button,
+   Fast Credit Badge, Modal Hero + Paid Milestones, Streak Pill, Referral Card,
+   In-Progress ETA/Countdown, Post-Credit Toast
+   ═══════════════════════════════════════════════════════════════════════════ */
+.micro-tasks-menu__subline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.micro-tasks-streak-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid #f59e0b;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  white-space: nowrap;
+}
+
+.micro-tasks-streak-pill small {
+  color: #fcd34d;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.micro-tasks-streak-pill__today {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.24);
+  color: #6ee7b7;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.micro-tasks-quick-filters,
+.micro-tasks-device-pills {
+  display: flex;
+  flex-wrap: wrap;
+  overflow-x: visible;
+  gap: 6px;
+  max-width: 100%;
+  margin-bottom: 8px;
+}
+
+.micro-tasks-quick-filters button,
+.micro-tasks-device-pills button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #335478;
+  border-radius: 999px;
+  background: #041122;
+  color: #dce5ef;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.micro-tasks-quick-filters button[aria-pressed='true'],
+.micro-tasks-device-pills button[aria-pressed='true'] {
+  border-color: #48baff;
+  background: linear-gradient(#1272eb, #07388c);
+  color: #fff;
+}
+
+.micro-tasks-quick-filters button b {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(116, 223, 255, 0.18);
+  color: #8ee3ff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.micro-task-card__save {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid rgba(134, 218, 255, 0.72);
+  border-radius: 999px;
+  background: rgba(3, 11, 22, 0.86);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.micro-task-card__save--saved {
+  border-color: #fbbf24;
+  background: rgba(245, 158, 11, 0.25);
+  color: #fde68a;
+}
+
+.micro-task-card__save--compact {
+  position: static;
+  width: 30px;
+  height: 30px;
+}
+
+.micro-task-compact-row__cta-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.micro-task-card__rating-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.micro-task-card__badge--fast-credit {
+  border: 1px solid #34d399;
+  background: rgba(16, 185, 129, 0.2);
+  color: #a7f3d0;
+}
+
+.micro-task-history-row__eta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: #93c5fd;
+  font:
+    600 11px/1.3 Inter,
+    sans-serif;
+}
+
+.micro-task-history-row__countdown {
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+
+.micro-tasks-referral-card {
+  padding: 12px 14px;
+  margin-bottom: 6px;
+  border: 1px solid #3c7ee0;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #071d38, #030d1c);
+  color: #f1f5fc;
+}
+
+.micro-tasks-referral-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.micro-tasks-referral-card__head h4 {
+  margin: 0;
+  color: #8ee3ff;
+  font:
+    800 14px/1.2 Inter,
+    sans-serif;
+}
+
+.micro-tasks-referral-card__head span {
+  color: #cbd5e1;
+  font:
+    600 12px/1.2 Inter,
+    sans-serif;
+}
+
+.micro-tasks-referral-card__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.micro-tasks-referral-card__stats dt {
+  color: #9fbacc;
+  font:
+    700 11px/1.2 'Roboto Condensed',
+    sans-serif;
+  text-transform: uppercase;
+}
+
+.micro-tasks-referral-card__stats dd {
+  margin: 2px 0 0;
+  color: #fff;
+  font:
+    800 18px/1.15 Inter,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.micro-task-post-credit-toast {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  border: 1px solid #34d399;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #052e2b, #041a2b);
+  color: #ecfdf5;
+  font:
+    600 13px/1.35 Inter,
+    sans-serif;
+}
+
+.micro-task-post-credit-toast__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.micro-task-post-credit-toast__head strong {
+  display: block;
+  color: #a7f3d0;
+  font-size: 14px;
+}
+
+.micro-task-post-credit-toast__head span {
+  display: block;
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.micro-task-post-credit-toast__dismiss {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #476079;
+  border-radius: 8px;
+  background: #041122;
+  color: #dce5ef;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  cursor: pointer;
+}
+
+.micro-task-post-credit-toast__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.micro-task-post-credit-toast__next {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid #34d399;
+  border-radius: 8px;
+  background: linear-gradient(#059669, #065f46);
+  color: #fff;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  cursor: pointer;
+}
+
+.micro-task-modal__hero {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 5 / 2;
+  background: #06101f;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.micro-task-modal__banner {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.micro-task-modal__hero .micro-task-modal__close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+}
+
+.micro-task-modal__hero-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  padding: 10px 14px;
+  background: linear-gradient(180deg, rgba(2, 8, 18, 0) 30%, rgba(2, 8, 18, 0.92) 100%);
+}
+
+.micro-task-modal__title {
+  margin: 0;
+  width: 100%;
+  color: #fff;
+  font:
+    italic 900 18px/1.15 Arial,
+    sans-serif;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.micro-task-modal__tracking-tip {
+  padding: 7px 14px;
+  border-bottom: 1px solid #1c3654;
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+  font:
+    600 12px/1.35 Inter,
+    sans-serif;
+}
+
+.micro-task-modal__rating-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.micro-task-milestone__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.micro-task-milestone__paid {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border: 1px solid #34d399;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  font:
+    700 11px/1 Inter,
+    sans-serif;
+}
+
+.micro-task-milestone--paid .micro-task-milestone__label > span:last-child {
+  color: #a7f3d0;
+}
