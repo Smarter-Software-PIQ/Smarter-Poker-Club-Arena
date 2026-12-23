@@ -150,6 +150,7 @@ mapfile -t MISSING < <(jq -r '.notOnMain[]' <<<"$PLAN")
 mapfile -t MODIFIED < <(jq -r '.modified[]' <<<"$PLAN")
 mapfile -t MALFORMED < <(jq -r '.malformed[] | "\(.name): \(.reason)"' <<<"$PLAN")
 PREAMBLE=$(jq -r 'if .preamble then 1 else 0 end' <<<"$PLAN")
+NON_ENGINE_ONLY=$(jq -r 'if .nonEngineOnly then 1 else 0 end' <<<"$PLAN")
 
 for f in "${WINDOW[@]}"; do
   say "- skipped \`$f\`: declares \`-- @install-window: daily-maintenance\`; it is QUEUED for the daily 03:30 America/Chicago window-migrations run of stage-engine-release.yml, never this door."
@@ -223,7 +224,9 @@ if [ "$WAIT" -gt 0 ]; then
   sleep "$WAIT"
 fi
 # The clock moved while waiting; ask once more rather than trust the plan.
-if ! node "$PLANNER" admitted "${#DISPATCH[@]}" "$PREAMBLE" ${NOW_MS:+"$NOW_MS"} --schedule "$SCHEDULE_FREQUENCY"; then
+ADMIT_FLAGS=(--schedule "$SCHEDULE_FREQUENCY")
+if [ "$NON_ENGINE_ONLY" = 1 ]; then ADMIT_FLAGS+=(--non-engine-only); fi
+if ! node "$PLANNER" admitted "${#DISPATCH[@]}" "$PREAMBLE" ${NOW_MS:+"$NOW_MS"} "${ADMIT_FLAGS[@]}"; then
   say "- **NOT DISPATCHED**: the applier would still refuse after the wait. Dispatch each, in this order, after :03 UTC: ${LIST}"
   echo "::error::Merged migrations not dispatched: ${DISPATCH[*]}"
   gh pr comment "$PR" --repo "$REPO" --body "This PR merged but the migration break window outlasted its bounded wait, so NOTHING was dispatched. Dispatch \`apply-merged-migration\` for each, in order, after :03 UTC: ${LIST}" || true

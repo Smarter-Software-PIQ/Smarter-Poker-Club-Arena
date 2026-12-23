@@ -17,6 +17,27 @@ export interface TournamentEntryWindowRow {
 }
 
 /**
+ * Every database column read by `tournamentEntryWindowOpen` and
+ * `tournamentLateRegAction`. Keep every late-reg-aware tournament query aligned
+ * with this list so add-on / Free Buy windows are never misclassified as closed.
+ */
+export const TOURNAMENT_ENTRY_WINDOW_COLUMN_LIST = [
+  'status',
+  'current_level',
+  'late_reg_levels',
+  'rebuy_levels',
+  'late_reg_mins',
+  'started_at',
+  'prize_pool_finalized',
+  'add_on_available',
+  'addon_from_start',
+  'addon_period_started_at',
+  'addon_period_ends_at',
+] as const;
+
+export const TOURNAMENT_ENTRY_WINDOW_COLUMNS = TOURNAMENT_ENTRY_WINDOW_COLUMN_LIST.join(', ');
+
+/**
  * `levels` is the level window; when the event also configures late_reg_mins
  * that clock bounds it too (`minutes`), and whichever deadline passes first
  * closes entry for events without add-ons - fn_tournament_late_registration_open since

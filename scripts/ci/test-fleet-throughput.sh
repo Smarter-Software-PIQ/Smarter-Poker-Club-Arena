@@ -25,6 +25,8 @@ repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 # funding or cash-out fires with its cause (seat_function or database_wide),
 # stays quiet when healthy and under 3 calls, and that one attempt past 10 s
 # fires SeatOperationNearTimeout.
+# table-count-follows-the-schedule.test.yml (2026-12-23) proves a big event that
+# ends at its daily hour does not page as a lost shard and a real drop still does.
 # monitoring-host-isolation.test.yml (2026-12-18) proves the road-down alarm
 # names which side failed: engine-01 without internet, or smarter.poker.
 # hand-memory-domain-missing.test.yml (2026-11-12, HVH2D-EXE-002) proves the
@@ -44,7 +46,7 @@ docker run --rm --network none --read-only \
     designed-cash-closed-window.test.yml pager-delivery-failing.test.yml \
     name-and-certificate-expiry.test.yml \
     monitoring-host-isolation.test.yml \
-    seat-operation-latency.test.yml
+    seat-operation-latency.test.yml table-count-follows-the-schedule.test.yml
 
 # The Spin stall and human-wait rules against synthetic series (2026-11-11,
 # incident f1b14fca): below, at and above the ladder envelope, recovery, the

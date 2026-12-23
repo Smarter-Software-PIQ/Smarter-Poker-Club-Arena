@@ -5,6 +5,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import { masterBus } from '../core/MasterBus';
 import { QUERY_LIMITS } from '../lib/constants';
 import { reportError } from '../utils/errorReporter';
@@ -99,7 +100,18 @@ class ReferralService {
   async getStats(userId: string): Promise<ReferralStats> {
     try {
       const [profile, referrals, completed, rewards] = await Promise.all([
-        supabase.from('profiles').select('player_number').eq('id', userId).maybeSingle(),
+        (async () => {
+          const cachedOwn =
+            typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+              ? await ownProfileMod.readCachedOrInFlightOwnProfile<{
+                  player_number?: number | string | null;
+                }>(userId, 'player_number')
+              : null;
+          return (
+            cachedOwn ??
+            (await supabase.from('profiles').select('player_number').eq('id', userId).maybeSingle())
+          );
+        })(),
         supabase
           .from('referrals')
           .select('id', { count: 'exact', head: true })

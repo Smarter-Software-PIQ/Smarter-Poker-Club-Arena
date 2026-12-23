@@ -14,6 +14,14 @@ const kong = 'http://supabase_kong_standby:8000';
 // 45918356098): the engine thawed and dealt, and the rehearsal was refused.
 export const WITNESS_BUDGET_MS = (1800 + 1200) * 1000;
 const deadline = Date.now() + WITNESS_BUDGET_MS;
+// THE FIRST LOOK AT THE SEAT IS ASKED FOR AGAIN AND HAS ITS OWN LIMIT (2026-12-23).
+// Nothing has been swapped yet at this point, so this is not a phase of the
+// rehearsal's own waits. The engine sends one snapshot on connecting; a player
+// not at the seat in that one frame was never seen again, the rehearsal gave up
+// after 45 silent seconds and the build was refused. The witness now asks for a
+// fresh snapshot every two seconds and, at this limit, says what it saw.
+export const FIRST_SEAT_BUDGET_MS = 30000;
+export const FIRST_SEAT_RESYNC_MS = 2000;
 
 // THE FIXTURE SIGN-IN OUTLASTS AN AUTH SERVICE THAT IS STILL WARMING (2026-11-29).
 // Run 46307999770 certified on a copy restored two minutes earlier. The engine
@@ -22,7 +30,7 @@ const deadline = Date.now() + WITNESS_BUDGET_MS;
 // "player_session_unavailable", 14 seconds in. A 5xx or a dropped connection
 // from the isolated auth service is "not ready yet", so it is asked again for
 // a bounded time. Any other answer (4xx) is a real refusal and is not retried.
-// The whole wait fits inside start_player_witness's 45 seconds.
+// The whole wait fits inside start_player_witness's 75 seconds (WITNESS_START_SECONDS).
 export const FIXTURE_AUTH_BUDGET_MS = 30000;
 export const FIXTURE_AUTH_RETRY_MS = 2000;
 export async function fixtureAuthRequest(
@@ -124,7 +132,18 @@ export function namedFailure(error) {
   );
 }
 
-export async function observe({ url, token, predecessor, table, user, seat, connected, deadline }) {
+export async function observe({
+  url,
+  token,
+  predecessor,
+  table,
+  user,
+  seat,
+  connected,
+  deadline,
+  firstSeatBudgetMs = FIRST_SEAT_BUDGET_MS,
+  firstSeatResyncMs = FIRST_SEAT_RESYNC_MS,
+}) {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url, ['bearer', token]);
     let proved = false;
@@ -138,8 +157,24 @@ export async function observe({ url, token, predecessor, table, user, seat, conn
       () => finish(Error(deadlineCase({ predecessor, proved, ...seen }))),
       Math.max(0, deadline - Date.now())
     );
+    const firstSeatTimer =
+      predecessor &&
+      setTimeout(
+        () => finish(Error(deadlineCase({ predecessor, proved, ...seen }))),
+        firstSeatBudgetMs
+      );
+    const askAgain =
+      predecessor &&
+      setInterval(() => {
+        if (socket.readyState === 1) socket.send(JSON.stringify({ type: 'RESYNC' }));
+      }, firstSeatResyncMs);
+    function seatSeen() {
+      clearTimeout(firstSeatTimer);
+      clearInterval(askAgain);
+    }
     function finish(error) {
       clearTimeout(timer);
+      seatSeen();
       socket.onclose = null;
       socket.close();
       if (error) reject(error);
@@ -176,8 +211,10 @@ export async function observe({ url, token, predecessor, table, user, seat, conn
         const nextHand = proved && hand > firstHand;
         if (!proved) firstHand = hand;
         proved = true;
-        if (predecessor) connected();
-        else if (nextHand) finish();
+        if (predecessor) {
+          seatSeen();
+          connected();
+        } else if (nextHand) finish();
       } catch (error) {
         finish(error);
       }
@@ -185,6 +222,7 @@ export async function observe({ url, token, predecessor, table, user, seat, conn
     socket.onerror = () => finish(Error('Backup table socket error'));
     socket.onclose = () => {
       clearTimeout(timer);
+      seatSeen();
       if (predecessor && proved) resolve();
       else reject(Error('socket closed before player snapshot'));
     };

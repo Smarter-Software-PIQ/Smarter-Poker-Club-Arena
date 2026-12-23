@@ -3,35 +3,51 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
+// Exactly the arguments server/Dockerfile's CMD starts PID 1 with. The profiler
+// refused every run once that line gained flags, so the test reads the Dockerfile.
+export const ENGINE_START_ARGS = ['--dns-result-order=ipv4first','--max-old-space-size=12288','--max-semi-space-size=64','dist/index.js'];
+export const isEngineProcess = (cmd) =>
+  Boolean(cmd[0]?.endsWith('node')) && JSON.stringify(cmd.slice(1)) === JSON.stringify(ENGINE_START_ARGS);
+
 export function summarize(profile) {
   if (!Array.isArray(profile.nodes) || !Array.isArray(profile.samples) || !profile.samples.length
       || !Array.isArray(profile.timeDeltas) || profile.samples.length !== profile.timeDeltas.length) {
     throw new Error('profile_samples_missing');
   }
   const nodes = new Map(profile.nodes.map(n => [n.id, n]));
+  const parents = new Map();
+  for (const n of profile.nodes) for (const child of n.children || []) parents.set(child, n);
   const totals = new Map();
+  const inclusive = new Map();
   let totalUs = 0;
+  // Only code coordinates leave the process. No source text or runtime values.
+  const keyOf = (f) => {
+    const url = f.url || '';
+    const file = url.startsWith('file:///app/') ? url.slice('file://'.length)
+      : url.startsWith('/app/') || url.startsWith('node:') ? url : '(runtime)';
+    return JSON.stringify([f.functionName || '(anonymous)', file, f.lineNumber + 1]);
+  };
   for (let i = 0; i < profile.samples.length; i++) {
     const n = nodes.get(profile.samples[i]);
     const us = profile.timeDeltas[i];
     if (!n) throw new Error('profile_sample_invalid_node');
     if (!Number.isFinite(us)) throw new Error('profile_sample_invalid_delta');
     if (us < 0) throw new Error('profile_sample_invalid_negative_delta');
-    const f = n.callFrame;
-    // Only code coordinates leave the process. No source text or runtime values.
-    const url = f.url || '';
-    const file = url.startsWith('file:///app/') ? url.slice('file://'.length)
-      : url.startsWith('/app/') || url.startsWith('node:') ? url : '(runtime)';
-    const key = JSON.stringify([f.functionName || '(anonymous)', file, f.lineNumber + 1]);
+    const key = keyOf(n.callFrame);
     totals.set(key, (totals.get(key) || 0) + us);
+    // Time under a function, counted once per sample however often it recurs.
+    const seen = new Set();
+    for (let at = n; at; at = parents.get(at.id)) seen.add(keyOf(at.callFrame));
+    for (const k of seen) inclusive.set(k, (inclusive.get(k) || 0) + us);
     totalUs += us;
   }
   if (!(totalUs > 0)) throw new Error('profile_duration_missing');
+  const top = (map, field, count) => [...map].sort((a,b) => b[1]-a[1]).slice(0,count).map(([key,us]) => {
+    const [functionName,file,line] = JSON.parse(key);
+    return { functionName,file,line,[field]:us,percent:Math.round(us/totalUs*10000)/100 };
+  });
   return { samples: profile.samples.length, sampledUs: totalUs,
-    topSelf: [...totals].sort((a,b) => b[1]-a[1]).slice(0,40).map(([key,us]) => {
-      const [functionName,file,line] = JSON.parse(key);
-      return { functionName,file,line,selfUs:us,percent:Math.round(us/totalUs*10000)/100 };
-    }) };
+    topSelf: top(totals,'selfUs',40), topInclusive: top(inclusive,'inclusiveUs',80) };
 }
 
 async function inspectorSession(endpoint, expectedPid, operation) {
@@ -156,8 +172,15 @@ async function discover() {
   }
 }
 
-async function health(expected) {
-  const r = await fetch('http://127.0.0.1:8080/health',{signal:AbortSignal.timeout(5000)});
+// A saturated engine is what this tool exists to measure, and it can answer
+// /health late (2026-12-22: one 5 s miss after the inspector had closed threw a
+// finished sample away). Three bounded asks; a wrong identity is never re-asked.
+export async function health(expected, { ask = fetch, attempts = 3, timeoutMs = 6000 } = {}) {
+  let r;
+  for (let i=1; !r; i++) {
+    try { r = await ask('http://127.0.0.1:8080/health',{signal:AbortSignal.timeout(timeoutMs)}); }
+    catch { if (i >= attempts) throw new Error('health_no_answer'); await delay(250); }
+  }
   if (!r.ok) throw new Error('health_unavailable');
   const h = await r.json();
   if (!h.version || h.releaseSha !== expected || !expected.startsWith(h.version) || h.status !== 'ok' || !h.instanceId
@@ -168,7 +191,7 @@ async function health(expected) {
 export async function main(expected) {
   if (!/^[a-f0-9]{40}$/.test(expected || '')) throw new Error('expected_sha_refused');
   const cmd = readFileSync('/proc/1/cmdline','utf8').split('\0').filter(Boolean);
-  if (!cmd[0]?.endsWith('node') || cmd[1] !== 'dist/index.js' || cmd.length !== 2) throw new Error('engine_process_refused');
+  if (!isEngineProcess(cmd)) throw new Error('engine_process_refused');
   const before = await health(expected);
   const sample = await collectOwnedInspector(1, {
     discoverTarget: discover,
@@ -184,7 +207,7 @@ export async function main(expected) {
 
 // Only fixed refusal codes may leave the CLI; exception payloads may contain URLs.
 const refusalCodes = new Set([
-  'expected_sha_refused', 'engine_process_refused', 'health_unavailable',
+  'expected_sha_refused', 'engine_process_refused', 'health_unavailable', 'health_no_answer',
   'engine_identity_refused', 'inspector_already_active', 'inspector_open_unknown_no_retry',
   'profile_target_refused', 'profile_pid_mismatch', 'inspector_connect_failed',
   'inspector_connect_timeout', 'inspector_disconnected', 'inspector_command_refused',

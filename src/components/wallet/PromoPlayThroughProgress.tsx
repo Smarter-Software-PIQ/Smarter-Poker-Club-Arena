@@ -33,10 +33,7 @@ export function PromoPlayThroughFigure({
   const active = hasActivePromoPlayThrough(summary);
   const percent = activePromoPercent(summary);
   return (
-    <section
-      className="promo-progress"
-      aria-label={active ? 'Promo Play Through' : 'Chip Restrictions'}
-    >
+    <section className="promo-progress" aria-label={active ? 'Promo Chips' : 'Chip Restrictions'}>
       {active && (
         <div
           className="promo-progress__ring"
@@ -152,10 +149,7 @@ function PromoPlayThroughDetails({
         <span>Next Expiry: {new Date(summary.next_expiry_at).toLocaleDateString()}</span>
       )}
       <span className="promo-progress__freshness">{PROMO_FEE_FRESHNESS_NOTE}</span>
-      <PromoRulesInlineLink
-        label="View Promo Play-Through Rules"
-        className="promo-progress__rules-link"
-      />
+      <PromoRulesInlineLink label="How Promo Chips Work" className="promo-progress__rules-link" />
     </div>
   );
 }

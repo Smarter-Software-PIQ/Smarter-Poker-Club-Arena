@@ -13,7 +13,7 @@ sum(increase(poker_tournament_addon_break_unserved_total[10m])) > 0   severity: 
 Owner rule, October 25, 2026: "EVERY HORSE, IF THEY ARE IN THE TOURNAMENT, AND
 HAVE THE CHIPS AVAILABLE TO ADD ON, SHOULD 100% BE ADDING ON IN EVERY SINGLE
 TOURNAMENT IF THEY ARE STILL HAVE THERE SEAT!" (Midway Free Buys: 90%, owner
-November 4). The 60-second add-on break closed while Horses selected for the
+November 4). The add-on break (60 seconds, or 90 from a 35 chip buy-in since December 22) closed while Horses selected for the
 add-on were still waiting: their purchase was never sent before the deadline,
 or the database refused it because the period closed while it queued. Nothing
 was charged for any of them. They did not add on.
@@ -57,7 +57,7 @@ Two separate things happened on and after December 13:
    off its CPU was up to 96% busy and I/O wait 17 to 45% (3 to 10% before,
    `smarter_private.infra_metric_samples`). In quiet hours the hold is what it
    was (112 ms). This is the larger loss, and no engine setting recovers it:
-   at 231 ms a 60-second break serves about 250 purchases.
+   at 231 ms a 60-second break serves about 250 purchases, a 90-second one about 385.
 2. **Three in flight left the lock idle.** A purchase spends about 240 ms
    outside the lock on a quiet database and about 440 ms on a busy one, so
    three in flight did not always have one waiting: 3 to 46% of commits in

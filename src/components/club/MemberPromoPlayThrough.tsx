@@ -105,9 +105,9 @@ export function MemberPromoPlayThrough({
   return (
     <section
       className="mm-stats"
-      aria-label={activePromo || !summary ? 'Promo Play Through' : 'Chip Restrictions'}
+      aria-label={activePromo || !summary ? 'Promo Chips' : 'Chip Restrictions'}
     >
-      {(activePromo || !summary) && <h3 className="mm-card__title">Promo Play Through</h3>}
+      {(activePromo || !summary) && <h3 className="mm-card__title">Promo Chips</h3>}
       {loading ? (
         <p role="status">Reading Promo Progress...</p>
       ) : summary ? (
@@ -211,7 +211,7 @@ function CashoutRecap({
       </div>
       {showProjection && (
         <div className="mm-stat">
-          <span className="mm-stat__label">Potential Cash Out After Play Through</span>
+          <span className="mm-stat__label">Cash Out After All Fees Are Paid</span>
           <strong className="mm-stat__value">{formatEligible(projectedBalance)}</strong>
         </div>
       )}

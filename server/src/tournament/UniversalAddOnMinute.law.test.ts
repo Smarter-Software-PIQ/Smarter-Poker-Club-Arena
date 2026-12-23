@@ -6,7 +6,7 @@ import { setMaintenanceFrozen } from '../maintenance/freezeState.js';
 
 class Harness extends TournamentManagerBase {
   readonly notices: Array<{ event: string; payload: any }> = [];
-  constructor(minutes: number, early = false) {
+  constructor(minutes: number, early = false, terms: Record<string, unknown> = {}) {
     super('00000000-0000-4000-8000-000000000077', {} as GameServer);
     (this as any).lifecycleEpoch.begin();
     this.running = true;
@@ -19,6 +19,7 @@ class Harness extends TournamentManagerBase {
       addon_cost: 1,
       addon_chips: 10000,
       late_reg_levels: 5,
+      ...terms,
     } as any;
     (this as any).prizePoolFinalized = false;
     (this as any).requestEliminationSweep = vi.fn();
@@ -45,7 +46,7 @@ afterEach(() => {
   setMaintenanceFrozen(false);
 });
 
-describe('the real manager enforces the universal 60-second add-on break', () => {
+describe('the real manager enforces one add-on break per event', () => {
   it.each([1, 5, 10])('uses 60 seconds despite a legacy %s-minute setting', async (minutes) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-25T12:00:00Z'));
@@ -74,6 +75,47 @@ describe('the real manager enforces the universal 60-second add-on break', () =>
     await m.open();
     expect(chain.update).toHaveBeenCalledTimes(1);
     expect(saved.addon_period_ends_at).toBe(end);
+  });
+
+  // Owner, December 22, 2026: "give it 90 seconds for the add on period, only
+  // for tournaments with a 35 chip buy in or higher".
+  it.each([
+    ['Nightly 35K, 31.50 + 3.50', { buy_in_amount: 31.5, buy_in_fee: 3.5 }, {}, 90],
+    ['a 100 chip event', { buy_in_amount: 90, buy_in_fee: 10 }, {}, 90],
+    ['34.99', { buy_in_amount: 31.5, buy_in_fee: 3.49 }, {}, 60],
+    ['a 30 chip satellite', { buy_in_amount: 27, buy_in_fee: 3 }, {}, 60],
+    ['35 Diamonds is not 35 chips', { buy_in_amount: 35, buy_in_fee: 0 }, { diamond: true }, 60],
+    ['3,500 Diamonds is', { buy_in_amount: 3150, buy_in_fee: 350 }, { diamond: true }, 90],
+    ['an early offer', { buy_in_amount: 50, addon_from_start: true }, {}, 60],
+  ])('%s breaks for its own length', async (_name, terms, arena: any, seconds) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-23T02:53:00Z'));
+    setMaintenanceFrozen(false);
+    let saved: any;
+    const chain: any = {
+      update: vi.fn((row: any) => {
+        saved = { ...row, add_on_available: true, prize_pool_finalized: false, status: 'RUNNING' };
+        return chain;
+      }),
+      eq: vi.fn(() => chain),
+      in: vi.fn(() => chain),
+      select: vi.fn(() => chain),
+      maybeSingle: vi.fn(async () => ({ data: saved, error: null })),
+    };
+    vi.spyOn(supabase, 'from').mockReturnValue(chain);
+    const m = new Harness(1, false, terms);
+    (m as any).tournamentClub = arena.diamond
+      ? { asset: 'diamonds', is_platform: true, union_id: null }
+      : { asset: 'chips', is_platform: false, union_id: null };
+    await m.open();
+    const start = Date.parse(saved.addon_period_started_at);
+    const end = Date.parse(saved.addon_period_ends_at);
+    expect(end - start).toBe(seconds * 1000);
+    expect(m.notices.find((n) => n.event === 'ADDON_PERIOD_START')?.payload.durationSeconds).toBe(
+      seconds
+    );
+    // The hold begins with the window, not part-way through it.
+    expect((m as any).addOnBreakStartMs(saved.addon_period_ends_at)).toBe(start);
   });
 
   it('cannot open before the committed entry boundary, even with a legacy early flag', async () => {

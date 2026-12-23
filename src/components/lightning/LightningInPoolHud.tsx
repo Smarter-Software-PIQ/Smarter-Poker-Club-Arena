@@ -2,7 +2,11 @@
  * WAVE 2 LIGHTNING IN-POOL SESSION HUD (2026-12-22).
  *
  * Mounts in TablePage hudUpperRight (empty in Lightning rooms) and provides:
- *  1. Live pool count, session hands, hands/hr pace.
+ *  1. (REMOVED 2026-12-22, owner ruling) The pool counter - players in the
+ *     pool, session hands, hands/hr pace - is INTERNAL ONLY and never renders
+ *     at a table. Pinned by
+ *     tests/lightning/the-lightning-pool-counter-never-shows-at-the-table.law.test.tsx.
+ *     Do not re-add it, or any other pool/pace telemetry, to this HUD.
  *  2. 1-tap seamless Auto-Top-Up toggle (wired to TablePage isAutoRebuyEnabled).
  *  3. 1-tap non-blocking Last Hand mini-replayer drawer (close X, never leaves pool).
  *  4. 1-tap cross-pool sibling quick-add (NLH <-> PLO4 within multi-table limit).
@@ -21,7 +25,7 @@ import {
   type LightningRecentHand,
 } from '../../lightning/lightningSessionApi';
 import { titleCase } from '../../utils/titleCase';
-import { useLightningPoolHealth, useLightningSessionStats } from './useLightningSessionData';
+import { useLightningSessionStats } from './useLightningSessionData';
 import './LightningInPoolHud.css';
 
 export interface LightningInPoolHudProps {
@@ -46,7 +50,6 @@ export function LightningInPoolHud({
   canAddAnotherTable = true,
 }: LightningInPoolHudProps) {
   const { stats } = useLightningSessionStats(poolSessionId, String(handCountRefreshKey), true);
-  const health = useLightningPoolHealth(clusterId, true);
 
   const [onboardingSeen, setOnboardingSeen] = usePlayerPreference<boolean>(
     'TablePage:lightningOnboardingSeen',
@@ -150,8 +153,6 @@ export function LightningInPoolHud({
   }, [savingEveningAlert, setEveningPromptSeen]);
 
   const handsPlayed = stats?.hands ?? 0;
-  const handsPerHour = stats?.handsPerHour ?? null;
-  const poolPlayers = health?.players ?? null;
   const primarySibling = useMemo(
     () => (canAddAnotherTable && siblings.length > 0 ? siblings[0] : null),
     [canAddAnotherTable, siblings]
@@ -163,19 +164,6 @@ export function LightningInPoolHud({
   return (
     <div className="lightning-hud" data-testid="lightning-in-pool-hud">
       <div className="lightning-hud__bar">
-        {poolPlayers !== null ? (
-          <span className="lightning-hud__stat" data-testid="lightning-hud-players">
-            {`${poolPlayers} Playing`}
-          </span>
-        ) : null}
-        <span className="lightning-hud__stat" data-testid="lightning-hud-hands">
-          {`${handsPlayed} ${handsPlayed === 1 ? 'Hand' : 'Hands'}`}
-        </span>
-        {handsPerHour !== null && handsPerHour >= 10 ? (
-          <span className="lightning-hud__stat" data-testid="lightning-hud-pace">
-            {`${Math.round(handsPerHour)}/Hr`}
-          </span>
-        ) : null}
         <button
           type="button"
           className={`lightning-hud__btn${autoTopUpEnabled ? ' lightning-hud__btn--on' : ''}`}

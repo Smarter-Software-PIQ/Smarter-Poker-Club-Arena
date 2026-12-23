@@ -4504,11 +4504,21 @@ export class GameServer {
   private externalShutdownOwnershipBarrier: (() => Promise<void>) | null = null;
   private startTime: number = Date.now();
 
+  private onCashTableWoken(tableId: string, clusterId?: string | null): void {
+    const engine = this.getTableEngine(tableId);
+    engine?.wakeWaitingForPlayers();
+    const rawClusterId = clusterId ?? engine?.getTableInfo()?.cluster_id;
+    const resolvedClusterId = typeof rawClusterId === 'string' ? rawClusterId.trim() : '';
+    if (resolvedClusterId.length > 0) {
+      this.lightningSupervisor.admit(resolvedClusterId);
+    }
+  }
+
   // Server-side services (replaces browser-based DealerPage services)
   private horseFleet = new HorseFleetManager({
     /* Where a horse sits reads the button of the hand being dealt (HorseSeatChoice). */
     buttonSeatOf: (tableId) => this.getTableEngine(tableId)?.getCurrentButtonSeat() ?? null,
-    wakeCashTable: (tableId) => this.getTableEngine(tableId)?.wakeWaitingForPlayers(),
+    wakeCashTable: (tableId, clusterId) => this.onCashTableWoken(tableId, clusterId),
     seatArrivalOf: (tableId, userId, request) =>
       this.getTableEngine(tableId)?.noteSeatArrival(userId, request) ?? null,
   });
@@ -5758,7 +5768,7 @@ export class GameServer {
        * TABLE_DISCOVERY_INTERVAL, so tables the fleet creates late are adopted
        * on the next sweep rather than missed.
        */
-      onWakeCashTable((tableId) => this.getTableEngine(tableId)?.wakeWaitingForPlayers());
+      onWakeCashTable((tableId, clusterId) => this.onCashTableWoken(tableId, clusterId));
       this.launchServerLifecycleJob(this.horseFleet.start(), 'GameServer.horse_fleet_start_failed');
 
       // Slice 6: the cluster lifecycle, beside the fleet, on the leader only.
@@ -15868,7 +15878,11 @@ export class GameServer {
   private *lightningAnchorPresenceReports(): Iterable<PresenceTableReport> {
     for (const engine of this.tableEngines.values()) {
       try {
-        if (!engine.isRunning()) continue;
+        // A tournament table anchors no Cluster (its report always said
+        // clusterId null), and nobody is dealt into a pool on a report from
+        // outside it. Building one per tournament seat, several times a pass,
+        // cost the main thread most in the largest fields (2026-12-22).
+        if (engine.isTournament() || !engine.isRunning()) continue;
         yield engine.lightningPresenceReport();
       } catch (err) {
         reportError(err, 'GameServer.lightning_presence_report_failed');

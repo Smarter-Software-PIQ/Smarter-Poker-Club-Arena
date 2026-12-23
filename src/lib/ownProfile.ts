@@ -148,6 +148,7 @@ interface SelectSpec {
 interface CachedOwnProfileEntry {
   row: Record<string, unknown>;
   fetchedAt: number;
+  generation: number;
 }
 
 interface InFlightOwnProfileEntry {
@@ -362,6 +363,29 @@ function rawOwnProfileDoor(userId: string): ReturnType<typeof nativeOwnProfileDo
   return rpcResult as ReturnType<typeof nativeOwnProfileDoor>;
 }
 
+function writeScopeCache(
+  scope: RpcScopeState,
+  userId: string,
+  row: Record<string, unknown>,
+  generationAtStart: number
+): void {
+  if (scope.generation !== generationAtStart) return;
+  const fetchedAt = Date.now();
+  const existing = scope.cache.get(userId);
+  if (
+    existing &&
+    (existing.generation > generationAtStart ||
+      (existing.generation === generationAtStart && existing.fetchedAt > fetchedAt))
+  ) {
+    return;
+  }
+  scope.cache.set(userId, { row, fetchedAt, generation: generationAtStart });
+  if (scope.cache.size > OWN_PROFILE_CACHE_MAX_USERS) {
+    const oldestKey = scope.cache.keys().next().value;
+    if (oldestKey !== undefined) scope.cache.delete(oldestKey);
+  }
+}
+
 function executeCoalescedOwnProfileRead(
   scope: RpcScopeState,
   userId: string,
@@ -399,6 +423,9 @@ function executeCoalescedOwnProfileRead(
     }
   }
   if (!entry) {
+    if (isFresh) {
+      scope.generation += 1;
+    }
     const controller = new AbortController();
     const generationAtStart = scope.generation;
     const waiters = new Set<symbol>();
@@ -414,12 +441,8 @@ function executeCoalescedOwnProfileRead(
         !error && res?.data && typeof res.data === 'object' && !Array.isArray(res.data)
           ? (res.data as Record<string, unknown>)
           : null;
-      if (!error && data && scope.generation === generationAtStart) {
-        scope.cache.set(userId, { row: data, fetchedAt: Date.now() });
-        if (scope.cache.size > OWN_PROFILE_CACHE_MAX_USERS) {
-          const oldestKey = scope.cache.keys().next().value;
-          if (oldestKey !== undefined) scope.cache.delete(oldestKey);
-        }
+      if (!error && data) {
+        writeScopeCache(scope, userId, data, generationAtStart);
       }
       return { data, error };
     });
@@ -496,42 +519,43 @@ function executeCoalescedOwnProfileRead(
 }
 
 /**
- * Serve a public-column self-read from the `2,000 ms` `ownProfile` L1 cache or
- * coalesce onto an already in-flight `get_my_full_profile` RPC when `userId` is
- * the signed-in owner. Returns `null` when cold, for other users, or when an
- * isolated browser fixture does not mock `get_my_full_profile` (returning null
- * or an error), allowing callers to fall through cleanly to their standard
- * `supabase.from('profiles')` table query.
+ * Synchronous-first lookup of a public-column self-read from the `2,000 ms`
+ * `ownProfile` L1 cache or active in-flight `get_my_full_profile` RPC.
+ * Returns `null` synchronously when cold / non-owner / unmocked so callers
+ * invoke `supabase.from('profiles')` on the exact same synchronous tick without
+ * introducing an extra microtask boundary; returns `{ data, error: null }`
+ * synchronously on warm L1 hit; returns a `Promise` only when coalescing onto
+ * an active in-flight `get_my_full_profile` RPC or rejecting an aborted signal.
  */
-export function readCachedOrInFlightOwnProfile<T = Record<string, unknown>>(
+export function peekCachedOrInFlightOwnProfile<T = Record<string, unknown>>(
   userId: string,
   columns: string,
   callerSignal?: AbortSignal | null
-): Promise<{ data: T; error: null } | null> {
+): { data: T; error: null } | Promise<{ data: T; error: null } | null> | null {
   if (callerSignal?.aborted) {
     return Promise.reject(abortReasonOf(callerSignal));
   }
   if (!userId || !isOwnAuthenticatedUser(userId)) {
-    return Promise.resolve(null);
+    return null;
   }
   const specs = parseSelectSpecs(columns);
-  if (!specs) return Promise.resolve(null);
+  if (!specs) return null;
   const rpcFn = (supabase as unknown as { rpc?: unknown })?.rpc;
   const scope = hasLiveMasterBusInvalidation() ? getRpcScope(rpcFn) : null;
-  if (!scope) return Promise.resolve(null);
+  if (!scope) return null;
 
   const now = Date.now();
   const cached = scope.cache.get(userId);
   if (cached && now >= cached.fetchedAt && now - cached.fetchedAt < OWN_PROFILE_CACHE_TTL_MS) {
-    return Promise.resolve({
+    return {
       data: projectOwnProfileRow(cached.row, specs) as T,
       error: null,
-    });
+    };
   }
 
   const activeEntry = scope.inFlight.get(userId);
   if (!activeEntry) {
-    return Promise.resolve(null);
+    return null;
   }
 
   return new Promise((resolve, reject) => {
@@ -568,6 +592,23 @@ export function readCachedOrInFlightOwnProfile<T = Record<string, unknown>>(
   });
 }
 
+/**
+ * Serve a public-column self-read from the `2,000 ms` `ownProfile` L1 cache or
+ * coalesce onto an already in-flight `get_my_full_profile` RPC when `userId` is
+ * the signed-in owner. Returns `null` when cold, for other users, or when an
+ * isolated browser fixture does not mock `get_my_full_profile` (returning null
+ * or an error), allowing callers to fall through cleanly to their standard
+ * `supabase.from('profiles')` table query.
+ */
+export function readCachedOrInFlightOwnProfile<T = Record<string, unknown>>(
+  userId: string,
+  columns: string,
+  callerSignal?: AbortSignal | null
+): Promise<{ data: T; error: null } | null> {
+  const res = peekCachedOrInFlightOwnProfile<T>(userId, columns, callerSignal);
+  return res instanceof Promise ? res : Promise.resolve(res);
+}
+
 /** The owner door: the signed-in player's own profile row, filtered by id. */
 export function ownProfile(
   userId: string,
@@ -594,6 +635,7 @@ export function ownProfile(
         now >= existing.startedAt &&
         now - existing.startedAt <= OWN_PROFILE_FRESH_COALESCE_MS;
       if (!reusableFresh) {
+        scope.generation += 1;
         scope.inFlight.delete(userId);
       }
     }

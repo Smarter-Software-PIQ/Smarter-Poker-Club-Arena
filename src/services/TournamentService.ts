@@ -47,6 +47,8 @@ import { SPIN_TIERS, SPIN_FREQ_DENOMINATOR } from '../config/spinSpec';
 import { supabase, getAuthUser } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { announceTicketsChanged } from '../hooks/useHeldTicketCount';
+import { invalidateTournamentStandingsCache } from './tournamentStandingsCache';
+import { invalidateTournamentHudSummaryCache } from './readTournamentHudSummary';
 import {
   readTournamentFormat,
   isSeatFirstTournamentFormat,
@@ -328,6 +330,7 @@ export interface TournamentUnregisterResult {
   refundedDiamonds?: number;
   /** The Diamond wallet after the refund, when the receipt carried it. */
   diamondsAfter?: number;
+  tournamentId?: string;
 }
 
 /** A committed refusal is different from an unknown transport outcome. */
@@ -364,6 +367,7 @@ type TournamentUnregisterRpcResponse = {
   asset?: unknown;
   refunded_diamonds?: unknown;
   diamonds_after?: unknown;
+  tournament_id?: unknown;
 };
 
 function unregisterNumber(value: unknown): number | null {
@@ -406,6 +410,9 @@ export function parseTournamentUnregisterResult(
       returnedTicketValue: 0,
       refundedDiamonds,
       ...(diamondsAfter !== null && Number.isSafeInteger(diamondsAfter) ? { diamondsAfter } : {}),
+      ...(typeof response.tournament_id === 'string' && response.tournament_id.length > 0
+        ? { tournamentId: response.tournament_id }
+        : {}),
     };
   }
   const refundedChips = unregisterNumber(response?.refunded_chips);
@@ -423,7 +430,13 @@ export function parseTournamentUnregisterResult(
   ) {
     throw new Error('Tournament unregistration returned an invalid settlement receipt');
   }
-  return { refundedChips, returnedTicketValue };
+  return {
+    refundedChips,
+    returnedTicketValue,
+    ...(typeof response.tournament_id === 'string' && response.tournament_id.length > 0
+      ? { tournamentId: response.tournament_id }
+      : {}),
+  };
 }
 
 type TournamentUnregisterRpcCall = (
@@ -850,7 +863,7 @@ class TournamentService {
       supabase
         .from('tournaments')
         .select(
-          'id, name, club_id, union_id, game_type, variant, tournament_type, format_contract, buy_in_amount, buy_in_fee, starting_chips, max_players, min_players, current_players, status, prize_pool, guaranteed_prize, prize_pool_finalized, blind_structure, payout_structure, payout_depth_percent, payout_percent, late_reg_levels, late_reg_mins, start_time, started_at, ended_at, is_rebuy, is_reentry, rebuy_cost, rebuy_chips, rebuy_levels, add_on_available, addon_cost, addon_chips, addon_levels, addon_from_start, addon_period_started_at, addon_period_ends_at, is_bounty, bounty_amount, bounty_pool, bounty_pool_paid, is_pko, is_mystery_bounty, mystery_bounty_min, mystery_bounty_max, mystery_bounty_profile, mystery_bounty_activation, mystery_bounty_activation_value, mystery_bounty_pool_percent, mystery_bounty_regular_pool_percent, mystery_bounty_top_percent, is_multi_day, total_days, day_number, flight_number, parent_tournament_id, is_private, spin_type, spin_multiplier, is_xmtt, total_rake, created_at, current_level, level_started_at, blind_level_state' +
+          'id, name, club_id, union_id, game_type, variant, tournament_type, format_contract, free_buy, buy_in_amount, buy_in_fee, starting_chips, max_players, min_players, current_players, status, prize_pool, guaranteed_prize, prize_pool_finalized, blind_structure, payout_structure, payout_depth_percent, payout_percent, late_reg_levels, late_reg_mins, start_time, started_at, ended_at, is_rebuy, is_reentry, rebuy_cost, rebuy_chips, rebuy_levels, add_on_available, addon_cost, addon_chips, addon_levels, addon_from_start, addon_period_started_at, addon_period_ends_at, is_bounty, bounty_amount, bounty_pool, bounty_pool_paid, is_pko, is_mystery_bounty, mystery_bounty_min, mystery_bounty_max, mystery_bounty_profile, mystery_bounty_activation, mystery_bounty_activation_value, mystery_bounty_pool_percent, mystery_bounty_regular_pool_percent, mystery_bounty_top_percent, is_multi_day, total_days, day_number, flight_number, parent_tournament_id, is_private, spin_type, spin_multiplier, is_xmtt, total_rake, created_at, current_level, level_started_at, blind_level_state' +
             extra +
             ', short_description, is_vip_only, ban_chat, all_in_or_fold, label_as_new, hide_club_name, action_time_seconds, table_size, accelerated_mtt, addon_break_minutes, big_blind_ante, authorized_to_register, early_bird_enabled, early_bird_chips, bubble_protection, final_table_deal_enabled, restart_every_minutes, synchronized_breaks, on_break, break_started_at, break_ends_at, max_rebuys, max_reentries, is_pinned, satellite_seats, satellite_target_id, satellite_target, ' +
             TOURNAMENT_ARENA_EMBED
@@ -866,7 +879,7 @@ class TournamentService {
         // tournaments themselves; the LOBBY is for joining. BAGGED (multi-day,
         // between days) is listed so a player finds tomorrow's Day 2; every
         // entry control treats it as closed (isTournamentEntryUnavailable).
-        .in('status', ['REGISTERING', 'RUNNING', 'BAGGED'])
+        .in('status', ['REGISTERING', 'LATE_REG', 'LATE_REGISTRATION', 'RUNNING', 'BAGGED'])
         .order('created_at', { ascending: false })
     );
 
@@ -988,7 +1001,7 @@ class TournamentService {
               supabase
                 .from('tournaments')
                 .select(
-                  'id, name, club_id, union_id, game_type, variant, tournament_type, format_contract, buy_in_amount, buy_in_fee, starting_chips, max_players, min_players, current_players, status, prize_pool, guaranteed_prize, prize_pool_finalized, blind_structure, payout_structure, payout_depth_percent, payout_percent, late_reg_levels, late_reg_mins, start_time, started_at, ended_at, is_rebuy, is_reentry, rebuy_cost, rebuy_chips, rebuy_levels, add_on_available, addon_cost, addon_chips, addon_levels, addon_from_start, addon_period_started_at, addon_period_ends_at, is_bounty, bounty_amount, bounty_pool, bounty_pool_paid, is_pko, is_mystery_bounty, mystery_bounty_min, mystery_bounty_max, mystery_bounty_profile, mystery_bounty_activation, mystery_bounty_activation_value, mystery_bounty_pool_percent, mystery_bounty_regular_pool_percent, mystery_bounty_top_percent, is_multi_day, total_days, day_number, flight_number, parent_tournament_id, is_private, spin_type, spin_multiplier, is_xmtt, total_rake, created_at, current_level, level_started_at, blind_level_state' +
+                  'id, name, club_id, union_id, game_type, variant, tournament_type, format_contract, free_buy, buy_in_amount, buy_in_fee, starting_chips, max_players, min_players, current_players, status, prize_pool, guaranteed_prize, prize_pool_finalized, blind_structure, payout_structure, payout_depth_percent, payout_percent, late_reg_levels, late_reg_mins, start_time, started_at, ended_at, is_rebuy, is_reentry, rebuy_cost, rebuy_chips, rebuy_levels, add_on_available, addon_cost, addon_chips, addon_levels, addon_from_start, addon_period_started_at, addon_period_ends_at, is_bounty, bounty_amount, bounty_pool, bounty_pool_paid, is_pko, is_mystery_bounty, mystery_bounty_min, mystery_bounty_max, mystery_bounty_profile, mystery_bounty_activation, mystery_bounty_activation_value, mystery_bounty_pool_percent, mystery_bounty_regular_pool_percent, mystery_bounty_top_percent, is_multi_day, total_days, day_number, flight_number, parent_tournament_id, is_private, spin_type, spin_multiplier, is_xmtt, total_rake, created_at, current_level, level_started_at, blind_level_state' +
                     extra +
                     ', short_description, is_vip_only, ban_chat, all_in_or_fold, label_as_new, hide_club_name, action_time_seconds, table_size, accelerated_mtt, addon_break_minutes, big_blind_ante, authorized_to_register, early_bird_enabled, early_bird_chips, bubble_protection, final_table_deal_enabled, restart_every_minutes, synchronized_breaks, on_break, break_started_at, break_ends_at, max_rebuys, max_reentries, is_pinned, satellite_seats, satellite_target_id, satellite_target'
                 )
@@ -1000,8 +1013,8 @@ class TournamentService {
                 // ClubHomePage was fixed the same day; this service was missed,
                 // which left the two lobbies disagreeing.
                 .neq('club_id', resolvedId) // Avoid duplicates (host club already included above)
-                // Same lobby fix as the club query above, BAGGED included.
-                .in('status', ['REGISTERING', 'RUNNING', 'BAGGED'])
+                // Same lobby fix as the club query above, LATE_REG and BAGGED included.
+                .in('status', ['REGISTERING', 'LATE_REG', 'LATE_REGISTRATION', 'RUNNING', 'BAGGED'])
                 .order('created_at', { ascending: false })
           );
 
@@ -2206,6 +2219,8 @@ class TournamentService {
         announceTicketsChanged();
       }
       announceDiamondRefund(result);
+      invalidateTournamentStandingsCache(result.tournamentId);
+      invalidateTournamentHudSummaryCache(result.tournamentId);
       return result;
     });
   }
@@ -2849,6 +2864,8 @@ class TournamentService {
         return { newStack, tableId: receipt.table_id, seatNumber: Number(receipt.seat_number) };
       }
     );
+    invalidateTournamentStandingsCache(tournamentId);
+    invalidateTournamentHudSummaryCache(tournamentId);
     masterBus.emit('BALANCE_UPDATED', { source: 'tournament_rebuy', userId });
 
     /* The browser-side "broadcast rebuy event" that used to sit here was
@@ -2953,6 +2970,8 @@ class TournamentService {
         return confirmedTournamentPurchaseStack(data, 'addon');
       }
     );
+    invalidateTournamentStandingsCache(tournamentId);
+    invalidateTournamentHudSummaryCache(tournamentId);
     masterBus.emit('BALANCE_UPDATED', { source: 'tournament_addon', userId });
 
     /* The browser-side add-on broadcast was removed with the rebuy one
