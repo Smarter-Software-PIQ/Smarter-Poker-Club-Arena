@@ -136,7 +136,7 @@ export interface RequestAgentUpgradeResult {
 export interface OwnerPendingAgentRequest {
   id: string;
   userId: string;
-  username: string;
+  playerName: string;
   referralCountAtRequest: number;
   requestedCommissionRate: number;
   status: string;
@@ -508,7 +508,7 @@ export async function getClubReferralOwnerOverview(
       pendingRequests: rawReqs.map((r: Record<string, unknown>) => ({
         id: String(r.id ?? ''),
         userId: String(r.user_id ?? ''),
-        username: String(r.username ?? 'Player'),
+        playerName: String(r.username ?? 'Player'),
         referralCountAtRequest: Math.trunc(toNumber(r.referral_count_at_request)),
         requestedCommissionRate: toNumber(r.requested_commission_rate) || 0.4,
         status: String(r.status ?? 'pending'),

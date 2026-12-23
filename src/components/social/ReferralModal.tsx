@@ -8,6 +8,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { shareLink, writeClipboard } from '../../lib/share';
+import { csvEscape, downloadCsv } from '../../utils/downloadCsv';
 import { masterBus } from '../../core/MasterBus';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { compactChips } from '../../utils/format';
@@ -320,9 +321,9 @@ export function ReferralModal({
     const headers = ['Date', 'Mode', 'Player', 'Gross20Pct', 'YouKept', 'DownlinePaid', 'SplitPct'];
     const rows = summary.recentPayouts.map((p) =>
       [
-        p.createdAt,
-        PAYOUT_MODE_LABELS[p.payoutMode] || p.payoutMode,
-        `"${p.refereeUsername.replace(/"/g, '""')}"`,
+        csvEscape(p.createdAt),
+        csvEscape(PAYOUT_MODE_LABELS[p.payoutMode] || p.payoutMode),
+        csvEscape(p.refereeUsername),
         p.gross20PctAmount.toFixed(2),
         p.referrerAmount.toFixed(2),
         p.refereeAmount.toFixed(2),
@@ -330,13 +331,7 @@ export function ReferralModal({
       ].join(',')
     );
     const csv = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `club-referral-rakeback-${summary.clubId.slice(0, 8)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    void downloadCsv(`club-referral-rakeback-${summary.clubId.slice(0, 8)}.csv`, csv);
   };
 
   const displayedTotalReferrals = summary !== null ? summary.totalReferrals : totalReferrals;

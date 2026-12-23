@@ -329,7 +329,7 @@ describe('Referral details', () => {
         {
           id: 'req-owner-1',
           userId: 'u-9',
-          username: 'Grinder99',
+          playerName: 'Grinder99',
           referralCountAtRequest: 5,
           requestedCommissionRate: 0.4,
           status: 'pending',
