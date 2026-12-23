@@ -17,7 +17,7 @@
  * THIS LAW FAILS WHEN, in the newest definition of each function:
  *   1. a table feature decides VIP for itself again instead of asking;
  *   2. the entitlement family writes anything but its own two tables;
- *   3. the week stops being 168 hours, or the recorder can raise or wait;
+ *   3. the week can start before fn_vip_trial_open() turned it on, stops being 168 hours, or the recorder can raise or wait;
  *   4. a later migration records the week from anywhere but the listed
  *      readers. A trigger or a buy-in that called it would put the week in the
  *      path of a seat.
@@ -139,6 +139,37 @@ describe('the free week gives features and nothing else', () => {
 
   it('lasts 168 hours from the first seat', () => {
     expect(newest.get('fn_vip_trial_window')).toContain("v_first + interval '168 hours'");
+  });
+});
+
+describe('the free week is off until a migration turns it on', () => {
+  const install = strip(readFileSync(join(MIGRATIONS, files[0]), 'utf8'));
+
+  it('installs off, and the switch takes no date and no caller', () => {
+    expect(files[0].startsWith(FROM)).toBe(true);
+    expect(install).toContain(
+      'INSERT INTO public.vip_trial_program (id, opened_at) VALUES (true, NULL);'
+    );
+    expect(newest.get('fn_vip_trial_open')).toMatch(
+      /fn_vip_trial_open\(\)[\s\S]*SET opened_at = COALESCE\(opened_at, now\(\)\)/
+    );
+    expect(install).toContain(
+      'REVOKE ALL ON FUNCTION public.fn_vip_trial_open() FROM PUBLIC, anon, authenticated, service_role;'
+    );
+  });
+
+  it('no migration sets the date any other way', () => {
+    for (const file of files) {
+      const code = strip(readFileSync(join(MIGRATIONS, file), 'utf8'));
+      const updates = [...code.matchAll(/UPDATE\s+public\.vip_trial_program[^;$]*/gi)];
+      expect(updates.length, file).toBe(file === files[0] ? 1 : 0);
+    }
+  });
+
+  it('only a seat after the switch counts', () => {
+    const text = newest.get('fn_vip_trial_first_seat')!;
+    expect(text).toContain('s.joined_at > g.opened_at');
+    expect(text).toContain('c.opened_at > g.opened_at');
   });
 });
 

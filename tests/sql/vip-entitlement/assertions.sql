@@ -31,16 +31,43 @@ CREATE FUNCTION pg_temp.used(p uuid, f text, k text, n integer) RETURNS void LAN
 
 DO $$
 DECLARE
-  opened timestamptz := (SELECT opened_at FROM public.vip_trial_program);
-  t0 timestamptz; a uuid; b uuid; c uuid; r jsonb; e record; m record; req uuid; n integer;
+  opened timestamptz; t0 timestamptz; a uuid; b uuid; c uuid; r jsonb; e record; m record; req uuid; n integer;
 BEGIN
   PERFORM pg_temp.as_engine();
 
-  -- Before the opening, and before the first seat.
+  -- Off at install: seats are taken, and nobody's week starts.
   a := pg_temp.player(1);
-  PERFORM pg_temp.sit(a, opened - interval '1 second');
+  ASSERT (SELECT opened_at IS NULL FROM public.vip_trial_program);
+  PERFORM pg_temp.sit(a, now() - interval '1 hour');
+  ASSERT pg_temp.state(a) = 'none' AND pg_temp.why(a) = 'not_open', pg_temp.why(a);
+  ASSERT NOT public.fn_vip_trial_record(a);
+  SELECT * INTO e FROM public.fn_time_bank_allowance_v2(ARRAY[a]);
+  ASSERT e.vip_seconds_remaining = 0, row_to_json(e)::text;
+  r := public.fn_consume_rabbit_hunt_v2(a, gen_random_uuid());
+  ASSERT r->>'source' = 'diamonds' AND (r->>'diamonds_spent')::int = 5, r::text;
+  ASSERT NOT EXISTS (SELECT 1 FROM public.vip_trials) AND NOT EXISTS (SELECT 1 FROM public.vip_trial_identities);
+  RAISE NOTICE 'ok with the switch off a seated player has no week and pays as before';
+
+  -- A pass does not wait for the switch.
+  INSERT INTO public.premium_feature_access (user_id, feature_key, expires_at, diamonds_spent)
+  VALUES (a, 'daily_unlock_all', now() + interval '1 hour', 150);
+  ASSERT pg_temp.state(a) = 'pass';
+  DELETE FROM public.premium_feature_access;
+  RAISE NOTICE 'ok a pass works with the switch off';
+
+  -- Turned on once, now, whatever is asked; the seat already taken does not count.
+  opened := public.fn_vip_trial_open();
+  ASSERT opened = now() AND public.fn_vip_trial_open() = opened;
   ASSERT pg_temp.state(a) = 'none' AND pg_temp.why(a) = 'not_started', pg_temp.why(a);
-  RAISE NOTICE 'ok a seat taken before the opening starts nothing';
+  PERFORM pg_temp.sit(a, opened);
+  ASSERT pg_temp.why(a) = 'not_started';
+  PERFORM pg_temp.sit(a, opened + interval '1 microsecond');
+  ASSERT (SELECT status = 'started' AND started_at = opened + interval '1 microsecond' FROM public.fn_vip_trial_window(a));
+  ASSERT NOT has_function_privilege('service_role', 'public.fn_vip_trial_open()', 'execute')
+     AND NOT has_table_privilege('service_role', 'public.vip_trial_program', 'update');
+  DELETE FROM public.fixture_diamond_charges;
+  DELETE FROM public.digital_purchase_receipts;
+  RAISE NOTICE 'ok the switch turns on once and only a later seat starts a week';
 
   UPDATE public.vip_trial_program SET opened_at = now() - interval '60 days';
   DELETE FROM public.table_seats;

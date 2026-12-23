@@ -26,9 +26,21 @@ writing `is_vip`, and everything that pays a member (chips, Diamonds) follows th
   the month, so a week that crosses a month end is not refilled and a new pass does not start used up. Receipts say
   `vip_trial` or `vip_pass`.
 
+## Off Until It Is Turned On
+
+`vip_trial_program.opened_at` is NULL at install, and while it is no week can start: a seated player without VIP is served
+and charged as before. A migration of its own turns it on, once, when the engine and the client read the answer:
+
+```sql
+SELECT public.fn_vip_trial_open();
+```
+
+It takes no date, a second call changes nothing, and no client role may run it. Only a seat taken after that moment starts
+a week. Everything else here (passes, the nine readers) works from install.
+
 ## The Free Week
 
-Seven days (168 hours) from the first seat of any kind after the migration installs. 125 rabbit hunts, 125 throwables,
+Seven days (168 hours) from the first seat of any kind after the switch. 125 rabbit hunts, 125 throwables,
 1,000 time bank seconds: a quarter of `fn_vip_monthly_allowances()`. One a person: an account that shares a verified
 phone or a device with one that had a week, or held VIP, gets none. An account with neither a verified phone nor a known
 device waits; its week still counts from its first seat. Nothing writes `profiles`, a subscription, a chip, a Diamond or a

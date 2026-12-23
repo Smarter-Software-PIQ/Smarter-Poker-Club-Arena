@@ -18,8 +18,13 @@
 -- a chip, a Diamond or a cosmetic, so the free week and a pass cannot give
 -- what only a paid card gives.
 --
+-- THE FREE FIRST WEEK IS OFF WHEN THIS INSTALLS. vip_trial_program.opened_at is
+-- NULL, and while it is nobody can start a week. A later migration of its own,
+-- SELECT public.fn_vip_trial_open();
+-- turns it on once the engine and the client read this answer.
+--
 -- THE FREE FIRST WEEK (owner ruling, December 22, 2026). Seven days to the
--- second from the player's first seat, of any kind, after this file installs. A
+-- second from the player's first seat, of any kind, after the switch. A
 -- quarter of a VIP month: 125 rabbit hunts, 125 throwables, 1,000 time bank
 -- seconds, on a count of its own. One a person (verified phone or device), and
 -- never for anyone who has held VIP.
@@ -37,7 +42,10 @@
 -- which fn_purchase_premium_pass writes (20261223063806). Neither file needs
 -- the other installed first.
 --
--- LOCKS: none on any existing table. Three tables and ten functions are created,
+-- INDEX: premium_feature_access had none but its primary key and is now read by
+--   player on every answer. Built CONCURRENTLY before the transaction (one row,
+--   2026-12-23).
+-- LOCKS: none on any existing table. Three tables and eleven functions are created,
 --   nine function bodies are replaced.
 -- MONEY: no balance, ledger row or price is read or written.
 -- ROLLBACK: a new migration that restores the nine bodies. Keep vip_trials and
@@ -53,7 +61,11 @@
 -- @replaces-md5: public.fn_purchase_feature_v2(uuid,text,uuid)=856eb7194d29bae660d0f05becf14ffd
 -- @replaces-md5: public.sp_theme_asset_is_owned(uuid,text,text)=fb18a3768eb47adff5327ec9279abb89
 -- @live-proof: md5(pg_get_functiondef('public.fn_consume_rabbit_hunt_v2(uuid,uuid)'::regprocedure)) = '304487d5c9f4b315bdf7b99a5d7f5fb3' AND md5(pg_get_functiondef('public.fn_rabbit_hunt_charge_preview()'::regprocedure)) = 'a788dc561345bcc4e243978cbebd3b3b' AND md5(pg_get_functiondef('public.fn_reveal_rabbit_hunt(uuid,bigint)'::regprocedure)) = '09a6f373e43447b2618c5289e4ea9cb4' AND md5(pg_get_functiondef('public.fn_use_throwable_v2(text,uuid)'::regprocedure)) = 'afd71f8e113f88c4b4f6f3c274c3c321' AND md5(pg_get_functiondef('public.fn_consume_time_bank(uuid,integer,uuid)'::regprocedure)) = 'f8744b71db3d37927c075602351ead57' AND md5(pg_get_functiondef('public.fn_time_bank_allowance_v2(uuid[])'::regprocedure)) = '43fc7dbbd1ded9fbe6f5ea953e3e686b' AND md5(pg_get_functiondef('public.fn_time_bank_allowance(uuid[])'::regprocedure)) = 'ae5856ad2aa9652815a68447707a8f14' AND md5(pg_get_functiondef('public.fn_purchase_feature_v2(uuid,text,uuid)'::regprocedure)) = '5252cf01d90355527fdb1d9c1d1d8808' AND md5(pg_get_functiondef('public.sp_theme_asset_is_owned(uuid,text,text)'::regprocedure)) = '758f488132cb0992050d5b26b68124a0'
--- @live-proof: (SELECT count(*) = 1 FROM public.vip_trial_program) AND NOT has_function_privilege('authenticated', 'public.fn_vip_entitlement(uuid,timestamptz)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_my_vip_entitlement()', 'EXECUTE') AND has_function_privilege('authenticated', 'public.fn_my_vip_entitlement()', 'EXECUTE') AND NOT has_table_privilege('authenticated', 'public.vip_trials', 'SELECT')
+-- @live-proof: (SELECT count(*) = 1 FROM public.vip_trial_program) AND NOT has_function_privilege('authenticated', 'public.fn_vip_entitlement(uuid,timestamptz)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_my_vip_entitlement()', 'EXECUTE') AND has_function_privilege('authenticated', 'public.fn_my_vip_entitlement()', 'EXECUTE') AND NOT has_table_privilege('authenticated', 'public.vip_trials', 'SELECT') AND NOT has_function_privilege('service_role', 'public.fn_vip_trial_open()', 'EXECUTE')
+-- @live-proof: EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid = to_regclass('public.premium_feature_access_player_expiry_idx') AND i.indisvalid AND i.indisready)
+
+CREATE INDEX CONCURRENTLY IF NOT EXISTS premium_feature_access_player_expiry_idx
+  ON public.premium_feature_access (user_id, expires_at DESC);
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -89,10 +101,10 @@ END $preimage$;
 -- ---------------------------------------------------------------------------
 CREATE TABLE public.vip_trial_program (
   id boolean PRIMARY KEY DEFAULT true CHECK (id),
-  opened_at timestamptz NOT NULL DEFAULT now()
+  opened_at timestamptz
 );
 COMMENT ON TABLE public.vip_trial_program IS
-  'One row: when the free first week opened. A seat taken before opened_at never starts a week.';
+  'One row, the switch of the free first week. opened_at NULL: off, nobody can start a week. Turned on once, by a migration that calls fn_vip_trial_open(). A seat taken before opened_at never starts a week.';
 
 CREATE TABLE public.vip_trials (
   user_id uuid PRIMARY KEY,
@@ -122,7 +134,23 @@ REVOKE ALL ON TABLE public.vip_trial_program, public.vip_trials, public.vip_tria
 GRANT SELECT ON TABLE public.vip_trial_program, public.vip_trials, public.vip_trial_identities
   TO service_role;
 
-INSERT INTO public.vip_trial_program (id, opened_at) VALUES (true, now());
+-- Off. Installing this file starts nobody's week.
+INSERT INTO public.vip_trial_program (id, opened_at) VALUES (true, NULL);
+
+-- The switch. It takes no date, so it cannot be set back over seats already
+-- taken, and once on it does not move. No role but the owner may run it: a
+-- reviewed migration is the only way to turn the week on.
+CREATE FUNCTION public.fn_vip_trial_open()
+ RETURNS timestamptz
+ LANGUAGE sql
+ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+AS $function$
+  UPDATE public.vip_trial_program SET opened_at = COALESCE(opened_at, now()) WHERE id
+  RETURNING opened_at
+$function$;
+COMMENT ON FUNCTION public.fn_vip_trial_open() IS
+  'Turns the free first week on, once. A week can start only from a seat taken after this moment. Run it from a migration of its own, when the engine and the client read fn_vip_entitlement.';
+REVOKE ALL ON FUNCTION public.fn_vip_trial_open() FROM PUBLIC, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- 2. The free first week, worked out from what the database already holds.
@@ -181,9 +209,9 @@ AS $function$
   -- by the next player, so the cash session, which is not, is read as well.
   SELECT LEAST(
     (SELECT min(s.joined_at) FROM public.table_seats s
-      WHERE s.user_id = p_user_id AND s.joined_at >= g.opened_at),
+      WHERE s.user_id = p_user_id AND s.joined_at > g.opened_at),
     (SELECT min(c.opened_at) FROM public.cash_player_session c
-      WHERE c.player_id = p_user_id AND c.opened_at >= g.opened_at))
+      WHERE c.player_id = p_user_id AND c.opened_at > g.opened_at))
     FROM public.vip_trial_program g
 $function$;
 
@@ -204,6 +232,11 @@ BEGIN
   SELECT t.started_at, t.ends_at INTO v_row FROM public.vip_trials t WHERE t.user_id = p_user_id;
   IF FOUND THEN
     RETURN QUERY SELECT 'recorded'::text, v_row.started_at, v_row.ends_at;
+    RETURN;
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM public.vip_trial_program g WHERE g.opened_at <= now()) THEN
+    RETURN QUERY SELECT 'not_open'::text, NULL::timestamptz, NULL::timestamptz;
     RETURN;
   END IF;
 
@@ -1900,6 +1933,11 @@ BEGIN
      OR public.fn_vip_trial_record(gen_random_uuid()) THEN
     RAISE EXCEPTION 'nobody was given an entitlement';
   END IF;
+  IF (SELECT w.status FROM public.fn_vip_trial_window(gen_random_uuid()) w) IS DISTINCT FROM 'not_open' THEN
+    RAISE EXCEPTION 'the free week is on at install';
+  END IF;
+  -- The rest of the body runs with the switch on; the unwind turns it off.
+  PERFORM public.fn_vip_trial_open();
   IF (SELECT w.status FROM public.fn_vip_trial_window(gen_random_uuid()) w) IS DISTINCT FROM 'identity_unknown' THEN
     RAISE EXCEPTION 'nobody was given a free week';
   END IF;
@@ -2009,6 +2047,14 @@ BEGIN
       RAISE EXCEPTION 'vip-entitlement-20261223: a client role can reach %', v_table;
     END IF;
   END LOOP;
+  IF (SELECT g.opened_at FROM public.vip_trial_program g) IS NOT NULL
+     OR has_function_privilege('service_role', 'public.fn_vip_trial_open()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'vip-entitlement-20261223: the free week is on, or a client role can turn it on';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_index i
+                  WHERE i.indexrelid = to_regclass('public.premium_feature_access_player_expiry_idx') AND i.indisvalid) THEN
+    RAISE EXCEPTION 'vip-entitlement-20261223: premium_feature_access_player_expiry_idx is missing or invalid';
+  END IF;
   IF public.fn_vip_entitlement_features('trial')->>'membership_value' <> 'false'
      OR public.fn_vip_entitlement_features('pass')->>'vip_crest' <> 'false'
      OR public.fn_vip_entitlement_features(NULL)->>'rabbit_hunt' <> 'false' THEN

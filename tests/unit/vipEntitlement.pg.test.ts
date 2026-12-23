@@ -98,7 +98,7 @@ it('answers who is VIP, on the free week or on a pass from one place, and the se
     file('tests/sql/vip-entitlement/preimage.sql');
     file(MIGRATION);
     expect(file('tests/sql/vip-entitlement/assertions.sql').match(/NOTICE: {2}ok /g)).toHaveLength(
-      24
+      26
     );
 
     /** One connection of its own; resolves with what it printed and how long it took. */

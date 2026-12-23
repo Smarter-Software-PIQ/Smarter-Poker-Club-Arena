@@ -2,6 +2,7 @@
   "_owner": "20261223065216_the_first_week_is_free_and_one_function_answers_who_is_vip.sql",
   "tables": ["vip_trial_program", "vip_trials", "vip_trial_identities"],
   "functions": [
+    "fn_vip_trial_open",
     "fn_vip_ever_held",
     "fn_vip_trial_identity_keys",
     "fn_vip_trial_first_seat",
