@@ -25,12 +25,11 @@
   margin-inline: auto;
   min-height: 100%;
   padding: 12px 14px var(--bottom-nav-clearance, 112px);
-  background:
-    radial-gradient(ellipse 85% 320px at 50% 0%, rgba(18, 62, 118, 0.34), transparent 72%),
-    linear-gradient(180deg, #070d19 0%, #050911 45%, #04070e 100%);
+  background-color: #060b14;
   color: var(--lb-text-primary);
   box-sizing: border-box;
   overflow-x: clip;
+  position: relative;
 }
 
 .leaderboard-page.has-sticky-prize-bar {
@@ -188,8 +187,8 @@
   align-items: center;
   gap: 7px;
   max-width: 100%;
-  min-height: 36px;
-  padding: 5px 14px;
+  height: 38px;
+  padding: 0 14px;
   border-radius: 999px;
   background: linear-gradient(180deg, rgba(20, 34, 58, 0.94) 0%, rgba(10, 18, 34, 0.96) 100%);
   border: 1px solid rgba(148, 178, 214, 0.34);
@@ -276,6 +275,16 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.leaderboard-page .lb-control-actions {
+  min-height: 44px;
+}
+
+@media (max-width: 720px) {
+  .leaderboard-page .lb-control-actions {
+    flex-basis: 100%;
+  }
 }
 
 .leaderboard-page .leaderboard-tabs,
@@ -545,6 +554,9 @@
   font-size: 11px;
   color: var(--lb-text-muted);
   letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .leaderboard-page .lb-position-warning {
@@ -650,14 +662,17 @@
 
 .leaderboard-page .lb-standing-footer {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 6px 10px;
-  padding: 9px 14px;
+  gap: 6px 8px;
+  min-height: 38px;
+  padding: 9px 10px;
   background: rgba(5, 11, 21, 0.78);
   border-top: 1px solid rgba(148, 178, 214, 0.18);
-  font-size: 12px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .leaderboard-page .lb-telemetry-item {
@@ -968,13 +983,21 @@
 
 .leaderboard-page .lb-live-rail {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 12px;
+  gap: 6px 10px;
+  min-height: 34px;
   font-size: 11px;
   color: var(--lb-text-muted);
   padding-inline: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.leaderboard-page .lb-window-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .leaderboard-page .lb-period-stepper {
@@ -1086,10 +1109,11 @@
   min-height: 64px;
   padding: 10px 14px 10px 12px;
   border-radius: 12px;
-  background: linear-gradient(180deg, rgba(16, 28, 48, 0.9) 0%, rgba(10, 18, 34, 0.95) 100%);
+  background-color: #0d182b;
   border: 1px solid rgba(148, 178, 214, 0.24);
   box-shadow:
-    inset 0 1px 0 rgba(226, 240, 255, 0.12),
+    inset 0 1px 0 rgba(226, 240, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
     0 6px 16px rgba(0, 0, 0, 0.42);
   cursor: pointer;
   margin-bottom: 8px;
@@ -1113,46 +1137,34 @@
 
 /* Rank #1 Gold Metallic Row */
 .leaderboard-page .podium-rank-1 {
-  background: linear-gradient(
-    90deg,
-    rgba(138, 98, 24, 0.42) 0%,
-    rgba(64, 48, 18, 0.58) 38%,
-    rgba(22, 28, 42, 0.92) 100%
-  );
+  background-color: #262115;
   border-color: rgba(240, 194, 89, 0.62);
   box-shadow:
     inset 4px 0 0 #f5c85c,
     inset 0 1px 0 rgba(255, 236, 178, 0.28),
+    inset 44px 0 48px -20px rgba(240, 194, 89, 0.28),
     0 8px 22px rgba(0, 0, 0, 0.52);
 }
 
 /* Rank #2 Silver Metallic Row */
 .leaderboard-page .podium-rank-2 {
-  background: linear-gradient(
-    90deg,
-    rgba(120, 142, 168, 0.36) 0%,
-    rgba(42, 54, 72, 0.62) 38%,
-    rgba(16, 26, 44, 0.92) 100%
-  );
+  background-color: #192333;
   border-color: rgba(203, 216, 230, 0.56);
   box-shadow:
     inset 4px 0 0 #dce7f2,
     inset 0 1px 0 rgba(240, 248, 255, 0.24),
+    inset 44px 0 48px -20px rgba(203, 216, 230, 0.24),
     0 8px 22px rgba(0, 0, 0, 0.5);
 }
 
 /* Rank #3 Bronze Metallic Row */
 .leaderboard-page .podium-rank-3 {
-  background: linear-gradient(
-    90deg,
-    rgba(136, 76, 36, 0.4) 0%,
-    rgba(62, 36, 20, 0.58) 38%,
-    rgba(18, 25, 40, 0.92) 100%
-  );
+  background-color: #241914;
   border-color: rgba(222, 143, 82, 0.58);
   box-shadow:
     inset 4px 0 0 #e69758,
     inset 0 1px 0 rgba(255, 214, 180, 0.22),
+    inset 44px 0 48px -20px rgba(222, 143, 82, 0.28),
     0 8px 22px rgba(0, 0, 0, 0.5);
 }
 
@@ -1247,8 +1259,8 @@
 }
 
 .leaderboard-page .entry-vip-tag {
-  background: linear-gradient(180deg, rgba(240, 194, 89, 0.28), rgba(154, 110, 26, 0.34));
-  border: 1px solid rgba(240, 194, 89, 0.6);
+  background-color: #2e2412;
+  border: 1px solid rgba(240, 194, 89, 0.65);
   color: #fae098;
 }
 
@@ -1419,9 +1431,9 @@
   padding: 12px 14px;
   margin-bottom: 8px;
   border-radius: 12px;
-  background: linear-gradient(180deg, rgba(16, 28, 48, 0.9), rgba(10, 18, 34, 0.95));
+  background-color: #0d182b;
   border: 1px solid rgba(148, 178, 214, 0.24);
-  box-shadow: inset 0 1px 0 rgba(226, 240, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(226, 240, 255, 0.14);
 }
 
 .leaderboard-page .stats-cell {
