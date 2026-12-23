@@ -3,7 +3,6 @@ import LegalDocumentLayout, {
 } from '../../components/legal/LegalDocumentLayout';
 import { TERMS_LAST_UPDATED } from '../../components/legal/legalDates';
 import { PROMO_PLAY_THROUGH_TERMS } from '../../components/legal/promoPlayThroughTerms';
-import { AI_OPPONENTS_DISCLOSURE } from '../../components/legal/aiOpponentsDisclosure';
 
 const SECTIONS: LegalDocumentSection[] = [
   {
@@ -73,11 +72,6 @@ const SECTIONS: LegalDocumentSection[] = [
         Players. Violation Of Fair Play Rules May Result In Account Suspension Or Termination.
       </p>
     ),
-  },
-  {
-    id: 'ai-opponents',
-    title: 'AI Opponents',
-    content: <p>{AI_OPPONENTS_DISCLOSURE}</p>,
   },
   {
     id: 'content-conduct',
