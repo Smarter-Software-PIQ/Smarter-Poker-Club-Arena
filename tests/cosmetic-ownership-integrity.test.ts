@@ -50,10 +50,8 @@ const USER = '47965354-0e56-43ef-931c-ddaab82af765';
  *   select feature, diamond_cost, diamond_cost_without_vip, usage_type from feature_pricing;
  */
 const PRODUCTION_PRICES: Record<string, { cost: number; without: number; usageType: string }> = {
-  auto_time_bank: { cost: 0, without: 30, usageType: 'per_session' },
   club_creation: { cost: 100, without: 100, usageType: 'permanent' },
   emoji_pack: { cost: 200, without: 200, usageType: 'permanent' },
-  offline_protection: { cost: 0, without: 20, usageType: 'per_session' },
   rabbit_hunt: { cost: 5, without: 10, usageType: 'per_use' },
   show_stack_bb: { cost: 0, without: 0, usageType: 'per_session' },
   tag_pack: { cost: 200, without: 200, usageType: 'permanent' },
@@ -180,7 +178,7 @@ describe('loadFeaturePricing', () => {
       error: null,
     });
     await loadFeaturePricing(true);
-    expect(reported.join(' ')).toContain('auto_time_bank: advertised at 30, not for sale');
+    expect(reported.join(' ')).toContain('time_bank_seconds: advertised at 15, not for sale');
   });
 
   it('keeps the cached table when the read fails, and says so', async () => {

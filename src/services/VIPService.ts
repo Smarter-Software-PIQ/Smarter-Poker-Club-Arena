@@ -92,8 +92,6 @@ export interface FeatureAccess {
 export type VIPFeature =
   | 'rabbit_hunt'
   | 'show_stack_bb'
-  | 'offline_protection'
-  | 'auto_time_bank'
   | 'time_bank_seconds'
   | 'throwable'
   | 'theme_unlock'
@@ -109,8 +107,6 @@ export type VIPFeature =
 const LIFETIME_INCLUDED_FEATURES = new Set<VIPFeature>([
   'rabbit_hunt',
   'show_stack_bb',
-  'offline_protection',
-  'auto_time_bank',
   'time_bank_seconds',
   'throwable',
   'emoji_pack',
@@ -165,9 +161,8 @@ const LIFETIME_INCLUDED_FEATURES = new Set<VIPFeature>([
  *                        in `throw_usage` and only charges past the
  *                        allowance.
  *
- * The three booleans are features a VIP does not pay for. A non-VIP pays the
- * `costWithoutVip` in FEATURE_PRICING below for offline protection and auto
- * time bank; the stack in big blinds is free for everyone. The finite figures remain the
+ * Auto time bank, offline protection and the stack in big blinds are not here:
+ * every player has them. The finite figures remain the
  * ordinary VIP contract. Lifetime VIP is resolved separately at runtime and
  * receives the newer unlimited digital gameplay entitlement without changing
  * any ordinary VIP cap.
@@ -179,9 +174,6 @@ export const VIP_MONTHLY_ALLOWANCES = {
   emojis: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.emoji_pack,
   tags: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.tag_pack,
   throwables: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.throwable,
-  showStackBB: true,
-  offlineProtection: true,
-  autoTimeBank: true,
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -222,11 +214,9 @@ export const VIP_MONTHLY_ALLOWANCES = {
 // (./featurePricingLoader) re-reads that table at runtime so the next drift corrects itself and is
 // reported instead of sitting silently on the screen.
 //
-// `auto_time_bank` had no row in `feature_pricing` at all while the table
-// settings screen printed "5 D" for it — a price for something the RPC would
-// refuse with "unknown feature". Migration 20260825_feature_pricing_integrity
-// adds it at the advertised 5/per_use, so the printed price became true rather
-// than the product being quietly withdrawn.
+// Auto time bank and offline protection are not sold (owner, 2026-12-23). The
+// purchase did nothing, every player has both, and the server has no price row
+// for either, so it refuses the request.
 
 export interface FeaturePrice {
   /** What a VIP pays when the allowance is spent. */
@@ -251,18 +241,6 @@ export const FEATURE_PRICING: Record<VIPFeature, FeaturePrice> = {
     costWithoutVip: 0,
     usageType: 'per_session',
     description: 'Display Stack In Big Blinds For The Session',
-  },
-  offline_protection: {
-    cost: 0,
-    costWithoutVip: 20,
-    usageType: 'per_session',
-    description: 'Protects Your Stack While Disconnected, For The Session',
-  },
-  auto_time_bank: {
-    cost: 0,
-    costWithoutVip: 30,
-    usageType: 'per_session',
-    description: 'Auto Time Bank For The Session',
   },
   time_bank_seconds: {
     cost: 5,
@@ -637,11 +615,10 @@ class VIPServiceClass {
    * Check if VIP user has remaining quota for feature
    */
   private async checkVIPQuota(userId: string, feature: VIPFeature): Promise<boolean> {
-    // These session features are included for ordinary VIP. Its gameplay
-    // consumables remain finite here; the exact Lifetime bypass is resolved
-    // before this method is reached, while the authoritative decision still
-    // lives in each server function.
-    if (['show_stack_bb', 'offline_protection', 'auto_time_bank'].includes(feature)) {
+    // Free for everyone. Gameplay consumables remain finite here; the exact
+    // Lifetime bypass is resolved before this method is reached, while the
+    // authoritative decision still lives in each server function.
+    if (feature === 'show_stack_bb') {
       return true;
     }
 

@@ -1,4 +1,4 @@
--- Run after the fixtures, the pre-images, the allowances migration and the price migration. Every
+-- Run after the allowance, entitlement and price migrations. Every
 -- charge goes through the installed function and is read back from the diamond debit it made. Every
 -- check prints "ok <what>"; the test counts them.
 \set ON_ERROR_STOP on
@@ -24,7 +24,12 @@ INSERT INTO public.profiles (id, is_vip, vip_tier, vip_expires_at, diamonds) VAL
   ('aaaaaaaa-0000-0000-0000-000000000001', true,  'monthly',  now() + interval '20 days', 1000),
   ('aaaaaaaa-0000-0000-0000-000000000002', true,  'lifetime', now() - interval '1 day', 1000),
   ('aaaaaaaa-0000-0000-0000-000000000003', false, NULL,       NULL, 1000),
-  ('aaaaaaaa-0000-0000-0000-000000000004', true,  'monthly',  now() - interval '1 day', 1000);
+  ('aaaaaaaa-0000-0000-0000-000000000004', true,  'monthly',  now() - interval '1 day', 1000),
+  ('aaaaaaaa-0000-0000-0000-000000000005', false, NULL,       NULL, 1000);
+-- The fifth player holds an all-access pass, and has spent the hunts and throwables it carries.
+INSERT INTO public.premium_feature_access (id, user_id, feature_key, expires_at, diamonds_spent, created_at)
+VALUES ('cccccccc-0000-0000-0000-000000000005', 'aaaaaaaa-0000-0000-0000-000000000005',
+        'daily_unlock_all', now() + interval '20 hours', 100, now() - interval '4 hours');
 
 DO $$
 DECLARE
@@ -32,26 +37,29 @@ DECLARE
   life constant uuid := 'aaaaaaaa-0000-0000-0000-000000000002';
   free constant uuid := 'aaaaaaaa-0000-0000-0000-000000000003';
   gone constant uuid := 'aaaaaaaa-0000-0000-0000-000000000004';
+  pass constant uuid := 'aaaaaaaa-0000-0000-0000-000000000005';
   tbl  constant uuid := 'bbbbbbbb-0000-0000-0000-000000000001';
   who uuid; r jsonb; want integer; req uuid; w record;
 BEGIN
   FOR w IN SELECT * FROM (VALUES
-    ('rabbit_hunt', 5, 10), ('time_bank_seconds', 5, 15), ('auto_time_bank', 0, 30),
-    ('throwable', 1, 2), ('offline_protection', 0, 20), ('show_stack_bb', 0, 0),
+    ('rabbit_hunt', 5, 10), ('time_bank_seconds', 5, 15), ('throwable', 1, 2), ('show_stack_bb', 0, 0),
     ('card_back_neon', 75, 75)) AS t(feature, member, without)
   LOOP
     ASSERT public.fn_feature_price(vip, w.feature) = w.member, w.feature;
     ASSERT public.fn_feature_price(life, w.feature) = w.member, w.feature;
     ASSERT public.fn_feature_price(free, w.feature) = w.without, w.feature;
     ASSERT public.fn_feature_price(gone, w.feature) = w.without, w.feature;
+    ASSERT public.fn_feature_price(pass, w.feature) = w.without, w.feature;
   END LOOP;
   ASSERT public.fn_feature_price(free, 'no_such_feature') IS NULL;
-  RAISE NOTICE 'ok every price, for a VIP, Lifetime, an expired VIP and a player without VIP';
+  ASSERT (SELECT e.state FROM public.fn_vip_entitlement(pass) e) = 'pass';
+  RAISE NOTICE 'ok every price, for a VIP, Lifetime, an expired VIP, a pass and a player without VIP';
 
   -- A VIP with nothing left, a player without VIP and an expired VIP: hunt, preview, reveal.
   INSERT INTO public.vip_feature_usage_monthly (user_id, feature, month, usage_count)
-  SELECT u, 'rabbit_hunt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM'), 500 FROM unnest(ARRAY[vip, gone]) u;
-  FOREACH who IN ARRAY ARRAY[vip, free, gone] LOOP
+  SELECT u, 'rabbit_hunt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM'), 500 FROM unnest(ARRAY[vip, gone]) u
+  UNION ALL SELECT pass, 'rabbit_hunt', 'pass:cccccccc-0000-0000-0000-000000000005', 500;
+  FOREACH who IN ARRAY ARRAY[vip, free, gone, pass] LOOP
     want := CASE WHEN who = vip THEN 5 ELSE 10 END;
     PERFORM pg_temp.as_player(who);
     r := public.fn_rabbit_hunt_charge_preview();
@@ -67,9 +75,9 @@ BEGIN
   RAISE NOTICE 'ok a rabbit hunt costs what the preview said, and a retry costs nothing';
 
   INSERT INTO public.rabbit_hunt_offers (table_id, hand_number, cards, eligible_user_ids)
-  VALUES (tbl, 7, '["As"]', ARRAY[vip, free, gone]);
-  INSERT INTO public.table_seats (table_id, user_id) VALUES (tbl, vip), (tbl, free), (tbl, gone);
-  FOREACH who IN ARRAY ARRAY[vip, free, gone] LOOP
+  VALUES (tbl, 7, '["As"]', ARRAY[vip, free, gone, pass]);
+  INSERT INTO public.table_seats (table_id, user_id) VALUES (tbl, vip), (tbl, free), (tbl, gone), (tbl, pass);
+  FOREACH who IN ARRAY ARRAY[vip, free, gone, pass] LOOP
     want := CASE WHEN who = vip THEN 5 ELSE 10 END;
     PERFORM pg_temp.as_player(who);
     r := public.fn_reveal_rabbit_hunt(tbl, 7);
@@ -77,7 +85,7 @@ BEGIN
   END LOOP;
   RAISE NOTICE 'ok the reveal door charges the same';
 
-  FOREACH who IN ARRAY ARRAY[vip, free, gone, life] LOOP
+  FOREACH who IN ARRAY ARRAY[vip, free, gone, pass, life] LOOP
     PERFORM pg_temp.as_player(who);
     want := CASE WHEN who = life THEN 0 WHEN who = vip THEN 5 ELSE 15 END;
     r := public.fn_purchase_time_banks_v2(3, gen_random_uuid());
@@ -86,22 +94,29 @@ BEGIN
   RAISE NOTICE 'ok three time banks cost 15 with VIP, 45 without and nothing for Lifetime';
 
   PERFORM pg_temp.as_player(free);
-  r := public.fn_purchase_feature_v2(free, 'auto_time_bank', gen_random_uuid());
-  ASSERT (r->>'cost')::int = 30 AND r->>'usage_type' = 'per_session' AND pg_temp.debited() = 30, r::text;
-  r := public.fn_purchase_feature_v2(free, 'auto_time_bank', gen_random_uuid());
-  ASSERT (r->>'already_owned')::boolean AND pg_temp.debited() = 0, r::text;
-  r := public.fn_purchase_feature_v2(free, 'offline_protection', gen_random_uuid());
-  ASSERT (r->>'cost')::int = 20 AND pg_temp.debited() = 20, r::text;
+  -- Nobody can buy what everybody has: refused, nothing debited, nothing recorded.
+  FOREACH who IN ARRAY ARRAY[free, vip, life] LOOP
+    PERFORM pg_temp.as_player(who);
+    FOR w IN SELECT unnest(ARRAY['auto_time_bank', 'offline_protection']) AS feature LOOP
+      r := public.fn_purchase_feature_v2(who, w.feature, gen_random_uuid());
+      ASSERT NOT (r->>'success')::boolean AND r->>'error' LIKE 'Unknown Feature%'
+         AND pg_temp.debited() = 0, r::text;
+      ASSERT public.fn_feature_price(who, w.feature) IS NULL;
+    END LOOP;
+  END LOOP;
+  ASSERT NOT EXISTS (SELECT FROM public.feature_purchases WHERE feature IN ('auto_time_bank', 'offline_protection'));
+  ASSERT NOT EXISTS (SELECT FROM public.digital_purchase_receipts
+    WHERE request_payload->>'feature' IN ('auto_time_bank', 'offline_protection'));
+  RAISE NOTICE 'ok auto time bank and offline protection are refused and nothing is charged';
+  PERFORM pg_temp.as_player(free);
   r := public.fn_purchase_feature_v2(free, 'show_stack_bb', gen_random_uuid());
   ASSERT (r->>'success')::boolean AND (r->>'cost')::int = 0 AND pg_temp.debited() = 0, r::text;
   r := public.fn_purchase_feature_v2(free, 'card_back_neon', gen_random_uuid());
   ASSERT (r->>'cost')::int = 75 AND pg_temp.debited() = 75, r::text;
   PERFORM pg_temp.as_player(vip);
-  r := public.fn_purchase_feature_v2(vip, 'offline_protection', gen_random_uuid());
-  ASSERT (r->>'success')::boolean AND (r->>'cost')::int = 0 AND pg_temp.debited() = 0, r::text;
   r := public.fn_purchase_feature_v2(vip, 'card_back_neon', gen_random_uuid());
   ASSERT (r->>'cost')::int = 75 AND pg_temp.debited() = 75, r::text;
-  RAISE NOTICE 'ok a session is sold once, the stack in big blinds is free, a card back has one price';
+  RAISE NOTICE 'ok the stack in big blinds is free, a card back has one price';
 
   -- Throwables: 10 free without VIP, then 2. 500 with VIP, then 1.
   FOREACH who IN ARRAY ARRAY[vip, free, gone] LOOP

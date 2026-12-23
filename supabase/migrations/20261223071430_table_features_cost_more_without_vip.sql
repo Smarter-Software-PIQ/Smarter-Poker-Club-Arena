@@ -7,9 +7,7 @@
 --   feature              VIP past the allowance   without VIP
 --   rabbit hunt          5                        10
 --   time bank            5                        15
---   auto time bank       included                 30 a session
 --   throwable            1                        10 free a month (was 30), then 2
---   offline protection   included                 20 a session
 --   stack in big blinds  free                     free
 --
 -- ONE PRICE SOURCE. The row of feature_pricing holds both prices, and fn_feature_price picks the
@@ -20,28 +18,34 @@
 -- their own (5 and 1) when the row was missing. They no longer do.
 --
 -- vip_tiers_included goes. It listed bronze, silver and gold, tiers that do not exist, and no
--- function, view, trigger or client reads it (production catalog, 2026-12-23).
+-- function, view, trigger or client reads it. 20261223045248 emptied it.
 --
--- "One free use per session" of offline protection is not here. No server gate reads that purchase,
--- so there is no session to count. docs/changelog lists the engine lines.
+-- A free week or an all-access pass opens the features and carries its own allowance. Past it the
+-- player pays the price without VIP: only the VIP card has the member price (owner, 2026-12-23).
+--
+-- AUTO TIME BANK AND OFFLINE PROTECTION ARE NO LONGER SOLD (owner, 2026-12-23). They were priced at 5
+-- and 10 diamonds and the purchase did nothing: no function and no engine code reads it, and every
+-- player has both. Nobody ever bought either. With no price row fn_purchase_feature_v2 refuses the
+-- request before it debits or records anything.
 --
 -- LOCKS: feature_pricing, briefly. It is read when a price is shown or charged, never by a hand.
 -- MONEY: no balance, ledger row or receipt is read or written. A receipt already written answers
 --   its retry with the price it charged.
 -- ROLLBACK: a new migration that sets diamond_cost_without_vip and monthly_free_without_vip.
 --
--- @replaces-md5: public.fn_consume_rabbit_hunt_v2(uuid,uuid)=95711a46b1881cd4ec11d70f403d4671
--- @replaces-md5: public.fn_rabbit_hunt_charge_preview()=7dedc6744749dbb4b3d85ec3c8a6cd5b
--- @replaces-md5: public.fn_reveal_rabbit_hunt(uuid,bigint)=dd9b57d0987fbe794e5f66ff1d4fc991
--- @replaces-md5: public.fn_use_throwable_v2(text,uuid)=2dbcbba5b79cee66a629bbc4659f446e
+-- @replaces-md5: public.fn_consume_rabbit_hunt_v2(uuid,uuid)=304487d5c9f4b315bdf7b99a5d7f5fb3
+-- @replaces-md5: public.fn_rabbit_hunt_charge_preview()=a788dc561345bcc4e243978cbebd3b3b
+-- @replaces-md5: public.fn_reveal_rabbit_hunt(uuid,bigint)=09a6f373e43447b2618c5289e4ea9cb4
+-- @replaces-md5: public.fn_use_throwable_v2(text,uuid)=afd71f8e113f88c4b4f6f3c274c3c321
 -- @replaces-md5: public.fn_purchase_time_banks_v2(integer,uuid)=2d89feaa3849c247837f80749ddd7b41
--- @replaces-md5: public.fn_purchase_feature_v2(uuid,text,uuid)=856eb7194d29bae660d0f05becf14ffd
+-- @replaces-md5: public.fn_purchase_feature_v2(uuid,text,uuid)=5252cf01d90355527fdb1d9c1d1d8808
 -- @probe-exempt: public.fn_consume_rabbit_hunt_v2 charges diamonds. tests/unit/nonVipPrices.pg.test.ts runs it on PostgreSQL at both prices.
 -- @probe-exempt: public.fn_reveal_rabbit_hunt charges diamonds. tests/unit/nonVipPrices.pg.test.ts runs it on PostgreSQL at both prices.
 -- @probe-exempt: public.fn_use_throwable_v2 charges diamonds. tests/unit/nonVipPrices.pg.test.ts runs it on PostgreSQL at both prices.
 -- @probe-exempt: public.fn_purchase_time_banks_v2 charges diamonds. tests/unit/nonVipPrices.pg.test.ts runs it on PostgreSQL at both prices.
 -- @probe-exempt: public.fn_purchase_feature_v2 charges diamonds. tests/unit/nonVipPrices.pg.test.ts runs it on PostgreSQL at both prices.
--- @live-proof: (SELECT count(*) = 6 FROM public.feature_pricing f JOIN (VALUES ('rabbit_hunt',5,10,NULL),('time_bank_seconds',5,15,NULL),('auto_time_bank',0,30,NULL),('throwable',1,2,10),('offline_protection',0,20,NULL),('show_stack_bb',0,0,NULL)) w(feature,member,without,free) ON w.feature = f.feature AND w.member = f.diamond_cost AND w.without = f.diamond_cost_without_vip AND w.free IS NOT DISTINCT FROM f.monthly_free_without_vip)
+-- @live-proof: (SELECT count(*) = 4 FROM public.feature_pricing f JOIN (VALUES ('rabbit_hunt',5,10,NULL),('time_bank_seconds',5,15,NULL),('throwable',1,2,10),('show_stack_bb',0,0,NULL)) w(feature,member,without,free) ON w.feature = f.feature AND w.member = f.diamond_cost AND w.without = f.diamond_cost_without_vip AND w.free IS NOT DISTINCT FROM f.monthly_free_without_vip)
+-- @live-proof: NOT EXISTS (SELECT FROM public.feature_pricing WHERE feature IN ('auto_time_bank','offline_protection'))
 -- @live-proof: NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'feature_pricing' AND column_name = 'vip_tiers_included')
 -- @live-proof: NOT has_function_privilege('anon', 'public.fn_feature_price(uuid,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_feature_price(uuid,text)', 'EXECUTE')
 BEGIN;
@@ -52,12 +56,12 @@ DO $pin$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_consume_rabbit_hunt_v2(uuid,uuid)', '95711a46b1881cd4ec11d70f403d4671'),
-    ('public.fn_rabbit_hunt_charge_preview()', '7dedc6744749dbb4b3d85ec3c8a6cd5b'),
-    ('public.fn_reveal_rabbit_hunt(uuid,bigint)', 'dd9b57d0987fbe794e5f66ff1d4fc991'),
-    ('public.fn_use_throwable_v2(text,uuid)', '2dbcbba5b79cee66a629bbc4659f446e'),
+    ('public.fn_consume_rabbit_hunt_v2(uuid,uuid)', '304487d5c9f4b315bdf7b99a5d7f5fb3'),
+    ('public.fn_rabbit_hunt_charge_preview()', 'a788dc561345bcc4e243978cbebd3b3b'),
+    ('public.fn_reveal_rabbit_hunt(uuid,bigint)', '09a6f373e43447b2618c5289e4ea9cb4'),
+    ('public.fn_use_throwable_v2(text,uuid)', 'afd71f8e113f88c4b4f6f3c274c3c321'),
     ('public.fn_purchase_time_banks_v2(integer,uuid)', '2d89feaa3849c247837f80749ddd7b41'),
-    ('public.fn_purchase_feature_v2(uuid,text,uuid)', '856eb7194d29bae660d0f05becf14ffd')
+    ('public.fn_purchase_feature_v2(uuid,text,uuid)', '5252cf01d90355527fdb1d9c1d1d8808')
   ) AS reviewed(signature, pin) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) <> r.pin THEN
       RAISE EXCEPTION 'Review the installed % before changing its price lookup', r.signature;
@@ -76,20 +80,20 @@ COMMENT ON COLUMN public.feature_pricing.diamond_cost_without_vip IS
 COMMENT ON COLUMN public.feature_pricing.monthly_free_without_vip IS
   'Free uses a UTC calendar month for a player without VIP. Read for throwable only; a VIP reads fn_vip_monthly_allowance.';
 
--- An upsert, so a copy of the schema without its rows ends with the same six prices.
+-- An upsert, so a copy of the schema without its rows ends with the same four prices.
 INSERT INTO public.feature_pricing AS f
   (feature, diamond_cost, diamond_cost_without_vip, monthly_free_without_vip, usage_type, description)
 VALUES
   ('rabbit_hunt', 5, 10, NULL, 'per_use', 'See the cards that would have come'),
   ('time_bank_seconds', 5, 15, NULL, 'per_use', 'Extra time bank (20 seconds)'),
-  ('auto_time_bank', 0, 30, NULL, 'per_session', 'Auto time bank for the session'),
   ('throwable', 1, 2, 10, 'per_use', 'Throw item at table'),
-  ('offline_protection', 0, 20, NULL, 'per_session', 'Protect from timeout when offline'),
   ('show_stack_bb', 0, 0, NULL, 'per_session', 'Display stack in big blinds')
 ON CONFLICT (feature) DO UPDATE
   SET diamond_cost = EXCLUDED.diamond_cost, diamond_cost_without_vip = EXCLUDED.diamond_cost_without_vip,
       monthly_free_without_vip = EXCLUDED.monthly_free_without_vip, usage_type = EXCLUDED.usage_type,
       description = EXCLUDED.description;
+
+DELETE FROM public.feature_pricing WHERE feature IN ('auto_time_bank', 'offline_protection');
 
 CREATE FUNCTION public.fn_feature_price(p_user_id uuid, p_feature text)
  RETURNS integer
@@ -100,10 +104,7 @@ AS $function$
   -- What this player pays for one of this feature, once free uses are spent. NULL: not for sale.
   SELECT CASE
            WHEN f.diamond_cost_without_vip IS NULL THEN f.diamond_cost
-           WHEN EXISTS (
-           SELECT FROM public.profiles p
-            WHERE p.id = p_user_id AND p.is_vip
-              AND (p.vip_tier = 'lifetime' OR p.vip_expires_at IS NULL OR p.vip_expires_at > now())) THEN f.diamond_cost
+           WHEN COALESCE((SELECT e.is_vip FROM public.fn_vip_entitlement(p_user_id) e), false) THEN f.diamond_cost
            ELSE f.diamond_cost_without_vip
          END
     FROM public.feature_pricing f
@@ -314,12 +315,12 @@ DO $post$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_consume_rabbit_hunt_v2(uuid,uuid)', '12e38a814c24c225a759fe76799d30ec'),
-    ('public.fn_rabbit_hunt_charge_preview()', 'cc0fda84ed3a9114ef51af0c8c548bd5'),
-    ('public.fn_reveal_rabbit_hunt(uuid,bigint)', '046eb58bcb71713ec248d3a5f7d363eb'),
-    ('public.fn_use_throwable_v2(text,uuid)', '6a8ab21e7d9c1b4c2e5495ad93543e4d'),
+    ('public.fn_consume_rabbit_hunt_v2(uuid,uuid)', '8cb3732d7b72427f27264fc6c7c15b97'),
+    ('public.fn_rabbit_hunt_charge_preview()', '074259d368bb83c08c4bf4083bc7afb7'),
+    ('public.fn_reveal_rabbit_hunt(uuid,bigint)', '52f69ace74e5019d9f1765d0bab4c28e'),
+    ('public.fn_use_throwable_v2(text,uuid)', '2ff2b6277600745d39e6449d27c254e0'),
     ('public.fn_purchase_time_banks_v2(integer,uuid)', '6e44f8fe45945c9e761c9e20875b9257'),
-    ('public.fn_purchase_feature_v2(uuid,text,uuid)', '9c793ad188f62e572df5094cfdee1779')
+    ('public.fn_purchase_feature_v2(uuid,text,uuid)', '15534cceb04ead632eedd2576233d242')
   ) AS installed(signature, post) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
       RAISE EXCEPTION 'Post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));

@@ -180,21 +180,21 @@ export default function VIPPage() {
         id: 'stack',
         icon: 'stats',
         title: 'Show Stack In Big Blinds',
-        description: 'Otherwise 5 Diamonds Per Session',
+        description: 'Included For Every Player',
         value: 'Included',
       },
       {
         id: 'offline',
         icon: 'settings',
         title: 'Offline Protection',
-        description: 'Otherwise 10 Diamonds Per Session',
+        description: 'Included For Every Player',
         value: 'Included',
       },
       {
         id: 'autobank',
         icon: 'timer',
         title: 'Auto Time Bank',
-        description: 'Otherwise 5 Diamonds Per Activation',
+        description: 'Included For Every Player',
         value: 'Included',
       },
     ];
@@ -445,7 +445,7 @@ export default function VIPPage() {
             ? 'emote_pack'
             : feature === 'throwable'
               ? 'throwable'
-              : feature === 'time_bank_seconds' || feature === 'auto_time_bank'
+              : feature === 'time_bank_seconds'
                 ? 'time_bank'
                 : null;
         if (category) {

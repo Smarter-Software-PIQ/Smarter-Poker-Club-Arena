@@ -11,8 +11,17 @@ import {
 } from '../helpers/scratchPostgres';
 
 const ROOT = resolve(__dirname, '../..');
-const ALLOWANCES =
-  'supabase/migrations/20261223044912_vip_monthly_allowances_have_one_server_source.sql';
+/** What production holds when this migration installs, in order. */
+const BEFORE = [
+  'tests/sql/vip-monthly-allowances/fixture.sql',
+  'tests/sql/vip-monthly-allowances/preimage.sql',
+  'supabase/migrations/20261223044912_vip_monthly_allowances_have_one_server_source.sql',
+  'tests/sql/vip-entitlement/fixture.sql',
+  'tests/sql/vip-entitlement/preimage.sql',
+  'supabase/migrations/20261223065216_the_first_week_is_free_and_one_function_answers_who_is_vip.sql',
+  'tests/sql/non-vip-prices/fixture.sql',
+  'tests/sql/non-vip-prices/preimage.sql',
+];
 const MIGRATION = 'supabase/migrations/20261223071430_table_features_cost_more_without_vip.sql';
 
 /**
@@ -86,14 +95,10 @@ it('charges the price of the row, with VIP and without it, through every door', 
       ])
     );
     started = true;
-    file('tests/sql/vip-monthly-allowances/fixture.sql');
-    file('tests/sql/vip-monthly-allowances/preimage.sql');
-    file(ALLOWANCES);
-    file('tests/sql/non-vip-prices/fixture.sql');
-    file('tests/sql/non-vip-prices/preimage.sql');
+    BEFORE.forEach(file);
     file(MIGRATION);
     expect(file('tests/sql/non-vip-prices/assertions.sql').match(/NOTICE: {2}ok /g)).toHaveLength(
-      8
+      9
     );
   } finally {
     if (started) {

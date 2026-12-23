@@ -40,9 +40,7 @@ describe('a feature price has one source', () => {
     const rows = [
       ['rabbit_hunt', 5, 10],
       ['time_bank_seconds', 5, 15],
-      ['auto_time_bank', 0, 30],
       ['throwable', 1, 2],
-      ['offline_protection', 0, 20],
       ['show_stack_bb', 0, 0],
     ] as const;
     for (const [feature, member, without] of rows) {
@@ -52,6 +50,14 @@ describe('a feature price has one source', () => {
     }
     expect(sql).toContain("('throwable', 1, 2, 10,");
     expect(FEATURE_PRICING.throwable.monthlyFreeWithoutVip).toBe(10);
+    // Every player has these two, and buying one did nothing (owner, 2026-12-23).
+    expect(sql).toContain(
+      "DELETE FROM public.feature_pricing WHERE feature IN ('auto_time_bank', 'offline_protection')"
+    );
+    expect(Object.keys(FEATURE_PRICING)).not.toContain('auto_time_bank');
+    expect(Object.keys(FEATURE_PRICING)).not.toContain('offline_protection');
+    // The member price belongs to the VIP card, not to a free week or a pass.
+    expect(sql).toMatch(/SELECT e\.is_vip FROM public\.fn_vip_entitlement\(p_user_id\) e/);
   });
 
   it('is not bypassed by a later migration', () => {
