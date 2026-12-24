@@ -152,6 +152,8 @@ CREATE FUNCTION smarter_private.settle_one_club_referrer_rake(uuid,uuid,text,uui
 CREATE FUNCTION fn_create_agent(u uuid,c uuid,r text,p uuid,cr numeric,rb numeric,cl numeric,pp boolean) RETURNS jsonb LANGUAGE plpgsql AS $$BEGIN
  IF (SELECT v FROM knobs WHERE k='refuse')='yes' THEN RETURN '{{"success":false,"error":"Refused"}}'; END IF;
  INSERT INTO agents(club_id,user_id,status,commission_rate) VALUES(c,u,'active',cr); UPDATE club_members SET role='agent' WHERE club_id=c AND user_id=u; RETURN '{{"success":true}}'; END$$;
+CREATE FUNCTION fn_club_set_member_role(c uuid,u uuid,r text,x uuid DEFAULT NULL,cr numeric DEFAULT NULL,rb numeric DEFAULT NULL,pp boolean DEFAULT NULL,cl numeric DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$BEGIN
+ UPDATE club_members SET role=r WHERE club_id=c AND user_id=u; UPDATE agents SET status='active',commission_rate=cr WHERE club_id=c AND user_id=u; RETURN '{{"success":true}}'; END$$;
 CREATE FUNCTION fn_cashier_member_is_active(c uuid,u uuid) RETURNS boolean LANGUAGE sql AS $$SELECT EXISTS(SELECT 1 FROM club_members WHERE club_id=c AND user_id=u AND status='active')$$;
 CREATE TABLE moves(op uuid PRIMARY KEY, n int);
 -- The audited door's own contract: agents only, a user id in agent_id, one operation once.
@@ -314,6 +316,25 @@ try:
     check('a player who already has another agent is left alone', q(
         f"SELECT agent_id FROM club_members WHERE user_id='{friends[12]}'") == other)
     check('and the player leaves the list', q(f"SELECT smarter_private.referral_four_plus_players('{CLUB}')") == '[]')
+    # The player page decides the role and the rate; an approval never overwrites either.
+    def ask(who):
+        return q(f"INSERT INTO club_referral_agent_requests(club_id,user_id,referral_count_at_request,requested_commission_rate,status) VALUES('{CLUB}','{who}',5,0.4,'pending') RETURNING id").splitlines()[0]
+    def review(req):
+        return q(f"SELECT set_config('t.uid','{BOSS}',false); SELECT x->>'success'||':'||coalesce(x->>'code',x->>'attached_players') FROM fn_review_club_referral_agent_request('{req}','approved',NULL) x").splitlines()[-1]
+    rate = lambda who: q(f"SELECT a.status||':'||a.commission_rate||':'||m.role FROM agents a JOIN club_members m USING(club_id,user_id) WHERE a.user_id='{who}'")
+    kept, back, paused, staff = player(DEC), player(DEC), player(DEC), player(DEC)
+    q(f"INSERT INTO agents(club_id,user_id,status,commission_rate) VALUES('{CLUB}','{kept}','active',0.3),('{CLUB}','{back}','suspended',0.6),('{CLUB}','{paused}','suspended',0.3);"
+      f"UPDATE club_members SET role='agent' WHERE user_id IN ('{kept}','{paused}'); UPDATE club_members SET role='admin' WHERE user_id='{staff}'")
+    mine = player(DEC, invited_by=kept)
+    q(f"UPDATE club_members SET agent_id='{BOSS}' WHERE user_id='{mine}'")
+    check('a rate set on the player page survives the approval, and the players move',
+          review(ask(kept)) == 'true:1' and rate(kept) == 'active:0.3:agent')
+    check('a former agent gets the role back with fresh terms, not the old rate',
+          review(ask(back)) == 'true:0' and rate(back) == 'active:0.4:agent')
+    check('a suspended agent is not quietly reactivated',
+          review(ask(paused)) == 'false:agent_suspended' and rate(paused) == 'suspended:0.3:agent')
+    check('an admin is not turned into an agent', review(ask(staff)) == 'false:is_staff'
+          and q(f"SELECT role FROM club_members WHERE user_id='{staff}'") == 'admin')
     owed = q(f"SELECT x->>'free_chips_owed' FROM smarter_private.signup_promo_summary('{CLUB}') x")
     open_app(*q('SELECT id FROM profiles').splitlines())
     check('the summary counts what is owed, and reaches zero', int(owed) > 0 and int(q(
