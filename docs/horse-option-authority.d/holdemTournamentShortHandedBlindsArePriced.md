@@ -60,3 +60,7 @@ What is proven: the source of the heads-up big blind's over-fold (the short-stac
 ## Tests
 
 `server/src/engine/aHoldemTournamentShortHandedBlindsArePriced.law.test.ts` (off identity in every neighbouring option state, the source defect and its fix, stand-aside after the raise-defence options, scope, price direction, best-response call checked independently, determinism, own record past two standard errors, the measured table's each-player-once rule, no unshown card). League: `hu_holdem_tournament_short_handed_blinds_are_priced_18bb_nightly` and the development cards `hu_holdem_tournament_short_handed_blinds_are_priced_{10,18,30}bb`, `human_hu_short_handed_blinds_vs_{minraise,premiums}_{10,18,30}bb`, `sng3_holdem_tournament_short_handed_blinds_are_priced_{15,25}bb`.
+
+## Off Status
+
+- Off status: dead. Its one grade failed four bars; superseded by holdemTournamentShortHandedBlindsReadTheOpener.

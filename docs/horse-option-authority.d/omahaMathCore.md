@@ -125,3 +125,7 @@ Verdict after: chips met (no significant loss; the always-caller 6-max +105 ± 2
 ## Replay
 
 - Replay: fixed 62; newlyWrong 0; changed 91; unchanged 5136; unjudged 16; set PLO audit tier A (cards shown) PLO4/PLO5 cash 2026-11-20..25; scorer 5302af2ab3e; source placed verdict-only; arm A vs off; replayed 5227 of 5227
+
+## Off Status
+
+- Off status: needs a test. Its range construction has to be anchored on people first (its response cells were 83% Horse play), then one grade. The 2026-11-26 replay read 62 fixed, 0 newly wrong, but the file says not ready.

@@ -70,3 +70,7 @@ Speed (relative-cost law, 40 real heads-up checked-flop turn decisions where it 
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer fb71286dad8; source placed verdict-only; arm X vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm X vs off; replayed 2697 of 2697
 - Note (2026-11-29): arm X = serving rows of 2026-11-29 19:3xZ + this option, opponent memory off; the audited sets hold no decision this option changes (the arm with the corrected give-up price as well, XE, also changes 0 judged rows): the bar (fixed >= 2 x newly wrong) is met trivially and says nothing. The evidence is the memory-on real-node replay and the fixed harness above.
+
+## Off Status
+
+- Off status: dead. Its grade failed the people-calibrated responder in PLO4 (-0.54 +/- 0.31 bb/100) and left the PLO5 cell open.

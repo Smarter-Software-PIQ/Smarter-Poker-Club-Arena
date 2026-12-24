@@ -65,32 +65,31 @@ The three options together leave 302 of 4,294 people-present decisions that stil
 
 Census of decisions that depend on a draw (people-present nodes, Dec 10; per day scaled from the capped slice to all people-present Horse decisions of that day; action flips / size-only flips):
 
-| game | street | nodes graded | per day (people present) | OFF: action flips / size-only flips per day | core | pf | est | all three on |
-|---|---|---|---|---|---|---|---|---|
-| nlh_cash | flop | 202 | 650 | 212 / 68 | 209 / 29 | 212 / 68 | 174 / 74 | 161 / 10 |
-| nlh_cash | preflop | 815 | 2623 | 267 / 373 | 45 / 441 | 0 / 0 | 267 / 373 | 0 / 0 |
-| nlh_cash | river | 67 | 216 | 42 / 48 | 35 / 16 | 42 / 48 | 23 / 55 | 23 / 13 |
-| nlh_cash | turn | 119 | 383 | 151 / 42 | 138 / 13 | 151 / 42 | 142 / 42 | 116 / 10 |
-| nlh_tourn | flop | 103 | 924 | 269 / 90 | 269 / 18 | 269 / 90 | 188 / 126 | 152 / 9 |
-| nlh_tourn | preflop | 993 | 8907 | 404 / 601 | 90 / 646 | 404 / 601 | 404 / 601 | 90 / 646 |
-| nlh_tourn | river | 34 | 305 | 45 / 27 | 36 / 18 | 45 / 27 | 36 / 27 | 36 / 0 |
-| nlh_tourn | turn | 63 | 565 | 135 / 72 | 117 / 0 | 135 / 72 | 108 / 72 | 90 / 0 |
-| plo4_cash | flop | 150 | 150 | 47 / 26 | 42 / 11 | 47 / 26 | 23 / 37 | 18 / 0 |
-| plo4_cash | preflop | 411 | 411 | 30 / 37 | 3 / 48 | 0 / 0 | 30 / 37 | 0 / 0 |
-| plo4_cash | river | 54 | 54 | 3 / 10 | 3 / 6 | 3 / 10 | 3 / 9 | 3 / 5 |
-| plo4_cash | turn | 83 | 83 | 16 / 15 | 15 / 9 | 16 / 15 | 15 / 16 | 13 / 0 |
-| plo5_cash | flop | 185 | 1111 | 264 / 108 | 264 / 42 | 264 / 108 | 156 / 132 | 150 / 6 |
-| plo5_cash | preflop | 837 | 5028 | 529 / 216 | 330 / 246 | 0 / 0 | 529 / 216 | 0 / 0 |
-| plo5_cash | river | 45 | 270 | 18 / 54 | 18 / 6 | 18 / 54 | 18 / 6 | 18 / 6 |
-| plo5_cash | turn | 133 | 799 | 156 / 114 | 156 / 48 | 156 / 114 | 90 / 132 | 84 / 12 |
-| all | all | 4294 | 22479 | 2588 / 1901 | 1771 / 1597 | 1762 / 1274 | 2205 / 1955 | 953 / 716 |
+| game      | street  | nodes graded | per day (people present) | OFF: action flips / size-only flips per day | core        | pf          | est         | all three on |
+| --------- | ------- | ------------ | ------------------------ | ------------------------------------------- | ----------- | ----------- | ----------- | ------------ |
+| nlh_cash  | flop    | 202          | 650                      | 212 / 68                                    | 209 / 29    | 212 / 68    | 174 / 74    | 161 / 10     |
+| nlh_cash  | preflop | 815          | 2623                     | 267 / 373                                   | 45 / 441    | 0 / 0       | 267 / 373   | 0 / 0        |
+| nlh_cash  | river   | 67           | 216                      | 42 / 48                                     | 35 / 16     | 42 / 48     | 23 / 55     | 23 / 13      |
+| nlh_cash  | turn    | 119          | 383                      | 151 / 42                                    | 138 / 13    | 151 / 42    | 142 / 42    | 116 / 10     |
+| nlh_tourn | flop    | 103          | 924                      | 269 / 90                                    | 269 / 18    | 269 / 90    | 188 / 126   | 152 / 9      |
+| nlh_tourn | preflop | 993          | 8907                     | 404 / 601                                   | 90 / 646    | 404 / 601   | 404 / 601   | 90 / 646     |
+| nlh_tourn | river   | 34           | 305                      | 45 / 27                                     | 36 / 18     | 45 / 27     | 36 / 27     | 36 / 0       |
+| nlh_tourn | turn    | 63           | 565                      | 135 / 72                                    | 117 / 0     | 135 / 72    | 108 / 72    | 90 / 0       |
+| plo4_cash | flop    | 150          | 150                      | 47 / 26                                     | 42 / 11     | 47 / 26     | 23 / 37     | 18 / 0       |
+| plo4_cash | preflop | 411          | 411                      | 30 / 37                                     | 3 / 48      | 0 / 0       | 30 / 37     | 0 / 0        |
+| plo4_cash | river   | 54           | 54                       | 3 / 10                                      | 3 / 6       | 3 / 10      | 3 / 9       | 3 / 5        |
+| plo4_cash | turn    | 83           | 83                       | 16 / 15                                     | 15 / 9      | 16 / 15     | 15 / 16     | 13 / 0       |
+| plo5_cash | flop    | 185          | 1111                     | 264 / 108                                   | 264 / 42    | 264 / 108   | 156 / 132   | 150 / 6      |
+| plo5_cash | preflop | 837          | 5028                     | 529 / 216                                   | 330 / 246   | 0 / 0       | 529 / 216   | 0 / 0        |
+| plo5_cash | river   | 45           | 270                      | 18 / 54                                     | 18 / 6      | 18 / 54     | 18 / 6      | 18 / 6       |
+| plo5_cash | turn    | 133          | 799                      | 156 / 114                                   | 156 / 48    | 156 / 114   | 90 / 132    | 84 / 12      |
+| all       | all     | 4294         | 22479                    | 2588 / 1901                                 | 1771 / 1597 | 1762 / 1274 | 2205 / 1955 | 953 / 716    |
 
 Site list (201 class-A census entries with the option each names, if any): lane record census-sites.csv; fleet fire counts: census-telemetry.md (e.g. `v20_commit_bar` 2,841 a day, `nash_call_vs_jam` 25,930, `banded_mc_nlh` 85,699).
 
 ### The three no-coin-flip options together (same grade, reported)
 
 - A1: 220 of 3292 covered nodes still vary (NOT MET). A2: +0.63 +/- 2.10 bb (n 760) (NOT MET; without the dominant player +1.30 +/- 1.98 bb (n 545)). A2b: -4.51 +/- 13.94 bb (n 34) (MET). A3: value-only PLO5 +17.1 +/- 19.3, PLO4 +1.2 +/- 13.2; bluffer PLO5 +18.6 +/- 32.4, PLO4 +12.3 +/- 21.4 bb/100 (MET in PLO). A4: p50 1.01, p99 1.06 (MET). A5: HVH48-A 10 fixed / 46 newly wrong: NOT MET; HVH48-B 2 fixed / 44 newly wrong: NOT MET; HVH48-D 10 fixed / 38 newly wrong: NOT MET; HVH-TRN2 restricted 3 / 27: NOT MET.
-
 
 ## Replay
 
@@ -103,3 +102,7 @@ Site list (201 class-A census entries with the option each names, if any): lane 
 ## Tests
 
 `server/src/engine/aHorseCoreEvIsDeterministic.law.test.ts`, `server/src/engine/aHorseCoreEvIsDeterministicIsFast.law.test.ts`, `server/src/engine/everyHorseDecisionRollIsDeclared.law.test.ts`, `server/src/engine/aTrialArmAndShareAreFixedAndCapped.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. Its one grade failed A2 in every game, then A1 and A5.

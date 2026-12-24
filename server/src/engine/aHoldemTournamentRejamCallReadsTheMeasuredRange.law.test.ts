@@ -20,6 +20,8 @@
  * G7 receipts: every verdict the option changes is named per hand, and nothing else is.
  * G8 cost: the decision with the option on costs under twice the same decision with it off (relativeCost).
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {

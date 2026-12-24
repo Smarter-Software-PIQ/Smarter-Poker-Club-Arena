@@ -65,3 +65,7 @@ Reading (not a bar): on real people hands the option mostly ADDS calls (133 of 1
 ## Replay
 
 - Replay: NOT RUN (the audited-decision replay was not part of this lane's pre-written bars; the lane replayed 2,756 real people-facing nodes held out in time instead, A5/A6 above; Evidence is NOT MET in every game)
+
+## Off Status
+
+- Off status: dead. Versions 1 and 2 were both graded NOT MET in every game.

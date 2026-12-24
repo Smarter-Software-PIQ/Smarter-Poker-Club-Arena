@@ -92,3 +92,7 @@ Not a version 3 of this read (the order was one build, one grade). A read of his
 ## Rollback
 
 Switch row off (`fn_ca_horse_option_switch_set`); no data to undo.
+
+## Off Status
+
+- Off status: dead. Its one grade was NOT MET: 18 changes in 4,825 PLO decisions, 4 of them against people.

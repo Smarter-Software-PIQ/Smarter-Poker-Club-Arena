@@ -35,6 +35,7 @@ import {
   CLIENT_RELEASE_ENV,
   NON_VERDICT_EXIT,
   REPRODUCED_EXIT,
+  nothingRan,
   decide,
   failedTests,
   grepFor,
@@ -175,6 +176,24 @@ describe('a superseded failure is re-checked at the live release', () => {
     expect([...read].filter((name) => !CLIENT_RELEASE_ENV.includes(name))).toEqual([]);
   });
 
+  it('a re-run that stopped before any test ran is not a reproduced defect', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'recheck-nothing-ran-'));
+    const at = (name: string, body: string) => {
+      writeFileSync(join(dir, name), body);
+      return join(dir, name);
+    };
+    try {
+      const crashed = { errors: [{ message: 'Cannot find module' }], stats: { expected: 0 } };
+      expect(nothingRan(at('crashed.json', JSON.stringify(crashed)))).toBe(true);
+      const failed = { errors: [{ message: 'x' }], stats: { expected: 0, unexpected: 1 } };
+      expect(nothingRan(at('failed.json', JSON.stringify(failed)))).toBe(false);
+      expect(nothingRan(at('torn.json', '{'))).toBe(false);
+      expect(nothingRan(join(dir, 'absent.json'))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('end to end: a spec that demands the live release passes its re-run, a real failure stays red', () => {
     const dir = mkdtempSync(join(tmpdir(), 'recheck-live-release-'));
     try {
@@ -187,6 +206,7 @@ describe('a superseded failure is re-checked at the live release', () => {
       git('init', '-q');
       mkdirSync(join(dir, 'tests/e2e'), { recursive: true });
       mkdirSync(join(dir, 'scripts/ci'), { recursive: true });
+      mkdirSync(join(dir, 'src'));
       mkdirSync(join(dir, 'bin'));
       copyFileSync(
         join(ROOT, 'scripts/ci/recheck-superseded-failures.mjs'),
@@ -198,6 +218,7 @@ describe('a superseded failure is re-checked at the live release', () => {
       writeFileSync(session, 'fixture');
       writeFileSync(join(dir, 'playwright.config.ts'), '');
       writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'one');
+      writeFileSync(join(dir, 'src/shared.ts'), 'one');
       writeFileSync(join(dir, 'scripts/ci/await-engine-gameplay.mjs'), 'one');
       writeFileSync(join(dir, 'scripts/ci/platform-freeze-window.mjs'), 'one');
       git('add', '.');
@@ -205,6 +226,7 @@ describe('a superseded failure is re-checked at the live release', () => {
       const expected = git('rev-parse', 'HEAD');
       const paths = [
         'tests/e2e',
+        'src',
         'playwright.config.ts',
         'scripts/ci/await-engine-gameplay.mjs',
         'scripts/ci/platform-freeze-window.mjs',
@@ -219,7 +241,8 @@ describe('a superseded failure is re-checked at the live release', () => {
       const retained = git('rev-parse', 'HEAD');
       git('rm', '-q', 'tests/e2e/retained-only.ts');
       writeFileSync(join(dir, 'tests/e2e/live-only.ts'), 'two');
-      git('add', 'tests/e2e/live-only.ts');
+      writeFileSync(join(dir, 'src/live-only.ts'), 'two');
+      git('add', 'tests/e2e/live-only.ts', 'src/live-only.ts');
       writeFileSync(join(dir, 'playwright.config.ts'), 'two');
       writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'two');
       writeFileSync(join(dir, 'scripts/ci/await-engine-gameplay.mjs'), 'two');

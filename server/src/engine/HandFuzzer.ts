@@ -662,6 +662,8 @@ export function fuzzOneHand(
   let runoutPending = false;
   let reachedShowdown = false;
   let pineappleSeats: number[] = [];
+  /** Chips returned uncalled so far, by seat: an action that closes the hand can return some at once. */
+  const uncalledTo = new Map<number, number>();
 
   hc.onEvent((e: any) => {
     switch (e.type) {
@@ -685,6 +687,7 @@ export function fuzzOneHand(
         ctx.log.push(`-- ${e.stage}: ${cardsToString(e.cards ?? [])}`);
         break;
       case 'UNCALLED_BET_RETURNED':
+        uncalledTo.set(e.seat, cents((uncalledTo.get(e.seat) ?? 0) + (e.amount ?? 0)));
         ctx.log.push(`uncalled bet ${e.amount} returned to seat ${e.seat}`);
         break;
       case 'WINNERS':
@@ -795,6 +798,7 @@ export function fuzzOneHand(
       const owed = Math.max(0, cents(st.currentBet - player!.bet));
       const expectAmount = expectAction === 'call' ? cents(Math.min(owed, player!.stack)) : 0;
       const investedBefore = player!.totalInvested ?? 0;
+      const returnedBefore = uncalledTo.get(seat) ?? 0;
       const historyBefore = st.actionHistory.length;
       const stageBefore = st.stage;
       const accepted = hc.performAction(seat, 'all_in', 0);
@@ -810,6 +814,9 @@ export function fuzzOneHand(
       const after = readState();
       const rec = after.actionHistory[historyBefore];
       const livePlayer = after.players.find((p: SeatPlayer) => p.seat === seat);
+      // The call can end the hand, and a blind the seat posted under its own straddle then comes straight back (a
+      // plain call does the same): those chips went in with the call and are counted with it.
+      const returnedNow = cents((uncalledTo.get(seat) ?? 0) - returnedBefore);
       if (
         after.actionHistory.length !== historyBefore + 1 ||
         !rec ||
@@ -817,7 +824,9 @@ export function fuzzOneHand(
         rec.action !== expectAction ||
         Math.abs(rec.amount - expectAmount) > EPS ||
         rec.isFullRaise !== undefined ||
-        Math.abs(cents((livePlayer?.totalInvested ?? 0) - investedBefore) - expectAmount) > EPS
+        Math.abs(
+          cents((livePlayer?.totalInvested ?? 0) + returnedNow - investedBefore) - expectAmount
+        ) > EPS
       ) {
         fail(
           ctx,

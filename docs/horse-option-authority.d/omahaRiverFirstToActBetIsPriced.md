@@ -19,3 +19,7 @@ Archive woowoo-48h-audit-01BNteGYgf repairs/EMERG/OFFENCE-BUILD.md (steps 1-2): 
 Grade: CRITERIA-OFFENCE-omahaRiverFirstToActBetIsPriced.md (sha256 9a7d1eacd8e6bbdcd430f16d9a1ce1ca23360422241e91e6eb5f9f28f2081552, declared before the replay); results in OFFENCE-BUILD.md.
 
 - Replay: NOT RUN (no audited-decision scorer row is recorded for this option; the exact journal replay, Nov 18-20 journals, is recorded in the EMERG archive, OFFENCE-BUILD.md)
+
+## Off Status
+
+- Off status: needs a test. One replay of the five-option river bet package (with omahaRiverCheckedToBetIsMeasured, omahaRiverBetFoldIsHisRecord, omahaRiverBetFoldIsPeopleMeasured and omahaRiverBetCheckIsHisRecord) on the live rows, after omahaRiverOpeningBetIsPricedOnWhoContinues is graded. The package read 94 fixed, 11 newly wrong before three live river bluff options took part of its spot.

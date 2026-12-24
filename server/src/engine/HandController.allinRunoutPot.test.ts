@@ -51,11 +51,11 @@ function mkConfig(over: Partial<HandConfig> = {}): HandConfig {
 }
 
 describe('ALL_IN_RUNOUT carries the CONTESTED pot (uncalled bet returned first)', () => {
-  it('a shove over a micro all-in: event pot excludes the uncalled excess', () => {
-    // The recording's shape: dealer folds, SB (big stack) shoves, BB is a
-    // short stack already all-in on the blind (31 < BB 50).
+  it('a shove a short stack calls: event pot excludes the uncalled excess', () => {
+    // Dealer folds, SB (big stack) shoves, BB calls all in for 80 in all. (The recording had the BB all in on
+    // the blind itself; since 2026-12-22 a shove nobody can answer is the call, so nothing is uncalled there.)
     const events: HandEvent[] = [];
-    const players = mkPlayers([500, 280, 31]); // seat1 dealer, seat2 SB, seat3 BB
+    const players = mkPlayers([500, 280, 80]); // seat1 dealer, seat2 SB, seat3 BB
     const hc = new HandController(mkConfig(), players, 1);
     hc.onEvent((e) => events.push(e));
     hc.start();
@@ -63,16 +63,17 @@ describe('ALL_IN_RUNOUT carries the CONTESTED pot (uncalled bet returned first)'
     const st = () => (hc as unknown as { state: { pot: number; players: SeatPlayer[] } }).state;
     const seat = (n: number) => st().players.find((p) => p.seat === n)!;
 
-    expect(seat(3).is_all_in).toBe(true); // short BB posted 31 all-in
     expect(hc.performAction(1, 'fold' as never, 0)).toBe(true);
     expect(hc.performAction(2, 'all_in' as never, 0)).toBe(true); // shove 280
+    expect(hc.performAction(3, 'all_in' as never, 0)).toBe(true); // the BB's 80 is a call for less
+    expect(seat(3).is_all_in).toBe(true);
 
     const runout = events.find((e) => e.type === 'ALL_IN_RUNOUT') as
       | { type: 'ALL_IN_RUNOUT'; pot: number; players: SeatPlayer[] }
       | undefined;
     expect(runout, 'the all-in must park the hand for the runout').toBeTruthy();
 
-    // Contested pot: both live players matched 31. The SB's other 249 were
+    // Contested pot: both live players matched 80. The SB's other 200 were
     // never winnable and must be OUT of the event's pot.
     expect(hc.getAllInRunoutWitness()).toEqual({ street: 'preflop', playerIds: ['u2', 'u3'] });
     expect(Object.isFrozen(hc.getAllInRunoutWitness())).toBe(true);
@@ -80,16 +81,16 @@ describe('ALL_IN_RUNOUT carries the CONTESTED pot (uncalled bet returned first)'
     expect(
       new HandController(mkConfig(), mkPlayers([100, 100]), 1).getAllInRunoutWitness()
     ).toBeNull();
-    expect(runout!.pot).toBe(62);
-    expect(st().pot).toBe(62);
+    expect(runout!.pot).toBe(160);
+    expect(st().pot).toBe(160);
 
-    // The refund landed before the event: 280 - 31 matched = 249 back.
-    expect(seat(2).stack).toBe(249);
+    // The refund landed before the event: 280 - 80 matched = 200 back.
+    expect(seat(2).stack).toBe(200);
 
     // The offer's atRisk input: totalInvested = the MATCHED amount only.
-    expect(seat(2).totalInvested).toBe(31);
+    expect(seat(2).totalInvested).toBe(80);
     const eventSeat2 = runout!.players.find((p) => p.seat === 2)!;
-    expect(eventSeat2.totalInvested).toBe(31);
+    expect(eventSeat2.totalInvested).toBe(80);
 
     // The refund is announced exactly once, with the right amount.
     const refunds = events.filter(
@@ -100,11 +101,11 @@ describe('ALL_IN_RUNOUT carries the CONTESTED pot (uncalled bet returned first)'
     }[];
     expect(refunds).toHaveLength(1);
     expect(refunds[0].seat).toBe(2);
-    expect(refunds[0].amount).toBe(249);
+    expect(refunds[0].amount).toBe(200);
 
     // Conservation: stacks + pot still add to the buy-ins.
     const total = st().players.reduce((s, p) => s + p.stack, 0) + st().pot;
-    expect(total).toBe(500 + 280 + 31 - 0); // no rake taken yet
+    expect(total).toBe(500 + 280 + 80 - 0); // no rake taken yet
   });
 
   it('an exactly-matched all-in has no refund and the pot is untouched', () => {

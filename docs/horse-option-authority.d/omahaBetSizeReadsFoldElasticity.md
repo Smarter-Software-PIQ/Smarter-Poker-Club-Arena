@@ -36,3 +36,7 @@ Heads-up river opening (`HorseOmahaRiverOpeningBet.ts`) and flop/turn V38 openin
 ## Tests
 
 `server/src/engine/anOmahaWave2AdaptationIsPriced.law.test.ts`, `server/src/engine/anOmahaWave2AdaptationIsFast.law.test.ts`.
+
+## Off Status
+
+- Off status: needs a test. A replay with memory on, on fresh hands with a person, bet sizes priced on real folds. Never graded.

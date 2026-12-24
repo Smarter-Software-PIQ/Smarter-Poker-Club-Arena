@@ -44,3 +44,7 @@ Machine-read (README.md, "The Replay row"); a run row is written by the scorer a
 ## Live switch, 2026-11-22: off (audit #184)
 
 2026-11-24 (recording a write of 2026-11-22): switched off at `2026-11-22T23:07:17Z` (audit #184) by the owner-ordered reset to the pre-lead-4 switch state (owner 3:55 PM and 4:43 PM CST Nov 22); it reverses audit #176 (lead-4 on); restores lead-2 audit #169. Why, as the audit note records: blanket rule removal: the replay changed 0 decisions; the rule is a blanket fold, which the owner's order of 2026-11-17 (no blanket rule decides) retires. Evidence: the audit note of ca_horse_style_switch_audit #184 and the lead-5 pre-notice in `/Volumes/SmarterArchives/agent-evidence/COORDINATION-INBOX.md`. The "a live read is owed after the release" line above no longer applies while it is off.
+
+## Off Status
+
+- Off status: dead. A blanket rule, off by the owner-ordered reset of 2026-11-22; its removal changed 0 replayed decisions.

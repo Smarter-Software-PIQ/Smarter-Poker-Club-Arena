@@ -1,6 +1,7 @@
 import { HandController } from '../../engine/HandController.js';
 import type { GameState, HandConfig } from '../../types.js';
 import { supabase } from './client.js';
+import { f06LaneOrPostgrestRpc } from '../lightningLaneSession.js';
 import {
   decodePrivateHandContinuation,
   encodePrivateHandContinuation,
@@ -108,7 +109,9 @@ type Transport = (
   args: Record<string, unknown>
 ) => PromiseLike<{ data: unknown; error: unknown }>;
 const rpc: Transport = (name, args) =>
-  supabase.rpc(name, args).abortSignal(AbortSignal.timeout(8000));
+  f06LaneOrPostgrestRpc(name, args, (fn, params) =>
+    supabase.rpc(fn, params).abortSignal(AbortSignal.timeout(8000))
+  );
 
 /**
  * A returned error whose SQLSTATE is missing or malformed never reached a
@@ -224,16 +227,20 @@ export async function retainFusedHandBeginAndSeq0(
   batch: HandContinuationBatch,
   current: () => boolean,
   transport: Transport = rpc,
-  wait: Sleep = sleep
+  wait: Sleep = sleep,
+  seq1Batch?: HandContinuationBatch
 ): Promise<void> {
   if (!current()) throw new Error('Hand Continuation Owner Changed');
   const encoded = encodePrivateHandContinuation({ version: 1, original, seats, batch });
+  const encodedSeq1 = seq1Batch
+    ? encodePrivateHandContinuation({ version: 1, original, seats, batch: seq1Batch })
+    : undefined;
   const unproven = (reason: string) => {
     const error = new Error(`Hand Continuation Write Is Unproven [${reason}]`);
     writeRefusals.set(error, reason);
     return error;
   };
-  // Fused begin+seq0 continues to report under the closed hand-continuation
+  // Fused begin+seq0(+seq1) continues to report under the closed hand-continuation
   // Prometheus retry series watched by DatabaseWriteRetriesExhausted.
   const RPC = 'fn_f06_retain_hand_continuation';
   for (let attempt = 0; ; attempt++) {
@@ -245,7 +252,8 @@ export async function retainFusedHandBeginAndSeq0(
       writerGeneration,
       encoded.payload,
       encoded.sha256,
-      current
+      current,
+      encodedSeq1 ? { payloadText: encodedSeq1.payload, sha256: encodedSeq1.sha256 } : undefined
     );
     if (!current()) throw unproven('owner_changed');
     if (outcome.status === 'ok') {
@@ -262,6 +270,17 @@ export async function retainFusedHandBeginAndSeq0(
         transport,
         wait
       );
+      if (seq1Batch) {
+        await retainHandContinuation(
+          original,
+          writerGeneration,
+          seats,
+          seq1Batch,
+          current,
+          transport,
+          wait
+        );
+      }
       return;
     }
     if (outcome.status === 'refused_no_row') {

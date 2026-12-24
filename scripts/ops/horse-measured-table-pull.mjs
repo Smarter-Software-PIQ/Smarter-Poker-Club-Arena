@@ -52,8 +52,8 @@ export function ploRawSql(from, to) {
  'id', h.id, 'created_at', h.created_at, 'ended_at', h.ended_at, 'gv', h.game_variant, 'game_variant', h.game_variant,
  'cc', h.community_cards, 'community_cards', h.community_cards, 'community_cards2', h.community_cards2, 'rit_boards', h.rit_boards,
  'bomb_pot', h.bomb_pot, 'tournament_id', h.tournament_id, 'big_blind', h.big_blind, 'button_seat', h.button_seat,
- 'pl', (select jsonb_agg(jsonb_build_object('seat', (pl->>'seat')::int, 'userId', pl->>'userId', 'isHorse', coalesce(p.is_horse, true)) order by (pl->>'seat')::int)
-        from jsonb_array_elements(h.players) pl left join public.profiles p on p.id::text = pl->>'userId'),
+ 'pl', (select jsonb_agg(jsonb_build_object('seat', (pl->>'seat')::int, 'userId', pl->>'userId', 'isHorse', coalesce((select p.is_horse from public.profiles p where p.id::text = pl->>'userId'), true)) order by (pl->>'seat')::int)
+        from jsonb_array_elements(h.players) pl),
  'players', (select jsonb_agg(jsonb_build_object('seat', pl->'seat', 'userId', pl->>'userId', 'stack', pl->'stack')) from jsonb_array_elements(h.players) pl),
  'ba', (select jsonb_agg(jsonb_build_object('seat', (a->>'seat')::int, 'stage', a->>'stage', 'action', a->>'action', 'amount', a->'amount',
         'origin', a->>'origin', 'dead', a->'dead', 'pot', a->'publicNode'->'pot', 'toCall', a->'publicNode'->'toCall') order by o)
