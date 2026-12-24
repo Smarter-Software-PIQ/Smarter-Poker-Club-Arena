@@ -21,6 +21,8 @@
  *  - every changed decision passes the worker receipt validator;
  *  - cost: relative to the option off, inside the lane's ratio.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { HorseLogic } from './HorseLogic.js';
 import { HorseMind, readScopeOf } from './HorseMind.js';

@@ -44,3 +44,7 @@ The constants are the facing-bet module's population shares (0.35 / 0.25 / 0.5),
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. Measured harm or a failed evaluation, locked off-only: failed its declared evaluation: Horse-only mirror PLO5 -0.27 bb/100 (SE 0.11, 46 divergent pairs) lost beyond two standard errors.

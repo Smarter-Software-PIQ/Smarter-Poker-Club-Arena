@@ -1,5 +1,6 @@
 import { ActionControllerSettings } from './ActionControllerSettings';
 import { useVipIntroEligibility } from '../../hooks/useVipIntroEligibility';
+import { useVIPStatus } from '../../hooks/useVIP';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import {
   pendingAppearancePatch,
@@ -101,8 +102,8 @@ export interface ThemeSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   userId: string;
-  /** Whether the user is a VIP member (binary: free or VIP) */
-  isVip: boolean;
+  /** Left out, the modal asks the server whether premium designs are included. */
+  isVip?: boolean;
   /** Set only by the global Stripe-return owner; hidden modal copies stay idle. */
   checkoutReturnResult?: TableStudioCheckoutResult | null;
 }
@@ -712,9 +713,12 @@ export function ThemeSettingsModal({
   isOpen,
   onClose,
   userId,
-  isVip,
+  isVip: isVipOverride,
   checkoutReturnResult = null,
 }: ThemeSettingsModalProps) {
+  const vip = useVIPStatus(isOpen && isVipOverride === undefined);
+  const isVip = isVipOverride ?? vip.isVIP;
+  const vipUnknown = isVipOverride === undefined && !vip.known;
   const modalRef = useRef<HTMLDivElement>(null);
   const vipPromptRef = useRef<HTMLDivElement>(null);
   const toast = useToast();
@@ -764,7 +768,7 @@ export function ThemeSettingsModal({
   const pendingAssetPurchase =
     pendingAssetPurchaseState?.userId === userId ? pendingAssetPurchaseState : null;
   // The first-month price inside the unlock prompt; no answer, no price.
-  const vipIntro = useVipIntroEligibility(!isVip && pendingAssetPurchase !== null);
+  const vipIntro = useVipIntroEligibility(!isVip && !vipUnknown && pendingAssetPurchase !== null);
   const [purchaseBusyUserId, setPurchaseBusyUserId] = useState<string | null>(null);
   const purchaseBusy = purchaseBusyUserId === userId;
   const [diamondStoreUserId, setDiamondStoreUserId] = useState<string | null>(null);
@@ -776,9 +780,17 @@ export function ThemeSettingsModal({
     'idle'
   );
   const [themeLoadRevision, setThemeLoadRevision] = useState(0);
-  const [ownershipState, setOwnershipState] = useState<'idle' | 'loading' | 'ready' | 'error'>(
+  const [ownershipReadState, setOwnershipState] = useState<'idle' | 'loading' | 'ready' | 'error'>(
     'idle'
   );
+  /* Whether VIP includes these designs is part of what the player owns. While
+     nobody can say, a premium design is being checked: not lent, not sold. */
+  const ownershipState =
+    vipUnknown && ownershipReadState === 'ready'
+      ? vip.isLoading
+        ? 'loading'
+        : 'error'
+      : ownershipReadState;
   const [ownershipRevision, setOwnershipRevision] = useState(0);
   const [entitlementRealtimeState, setEntitlementRealtimeState] = useState<
     'local' | 'connecting' | 'live' | 'error'
@@ -1704,8 +1716,8 @@ export function ThemeSettingsModal({
   const handleAssetSelect = useCallback(
     (tab: ThemeTab, assetId: string, vipOnly: boolean) => {
       if (themeLoadState !== 'ready') return;
-      if (vipOnly && !isVip && ownershipState !== 'ready') return;
       if (!canAccessAsset(tab, assetId, isVip, vipOnly, ownedCardBacks, ownedThemeAssets)) {
+        if (ownershipState !== 'ready') return;
         const feature = storefrontFeature(tab, assetId);
         const price = assetPrices[feature];
         if (pricingState !== 'ready' || !Number.isFinite(price) || price <= 0) {
@@ -2467,7 +2479,10 @@ export function ThemeSettingsModal({
                     <button
                       type="button"
                       className="tsc-word sc-ink--white"
-                      onClick={() => setOwnershipRevision((value) => value + 1)}
+                      onClick={() => {
+                        setOwnershipRevision((value) => value + 1);
+                        if (vipUnknown) vip.refresh();
+                      }}
                     >
                       Try Again
                     </button>
@@ -2541,9 +2556,9 @@ export function ThemeSettingsModal({
                       (activeTab === 'cards' &&
                         isCardBackUnlocked(asset.id, { owned: ownedCardBacks }));
                     const ownershipPending =
-                      asset.vipOnly && !isVip && ownershipState === 'loading';
+                      asset.vipOnly && !isVip && !isExplicitlyOwned && ownershipState === 'loading';
                     const ownershipUnavailable =
-                      asset.vipOnly && !isVip && ownershipState === 'error';
+                      asset.vipOnly && !isVip && !isExplicitlyOwned && ownershipState === 'error';
                     const isLocked = !canAccessAsset(
                       activeTab,
                       asset.id,

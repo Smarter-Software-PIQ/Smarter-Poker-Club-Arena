@@ -39,3 +39,7 @@ Neither share is shown better calibrated; card impact's own is no worse on the p
 ## Replay
 
 - Replay: NOT RUN (not graded yet: the one grade runs on hands from 2026-12-14 00:00 Chicago once the minimum samples are reached, lane record cardimpact20/job/grade.sh)
+
+## Off Status
+
+- Off status: booked 2027-02-27. cardimpact20/job/grade.sh; needs 30 changes at about 0.6 a day.

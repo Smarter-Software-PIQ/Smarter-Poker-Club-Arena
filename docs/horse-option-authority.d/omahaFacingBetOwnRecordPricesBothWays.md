@@ -91,3 +91,7 @@ A second version on the lead's go, graded against the same bars: a recent side t
 ## Rollback
 
 Switch row off (`fn_ca_horse_option_switch_set`); no data to undo.
+
+## Off Status
+
+- Off status: dead. Its one grade (2026-12-08) was NOT MET in PLO4 and PLO5.

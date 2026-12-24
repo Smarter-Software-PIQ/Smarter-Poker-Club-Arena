@@ -41,8 +41,8 @@ pg = Path(args.pg_bin).resolve()
 env = {'PATH': str(pg) + ':/usr/bin:/bin', 'LANG': 'C', 'LC_ALL': 'C', 'PGCONNECT_TIMEOUT': '5'}
 cluster = Path(tempfile.mkdtemp(prefix='ca-dm-hand-trigger-', dir=args.scratch))
 data = cluster / 'data'
-socket = cluster / 's'
-socket.mkdir(mode=0o700)
+socket = Path(os.environ['PG_UNIX_SOCKET_DIR']) if os.environ.get('PG_UNIX_SOCKET_DIR') else cluster / 's'
+socket.mkdir(parents=True, mode=0o700, exist_ok=True)
 start_attempted = False
 
 PLAYER_A = '00000000-0000-4000-8000-00000000000a'

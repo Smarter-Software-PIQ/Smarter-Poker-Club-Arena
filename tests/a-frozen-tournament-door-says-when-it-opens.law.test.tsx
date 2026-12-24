@@ -142,7 +142,8 @@ describe('every tournament door is wired to the freeze', () => {
       const tag = page.slice(page.lastIndexOf('<', at - 1), at);
       expect(tag).toMatch(/^<TournamentEntryButton\b/);
     }
-    expect(page).toContain('(await freezeRefusalText(error)) ??');
+    expect(page).toContain('await freezeRefusalText(error)');
+    expect(page).toContain('showMaintenanceBreakDialog');
   });
 
   it.each([

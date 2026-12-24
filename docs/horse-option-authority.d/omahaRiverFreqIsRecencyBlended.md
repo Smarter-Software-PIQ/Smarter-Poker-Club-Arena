@@ -40,3 +40,7 @@ Strictly causal memory-ON people-only replay (Nov 17 to Dec 5, 2026, `EQUITY_GOV
 ## Tests
 
 `server/src/engine/anOmahaRecencyAdaptationIsPriced.law.test.ts`, `server/src/engine/anOmahaRecencyAdaptationIsFast.law.test.ts`, `server/src/engine/TheLifetimeHudConsumerIsTheOnlyDecisionReader.law.test.ts`, `server/src/engine/HorseOmahaTurn4bHudProviders.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. Next to inert: 1 PLO4 and 0 PLO5 changes in 2,804 replayed Horse decisions, and 18 changes in 29 hours of watch-only.

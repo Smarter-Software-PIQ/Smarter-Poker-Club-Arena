@@ -325,9 +325,8 @@ SELECT jsonb_build_object(
   'hands', (SELECT coalesce(jsonb_agg(jsonb_build_object(
       'id', h.id, 'at', h.created_at, 'gv', h.game_variant, 'tournament', h.tournament_id IS NOT NULL, 'bb', h.big_blind,
       'receipt', r.receipt, 'decisions', r.decisions,
-      'players', (SELECT jsonb_agg(jsonb_build_object('s', (p->>'seat')::int, 'u', p->>'userId', 'h', coalesce(pr.is_horse, false)))
-                    FROM jsonb_array_elements(h.players) p
-                    LEFT JOIN public.profiles pr ON pr.id = CASE WHEN p->>'userId' ~ '^[0-9a-f-]{36}$' THEN (p->>'userId')::uuid END),
+      'players', (SELECT jsonb_agg(jsonb_build_object('s', (p->>'seat')::int, 'u', p->>'userId', 'h', coalesce((SELECT pr.is_horse FROM public.profiles pr WHERE pr.id = CASE WHEN p->>'userId' ~ '^[0-9a-f-]{36}$' THEN (p->>'userId')::uuid END), false)))
+                    FROM jsonb_array_elements(h.players) p),
       'acts', (SELECT jsonb_agg(jsonb_build_array((a->>'seat')::int, a->>'action', a->'amount', a->>'stage', a->>'origin') ORDER BY o)
                  FROM jsonb_array_elements(h.actions) WITH ORDINALITY x(a, o)),
       'facts', (SELECT jsonb_agg(jsonb_build_object('u', f.user_id, 'inv', f.invested, 'ret', f.returned, 'ev', f.ev_net_bb))

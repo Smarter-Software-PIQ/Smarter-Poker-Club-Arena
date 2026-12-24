@@ -3,6 +3,7 @@ import { horseDecisionShard } from './horseDecision/shard.js';
 import { confirmedHuman } from './HorseConfirmedSeatRole.js';
 import {
   opponentHudReadInstantsBySeat,
+  opponentKnowledgeHeldBySeat,
   opponentHudSnapshotField,
   opponentRecordSnapshotField,
 } from '../services/OpponentHudStore.js';
@@ -67,6 +68,10 @@ import type {
 } from '../types.js';
 
 import { canQuickCheckFold, facingShovePrice } from './HorseQuickCheckFold.js';
+import {
+  invalidateTournamentTimeBankUser,
+  updateCachedTournamentTimeBankAutoActivate,
+} from '../tournament/tournamentLevelRegistry.js';
 import { HorseLogic, holdemPremiumAggression, type HorseGameStateV2 } from './HorseLogic.js';
 import { resolveHorseHybridProfile } from './HorseHybridProfile.js';
 import { riverNutsRaise, fullPotNearPotWager } from './HorseRiverNuts.js';
@@ -2180,13 +2185,24 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       this.disconnectEngine.getState(this.tableId, userId)
     ) {
       this.timeBankEngine.setAutoActivate(this.tableId, userId, presenceOptions.autoTimeBank);
+      if (this.isTournamentTable() && this.tableInfo?.tournament_id) {
+        updateCachedTournamentTimeBankAutoActivate(
+          this.tableInfo.tournament_id,
+          userId,
+          presenceOptions.autoTimeBank
+        );
+      }
     }
+    const wasConnected = this.disconnectEngine.isConnected(this.tableId, userId);
     this.disconnectEngine.heartbeat(this.tableId, userId, presenceOptions?.transportOnly);
     if (presenceOptions?.turnRendered) {
       this.disconnectEngine.noteTurnRendered(this.tableId, userId);
     }
     if (presenceOptions?.rebuyPromptOpen) this.noteRebuyPromptOpen(userId);
     const connected = this.disconnectEngine.isConnected(this.tableId, userId);
+    if (!wasConnected && connected && this.isTournamentTable() && this.tableInfo?.tournament_id) {
+      invalidateTournamentTimeBankUser(this.tableInfo.tournament_id, userId);
+    }
     return { success: true, connected, gracePeriodRemaining: 0 };
   }
 
@@ -4471,6 +4487,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // RECORD ONLY (2026-12-21, inputs24): the Horse's own judged VPIP this turn's decision read at a floored table (`ov`).
     // Read from the snapshot's game state after the key is built; never a decision input.
     let pendingOwnVpip: unknown;
+    let pendingKnowledgeHeld: unknown;
     // THE TRIAL (2026-12-03, HorseTrialHandReceipts): the fast reply's trial receipt; kept with its node on accept.
     let pendingTrialReceipt: unknown;
 
@@ -4907,6 +4924,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       (decisionSnapshot as { opponentHud?: unknown }).opponentHud !== undefined
     );
     pendingOwnVpip = horseDecisionOwnVpipOf(gameState);
+    // RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`); never a decision input.
+    pendingKnowledgeHeld = opponentKnowledgeHeldBySeat(gameState, decisionPlayer.user_id);
     try {
       const laneWorkers = (getLiveHorseDecisionWorker() as { workerCount?: unknown }).workerCount;
       pendingWorkerShard =
@@ -6355,6 +6374,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     hudReadInstants: pendingHudReadInstants,
                     workerShard: pendingWorkerShard,
                     ownVpip: pendingOwnVpip,
+                    knowledgeHeld: pendingKnowledgeHeld,
                   }
                 );
               const matchesUtilitySelection =

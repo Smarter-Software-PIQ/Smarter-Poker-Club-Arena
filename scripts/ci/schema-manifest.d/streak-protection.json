@@ -1,0 +1,5 @@
+{
+  "_owner": "20261223120522_a_missed_check_in_date_can_be_forgiven_once_in_seven.sql",
+  "functions": ["fn_protect_my_streak"],
+  "columns": { "trivia_streak_freeze_consumptions": ["source"] }
+}

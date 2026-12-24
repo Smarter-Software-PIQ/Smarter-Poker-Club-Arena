@@ -249,8 +249,81 @@ BEGIN
  PERFORM pg_temp.act_as(u); SET LOCAL ROLE authenticated; q:=public.fn_wheel_history(club,100); RESET ROLE;
  PERFORM pg_temp.must(jsonb_array_length(q)=100,'the history is read',to_jsonb(jsonb_array_length(q)));
  PERFORM pg_temp.must(NOT EXISTS(SELECT 1 FROM jsonb_array_elements(q) h WHERE h->>'contract_version'='7' AND pg_temp.odds(h)),'a contract 7 spin in the history carries no odds');
+ -- 12. The engine plays a horse's four games with the calls HorseDiamondSpinsDriver makes: a
+ -- ticket, the game's limit for Mines and Donkey Cross, then the start with its own arguments.
+ UPDATE public.wheel_configs SET horse_daily_chip_cap=100000 WHERE host_id=club;
+ FOR g IN SELECT * FROM (VALUES(4,'crash'),(1,'plinko'),(7,'crossing'),(10,'mines')) v(ord,game) LOOP
+  UPDATE public.wheel_bonus_awards SET status='expired' WHERE user_id=horse AND status='pending'; DELETE FROM public.wheel_card_awards WHERE user_id=horse AND status='pending';
+  r:=pg_temp.spin(horse,24,CASE WHEN (SELECT outcome_ord FROM public.wheel_spins WHERE user_id=horse ORDER BY nonce DESC LIMIT 1)=2 THEN 3 ELSE 2 END); r:=pg_temp.spin(horse,24,g.ord);
+  IF r#>>'{bonus,game}' IS DISTINCT FROM g.game THEN RAISE EXCEPTION 'sector % is not %: %',g.ord,g.game,r; END IF;
+  PERFORM set_config('request.jwt.claims','{"role":"service_role"}',true),set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claim.role','',true);
+  q:=public.fn_horse_diamond_spins(horse,'game_commit',jsonb_build_object('game',g.game));
+  again:=public.fn_horse_diamond_spins(horse,'bonus_state',jsonb_build_object('club_id',club,'game',g.game,'double',false,'mode',CASE g.game WHEN 'mines' THEN '6' WHEN 'crossing' THEN 'road' END,'award_id',r#>>'{bonus,id}'));
+  IF g.game IN('mines','crossing') THEN PERFORM pg_temp.must((again#>>'{game_state,max_steps}')::integer>=1,'the engine can read the limit of a sealed '||g.game,again); END IF;
+  q:=public.fn_horse_diamond_spins(horse,'bonus_start',jsonb_strip_nulls(jsonb_build_object('award_id',r#>>'{bonus,id}','commit_id',q->>'commit_id','client_seed','h','double',false,
+   'denom',CASE WHEN g.game='plinko' THEN 2 END,'auto_cashout_cents',CASE WHEN g.game='crash' THEN 240 END,'mode',CASE g.game WHEN 'mines' THEN '6' WHEN 'crossing' THEN 'road' END,
+   'max_steps',CASE WHEN g.game IN('mines','crossing') THEN (again#>>'{game_state,max_steps}')::integer END)));
+  PERFORM pg_temp.must(q->>'ok'='true' AND (SELECT status='played' AND book='horse' AND base_paid>=guarantee_cents AND extra_paid=0 FROM public.diamond_sealed_awards WHERE award_id=(r#>>'{bonus,id}')::uuid),'a horse plays its '||g.game||' to the end in one start',q);
+ END LOOP;
  SELECT count(*) INTO rounds FROM public.diamond_sealed_awards;
  PERFORM pg_temp.must((SELECT count(*)>5 AND bool_and(b.multiplier_cents=round(b.payout_chips/b.bet_chips*100)) FROM public.diamond_game_round_book b JOIN public.diamond_bonus_entries e USING(id) WHERE e.result->>'payout_version'='5'),'the floor feed knows what a sealed Plinko batch paid');
- RAISE NOTICE 'PASS Diamond Spins contract 7: 30 sealed tiers and 9 Plinko distances paid exactly at empty, partial, full and negative pools on 2 to 5000 diamond stakes, % games, replay, 24 hour expiry, unfunded wallet, free and horse books, owner doors, guards, no odds in any player payload, contract 6 in flight unchanged',rounds;
+ PERFORM set_config('c7.rounds',rounds::text,true);
 END $test$;
+
+-- 13. THE WAY BACK. One prize of each game won under contract 7, then the written
+-- rollback itself, then the prize is finished with the release on 6.
+CREATE FUNCTION pg_temp.win(ord integer,game text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE r jsonb; u constant uuid:='d1000000-0000-4000-8000-000000000005';
+BEGIN
+ UPDATE public.diamond_wheel_release SET contract_version=7;
+ PERFORM pg_temp.surplus(100000000);
+ UPDATE public.wheel_bonus_awards SET status='expired' WHERE user_id=u AND status='pending'; DELETE FROM public.wheel_card_awards WHERE user_id=u AND status='pending';
+ r:=pg_temp.spin(u,100,CASE WHEN (SELECT outcome_ord FROM public.wheel_spins WHERE user_id=u ORDER BY nonce DESC LIMIT 1)=2 THEN 3 ELSE 2 END); r:=pg_temp.spin(u,100,ord);
+ PERFORM pg_temp.must((r#>>'{bonus,id}') IS NOT NULL,'a '||game||' prize is won before the way back',r);
+ PERFORM set_config('c7.award',r#>>'{bonus,id}',true),set_config('c7.commit',r->>'_commit',true);
+END $$;
+CREATE FUNCTION pg_temp.finish(game text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE q jsonb; n integer; t public.diamond_sealed_awards; before numeric; paid numeric; u constant uuid:='d1000000-0000-4000-8000-000000000005'; club constant uuid:='d1000000-0000-4000-8000-000000000003';
+ award constant uuid:=current_setting('c7.award')::uuid; spin constant uuid:=current_setting('c7.commit')::uuid;
+BEGIN
+ PERFORM pg_temp.must((SELECT enabled AND contract_version=6 FROM public.diamond_wheel_release),'the rollback returns the release to 6');
+ PERFORM pg_temp.act_as(u); SET LOCAL ROLE authenticated; q:=public.fn_wheel_state_v2(club,100); RESET ROLE;
+ PERFORM pg_temp.must(q->>'contract_version'='6' AND q#>'{segments,0}' ? 'weight' AND q#>>'{pending_awards,0,id}'=award::text,'the wheel answers as contract 6 again and still offers the won game',q);
+ SET LOCAL ROLE authenticated; q:=public.fn_wheel_spin_v7(club,spin,'c7',100,'paid',NULL); RESET ROLE;
+ PERFORM pg_temp.must(q->>'ok'='true' AND q->>'replayed'='true','a contract 7 spin whose answer was lost still replays after the way back',q);
+ SELECT chip_balance INTO before FROM public.club_members WHERE club_id=club AND user_id=u;
+ IF game='expiry' THEN
+  UPDATE public.wheel_bonus_awards SET created_at=now()-interval '25 hours' WHERE id=award;
+  PERFORM pg_temp.act_as(NULL); SELECT awards_paid INTO n FROM public.fn_diamond_spins_expire_unplayed(100); paid:=1.5;
+  PERFORM pg_temp.must(n=1,'an unplayed contract 7 game is still settled after the way back');
+ ELSE
+  q:=pg_temp.play(award,3,100); SELECT * INTO t FROM public.diamond_sealed_awards WHERE award_id=award; paid:=(t.base_paid+t.extra_paid)/100.0;
+  PERFORM pg_temp.must(q->>'ok'='true' AND t.status='played' AND paid>=1.5,'a '||game||' won under contract 7 plays after the way back',q);
+ END IF;
+ PERFORM pg_temp.must((SELECT chip_balance FROM public.club_members WHERE club_id=club AND user_id=u)=before+paid
+  AND (SELECT sum(extra_reserved)=0 AND sum(owed)=0 FROM public.diamond_spin_pool WHERE host_id=club),game||' pays exactly after the way back and the pool holds nothing',(SELECT jsonb_agg(to_jsonb(p)) FROM public.diamond_spin_pool p WHERE host_id=club));
+END $$;
+SELECT pg_temp.win(4,'crash');
+\ir ../../scripts/ops/diamond-spins-contract-seven-rollback.sql
+SELECT pg_temp.finish('crash');
+SELECT pg_temp.win(1,'plinko');
+\ir ../../scripts/ops/diamond-spins-contract-seven-rollback.sql
+SELECT pg_temp.finish('plinko');
+SELECT pg_temp.win(7,'crossing');
+\ir ../../scripts/ops/diamond-spins-contract-seven-rollback.sql
+SELECT pg_temp.finish('crossing');
+SELECT pg_temp.win(10,'mines');
+\ir ../../scripts/ops/diamond-spins-contract-seven-rollback.sql
+SELECT pg_temp.finish('mines');
+SELECT pg_temp.win(10,'expiry');
+\ir ../../scripts/ops/diamond-spins-contract-seven-rollback.sql
+SELECT pg_temp.finish('expiry');
+DO $back$ DECLARE q jsonb; r jsonb; u constant uuid:='d1000000-0000-4000-8000-000000000005'; club constant uuid:='d1000000-0000-4000-8000-000000000003';
+BEGIN
+ r:=pg_temp.spin(u,100,NULL); PERFORM pg_temp.must(r->>'ok'='false' AND r->>'error' LIKE 'Refresh Diamond Spins%','no new contract 7 spin is dealt',r);
+ PERFORM pg_temp.act_as(u); INSERT INTO public.wheel_seed_commits(id,user_id,server_seed,server_seed_hash) VALUES('d1000000-0000-4000-8000-00000000c6c6',u,'back6','back6h');
+ SET LOCAL ROLE authenticated; q:=public.fn_wheel_spin_v6(club,'d1000000-0000-4000-8000-00000000c6c6','c6',25,'paid',NULL); RESET ROLE;
+ PERFORM pg_temp.must(q->>'ok'='true' AND q->>'contract_version'='6','and contract 6 deals again',q);
+ RAISE NOTICE 'PASS Diamond Spins contract 7: 30 sealed tiers and 9 Plinko distances paid exactly at empty, partial, full and negative pools on 2 to 5000 diamond stakes, % games, the engine''s own horse calls, the written way back, replay, 24 hour expiry, unfunded wallet, free and horse books, owner doors, guards, no odds in any player payload, contract 6 in flight unchanged',current_setting('c7.rounds');
+END $back$;
 ROLLBACK;

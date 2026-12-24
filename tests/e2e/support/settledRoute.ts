@@ -175,3 +175,26 @@ export function memberDestinationReady(route: string, pathname: string): boolean
     return /\/clubs\/[^/]+\/cashier\/?$/.test(pathname);
   return true;
 }
+
+const clubIdSegment = /\/clubs\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\/|$)/i;
+
+/**
+ * The address a club page keeps. SlugEnforcer replaces /clubs/<id> with
+ * /clubs/<slug> once its lookup answers, so page.url() read before that is an
+ * address the app is about to leave. A second device opening it lands on the
+ * slug, and an exact comparison then fails on a correct page (Post-Deploy E2E
+ * run 51453707557, 2026-12-23). A club that never gets its public name is
+ * reported as that.
+ */
+export async function settledClubAddress(
+  page: Pick<Page, 'url' | 'waitForTimeout'>,
+  { timeoutMs = 20_000, pollMs = 100 }: { timeoutMs?: number; pollMs?: number } = {}
+): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  while (clubIdSegment.test(new URL(page.url()).pathname)) {
+    if (Date.now() >= deadline)
+      throw new Error(`The club address kept its id for ${timeoutMs} ms: ${page.url()}`);
+    await page.waitForTimeout(pollMs);
+  }
+  return page.url();
+}

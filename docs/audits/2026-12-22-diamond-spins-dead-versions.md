@@ -45,7 +45,7 @@ The queries are kept in `scripts/ops/diamond-spins-version-evidence.sql`.
 | Standalone Plinko            | `plinko_drops.table_version`                                          | 2: 13                                                             |
 | Wheel bonus awards           | `wheel_bonus_awards.play_rules_version`                               | unversioned: 1,558 · 2: 590                                       |
 
-Live contracts: wheel 6 (`diamond_wheel_release.contract_version = 6`, `enabled = true`), crash 7, choice 9.
+Live contracts when this was read: wheel 6 (`diamond_wheel_release.contract_version = 6`, `enabled = true`), crash 7, choice 9. Since `20261224034350_diamond_spins_contract_seven_goes_live.sql`: wheel 7, with sealed games crash 8, Donkey Cross 10, Mines 11 and Plinko 5. Contract 6 deals nothing new; its rounds, and every earlier one, still replay under their own version, and it is what the written way back returns to (`scripts/ops/diamond-spins-contract-seven-rollback.sql`), so nothing of it is dead.
 
 ## Classification
 
@@ -113,10 +113,12 @@ Migration `20261223021748` replays the oldest and the newest stored round of eve
 
 `tests/a-new-diamond-spins-contract-version-clears-the-dead-ones.law.test.ts` reads `scripts/ci/diamond-spins-version-register.json`. It fails when a versioned function stands in the migrations without a register entry, when a game's highest version is above `reviewed_through`, when a migration names a versioned object after the evidence was read, or when a registered object has no caller and no stored round and is not dropped. Adding a contract version therefore forces the production reading and the drop in the same pull request.
 
-## Findings for the owner (not changed here)
+## Findings, closed 2026-12-23
 
-1. **The first wheel's doors are still open to a signed-in caller.** `fn_wheel_spin`, `fn_wheel_welcome_spin` and `fn_wheel_daily_bonus_spin` are granted to `authenticated` and do not ask whether the release switch is on, so a direct call could draw the first wheel's table. The app never sends one while the switch is on. Closing them changes a money door and the meaning of the switch, so it needs its own change.
-2. **The standalone Plinko door is open and unused.** `fn_plinko_drop` is granted to `authenticated`; no page calls it since Plinko became a wheel bonus game.
-3. **The wheel batch start doors are open and unused, and two requests are `prepared` and never ran.** `fn_wheel_batch_prepare` and `fn_wheel_batch_begin` are granted to `authenticated`; no page starts a batch any more. The two prepared requests charged nothing. Removing the doors and the two rows means retiring a law and writing to a table guarded as immutable, so it needs its own change.
-4. **`WHEEL_SPIN_RESULT` has no emitter left.** The removed Lucky Wheel component was the only one; `ProfilePage` and `PlayerActivityFeed` still listen.
-5. **`fn_wheel_card_values(integer,integer,smallint)` and `fn_wheel_activate_segments(integer)`** have no caller in the database or the client. They were outside this review's list.
+Migration `20261223140842` and `tests/a-diamond-game-starts-only-from-a-won-prize.law.test.ts`.
+
+1. **The real hole was one setting.** `fn_diamond_game_admit` refused a game with no won prize only while `diamond_wheel_release.enabled` was true. With it off, `fn_plinko_drop`, `fn_crash_start`, `fn_choice_start` and `fn_diamond_bonus_start` sold games directly, and the active Plinko board (7) returns 1.059448 of the bet. The refusal is now unconditional, and the first three are no longer browser doors. `fn_diamond_bonus_start` only replays. The last round started without a prize was on 2026-09-17.
+2. **Correction: the first wheel's doors were already closed.** This document first said a direct call could draw the first wheel's table. It could not: `fn_wheel_spin_core` refuses every new spin and only replays a stored one.
+3. **Correction: the two `prepared` batch requests could not be started.** `fn_wheel_batch_begin` and `fn_wheel_batch_prepare` refuse anything new and only replay. The two rows (2026-10-25 and 2026-11-03) charged nothing and stay: the table allows only `prepared`, `starting` and `complete`, so there is no retired state to move them to, and nothing can run them.
+4. **`fn_wheel_card_values(integer,integer,smallint)` and `fn_wheel_activate_segments(integer)` were dead and are dropped.** Neither had a caller. The first was replaced by `fn_wheel_card_values_wide`; the second activates tables of the first wheel.
+5. **`fn_wheel_spin_v2` and `fn_wheel_spin_v5` stay open** because the live app sends welcome, daily and saved spins through them. Contract 7 makes both replay-only once it is active.

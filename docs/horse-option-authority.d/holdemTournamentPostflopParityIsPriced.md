@@ -34,3 +34,7 @@ Zero `Math.random()`, zero `Date.now()`, zero unshown opponent hole cards, zero 
 
 - The turn facing-bet price and the small-bet protection no longer assume an equity of 50%, a made-hand category of 1 or a wetness of 0.35 when the decision's own figures were not captured: the branch declines to act (`aHoldemStyleReadsStayInBountyEvents.law.test.ts`). The option stays OFF and ungraded.
 - The bounty style unblock (item 3) now also exists as its own option, `holdemStyleReadsStayInBountyEvents` (graded once, Evidence NOT MET on reach: 3 changes in 37,478 bounty-event decisions).
+
+## Off Status
+
+- Off status: needs a test. A prize-money replay of NLH tournament hands with a person. Neither the league grade nor the replay was run.
