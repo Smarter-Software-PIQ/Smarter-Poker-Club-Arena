@@ -981,13 +981,12 @@ SELECT jsonb_build_object(
       'id', h.id, 'at', h.created_at, 'gv', h.game_variant, 'tournament', h.tournament_id IS NOT NULL, 'bb', h.big_blind,
       'receipt', r.receipt, 'decisions', r.decisions, ${ptr}
       'cc', to_jsonb(h.community_cards),
-      'players', (SELECT jsonb_agg(jsonb_build_object('s', (p->>'seat')::int, 'u', p->>'userId', 'h', coalesce(pr.is_horse, false)))
-                    FROM jsonb_array_elements(h.players) p
-                    LEFT JOIN public.profiles pr ON pr.id = CASE WHEN p->>'userId' ~ '^[0-9a-f-]{36}$' THEN (p->>'userId')::uuid END),
+      'players', (SELECT jsonb_agg(jsonb_build_object('s', (p->>'seat')::int, 'u', p->>'userId', 'h', coalesce((SELECT pr.is_horse FROM public.profiles pr WHERE pr.id = CASE WHEN p->>'userId' ~ '^[0-9a-f-]{36}$' THEN (p->>'userId')::uuid END), false)))
+                    FROM jsonb_array_elements(h.players) p),
       'acts', (SELECT jsonb_agg(jsonb_build_array((a->>'seat')::int, a->>'action', a->'amount', a->>'stage', a->>'origin') ORDER BY o)
                  FROM jsonb_array_elements(h.actions) WITH ORDINALITY x(a, o)),
       'horseCards', (SELECT jsonb_object_agg(f.user_id, f.hole_cards) FROM public.ca_hand_facts f
-                       JOIN public.profiles pr ON pr.id = f.user_id AND pr.is_horse WHERE f.hand_id = h.id AND f.hole_cards IS NOT NULL),
+                      WHERE f.hand_id = h.id AND f.hole_cards IS NOT NULL AND (SELECT pr.is_horse FROM public.profiles pr WHERE pr.id = f.user_id)),
       'facts', (SELECT jsonb_agg(jsonb_build_object('u', f.user_id, 'inv', f.invested, 'ret', f.returned, 'ev', f.ev_net_bb))
                   FROM public.ca_hand_facts f WHERE f.hand_id = h.id)) ORDER BY h.created_at), '[]'::jsonb)
     FROM sw
@@ -1005,9 +1004,8 @@ export function buildHistoryDaySql(dayIso) {
    'shown', CASE WHEN jsonb_typeof(h.showdown) = 'array' AND jsonb_array_length(h.showdown) > 0 THEN
               (SELECT coalesce(jsonb_object_agg(sd->>'user_id', h.hole_cards->(sd->>'user_id')), '{}'::jsonb) FROM jsonb_array_elements(h.showdown) sd
                 WHERE (sd->>'mucked')::boolean IS NOT TRUE AND h.hole_cards ? (sd->>'user_id')) ELSE '{}'::jsonb END,
-   'pl', (SELECT jsonb_agg(jsonb_build_object('s', (p->>'seat')::int, 'u', p->>'userId', 'h', coalesce(pr.is_horse, false)))
-            FROM jsonb_array_elements(h.players) p
-            LEFT JOIN public.profiles pr ON pr.id = CASE WHEN p->>'userId' ~ '^[0-9a-f-]{36}$' THEN (p->>'userId')::uuid END),
+   'pl', (SELECT jsonb_agg(jsonb_build_object('s', (p->>'seat')::int, 'u', p->>'userId', 'h', coalesce((SELECT pr.is_horse FROM public.profiles pr WHERE pr.id = CASE WHEN p->>'userId' ~ '^[0-9a-f-]{36}$' THEN (p->>'userId')::uuid END), false)))
+            FROM jsonb_array_elements(h.players) p),
    'act', (SELECT jsonb_agg(jsonb_build_array((a->>'seat')::int, a->>'action', a->'amount', a->>'stage', a->>'origin') ORDER BY o)
              FROM jsonb_array_elements(h.actions) WITH ORDINALITY x(a, o)))), '[]'::jsonb) AS history
   FROM public.hand_history h

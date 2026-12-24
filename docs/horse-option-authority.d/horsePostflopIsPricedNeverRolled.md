@@ -57,3 +57,7 @@ One grade of engine commit 41ae64bfcfd. Lane record: `plo-lead16-01BNteGa/nocoin
 - Replay: fixed 15; newlyWrong 34; changed 126; unchanged 3154; unjudged 70; set HVH48-A; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 3280 of 3280
 - Replay: fixed 0; newlyWrong 41; changed 104; unchanged 3659; unjudged 63; set HVH48-B; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 3763 of 3884
 - Replay: fixed 7; newlyWrong 27; changed 110; unchanged 2624; unjudged 75; set HVH48-D; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 2734 of 3891
+
+## Off Status
+
+- Off status: dead. Its one grade was NOT MET in every game; superseded by horsePostflopFlipsAreDecidedByConvergedEv.

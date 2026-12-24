@@ -42,7 +42,7 @@ describe('a double deal is found inside Lightning', () => {
   });
 
   it('compares a Lightning hand inside its instance and never drops Lightning', () => {
-    expect(flat).toContain('LEFT JOIN public.lightning_hand lh ON lh.hand_history_id = h.id');
+    expect(flat).toContain('LEFT JOIN lightning lh ON lh.hand_history_id = h.id');
     expect(flat).toContain('COALESCE(lh.lightning_instance_id, h.table_id) AS lane');
     expect(flat).toContain('JOIN recent b ON b.lane = s.lane AND b.hand_number > a.hand_number');
     const filter = flat.slice(flat.indexOf('WHERE h.created_at'), flat.indexOf('), timeline'));
@@ -60,6 +60,15 @@ describe('a double deal is found inside Lightning', () => {
       "CASE WHEN lp.fold_type IN ('fast', 'normal') THEN LEAST(lp.folded_at, r.ended_at) ELSE r.ended_at END"
     );
     expect(flat).toContain('PARTITION BY p.cluster_id, p.player_id');
+  });
+
+  it('reads Lightning hands by time, never one random uuid lookup per hand', () => {
+    // 2026-12-22: the per-hand lookup read 5,075 cold pages and the check was
+    // canceled at its 8 s limit in busy hours, twice in a row on two occasions.
+    expect(flat).toContain(
+      'FROM public.lightning_hand l WHERE l.formed_at > now() - make_interval(mins => GREATEST(p_lookback_mins, 1) + 120)'
+    );
+    expect(flat.match(/public\.lightning_hand\b(?!_)/g)).toHaveLength(1);
   });
 
   it('is planned for the window it is asked about', () => {

@@ -40,3 +40,7 @@ The valuation against all ins that were really played (same tables, Dec 14 - Dec
 ## Tests
 
 `server/src/engine/aHoldemTournamentReraisedOpenerAllInIsRobustlyPriced.law.test.ts`: the prices against an independent calculation; the people's rate; ranges calibrated against their fit sample through the pricing path; every class at every node gives one answer (the all in) or every handed answer untouched, exactly by the rule; strong hands, deeper stacks, all-in re-raises, limp-re-raises, cold callers and cash untouched; the prize zone; seeds; off is off; precedence; cost. The generic final-step law covers it too.
+
+## Off Status
+
+- Off status: booked 2026-12-26. reraise25/RUN-GRADE.sh; needs three days and 1,200 changes.

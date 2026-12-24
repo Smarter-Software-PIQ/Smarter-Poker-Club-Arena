@@ -60,3 +60,7 @@ What is not proven: no added or removed decision of this option has been read ag
 - Replay: fixed 24; newlyWrong 14; changed 80; unchanged 2617; unjudged 39; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm L4F vs off; replayed 2697 of 2697
 - Replay: fixed 1; newlyWrong 16; changed 34; unchanged 835; unjudged 17; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer fb71286dad8; source placed verdict-only; arm L vs off; replayed 869 of 869
 - Replay: fixed 27; newlyWrong 28; changed 86; unchanged 2611; unjudged 30; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm L vs off; replayed 2697 of 2697
+
+## Off Status
+
+- Off status: dead. Its one grade failed the audited-replay bar: PLO4 0 fixed and 11 newly wrong, PLO5 no evidence on the daily set.

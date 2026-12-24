@@ -47,3 +47,7 @@ Development replay (hands of 2026-11-20 to 2026-12-14, already seen by the audit
 ## Tests
 
 `server/src/engine/aHoldemRiverChopBetAndRaiseCallArePriced.law.test.ts` (guards G-a to G-f), `server/src/engine/aHoldemRiverChopBetAndRaiseCallArePricedIsFast.law.test.ts` (tail bars and relative cost: 28 spots, tail 1.00, max 1.02-1.04, fixture ratio 1.06 on 2026-12-13).
+
+## Off Status
+
+- Off status: booked 2027-01-23. riverraise2/job/grade.sh; needs its minimum sample.

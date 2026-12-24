@@ -28,7 +28,7 @@ describe('Data console PostgreSQL contracts stay in the required CI verdict', ()
   });
 
   it('runs every native Stats contract exactly once plus both financial admin contracts', () => {
-    expect(statsScripts).toHaveLength(8);
+    expect(statsScripts).toHaveLength(9);
     for (const script of statsScripts) {
       expect(wrapper.split(`scripts/dev/${script}`)).toHaveLength(2);
       expect(read(`scripts/dev/${script}`)).toContain('STATS_PG_SCRATCH_PARENT');
@@ -145,6 +145,8 @@ describe('Data console PostgreSQL contracts stay in the required CI verdict', ()
     'scripts/dev/test-financial-admin-revenue-postgres.sh',
     'scripts/dev/test-union-ops-financial-admin-postgres.sh',
     'scripts/dev/test-stats-club-scope-postgres.sh',
+    'scripts/dev/test-stats-saved-hand-evidence-postgres.sh',
+    'tests/fixtures/stats-club-scope/saved-hand-evidence/assertions.sql',
     'tests/fixtures/financial-admin-revenue/assertions.sql',
     'tests/fixtures/union-ops-financial-admin/source-binding.json',
     'tests/fixtures/union-statement-availability/after.sql',

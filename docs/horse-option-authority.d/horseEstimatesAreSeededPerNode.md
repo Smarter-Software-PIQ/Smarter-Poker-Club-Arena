@@ -65,7 +65,6 @@ The three options together leave 302 of 4,294 people-present decisions that stil
 
 - A1: 220 of 3292 covered nodes still vary (NOT MET). A2: +0.63 +/- 2.10 bb (n 760) (NOT MET; without the dominant player +1.30 +/- 1.98 bb (n 545)). A2b: -4.51 +/- 13.94 bb (n 34) (MET). A3: value-only PLO5 +17.1 +/- 19.3, PLO4 +1.2 +/- 13.2; bluffer PLO5 +18.6 +/- 32.4, PLO4 +12.3 +/- 21.4 bb/100 (MET in PLO). A4: p50 1.01, p99 1.06 (MET). A5: HVH48-A 10 fixed / 46 newly wrong: NOT MET; HVH48-B 2 fixed / 44 newly wrong: NOT MET; HVH48-D 10 fixed / 38 newly wrong: NOT MET; HVH-TRN2 restricted 3 / 27: NOT MET.
 
-
 ## Replay
 
 - Replay: fixed 10; newlyWrong 36; changed 119; unchanged 3161; unjudged 71; set HVH48-A PLO5 Lightning vs people 48h (memory off, seeds 1,7,42); scorer 97e608bb4fe; source placed verdict-only; arm est vs off; replayed 3280 of 3280
@@ -93,3 +92,7 @@ The three options together leave 302 of 4,294 people-present decisions that stil
 - Population weight: none read by the option.
 - Own record: none.
 - No unshown cards: the deciding Horse's own cards and the public state only; no identity input.
+
+## Off Status
+
+- Off status: dead. Versions 1 and 2 failed their grades in every game.

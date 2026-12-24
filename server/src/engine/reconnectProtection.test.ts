@@ -33,4 +33,10 @@ describe('one reconnect allowance, with a 50 percent VIP extension', () => {
   it('does not infer membership from a stale lifetime label', () => {
     expect(reconnectProtectionSeconds({ is_vip: false, vip_tier: 'lifetime' }, now)).toBe(30);
   });
+  it('gives the same extension to the free first week and a pass, until they end', () => {
+    const lent = { is_vip: false, vip_expires_at: null, entitled_until_ms: now + 1 };
+    expect(reconnectProtectionSeconds(lent, now)).toBe(45);
+    expect(reconnectProtectionSeconds(lent, now + 1)).toBe(30);
+    expect(reconnectProtectionSeconds({ entitled_until_ms: 0 }, now)).toBe(30);
+  });
 });

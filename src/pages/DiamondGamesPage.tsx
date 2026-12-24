@@ -55,6 +55,8 @@ import DiamondGamesService, { type GameState } from '../services/DiamondGamesSer
 import { multiplierLabel } from '../utils/diamondGamesFairness';
 import { compactChips, formatWalletChips, formatWalletDiamonds } from '../utils/format';
 import FloorFeed, { BiggestWins } from '../components/games/FloorFeed';
+import { useSealedWheelLive } from '../hooks/useSealedWheelLive';
+import { BIG_WIN_CENTS } from '../utils/bigWin';
 import { useGameFloor } from '../hooks/useGameFloor';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
@@ -161,6 +163,12 @@ export default function DiamondGamesPage() {
   const [explained, setExplained] = useState<GameKey | null>(null);
   const [clubUuid, setClubUuid] = useState<string | null>(null);
   const { floor } = useGameFloor(clubUuid, 20);
+  const sealedLive = useSealedWheelLive(
+    clubUuid,
+    [...(floor?.wins ?? []), ...(floor?.top_week ?? [])].some(
+      (w) => (w.multiplier_cents ?? 0) >= BIG_WIN_CENTS
+    )
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -535,8 +543,8 @@ export default function DiamondGamesPage() {
           Promotions
         </button>
       </div>
-      <BiggestWins wins={floor?.top_week ?? []} />
-      <FloorFeed wins={floor?.wins ?? []} limit={8} />
+      <BiggestWins wins={floor?.top_week ?? []} bigWins={sealedLive} />
+      <FloorFeed wins={floor?.wins ?? []} limit={8} bigWins={sealedLive} />
     </div>
   );
 }

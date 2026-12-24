@@ -11,6 +11,8 @@
  * production switch snapshot and the base persona (HorseHoldemTournamentRaiseDefence.spots.ts), one combo per class
  * weighted by its combos.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';

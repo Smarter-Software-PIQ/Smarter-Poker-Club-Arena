@@ -1,0 +1,3 @@
+# server/src/engine/aHoldemTournamentAllInCallPairHasOneOwnerPerSeed.law.test.ts
+
+`holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls` and `holdemTournamentColdCallPricesThePlayersBehind` have one owner per decision on every seed: where the prize price prices the decision on that seed, both on equals the prize price alone; elsewhere both on equals the chip price with the players behind alone. Read one seed at a time (`server/src/testing/optionPairPerSeed.ts`) on every recorded real No Limit Hold'em tournament decision in the repository and on built first calls; the six decisions a grade once called violations are held as the proof that a tally over seeds joined to one seed's note misreads a drawn decision; the law fails when the hand-off is taken out.

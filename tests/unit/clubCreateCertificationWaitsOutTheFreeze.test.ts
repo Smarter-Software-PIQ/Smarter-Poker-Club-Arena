@@ -35,6 +35,16 @@ describe('club create certification waits out the platform freeze', () => {
     expect(source).toContain("createClubThroughTheFreeze(player, 'Preset Create Failed'");
   });
 
+  it('the browser certificate waits before it presses Create Club, with room in its own timeout', () => {
+    const spec = readFileSync(resolve(__dirname, '../e2e/production-create-club.spec.ts'), 'utf8');
+    const wait = spec.indexOf('await waitOutAScheduledBreak();');
+    expect(wait).toBeGreaterThan(-1);
+    expect(wait).toBeLessThan(spec.indexOf('await submit.click();'));
+    expect(spec).toContain('test.setTimeout(240_000 + PLATFORM_FREEZE_WORST_CASE_MS)');
+    // A break it could not read out is never reported as a thaw.
+    expect(spec).toContain("if (thaw.outcome !== 'thawed')");
+  });
+
   it('tells a scheduled freeze apart from a refusal and from not knowing', () => {
     expect(source).toContain("String(error.code || '') === '55006'");
     expect(source).toContain('/PLATFORM_FROZEN/');

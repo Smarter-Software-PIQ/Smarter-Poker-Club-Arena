@@ -22,6 +22,8 @@
  * Bars: rangeclass24/BARS.md (sha256 93fb2aa8f99ce867c5c6a6474eaad84821fe69094a9e8986d3d351da723c09a0) and
  * rangeclass24/BARS-AMEND-1.md (sha256 2d2cb8339c0cadb2b80095440b10f82d4dfef0ebf2c5f4b85afc0b91a09683c1).
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';

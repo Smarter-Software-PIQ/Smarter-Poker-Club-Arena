@@ -109,7 +109,11 @@ import {
   overlayCoverPoolFor,
 } from './horseOverlayCover.js';
 import { raiseFinancialAlert } from './financialAlerts.js';
-import { guaranteeSupplyFindings, type SupplyEvent } from './tournamentHorseSupply.js';
+import {
+  entrantsForPaidEntries,
+  guaranteeSupplyFindings,
+  type SupplyEvent,
+} from './tournamentHorseSupply.js';
 import { supabase } from './supabase/client.js';
 import { reportError } from './errorReporter.js';
 import { TournamentRecurringService } from './TournamentRecurringService.js';
@@ -991,7 +995,7 @@ export async function checkGuaranteeSupplyOnce(
     const { data: rows, error } = await supabase
       .from('tournaments')
       .select(
-        'id, name, start_time, guaranteed_prize, buy_in_amount, buy_in_fee, bounty_amount, blind_structure, late_reg_levels, rebuy_levels, late_reg_mins'
+        'id, name, start_time, guaranteed_prize, buy_in_amount, buy_in_fee, bounty_amount, blind_structure, late_reg_levels, rebuy_levels, late_reg_mins, is_rebuy, add_on_available'
       )
       .in('format_contract', ['mtt-v1', 'mtt-v2'])
       .in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING'])
@@ -1026,7 +1030,10 @@ export async function checkGuaranteeSupplyOnce(
         neededEntries: free
           ? FREE_ENTRY_FIELD_MAX
           : entry > 0
-            ? Math.ceil((Number(t.guaranteed_prize) || 0) / entry)
+            ? entrantsForPaidEntries((Number(t.guaranteed_prize) || 0) / entry, {
+                rebuys: t.is_rebuy === true,
+                addOn: t.add_on_available === true,
+              })
             : 0,
         guaranteed: !free && Number(t.guaranteed_prize) > 0,
       };

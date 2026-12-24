@@ -47,3 +47,7 @@ Review R1 N1 of wave2c e2a6457166f: the all-in fold-equity fix (an all-in oppone
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. Its check is gated by a label on the opponent, against the owner's no-blanket-rules order of 2026-11-17. A priced comparison would be a new option.

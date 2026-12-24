@@ -123,3 +123,7 @@ Status: merged (`PR #11643`, `01919ce6e496`, migrations `20261121171027` and `20
 ## Rollback
 
 If enabled, set `styleShiftReleaseIsNoiseAware` to `off` via the `horse-option-switch` CLI (`fn_ca_horse_option_switch_set('styleShiftReleaseIsNoiseAware', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: needs a test. A replay that carries opponent memory across many hands; a single-decision replay cannot see it.

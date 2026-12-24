@@ -13,7 +13,13 @@
  *   B  the production counts of Dec 21 7:05-10:00 PM Central (26,257 hands, 918,237 reads, 168 implausible, no view
  *      stored) read ACT;
  *   C  the SQL is one read-only SELECT that returns one row of counts (no hand id, seat or player leaves the
- *      database), bounded by the worker's own history window read from its source.
+ *      database), bounded by the worker's own history window read from its source;
+ *   D  (2026-12-23, PLO lead-25 worker memory27) a fall between two hands that overlap in time is counted apart and
+ *      is not a fall inside one view: in a Lightning pool a player is dealt his next hand while the one he left is
+ *      still played, the record holds no instant per decision, and C2 read ACT on every cash boot of Dec 23 with no
+ *      memory lost (PLO4 cash 4:00-5:00 PM Central: 90 of 14,934, all 90 between overlapping hands). A fall between
+ *      two hands that do not overlap stays ACT
+ *      (docs/horse-root-causes.d/the-memory-read-called-two-overlapping-hands-a-lost-memory.md).
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -23,9 +29,10 @@ const ROOT = resolve(__dirname, '../..');
 // a plain .mjs ops script with no type declarations: loaded through a path the type checker does not follow
 const SCRIPT: string = '../../scripts/ops/horse-opponent-memory-continuity.mjs';
 type Judged = { verdict: string; exit: number; checks: Array<{ id: string; state: string }> };
-const { buildSql, judge, runCli, OWN_HISTORY_WINDOW_HANDS, IMPLAUSIBLE_SLACK_HANDS } =
+const { buildSql, judge, runCli, formatText, OWN_HISTORY_WINDOW_HANDS, IMPLAUSIBLE_SLACK_HANDS } =
   (await import(SCRIPT)) as {
     buildSql: (sinceMs: number, untilMs: number) => string;
+    formatText: unknown;
     judge: (counts: unknown, o?: { min?: number; zeroFalls?: boolean }) => Judged;
     runCli: (
       argv: string[],
@@ -140,5 +147,60 @@ describe('the live read of a Horse`s opponent memory', () => {
     ).toBe(0);
     // never more than six hours from the boot
     expect(out[0]).toContain("played_at < '2026-12-22T07:05:00.000Z'");
+  });
+
+  it('D: a fall between two hands that overlap in time is counted apart, any other fall in a view is ACT', () => {
+    // the production counts of Dec 23 4:00-5:00 PM Central, PLO4 cash, read with the overlap rule
+    const lightning = {
+      hands: 779,
+      reads: 16625,
+      with_om: 6710,
+      decisions: 6710,
+      falls_all: 2266,
+      max_count: 135,
+      many_views: 0,
+      horse_hands: 3882,
+      implausible: 0,
+      falls_in_view: 0,
+      by_disposition: { p: 6710 },
+      same_view_reads: 14934,
+      falls_beyond_lag: 2266,
+      falls_same_class: 243,
+      falls_at_new_view: 2179,
+      max_fall_in_flight: 20,
+      falls_at_dealt_change: 2179,
+      implausible_decisions: 0,
+      falls_in_view_in_flight: 90,
+      falls_in_view_under_half: 0,
+    };
+    const j = judge(lightning) as Judged & { fallsInViewInFlight: number; maxFallInFlight: number };
+    expect(state(j, 'C2')).toBe('PASS');
+    expect(j).toMatchObject({ verdict: 'WATCH', exit: 10 }); // C5, the measured defect, still reads
+    expect(j.fallsInViewInFlight).toBe(90);
+    expect(j.maxFallInFlight).toBe(20);
+    // one fall between hands that do not overlap is still the zero-tolerance defect
+    expect(judge({ ...lightning, falls_in_view: 1 })).toMatchObject({ verdict: 'ACT', exit: 11 });
+    const sql = buildSql(Date.parse('2026-12-23T22:00:30Z'), Date.parse('2026-12-23T23:00:30Z'));
+    // the hand's own start and end arrive with the keyed hand read, and the rule is the overlap of the two hands
+    expect(sql).toMatch(
+      /SELECT id, players, started_at, ended_at FROM public\.hand_history WHERE id = ANY/
+    );
+    expect(sql).toContain('lag(ended_at) OVER wv pe');
+    expect(sql).toContain('started_at < pe');
+    const c2 = sql.slice(sql.indexOf('c2 AS ('), sql.indexOf('hv AS ('));
+    // a fall is one or the other, never both and never neither
+    expect(c2).toMatch(/n < pn AND NOT \(ph IS DISTINCT FROM hand_id AND pe IS NOT NULL/);
+    expect(c2).toMatch(/n < pn AND \(ph IS DISTINCT FROM hand_id AND pe IS NOT NULL/);
+    // a hand with no stored start or end is never forgiven
+    expect(c2).toContain('pe IS NOT NULL AND started_at IS NOT NULL');
+    const text = (formatText as (j: unknown, w: { sinceMs: number; untilMs: number }) => string)(
+      j,
+      {
+        sinceMs: Date.parse('2026-12-23T22:00:30Z'),
+        untilMs: Date.parse('2026-12-23T23:00:30Z'),
+      }
+    );
+    expect(text).toContain('overlapped in time');
+    expect(text).toContain(': 90, the largest by 20 hands.');
   });
 });

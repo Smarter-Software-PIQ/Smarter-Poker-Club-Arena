@@ -1,4 +1,5 @@
-import { hitRunHandsRemaining } from './ChipContinuity.js';
+import { ChipContinuityTracker, hitRunHandsRemaining } from './ChipContinuity.js';
+import { readVipEntitlement, vipEntitlementIncludes } from '../services/vipEntitlement.js';
 import {
   isBigPot,
   orbitHandsOwed,
@@ -323,7 +324,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     }
     if (!feltWindowPurchase && !(await this.callerHasActiveVip(userId))) {
       // VIP-only, checked BEFORE any charge like every other free gate. The
-      // profiles read fails CLOSED: on a lookup fault a previous hand is
+      // check fails CLOSED: on a lookup fault a previous hand is
       // refused rather than sold, and the felt window is never affected.
       return { success: false, error: 'Rabbit Hunting A Previous Hand Is A VIP Feature' };
     }
@@ -625,14 +626,20 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
   }
 
   /**
-   * Is the caller a VIP right now? The same test the billing RPCs apply
-   * (20260909203940: COALESCE(is_vip,false) AND (lifetime OR unexpired)),
-   * read from profiles, because the previous-hand rabbit hunt is VIP-only
-   * (Dan 2026-11-01) and the refusal must land BEFORE any charge. Fails
-   * CLOSED: a lookup fault answers "not a VIP", which refuses a previous
-   * hand rather than selling one that should not have been sold.
+   * Does the caller have the VIP rabbit hunt right now? The answer the billing
+   * RPC itself uses (fn_vip_entitlement, 20261223065216: VIP, Lifetime, the
+   * free first week or a pass), because the previous-hand rabbit hunt is
+   * VIP-only (Dan 2026-11-01) and the refusal must land BEFORE any charge.
+   * When that answer cannot be read the profile row decides, as it did before.
+   * Fails CLOSED: with neither, a previous hand is refused rather than sold.
+   * On the player's own request, never on the path of a hand.
    */
   protected async callerHasActiveVip(userId: string): Promise<boolean> {
+    try {
+      return vipEntitlementIncludes(await readVipEntitlement(userId), 'rabbit_hunt');
+    } catch (err) {
+      reportError(err, 'ServerTableEngine.rabbit_hunt_entitlement_read_error');
+    }
     try {
       const { data, error } = await supabase
         .from('profiles')
@@ -2017,6 +2024,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       if (!item) continue;
       const { horse, amount, funding } = item;
       horse.stack = funding.stack;
+      this.clearPreparedLoadSeats?.();
       this.hub?.emitEvent(this.tableId, {
         type: 'add_on_applied',
         table_id: this.tableId,
@@ -2309,6 +2317,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       'horse_top_ups',
       'horse_cashouts',
       'horse_table_talk',
+      'table_unlock',
     ]);
 
     const runStep = async (
@@ -2581,6 +2590,14 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     const acceptedHandStartedAt = snap.startedAt || acceptedHandEndedAt;
     let v_handHistoryId: string | null = null;
     let authoritativeCommitSucceeded = false;
+    type EarlySizedBustCandidate = {
+      horse: SeatedPlayer;
+      currentRebuys: number;
+      rebuyAmount: number;
+    };
+    const earlyRebuyRef: { current: Promise<EarlySizedBustCandidate[] | null> | null } = {
+      current: null,
+    };
     const settlementLeaseAuthority = this.getEngineLeaseAuthority();
     const durablePostCommitObligations = settlementLeaseAuthority?.verified === true;
     // Identity of this request, not a claim that it committed or rolled back.
@@ -3133,6 +3150,74 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
                 leaseAuthority?.verified === true && leaseAuthority.scope === 'cash',
             },
           });
+        const startEarlyHorseRebuySizing = () => {
+          try {
+            if (
+              isDiamondCash ||
+              this.isTournamentTable?.() ||
+              (typeof isMaintenanceFrozen === 'function' && isMaintenanceFrozen()) ||
+              typeof atRebuyStopLoss !== 'function' ||
+              typeof horseRebuyAmount !== 'function' ||
+              !this.lifecycleCanMutate()
+            )
+              return null;
+            const bustCandidates = players
+              .filter((p) => p.is_horse && p.stack === 0)
+              .map((horse) => ({
+                horse,
+                currentRebuys: this.horseRebuys?.get?.(horse.user_id) || 0,
+              }))
+              .filter((c) => !atRebuyStopLoss(c.horse.user_id, c.currentRebuys, this.tableInfo));
+            if (!bustCandidates.length) return null;
+            const clubId = this.tableInfo?.club_id || '';
+            return (async () => {
+              let balances: Map<string, number> | null = null;
+              if (bustCandidates.length > 1 && typeof readSeatWalletBalances === 'function') {
+                const ids = bustCandidates
+                  .filter(
+                    (c) =>
+                      typeof rebuyStopLossReached !== 'function' ||
+                      !rebuyStopLossReached(c.horse.user_id, c.currentRebuys, this.tableInfo)
+                  )
+                  .map((c) => c.horse.user_id);
+                if (ids.length > 1) {
+                  balances = await readSeatWalletBalances(this.tableId, ids);
+                  if (
+                    (typeof isMaintenanceFrozen === 'function' && isMaintenanceFrozen()) ||
+                    !this.lifecycleCanMutate()
+                  )
+                    return null;
+                }
+              }
+              return Promise.all(
+                bustCandidates.map(async ({ horse, currentRebuys }) => ({
+                  horse,
+                  currentRebuys,
+                  rebuyAmount: await horseRebuyAmount({
+                    clubId,
+                    tableId: this.tableId,
+                    userId: horse.user_id,
+                    bigBlind: Number(this.tableInfo?.big_blind) || 0,
+                    smallBlind: Number(this.tableInfo?.small_blind) || 0,
+                    variant: this.tableInfo?.game_variant,
+                    minBuyIn: this.tableInfo?.min_buy_in as number | null | undefined,
+                    maxBuyIn: this.tableInfo?.max_buy_in as number | null | undefined,
+                    rebuysTaken: currentRebuys,
+                    ...(balances?.has(horse.user_id)
+                      ? {
+                          hasPrefetchedWalletBalance: true,
+                          prefetchedWalletBalance: balances.get(horse.user_id),
+                        }
+                      : {}),
+                  }),
+                }))
+              );
+            })().catch(() => null);
+          } catch {
+            return null;
+          }
+        };
+        earlyRebuyRef.current = startEarlyHorseRebuySizing();
         let result: Awaited<ReturnType<typeof commitAuthoritativeHand>>;
         try {
           // The writer proves authority before its first request and, for a
@@ -3414,12 +3499,132 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       );
     }
 
+    // Phase 7 (#21): Immediately after `commitAuthoritativeHand` succeeds, execute
+    // pre-sized cash-bust Horse auto-rebuys (`directSeatCreditsInFlight` /
+    // `directSeatCreditEpoch` guarded) so Horse reload mutations finish inside the
+    // post-hand display hold rather than queuing after post-commit obligations.
+    const earlyFundedStacks = new Map<string, number>();
+    const earlyHandledBustHorseIds = new Set<string>();
+    const earlyReloadedHorseIds = new Set<string>();
+    const earlyDeclinedBustHorseIds = new Set<string>();
+    const earlyHorseRebuySizingPromise = earlyRebuyRef.current;
+    if (
+      earlyHorseRebuySizingPromise !== null &&
+      !isDiamondCash &&
+      (typeof this.isTournamentTable !== 'function' || !this.isTournamentTable()) &&
+      (typeof isMaintenanceFrozen !== 'function' || !isMaintenanceFrozen()) &&
+      typeof autoRebuyHorse === 'function' &&
+      this.lifecycleCanMutate()
+    ) {
+      this.directSeatCreditsInFlight = (this.directSeatCreditsInFlight ?? 0) + 1;
+      try {
+        const sizedCandidates = await earlyHorseRebuySizingPromise;
+        if (
+          Array.isArray(sizedCandidates) &&
+          sizedCandidates.length > 0 &&
+          !isMaintenanceFrozen() &&
+          this.lifecycleCanMutate()
+        ) {
+          const clubId = this.tableInfo?.club_id || '';
+          const earlyOutcomes = await Promise.all(
+            sizedCandidates.map(async ({ horse, currentRebuys, rebuyAmount }) => {
+              if (isMaintenanceFrozen() || !this.lifecycleCanMutate() || horse.stack > 0) return;
+              const funding =
+                rebuyAmount > 0
+                  ? await autoRebuyHorse(
+                      this.tableId,
+                      horse.user_id,
+                      rebuyAmount,
+                      clubId,
+                      snap.handNumber
+                    )
+                  : ({ status: 'declined' } as const);
+              if (funding.status === 'unknown') {
+                earlyHandledBustHorseIds.add(horse.user_id);
+                return;
+              }
+              if (funding.status === 'pending') {
+                if (!this.lifecycleCanMutate()) return;
+                earlyHandledBustHorseIds.add(horse.user_id);
+                earlyReloadedHorseIds.add(horse.user_id);
+                this.requestPendingAddOnSweep();
+                return;
+              }
+              return { horse, currentRebuys, rebuyAmount, funding };
+            })
+          );
+          if (this.lifecycleCanMutate()) {
+            for (const outcome of earlyOutcomes) {
+              if (!outcome) continue;
+              const { horse, currentRebuys, rebuyAmount, funding } = outcome;
+              if (funding.status === 'funded') {
+                horse.stack = funding.stack;
+                earlyFundedStacks.set(horse.user_id, funding.stack);
+                earlyHandledBustHorseIds.add(horse.user_id);
+                earlyReloadedHorseIds.add(horse.user_id);
+                this.directSeatCreditEpoch = (this.directSeatCreditEpoch ?? 0) + 1;
+                this.clearPreparedLoadSeats?.();
+                this.horseRebuys.set(horse.user_id, currentRebuys + 1);
+                console.log(
+                  `[ServerTableEngine:${this.tableId}] Auto-rebuy: ${horse.username} -> ${rebuyAmount} chips (Rebuy #${currentRebuys + 1})`
+                );
+              } else {
+                earlyHandledBustHorseIds.add(horse.user_id);
+                earlyDeclinedBustHorseIds.add(horse.user_id);
+              }
+            }
+          }
+        }
+      } catch (err) {
+        reportError(err, 'ServerTableEngine.early_horse_rebuy_failed', {
+          tableId: this.tableId,
+          handNumber: snap.handNumber,
+        });
+      } finally {
+        this.directSeatCreditsInFlight = Math.max(0, (this.directSeatCreditsInFlight ?? 1) - 1);
+      }
+    }
+
     // The field's chip mirror committed with this exact hand, not with its
     // earlier animation event. Fan out to the whole MTT, including viewers
     // at other tables. This carries no cards or player-private state.
     const standingsTournamentId = this.tableInfo?.tournament_id;
     if (standingsTournamentId && this.lifecycleCanMutate()) {
       publishSettledTournamentHand(standingsTournamentId, this.tableId, snap.handNumber);
+    }
+
+    // Prime-Time Phase 6 (#18): On tournament hands where at least one seat busted
+    // (stack <= 0), `fn_ca_commit_hand_submission` has ALREADY durably committed
+    // `table_seats.stack = 0`, `table_seats.left_at`, `tournament_players.chips = 0`,
+    // and `tournament_knockout_candidates` at `t ≈ 180-300 ms` into the 4,750-6,250 ms
+    // `all_in_showdown` display hold. Wake `TournamentManager` immediately here so
+    // knockout persistence and Priority-0 table-balance moves overlap the display hold
+    // instead of waiting behind post-commit obligations, stack refresh, and rake steps.
+    let notifiedHandCompleteAtCommit = false;
+    if (
+      this.isTournamentTable() &&
+      players.some((p) => p.stack <= 0) &&
+      this.lifecycleCanMutate() &&
+      this.handCompleteCallback
+    ) {
+      try {
+        const earlyFinalStacks = players.map((p) => ({
+          user_id: p.user_id,
+          stack: p.stack,
+        }));
+        const earlyAcceptedHand =
+          durablePostCommitObligations && v_handHistoryId && snap.startedAt
+            ? { handId: v_handHistoryId, startedAt: snap.startedAt }
+            : undefined;
+        this.handCompleteCallback(this.tableId, earlyFinalStacks, earlyAcceptedHand);
+        this.handCompleteCallbackNotifiedHandNumber = snap.handNumber;
+        notifiedHandCompleteAtCommit = true;
+      } catch (err) {
+        reportError(err, 'ServerTableEngine.handCompleteCallback_error', {
+          tableId: this.tableId,
+          handNumber: snap.handNumber,
+        });
+      }
     }
 
     /* The exact settlement committed an immutable post-commit envelope before
@@ -3759,7 +3964,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           );
           for (const player of players) {
             const persisted = stackByUser.get(player.user_id);
-            if (persisted !== undefined && Number.isFinite(persisted)) player.stack = persisted;
+            const earlyFunded = earlyFundedStacks.get(player.user_id);
+            if (persisted !== undefined && Number.isFinite(persisted)) {
+              player.stack = earlyFunded !== undefined && persisted <= 0 ? earlyFunded : persisted;
+            } else if (earlyFunded !== undefined) {
+              player.stack = earlyFunded;
+            }
           }
           /* The envelope resolved the frozen add-ons silently. Say what it
              did (the add_on_applied bubble, the private add_on_adjusted
@@ -4415,7 +4625,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       user_id: p.user_id,
       stack: p.stack,
     }));
-    if (this.lifecycleCanMutate() && this.handCompleteCallback) {
+    if (!notifiedHandCompleteAtCommit && this.lifecycleCanMutate() && this.handCompleteCallback) {
       try {
         const acceptedHand =
           durablePostCommitObligations && v_handHistoryId && snap.startedAt
@@ -4445,10 +4655,15 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
 
     // 5. Auto-rebuy busted horses (cash games only)
     // A horse that reloaded this hand is not also topped up this hand (5.1).
-    const horsesReloadedThisHand = new Set<string>();
+    const horsesReloadedThisHand = new Set<string>(earlyReloadedHorseIds);
     await runStep('horse_rebuys', false, async () => {
       if (!isDiamondCash && !this.isTournamentTable() && !isMaintenanceFrozen()) {
-        const bustHorses = players.filter((p) => p.is_horse && p.stack === 0);
+        const earlyDeclinedHorses = players.filter(
+          (p) => p.is_horse && p.stack === 0 && earlyDeclinedBustHorseIds.has(p.user_id)
+        );
+        const bustHorses = players.filter(
+          (p) => p.is_horse && p.stack === 0 && !earlyHandledBustHorseIds.has(p.user_id)
+        );
         // Wave 4B: When multiple horses bust in the same hand, batch-prefetch their seat
         // club wallet balances once instead of N sequential per-horse DB lookups.
         let prefetchedBustBalances: Map<string, number> | null = null;
@@ -4550,13 +4765,17 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         const unfundedReleases: Array<{
           horse: SeatedPlayer;
           reason: 'busted_stop_loss' | 'busted_unfunded';
-        }> = stopLossHorses.map((horse) => ({ horse, reason: 'busted_stop_loss' }));
+        }> = [
+          ...stopLossHorses.map((horse) => ({ horse, reason: 'busted_stop_loss' as const })),
+          ...earlyDeclinedHorses.map((horse) => ({ horse, reason: 'busted_unfunded' as const })),
+        ];
         for (const outcome of rebuyOutcomes) {
           if (!this.lifecycleCanMutate()) return;
           if (!outcome) continue;
           const { horse, currentRebuys, rebuyAmount, funding } = outcome;
           if (funding.status === 'funded') {
             horse.stack = funding.stack;
+            this.clearPreparedLoadSeats?.();
             horsesReloadedThisHand.add(horse.user_id);
             this.horseRebuys.set(horse.user_id, currentRebuys + 1);
             console.log(
@@ -4666,15 +4885,75 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         // HIT AND RUN (owner 2026-11-06): every player dealt into this hand
         // carries its id, and the database advances their ten-hand count once
         // for it (blinded-off seats included: they were dealt in).
+        const continuityEntries = players.map((p) => ({
+          user_id: p.user_id,
+          stack: p.stack,
+          active: this.isContinuityActive(p.user_id),
+          ...(snap.dealtStacks.has(p.user_id) ? { hand_id: v_handId } : {}),
+        }));
+        const maxBuyInForCheck = this.tableInfo?.max_buy_in
+          ? Number(this.tableInfo.max_buy_in)
+          : (this.tableInfo?.big_blind || 2) * 200;
+        const stackCeilingForCheck = horseCashStackCeilingChips({
+          ceilingBB: horseCashStackCeilingBBFrom(snap.runtimeSettings),
+          variant: this.tableInfo?.game_variant,
+          bigBlind: this.tableInfo?.big_blind,
+          maxBuyIn: maxBuyInForCheck,
+        });
+        const anyHorseBankCandidate = players.some((p) => {
+          const row = this.chipContinuity?.row(p.user_id);
+          const startBasis = row?.start_basis ?? startingStackFor(row?.baseline, maxBuyInForCheck);
+          if (p.stack >= startBasis * 4) return true;
+          if (stackCeilingForCheck !== null && p.stack >= stackCeilingForCheck) return true;
+          return false;
+        });
+        const canDeferChipContinuityToBackground =
+          alreadyProvedZeroLeaves &&
+          !anyHorseBankCandidate &&
+          !this.chipContinuityBackgroundFailed &&
+          this.chipContinuity instanceof ChipContinuityTracker &&
+          !Object.prototype.hasOwnProperty.call(this.chipContinuity, 'evaluate');
+        const deferChipContinuity = (): void => {
+          const priorContinuity = this.chipContinuityInFlight ?? Promise.resolve();
+          const nextContinuity = priorContinuity
+            .catch(() => undefined)
+            .then(() =>
+              bindToProcessRoot(() =>
+                runInBackgroundDbLane('chip_continuity', async () => {
+                  await this.chipContinuity.evaluate(continuityEntries);
+                })
+              )()
+            )
+            .catch((err) => {
+              this.chipContinuityBackgroundFailed = true;
+              reportError(err, 'ServerTableEngine.chipContinuity_background_failed', {
+                tableId: this.tableId,
+                handNumber: snap.handNumber,
+              });
+            });
+          this.chipContinuityInFlight = nextContinuity;
+          void nextContinuity
+            .finally(() => {
+              if (this.chipContinuityInFlight === nextContinuity) {
+                this.chipContinuityInFlight = null;
+              }
+            })
+            .catch(() => undefined);
+        };
+        if (canDeferChipContinuityToBackground) {
+          deferChipContinuity();
+          if (!this.lifecycleCanMutate()) {
+            this.prefetchedPendingMovesRead = null;
+            this.prefetchedLeavePendingSeatsRead = null;
+          }
+          return;
+        }
+        if (typeof this.awaitInFlightChipContinuity === 'function') {
+          await this.awaitInFlightChipContinuity();
+        }
+        this.chipContinuityBackgroundFailed = false;
         await runWithEventDbPriority('high', () =>
-          this.chipContinuity.evaluate(
-            players.map((p) => ({
-              user_id: p.user_id,
-              stack: p.stack,
-              active: this.isContinuityActive(p.user_id),
-              ...(snap.dealtStacks.has(p.user_id) ? { hand_id: v_handId } : {}),
-            }))
-          )
+          this.chipContinuity.evaluate(continuityEntries.map((entry) => entry))
         );
         if (!this.lifecycleCanMutate()) {
           this.prefetchedPendingMovesRead = null;
@@ -4921,6 +5200,29 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       // Fresh authoritative recount, with no update request when the stored
       // summary already agrees. Unavailable reads stay unknown, never zero,
       // and a generation that loses lifecycle authority cannot repair or emit.
+      const emitTableUnlocked = (count: number | null): void => {
+        const unlockedCount = count ?? this.seatedPlayers.length;
+        this.hub?.emitEvent(this.tableId, {
+          type: 'table_unlocked',
+          table_id: this.tableId,
+          hand_number: snap.handNumber,
+          seated_count: unlockedCount,
+          next_state: unlockedCount >= 2 ? 'running' : 'waiting',
+          timestamp: Date.now(),
+        });
+      };
+      if (!this.dealWaitsForRecount()) {
+        const postDealCount = !this.isTournamentTable()
+          ? await bindToProcessRoot(() =>
+              runInBackgroundDbLane('table_unlock', () =>
+                reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
+              )
+            )()
+          : await reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate());
+        if (!this.lifecycleCanMutate()) return;
+        emitTableUnlocked(postDealCount);
+        return;
+      }
       const finalCount = await runWithEventDbPriority('high', () =>
         reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
       );
@@ -4932,15 +5234,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       // seat list for the event only: the unlock event must still pair with
       // table_locked, and the in-memory roster is known state, not a
       // fabricated zero. Table status itself was left unchanged above.
-      const unlockedCount = finalCount ?? this.seatedPlayers.length;
-      this.hub?.emitEvent(this.tableId, {
-        type: 'table_unlocked',
-        table_id: this.tableId,
-        hand_number: snap.handNumber,
-        seated_count: unlockedCount,
-        next_state: unlockedCount >= 2 ? 'running' : 'waiting',
-        timestamp: Date.now(),
-      });
+      emitTableUnlocked(finalCount);
     });
     if (!this.lifecycleCanMutate()) return;
 

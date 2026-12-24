@@ -90,3 +90,7 @@ Owner orders: no blanket rules; the size of the bet must not make or break the d
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: LEGACY (as of 2026-11-19 this file records a replay in prose only; it was not written by the scorer's --row, so the scorer commit and the validity of its arms' option sets are not recorded. A row needs a new run)
+
+## Off Status
+
+- Off status: owner hold. Rolled back on the owner's order of 2026-11-19 16:47 Central: "REMOVE BLOCKER BETS ON THE RIVER FOR HORSES". About 54% of the river bets it makes are under 40% of the pot; it is also locked off-only for keying on person against Horse.

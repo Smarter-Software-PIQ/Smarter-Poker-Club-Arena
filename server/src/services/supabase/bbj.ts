@@ -11,6 +11,8 @@
  */
 
 import { supabase } from './client.js';
+import { runInBackgroundDbLane } from './backgroundDatabaseBulkhead.js';
+import { bindToProcessRoot } from './dataActorContext.js';
 import { reportError } from '../errorReporter.js';
 import { raiseFinancialAlert } from '../financialAlerts.js';
 import { bbjSharesParkedTotal } from '../../observability/engineInstruments.js';
@@ -1011,25 +1013,29 @@ export async function recordBBJNearMiss(params: {
   reason?: string;
   message?: string;
 }): Promise<void> {
-  const { error } = await supabase.from('bbj_near_misses').insert({
-    table_id: params.tableId,
-    club_id: params.clubId,
-    hand_number: params.handNumber,
-    variant: params.variant,
-    big_blind: params.bigBlind,
-    pot_size: params.potSize,
-    players_dealt: params.playersDealt,
-    user_id: params.userId ?? null,
-    hand_name: params.handName ?? null,
-    /* A near miss with no reason is a detector answering without knowing, which
-       is the thing 10.86 was written about. Say so rather than write a null. */
-    reason: params.reason ?? 'unspecified',
-    message: params.message ?? null,
-  });
-  if (error) {
-    reportError(error, 'bbj.near_miss_not_recorded', {
-      tableId: params.tableId,
-      handNumber: params.handNumber,
-    });
-  }
+  await bindToProcessRoot(() =>
+    runInBackgroundDbLane('bbj_near_miss', async () => {
+      const { error } = await supabase.from('bbj_near_misses').insert({
+        table_id: params.tableId,
+        club_id: params.clubId,
+        hand_number: params.handNumber,
+        variant: params.variant,
+        big_blind: params.bigBlind,
+        pot_size: params.potSize,
+        players_dealt: params.playersDealt,
+        user_id: params.userId ?? null,
+        hand_name: params.handName ?? null,
+        /* A near miss with no reason is a detector answering without knowing, which
+           is the thing 10.86 was written about. Say so rather than write a null. */
+        reason: params.reason ?? 'unspecified',
+        message: params.message ?? null,
+      });
+      if (error) {
+        reportError(error, 'bbj.near_miss_not_recorded', {
+          tableId: params.tableId,
+          handNumber: params.handNumber,
+        });
+      }
+    })
+  )();
 }

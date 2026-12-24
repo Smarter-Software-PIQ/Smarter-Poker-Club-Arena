@@ -93,3 +93,7 @@ Graded 2026-11-26 (server/scripts/oop-reraise-range/league.ts, live options, hea
 ## Replay
 
 - Replay: NOT RUN (the audited-decision scorer was not run; the generated-state replay above, server/scripts/oop-reraise-range/replay.ts, is the only grade)
+
+## Off Status
+
+- Off status: needs a test. A speed fix, then a grade of 3-bet against call on fresh hands with a person. Its watch-only stage tripped the breaker (33 to 94 ms a decision).

@@ -24,3 +24,7 @@ Counts only, on decisions replayed with the production switch set of 2026-11-22 
 ## Replay
 
 - Replay: NOT RUN (built 2026-11-22; the audited-set scorer was not run; the spot occurred once in 14,614 replayed states, so shadow receipts must measure its frequency first)
+
+## Off Status
+
+- Off status: needs a test. Its frequency has to be counted first: the spot arose once in 14,614 replayed states.
