@@ -56,6 +56,59 @@
         }
       ]
     },
+    "src/engine/HorseHoldemCashFourBetRanges.json": {
+      "fit": "holdem-cash-four-bet-ranges",
+      "generator": "scripts/ops/holdem-cash-four-bet-range-fit.mjs",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on (Dec 4 00:00 to Dec 21 end, Chicago); source.from / source.to are the first and last hand read",
+      "storedSha256": "8e2c468b9a82b6bf5e240cb33ec2d57d4213f25b55ffefd9f7b67427c7390f70",
+      "status": "reproduced",
+      "cells": 5,
+      "equal": 5,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 5,
+          "equal": 5,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "a table of the Horses' own play: hand_history keeps Horse-only hands for a few days only, so the pulled pages of the fit are kept in the lane folder (plo-lead16-01BNteGa/cashtwo25, pages on the shared SSD) for a later reproduction"
+    },
+    "src/engine/HorseHoldemPeopleRiverFoldRecentTables.json": {
+      "fit": "holdem-people-river-fold-recent",
+      "generator": "scripts/ops/holdem-people-river-fold-recent-fit.mjs",
+      "window": {
+        "from": "2026-12-08T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "declared in the option's bars before the fit (lane record rivbluff24/BARS.md, hashed before any option code): the 14 Chicago days Dec 8 - Dec 21; reproduced with --reproduce on a second run",
+      "storedSha256": "dabe8e9299590f0003db86672cc23e16da9f3edf0ab899153a90847a0886ba77",
+      "status": "reproduced",
+      "cells": 8,
+      "equal": 8,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 8,
+          "equal": 8,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
     "src/engine/HorseHoldemPeopleRiverFoldTables.json": {
       "fit": "holdem-people-river-fold",
       "generator": "scripts/ops/holdem-people-river-fold-fit.mjs",
@@ -81,6 +134,33 @@
           "status": "equal"
         }
       ]
+    },
+    "src/engine/HorseHoldemCashTurnWagerRanges.json": {
+      "fit": "holdem-cash-turn-wager-ranges",
+      "generator": "scripts/ops/holdem-cash-turn-wager-range-fit.mjs",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on (Dec 4 00:00 to Dec 21 end, Chicago); source.from / source.to are the first and last hand read",
+      "storedSha256": "c5409358e22033aeae379f98b8f8eeddd2991025cde979b9d96367746819a6fa",
+      "status": "reproduced",
+      "cells": 60,
+      "equal": 60,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 60,
+          "equal": 60,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "a table of the Horses' own play: hand_history keeps Horse-only hands for a few days only, so the pulled pages of the fit are kept in the lane folder (plo-lead16-01BNteGa/cashtwo25, pages on the shared SSD) for a later reproduction"
     },
     "src/engine/HorseHoldemPeopleTurnFoldTables.json": {
       "fit": "holdem-people-turn-fold",
@@ -690,6 +770,110 @@
           "status": "equal"
         }
       ]
+    },
+    "src/engine/HorseHoldemTournamentBigBlindCall.data.ts": {
+      "fit": "holdem-tournament-big-blind-call",
+      "generator": "server/scripts/holdem-tournament-big-blind-call-fit/refit.py",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-11T06:00:00.000Z"
+      },
+      "windowHow": "the bbcall24 lane LOG and BARS-AMEND-2.md (2026-12-22); written in the table header. Pages: the lane's two read-only exports of those days cut to this pull kind's selection. On 2026-12-10 20:00-20:05 UTC the repository pull returns the same 62 hands (md5 of the ids equal) plus 8 answered hands where nobody involved is short, which give no event",
+      "storedSha256": "e8e7ac626abf7b48418086d80a55e582ed7590c0d47f0f7e82b11ebbaa6b7bc1",
+      "status": "reproduced",
+      "cells": 4605,
+      "equal": 4605,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
+    },
+    "src/engine/HorseHoldemFirstInShortStackPrice.data.ts": {
+      "fit": "holdem-first-in-short-stack",
+      "generator": "server/scripts/holdem-first-in-short-stack-fit/refit.py",
+      "window": {
+        "from": "2026-12-14T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "192 hourly pages read 2026-12-22 12:31 AM Chicago by the lane pull that built the table (376,161 hands); three of the hours pulled again with the repository pull kind on 2026-12-22 (9,822 hands of Dec 18, 20 and 21) are equal row for row",
+      "storedSha256": "923b30b258fe6d9ef02f406dd27d2cc884c6a8bc7ea09757fc1ce117b8e183b3",
+      "status": "reproduced",
+      "cells": 10155,
+      "equal": 10155,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "chips price of the small open and the shove, and the chance the stack is lost or won, for every hand class really played in a seat | cover | depth cell",
+          "cells": 10155,
+          "equal": 10155,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseOmahaPairedBoardFoldPriceTables.json": {
+      "fit": "omaha-paired-board-fold-price",
+      "generator": "scripts/ops/omaha-paired-board-fold-price-fit.mjs",
+      "window": {
+        "from": "2026-11-22T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "declared by the fit itself (pairedfold25, 2026-12-22): the table was generated by this fit on this window on 2026-12-22 and regenerated from the same pulled pages",
+      "storedSha256": "4c41e22f1759baaeeb7ba2f90824a227a0cd34130827254c2d81c7c12f79cc3f",
+      "status": "reproduced",
+      "cells": 470,
+      "equal": 470,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 470,
+          "equal": 470,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "51,591 hands with a paired board, 7,433 decisions; exact equity (every card to come enumerated), so a refit on the same hands gives the same cells"
+    },
+    "src/engine/HorseSatelliteSeatPrice.data.ts": {
+      "fit": "satellite-seat-price",
+      "generator": "server/scripts/satellite-seat-price-fit/fit.py",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-22T01:40:00.000Z"
+      },
+      "windowHow": "the generated header: hands dealt 2026-12-04 00:00 to 2026-12-21 19:40 Chicago",
+      "storedSha256": "ded8b45a2232437a0f28a5afcc02a437f36b014ad69ef02ba733023b824cfe22",
+      "status": "reproduced",
+      "cells": 40,
+      "equal": 40,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "curve",
+          "cells": 4,
+          "equal": 4,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "answers",
+          "cells": 36,
+          "equal": 36,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "2026-12-22 satshort24: the committed samples were built from 264 satellites and 27,052 hands read through the SQL connector, then rebuilt from a second pull of the whole window by the pull kind's own SQL (72 six-hour pages): both samples byte-identical, and the fit gives this table"
     }
   }
 }

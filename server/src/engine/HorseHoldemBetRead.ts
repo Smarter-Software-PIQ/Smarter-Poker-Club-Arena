@@ -201,6 +201,8 @@ export function holdemBetReadUseStore(store: HoldemBetReadStore): HoldemBetReadS
   return before as unknown as HoldemBetReadStore;
 }
 export function holdemBetReadReset(): void {
+  everyHandLayer = null;
+  everyHandActive = false;
   longLayer = null;
   activeLong = null;
   recordRows = null;
@@ -1195,6 +1197,116 @@ export function holdemBetReadDropLong(): void {
   activeLong = null;
 }
 /**
+ * EVERY HAND OF THE BOOT WINDOW, WHOEVER WAS DEALT IN (option opponentMemoryCountsEveryHand, default OFF; PLO/NLH
+ * strategy lane lead-24 worker adapt26, 2026-12-22; docs/horse-option-authority.d/opponentMemoryCountsEveryHand.md).
+ * The boot rebuild of this record reads only the hands a person was dealt into, while a live worker learns every hand,
+ * so a player's record depended on who else sat at his table and on how long ago the engine booted. This layer holds
+ * the other hands of the same window (services/HorseEveryHandBoot.ts), learned by this learner's own increments at
+ * weight 1. A cash read inside holdemBetReadWithEveryHand adds it, cell by cell, to what it reads today; outside, the
+ * layer is never read. A hand the recent store holds is never learned twice. It belongs to the store it was built for.
+ */
+interface EveryHandLayer {
+  baseRows: Map<string, Row>;
+  store: StoreState;
+  window: { sinceMs: number; throughMs: number; hands: number };
+}
+let everyHandLayer: EveryHandLayer | null = null;
+let everyHandActive = false;
+let everyHandRowsTaken = 0;
+/** Hands the layer holds at most (72 hours of Hold'em cash held about 13,400 that reached the turn on Dec 22 2026). */
+export const HOLDEM_BET_READ_EVERY_HAND_MAX_HANDS = 20_000;
+/** A builder of the layer for the INSTALLED store: hands in any order; commit makes it readable. */
+export function holdemBetReadEveryHandBuilder(window: { sinceMs: number; throughMs: number }): {
+  add(hands: readonly HoldemBetReadHand[]): number;
+  commit(): number | null;
+} {
+  const baseRows = rows;
+  const baseSeen = handsSeen;
+  const staged: StoreState = {
+    rows: new Map(),
+    fastRows: new Map(),
+    freqRows: new Map(),
+    handsSeen: new Set(),
+  };
+  return {
+    add(list) {
+      let added = 0;
+      const before: StoreState = { rows, fastRows, freqRows, handsSeen };
+      rows = staged.rows;
+      fastRows = staged.fastRows;
+      freqRows = staged.freqRows;
+      handsSeen = staged.handsSeen;
+      try {
+        for (const h of list) {
+          if (handsSeen.size >= HOLDEM_BET_READ_EVERY_HAND_MAX_HANDS) break;
+          if (!h || h.mode !== 'cash' || !h.handKey || baseSeen.has(h.handKey)) continue;
+          const atMs = holdemBetReadHandTimeMs(h);
+          if (!(atMs > window.sinceMs && atMs <= window.throughMs)) continue;
+          if (holdemBetReadLearn(h)) added++;
+        }
+      } finally {
+        rows = before.rows;
+        fastRows = before.fastRows;
+        freqRows = before.freqRows;
+        handsSeen = before.handsSeen;
+      }
+      return added;
+    },
+    commit() {
+      // the store was replaced while building (a reset): the layer belongs to no store
+      if (rows !== baseRows) return null;
+      staged.fastRows.clear();
+      everyHandLayer = {
+        baseRows,
+        store: staged,
+        window: Object.freeze({ ...window, hands: staged.handsSeen.size }),
+      };
+      return staged.handsSeen.size;
+    },
+  };
+}
+/** Whether the installed store has its every-hand layer. */
+export function holdemBetReadEveryHandReady(): boolean {
+  return everyHandLayer !== null && everyHandLayer.baseRows === rows;
+}
+export function holdemBetReadEveryHandWindow(): EveryHandLayer['window'] | null {
+  return holdemBetReadEveryHandReady() ? everyHandLayer!.window : null;
+}
+/** Runs `fn` with every cash read adding the layer when `on` and it is ready; otherwise exactly `fn()`. */
+export function holdemBetReadWithEveryHand<T>(on: boolean, fn: () => T): T {
+  if (!on || everyHandActive || !holdemBetReadEveryHandReady()) return fn();
+  everyHandActive = true;
+  try {
+    return fn();
+  } finally {
+    everyHandActive = false;
+  }
+}
+/** Reads that took a layer row since the process started (the option's frame reads the change). */
+export function holdemBetReadEveryHandRowsTaken(): number {
+  return everyHandRowsTaken;
+}
+/** Test and replay seam. */
+export function holdemBetReadDropEveryHand(): void {
+  everyHandLayer = null;
+  everyHandActive = false;
+}
+/** `a` plus the active every-hand layer's row of `k` (or `a` itself: nothing active, or no such row). */
+function withEveryHandRow(
+  a: Row | undefined,
+  k: string,
+  of: (s: StoreState) => Map<string, Row>
+): Row | undefined {
+  if (!everyHandActive || !everyHandLayer || everyHandLayer.baseRows !== rows) return a;
+  const b = of(everyHandLayer.store).get(k);
+  if (!b) return a;
+  everyHandRowsTaken++;
+  if (!a) return b;
+  const out = new Array<number>(Math.max(a.length, b.length)).fill(0);
+  for (let i = 0; i < out.length; i++) out[i] = ((a[i] as number) ?? 0) + ((b[i] as number) ?? 0);
+  return out;
+}
+/**
  * THE ONE OPPONENT RECORD (option opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN 2026-12-05, bars SJ13/SJ17):
  * HorseOmahaBetRead's rule. A player's cash row lives in his one record (lifetime, every worker, from hand_history),
  * built by this learner's own arithmetic (holdemBetReadRecordRowsOf); inside holdemBetReadWithRecordRows a covered
@@ -1273,7 +1385,10 @@ export function holdemBetReadRecordRowsOf(
 function rowGet(k: string, mode: HoldemBetReadMode = 'cash'): Row | undefined {
   if (mode === 'cash' && recordRows && Object.prototype.hasOwnProperty.call(recordRows, k))
     return recordRows[k] ?? undefined;
-  const a = rowsMap(mode).get(k);
+  const a =
+    mode === 'cash'
+      ? withEveryHandRow(rowsMap(mode).get(k), k, (s) => s.rows)
+      : rowsMap(mode).get(k);
   if (mode !== 'cash' || !activeLong) return a;
   const b = activeLong.long.rows.get(k);
   if (!b) return a;
@@ -1287,7 +1402,10 @@ function rowGet(k: string, mode: HoldemBetReadMode = 'cash'): Row | undefined {
 
 /** A read's frequency row: the recent partition's, plus activeLong.long.freqRows for cash (N-M11). */
 function freqRowGet(k: string, mode: HoldemBetReadMode = 'cash'): Row | undefined {
-  const a = freqRowsMap(mode).get(k);
+  const a =
+    mode === 'cash'
+      ? withEveryHandRow(freqRowsMap(mode).get(k), k, (s) => s.freqRows)
+      : freqRowsMap(mode).get(k);
   if (mode !== 'cash' || !activeLong) return a;
   const b = activeLong.long.freqRows.get(k);
   if (!b) return a;

@@ -27,7 +27,7 @@ import {
   WHEEL_V4_UPGRADE_ORD_BY_GAME,
   WHEEL_V4_UPGRADE_WEIGHTS,
   WHEEL_V4_WEIGHTS,
-} from '../../src/utils/wheelV4Model';
+} from '../helpers/wheelDraw/wheelV4Model';
 import { diamondBonusFloor } from '../../src/utils/diamondBonusPayout';
 
 const rpc = vi.hoisted(() => vi.fn());

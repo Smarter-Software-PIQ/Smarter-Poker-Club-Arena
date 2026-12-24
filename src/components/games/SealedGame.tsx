@@ -451,6 +451,27 @@ export default function SealedGame({
             value: now === null ? 'Ready' : gameChips(now),
             ink: now === null ? 'muted' : 'white',
           },
+          // Where the game stands, on the face that held Book The Win. A sealed game has
+          // nothing to book, and an empty lit panel reads as a control that failed to load.
+          ...(game === 'crossing'
+            ? [
+                {
+                  label: 'Street',
+                  value: `${revealed && round ? round.picked.length : shown} Of ${ladder.length || (round?.prizes.length ?? 0)}`,
+                  ink: 'white' as const,
+                },
+              ]
+            : game === 'crash'
+              ? [
+                  {
+                    label: 'Climb',
+                    value: round
+                      ? `${((ended ? round.stopCents : liveCents) / 100).toFixed(2)}x`
+                      : 'Ready',
+                    ink: round ? ('white' as const) : ('muted' as const),
+                  },
+                ]
+              : []),
         ]}
         primary={{
           label: round
@@ -505,6 +526,10 @@ export default function SealedGame({
             busy
             playOut
             onPick={() => undefined}
+            // The scene names the street it has just landed on, at the moment its own caption
+            // does. Waiting for it to settle left the dashboard streets behind on a slow
+            // phone, where the next street starts before the camera has stopped.
+            onMoment={(_, street) => setLanded(street)}
             onSettled={() => {
               setLanded(steps);
               if (ended) setRevealed(true);

@@ -1,0 +1,17 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemCashWeakPairTurnCallIsPriced (do not edit by hand)",
+  "option": "holdemCashWeakPairTurnCallIsPriced",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_cash_weak_pair_turn_call_fold",
+      "holdem_cash_weak_pair_turn_call_kept_seen",
+      "holdem_cash_weak_pair_turn_call_priced_seen",
+      "holdem_cash_weak_pair_turn_call_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

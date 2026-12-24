@@ -22,6 +22,10 @@ hand from a lane folder (the PLO people-raise table by `l12-value/src/fitleg.py`
 | `docs/horse-measured-tables.json`              | every table's record (options, whose, window, `fit`, `drift`)                                                                                                                                                                                                                                                                                                                                    |
 | `docs/horse-measured-table-reproductions.json` | each fit's reproduction on its original window against the stored bytes (sha256)                                                                                                                                                                                                                                                                                                                 |
 
+`scripts/ops/holdem-fold-price-vs-actual.mjs` (weekly, 2026-12-22) asks what the drift read cannot: what fold did the
+Hold'em river and turn tables PRICE against what people did, by the bettor's position and line, each person once. The river
+table's cells had not drifted beyond the drift read's limit while it priced 58% folds in one spot and got 22%.
+
 ## Commands
 
     # the drift read of every table (weekly; and after every engine release that changes Horse betting)
