@@ -1462,6 +1462,12 @@ import {
   type ShortOpenJamOpponent,
 } from './HorseHoldemTournamentShortStackOpenJamPrize.js';
 import {
+  HOLDEM_HU_SMALL_OPEN_BB,
+  OMAHA_HU_FIRST_IN_PRICE,
+  holdemHeadsUpOpenShovePrice,
+  omahaHeadsUpFirstInRaisePrice,
+} from './HorseHeadsUpFirstInPrice.js';
+import {
   FIRST_IN_MAX_BB,
   FIRST_IN_MIN_BB,
   FIRST_IN_NEAR_MONEY_SHARE,
@@ -5411,6 +5417,96 @@ function shortOpenJamPricedOnPrize(
   const without = { ...decision, action } as HorseDecision;
   delete without.amount;
   return without;
+}
+
+/**
+ * omahaTournamentHeadsUpFirstInFoldIsPriced and holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate (both
+ * default OFF; PLO lane worker spins27, 2026-12-23; HorseHeadsUpFirstInPrice.ts). The one opponent where the node is theirs:
+ * a tournament with two dealt and two left, not a satellite, one board, no all-in-or-fold table, the Horse in the small
+ * blind and nobody has acted. Null anywhere else.
+ */
+function headsUpFirstInOpponent(player: SeatPlayer, gs: HorseGameStateV2): SeatPlayer | null {
+  if (gs.stage !== 'preflop' || !isTournamentMode(gs) || gs.allInOrFold === true) return null;
+  if (gs.straddleActive === true || gs.bombPot === true || (gs.boardCount ?? 1) !== 1) return null;
+  const bb = gs.bigBlind;
+  if (!(bb > 0) || !(player.stack > 0) || !(player.bet < bb) || gs.currentBet !== bb) return null;
+  const t = trustedTournamentContext(gs);
+  if (!t || t.playersLeft !== 2 || t.satellite === true) return null;
+  if (dealtHorseTableSize(gs, player.seat) !== 2) return null;
+  if ((gs.actionHistory ?? []).some((a) => a.stage === 'preflop')) return null;
+  const live = gs.players.filter(
+    (p) => p.seat !== player.seat && !p.is_folded && !p.is_sitting_out && p.stack + p.bet > 0
+  );
+  return live.length === 1 && live[0].bet === bb ? live[0] : null;
+}
+/** Both options' one site: the finished preflop answer. Off, or any other answer: the same object. */
+function headsUpFirstInPriced(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts,
+  legalize: (d: HorseDecision) => HorseDecision
+): HorseDecision {
+  const omahaFold =
+    opts.omahaTournamentHeadsUpFirstInFoldIsPriced === true &&
+    decision.action === 'fold' &&
+    vi.isOmaha &&
+    !vi.isHiLo &&
+    !vi.isFixedLimit;
+  const holdemShove =
+    opts.holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate === true &&
+    (decision.action === 'all_in' ||
+      (decision.action === 'raise' &&
+        Number.isFinite(decision.amount) &&
+        (decision.amount as number) >= player.stack + player.bet - 0.005)) &&
+    String(gs.gameVariant ?? 'nlh') === 'nlh' &&
+    player.cards.length === 2;
+  if (!omahaFold && !holdemShove) return decision;
+  const him = headsUpFirstInOpponent(player, gs);
+  if (him === null) return decision;
+  const bb = gs.bigBlind;
+  const effectiveChips = Math.min(player.stack + player.bet, him.stack + him.bet);
+  let openBB: number;
+  if (omahaFold) {
+    const price = omahaHeadsUpFirstInRaisePrice({
+      holeCount: player.cards.length,
+      percentile: omahaPreflopPercentile(player.cards, false),
+      effectiveBB: effectiveChips / bb,
+    });
+    if (price === null) return decision;
+    if (telemetryOn(opts)) noteFire('omaha_tournament_hu_first_in_priced_seen');
+    if (!(price > 0)) return decision;
+    openBB = OMAHA_HU_FIRST_IN_PRICE.raiseToBB;
+  } else {
+    const priced = holdemHeadsUpOpenShovePrice({
+      cards: player.cards,
+      format: gs.format,
+      bigBlind: bb,
+      effectiveChips,
+      heroBet: player.bet,
+      villainBet: him.bet,
+      pot: gs.pot,
+    });
+    if (priced === null) return decision;
+    if (telemetryOn(opts)) noteFire('holdem_tournament_hu_open_shove_priced_seen');
+    if (!(priced.price < 0)) return decision;
+    openBB = HOLDEM_HU_SMALL_OPEN_BB;
+  }
+  const open = legalize({ ...decision, action: 'raise', amount: openBB * bb } as HorseDecision);
+  if (open.action !== 'raise') return decision;
+  if (telemetryOn(opts)) {
+    const before = { action: decision.action, amount: decision.amount ?? null };
+    const after = { action: open.action, amount: open.amount ?? null };
+    if (omahaFold) {
+      noteFire('omaha_tournament_hu_first_in_raise');
+      noteDecisionRuleReceipt('omaha_tournament_hu_first_in_raise', before, after);
+    } else {
+      noteFire('holdem_tournament_hu_open_shove_small_open');
+      noteDecisionRuleReceipt('holdem_tournament_hu_open_shove_small_open', before, after);
+    }
+  }
+  return open;
 }
 
 /**
@@ -33328,19 +33424,26 @@ export class HorseLogic {
       // holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost (default OFF) reads the finished answer, after both
       // holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen before it and
       // holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen after it (both default OFF): fold, open and shove all priced
-      const d = firstInFoldPricedAgainstTheOpen(
-        shortOpenJamPricedOnPrize(
-          firstInShovePricedAgainstTheOpen(
-            namedStep(
-              'all_in_prize',
+      // omahaTournamentHeadsUpFirstInFoldIsPriced / holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate (default
+      // OFF) read what those leave, heads-up only (the price before them stands aside with two players left)
+      const d = headsUpFirstInPriced(
+        firstInFoldPricedAgainstTheOpen(
+          shortOpenJamPricedOnPrize(
+            firstInShovePricedAgainstTheOpen(
               namedStep(
-                'prize_priced',
-                namedStep('holdem_tournament_first_bet_priced', given, (stepIn) =>
-                  this.holdemTournamentFirstBetPriced(stepIn, player, gs, vi, opts)
+                'all_in_prize',
+                namedStep(
+                  'prize_priced',
+                  namedStep('holdem_tournament_first_bet_priced', given, (stepIn) =>
+                    this.holdemTournamentFirstBetPriced(stepIn, player, gs, vi, opts)
+                  ),
+                  (stepIn) => prizePricedFinal(stepIn)
                 ),
-                (stepIn) => prizePricedFinal(stepIn)
+                (stepIn) => allInPrizeFinal(stepIn)
               ),
-              (stepIn) => allInPrizeFinal(stepIn)
+              player,
+              gs,
+              opts
             ),
             player,
             gs,
@@ -33352,7 +33455,12 @@ export class HorseLogic {
         ),
         player,
         gs,
-        opts
+        vi,
+        opts,
+        (open) => {
+          const legal = this.legalize(open, player, gs, vi);
+          return { ...open, action: legal.action, amount: legal.amount };
+        }
       );
       return namedStep(
         'omaha_value_size_is_unreadable',
