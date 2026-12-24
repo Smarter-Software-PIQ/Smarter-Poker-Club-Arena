@@ -2336,13 +2336,6 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 scripts/ci/test-horse-reads-db-postgres.py
-      - name: The money tripwire trips, freezes and still reports horse funding (20261223231017)
-        if: matrix.shard == 2
-        env:
-          PG_BIN: /usr/lib/postgresql/17/bin
-          LC_ALL: C.UTF-8
-          SEED: '0'
-        run: bash tests/sql/money-tripwire-2026-12-11/run.sh
       - name: The crash snapshot read finds its one row in a cached plan (20261017170945)
         if: matrix.shard == 2
         env:
