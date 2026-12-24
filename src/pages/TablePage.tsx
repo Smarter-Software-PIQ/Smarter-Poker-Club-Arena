@@ -9041,7 +9041,7 @@ function LiveTablePage({
     addOnPeriod.active ||
     addOnBreakNotice
   );
-  const boundaryHoldBanner = selectBoundaryHoldBanner({
+  const holdBanner = selectBoundaryHoldBanner({
     isTournament: Boolean(tableState.tournamentId),
     isHandInProgress: tableState.isHandInProgress,
     handForHand: resolveHandForHandState(
@@ -9052,11 +9052,11 @@ function LiveTablePage({
     breakActive: boundaryBreakActive,
   });
   const boundaryHoldSlotCategory: TopBannerCategory =
-    boundaryHoldBanner?.kind === 'hand_for_hand' ? 'tournament-status' : 'maintenance-break';
+    holdBanner?.kind === 'hand_for_hand' ? 'tournament-status' : 'maintenance-break';
   const boundaryHoldOwnsTopSlot = useTopBannerSlotClaim(
     `boundary-hold:${tableId || 'table'}`,
     boundaryHoldSlotCategory,
-    isActive && Boolean(boundaryHoldBanner)
+    isActive && Boolean(holdBanner)
   );
 
   // On Windows scaled laptops (125%/150% OS scale), auto-dismiss the one-time
@@ -37279,7 +37279,6 @@ function LiveTablePage({
         </Suspense>
       )}
       {(() => {
-        const holdBanner = boundaryHoldBanner;
         if (!holdBanner || !boundaryHoldOwnsTopSlot) return null;
         return (
           <div

@@ -58,6 +58,8 @@ export function satelliteSeatsAwardedCopy(data: any): { title: string; subtitle:
   return { title, subtitle };
 }
 
+let nextTournamentBannerSlotId = 0;
+
 const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
   type,
   data,
@@ -94,7 +96,7 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
    */
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
-  const slotIdRef = useRef(`tournament-announcement-${Math.random().toString(36).slice(2, 9)}`);
+  const slotIdRef = useRef(`tournament-announcement-${++nextTournamentBannerSlotId}`);
 
   // Dan 2026-08-23 & 2026-12-23: level changes, hand-for-hand, and frequent
   // knockout/7-2 bounty notices must NEVER cover or blur the live felt. All
