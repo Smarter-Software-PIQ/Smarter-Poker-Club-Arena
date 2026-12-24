@@ -50,6 +50,8 @@ VIP_SIGNUP_SUCCESSORS = [
     '20261223203314_december_free_25_signup_chips_plus_vip_25_chips.sql',
     # 2026-12-24: only the ledger note of the free December grant changes.
     '20261224162943_free_december_signup_chips_say_what_they_are.sql',
+    # 2026-12-24: chips the owner sent by hand count once; a break's refusal is recorded.
+    '20261224204212_hand_sent_signup_chips_count_once_and_a_break_never_eats_the.sql',
 ]
 # 2026-12-22: the join reads the referrer saved on the account at signup.
 SIGNUP_RECORD = MIG / '20261222073807_a_join_reads_the_referrer_saved_at_signup.sql'
@@ -1406,6 +1408,14 @@ try:
               "CREATE TABLE IF NOT EXISTS public.club_invite_ticket_queue(id uuid PRIMARY KEY, user_id uuid, offer_type text, status text, auto_payout_status text, auto_payout_transaction_id uuid, awarded_at timestamptz)")
         if successor == '20261223203314_december_free_25_signup_chips_plus_vip_25_chips.sql':
             q((ROOT / 'scripts/ci/fixtures/vip-signup-dec23-preimages.sql').read_text())
+        if successor == '20261224204212_hand_sent_signup_chips_count_once_and_a_break_never_eats_the.sql':
+            # The signup receipt trigger and the send columns as production has them.
+            doors = (ROOT / 'tests/fixtures/signup-chips-20261224/before.sql').read_text()
+            q("ALTER TABLE public.chip_transactions "
+              "ADD COLUMN IF NOT EXISTS from_user_id uuid, ADD COLUMN IF NOT EXISTS to_user_id uuid;"
+              + doors[doors.index('CREATE OR REPLACE FUNCTION smarter_private.vip_note_welcome_chips()'):]
+              + "CREATE TRIGGER vip_note_welcome_chips AFTER INSERT OR UPDATE OF status ON public.sp_signup_welcome_back_awards "
+              "FOR EACH ROW WHEN ((new.status = 'awarded'::text)) EXECUTE FUNCTION smarter_private.vip_note_welcome_chips();")
         q((MIG / successor).read_text())
 
     def awarded(u):
