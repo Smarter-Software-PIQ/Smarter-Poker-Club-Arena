@@ -400,6 +400,9 @@ it('lists Earn Diamonds offers as Micro Tasks and counts them on the page summar
     vi.fn(async (input: RequestInfo) => {
       const url = String(input);
       if (url.includes('/api/offerwall/feed')) {
+        // The section is on the page before its offers are. Answer late, so a
+        // test that counts cards too soon always fails instead of sometimes.
+        await new Promise((resolve) => setTimeout(resolve, 50));
         return {
           ok: true,
           status: 200,
@@ -462,6 +465,7 @@ it('lists Earn Diamonds offers as Micro Tasks and counts them on the page summar
     </MemoryRouter>
   );
   const section = await screen.findByRole('region', { name: 'Micro Tasks' });
+  await within(section).findByText('Watch A Clip');
   const cards = Array.from(section.querySelectorAll('.micro-task-card'));
   expect(cards.length).toBeGreaterThanOrEqual(2);
   expect(cards[0].textContent).toContain('Smarter.Poker Player Survey');
