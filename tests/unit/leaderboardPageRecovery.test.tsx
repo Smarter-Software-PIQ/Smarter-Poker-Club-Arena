@@ -32,6 +32,7 @@ vi.mock('../../src/services/LeaderboardService', () => ({
     getClubTournamentStats: vi.fn().mockResolvedValue([]),
     getUserRank: h.getUserRank,
     getGlobalUserRank: h.getUserRank,
+    getOwnWeekTotals: vi.fn().mockResolvedValue({ today: '2026-09-28', snapshots: [], live: [] }),
     getPeriodWindow: vi.fn().mockResolvedValue({ start_date: '2026-09-28' }),
     getLeaderboardSettlementStatus: vi.fn().mockResolvedValue({ program: null }),
     getManageableRewardContexts: vi.fn().mockResolvedValue([]),
