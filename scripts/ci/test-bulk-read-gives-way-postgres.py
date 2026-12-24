@@ -30,7 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PG = Path(os.environ.get('PG_BIN') or next(
-    (p for p in ('/usr/lib/postgresql/17/bin', '/usr/lib/postgresql/16/bin',
+    (p for p in ('/usr/lib/postgresql/17/bin', '/usr/lib/postgresql/16/bin', '/usr/lib/postgresql/18/bin',
                  '/opt/homebrew/opt/postgresql@17/bin') if Path(p, 'initdb').exists()), ''))
 FOUND = sorted((ROOT / 'supabase/migrations').glob('*_a_bulk_history_read_gives_way_when_the_disk_is_starved.sql'))
 PORT = '55467'
@@ -62,7 +62,7 @@ def check(name, ok, detail=''):
 
 def main():
     if not (PG / 'initdb').exists():
-        sys.exit('FAIL  no PostgreSQL 16 or 17 found; set PG_BIN')
+        sys.exit('FAIL  no PostgreSQL 16, 17 or 18 found; set PG_BIN')
     if len(FOUND) != 1:
         sys.exit(f'FAIL  expected one migration, found {len(FOUND)}')
     migration = FOUND[0].read_text()
