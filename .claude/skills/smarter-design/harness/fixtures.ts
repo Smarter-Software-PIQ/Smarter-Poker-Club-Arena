@@ -1,3 +1,4 @@
+import { TERMS_REVISION } from '../../../../src/components/legal/legalDates';
 /* Kings Club figures for the render harness (Dan's screenshot: rake 403.3814552027556). */
 export const CLUB_UUID = '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3';
 export const SLUG = 'kings-club';
@@ -204,6 +205,85 @@ const rakeSnapshot = {
   applied_sort: 'rake',
   generated_at: now,
 };
+/* Daily Member Rewards: the Club Arena check-in and Daily Missions lanes. */
+const memberRewards = (lane: 'arena' | 'missions') => ({
+  program: 'daily_v1',
+  lane,
+  ok: true,
+  date: '2026-12-24',
+  resetAt: '2099-01-01T06:00:00Z',
+  day: 5,
+  chapter: 1,
+  slot: 5,
+  eligible: true,
+  claimed: false,
+  receipt: null,
+  choices: lane === 'arena' ? ['arena-rabbit', 'arena-react'] : [],
+  owned: ['arena-bank', 'arena-cobalt', 'arena-react2'],
+  history: [
+    { date: '2026-12-23', day: 4, items: ['arena-react2'], diamonds: 10 },
+    { date: '2026-12-22', day: 3, items: ['arena-cobalt'], diamonds: 5 },
+  ],
+  recognition: [],
+  funded: true,
+  diamonds: 0,
+  remaining7: null,
+  remaining30: 555,
+  tasks:
+    lane === 'missions'
+      ? [
+          {
+            index: 0,
+            title: 'Review A Hand',
+            prompt: 'Review A Hand',
+            options: [],
+            kind: 'note',
+            completed: true,
+            source: 'daily_v1',
+          },
+          {
+            index: 1,
+            title: 'Name The Position',
+            prompt: 'Who Acts First Before The Flop',
+            options: ['Under The Gun', 'Button'],
+            kind: 'choice',
+            completed: false,
+          },
+          {
+            index: 2,
+            title: 'Count The Outs',
+            prompt: 'How Many Outs Has A Flush Draw',
+            options: ['Nine', 'Eight'],
+            kind: 'choice',
+            completed: false,
+          },
+        ]
+      : [],
+  terms: {
+    version: 2,
+    vip: false,
+    streakDay: 5,
+    ladder: [5, 5, 10, 10, 15, 15, 40],
+    mission: 5,
+    dailyLimit: 60,
+    window7Limit: null,
+    window30Limit: 600,
+    remainingToday: 60,
+    offer: lane === 'arena' ? 15 : 5,
+    checkIn: null,
+  },
+  protection: {
+    price: 50,
+    canBuy: true,
+    reason: null,
+    covers: null,
+    availableOn: null,
+    automatic: false,
+    held: false,
+    willProtect: null,
+    dates: [{ date: '2026-12-20', source: 'shield' }],
+  },
+});
 export const rpcFixtures: Record<string, unknown> = {
   /* Promotions: the owner's view of the first deposit bonus and its tools. */
   fn_club_promo_ready: {
@@ -282,6 +362,7 @@ export const rpcFixtures: Record<string, unknown> = {
   },
   fn_bbj_pool_for_club: [{ pool_id: 'pool-1', main_balance: 12755.25 }],
   fn_user_rank_period: [{ found: true, rank: 12, total: 1840, value: 52.4 }],
+  sp_daily_rewards_v1: (args: { p_lane: 'arena' | 'missions' }) => memberRewards(args.p_lane),
   /* The player's own profile (Profile page, batch P5). */
   get_my_full_profile: [
     {
@@ -305,6 +386,8 @@ export const rpcFixtures: Record<string, unknown> = {
       login_streak: 6,
       bio: 'River Rat Since 2019',
       player_tags: ['Grinder', 'Bluffer'],
+      club_arena_tos_accepted_at: '2026-12-24T00:00:00Z',
+      club_arena_tos_revision: TERMS_REVISION,
     },
   ],
   ca_club_operations_overview: overview,
@@ -914,6 +997,29 @@ export const fixtures = {
         winner_id: ownerId,
       },
     ],
+    training_user_achievements: [
+      {
+        id: 'a1',
+        user_id: ownerId,
+        achievement_id: 'royal_flush',
+        progress: 1,
+        unlocked_at: '2026-12-20T00:00:00Z',
+      },
+      {
+        id: 'a2',
+        user_id: ownerId,
+        achievement_id: 'hands_1000',
+        progress: 640,
+        unlocked_at: null,
+      },
+      {
+        id: 'a3',
+        user_id: ownerId,
+        achievement_id: 'hands_100000',
+        progress: 640,
+        unlocked_at: null,
+      },
+    ],
     profiles: [
       {
         id: ownerId,
@@ -924,6 +1030,8 @@ export const fixtures = {
         club_arena_tos_accepted_at: '2026-11-20T00:00:00Z',
         // Dated ahead, so new terms never cover the page being photographed.
         club_arena_tos_revision: '2099-01-01-0000000000000000',
+        /* Read from the app, so a new revision never puts the terms over every shot. */
+        club_arena_tos_revision: TERMS_REVISION,
       },
       /* Connections' players (Friends page, batch P5) and Credit Admin agent
          names (batch O2), after the owner: a single-row read takes the first row. */

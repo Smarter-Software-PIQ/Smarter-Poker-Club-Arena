@@ -21,27 +21,27 @@
 
 .badge.unlocked {
   border-color: var(--rarity-color, #9ca3af);
-  box-shadow: 0 0 20px rgba(251, 191, 36, 0.1);
+  box-shadow: 0 0 20px rgba(160, 230, 255, 0.1);
 }
 
 .legendary.unlocked {
   box-shadow:
-    0 0 20px rgba(251, 191, 36, 0.4),
-    inset 0 0 15px rgba(251, 191, 36, 0.2);
+    0 0 20px rgba(160, 230, 255, 0.4),
+    inset 0 0 15px rgba(160, 230, 255, 0.2);
   animation: legendaryGlow 2s infinite alternate;
 }
 
 @keyframes legendaryGlow {
   from {
     box-shadow:
-      0 0 15px rgba(251, 191, 36, 0.2),
-      inset 0 0 5px rgba(251, 191, 36, 0.1);
+      0 0 15px rgba(160, 230, 255, 0.2),
+      inset 0 0 5px rgba(160, 230, 255, 0.1);
   }
   to {
     box-shadow:
-      0 0 30px rgba(251, 191, 36, 0.6),
-      inset 0 0 20px rgba(251, 191, 36, 0.3);
-    border-color: #ffd700;
+      0 0 30px rgba(160, 230, 255, 0.6),
+      inset 0 0 20px rgba(160, 230, 255, 0.3);
+    border-color: #a0e6ff;
   }
 }
 
@@ -118,7 +118,7 @@
 
 .progressFill {
   fill: none;
-  stroke: var(--rarity-color, #fbbf24);
+  stroke: var(--rarity-color, #a0e6ff);
   stroke-width: 4;
   stroke-linecap: round;
   transition: stroke-dasharray 0.5s ease;
@@ -239,7 +239,7 @@
 
 .progressFillBar {
   height: 100%;
-  background: linear-gradient(90deg, var(--rarity-color, #fbbf24), var(--rarity-color, #f59e0b));
+  background: linear-gradient(90deg, var(--rarity-color, #a0e6ff), var(--rarity-color, #45adff));
   border-radius: 3px;
   transition: width 0.5s ease;
 }
