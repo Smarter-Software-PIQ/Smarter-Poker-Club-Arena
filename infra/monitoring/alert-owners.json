@@ -52,6 +52,16 @@
       "verificationCommand": "npx vitest run tests/the-runbook-names-what-it-cites.law.test.ts",
       "incidentClass": "engine_release"
     },
+    "PlatformFreezeRanLong": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/maintenance/freezeState.ts",
+        "server/src/GameServer.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-five-minute-break-never-turns-into-ten.law.test.ts",
+      "incidentClass": "engine_release"
+    },
     "EngineReplacementWatchdogBlind": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
