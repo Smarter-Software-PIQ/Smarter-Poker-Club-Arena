@@ -55,3 +55,7 @@ Machine-read (README.md, "The Replay row"); a run row is written by the scorer a
 ## Rollback
 
 If enabled, run `horse-option-switch.mjs set fixedLimitHiLoLowHalfFloor off --rollback` (`fn_ca_horse_option_switch_set('fixedLimitHiLoLowHalfFloor', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: needs a test. Fixed-limit hi-lo hands with a person; the scripted league almost never diverges.

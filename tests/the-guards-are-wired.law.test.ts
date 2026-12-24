@@ -97,7 +97,8 @@ describe('LAW - the merged-branch guard is wired into the push path', () => {
     identity: unknown,
     prs: unknown,
     repository = 'Smarter-Poker-Club-Arena',
-    hostname = 'github.com'
+    hostname = 'github.com',
+    refusedOwners: string[] = []
   ) {
     const dir = mkdtempSync(join(tmpdir(), 'merged-transfer-'));
     try {
@@ -106,6 +107,9 @@ describe('LAW - the merged-branch guard is wired into the push path', () => {
         join(dir, 'gh'),
         `#!/bin/bash
 printf '%s\\n' "$*" >> "$GUARD_TRACE"
+for owner in $GUARD_REFUSED; do
+  case "$*" in *"repos/$owner/"*'/pulls'*) printf '%s' '{"message":"Forbidden"}'; exit 1 ;; esac
+done
 case "$*" in
   *'/pulls'*) printf '%s' "$GUARD_PRS" ;;
   *) printf '%s' "$GUARD_IDENTITY" ;;
@@ -131,6 +135,7 @@ esac
             GUARD_TRACE: trace,
             GUARD_IDENTITY: JSON.stringify(identity),
             GUARD_PRS: JSON.stringify(prs),
+            GUARD_REFUSED: refusedOwners.join(' '),
           },
         }
       );
@@ -161,6 +166,42 @@ esac
       expect(result.trace).not.toContain('head=Smarter-Poker:');
     }
   );
+  // 2026-12-23: a cloud session attached under the old owner name may read this
+  // repository under that name only, so the resolved name answers 403.
+  it.each([
+    { prs: [], status: 0, says: '' },
+    { prs: [{ number: 8479, state: 'open' }], status: 0, says: '' },
+    {
+      prs: [{ number: 8479, state: 'closed', merged_at: '2026-10-28T22:00:00Z' }],
+      status: 1,
+      says: 'MERGED pull request #8479',
+    },
+    { prs: { message: 'Not Found' }, status: 1, says: 'unreadable branch verdict' },
+  ])('asks under the requested name when the resolved one is refused', ({ prs, status, says }) => {
+    const result = runDestinationGuard(
+      'Smarter-Poker',
+      transferredIdentity,
+      prs,
+      undefined,
+      undefined,
+      ['Smarter-Software-PIQ']
+    );
+    expect(result.status).toBe(status);
+    expect(result.output).toContain(says);
+    expect(result.trace).toContain('repos/Smarter-Poker/Smarter-Poker-Club-Arena/pulls');
+    expect(result.trace).not.toContain('head=Smarter-Poker:');
+  });
+  it('still blocks when every name is refused', () => {
+    const result = runDestinationGuard(
+      'Smarter-Poker',
+      transferredIdentity,
+      [],
+      undefined,
+      undefined,
+      ['Smarter-Software-PIQ', 'Smarter-Poker']
+    );
+    expect(result.status).toBe(1);
+  });
   it.each([
     { ...transferredIdentity, id: 42 },
     {

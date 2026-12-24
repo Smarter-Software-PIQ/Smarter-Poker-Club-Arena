@@ -62,3 +62,7 @@ Scorer-written row (both arms with plo6EquityBudgetIsMeasured; `gradeB/hvhC/scor
 - Population weight: PEOPLE-ONLY shown hands (cards with mucked = false only).
 - Own record: none (the composition is the population's; no per-opponent read).
 - No unshown cards: the deciding Horse's own cards and the public state only. No identity input.
+
+## Off Status
+
+- Off status: dead. Its one grade failed bars A1, B1 and D1.

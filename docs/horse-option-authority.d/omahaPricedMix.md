@@ -63,3 +63,7 @@ A fixed field cannot measure exploitability, which is what mixing is for; the ev
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: LEGACY (as of 2026-11-19 this file records a replay in prose only; it was not written by the scorer's --row, so the scorer commit and the validity of its arms' option sets are not recorded. A row needs a new run)
+
+## Off Status
+
+- Off status: dead. Measured harm or a failed evaluation, locked off-only: failed its declared evaluation: Horse-only PLO5 -1.95 bb/100 (SE 0.94, z -2.07), with all nine families on in both arms (before the bluff double-count fix).

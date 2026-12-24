@@ -60,3 +60,7 @@ The tail is the cost of any range-equity estimate where production makes none. A
 ## Tests
 
 `server/src/engine/aSatelliteSeatEquityDecidesOnce.law.test.ts`, `server/src/engine/aSatelliteSeatEquityDecidesExactlyIsFast.law.test.ts` (this option's cost law until it was held OFF-ONLY; it now names the successor), `server/src/engine/aSatelliteSeatEquityDecidesBeforeChips.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. Locked off-only: Evidence NOT MET on speed (B9 p99 3.61 against 3; median 0.80 passed); superseded by satelliteSeatEquityDecidesExactly.

@@ -44,3 +44,7 @@ Over-folder probes (PLO4/PLO5, seeds 11 and 12) and the heads-up league mirror: 
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer 5302af2ab3e; source placed verdict-only; arm CR vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0; set PLO-hand-audit-2026-11-20-to-24; scorer 5302af2ab3e; source placed verdict-only; arm CR vs off; replayed 2697 of 2697
 - Note (2026-11-26, lead-7): this option acts only through the two river rules (omahaRiverFirstToActBetIsPriced, omahaRiverCheckedToBetIsMeasured), so its own arm CR changes nothing (rows above). Arm FTAP is the river bet set (the two rules + omahaRiverBetFoldIsHisRecord + omahaRiverBetFoldIsPeopleMeasured) and FTAPCR is that set plus this option. Its increment on the two audits: daily +1 fixed / +1 newly wrong, Nov 20-24 +1 fixed / 0 newly wrong (2 / 1 in all, 11 decisions changed, on audits built from Horse-vs-person tables where calling stations are rare); the set with it holds the bar (94 fixed / 11 newly wrong, 8.5 to 1). The case for the option is the calling-station loss it closes (PLO5 -4.86 -> -0.15, -2.16 -> -0.10 bb/100), which the audits cannot show. Scorer 5302af2ab3e, seeds 1,7,42, verdict-only.
+
+## Off Status
+
+- Off status: needs a test. It does nothing alone; graded inside the river bet package named in omahaRiverFirstToActBetIsPriced, whose calling-station loss it closes (PLO5 -4.86 to -0.15 bb/100).

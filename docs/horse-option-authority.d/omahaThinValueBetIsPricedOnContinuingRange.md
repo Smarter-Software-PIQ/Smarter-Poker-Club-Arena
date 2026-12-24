@@ -41,3 +41,7 @@ Hand #61790717 (PLO5 cash, 4-bet pot, SPR 2.1, ten-high flush draw and gutshot i
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer a65e649867c; source placed verdict-only; arm T vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0; set PLO-hand-audit-2026-11-20-to-24; scorer a65e649867c; source placed verdict-only; arm T vs off; replayed 2697 of 2697
 - Note (2026-12-02): arm T is this option alone on the live switch rows (seeds 1, 7, 42; `plo-lead7-01TLQer8/l12-value2/aud/rows.tv.txt`, build 3f2bea408255). The audited decisions hold no heads-up V7 thin-value node the arm reaches, so 0 / 0 says nothing; the option's evidence is the memory-on real-node replay above.
+
+## Off Status
+
+- Off status: dead. Its one grade failed B2 and B5: it turned 81 checks into bets in a cell where checks were already too few.

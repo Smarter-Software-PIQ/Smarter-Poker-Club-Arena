@@ -117,3 +117,7 @@ Relative cost law: an applicable decision with the option on costs 21.7 times th
 ## Rollback
 
 Set the switch row off (`node scripts/ops/horse-option-switch.mjs set holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced off`).
+
+## Off Status
+
+- Off status: dead. The real-node bar failed, and watch-only found 2 of the 30 changes with a person it needed in 25 hours; a call price cannot fix the cell.

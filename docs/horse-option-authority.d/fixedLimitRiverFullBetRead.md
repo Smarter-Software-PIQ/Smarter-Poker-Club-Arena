@@ -31,3 +31,7 @@ A new declared evaluation that passes, then the `OPTION_SWITCH_OFF_ONLY` entry r
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-21 no replay of this option on real audited decisions is recorded; the option is off-only after a failed evaluation, and no audited fixed-limit-versus-people decision set is named in the repository)
+
+## Off Status
+
+- Off status: dead. Measured harm or a failed evaluation, locked off-only: failed evaluation: off-only from the moment the option lands in the ledger.

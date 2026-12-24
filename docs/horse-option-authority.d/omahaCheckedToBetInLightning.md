@@ -41,3 +41,7 @@ Limits: 19 decisions in a day and a half; the response table is two days of answ
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (no server/scripts/audited-decision-replay.ts --row run is recorded; the graded exact journal replay of 2026-11-18..19 is in archive repairs/EMERG/OPEN-ITEMS-3.md and work emerg/open-items/work/oi3/g-ct2.out)
+
+## Off Status
+
+- Off status: dead. It acts only inside omahaCheckedToBetIsPriced, which is locked off-only because it keys on person against Horse.

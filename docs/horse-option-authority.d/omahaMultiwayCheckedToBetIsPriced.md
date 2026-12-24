@@ -33,3 +33,7 @@ FAIL. Added bets +4.30 bb per change [4.00, 4.61] (n 2,821), adverse variant +3.
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. It keys on person against Horse, which the owner's rule forbids (one policy for every opponent); locked off-only 2026-11-21. A version without the label would be a new option.
