@@ -5979,7 +5979,22 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         } else if (this.running) {
           this.killForRestart('retained_original_start_unproven');
         }
-      } else if (!handStarted && this.running && unstartedCause === 'prepared_original_refused') {
+      } else if (
+        !handStarted &&
+        this.running &&
+        unstartedCause === 'prepared_original_refused' &&
+        // A fused hand refused at its one combined begin and save wrote no
+        // row, so its handler has already let it go in memory: no permit, no
+        // controller, nothing retained and no write out. That table is between
+        // hands and is not fenced (2026-12-24: the fused save moved to seq-1
+        // and every such refusal took this door and killed its table).
+        !(
+          this.f06CurrentPermit === null &&
+          this.handController === null &&
+          this.retainedPreparedOriginalController === null &&
+          !this.hasWeeklyPayoutMutationInFlight()
+        )
+      ) {
         // Another write of this table is still out, so the refused hand cannot
         // be released here, and nothing later would: a table that kept it is
         // never between hands again. A successor generation rebuilds it now
@@ -6388,10 +6403,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           ...(attempt.preparedPositions && { preparedPositions: attempt.preparedPositions }),
         },
       };
-      this.setLoopPhase?.('deal_retain_original');
-      this.cashBreachSpan?.enter('deal_retain_original');
-      try {
-        await this.retainOriginalBatch(
+      // A fused hand's seq-0 is held in memory, not saved: its one save is the
+      // seq-1 commit, whose refusal the lane's handler below answers.
+      const heldInMemory =
+        this.f06CurrentPermit?.hasPendingFusedBegin?.() === true &&
+        this.holdFusedSeq0InMemory(
           original,
           seats,
           preparedBatch,
@@ -6399,6 +6415,20 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             ? preparedController.capturePublicContinuationMetadata()
             : undefined
         );
+      if (!heldInMemory) {
+        this.setLoopPhase?.('deal_retain_original');
+        this.cashBreachSpan?.enter('deal_retain_original');
+      }
+      try {
+        if (!heldInMemory)
+          await this.retainOriginalBatch(
+            original,
+            seats,
+            preparedBatch,
+            typeof preparedController?.capturePublicContinuationMetadata === 'function'
+              ? preparedController.capturePublicContinuationMetadata()
+              : undefined
+          );
       } catch (error) {
         // A SEQUENCE-ZERO SAVE NOBODY ANSWERED FENCES THE TABLE NOW (2026-12-02).
         //
@@ -6888,6 +6918,21 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                   });
                   this.f06CurrentPermit = null;
                   this.dealAbandonedAtRestEnd = true;
+                  // What the durable release of a refused hand also drops
+                  // (cancelF06RetainedPreparedHand): the dead hand's public
+                  // state and dealt stacks. A table that closes after this
+                  // refusal could otherwise never release its hand memory.
+                  this.retainedPublicHandState = null;
+                  this.currentHandDealtStacks.clear();
+                  // The stack boundary opened just before the in-memory start
+                  // belongs to a hand that never existed: no row, no chip
+                  // moved, so the last durable boundary still stands. Left
+                  // pending, it keeps a break or a closeout from ever parking
+                  // this table (the ten-minute hold of alert 463541).
+                  if (persistenceGeneration !== undefined) {
+                    this.finishTerminalBoundaryPersistence(persistenceGeneration, true);
+                    persistenceGeneration = undefined;
+                  }
                   this.recordRecoveryEvent('prepared_hand_refused_and_redealt', refusal);
                   releaseHandWait('fused_pre_insert_refused');
                   return;
@@ -6897,8 +6942,19 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                 ? 'original_replay_failed'
                 : 'hand_continuation_unproven';
               reportError(error, `ServerTableEngine.${this.tableId}.${phase}`);
+              // A fused hand whose one combined begin and save got no answer
+              // (or one refusal too many) has dispatched nothing. Its dealer
+              // is let go as the seq-0 save's dealer always was, and the fence
+              // keeps everything else: the permit, the controller and the
+              // unconfirmed save stay for the successor generation.
+              const fusedSaveNeverLanded =
+                !recovered &&
+                this.handController === controllerForHand &&
+                typeof this.fusedSaveHasNotLanded === 'function' &&
+                this.fusedSaveHasNotLanded();
               if (refusal) this.killForRestart(phase, true, undefined, `${phase}:${refusal}`);
               else this.killForRestart(phase);
+              if (fusedSaveNeverLanded) releaseHandWait('fused_save_unproven', true);
             },
             recovered
               ? () =>

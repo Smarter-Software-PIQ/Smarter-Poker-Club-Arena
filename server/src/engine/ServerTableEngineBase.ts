@@ -699,6 +699,71 @@ export abstract class ServerTableEngineBase {
     this.deferredFusedSeq0 = null;
   }
 
+  /**
+   * Use pre-captured detached metadata from the synchronous capture turn so
+   * live tournament action batches skip JSON.parse(batch.controller) on the
+   * main thread; fall back to JSON.parse for legacy callers and recovered
+   * batches (incident 1e532243 Phase 5).
+   */
+  private readContinuationControllerState(
+    batch: PrivateHandContinuation['batch'],
+    controllerMeta?: Readonly<HandContinuationControllerMetadata>
+  ): { handStarted: boolean | undefined; publicState: GameState } {
+    if (controllerMeta)
+      return {
+        handStarted: controllerMeta.handStarted,
+        publicState: controllerMeta.publicState as GameState,
+      };
+    const parsedController = JSON.parse(batch.controller) as {
+      handStarted?: boolean;
+      state: GameState;
+    };
+    return {
+      handStarted: parsedController.handStarted,
+      publicState: { ...parsedController.state, deck: [] } as GameState,
+    };
+  }
+
+  /**
+   * Single-RTT deal fusion (Prime-Time Phase 7, Item #5c): hold seq-0 in
+   * memory across the rest (0 DB RTTs if paused during rest) and commit
+   * begin_hand + seq-0 + seq-1 atomically in one fn_f06_begin_and_retain_hand
+   * transaction immediately before dispatching seq-1 events.
+   *
+   * True when the prepared seq-0 was held. Holding is not a save: nothing is
+   * sent, so no save is unconfirmed and the dealer does not call
+   * retainOriginalBatch for it. The one save of a fused hand is its seq-1
+   * commit, and that is where the database can refuse it (2026-12-24).
+   */
+  protected holdFusedSeq0InMemory(
+    original: PrivateHandContinuation['original'],
+    seats: PrivateHandContinuation['seats'],
+    batch: PrivateHandContinuation['batch'],
+    controllerMeta?: Readonly<HandContinuationControllerMetadata>
+  ): boolean {
+    if (this.f06CurrentPermit?.hasPendingFusedBegin?.() !== true) return false;
+    if (batch.sequence !== 0 || batch.events.length !== 0) return false;
+    const authority = this.getEngineLeaseAuthority();
+    if (authority?.scope !== 'tournament' || !authority.verified || !authority.generation)
+      throw new Error('Hand Continuation Lease Is Unproven');
+    const { handStarted, publicState } = this.readContinuationControllerState(
+      batch,
+      controllerMeta
+    );
+    if (handStarted !== false) return false;
+    this.deferredFusedSeq0 = { original, seats, batch, publicState };
+    this.retainedPublicHandState = publicState;
+    return true;
+  }
+
+  /** A fused hand whose one combined begin and save has not landed in the database. */
+  protected fusedSaveHasNotLanded(): boolean {
+    const permit = this.f06CurrentPermit;
+    return (
+      permit?.hasPendingFusedBegin?.() === true || permit?.wasFusedNoDbRowCommitted?.() === true
+    );
+  }
+
   protected async retainOriginalBatch(
     original: PrivateHandContinuation['original'],
     seats: PrivateHandContinuation['seats'],
@@ -708,40 +773,18 @@ export abstract class ServerTableEngineBase {
     const authority = this.getEngineLeaseAuthority();
     if (authority?.scope !== 'tournament' || !authority.verified || !authority.generation)
       throw new Error('Hand Continuation Lease Is Unproven');
-    // Use pre-captured detached metadata from the synchronous capture turn so
-    // live tournament action batches skip JSON.parse(batch.controller) on the
-    // main thread; fall back to JSON.parse for legacy callers and recovered
-    // batches (incident 1e532243 Phase 5).
-    let handStarted: boolean | undefined;
-    let publicState: GameState;
-    if (controllerMeta) {
-      handStarted = controllerMeta.handStarted;
-      publicState = controllerMeta.publicState as GameState;
-    } else {
-      const parsedController = JSON.parse(batch.controller) as {
-        handStarted?: boolean;
-        state: GameState;
-      };
-      handStarted = parsedController.handStarted;
-      publicState = { ...parsedController.state, deck: [] } as GameState;
-    }
+    // Any other caller that reaches here with a fused seq-0 still only holds it.
+    if (this.holdFusedSeq0InMemory(original, seats, batch, controllerMeta)) return;
+    const { handStarted, publicState } = this.readContinuationControllerState(
+      batch,
+      controllerMeta
+    );
     const prepared = batch.sequence === 0 && batch.events.length === 0 && handStarted === false;
     if (prepared) this.preparedOriginalRetentionUnconfirmed = true;
     const isCurrent = () =>
       this.lifecycleCanMutate() &&
       this.isCurrentEngine() &&
       this.handCount === Number(original.hand_number);
-    const fusedPermit =
-      prepared && this.f06CurrentPermit?.hasPendingFusedBegin() ? this.f06CurrentPermit : null;
-    if (fusedPermit) {
-      // Single-RTT deal fusion (Prime-Time Phase 7, Item #5c): hold seq-0 in
-      // memory across the rest (0 DB RTTs if paused during rest) and commit
-      // begin_hand + seq-0 + seq-1 atomically in one fn_f06_begin_and_retain_hand
-      // transaction immediately before dispatching seq-1 events.
-      this.deferredFusedSeq0 = { original, seats, batch, publicState };
-      this.retainedPublicHandState = publicState;
-      return;
-    }
     const deferredSeq0 =
       batch.sequence === 1 &&
       this.deferredFusedSeq0 !== null &&
