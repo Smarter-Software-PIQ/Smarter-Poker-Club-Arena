@@ -6,7 +6,7 @@
 -- winnings: chips already unlocked may be cashed out from 50.
 -- @replaces-md5: smarter_private.promo_rule_words(text,uuid,uuid,uuid[],text,numeric,numeric)=aaf420fc8cd525b40c63367a93af68e4
 -- @replaces-md5: public.fn_ca_promo_plinko_notice(uuid,text)=47c24d6c29913045cae5b197184499ce
--- @replaces-md5: public.fn_ca_promo_play_through_on_ledger()=
+-- @replaces-md5: public.fn_ca_promo_play_through_on_ledger()=85150463fd79dae97210be7e0d0e51ee
 -- @live-proof: position('QUARTER_WORDS_20261224' in pg_get_functiondef('smarter_private.promo_rule_words(text,uuid,uuid,uuid[],text,numeric,numeric)'::regprocedure)) > 0 AND position('SMALL_BALLS_20261224' in pg_get_functiondef('public.fn_ca_promo_plinko_notice(uuid,text)'::regprocedure)) > 0 AND position('plinko_prize'', ''crash_prize' in pg_get_functiondef('public.fn_ca_promo_play_through_on_ledger()'::regprocedure)) > 0
 BEGIN;
 SET LOCAL lock_timeout = '2s';
