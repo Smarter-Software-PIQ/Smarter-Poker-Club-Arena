@@ -1913,6 +1913,7 @@ test.describe('production Daily Missions certification', () => {
 
       await test.step('claim-all settles diamonds once, never mints chips, and replays its receipt', async () => {
         const payable = await serviceRows<{
+          id: string;
           chip_reward_snapshot: number;
           diamond_reward_snapshot: number;
           completed: boolean;
@@ -1921,17 +1922,17 @@ test.describe('production Daily Missions certification', () => {
           environment,
           'user_daily_challenges',
           account!.id,
-          'chip_reward_snapshot,diamond_reward_snapshot,completed,claimed'
+          'id,chip_reward_snapshot,diamond_reward_snapshot,completed,claimed'
         );
         const due = payable.filter((row) => row.completed && !row.claimed);
         const legacyChipPromise = due.reduce(
           (total, row) => total + Number(row.chip_reward_snapshot || 0),
           0
         );
-        const expectedDiamonds = due.reduce(
-          (total, row) => total + Number(row.diamond_reward_snapshot || 0),
-          0
-        );
+        const promised = (ids: string[]) =>
+          due
+            .filter((row) => ids.includes(row.id))
+            .reduce((total, row) => total + Number(row.diamond_reward_snapshot || 0), 0);
         const walletBefore = await playerWalletBalance(environment, account!.id);
         const diamondsBefore = await diamondBalance(environment, account!.id);
         expect(legacyChipPromise, 'new mission assignments must never promise chip rewards').toBe(
@@ -1958,16 +1959,49 @@ test.describe('production Daily Missions certification', () => {
         };
         expect(requestBody.p_challenge_row_ids).toHaveLength(due.length);
 
+        // THE DAILY ACTIVITY LIMIT (#14118). This player owes far more than one
+        // day may pay, so some rewards stay in the vault. Every reward is either
+        // settled in full or named as held back, and what was paid is the receipt's.
+        const receipt = (await response.json()) as JsonObject;
+        const claimedIds = receipt.claimedIds as string[];
+        const limitedIds = (receipt.limitedIds ?? []) as string[];
+        const expectedDiamonds = Number(receipt.diamondsCredited || 0);
+        expect([...claimedIds, ...limitedIds].sort()).toEqual(due.map((row) => row.id).sort());
+        expect(expectedDiamonds).toBeGreaterThan(0);
+        expect(Number(receipt.challengeDiamonds || 0)).toBe(expectedDiamonds);
+        expect(expectedDiamonds).toBeGreaterThanOrEqual(promised(claimedIds));
+        if (limitedIds.length === 0) expect(expectedDiamonds).toBe(promised(claimedIds));
+        else expect(expectedDiamonds).toBeLessThan(promised([...claimedIds, ...limitedIds]));
+
+        if (limitedIds.length > 0)
+          await expect(
+            page
+              .locator('.toast__message')
+              .filter({ hasText: /Activity Limit Reached/ })
+              .first()
+          ).toBeVisible({ timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT });
         const reward = page.getByRole('dialog', { name: 'Reward Settled' });
-        await expect(reward).toBeVisible({ timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT });
-        await expect(reward.getByText('Added To Your Club Arena Diamond Balance')).toBeVisible();
-        await expectCertifiedDailyChallengeCopy(reward, 'Reward Settlement Dialog');
-        await expectNoAxeViolations(
-          page,
-          '[aria-labelledby="challenge-reward-title"]',
-          'Claim All Reward Settlement Dialog'
+        if (claimedIds.length > 0) {
+          await expect(reward).toBeVisible({ timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT });
+          await expect(reward.getByText('Added To Your Club Arena Diamond Balance')).toBeVisible();
+          await expectCertifiedDailyChallengeCopy(reward, 'Reward Settlement Dialog');
+          await expectNoAxeViolations(
+            page,
+            '[aria-labelledby="challenge-reward-title"]',
+            'Claim All Reward Settlement Dialog'
+          );
+          await reward.getByRole('button', { name: 'Continue' }).click();
+        } else await expect(reward).toHaveCount(0);
+        const after = await serviceRows<{ id: string; claimed: boolean }>(
+          environment,
+          'user_daily_challenges',
+          account!.id,
+          'id,claimed'
         );
-        await reward.getByRole('button', { name: 'Continue' }).click();
+        for (const row of after.filter(({ id }) => due.some((owed) => owed.id === id)))
+          expect(row.claimed, 'a reward held back stays in the vault').toBe(
+            claimedIds.includes(row.id)
+          );
         await expect.poll(() => playerWalletBalance(environment, account!.id)).toBe(walletBefore);
         await expect
           .poll(() => diamondBalance(environment, account!.id))

@@ -2042,9 +2042,9 @@ export default function LeaderboardPage() {
                     useWindowScroll
                     data={rest}
                     computeItemKey={(_index, item) => item.userId}
-                    itemContent={(index: number, entry: LeaderboardEntry) =>
-                      renderRankingRow(entry, index)
-                    }
+                    itemContent={(index: number, entry: LeaderboardEntry) => (
+                      <div className="lb-row-slot">{renderRankingRow(entry, index)}</div>
+                    )}
                   />
 
                   {!normalizedSearch && totalRanked != null && entries.length < totalRanked && (
@@ -2132,58 +2132,60 @@ export default function LeaderboardPage() {
                     data={filteredTournamentStats}
                     computeItemKey={(_index, item) => item.userId}
                     itemContent={(index: number, stat: TournamentStats) => (
-                      <div
-                        className={`tournament-stats-entry ${index < 12 ? `animate-fade-in-up stagger-${Math.min(index + 1, 10)}` : ''} ${stat.userId === user?.id ? 'current-user' : ''}`}
-                        onClick={() => navigate(`/profile/${stat.userId}`)}
-                        onKeyDown={rowKeyActivate(stat.userId)}
-                        role="button"
-                        tabIndex={0}
-                        aria-label={`Rank ${index + 1}, ${leaderboardDisplayName(stat.username)}, ${stat.totalPrizes.toLocaleString()} Total Prizes`}
-                        style={{ cursor: 'pointer' }}
-                      >
-                        <div className="stats-cell player-cell">
-                          <span className="rank-badge">#{index + 1}</span>
-                          <div className="entry-avatar">
-                            <img
-                              src={getAvatarWithFallback(
-                                stat.avatar,
-                                stat.userId,
-                                leaderboardDisplayName(stat.username) || '?',
-                                36
-                              )}
-                              alt=""
-                              loading="lazy"
-                              onError={handleAvatarImageError}
-                            />
-                          </div>
-                          <span className="player-name">
-                            {noteMark(stat.userId)}
-                            {leaderboardDisplayName(stat.username)}
-                          </span>
-                        </div>
-                        <div className="stats-cell" data-label="Tournaments">
-                          {compactChips(stat.tournamentsPlayed)}
-                        </div>
-                        <div className="stats-cell wins" data-label="Wins">
-                          {compactChips(stat.wins)}
-                        </div>
-                        <div className="stats-cell" data-label="Final Tables">
-                          {compactChips(stat.finalTables)}
-                        </div>
-                        <div className="stats-cell" data-label="ITM">
-                          {compactChips(stat.itmFinishes)}
-                        </div>
-                        <div className="stats-cell prizes" data-label="Total Prizes">
-                          {compactChips(stat.totalPrizes)}
-                        </div>
+                      <div className="lb-row-slot">
                         <div
-                          className={`stats-cell roi ${stat.roi >= 0 ? 'positive' : 'negative'}`}
-                          data-label="ROI"
+                          className={`tournament-stats-entry ${index < 12 ? `animate-fade-in-up stagger-${Math.min(index + 1, 10)}` : ''} ${stat.userId === user?.id ? 'current-user' : ''}`}
+                          onClick={() => navigate(`/profile/${stat.userId}`)}
+                          onKeyDown={rowKeyActivate(stat.userId)}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Rank ${index + 1}, ${leaderboardDisplayName(stat.username)}, ${stat.totalPrizes.toLocaleString()} Total Prizes`}
+                          style={{ cursor: 'pointer' }}
                         >
-                          {Math.trunc(stat.roi * 10) / 10}%
-                        </div>
-                        <div className="stats-cell biggest" data-label="Biggest Win">
-                          {compactChips(stat.biggestWin)}
+                          <div className="stats-cell player-cell">
+                            <span className="rank-badge">#{index + 1}</span>
+                            <div className="entry-avatar">
+                              <img
+                                src={getAvatarWithFallback(
+                                  stat.avatar,
+                                  stat.userId,
+                                  leaderboardDisplayName(stat.username) || '?',
+                                  36
+                                )}
+                                alt=""
+                                loading="lazy"
+                                onError={handleAvatarImageError}
+                              />
+                            </div>
+                            <span className="player-name">
+                              {noteMark(stat.userId)}
+                              {leaderboardDisplayName(stat.username)}
+                            </span>
+                          </div>
+                          <div className="stats-cell" data-label="Tournaments">
+                            {compactChips(stat.tournamentsPlayed)}
+                          </div>
+                          <div className="stats-cell wins" data-label="Wins">
+                            {compactChips(stat.wins)}
+                          </div>
+                          <div className="stats-cell" data-label="Final Tables">
+                            {compactChips(stat.finalTables)}
+                          </div>
+                          <div className="stats-cell" data-label="ITM">
+                            {compactChips(stat.itmFinishes)}
+                          </div>
+                          <div className="stats-cell prizes" data-label="Total Prizes">
+                            {compactChips(stat.totalPrizes)}
+                          </div>
+                          <div
+                            className={`stats-cell roi ${stat.roi >= 0 ? 'positive' : 'negative'}`}
+                            data-label="ROI"
+                          >
+                            {Math.trunc(stat.roi * 10) / 10}%
+                          </div>
+                          <div className="stats-cell biggest" data-label="Biggest Win">
+                            {compactChips(stat.biggestWin)}
+                          </div>
                         </div>
                       </div>
                     )}

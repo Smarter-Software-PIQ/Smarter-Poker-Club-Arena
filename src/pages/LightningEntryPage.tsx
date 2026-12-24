@@ -418,7 +418,6 @@ export default function LightningEntryPage() {
     if (mine.rows === null) return;
     const meta = phase.meta;
     const open =
-      !entryFreeze.freeze.frozen &&
       meta?.enabled !== false &&
       clusterModeDisplay(meta?.clusterMode ?? null).closedLabel === null &&
       poolHealth?.joinable !== false &&
@@ -426,7 +425,15 @@ export default function LightningEntryPage() {
       withinLimit;
     autoJoinDone.current = clusterId;
     navigate(location.pathname, { replace: true });
-    if (open) void openLightningBuyIn();
+    if (!open) return;
+    /* The page can learn of a freeze before it acts on the tap. That is the same
+       refusal the door gives, with its time, never silence (2026-12-24). */
+    if (entryFreeze.freeze.frozen) {
+      toast.warning(entryFreeze.message);
+      showMaintenanceBreakDialog({ tournamentName: 'Lightning' });
+      return;
+    }
+    void openLightningBuyIn();
   }, [
     clusterId,
     location.search,
@@ -434,6 +441,8 @@ export default function LightningEntryPage() {
     phase,
     joinsLightning,
     entryFreeze.freeze.frozen,
+    entryFreeze.message,
+    toast,
     mine.rows,
     poolHealth,
     withinLimit,

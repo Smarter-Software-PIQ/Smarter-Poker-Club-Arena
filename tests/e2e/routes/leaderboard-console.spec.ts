@@ -351,7 +351,7 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
   // Bind each document to the metric named by this cache key. A published
   // club prize plan may legitimately default the board to another metric.
   const selectProfit = async () => {
-    const profit = board.getByRole('button', { name: 'Profit', exact: true });
+    const profit = board.getByRole('button', { name: 'Net Profit', exact: true });
     await profit.click();
     await expect(profit).toHaveAttribute('aria-pressed', 'true');
   };

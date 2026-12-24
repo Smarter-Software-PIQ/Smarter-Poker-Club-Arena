@@ -1096,6 +1096,13 @@
   gap: 6px;
 }
 
+/* Virtuoso sizes the list from each row's box, and a margin is outside it. The
+   slot takes the row's bottom margin inside, so the list ends where its last row
+   does. Without it the rows run on over the buttons below (2026-12-24). */
+.leaderboard-page .lb-row-slot {
+  display: flow-root;
+}
+
 .leaderboard-page .lb-list-columns {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 98px 76px;
