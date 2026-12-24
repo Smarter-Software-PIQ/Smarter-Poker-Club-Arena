@@ -162,7 +162,7 @@ export function readShoveSpot(hero: SeatPlayer, gs: HorseGameStateV2): ShoveDisc
 }
 
 /** A legal no-limit raise to `to`, or null when the menu cannot carry it. */
-function legalRaise(
+export function legalRaise(
   decision: HorseDecision,
   hero: SeatPlayer,
   gs: HorseGameStateV2,

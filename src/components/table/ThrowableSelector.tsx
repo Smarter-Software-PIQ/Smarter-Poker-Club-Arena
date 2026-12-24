@@ -46,7 +46,11 @@ import {
   quickReadLine,
   type QuickRead,
 } from '../../services/notes/playerNoteQuickReads';
-import { PlayerNoteRuleError } from '../../services/PlayerNotesService';
+import {
+  NOTES_LIMIT_MESSAGE,
+  PlayerNoteRuleError,
+  isNotesLimit,
+} from '../../services/PlayerNotesService';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import { useHasAnyPlayerNote } from '../../hooks/useHasAnyPlayerNote';
 
@@ -339,11 +343,13 @@ export function ThrowableSelector({
       } else {
         setNotePreview(null);
       }
-    } catch {
+    } catch (error) {
       // The previous colour, preview and marker all stay exactly as they were.
       // The player is told through the Toast layer; this file sends no
       // telemetry (tests/throwables-play-the-measured-grammar.law.test.ts).
-      if (isCurrent()) toast.error('Could Not Tag This Player. Please Try Again.');
+      if (!isCurrent()) return;
+      if (isNotesLimit(error)) toast.error(NOTES_LIMIT_MESSAGE);
+      else toast.error('Could Not Tag This Player. Please Try Again.');
     } finally {
       taggingRef.current = false;
       setTagging(false);
@@ -382,9 +388,11 @@ export function ThrowableSelector({
       // The note, its preview and the marker all stay exactly as they were.
       if (!isCurrent()) return;
       toast.error(
-        error instanceof PlayerNoteRuleError && error.code === 'too_long'
-          ? 'This Note Is Full. Open It To Make Room.'
-          : 'Could Not Add This Read. Please Try Again.'
+        isNotesLimit(error)
+          ? NOTES_LIMIT_MESSAGE
+          : error instanceof PlayerNoteRuleError && error.code === 'too_long'
+            ? 'This Note Is Full. Open It To Make Room.'
+            : 'Could Not Add This Read. Please Try Again.'
       );
     } finally {
       taggingRef.current = false;
