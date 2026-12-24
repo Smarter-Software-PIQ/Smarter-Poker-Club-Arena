@@ -15,6 +15,7 @@
  */
 import { linkedTournament } from './linkedTournament';
 import { mttTitle } from '../../../utils/mttTitle';
+import { FREE_BUY_LABEL } from '../../../utils/freeBuy';
 import { tournamentRowUnitCents, type TournamentTabProps } from './types';
 import { DIAMOND_UNIT_CENTS } from '../../../../server/src/tournament/tournamentUnit';
 import satelliteTicket from '../../lobby/console-art/ticket.webp';
@@ -89,8 +90,11 @@ export default function SatellitesTab({
               <div>
                 <dt>Admission</dt>
                 <dd>
-                  {sat.buyIn}{' '}
-                  {tournamentRowUnitCents(sat) === DIAMOND_UNIT_CENTS ? 'Diamonds' : 'Chips'}
+                  {Number(sat.buyIn) === 0
+                    ? FREE_BUY_LABEL
+                    : `${sat.buyIn} ${
+                        tournamentRowUnitCents(sat) === DIAMOND_UNIT_CENTS ? 'Diamonds' : 'Chips'
+                      }`}
                 </dd>
               </div>
               <div>

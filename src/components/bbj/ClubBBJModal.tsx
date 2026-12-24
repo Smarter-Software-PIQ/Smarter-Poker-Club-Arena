@@ -31,7 +31,9 @@ export default function ClubBBJModal({
   const [resolvedClubId, setResolvedClubId] = useState<string | null>(null);
   const [unionId, setUnionId] = useState<string | null>(null);
   const [poolId, setPoolId] = useState<string | null>(null);
-  const [poolAmount, setPoolAmount] = useState<number>(0);
+  // Null until the pool has been read. A zero here printed "0" as the jackpot.
+  const [poolAmount, setPoolAmount] = useState<number | null>(null);
+  const [poolUnread, setPoolUnread] = useState(false);
   const [mini, setMini] = useState<BbjMiniSnapshot | null>(null);
 
   useEffect(() => {
@@ -43,20 +45,31 @@ export default function ClubBBJModal({
     setResolvedClubId(null);
     setUnionId(null);
     setPoolId(null);
-    setPoolAmount(0);
+    setPoolAmount(null);
+    setPoolUnread(false);
     setMini(null);
 
     void (async () => {
       try {
         const uuid = await resolveClubUUID(clubId);
-        if (!alive || !uuid) return;
+        if (!alive) return;
+        if (!uuid) {
+          setPoolUnread(true);
+          return;
+        }
         setResolvedClubId(uuid);
 
-        stopPool = watchBbjPool(uuid, (snap) => {
-          if (!alive) return;
-          setPoolId(snap.poolId);
-          setPoolAmount(snap.mainBalance);
-        });
+        stopPool = watchBbjPool(
+          uuid,
+          (snap) => {
+            if (!alive) return;
+            setPoolId(snap.poolId);
+            setPoolAmount(snap.mainBalance);
+          },
+          () => {
+            if (alive) setPoolUnread(true);
+          }
+        );
         stopMini = watchBbjMini(uuid, (snap) => {
           if (!alive) return;
           setMini(snap);
@@ -74,6 +87,7 @@ export default function ClubBBJModal({
         }
       } catch (err) {
         reportError(err, 'ClubBBJModal.init');
+        if (alive) setPoolUnread(true);
       }
     })();
 
@@ -94,6 +108,7 @@ export default function ClubBBJModal({
       unionId={unionId}
       poolId={poolId}
       poolAmount={poolAmount}
+      poolUnread={poolUnread}
       mini={mini}
       currentUserId={currentUserId}
     />

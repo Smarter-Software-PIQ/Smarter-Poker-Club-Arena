@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  crashAverageMultiplier,
   crashCashoutFloorCents,
-  crashFlightFromRoll,
-  crashFlightReach,
-  crashPointCentsForContract,
   crashPointFloorCents,
   crashSecondsToReach,
 } from '../../src/utils/diamondGamesFairness';
+import {
+  crashAverageMultiplier,
+  crashFlightFromRoll,
+  crashFlightReach,
+  crashPointCentsForContract,
+} from '../helpers/crashDraw';
 import { PLINKO_TABLES, earnedWheelMinimum } from '../../src/utils/diamondBonusPayout';
 
 describe('new Diamond game contracts', () => {

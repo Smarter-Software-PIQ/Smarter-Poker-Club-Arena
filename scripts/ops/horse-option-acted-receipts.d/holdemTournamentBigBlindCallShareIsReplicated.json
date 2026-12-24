@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentBigBlindCallShareIsReplicated (do not edit by hand)",
+  "option": "holdemTournamentBigBlindCallShareIsReplicated",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": ["holdem_tournament_big_blind_call_share_replicated_changed"],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

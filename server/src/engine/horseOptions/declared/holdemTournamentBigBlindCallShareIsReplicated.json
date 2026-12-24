@@ -1,0 +1,119 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentBigBlindCallShareIsReplicated",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-24 lane lead-25 worker nlh28: default off (read === true). Acts only where holdemTournamentBigBlindCallIsPricedAtEffectiveDepth acts (No Limit Hold'em tournaments, the big blind's fold to one small open at 25 bb effective or less). The parent multiplies the hand's equity by a realised share = base + blind against blind + 12 bb or less + a hand-shape term (12 shapes) fitted on the played calls of Dec 4-10. The shape terms do not repeat from one week to another (lane record succ27/B/WHY.md section 3: small pairs priced 1.0 +/- 0.24 bb high on Dec 16-22; nlh28/item5: Dec 4-10 and Dec 16-22 fitted together with a term kept only as far as the two weeks repeat it, the precision-weighted covariance of the weeks' twelve shape terms is -0.0013, every shape term 0; blind against blind and 12 bb or less repeat). With the option on the price reads the share WITHOUT the hand-shape term for eleven shapes and with a fixed -0.081 for ace-high offsuit (second design, lead ruling Dec 24: the one shape negative in every period looked at; kept by a selection made after looking at Dec 4-23, so only hands from Dec 25 on are evidence; bars nlh28/BARS-SHAPE-2.md), the rest from the parent's own table (no new table); ranges, the opener's fold, the 0.7 lower share, the 0.25 bb margin and the all-in rule are the parent's. The parent's module and table are not edited: HorseHoldemTournamentBigBlindCallReplicated.ts holds a copy of its price with the share handed in, held to the original by the law. It never folds a hand the parent calls. No identity, no random draw. Off, or with the parent off: identical.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_big_blind_call_share_replicated_changed",
+        "consumer": "HorseHoldemTournamentBigBlindCallReplicated noteBigBlindCallShareReplicatedChange, called by HorseHoldemTournamentRaiseDefenceWiring bigBlindCallAnswer (holdemTournamentBigBlindCallShareIsReplicated)",
+        "note": "the big-blind call price read without the hand-shape term gave another answer than the parent's price (a fold became a call or an all in, or the choice between call and all in moved); before = the parent's answer, after = this option's",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_big_blind_call_share_replicated_changed"]
+  },
+  "costLaw": "engine/aHoldemTournamentBigBlindCallShareIsReplicated.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_big_blind_call_share_is_replicated_17bb",
+      "seats": 6,
+      "stackBB": 17,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentBigBlindCallIsPricedAtEffectiveDepth": true,
+        "holdemTournamentBigBlindCallShareIsReplicated": true
+      },
+      "b": {
+        "holdemTournamentBigBlindCallIsPricedAtEffectiveDepth": true
+      }
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentBigBlindCallReplicated.ts": "the default-off big-blind call price read without the hand-shape term of the realised share (2026-12-24, holdemTournamentBigBlindCallShareIsReplicated): a copy of the parent's price with the share handed in, and the share made of the parts that repeat week to week; pure arithmetic, no clock, no random draw; it also writes the option's per-hand record where its answer differs from the parent's"
+  }
+}

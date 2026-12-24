@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { liftFunction } from './helpers/liftFunction';
 
 const tablePage = readFileSync('src/pages/TablePage.tsx', 'utf8');
 
@@ -19,26 +20,51 @@ describe('Insurance human-path recovery', () => {
     expect(body).toContain("prev?.kind === 'insurance' ? null : prev");
     expect(body).toMatch(/reportError[\s\S]*return;/);
   });
-  it('does not hide the offer before an accepted purchase succeeds', () => {
-    const body = functionWindow('const handleInsuranceAccept = async', '// FIX 89: "Decline Now"');
-    const request = body.indexOf('await respondToInsurance');
-    const failure = body.indexOf('if (!result.success)');
-    const close = body.indexOf('setShowInsurance(false)');
-    expect(request).toBeGreaterThan(-1);
-    expect(failure).toBeGreaterThan(request);
-    expect(close).toBeGreaterThan(failure);
-    expect(body.slice(failure, close)).toMatch(/toast\?\.error/);
-    expect(body.slice(failure, close)).toMatch(/return false/);
-  });
+  /* THE REAL HANDLERS RUN (2026-12-24). These two read the order of words in
+     the source, which a handler that never awaits its answer also passes. */
+  const PAGE = 'src/pages/TablePage.tsx';
+  const press = (name: string, answer: unknown, tableId: string | null = 'table-1') => {
+    const seen: string[] = [];
+    const scope = {
+      tableId,
+      insuranceOffer: { maxCoverage: 300 },
+      respondToInsurance: vi.fn(async () => {
+        await new Promise((done) => setTimeout(done, 5));
+        seen.push('answered');
+        return answer;
+      }),
+      setShowInsurance: vi.fn((open: boolean) => seen.push(open ? 'opened' : 'closed')),
+      reportError: vi.fn(),
+      toast: { error: vi.fn() },
+    };
+    return { seen, scope, run: liftFunction<(n?: number) => Promise<boolean>>(PAGE, name, scope) };
+  };
 
-  it('does not hide EV cashout before the server accepts it either', () => {
-    const body = functionWindow('const handleInsuranceEvCashout = async', '// A decline is final:');
-    const request = body.indexOf("await respondToInsurance(tableId, 'cashout')");
-    const failure = body.indexOf('if (!result.success)');
-    const close = body.indexOf('setShowInsurance(false)');
-    expect(request).toBeGreaterThan(-1);
-    expect(failure).toBeGreaterThan(request);
-    expect(close).toBeGreaterThan(failure);
-    expect(body.slice(failure, close)).toMatch(/return false/);
+  it.each(['handleInsuranceAccept', 'handleInsuranceEvCashout'])(
+    '%s closes the offer only after the server accepts it',
+    async (name) => {
+      const { seen, run } = press(name, { success: true });
+      expect(await run()).toBe(true);
+      expect(seen).toEqual(['answered', 'closed']);
+    }
+  );
+
+  it.each(['handleInsuranceAccept', 'handleInsuranceEvCashout'])(
+    '%s leaves a refused offer on screen and says why',
+    async (name) => {
+      const { seen, scope, run } = press(name, { success: false, error: 'Offer Expired' });
+      expect(await run()).toBe(false);
+      expect(seen).toEqual(['answered']);
+      expect(scope.toast.error).toHaveBeenCalledWith('Offer Expired');
+    }
+  );
+
+  it('buys the coverage the slider showed, and asks for cashout by name', async () => {
+    const accept = press('handleInsuranceAccept', { success: true });
+    await accept.run(100);
+    expect(accept.scope.respondToInsurance).toHaveBeenCalledWith('table-1', 'accept', 33.33);
+    const cashout = press('handleInsuranceEvCashout', { success: true });
+    await cashout.run();
+    expect(cashout.scope.respondToInsurance).toHaveBeenCalledWith('table-1', 'cashout');
   });
 });

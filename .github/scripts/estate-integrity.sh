@@ -20,7 +20,7 @@
 #
 # It asserts SHAPE, not content: that a ruleset still has its rules and no
 # unexpected bypass actor, that a guard file is byte-identical everywhere it
-# exists, that Autopilot is not failing. It deliberately does not diff the
+# exists, that retired automation is off. It deliberately does not diff the
 # guards' text - that is what the pull request review is for. It answers one
 # question: is the thing we agreed on still true in every repo.
 #
@@ -31,6 +31,10 @@ set -uo pipefail
 HOME_REPO="${GITHUB_REPOSITORY:?}"
 TITLE="Estate integrity: a guard or a ruleset has drifted"
 
+# PepNationLab left this list on 2026-12-24. It is a separate business, not part
+# of Smarter.Poker, and this audit could not read it: neither account that owns
+# these repos lists it. Its one unreadable name had raised 17 findings and kept
+# the alarm red since 2026-10-22, so nobody read the alarm.
 REPOS=(
   Smarter-Poker-Club-Arena
   Smarter-Poker-World-Hub
@@ -38,7 +42,6 @@ REPOS=(
   commander-shared
   ${ESTATE_INJECT_REPO:+"$ESTATE_INJECT_REPO"}
   smarter-poker-workers
-  PepNationLab
 )
 
 # An agent temporarily added this synthetic check to Club Arena without user
@@ -54,7 +57,6 @@ SHARED_FILES=(
   .agents/rules/00-agent-playbook.md
   .github/scripts/check-token.sh
   .github/scripts/queue-pr.sh
-  .github/workflows/agent-autopilot.yml
   .github/workflows/agent-open-pr.yml
   scripts/guard-shared-clone.sh
   scripts/guard-commit-identity.sh
@@ -119,6 +121,24 @@ estate_gh_read() {
 gh_ro() { estate_gh_read api "$@" 2>/dev/null; }
 
 echo "estate-integrity: checking ${#REPOS[@]} repos"
+
+# ── 0. Can this repo be read at all? ──────────────────────────────────────
+#
+# ONE UNREADABLE REPO IS ONE FINDING (2026-12-24). Every section below asks each
+# repo its own questions, so a repo that is gone, renamed or out of the token's
+# reach failed all of them, and some answers were wrong rather than missing: an
+# empty list read as "main is unprotected", a 404 as "this guard was deleted".
+# It is still a finding, because nothing about that repo is verified.
+READABLE=()
+for r in "${REPOS[@]}"; do
+  # The exit code decides: a refused read still prints its error on stdout.
+  if BRANCH=$(gh_ro "repos/Smarter-Poker/$r" --jq '.default_branch') && [ -n "$BRANCH" ]; then
+    READABLE+=("$r")
+  else
+    add "**$r** — COULD NOT READ this repository, so nothing about it is verified. Either it was renamed, moved or deleted, or the audit token lost access. If it left the estate on purpose, take it off REPOS in this script and say why."
+  fi
+done
+REPOS=(${READABLE[@]+"${READABLE[@]}"})
 
 # ── 1. Branch protection is still in force ────────────────────────────────
 for r in "${REPOS[@]}"; do
@@ -508,79 +528,35 @@ $DELIB}"
   fi
 done
 
-# ── 3. Autopilot is alive ─────────────────────────────────────────────────
+# ── 3. Retired automation stays retired ───────────────────────────────────
 #
-# A DELETED WORKFLOW IS NOT A LIVE ONE (2026-09-23). `gh run list` happily
-# returns the last historical run of a workflow file that no longer exists, so
-# Diamond-Arena read `autopilot completed/success` on every run after its own
-# PR #64 deleted the file. "The last run succeeded" and "it still runs" are not
-# the same claim, and only the second one is what this section is asserting.
+# The owner retired autopilot on 2026-09-17: the agent that owns a pull request
+# merges it. This section used to assert the opposite, that autopilot was alive,
+# and it could not see the copies that had died: on 2026-12-02 GitHub began
+# refusing `pull_request_target` in public repositories, World Hub's and
+# Commander's copies failed to start on every pull request for three weeks, and
+# `startup_failure` was printed here as "active". The files are gone now, so the
+# only thing worth saying is that one is back.
 #
-# AND NEITHER IS A SWITCHED-OFF ONE (2026-10-02). That repair left the same
-# trap one level up (10.86 rule 4): `gh run list` returns the last historical
-# run of a workflow that is DISABLED just as happily as one that was deleted.
-# Measured 2026-10-02 - commander-shared, smarter-poker-workers and
-# PepNationLab each read `completed/failure`, and this section said of all three
-# "while it is red, pull requests stop being queued and the failure is silent
-# from the outside". Every clause of that was wrong. Their last runs were at
-# 2026-09-16T04:06/04:35/05:24Z and GitHub records all three workflows as
-# `disabled_manually`, set about an hour LATER and within eleven minutes of
-# each other - one deliberate, coordinated retirement, not three silent
-# failures. The September 17 owner instruction then wrote it down: a retired
-# autopilot "remain[s] inactive" and is a prerequisite for nothing (CLAUDE.md
-# 1.1, 1.2.5, 10.8 rule 3). A red run sixteen days ago is not what stopped that
-# queue, nothing is waiting on it, and there is no repair to ask anyone for.
-#
-# So the workflow's STATE is read FIRST, and a run conclusion is only allowed
-# to mean anything where the workflow can still run. The states are not one
-# fact: `disabled_manually` is somebody's decision, recorded by GitHub itself
-# at the moment they made it, while `disabled_inactivity` is nobody's - GitHub
-# switches a scheduled workflow off after 60 idle days - so that one IS drift
-# and gets said out loud. And a state that cannot be read is COULD NOT TELL,
-# never folded into on, off or green (10.86 rule 1).
+# The workflow's STATE is what counts: GitHub keeps listing the last run of a
+# workflow that was deleted or switched off.
+RETIRED_WORKFLOW=".github/workflows/agent-autopilot.yml"
 for r in "${REPOS[@]}"; do
-  if RETIRED_WHY=$(retired_reason ".github/workflows/agent-autopilot.yml" "$r"); then
-    note "$r: autopilot retired in that repo (recorded), so no liveness is claimed for it"
-    continue
-  fi
-
-  WF_STATE=$(gh_ro "repos/Smarter-Poker/$r/actions/workflows" \
-    --jq '.workflows[] | select(.path==".github/workflows/agent-autopilot.yml") | .state')
-  if [ $? -ne 0 ]; then
-    add "**$r** — COULD NOT TELL whether Agent Autopilot is switched on: reading that repo's workflow list failed. A last-run conclusion means nothing without it - a disabled workflow keeps reporting its final run for ever - so nothing is claimed here either way."
-    continue
+  # Asked by file name: Club Arena has almost 300 workflows, and one page of a
+  # list that does not hold the file reads exactly like a repo without it.
+  if ! WF_STATE=$(estate_gh_read api "repos/Smarter-Poker/$r/actions/workflows/${RETIRED_WORKFLOW##*/}" --jq '.state' 2>/dev/null); then
+    case "$WF_STATE" in
+      *'"status":"404"'*|*'"message":"Not Found"'*) WF_STATE="" ;;
+      *) add "**$r** — COULD NOT TELL whether the retired Agent Autopilot is switched on: reading its state failed and did not say Not Found."
+         continue ;;
+    esac
   fi
   WF_STATE=$(printf '%s' "$WF_STATE" | tr -d '[:space:]')
-
   case "$WF_STATE" in
-    active) ;;
-    "")
-      # Section 2 already raises the absence of a shared guard file, with the
-      # digest table saying which repos do have it. Saying it twice would teach
-      # people to skim. What this must not do is claim liveness for it.
-      note "$r: autopilot's workflow file is absent (section 2 reports the absence), so no liveness is claimed for it"
-      continue ;;
-    disabled_manually)
-      note "$r: autopilot is switched off there (disabled_manually), so no liveness is claimed for it - the September 17 owner instruction retires autopilot and makes it no delivery's prerequisite"
-      continue ;;
-    disabled_inactivity)
-      add "**$r** — Agent Autopilot's workflow state is \`disabled_inactivity\`, which nobody chose: GitHub switches a scheduled workflow off by itself after 60 idle days. It will not run again until somebody re-enables it, and its last run goes on reporting green or red as though it still did."
-      continue ;;
-    *)
-      # A fourth state this audit has never seen. It is not on, not off by
-      # anyone's decision, and not absent, so it is COULD NOT TELL (10.86
-      # rule 1) rather than quietly sorted into the nearest known case.
-      add "**$r** — COULD NOT TELL whether Agent Autopilot is switched on: its workflow state reads \`$WF_STATE\`, which this audit does not recognise. Nothing is claimed about its last run until somebody decides what that state means."
-      continue ;;
-  esac
-
-  C=$(estate_gh_read run list --repo "Smarter-Poker/$r" --workflow agent-autopilot.yml --limit 1 \
-        --json conclusion,status --jq '"\(.[0].status)/\(.[0].conclusion // "-")"' 2>/dev/null || echo "")
-  case "$C" in
-    ""|"null/-")   add "**$r** — Agent Autopilot is enabled and has never run. Nothing in that repo auto-merges, so every pull request waits for a human." ;;
-    completed/failure|completed/timed_out)
-                   add "**$r** — Agent Autopilot is enabled and its last run is \`$C\`. While it is red, pull requests stop being queued and the failure is silent from the outside." ;;
-    *)             note "$r: autopilot active, $C" ;;
+    ""|deleted)  note "$r: no autopilot, as the owner decided" ;;
+    disabled_*)  note "$r: autopilot is switched off there ($WF_STATE)" ;;
+    active)      add "**$r** — Agent Autopilot is switched on. The owner retired it on September 17: the agent that owns a pull request merges it. Delete \`$RETIRED_WORKFLOW\` there." ;;
+    *)           add "**$r** — COULD NOT TELL whether the retired Agent Autopilot is switched on: its state reads \`$WF_STATE\`, which this audit does not recognise." ;;
   esac
 done
 
@@ -661,10 +637,10 @@ echo "estate-integrity: ${#PROBLEMS[@]} problem(s)."
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}" 2>/dev/null
 
 if [ "${#PROBLEMS[@]}" -eq 0 ]; then
-  echo "OK — every repo has its ruleset, every shared guard is byte-identical, Autopilot is alive."
+  echo "OK — every repo has its ruleset, every shared guard is byte-identical, retired automation is off."
   if [ -n "${EXISTING:-}" ]; then
     gh_write "comment on #$EXISTING" issue comment "$EXISTING" --repo "$HOME_REPO" \
-      --body "Recovered. All ${#REPOS[@]} repos agree again: rulesets intact, shared guards byte-identical, Autopilot alive." || true
+      --body "Recovered. All ${#REPOS[@]} repos agree again: rulesets intact, shared guards byte-identical, retired automation off." || true
     gh_write "close #$EXISTING" issue close "$EXISTING" --repo "$HOME_REPO" || true
   fi
   exit 0

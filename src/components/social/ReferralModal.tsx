@@ -65,6 +65,7 @@ export function ReferralModal({
   const [summary, setSummary] = useState<ClubReferralRakeSummary | null>(null);
   const [downlineInfo, setDownlineInfo] = useState<MyDownlineRakebackInfo | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryUnread, setSummaryUnread] = useState(false);
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [showPayoutHistory, setShowPayoutHistory] = useState(false);
   const [claiming, setClaiming] = useState(false);
@@ -103,8 +104,10 @@ export function ReferralModal({
       getMyDownlineRakeback(targetClubId),
     ]);
     if (req !== summaryRequest.current) return;
-    setSummary(result);
-    setDownlineInfo(dl);
+    // A refresh that could not be read keeps the last figures it did read.
+    setSummary((held) => result ?? held);
+    setDownlineInfo((held) => dl ?? held);
+    setSummaryUnread(result === null);
     setSummaryLoading(false);
   }, []);
 
@@ -112,6 +115,7 @@ export function ReferralModal({
     summaryRequest.current += 1;
     setSummary(null);
     setDownlineInfo(null);
+    setSummaryUnread(false);
     setShowBreakdown(false);
     setShowPayoutHistory(false);
     setClaiming(false);
@@ -338,10 +342,9 @@ export function ReferralModal({
   const ratePct = summary?.ratePct ?? CLUB_REFERRAL_RAKE_RATE_PCT;
   const goalTarget = summary?.agentGoalTarget ?? CLUB_REFERRAL_AGENT_GOAL_TARGET;
   const goalRatePct = summary?.agentGoalRatePct ?? CLUB_REFERRAL_AGENT_GOAL_RATE_PCT;
-  const goalProgress =
-    summary !== null
-      ? summary.agentGoalProgress
-      : Math.min(Math.max(0, totalReferrals ?? 0), goalTarget);
+  // Verified friends only. The total holds friends who never verified, so it is
+  // never shown in this figure's place while the summary is missing.
+  const goalProgress = summary?.agentGoalProgress ?? 0;
   const goalRemaining = Math.max(0, goalTarget - goalProgress);
   const goalPct = Math.min(100, Math.round((goalProgress / Math.max(1, goalTarget)) * 100));
   const payouts = summary?.recentPayouts ?? [];
@@ -384,7 +387,7 @@ export function ReferralModal({
             </span>
           </div>
 
-          {(!summary || (!summary.isAgent && !summary.isClubOwner)) && (
+          {summary && !summary.isAgent && !summary.isClubOwner && (
             <div className="rfc__goal" aria-label="Agent Upgrade Goal">
               <div className="rfc__goal-head">
                 <span className="sc-label sc-ink--blue">
@@ -502,7 +505,7 @@ export function ReferralModal({
             </div>
           )}
 
-          {clubId && (summaryLoading || summary) && (
+          {clubId && (summaryLoading || summary || summaryUnread) && (
             <div className="rfc__tracking" aria-label="Referral Rake Tracking">
               {summaryLoading && !summary ? (
                 <p className="sc-copy sc-copy--center rfc__status">
@@ -791,7 +794,20 @@ export function ReferralModal({
                     />
                   )}
                 </>
-              ) : null}
+              ) : (
+                <>
+                  <p className="sc-copy sc-copy--center rfc__status" role="alert">
+                    Your Referral Rake Could Not Be Loaded.
+                  </p>
+                  <button
+                    type="button"
+                    className="rfc-word sc-ink--white"
+                    onClick={() => void loadSummary(clubId)}
+                  >
+                    Try Again
+                  </button>
+                </>
+              )}
             </div>
           )}
 

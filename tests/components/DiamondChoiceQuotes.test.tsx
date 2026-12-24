@@ -18,7 +18,7 @@ const backend = vi.hoisted(() => ({
 }));
 vi.mock('../../src/utils/diamondChoiceMath', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/utils/diamondChoiceMath')>()),
-  verifyChoiceRoundDetailed: backend.verify,
+  checkChoiceRound: backend.verify,
 }));
 vi.mock('../../src/services/DiamondChoiceService', () => ({
   DiamondChoiceService: { state: backend.state, act: backend.act },
@@ -305,10 +305,12 @@ describe('choice-game entry quotes belong to the selected settings', () => {
     fireEvent.click(entryControl());
     expect(backend.start).not.toHaveBeenCalled();
     await act(async () => {
-      proof.resolve({ seal: true, draw: true, prizes: true, payout: true });
+      proof.resolve({ seal: true, draw: true, payout: true, server: true });
     });
     expect(
-      screen.getByText('The Revealed Outcome And Chip Prize Match The Sealed Round.')
+      screen.getByText(
+        'The Seal, The Board And The Payout Match On This Device. The Server Drew This Round Again From Its Seed, And Every Step And Prize Matched.'
+      )
     ).toBeInTheDocument();
   });
   it.each(['mines', 'crossing'] as const)(

@@ -12,6 +12,7 @@
  */
 
 import { capture } from './analytics';
+import { getFreshAccessToken } from './authToken';
 import type { VipMenuOfferState, VipSignupEntry, VipSignupVariant } from './vipMenuOffer';
 
 /** The World Hub store's tab-session key (src/lib/store/storeAnalytics there). */
@@ -50,6 +51,47 @@ export function storeAnalyticsSessionId(): string | null {
   }
 }
 
+/** The World Hub's own mark (src/lib/store/vipOfferSeen.js there), so the two apps send one between them. */
+export const VIP_OFFER_SEEN_KEY = 'sp-vip-offer-seen';
+
+/**
+ * This signed-in player had the $1 first month on screen. The row receipts below
+ * carry a browser session and no player, so they cannot be joined to who paid.
+ * The server takes the player from the token, keeps one a day (Chicago) and
+ * stores nothing else about them. Signed out: no token, nothing sent.
+ */
+async function recordVipOfferSeen(): Promise<void> {
+  try {
+    const token = await getFreshAccessToken();
+    const eventId = newId();
+    if (!token || !eventId || typeof fetch !== 'function') return;
+    const subject = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub;
+    const day = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Chicago',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const mark = `${subject}:${day}`;
+    if (localStorage.getItem(VIP_OFFER_SEEN_KEY) === mark) return;
+    const response = await fetch('/api/store/analytics-events', {
+      method: 'POST',
+      credentials: 'same-origin',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        eventId,
+        sessionId: eventId,
+        eventName: 'store_vip_offer_seen',
+        route: 'vip',
+      }),
+    });
+    if (response.ok) localStorage.setItem(VIP_OFFER_SEEN_KEY, mark);
+  } catch {
+    /* analytics never breaks the menu */
+  }
+}
+
 /** Record a row view or tap. Never awaited, never throws, never blocks a tap. */
 export function trackVipSignupRow(kind: VipSignupRowEvent, props: VipSignupRowEventProps): void {
   try {
@@ -64,6 +106,7 @@ export function trackVipSignupRow(kind: VipSignupRowEvent, props: VipSignupRowEv
   }
   // The native app has no World Hub session to join.
   if (props.native) return;
+  if (kind === 'viewed' && props.state === 'intro') void recordVipOfferSeen();
   try {
     const eventId = newId();
     const sessionId = storeAnalyticsSessionId();

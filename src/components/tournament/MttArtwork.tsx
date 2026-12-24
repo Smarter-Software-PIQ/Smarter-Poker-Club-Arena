@@ -161,6 +161,12 @@ export function artworkImage(t: Record<string, unknown>, src: unknown) {
     ? src
     : null;
 }
+/** The picture an event draws first: its club's own, else its theme's. */
+export function mttArtworkPicture(tournament: unknown): string {
+  const t = record(tournament);
+  const art = artworkDraft(t.mtt_artwork ?? t.mttArtwork);
+  return artworkImage(t, art.imageUrl) ?? resolveMttTheme(t).src;
+}
 const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 export function MttArtwork({
   tournament,
