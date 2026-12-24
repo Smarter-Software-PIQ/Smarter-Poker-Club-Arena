@@ -299,7 +299,7 @@
 }
 
 .ach-card-wrap.rarity-legendary {
-  box-shadow: 0 0 12px rgb(255 215 0 / 30%);
+  box-shadow: 0 0 12px rgb(160 230 255 / 30%);
 }
 
 /* Recently unlocked: a lit word, not a green gradient pill. The pulse moved
@@ -417,8 +417,8 @@
 
   50% {
     box-shadow:
-      inset 0 1px 0 rgb(255 215 0 / 45%),
-      0 1px 0 rgb(255 215 0 / 30%);
+      inset 0 1px 0 rgb(160 230 255 / 45%),
+      0 1px 0 rgb(160 230 255 / 30%);
   }
 }
 

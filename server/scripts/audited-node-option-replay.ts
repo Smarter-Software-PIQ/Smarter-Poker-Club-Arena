@@ -84,6 +84,8 @@ import { replayReceiptKeep } from '../src/benchmark/ReplayArmReceipts.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
 import { ReplayPricingAsOf, installReplayPricing } from '../src/benchmark/ReplayPricingAsOf.js';
 import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
+import { noteReadersOf, perSeedRows } from '../src/benchmark/ReplayPerSeed.js';
+import * as HorseLogicNotes from '../src/engine/HorseLogic.js';
 import {
   bountyOptsAt,
   engineBootInstantsOf,
@@ -131,6 +133,15 @@ const rows = JSON.parse(readFileSync(need('switch'), 'utf8')) as {
   state: string;
 }[];
 const seeds = (opt('seeds') ?? '1,7,42').split(',').map(Number);
+// --notes <getter>OfLastDecision[,<getter>...] (2026-12-24): an option's own note of a decision. It adds `perSeed` to
+// every arm: one row per seed {seed, action, amount, notes: {<getter>: <note>}}, the node re-decided on that seed alone
+// and the notes read right after it (src/benchmark/ReplayPerSeed.ts). A note is written nowhere else: beside the tally
+// it would be the last seed's note only, and a reader would join one seed's owner to three seeds' answers (the pair
+// bar of 2026-12-24). scripts/option-pair-bar.ts reads the rows.
+const noteNames = (opt('notes') ?? '').split(',').filter(Boolean);
+const readNotes = noteNames.length
+  ? noteReadersOf(HorseLogicNotes as unknown as Record<string, unknown>, noteNames)
+  : null;
 const [shard, shards] = (opt('shard') ?? '0/1').split('/').map(Number);
 
 // REPLAY-V2: opponent memory as of each decision, from the retained public history.
@@ -274,6 +285,7 @@ out.write(
       ),
       set: job.set,
       seeds,
+      ...(noteNames.length ? { notes: noteNames } : {}),
       style,
       shard: `${shard}/${shards}`,
       memory: memory
@@ -449,6 +461,16 @@ for (const { hand, n, node, t } of work) {
           refusal: false,
           receipts: Object.keys(r.receipts).filter(receiptKeep.keep),
           kinds: r.kinds,
+          ...(readNotes
+            ? {
+                perSeed: perSeedRows(run, seeds, readNotes).map((row) => ({
+                  seed: row.seed,
+                  action: word(row.kind, st.pn.toCall),
+                  amount: row.amountBb,
+                  notes: row.notes,
+                })),
+              }
+            : {}),
         };
       } catch (e) {
         errors++;
