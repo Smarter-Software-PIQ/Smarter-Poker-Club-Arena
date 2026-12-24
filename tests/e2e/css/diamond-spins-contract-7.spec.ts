@@ -319,3 +319,42 @@ test.describe('when something fails', () => {
     await expect.poll(() => routeOf(page)).toBe('/clubs/fixture/diamond-games');
   });
 });
+
+/* THE WAY BACK. If the release is ever returned to contract 6, its answers carry no odds
+   either, so the real pages have to open the wheel, take the spin and play the game it wins
+   from exactly what the rolled back functions answered (recorded by the SQL proof diamond-spins-send-no-odds). */
+for (const [game, first] of [
+  ['mines', 'Tile 1'],
+  ['crossing', /^(Start|Cross Street 1)/],
+] as const)
+  test(`after the way back to contract 6 a player spins, wins ${game}, plays it and is paid`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, '/clubs/fixture/wheel', { wayBack: game });
+    const spin = page.getByRole('button', { name: /^Spin/ }).first();
+    await expect(spin).toBeEnabled({ timeout: 30_000 });
+    await spin.click();
+    const play = page.getByRole('button', { name: /^Play / }).first();
+    await expect(play).toBeEnabled({ timeout: 60_000 });
+    await shot(page, `way-back-${game}-won`);
+    await play.click();
+    await expect.poll(() => routeOf(page)).toContain(`/${game}`);
+    const move = page
+      .getByRole('button', { name: first, exact: typeof first === 'string' })
+      .first();
+    await expect(move).toBeEnabled({ timeout: 30_000 });
+    await move.click();
+    const book = page.getByRole('button', { name: /^Book The Win For 1\.55 Chips/ });
+    await expect(book).toBeEnabled({ timeout: 30_000 });
+    await shot(page, `way-back-${game}-playing`);
+    await book.click();
+    // The receipt is shown as soon as it lands, and the wheel follows it by itself.
+    await expect(page.getByText(/1\.55/).filter({ visible: true }).first()).toBeVisible();
+    await shot(page, `way-back-${game}-paid`);
+    await expect
+      .poll(async () => (await c7(page)).sent.filter((n) => n === 'fn_choice_act').length)
+      .toBe(2);
+    expect((await c7(page)).opened).toBe(1);
+    await expect.poll(() => routeOf(page), { timeout: 30_000 }).toContain('/wheel');
+  });
