@@ -1,6 +1,6 @@
 name: The money tripwire is proven
 
-# fn_ca_money_tripwire (20261211213707 to 20261224035139, all four files). Runs
+# fn_ca_money_tripwire (20261211213707, 20261223203638, 20261223231017). Runs
 # tests/sql/money-tripwire-2026-12-11/run.sh against a throwaway PostgreSQL 17
 # cluster, never production: each drain pattern trips its own signal, the
 # freeze opens once and only for a real outflow, and horse funding raises an
