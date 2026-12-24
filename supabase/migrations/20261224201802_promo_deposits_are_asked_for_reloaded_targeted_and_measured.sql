@@ -210,23 +210,22 @@ AS $fn$
 $fn$;
 
 -- Chips this player handed back or cashed out in any club since p_since, net of
--- a cash out request that was returned. Read club by club, through the ledger's
--- club and player indexes.
+-- a cash out request that was returned. One pass over the player's own rows in
+-- the clubs they have been in, through the ledger's club and player indexes.
 CREATE FUNCTION smarter_private.promo_cashed_out(p_user uuid, p_since timestamptz)
 RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public'
 AS $fn$
-  SELECT COALESCE(sum(x.chips), 0) FROM (
-    SELECT m.club_id FROM public.club_members m WHERE m.user_id = p_user
-    UNION SELECT d.club_id FROM smarter_private.promo_deposits(p_user) d) b
-  CROSS JOIN LATERAL (
-    SELECT GREATEST(COALESCE((SELECT sum(l.amount) FROM public.chip_ledger l
-         WHERE l.club_id = b.club_id AND l.from_entity_id = p_user AND l.from_type = 'player_wallet' AND l.created_at > p_since
-           AND COALESCE(l.status, 'posted') = 'posted'
-           AND (l.to_type IN ('agent_wallet', 'club_treasury') OR (l.to_type = 'escrow' AND l.category = 'escrow_hold'))), 0)
-       - COALESCE((SELECT sum(l.amount) FROM public.chip_ledger l
-         WHERE l.club_id = b.club_id AND l.to_entity_id = p_user AND l.to_type = 'player_wallet' AND l.created_at > p_since
-           AND COALESCE(l.status, 'posted') = 'posted' AND l.from_type = 'escrow' AND l.category = 'escrow_release'), 0), 0) AS chips) x;
+  SELECT COALESCE(sum(GREATEST(n.net, 0)), 0) FROM (
+    SELECT sum(CASE WHEN l.from_type = 'player_wallet' THEN l.amount ELSE -l.amount END) AS net
+      FROM public.chip_ledger l
+     WHERE l.club_id = ANY (ARRAY(SELECT m.club_id FROM public.club_members m WHERE m.user_id = p_user
+                                  UNION SELECT d.club_id FROM smarter_private.promo_deposits(p_user) d))
+       AND l.created_at > p_since AND COALESCE(l.status, 'posted') = 'posted'
+       AND ((l.from_entity_id = p_user AND l.from_type = 'player_wallet'
+             AND (l.to_type IN ('agent_wallet', 'club_treasury') OR (l.to_type = 'escrow' AND l.category = 'escrow_hold')))
+         OR (l.to_entity_id = p_user AND l.to_type = 'player_wallet' AND l.from_type = 'escrow' AND l.category = 'escrow_release'))
+     GROUP BY l.club_id) n;
 $fn$;
 
 -- Is this campaign for this player at p_as_of? See WHAT "QUIET" MEANS above.
