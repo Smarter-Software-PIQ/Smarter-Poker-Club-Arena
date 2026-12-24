@@ -9,8 +9,8 @@ about one call a second, inside a 90-second allowance. The number of open grants
 doubled in five days to 16,519. The thaw missed its release by about four
 seconds and was then charged a 336-second reserve.
 
-**Fix** (`20261224221038`). The promo step takes 2,000 grants a call and marks
-its receipts by exact key. The amounts, the receipts, the four-second budget and
+**Fix** (`20261224221502`). The promo step takes 3,000 grants a call and marks
+its receipts as one id range. The amounts, the receipts, the four-second budget and
 `fn_thaw_platform` are unchanged.
 
 **Guard.** `scripts/ci/test-promo-expiry-thaw.py` thaws 16,519 and 50,000 grants

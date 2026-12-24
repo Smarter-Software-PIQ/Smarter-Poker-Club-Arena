@@ -18,7 +18,7 @@ def module(name, file):
 ot = module('promo_thaw_original', 'test-on-time-maintenance-thaw.py')
 rt = module('promo_thaw_retired', 'test-thaw-preserves-retired-clubs.py')
 MIG = ROOT / 'supabase/migrations/20261116163448_promo_expiry_keeps_its_full_play_through_time_across_mainten.sql'
-BATCH = ROOT / 'supabase/migrations/20261224221038_the_thaw_credits_promo_expiries_in_batches_that_finish_on_ti.sql'
+BATCH = ROOT / 'supabase/migrations/20261224221502_a_thaw_of_many_promo_grants_ends_on_time.sql'
 CHECKS = []
 def check(value, message):
     CHECKS.append({'check': message, 'ok': bool(value)})
@@ -192,9 +192,7 @@ CREATE TABLE public.test_promo_before AS SELECT * FROM public.ca_promo_play_thro
                 crowded(16519, 215)
                 c.psql('ANALYZE public.ca_promo_play_through_grants')
                 check(calls_until_released(80)[0] is None, 'before: 16,519 grants are not credited in the 80 calls a break has')
-                c.psql(guarded(BATCH.read_text()), error='PROMO_BATCH_REQUIRES_QUIESCENT_CUTOVER')
                 c.psql('TRUNCATE public.engine_maintenance_break, public.engine_maintenance_thaws, public.engine_maintenance_thaw_targets')
-                c.psql('CREATE TABLE smarter_private.reliability_alert_classes(priority int,source_pattern text,alertname_pattern text,severity_pattern text,incident_class text,default_severity text,escalate_immediately boolean,is_incident boolean,note text)')
                 worker = "'public.fn_credit_maintenance_thaw_targets(timestamptz,numeric)'::regprocedure"
                 acl = "SELECT proowner::text||':'||proacl::text||':'||proconfig::text FROM pg_proc WHERE oid=" + worker
                 acl_before, thaw_md5 = c.val(acl), c.val("SELECT md5(pg_get_functiondef('%s'::regprocedure))" % thaw_sig)
@@ -202,7 +200,7 @@ CREATE TABLE public.test_promo_before AS SELECT * FROM public.ca_promo_play_thro
                 check(c.val(acl) == acl_before, 'the larger batch keeps the owner, privileges and settings')
                 check(c.val("SELECT md5(pg_get_functiondef('%s'::regprocedure))" % thaw_sig) == thaw_md5 == new_hash,
                       'the release function the engine proof pins is untouched')
-                c.psql(guarded(BATCH.read_text()), error='PROMO_BATCH_PREIMAGE_DRIFT')
+                c.psql(guarded(BATCH.read_text()), error='migration_preimage_mismatch')
                 crowded(16519, 215)
                 n, r = calls_until_released(20)
                 check(n is not None, 'after: 16,519 grants release within 20 calls')

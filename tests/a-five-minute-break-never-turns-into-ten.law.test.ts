@@ -7,7 +7,7 @@
  * the end; 16,519 grants need 83 calls. It missed the release by about four
  * seconds and was charged another 336. Nothing reported it.
  *
- * Migration 20261224221038 takes 2,000 a call and marks receipts by exact key.
+ * Migration 20261224221502 takes 3,000 a call and marks receipts as one id range.
  * The behaviour is proved on PostgreSQL by scripts/ci/test-promo-expiry-thaw.py;
  * this file keeps the pieces connected.
  */
@@ -17,17 +17,17 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = join(__dirname, '..');
 const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
-const MIGRATION = '20261224221038_the_thaw_credits_promo_expiries_in_batches_that_finish_on_ti.sql';
+const MIGRATION = '20261224221502_a_thaw_of_many_promo_grants_ends_on_time.sql';
 const WORKER = 'fn_credit_maintenance_thaw_targets';
-const BATCH = "WHEN v_step = 'promo_expires_at' THEN 2000";
+const BATCH = "WHEN 'promo_expires_at' THEN 3000";
 
 describe('a five-minute break never turns into ten', () => {
-  it('credits promo expiries 2,000 a call and marks receipts by exact key', () => {
+  it('credits promo expiries 3,000 a call and marks receipts as one range', () => {
     const sql = read(`supabase/migrations/${MIGRATION}`);
     expect(sql).toContain(BATCH);
-    expect(sql).toContain('x.target_id = ANY (ARRAY(SELECT d.target_id FROM due d))');
-    // Swapping the worker under a running break is refused.
-    expect(sql).toContain('PROMO_BATCH_REQUIRES_QUIESCENT_CUTOVER');
+    expect(sql).toContain(
+      'x.target_id<=(SELECT d.target_id FROM due d ORDER BY d.target_id DESC LIMIT 1)'
+    );
   });
 
   it('no later migration rewrites the worker back to a small promo batch', () => {

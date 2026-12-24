@@ -331,7 +331,7 @@ groups:
             family with the most rows to credit. The thaw may start 90 seconds
             before the end and needs one engine call per batch of the largest
             family; if they do not all finish by 04:52 of the break, the
-            release is planned late (migration 20261224221038).
+            release is planned late (migration 20261224221502).
           runbook: docs/runbooks/maintenance-break-fire-drill.md
 
       # THE DEPLOY-ROUTE WATCHDOG CAN BE BLIND, AND ON 2026-09-21 IT WAS.

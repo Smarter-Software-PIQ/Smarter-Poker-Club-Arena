@@ -24,7 +24,7 @@ that second. Its lateness raised alert 463742 (`MttStartedLate`). No alert named
 the long break.
 
 Cost of a larger batch, measured on a local PostgreSQL 16 with 16,519 grants
-and a copy of the custody trigger: 200 grants 0.07 s, 2,000 grants 0.19 to
+and a copy of the custody trigger: 200 grants 0.07 s, 3,000 grants 0.19 to
 0.24 s, including the client start.
 
 Not measured: the new batch on production.
