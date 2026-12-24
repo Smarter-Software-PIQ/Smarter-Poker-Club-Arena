@@ -19,6 +19,8 @@ on:
       - scripts/ci/fixtures/entry-close-lane/**
       - scripts/ci/test-entry-close-takes-the-lane-before-its-row.py
       - .github/workflows/entry-close-takes-the-lane-before-its-row.yml
+      - supabase/migrations/20261224145557_an_add_on_batch_keeps_what_it_bought.sql
+      - scripts/ci/test-an-add-on-batch-keeps-what-it-bought-postgres.py
 
 permissions:
   contents: read
@@ -41,6 +43,8 @@ jobs:
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-entry-close-takes-the-lane-before-its-row.py --output artifacts/entry-close-takes-the-lane-before-its-row
+      - name: An add-on batch keeps what it bought
+        run: python3 scripts/ci/test-an-add-on-batch-keeps-what-it-bought-postgres.py
       - name: Retain the regression evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

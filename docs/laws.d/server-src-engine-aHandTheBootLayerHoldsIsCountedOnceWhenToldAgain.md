@@ -1,0 +1,3 @@
+# server/src/engine/aHandTheBootLayerHoldsIsCountedOnceWhenToldAgain.law.test.ts
+
+A hand of before the boot that a worker is told again after it is counted once: the Hold'em bet record's every-hand layer (`opponentMemoryCountsEveryHand`) and its live store never hold the same hand key. The live store learns exactly as it does with no layer, and the layer gives the hand up, whole (what it added for it, not what the second telling shows), when the live store learns it or at commit for a hand learned while the layer was built; base plus layer stays the record of a learner fed every different hand once.

@@ -19,3 +19,20 @@ payments and screens are what they were.
 
 Trivia already sells a streak freeze: 25 diamonds, up to 5 held. It is unchanged. Under the same
 switch VIP has one missed date a week there without spending one.
+
+## Switched on with the screen
+
+Migration `20261223121648` adds the next version of the terms with a price of 25 diamonds. The
+check-in card shows a protected date, a held shield, or a "Protect My Streak" button with the
+price the server sent.
+
+## A World Hub visit asks first
+
+Migration `20261223132355`. A World Hub visit checks a member in by itself, so the date after a miss
+paid day 1 before the member had a choice. In that one case the visit is stamped and its diamonds
+wait for the answer: a shield, or "Start Again". Only a client that sends `can_ask` waits, and the
+World Hub change that sends it ships with this one.
+
+A question left unanswered until midnight in Chicago settles by itself as "Start Again" at the
+member's next Hub visit or Arena check-in: that date's own day 1 amount, once, inside that date's
+limits and counted on that date. A shield bought or VIP started later does not reach back to it.

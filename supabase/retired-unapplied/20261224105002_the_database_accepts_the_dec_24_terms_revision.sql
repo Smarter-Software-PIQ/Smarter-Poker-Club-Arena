@@ -1,3 +1,4 @@
+-- SUPERSEDED BY 20261224141724
 -- 20261224105002_the_database_accepts_the_dec_24_terms_revision.sql
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
