@@ -4645,15 +4645,15 @@ function headsUpFirstInPriced(
   const open = legalize({ ...decision, action: 'raise', amount: openBB * bb } as HorseDecision);
   if (open.action !== 'raise') return decision;
   if (telemetryOn(opts)) {
-    const receipt = omahaFold
-      ? 'omaha_tournament_hu_first_in_raise'
-      : 'holdem_tournament_hu_open_shove_small_open';
-    noteFire(receipt);
-    noteDecisionRuleReceipt(
-      receipt,
-      { action: decision.action, amount: decision.amount ?? null },
-      { action: open.action, amount: open.amount ?? null }
-    );
+    const before = { action: decision.action, amount: decision.amount ?? null };
+    const after = { action: open.action, amount: open.amount ?? null };
+    if (omahaFold) {
+      noteFire('omaha_tournament_hu_first_in_raise');
+      noteDecisionRuleReceipt('omaha_tournament_hu_first_in_raise', before, after);
+    } else {
+      noteFire('holdem_tournament_hu_open_shove_small_open');
+      noteDecisionRuleReceipt('holdem_tournament_hu_open_shove_small_open', before, after);
+    }
   }
   return open;
 }
