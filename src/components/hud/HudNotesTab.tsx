@@ -15,7 +15,12 @@
  * (HudMyNotes) in place of this note; the note being written stays as typed underneath it.
  */
 import { useEffect, useRef, useState } from 'react';
-import { NOTE_COLORS, playerNotesService } from '../../services/PlayerNotesService';
+import {
+  NOTES_LIMIT_MESSAGE,
+  NOTE_COLORS,
+  isNotesLimit,
+  playerNotesService,
+} from '../../services/PlayerNotesService';
 import { hudNoteTagChoices } from '../../services/playerHud/hudNoteTags';
 import { reportError } from '../../utils/errorReporter';
 import type { PlayerHudGroup } from '../../services/playerHud/playerHudTypes';
@@ -95,8 +100,10 @@ export function HudNotesTab({
       });
       if (scopeRef.current === savingFor) setMessage('Note Saved');
     } catch (error) {
-      reportError(error, 'HudNotesTab.save');
-      if (scopeRef.current === savingFor) setMessage('Note Could Not Be Saved. Try Again.');
+      const limit = isNotesLimit(error);
+      if (!limit) reportError(error, 'HudNotesTab.save');
+      if (scopeRef.current === savingFor)
+        setMessage(limit ? NOTES_LIMIT_MESSAGE : 'Note Could Not Be Saved. Try Again.');
     } finally {
       if (scopeRef.current === savingFor) setSaving(false);
     }

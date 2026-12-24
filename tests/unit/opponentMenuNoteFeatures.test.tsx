@@ -87,6 +87,9 @@ vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 vi.mock('../../src/lib/supabase', () => ({ supabase: { from: vi.fn() } }));
 
 vi.mock('../../src/services/PlayerNotesService', () => ({
+  NOTES_LIMIT_MESSAGE: 'Your 25 Free Notes Are Used.',
+  PlayerNoteRuleError: class extends Error {},
+  isNotesLimit: (error: { code?: string } | null) => error?.code === 'limit',
   NOTE_COLORS: [
     { id: 'none', value: 'none', hex: '#6b7280', name: 'Default' },
     { id: 'green', value: 'green', hex: '#22c55e', name: 'Green' },

@@ -1,0 +1,154 @@
+{
+  "version": "turn-wager-ranges-cash-dec4-dec21-2026-v1",
+  "note": "NLH cash, the turn, two players live: the street's first bet (bet) or a raise of the facing player's own bet (raise), both players Horses (their own cards). cells[kind|size|line|pot]: the bettor's holding by turn region [nut (p >= 0.95), strong (0.9), good (0.8), upper middle (0.7), lower middle (0.5), bottom] among the holdings the board and the facing player's cards leave; size = the call over the pot before it (a<40, b40-70, c70-110, d>110); line = the bettor made the flop's last wager (b), the other player did (c), nobody wagered (x); pot = limped, single, reraised. realization[cell] = { n, won, priced }: weak-pair calls of such wagers, chips won from the decision on and raw equity (against the bettor's actual cards, the river to come) x the pot after the call, in big blinds, all-ins at equity; cells made|last, made|first, draw|last, draw|first, allIn, all. calls: the value of weak-pair calls with no strong draw by kind and size (reported, not read). people: wagers by a person at the node (counted, never read: a person's cards are not pulled). rule: the shrink weights and the strong-draw line the option reads. scripts/ops/holdem-cash-turn-wager-range-fit.mjs.",
+  "source": {
+    "from": "2026-12-04T06:00:05.073264+00:00",
+    "to": "2026-12-22T05:59:57.61277+00:00",
+    "handsRead": 36838,
+    "handsRefused": 162,
+    "wagers": 26194,
+    "weakPairCalls": 4032
+  },
+  "rule": {
+    "shrinkWagers": 20,
+    "shrinkCalls": 200,
+    "drawOuts": 8
+  },
+  "regions": {
+    "from": [0.95, 0.9, 0.8, 0.7, 0.5, 0]
+  },
+  "cells": {
+    "bet|a<40|b|limped": [15, 9, 21, 56, 61, 7],
+    "bet|a<40|b|reraised": [44, 81, 188, 109, 97, 61],
+    "bet|a<40|b|single": [141, 133, 405, 322, 425, 189],
+    "bet|a<40|c|limped": [1, 1, 5, 7, 7, 11],
+    "bet|a<40|c|reraised": [11, 18, 16, 1, 1, 2],
+    "bet|a<40|c|single": [11, 13, 21, 8, 3, 1],
+    "bet|a<40|x|limped": [10, 8, 7, 35, 84, 185],
+    "bet|a<40|x|reraised": [23, 19, 142, 172, 216, 222],
+    "bet|a<40|x|single": [77, 64, 309, 362, 591, 845],
+    "bet|b40-70|b|limped": [16, 15, 35, 76, 38, 58],
+    "bet|b40-70|b|reraised": [384, 576, 551, 137, 132, 164],
+    "bet|b40-70|b|single": [370, 386, 874, 510, 432, 692],
+    "bet|b40-70|c|limped": [12, 12, 31, 31, 53, 44],
+    "bet|b40-70|c|reraised": [34, 60, 93, 68, 64, 59],
+    "bet|b40-70|c|single": [125, 137, 314, 171, 252, 304],
+    "bet|b40-70|x|limped": [2, 6, 24, 39, 30, 177],
+    "bet|b40-70|x|reraised": [40, 76, 241, 119, 156, 230],
+    "bet|b40-70|x|single": [93, 151, 748, 440, 384, 1083],
+    "bet|c70-110|b|limped": [39, 38, 33, 7, 1, 13],
+    "bet|c70-110|b|reraised": [95, 105, 94, 9, 35, 123],
+    "bet|c70-110|b|single": [746, 607, 594, 22, 59, 418],
+    "bet|c70-110|c|limped": [6, 5, 2, 0, 0, 2],
+    "bet|c70-110|c|reraised": [13, 14, 4, 4, 1, 10],
+    "bet|c70-110|c|single": [81, 35, 11, 1, 6, 35],
+    "bet|c70-110|x|limped": [12, 25, 12, 3, 4, 71],
+    "bet|c70-110|x|reraised": [154, 65, 51, 10, 120, 204],
+    "bet|c70-110|x|single": [564, 321, 300, 20, 173, 729],
+    "bet|d>110|b|limped": [0, 1, 0, 0, 0, 0],
+    "bet|d>110|b|reraised": [12, 21, 9, 0, 0, 0],
+    "bet|d>110|b|single": [40, 24, 27, 2, 0, 0],
+    "bet|d>110|c|limped": [0, 1, 0, 0, 0, 0],
+    "bet|d>110|c|single": [2, 2, 0, 0, 0, 0],
+    "bet|d>110|x|reraised": [7, 3, 2, 0, 4, 0],
+    "bet|d>110|x|single": [19, 9, 6, 0, 0, 1],
+    "raise|a<40|b|limped": [0, 1, 0, 0, 0, 0],
+    "raise|a<40|b|reraised": [3, 7, 9, 1, 2, 5],
+    "raise|a<40|b|single": [2, 2, 3, 1, 0, 1],
+    "raise|a<40|c|limped": [0, 1, 1, 0, 0, 0],
+    "raise|a<40|c|reraised": [35, 38, 40, 10, 9, 10],
+    "raise|a<40|c|single": [20, 16, 17, 3, 0, 1],
+    "raise|a<40|x|reraised": [0, 1, 5, 3, 1, 6],
+    "raise|a<40|x|single": [1, 0, 0, 1, 0, 0],
+    "raise|b40-70|b|limped": [6, 1, 3, 3, 2, 1],
+    "raise|b40-70|b|reraised": [1, 4, 13, 3, 1, 6],
+    "raise|b40-70|b|single": [21, 13, 21, 7, 2, 19],
+    "raise|b40-70|c|limped": [15, 7, 11, 3, 4, 9],
+    "raise|b40-70|c|reraised": [64, 43, 53, 14, 11, 11],
+    "raise|b40-70|c|single": [230, 109, 66, 29, 20, 79],
+    "raise|b40-70|x|limped": [6, 5, 1, 1, 3, 14],
+    "raise|b40-70|x|reraised": [27, 19, 15, 3, 6, 16],
+    "raise|b40-70|x|single": [112, 59, 81, 16, 24, 96],
+    "raise|c70-110|b|limped": [2, 3, 3, 0, 1, 2],
+    "raise|c70-110|b|reraised": [1, 0, 2, 0, 1, 0],
+    "raise|c70-110|b|single": [18, 15, 18, 1, 9, 12],
+    "raise|c70-110|c|limped": [12, 7, 9, 3, 3, 5],
+    "raise|c70-110|c|reraised": [43, 11, 2, 1, 7, 4],
+    "raise|c70-110|c|single": [168, 77, 54, 18, 29, 48],
+    "raise|c70-110|x|limped": [7, 2, 2, 0, 1, 3],
+    "raise|c70-110|x|reraised": [18, 19, 20, 3, 4, 9],
+    "raise|c70-110|x|single": [98, 62, 79, 7, 37, 49]
+  },
+  "realization": {
+    "made|last": {
+      "n": 1506,
+      "won": 14222.16,
+      "priced": 23331.14
+    },
+    "made|first": {
+      "n": 1676,
+      "won": 18676.44,
+      "priced": 29641.55
+    },
+    "draw|last": {
+      "n": 378,
+      "won": 8833.85,
+      "priced": 9053.75
+    },
+    "draw|first": {
+      "n": 456,
+      "won": 5805.4,
+      "priced": 10862.67
+    },
+    "allIn": {
+      "n": 16,
+      "won": 1031.78,
+      "priced": 1045.22
+    },
+    "all": {
+      "n": 4032,
+      "won": 48569.64,
+      "priced": 73934.34
+    }
+  },
+  "calls": {
+    "bet|a<40": {
+      "n": 1246,
+      "value": 4.95,
+      "se": 0.82
+    },
+    "bet|b40-70": {
+      "n": 1614,
+      "value": -2.33,
+      "se": 1.18
+    },
+    "bet|c70-110": {
+      "n": 237,
+      "value": -2.95,
+      "se": 3.27
+    },
+    "bet|d>110": {
+      "n": 2,
+      "value": -48.4,
+      "se": 133
+    },
+    "raise|a<40": {
+      "n": 2,
+      "value": 167.96,
+      "se": 3.16
+    },
+    "raise|b40-70": {
+      "n": 49,
+      "value": -28.13,
+      "se": 10.5
+    },
+    "raise|c70-110": {
+      "n": 39,
+      "value": -46.69,
+      "se": 13.27
+    }
+  },
+  "people": {
+    "wagers": 337
+  }
+}

@@ -38,6 +38,7 @@ import { boardCardCounts, gateEquityDisplay } from '../../lib/equityDisplayGate'
 
 import { useMemo } from 'react';
 import RecordedPotAwards from './RecordedPotAwards';
+import LockedHandResults from './LockedHandResults';
 import CardImage, { CardBack } from '../table/CardImage';
 import { sortCardsByRank } from '../../lib/tableCardDisplay';
 import { cardKey } from '../../utils/handEvaluator';
@@ -519,18 +520,23 @@ export function HandDetailView({
 
       <KillPotFacts model={model} />
 
+      {/* The server withheld this old hand's action log: every result, no streets. */}
+      {model.logLocked && <LockedHandResults model={model} isYou={isYou} />}
+
       {/* Six cells over a six-track grid, so each word sits above the column it
           names. It used to be three cells over a six-track row. */}
-      <div className="hdv__colkey">
-        <span />
-        <span>Player</span>
-        <span>Action</span>
-        <span />
-        <span>Amount</span>
-        <span>{showStack ? 'Stack' : ''}</span>
-      </div>
+      {!model.logLocked && (
+        <div className="hdv__colkey">
+          <span />
+          <span>Player</span>
+          <span>Action</span>
+          <span />
+          <span>Amount</span>
+          <span>{showStack ? 'Stack' : ''}</span>
+        </div>
+      )}
 
-      {model.streets.map((street) => (
+      {(model.logLocked ? [] : model.streets).map((street) => (
         <section className="hdv__street" key={street.key}>
           <header className="hdv__street-head">
             <span className="hdv__street-name">{street.label}</span>
