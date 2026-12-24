@@ -1,0 +1,8 @@
+{
+  "branch": "agent/promo-relaunch/feat/promo-cashout-rules-database",
+  "feature": "promo cashout hardening relaunch (#14220): database first, then client",
+  "holder": "claude-promo-relaunch",
+  "claimedAt": "2026-12-24T14:17:35.818Z",
+  "renewedAt": "2026-12-24T14:17:35.818Z",
+  "expiresAt": "2026-12-24T18:17:35.818Z"
+}
