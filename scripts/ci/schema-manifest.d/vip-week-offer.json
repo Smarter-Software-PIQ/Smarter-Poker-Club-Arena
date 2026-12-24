@@ -1,0 +1,8 @@
+{
+  "_owner": "20261223151240_the_free_week_ends_with_one_offer_shown_when_due.sql",
+  "tables": ["vip_week_offers"],
+  "functions": ["fn_vip_week_offer_due", "fn_vip_week_offer_show"],
+  "columns": {
+    "vip_week_offers": ["user_id", "moment", "price", "shown_at", "shown_on"]
+  }
+}
