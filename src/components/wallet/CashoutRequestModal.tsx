@@ -725,7 +725,11 @@ function CashoutRequestContent({
       aria-modal="true"
       aria-labelledby="cashout-modal-title"
     >
-      <div className="cashout-modal ac-popup" ref={modalRef} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="cashout-modal ac-popup sc-held"
+        ref={modalRef}
+        onClick={(e) => e.stopPropagation()}
+      >
         <SpadeConsole
           onClose={isBusy ? undefined : onClose}
           as="div"

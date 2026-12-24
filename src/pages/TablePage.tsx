@@ -35139,7 +35139,7 @@ function LiveTablePage({
               between them, and Cancel / Buy In are the two plates the foot
               already paints. Every guard, every disabled branch and every
               literal below is unchanged. */}
-          <div className="seat-buyin-confirm__card">
+          <div className="seat-buyin-confirm__card sc-held">
             <SpadeConsole
               as="div"
               /* The X is Cancel (Dan 2026-09-23: every popup closes from its

@@ -230,7 +230,7 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
     <div className="second-factor-overlay">
       <div
         ref={trapRef}
-        className="second-factor-dialog ac-popup"
+        className="second-factor-dialog ac-popup sc-held"
         role="dialog"
         aria-modal="true"
         aria-labelledby="second-factor-title"
