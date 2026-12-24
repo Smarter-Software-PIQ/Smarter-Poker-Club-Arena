@@ -45,6 +45,8 @@ BEGIN
     jsonb_build_object('club_id', l.club_id, 'milestone', 'deposit', 'ledger_id', l.id, 'amount', l.amount));
   RETURN true;
 EXCEPTION WHEN OTHERS THEN
+  -- A passing lock conflict or timeout is the send's to retry whole, never hidden here.
+  IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN RAISE; END IF;
   RAISE WARNING 'promo_deposit_notice_failed: % %', SQLSTATE, SQLERRM;
   RETURN false;
 END;
@@ -122,7 +124,7 @@ BEGIN
   -- PROMO_HARDENING_20261221
   PERFORM public.fn_ca_promo_record_leaderboard_winnings_grant(NEW.id,NEW.club_id,NEW.to_entity_id);
  END IF;
- -- DEPOSIT_NOTICE_20261224: last, and it never fails the send it is about.
+ -- DEPOSIT_NOTICE_20261224: last, and a bad notice never fails the send it is about.
  IF NEW.to_type='player_wallet' AND NEW.category IN('agent_send','club_bank_send') AND NEW.from_entity_id IS DISTINCT FROM NEW.to_entity_id THEN
   PERFORM public.fn_ca_promo_deposit_notice(NEW.id);
  END IF;
