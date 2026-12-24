@@ -8,8 +8,9 @@ import { readFileSync } from 'node:fs';
  * back, opened it again and the button was there. The whole card scrolled in a
  * box capped to the screen. Focus brought Confirm into view on open, then the
  * artwork arrived late and pushed the plates below the box. The second open had
- * the artwork cached. Measured on the real component: 0% of Confirm visible on
- * the first open at 1366x625, 1536x730 and 1280x600, 100% on the second.
+ * the artwork cached. Measured on the real component in the live #SmarterDesign
+ * dress: 0% of Confirm visible on the first open at 1366x625, 1536x730 and
+ * 375x553, 100% on the second.
  *
  * This loads the real stylesheets, focuses Confirm the way SignUpHost does, and
  * only then adds the artwork.
@@ -24,7 +25,7 @@ const SCREENS = [
   { width: 1366, height: 625 },
   { width: 1536, height: 730 },
   { width: 1920, height: 945 },
-  { width: 375, height: 667 },
+  { width: 375, height: 553 },
   { width: 844, height: 390 },
 ];
 
@@ -33,9 +34,9 @@ const row = (label: string, value: string) =>
 
 const CARD = `
   <div class="signup-overlay"><div class="signup-modal" role="dialog" tabindex="-1">
-    <div class="sc sc--plates sc--crest-spade sc--family-spade signup-console">
-      <div class="sc__head"></div>
-      <div class="sc__body">
+    <div class="sc sc--sd sc--plates sc--crest-spade sc--family-spade signup-console" data-console-skin="smarterdesign">
+      <div class="sc__head sc-sd__head sc-sd__head--close"><div class="sc-sd__lettering"><span class="sc__eyebrow sc-sd__eyebrow">Prime Time Free Buy (NLH)</span><h2 class="sc__title sc-sd__title">Late Register</h2></div></div>
+      <div class="sc__body sc-sd__body">
         ${row('Tournament', 'Prime Time Free Buy (NLH)')}
         ${row('Entry Fee', 'Free')}
         ${row('Free Buy Ticket', '4 Of 5 Left Today')}
@@ -45,9 +46,9 @@ const CARD = `
         <p class="signup-note signup-note--promo">${'Winnings From Freerolls And Free Buys Pay In Promo Chips. '.repeat(3)}</p>
         <p class="signup-note" id="last-note">Late Entries Cannot Be Unregistered</p>
       </div>
-      <div class="sc__foot">
-        <button type="button" class="btn-cancel" style="position:absolute;left:10%;top:15%;width:38%;height:45%">Cancel</button>
-        <button type="button" class="btn-confirm" style="position:absolute;right:10%;top:15%;width:38%;height:45%">Confirm</button>
+      <div class="sc__foot sc-sd__foot sc-sd__foot--2">
+        <button type="button" class="sc-plate sc-sd__plate sc-sd__plate--secondary btn-cancel">Cancel</button>
+        <button type="button" class="sc-plate sc-sd__plate sc-sd__plate--primary btn-confirm">Confirm</button>
       </div>
     </div>
   </div></div>`;
