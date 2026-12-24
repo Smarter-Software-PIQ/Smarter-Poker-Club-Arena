@@ -62,26 +62,29 @@ export function validateCrashSettlement(
         (value.crash_floor_cents === undefined || value.crash_floor_cents === pointFloor);
   // Contract 5 states the return its round plays (chosen for a 2.9x average from
   // its own stake and floor): it must be the mirror's, or the receipt is refused.
-  // Older receipts state 0.80 or nothing.
+  // Older receipts state 0.80 or nothing. A return is the club's own number, so a
+  // server that keeps it back states none, and nothing is held against the round.
   let statesItsReturn = false;
   try {
     statesItsReturn =
-      (version ?? 0) >= 7
-        ? typeof value.bet_chips === 'number' &&
-          value.crash_return_ppm ===
-            crashReturnPpm(
-              value.bet_chips,
-              Number(value.minimum_payout_chips ?? 0),
-              version,
-              earnedFloor
-            )
-        : (version ?? 0) >= 6
-          ? value.crash_return_ppm == null
-          : (version ?? 0) >= 5
-            ? typeof value.bet_chips === 'number' &&
-              value.crash_return_ppm ===
-                crashReturnPpm(value.bet_chips, Number(value.minimum_payout_chips ?? 0), version)
-            : value.crash_return_ppm === undefined || value.crash_return_ppm === 800000;
+      value.crash_return_ppm == null
+        ? true
+        : (version ?? 0) >= 7
+          ? typeof value.bet_chips === 'number' &&
+            value.crash_return_ppm ===
+              crashReturnPpm(
+                value.bet_chips,
+                Number(value.minimum_payout_chips ?? 0),
+                version,
+                earnedFloor
+              )
+          : (version ?? 0) >= 6
+            ? value.crash_return_ppm == null
+            : (version ?? 0) >= 5
+              ? typeof value.bet_chips === 'number' &&
+                value.crash_return_ppm ===
+                  crashReturnPpm(value.bet_chips, Number(value.minimum_payout_chips ?? 0), version)
+              : value.crash_return_ppm === undefined || value.crash_return_ppm === 800000;
   } catch {
     statesItsReturn = false;
   }

@@ -133,7 +133,7 @@
 }
 
 .promoBonus {
-  color: #f1d696;
+  color: #c4ecff;
   font:
     800 10px/1.25 'Roboto Condensed',
     Inter,
@@ -227,12 +227,19 @@
   text-transform: capitalize;
 }
 
+/* A popular pack can carry a bonus too, so the two badges take opposite corners. */
 .popularBadge {
-  color: #e4c575;
+  right: auto;
+  left: 8px;
+  color: #c4ecff;
 }
 
 .bonusBadge {
+  max-width: 50%;
   color: #c4ecff;
+  font-size: 12px;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 
 .cardInner {
@@ -398,7 +405,7 @@
 }
 
 :global([data-theme='light']) .promoBonus {
-  color: #e4c575;
+  color: #87d9ff;
 }
 
 :global([data-theme='light']) .balance strong,

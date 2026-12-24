@@ -1,0 +1,5 @@
+{
+  "_owner": "fix/diamond-spins-short-payment-check",
+  "tables": [],
+  "functions": ["fn_diamond_spins_short_payments"]
+}

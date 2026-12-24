@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { wheelV5MainWeights, WHEEL_V5_WEIGHTS } from '../../src/utils/wheelV5Model';
-import { wheelV4UpgradeWeights } from '../../src/utils/wheelFairness';
+import { wheelV5MainWeights, WHEEL_V5_WEIGHTS } from '../helpers/wheelDraw/wheelV5Model';
+import { wheelV4UpgradeWeights } from '../helpers/wheelDraw/receiptFairness';
 import type { WheelPreviousOutcome } from '../../src/services/DiamondWheelService';
 const names = ['plinko', 'crash', 'crossing', 'mines'] as const;
 const ords = [1, 4, 7, 10];

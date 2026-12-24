@@ -10,6 +10,7 @@
  */
 import './StatsReadouts.css';
 import { useState, type ReactNode } from 'react';
+import StatsLock from './StatsLock';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import type { FullStats, HandEvidenceFilter } from './types';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
@@ -129,16 +130,22 @@ export default function PositionsTab({
           before they read any individual number, and a web that pinches
           at the button is a leak no table of rates makes obvious. Pure
           presentation over full.positions, which is already loaded. */}
-      <PanelBoundary name="Positional Shape" resetKey={panelResetKey}>
-        <PositionalRadar positions={full?.positions} />
-      </PanelBoundary>
-      <PanelBoundary name="Position Win Rates" resetKey={panelResetKey}>
-        <PositionWinRates
-          userId={targetUserId}
-          initialPositions={full?.positions}
-          days={windowDays}
-        />
-      </PanelBoundary>
+      {full?.overall.locked ? (
+        <StatsLock tab="positions" />
+      ) : (
+        <>
+          <PanelBoundary name="Positional Shape" resetKey={panelResetKey}>
+            <PositionalRadar positions={full?.positions} />
+          </PanelBoundary>
+          <PanelBoundary name="Position Win Rates" resetKey={panelResetKey}>
+            <PositionWinRates
+              userId={targetUserId}
+              initialPositions={full?.positions}
+              days={windowDays}
+            />
+          </PanelBoundary>
+        </>
+      )}
     </div>
   );
 }
