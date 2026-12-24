@@ -24,7 +24,7 @@ Then the test: does the platform's row of that game and format predict the playe
 - `server/src/engine/opponentKnowledge/thinViewBandRead.ts` (new): the first consumer of the shared opponent read. In No Limit Hold'em, where the band read's own row holds under 8 hands and the platform row of this game and format holds 8 or more, the raise rate and VPIP come from that row, shrunk to the population at the declared strength.
 - `decisionOpponentKnowledge` accepts the row of this game and format (`platform`) in place of the family packet.
 - `HorseMind.bandFor`: one new branch behind the option, reached only under the own-row gate.
-- Declaration, consumer file, register migration, authority file, law (16 tests), receipts `thin_view_band_read` and `thin_view_band_read_moved`.
+- Declaration, consumer file, register migration, authority file, law (19 tests), receipts `thin_view_band_read` and `thin_view_band_read_moved`.
 
 ## The daily read
 

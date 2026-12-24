@@ -17,12 +17,19 @@
  *     a floor window), and the receipt says which decisions the platform row answered.
  *  D. EVERY OPPONENT ALIKE: the same rows give the same read for any user id; no source line names a kind of player,
  *     a card, a clock or a random draw.
+ *  P8. THE RECORD: a decision whose band read came from the platform row carries the rule receipt, a decision with the
+ *     option off never does, and a read asked many times writes its route-trail label once.
  *  E. DECISIONS AND COST: whole decisions change only with the option on, and cost at most 1.10 times the same
  *     decisions off; a 20+ bb stack calls an all-in under 3 bb in both states.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  enableBrainTelemetry,
+  noteDecisionSource,
+  withDecisionFireScope,
+} from '../BrainTelemetry.js';
 import { HorseLogic } from '../HorseLogic.js';
 import { HorseMind } from '../HorseMind.js';
 import { seedFastRandom } from '../HorseEval.js';
@@ -396,6 +403,23 @@ describe('C: one owner per read, never another game or format', () => {
   });
 });
 
+describe('P8: the receipt and the route trail', () => {
+  it('a read asked many times in one decision writes each label once and leaves room for the later sources', () => {
+    enableBrainTelemetry();
+    const { tournamentNote } = withDecisionFireScope(() => {
+      for (let i = 0; i < 40; i++)
+        thinViewBandRead(A, 'holdem', 'cash', null, { hands: 40, vpip: 30, pfr: 2 });
+      thinViewBandRead(B, 'holdem', 'cash', null, { hands: 90, vpip: 10, pfr: 1 });
+      noteDecisionSource('a_later_source');
+    });
+    expect(tournamentNote.sources).toEqual([
+      'kn:holdem.cash.vpip:lifetime.row',
+      'kn:holdem.cash.preflopRaise:lifetime.row',
+      'a_later_source',
+    ]);
+  });
+});
+
 describe('D: every opponent alike; public counts only', () => {
   it('the same rows give the same read and the same band for any user id', () => {
     const plat = { hands: 33, vpip: 21, pfr: 9 };
@@ -500,8 +524,15 @@ describe('E: whole decisions and their cost', () => {
       ) as { action: string; amount?: number };
       return `${d.action}:${d.amount ?? ''}`;
     };
+    const receiptsOf = (n: (typeof nodes)[number], on: boolean): string[] => {
+      enableBrainTelemetry();
+      return withDecisionFireScope(() =>
+        decide(n, { ...base, telemetry: true, ...(on ? { [OPT]: true } : {}) }, true)
+      ).ruleReceipts.map((r) => r.receipt);
+    };
     let changed = 0;
     let asked = 0;
+    let receipted = 0;
     for (const n of nodes) {
       if ((n.gs as { gameMode?: string }).gameMode === 'tournament') continue;
       asked++;
@@ -509,13 +540,25 @@ describe('E: whole decisions and their cost', () => {
       expect(decide(n, { ...base, [OPT]: false }, true)).toBe(absent);
       const on = decide(n, { ...base, [OPT]: true }, true);
       expect(decide(n, { ...base, [OPT]: true }, true)).toBe(on);
-      if (on !== absent) changed++;
+      // P8: the decision record says when the platform row answered a band read, and never with the option off
+      const withReceipt = receiptsOf(n, true);
+      expect(receiptsOf(n, false).filter((r) => r.startsWith('thin_view_band_read'))).toEqual([]);
+      if (withReceipt.includes('thin_view_band_read')) receipted++;
+      if (withReceipt.includes('thin_view_band_read_moved'))
+        expect(withReceipt).toContain('thin_view_band_read');
+      if (on !== absent) {
+        changed++;
+        expect(withReceipt, 'a changed decision carries the receipt').toContain(
+          'thin_view_band_read_moved'
+        );
+      }
       expect(decide(n, { ...base, [OPT]: true }, false)).toBe(decide(n, base, false));
     }
     console.log(
       `[${OPT}] real postflop nodes whose decision changed against tight platform rows: ${changed} of ${asked}`
     );
     expect(changed).toBeGreaterThan(0);
+    expect(receipted).toBeGreaterThanOrEqual(changed);
   }, 900_000);
 
   it('P4: a 20+ bb stack calls an all-in under 3 bb, option on and off, even against a tight platform row', () => {

@@ -10,8 +10,8 @@
  * the caller hands it, and answers opponentKnowledge(). With no packet (a game or decision class the packet does not
  * reach yet) the tiers are the own view alone and the answer says so (`tier` own or prior, `held.lifetime` 0): the
  * consumer still gets the shrunk read instead of a raw thin rate, and the record shows the platform tier was missing.
- * Each use is written to the decision's route trail as `src:kn:<stat>:<tier>` (BrainTelemetry noteDecisionSource:
- * armed telemetry and an open decision scope only; measurement only).
+ * Each use is written to the decision's route trail as `src:kn:<stat>:<tier>`, once per label however often the decision
+ * asks (BrainTelemetry noteDecisionSourceOnce: armed telemetry and an open decision scope only; measurement only).
  *
  * A ROW OF THIS GAME AND FORMAT (2026-12-24, memread28). The lifetime profile is kept per card family: in Hold'em it
  * mixes cash and tournaments, and it has no PLO6 family. A consumer whose statistic must come from the record of THIS
@@ -20,7 +20,7 @@
  *
  * Identity: the opponent is a user id used as a map key; nothing here reads what kind of player it is.
  */
-import { noteDecisionSource } from '../BrainTelemetry.js';
+import { noteDecisionSourceOnce } from '../BrainTelemetry.js';
 import {
   decisionHudFamily,
   decisionHudOpponent,
@@ -180,7 +180,7 @@ export function decisionOpponentKnowledge(
     );
     const read = opponentKnowledge(statId, tiers, opts.prior);
     if (!read) return null;
-    noteDecisionSource(
+    noteDecisionSourceOnce(
       `${opponentKnowledgeUseLabel(read)}${
         read.tier !== 'lifetime'
           ? ''
