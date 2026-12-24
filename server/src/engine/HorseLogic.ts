@@ -16103,6 +16103,52 @@ export function holdemPremiumAggression(
     return decision;
   }
   if (!verdict) return decision;
+  // holdemPricedAllInAnswerStandsOverUnpricedRules (default OFF): the all-in call price's answer stands; this rule has
+  // no price. The owner's floor (short_all_in_call_floor) runs after this stage and is untouched.
+  if (
+    opts.holdemPricedAllInAnswerStandsOverUnpricedRules === true &&
+    holdemPricedAllInAnswerStands(
+      holdemAllInCallVerdictPending,
+      decision,
+      verdict.decision,
+      player,
+      gs
+    )
+  ) {
+    if (telemetryOn(opts)) {
+      noteFire('holdem_priced_all_in_answer_stands_over_premium_rule');
+      noteDecisionRuleReceipt(
+        'holdem_priced_all_in_answer_stands_over_premium_rule',
+        { action: verdict.decision.action, amount: verdict.decision.amount ?? null },
+        { action: decision.action, amount: decision.amount ?? null }
+      );
+    }
+    return decision;
+  }
+  // holdemPremiumPostflopBetIsPriced (default OFF): in a cash game the rule's postflop wager stands only where the
+  // engine's price of that wager is above its price of the check on this decision; with no price the check stands.
+  if (
+    verdict.rule === 'premium_postflop_bet' &&
+    opts.holdemPremiumPostflopBetIsPriced === true &&
+    !isTournamentMode(gs)
+  ) {
+    const priced = HorseLogic.holdemPremiumPostflopBetPrice(verdict.decision, player, gs, opts);
+    if (priced === null || !(priced.bet > priced.check + 1e-9)) {
+      if (telemetryOn(opts)) {
+        const before = { action: verdict.decision.action, amount: verdict.decision.amount ?? null };
+        const after = { action: decision.action, amount: decision.amount ?? null };
+        if (priced === null) {
+          noteFire('holdem_premium_postflop_bet_unpriced_check');
+          noteDecisionRuleReceipt('holdem_premium_postflop_bet_unpriced_check', before, after);
+        } else {
+          noteFire('holdem_premium_postflop_bet_priced_check');
+          noteDecisionRuleReceipt('holdem_premium_postflop_bet_priced_check', before, after);
+        }
+      }
+      return decision;
+    }
+    if (telemetryOn(opts)) noteFire('holdem_premium_postflop_bet_priced_kept_seen');
+  }
   if (telemetryOn(opts)) {
     // A verdict that exists only because holdemJamOverThreeBetIsPricedOneSize is on is counted under that option's
     // own receipt, never under the legacy rule's or another option's.
@@ -27684,6 +27730,91 @@ export function holdemAllInCallReversal(
 }
 
 /**
+ * holdemPricedAllInAnswerStandsOverUnpricedRules (default OFF, read `=== true`; lane lead-25 worker nlh28, 2026-12-24).
+ * The live watch of the knockout-head option found fixed rules with no price changing an answer a priced option had
+ * just given: the premium rule (QQ+/AK never flat; a dominated hand folds to a big re-raise) turned a priced call of
+ * an all-in into a fold or a raise, and the deep-shove rule turned a first-in all-in priced with the heads behind into
+ * a raise short of all in (its cover-only form). A rule with no price never overrides a priced answer.
+ *
+ * True when `before` is this decision's priced call or fold of an all-in (the all-in call price's own verdict, with or
+ * without a head in it) and the unpriced rule's `after` is anything else. Unlike the arbiter's lock
+ * (holdemAllInCallReversal) there is no margin: the arbiter has a price of its own, these rules have none.
+ * The owner's floor (a 20 bb+ stack calls an all-in under 3 bb; a crumbs call) is not an unpriced rule in this sense
+ * and never passes through here.
+ */
+export function holdemPricedAllInAnswerStands(
+  v: HoldemAllInCallVerdict | null,
+  before: HorseDecision,
+  after: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2
+): boolean {
+  if (!v) return false;
+  const want = v.price.verdict;
+  if (holdemCallShape(before, player, gs) !== want) return false;
+  if (after.action === before.action && (after.amount ?? null) === (before.amount ?? null))
+    return false;
+  return holdemCallShape(after, player, gs) !== want;
+}
+
+/**
+ * holdemPremiumPostflopBetIsPriced (default OFF): the commit door's read. True when the option is on in the
+ * decision's own options and the decision is a postflop check of a cash game: the decision priced the premium
+ * rule's wager against that check (or the rule never applied), so the door does not make the unpriced wager.
+ */
+export function holdemPremiumPostflopCheckWasPriced(
+  decisionOpts: Readonly<Record<string, unknown>> | null | undefined,
+  decision: { action: string },
+  gs: HorseGameStateV2
+): boolean {
+  return (
+    decisionOpts?.holdemPremiumPostflopBetIsPriced === true &&
+    decision.action === 'check' &&
+    (gs.stage === 'flop' || gs.stage === 'turn' || gs.stage === 'river') &&
+    !isTournamentMode(gs)
+  );
+}
+
+/** The option's name, for the commit door and the tests. */
+export const HOLDEM_PRICED_ALL_IN_ANSWER_STANDS_OPTION =
+  'holdemPricedAllInAnswerStandsOverUnpricedRules' as const;
+
+/**
+ * The commit door's read (ServerTableEngineTurns): true when the decision's own per-hand option receipts say the
+ * priced answer stood over the premium rule or the deep-shove rule at the decision. The door then does not hand the
+ * decision to those two rules again. With the option off no such receipt is ever written.
+ */
+export function holdemPricedAnswerStoodAtTheDecision(optionReceipts: unknown): boolean {
+  return (
+    Array.isArray(optionReceipts) &&
+    optionReceipts.some(
+      (r) =>
+        r !== null &&
+        typeof r === 'object' &&
+        (r as { option?: unknown }).option === HOLDEM_PRICED_ALL_IN_ANSWER_STANDS_OPTION
+    )
+  );
+}
+
+/** The same for the first-in all-in the knockout-head option priced with the heads behind (its `open_jam` note,
+ *  changed): true when `before` is that all-in and the deep-shove rule's `after` is not an all-in. */
+export function holdemPricedOpenJamStands(
+  note: HoldemExactHeadNote | null,
+  before: HorseDecision,
+  after: HorseDecision,
+  player: SeatPlayer
+): boolean {
+  if (!note || note.path !== 'open_jam' || !note.changed) return false;
+  const total = (Number(player.stack) || 0) + (Number(player.bet) || 0);
+  const jam = (d: HorseDecision): boolean =>
+    d.action === 'all_in' ||
+    ((d.action === 'raise' || d.action === 'bet') &&
+      Number.isFinite(d.amount) &&
+      (d.amount as number) >= total - 0.005);
+  return jam(before) && !jam(after);
+}
+
+/**
  * holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole (default OFF): the role the measured jam table reads a lone all-in
  * player by, exactly as the lane's graders class a jam: a first-in jam is the first raise of the hand with NO call
  * before it (a jam over a limper is not measured) and counts the players still to act behind him (dealt in, not sitting
@@ -32043,7 +32174,27 @@ export class HorseLogic {
       const shoveDisciplined = namedStep(
         'tournament_shove_discipline',
         huBalanced.decision,
-        (stepIn) => tournamentShoveDiscipline(stepIn, player, gs)
+        (stepIn) => {
+          const ruled = tournamentShoveDiscipline(stepIn, player, gs);
+          // holdemPricedAllInAnswerStandsOverUnpricedRules (default OFF): the first-in all-in the knockout-head option
+          // priced with the heads behind stands; the deep-shove rule has no price.
+          if (
+            ruled !== stepIn &&
+            opts.holdemPricedAllInAnswerStandsOverUnpricedRules === true &&
+            holdemPricedOpenJamStands(holdemExactHeadLast, stepIn, ruled, player)
+          ) {
+            if (tele) {
+              noteFire('holdem_priced_open_jam_stands_over_shove_discipline');
+              noteDecisionRuleReceipt(
+                'holdem_priced_open_jam_stands_over_shove_discipline',
+                { action: ruled.action, amount: ruled.amount ?? null },
+                { action: stepIn.action, amount: stepIn.amount ?? null }
+              );
+            }
+            return stepIn;
+          }
+          return ruled;
+        }
       );
       const blockTrap87 =
         v87RiverBlockTrapPending &&
@@ -54608,6 +54759,137 @@ export class HorseLogic {
     } catch {
       if (tele) noteFire('holdem_opening_priced_unpriced');
       return decision;
+    }
+  }
+
+  /**
+   * holdemPremiumPostflopBetIsPriced (lane lead-25 worker nlh28, 2026-12-24, default OFF, read `=== true`): the price
+   * of the wager the premium rule would make in place of a check, against the price of that check, on the same
+   * decision. NLH cash, one board, nothing to call. Two players live: the heads-up opening price
+   * (HorseHoldemOpeningIsPriced.holdemOpeningPrice) at the rule's own size, his fold from his own record shrunk to
+   * the equilibrium anchor, his range from his public line. Three or more on the turn or river: the multiway opening
+   * price (holdemMultiwayOpeningPrice) at that size. Null where no price exists (three or more on the flop, an
+   * all-in or empty opponent, an unreadable range): the caller then leaves the check. It reads the deciding Horse's
+   * own cards and public state only, and draws nothing from fastRandom (the equities use the priced module's own
+   * seeded generator, as the opening price does).
+   */
+  static holdemPremiumPostflopBetPrice(
+    wager: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    opts: HorseDecideOpts
+  ): { bet: number; check: number; players: number } | null {
+    const street = gs.stage;
+    if (street !== 'flop' && street !== 'turn' && street !== 'river') return null;
+    if (
+      String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
+      isTournamentMode(gs) ||
+      gs.bombPot === true ||
+      gs.allInOrFold === true ||
+      ((gs as { communityCards2?: readonly unknown[] }).communityCards2?.length ?? 0) > 0 ||
+      !Array.isArray(player.cards) ||
+      player.cards.length !== 2
+    )
+      return null;
+    const live = gs.players.filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    if (live.length < 1) return null;
+    try {
+      const board = gs.communityCards ?? [];
+      const heroIn = Math.max(0, Number(player.bet ?? 0));
+      const heroStack = Math.max(0, Number(player.stack ?? 0));
+      if (!(heroStack > 0)) return null;
+      // nobody has wagered on the street: the rule acts only on a check with nothing to call
+      if (Math.max(0, Number(gs.currentBet ?? 0)) > heroIn + 1e-9) return null;
+      const to =
+        wager.action === 'all_in'
+          ? heroIn + heroStack
+          : (wager.action === 'bet' || wager.action === 'raise') &&
+              Number.isFinite(Number(wager.amount))
+            ? Number(wager.amount)
+            : NaN;
+      if (!Number.isFinite(to) || !(to > heroIn)) return null;
+      const pot = Math.max(0, Number(gs.pot ?? 0));
+      if (!(pot > 0)) return null;
+      const scope = readScopeOf('nlh', dealtHorseTableSize(gs, player.seat));
+      const order = (seat: number) => {
+        const d = (seat - Number(gs.dealerSeat ?? 0) + 100) % 100;
+        return d === 0 ? 100 : d;
+      };
+      const read = (opp: SeatPlayer) => {
+        const counters =
+          opts.mind !== false ? HorseMind.getExploitCounters(opp.user_id, scope) : undefined;
+        const riverOpps = counters?.riverCallOpp ?? 0;
+        const foldRef =
+          street === 'river' && riverOpps > 0
+            ? holdemOpeningFoldReference(riverOpps - (counters?.riverCall ?? 0), riverOpps)
+            : holdemOpeningFoldReference(counters?.foldToBet ?? 0, counters?.foldToBetOpp ?? 0);
+        const betShare = holdemOpeningBetShare(
+          counters?.betCheckedTo ?? 0,
+          counters?.betCheckedToOpp ?? 0
+        );
+        return { foldRef, betShare };
+      };
+      if (live.length === 1) {
+        const opp = live[0];
+        const villainIn = Math.max(0, Number(opp.bet ?? 0));
+        const villainStack = Math.max(0, Number(opp.stack ?? 0));
+        if (villainIn > heroIn + 1e-9 || !(villainStack > 0) || opp.is_all_in) return null;
+        const { foldRef, betShare } = read(opp);
+        const { range } = this.holdemPricedLineRead(
+          opp,
+          player,
+          player.cards,
+          gs,
+          foldRef,
+          betShare
+        );
+        const { range: base } = this.holdemPricedLineRead(opp, player, [], gs, foldRef, betShare);
+        if (range.total <= 0 || base.total <= 0) return null;
+        holdemFillEquities(
+          range,
+          player.cards,
+          board,
+          holdemPricedSeed(player.cards, board, gs.pot)
+        );
+        const inPosition = order(player.seat) > order(opp.seat);
+        const r = street === 'river' || inPosition ? 1 : HOLDEM_PRICED_REALIZATION_OOP;
+        const priced = holdemOpeningPrice(
+          { pot, heroIn, villainIn, heroStack, villainStack, foldRef, r },
+          range,
+          base,
+          [to]
+        );
+        const bet = priced.bets[0];
+        if (!bet || !Number.isFinite(bet.ev) || !Number.isFinite(priced.check)) return null;
+        return { bet: bet.ev, check: priced.check, players: 2 };
+      }
+      if (street === 'flop' || live.length > HOLDEM_MULTIWAY_OPENING_MAX_OPPONENTS) return null;
+      if (heroIn > 1e-9) return null;
+      if (live.some((p) => Math.max(0, Number(p.bet ?? 0)) > 1e-9)) return null;
+      if (live.some((p) => p.is_all_in || !(Number(p.stack ?? 0) > 0))) return null;
+      const field = live.map((opp) => {
+        const { foldRef, betShare } = read(opp);
+        const { range: base } = this.holdemPricedLineRead(opp, player, [], gs, foldRef, betShare);
+        return { base, foldRef, in: 0, stack: Math.max(0, Number(opp.stack ?? 0)) };
+      });
+      if (field.some((o) => !(o.base.total > 0))) return null;
+      const actsLast = live.every((p) => order(player.seat) > order(p.seat));
+      const r = street === 'river' || actsLast ? 1 : HOLDEM_PRICED_REALIZATION_OOP;
+      const priced = holdemMultiwayOpeningPrice(
+        { pot, heroIn: 0, heroStack, r },
+        player.cards,
+        board,
+        field,
+        [to]
+      );
+      const bet = priced?.bets[0];
+      if (!priced || !bet || !Number.isFinite(bet.ev) || !Number.isFinite(priced.check))
+        return null;
+      return { bet: bet.ev, check: priced.check, players: live.length + 1 };
+    } catch {
+      return null;
     }
   }
 

@@ -72,7 +72,13 @@ import {
   invalidateTournamentTimeBankUser,
   updateCachedTournamentTimeBankAutoActivate,
 } from '../tournament/tournamentLevelRegistry.js';
-import { HorseLogic, holdemPremiumAggression, type HorseGameStateV2 } from './HorseLogic.js';
+import {
+  HorseLogic,
+  holdemPremiumAggression,
+  holdemPremiumPostflopCheckWasPriced,
+  holdemPricedAnswerStoodAtTheDecision,
+  type HorseGameStateV2,
+} from './HorseLogic.js';
 import { resolveHorseHybridProfile } from './HorseHybridProfile.js';
 import { riverNutsRaise, fullPotNearPotWager } from './HorseRiverNuts.js';
 import {
@@ -5727,10 +5733,25 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                   (pendingTrialReceipt as { option?: unknown }).option ===
                     'holdemPremiumFourBetIsOneSize' &&
                   (pendingTrialReceipt as { applied?: unknown }).applied === true);
+              // holdemPricedAllInAnswerStandsOverUnpricedRules (default OFF): a decision whose own receipt says the
+              // priced answer stood over the premium rule or the deep-shove rule is not handed to those two rules
+              // again at the door (they have no price here either). The owner's short all-in call floor below still
+              // applies. With the option off no such receipt exists and the door is unchanged.
+              const commitPricedAnswerStands =
+                holdemPricedAnswerStoodAtTheDecision(pendingOptionReceipts);
+              // holdemPremiumPostflopBetIsPriced (default OFF): the decision priced the rule's postflop wager against
+              // the check; a check that leaves it is not turned into the unpriced wager at the door.
+              const commitPremiumPostflopPriced = holdemPremiumPostflopCheckWasPriced(
+                decisionSnapshot.opts as Readonly<Record<string, unknown>> | undefined,
+                decision,
+                commitState
+              );
               const wagerGuarded =
                 safeWorkerFallback ||
                 decision.policyFallback === 'brain_exception' ||
                 mathCoreOwned ||
+                commitPricedAnswerStands ||
+                commitPremiumPostflopPriced ||
                 omahaValueSizeBandHolds(decision, privateHero, commitState)
                   ? decision
                   : fullPotNearPotWager(
