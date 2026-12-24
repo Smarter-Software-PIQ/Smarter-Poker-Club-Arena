@@ -1,0 +1,17 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaBetRaiseReplyReadsRateAtBetSize (do not edit by hand)",
+  "option": "omahaBetRaiseReplyReadsRateAtBetSize",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "omaha_bet_raise_reply_at_size_call",
+      "omaha_bet_raise_reply_at_size_fold",
+      "omaha_bet_raise_reply_at_size_record_asked",
+      "omaha_bet_raise_reply_at_size_stand_down"
+    ],
+    "prefixes": ["omaha_bet_raise_reply_at_size_call"],
+    "unlessOn": []
+  }
+}

@@ -805,6 +805,9 @@ const EVERY_GAME =
 export const OPTION_SHADOW_STAGE_UNSTAGED: Readonly<Record<string, string>> = Object.freeze({
   // 2026-12-20 PLO lead-24 plo6river24: PLO6 river facing-bet price on what PLO6 bettors show (default OFF)
   plo6RiverFacingBetIsPricedOnShownHands: PLO6,
+  // 2026-12-23 PLO lead-25 spins27: the stage has no Omaha tournament game (omahaOptionGameOf is PLO4/PLO5 cash)
+  omahaTournamentHeadsUpFirstInFoldIsPriced:
+    'Omaha tournaments, two dealt and two left: the stage has no Omaha tournament game; the grade replays its decisions',
   tokenCallPrice: EVERY_GAME,
   callDeductionPricing: EVERY_GAME,
   omahaPreflopReraiseDefencePricedInPosition: PREDATES,

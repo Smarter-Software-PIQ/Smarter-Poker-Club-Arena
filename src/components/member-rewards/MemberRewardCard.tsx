@@ -6,6 +6,7 @@ import { publicOrigin } from '../../lib/appBase';
 import { readClubContextParam, withClubContext } from '../../utils/clubScopedPath';
 import {
   assetRoot,
+  dateCopy,
   diamondsCopy,
   titleCopy,
   type Action,
@@ -26,6 +27,7 @@ interface Props {
     action: Action,
     args: { p_item?: string; p_objective?: number; p_answer?: string }
   ) => Promise<void>;
+  protect: () => Promise<void>;
   refresh: () => void;
 }
 function Art({ item, large = false }: { item: Award; large?: boolean }) {
@@ -50,6 +52,7 @@ export function MemberRewardCard({
   busy,
   error,
   act,
+  protect,
   refresh,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -127,6 +130,24 @@ export function MemberRewardCard({
     else if (ladderToday > 0)
       checkInStatus = 'Day ' + terms.streakDay + ' Of 7 · Diamond Limit Reached';
   }
+  const shield = mission ? null : state.protection;
+  const lastProtected = shield?.dates[0]?.date;
+  let shieldStatus = '';
+  if (shield?.willProtect)
+    shieldStatus = dateCopy(shield.willProtect) + ' Is Protected When You Check In Today';
+  else if (shield?.canBuy)
+    shieldStatus = shield.covers
+      ? 'You Missed ' +
+        dateCopy(shield.covers) +
+        // A check-in already paid is not paid again at the higher day, so say so while it matters.
+        (checkIn?.diamonds
+          ? '. A Streak Shield Forgives It.'
+          : '. Protect It Before You Check In Today.')
+      : 'A Streak Shield Forgives Your Next Missed Date.';
+  else if (shield?.held) shieldStatus = 'Streak Shield Ready For Your Next Missed Date';
+  else if (shield?.automatic) shieldStatus = 'VIP Forgives One Missed Date In Any 7';
+  else if (shield?.availableOn)
+    shieldStatus = 'Next Streak Shield Available ' + dateCopy(shield.availableOn);
   const sealOnly = tasks.some((t) => t.completed && t.source && t.source !== 'daily_v1');
   const active = tasks.find((t) => t.index === objective && !t.completed);
   const closeArt = () => setDetails(null);
@@ -317,6 +338,18 @@ export function MemberRewardCard({
                 </>
               )}
               {checkInStatus && <p className="mr-caption">{checkInStatus}</p>}
+              {lastProtected && <p className="mr-caption">{dateCopy(lastProtected)} · Protected</p>}
+              {shieldStatus && <p className="mr-caption">{shieldStatus}</p>}
+              {shield?.canBuy && (
+                <button
+                  type="button"
+                  className="mr-link"
+                  disabled={busy}
+                  onClick={() => void protect()}
+                >
+                  {busy ? 'Checking…' : 'Protect My Streak, ' + diamondsCopy(shield.price)}
+                </button>
+              )}
               {mission && (
                 <>
                   {funding}
@@ -464,6 +497,14 @@ export function MemberRewardCard({
               <div className="mr-calendar">{items(state.owned).map((i) => objectButton(i))}</div>
               <h3>Your Receipts</h3>
               {!mission && <LegacyRewardArchive />}
+              {(shield?.dates || []).map((row) => (
+                <article key={'protected-' + row.date}>
+                  <strong>{row.date} · Protected</strong>
+                  <p>
+                    Missed Date Forgiven By {row.source === 'vip' ? 'VIP' : 'Your Streak Shield'}
+                  </p>
+                </article>
+              ))}
               {(state.history || []).length === 0 && (
                 <p>Your Confirmed Rewards Will Appear Here.</p>
               )}
