@@ -11,7 +11,7 @@ well as the opponents range of hand, equity, EV etc."; 2026-12-22 (verbatim) "HE
 WAS A LEAK BEFORE" (a leak measured against one kind of play is never parked for size); and the lead's ruling of
 2026-12-24: the turn cell of the people-measured share is fixed, not parked, and not by taking the turn away.
 
-- Off status: waiting. Not graded; its window opens 2026-12-25 00:00 Chicago and its first read is not before 2027-01-03 (30 removed live calls are needed).
+- Off status: booked 2027-01-03. plo28/item3/RUN-GRADE.sh (bars plo28/item3/BARS.md, hashed before the code): not graded; its window opens 2026-12-25 00:00 Chicago; 30 removed live calls are needed, else a later day, the last 2027-01-17.
 
 ## The Defect It Answers
 
