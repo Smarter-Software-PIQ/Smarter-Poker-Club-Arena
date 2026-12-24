@@ -41,14 +41,18 @@ afterEach(() => {
   disposeEngines();
   vi.useRealTimers();
 });
+/** Advance the simulated clock one millisecond at a time until the condition holds. */
+async function until(what: string, done: () => boolean): Promise<void> {
+  for (let ms = 0; !done() && ms < 10_000; ms++) await vi.advanceTimersByTimeAsync(1);
+  if (!done()) throw new Error(`${what} did not happen within ten simulated seconds`);
+}
 async function finish<T>(work: Promise<T>): Promise<T> {
   let done = false;
   const settled = work.finally(() => {
     done = true;
   });
   settled.catch(() => undefined);
-  for (let ms = 0; !done && ms < 10_000; ms++) await vi.advanceTimersByTimeAsync(1);
-  if (!done) throw new Error('the deal did not finish within ten simulated seconds');
+  await until('the end of the deal', () => done);
   return settled;
 }
 
@@ -121,7 +125,11 @@ describe('a fused tournament deal pays nothing after the rest', () => {
     const armedAt = Date.now();
     f.engine.armNextHandRest(REST);
     await finish(f.engine.awaitNextHandRestLead());
-    await finish(f.dealsTheNextHand());
+    // Not the fixture's dealsTheNextHand: its waitFor polls on the real clock.
+    const deal = f.engine.dealHand(f.seats);
+    await until('the hand start', () => f.started.mock.calls.length === 1);
+    f.engine.activeHandWaitRelease?.release('fixture_done');
+    await finish(deal);
     expect(f.calls.map((call) => call.name)).toEqual(['fn_f06_begin_and_retain_hand']);
     expect(f.calls[0].sentAt + RTT).toBeLessThanOrEqual(armedAt + REST);
     const gap = f.startedAt[0] - armedAt;
