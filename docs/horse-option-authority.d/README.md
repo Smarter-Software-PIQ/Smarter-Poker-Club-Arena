@@ -23,3 +23,14 @@ The placed source (2026-11-20). The scorer read two audit sets (audit2, the WooW
 Root causes and guards (2026-12-01). Why each Horse option fix of 2026-11-26 to 2026-12-01 was needed, the commit that introduced each defect, the test that fails if the fix is reverted or its gate bypassed, the open gaps, and the method every handoff carries: `docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md`.
 
 The memory of a replay (2026-12-21). Every run row ends with the opponent memory its replay decided from: `; memory per-horse` (each decision reads the deciding Horse's own view, restarted at every engine boot, as live), `; memory pooled` (one memory of every history hand for every Horse, asked for by name with `--pooled-memory`; no live Horse holds it) or `; memory off`. The scorer writes it from the replay's own header (`unrecorded` when the header does not say, which the law refuses). The rows written before are listed by count in `docs/horse-option-replay-memory-unstated.json`, a closed list that only shrinks; `server/src/engine/everyReplayRowNamesItsMemory.law.test.ts` reads both.
+
+The Off status (2026-12-23). The file of every option that is not on (an off or watch-only row, or no row and a release default other than on) carries one line, held by `server/src/engine/anOffHorseOptionStatesWhy.law.test.ts` and read by `scripts/ops/horse-option-off-status-lib.mjs`. It is one of:
+
+- Off status: ready. <the grade that passed and what is still to do before the switch; the status paragraph must claim "Evidence MET">
+- Off status: dead. <the failed grade, the measured harm, or "superseded by" and a registered option>
+- Off status: booked YYYY-MM-DD. <the job that grades it and what it still needs>
+- Off status: owner hold. <the owner's order, dated>
+- Off status: needs a test. <the test it would take>
+- Off status: acts with its parent. <the parent, or the code default that decides it>
+
+A dead option may not claim "Evidence MET" in its status paragraph: an option switched off after its evidence was met says there what replaced that claim. `node scripts/ops/horse-option-off-status.mjs` counts the kinds and lists every booking whose date has passed (exit 10). When a switch write turns an option off, the records PR adds the line if the file has none. The line stays when an option is turned on and is not read while it is on; correct it if the option goes off again.

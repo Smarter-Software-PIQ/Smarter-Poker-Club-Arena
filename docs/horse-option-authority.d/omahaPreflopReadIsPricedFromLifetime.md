@@ -83,3 +83,7 @@ Verdict after: **NOT READY.** Prior anchor met at the read; speed met (p95 9.5, 
 ## Replay
 
 - Replay: fixed 2; newlyWrong 6; changed 250; unchanged 4977; unjudged 241; set PLO audit tier A (cards shown) PLO4/PLO5 cash 2026-11-20..25; scorer 5302af2ab3e; source placed verdict-only; arm C vs off; replayed 5227 of 5227
+
+## Off Status
+
+- Off status: dead. Its grade of 2026-11-26 made more audited decisions newly wrong than it fixed.

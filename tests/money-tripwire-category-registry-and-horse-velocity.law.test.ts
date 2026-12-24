@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
  *
  * Hardens `public.fn_ca_money_tripwire(timestamptz, boolean)` after the
  * 2026-12-23 horse_funding freeze incident:
- *   1. Excludes `platform_outflow` categories through the data-driven registry
+ *   1. Leaves registered categories out of the `platform_outflow` FREEZE, on the club
+ *      bank to player wallet route only, through the data-driven registry
  *      table `smarter_private.ca_money_tripwire_excluded_categories` (seeded
  *      with `horse_funding`, service_role-only SELECT).
  *   2. Persists `top_categories` (top 5 `{category, total}` ordered DESC) along
@@ -38,7 +39,7 @@ describe('money tripwire category registry, top_categories, and alert-only horse
     expect(sql).toMatch(/SET LOCAL statement_timeout = '10s';/);
     expect(sql).toMatch(/^-- @live-proof: .+horse_funding_velocity.+top_categories.+/m);
     expect(sql).toMatch(
-      /^-- @replaces-md5: public\.fn_ca_money_tripwire\(timestamptz, boolean\)=c3dcbe20868cdb100615721b38253604$/m
+      /^-- @replaces-md5: public\.fn_ca_money_tripwire\(timestamptz, boolean\)=487c9d18628cb4640469e2ada3cba926$/m
     );
     expect(sql).toMatch(/^-- @probe-for: public\.fn_ca_money_tripwire$/m);
     expect(sql).toContain("RAISE EXCEPTION 'probe-unwind';");
@@ -70,13 +71,12 @@ describe('money tripwire category registry, top_categories, and alert-only horse
     );
   });
 
-  it('excludes registered categories across platform_outflow sum, top_categories, and by_route', () => {
-    const cleanBody = code(body);
-    const registryChecks =
-      cleanBody.match(
-        /NOT EXISTS\s*\(\s*SELECT 1\s+FROM smarter_private\.ca_money_tripwire_excluded_categories ex\s+WHERE ex\.category = coalesce\(l\.category, ''\)\s*\)/g
-      ) ?? [];
-    expect(registryChecks.length).toBe(3);
+  it('reads the registry for the exempt route in the sum, top_categories, and by_route', () => {
+    const cleanBody = code(body).replace(/\s+/g, ' ');
+    const exempt =
+      "l.from_type = 'club_treasury' AND l.to_type = 'player_wallet' AND EXISTS (SELECT 1 FROM smarter_private.ca_money_tripwire_excluded_categories ex WHERE ex.category = coalesce(l.category, '')) AS fund";
+    expect(cleanBody.split(exempt).length - 1).toBe(3);
+    expect(cleanBody.split('AND (v_out_sum <= v_stop OR NOT x.fund)').length - 1).toBe(2);
   });
 
   it('persists top_categories (LIMIT 5), top_category, top_category_total, and keeps top category text in summary and reason', () => {

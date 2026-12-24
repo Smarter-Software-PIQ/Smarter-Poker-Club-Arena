@@ -1449,6 +1449,7 @@ import {
 } from '../lib/handHistoryLive';
 import { startHandHistoryHydration } from '../lib/handHistoryHydration';
 import { useUserStore } from '../stores/useUserStore';
+import { featureCost } from '../services/VIPService';
 import { useRewardAppearance } from '../components/member-rewards/useRewardAppearance';
 import { resolveLobbyClubId, resolveLobbyClubIdSync } from '../utils/clubQuickLink';
 import { relayTournamentEvent } from '../services/tournamentEventBridge';
@@ -4978,11 +4979,17 @@ function LiveTablePage({
    * Real diamond price of one time-bank extension, read from `feature_pricing`
    * (the same row `fn_purchase_feature` prices from, so the button cannot
    * advertise a number the server will not charge). The TimeBank component
-   * used to hard-code 5; the price is whatever `feature_pricing` says.
-   * Dan 2026-08-21 (item 3) set it to 5 diamonds per bank; the seed below is
-   * only what renders for the ~1 frame before the real row lands.
+   * used to hard-code 5; the price is whatever `feature_pricing` says, and a
+   * player without VIP pays that row's second price. The seed below is only
+   * what renders for the ~1 frame before the real row lands.
    */
-  const [timeBankDiamondCost, setTimeBankDiamondCost] = useState(5);
+  const heroPaysMemberPrice = useUserStore((state) => {
+    const own = state.user;
+    return !!own && own.id === userId && (own.vip_status ?? 'none') !== 'none';
+  });
+  const [timeBankDiamondCost, setTimeBankDiamondCost] = useState(() =>
+    featureCost('time_bank_seconds', heroPaysMemberPrice)
+  );
   /** Dan 2026-08-21, item 3: the buy-more sheet (1/10/25/100/500 presets). */
   const [showTimeBankStore, setShowTimeBankStore] = useState(false);
   const [diamondBalance, setDiamondBalance] = useState<number | null>(null);
@@ -6788,6 +6795,9 @@ function LiveTablePage({
   >(null);
   const addOnOfferRetiredRef = useRef(false);
   const addOnOpeningRef = useRef(false);
+  const [addOnOpening, setAddOnOpening] = useState(false);
+  const rebuyOpeningRef = useRef(false);
+  const [rebuyOpening, setRebuyOpening] = useState(false);
 
   /**
    * Sit out for real.
@@ -13073,7 +13083,9 @@ function LiveTablePage({
 
   // Handle tournament rebuy
   const handleTournamentRebuy = async () => {
-    if (!tableState.tournamentId || !userId) return;
+    if (!tableState.tournamentId || !userId || rebuyProcessing || rebuyOpeningRef.current) return;
+    rebuyOpeningRef.current = true;
+    setRebuyOpening(true);
     try {
       const rebuyCheck = await tournamentService.canRebuy(tableState.tournamentId, userId);
       if (!rebuyCheck.allowed) {
@@ -13093,6 +13105,9 @@ function LiveTablePage({
       }
     } catch (err) {
       toast?.error((err as Error).message || 'Failed to load rebuy info');
+    } finally {
+      rebuyOpeningRef.current = false;
+      setRebuyOpening(false);
     }
   };
 
@@ -13100,6 +13115,7 @@ function LiveTablePage({
   const handleTournamentAddOn = async () => {
     if (!tableState.tournamentId || !userId || rebuyProcessing || addOnOpeningRef.current) return;
     addOnOpeningRef.current = true;
+    setAddOnOpening(true);
     const tid = tableState.tournamentId;
     const asset = tableStateRef.current.arenaAsset ?? null;
     recordAddOnFunnelEvent('clicked', { tournamentId: tid, arenaAsset: asset });
@@ -13146,6 +13162,7 @@ function LiveTablePage({
       toast?.error((err as Error).message || 'Could Not Load Add-On Details');
     } finally {
       addOnOpeningRef.current = false;
+      setAddOnOpening(false);
     }
   };
 
@@ -29931,7 +29948,7 @@ function LiveTablePage({
 
   useEffect(() => {
     let alive = true;
-    void readCachedTimeBankDiamondCost()
+    void readCachedTimeBankDiamondCost(heroPaysMemberPrice)
       .then((cost) => {
         if (alive && cost !== null) setTimeBankDiamondCost(cost);
       })
@@ -29939,7 +29956,7 @@ function LiveTablePage({
     return () => {
       alive = false;
     };
-  }, []);
+  }, [heroPaysMemberPrice]);
 
   // Diamond balance for the buy-more sheet. Display only — the purchase is
   // priced and charged server-side by fn_purchase_time_banks_v2 either way; this
@@ -38090,6 +38107,8 @@ function LiveTablePage({
         addOnPeriod={effectiveAddOnPeriod}
         addOnBreakNotice={addOnBreakNotice}
         rebuyProcessing={rebuyProcessing}
+        addOnOpening={addOnOpening}
+        rebuyOpening={rebuyOpening}
         // Returns the outcome. This used to swallow the error and resolve void,
         // so AddOnModal printed "Add-On Accepted -- +N chips added" over a
         // purchase the server had just refused.

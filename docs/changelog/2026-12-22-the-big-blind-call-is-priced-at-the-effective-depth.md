@@ -1,0 +1,3 @@
+# 2026-12-22: the big blind's call of one small open is priced at the effective depth (default OFF)
+
+New dark option `holdemTournamentBigBlindCallIsPricedAtEffectiveDepth` (PLO lead-24 worker bbcall24). In Hold'em tournaments the big blind folded 14,979 callable hands a week because the preflop depth gates read his own stack and the short-stack zone has no call. The option replaces only a fold, with the call or (12 bb or less) the all in, on play measured before Dec 11. Why, and the same mistake elsewhere: `docs/horse-root-causes.d/the-big-blind-read-his-own-stack-where-the-question-was-the-effective-one.md`. Authority: `docs/horse-option-authority.d/holdemTournamentBigBlindCallIsPricedAtEffectiveDepth.md`.

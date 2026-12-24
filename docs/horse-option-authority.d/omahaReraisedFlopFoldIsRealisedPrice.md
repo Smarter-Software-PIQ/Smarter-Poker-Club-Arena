@@ -68,3 +68,7 @@ The two repository audit sets are uninformative for this option (memory off; the
 ## Tests
 
 `server/src/engine/anOmahaReraisedFlopFoldIsRealisedPrice.law.test.ts` (RR-FLOP's 54 real re-raised flop decisions, tables and Lightning, fast and second look; 9 changes per look, all PLO5; an always-off gate fails 2 of its 8 tests), `server/src/engine/anOmahaReraisedFlopRealisedPriceIsFast.law.test.ts` (cost on against off, limit 1.5: 0.88). Flag-off: 0 differences in 28,000 decisions (`scripts/ops/horse-flag-off-check.sh --set full`).
+
+## Off Status
+
+- Off status: dead. Its one PLO5 grade failed, and PLO4 has no table (20 calls and 16 folds in the fit window).

@@ -22,6 +22,7 @@ import { multiwayRiverFoldSql } from './omaha-multiway-river-fold-fit.mjs';
 import { cashPreflopSql } from './holdem-cash-preflop-jam-fit.mjs';
 import { buildHandsSql } from './horse-hand-audit-holdem-lib.mjs';
 import { horseOwnCardsSql } from './horse-audit-own-cards.mjs';
+import { pullSql as pairedBoardFoldPriceSql } from './omaha-paired-board-fold-price-fit.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const sqlFile = (p) =>
@@ -150,6 +151,13 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 1,
     cards: 'shown',
   },
+  'plo-paired-board-horse-cards': {
+    what: "PLO4/5/6 hands (cash and tournaments) whose board is paired: public actions with the node figures, each Horse's net result and a Horse's own dealt cards only (omaha-paired-board-fold-price-fit.mjs pullSql)",
+    sql: (a, b) => pairedBoardFoldPriceSql(a, b),
+    rows: unwrap('hand'),
+    pageHours: 6,
+    cards: 'horse-own',
+  },
   'nlh-tournament-reshove': {
     what: "NLH tournament hands, 3+ dealt, preflop folds then a first-in raise: compact public rows, per-seat facts and a Horse's own cards only (server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql; people's cards never selected)",
     sql: (a, b) => reshoveSql(a, b),
@@ -191,11 +199,54 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 6,
     cards: 'horse-own',
   },
+  'nlh-tournament-big-blind-call': {
+    what: "NLH tournament hands, 3+ dealt, preflop folds then a first-in raise: every answered one where only folds stand between, 1 in 4 of the rest; compact public rows, per-seat facts and a Horse's own cards only (server/scripts/holdem-tournament-big-blind-call-fit/big-blind-call-export.sql; people's cards never selected)",
+    sql: (a, b) => bigBlindCallSql(a, b),
+    rows: unwrap('j'),
+    pageHours: 3,
+    cards: 'horse-own',
+  },
+  'nlh-tournament-first-in': {
+    what: "every NLH tournament hand: public actions, the first public snapshot, end stacks and results, and a Horse's own hand class only (server/scripts/holdem-first-in-short-stack-fit/first-in-export.sql; people's cards never selected)",
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-first-in-short-stack-fit/first-in-export.sql')
+        .replace('__FROM__', a)
+        .replace('__TO__', b),
+    rows: unwrap('j'),
+    pageHours: 1,
+    cards: 'horse-class',
+  },
+  'nlh-cash-horse-cards': {
+    what: "NLH cash hands (one board, no bomb pot) that reached the turn or saw three preflop raises: compact public rows, the first node's seats, the board, per-seat all-in-adjusted results and a Horse's own cards only (server/scripts/holdem-cash-horse-cards/horse-cards-pull.sql; people's cards never selected)",
+    sql: (a, b) => cashHorseCardsSql(a, b),
+    rows: unwrap('j'),
+    pageHours: 6,
+    cards: 'horse-own',
+  },
+  'nlh-satellite': {
+    what: 'NLH satellites that completed: who got a seat, and every hand from ten minutes before entry closed (stacks, preflop actions; server/scripts/satellite-seat-price-fit/satellite-hands-pull.sql; no card selected)',
+    sql: (a, b) =>
+      sqlFile('server/scripts/satellite-seat-price-fit/satellite-hands-pull.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: unwrap('j'),
+    pageHours: 6,
+    cards: 'none',
+  },
 });
 
 /** The re-raised opener's export (HorseHoldemTournamentReraisedOpenerAllIn.data.ts), like reshoveSql below. */
 export function reraiseSql(from, to) {
   return sqlFile('server/scripts/holdem-tournament-reraised-opener-fit/reraise-all-in-export.sql')
+    .replaceAll('__FROM__', from)
+    .replaceAll('__TO__', to)
+    .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));
+}
+
+/** The export of the NLH cash tables measured on the Horses' own play (the 4-bet ranges, the turn wager ranges): the
+ *  template with the page window and the Horse-own-cards expression of horse-audit-own-cards.mjs put in. */
+export function cashHorseCardsSql(from, to) {
+  return sqlFile('server/scripts/holdem-cash-horse-cards/horse-cards-pull.sql')
     .replaceAll('__FROM__', from)
     .replaceAll('__TO__', to)
     .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));
@@ -207,6 +258,14 @@ export function reshoveSql(from, to) {
   return sqlFile(
     'server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql'
   )
+    .replaceAll('__FROM__', from)
+    .replaceAll('__TO__', to)
+    .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));
+}
+
+/** The big-blind-call fit's export (HorseHoldemTournamentBigBlindCall.data.ts), filled in the same way. */
+export function bigBlindCallSql(from, to) {
+  return sqlFile('server/scripts/holdem-tournament-big-blind-call-fit/big-blind-call-export.sql')
     .replaceAll('__FROM__', from)
     .replaceAll('__TO__', to)
     .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));

@@ -32,10 +32,12 @@ registerMustMoveLobbyRosterCases();
 import { registerDiamondJackpotReadoutCases } from './helpers/diamond-jackpot-readout-cases';
 import { registerTournamentLobbyActionCases } from './support/tournamentLobbyActionCases';
 import { registerTournamentLobbyTabPanelHeightCases } from './css/tournamentLobbyTabPanelHeightCases';
+import { registerSignUpConfirmStaysInViewCases } from './css/signUpConfirmStaysInViewCases';
 import { registerRankingNumbersReadabilityCases } from './css/rankingNumbersReadabilityCases';
 
 // The Tournament Lobby's tab rail stays one row, so its tab panel keeps real height.
 registerTournamentLobbyTabPanelHeightCases();
+registerSignUpConfirmStaysInViewCases();
 registerTournamentLobbyActionCases();
 registerRankingNumbersReadabilityCases();
 

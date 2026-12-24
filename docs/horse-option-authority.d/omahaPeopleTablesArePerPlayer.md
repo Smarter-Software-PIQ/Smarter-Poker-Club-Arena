@@ -42,3 +42,7 @@ What failed in PLO5: river opening bets removed (bet to check). Against the top 
 ## Replay
 
 - Replay: NOT RUN (the audited-decision scorer was not run for this option; its grade replayed every postflop PLO4/PLO5 cash Horse decision with a person live and judged the changes with the repository PLO hand audit, in the table above)
+
+## Off Status
+
+- Off status: dead. Its one grade (2026-12-08) was NOT MET in PLO4 and PLO5.

@@ -37,3 +37,7 @@ Rows of docs/HORSE-DECISION-CHANGE-EVIDENCE.md. Nothing was run for this file; e
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (off-only under the owner preflop range hold and not supported by its declared evaluation HU-NLH-001c; no audited-decision replay was scored, and any replay must use the corrected history of #11556, which removed forced posts from replayed preflop actionHistory)
+
+## Off Status
+
+- Off status: owner hold. Owner preflop range hold: changes a preflop range: held until the owner lifts it by name.

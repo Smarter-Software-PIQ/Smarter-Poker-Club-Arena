@@ -54,3 +54,7 @@ Recalibrated `omahaRiverOpeningBetRule` in `HorseOmahaRiverOpeningBet.ts`:
 ## Tests
 
 `server/src/engine/anOmahaRecencyAdaptationIsPriced.law.test.ts`, `server/src/engine/anOmahaRecencyAdaptationIsFast.law.test.ts`, `server/src/engine/opponentHud/OpponentHudContextReads.law.test.ts`, `server/src/engine/TheLifetimeHudConsumerIsTheOnlyDecisionReader.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. Its replay gave up winning bluffs: on the 18 real river bets it turned into checks the opponent had folded 15 times.

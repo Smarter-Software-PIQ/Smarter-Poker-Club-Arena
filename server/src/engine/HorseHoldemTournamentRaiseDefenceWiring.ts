@@ -77,6 +77,13 @@ import {
   openerPriceFacingJam,
   type MeasuredJamVerdict,
 } from './HorseHoldemTournamentBlindDefenceMeasuredJam.js';
+import {
+  BIG_BLIND_CALL_MAX_EFF_BB,
+  BIG_BLIND_CALL_MAX_OPEN_BB,
+  bigBlindOpenerGroup,
+  priceBigBlindCall,
+  type BigBlindCallVerdict,
+} from './HorseHoldemTournamentBigBlindCall.js';
 import { deadSmallBlindPostsOf, deadSmallBlindRing } from './HorseSeatRoles.js';
 
 export type RaiseDefenceKind =
@@ -127,6 +134,8 @@ export interface RaiseDefencePending {
   /** holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds: the added step's verdict where the robust rule turned a
    *  fold into a call and the all in was priced on the measured fold (absent otherwise). */
   readonly measuredJam?: MeasuredJamVerdict | null;
+  /** holdemTournamentBigBlindCallIsPricedAtEffectiveDepth: the price that replaced a fold (absent otherwise). */
+  readonly bigBlindCall?: BigBlindCallVerdict | null;
   /** The answer's shape (fold, call, all_in, raise) and, for a raise, its street total. */
   readonly shape: 'fold' | 'call' | 'all_in' | 'raise';
   readonly raiseTo: number | null;
@@ -240,7 +249,12 @@ export function holdemRaiseDefenceReference(
   // (HorseHoldemTournamentBlindDefenceMeasuredJam).
   const onMeasuredJam = opts.holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds === true;
   const onRobust = opts.holdemTournamentBlindDefenceIsRobustlyPriced === true || onMeasuredJam;
-  if (!onHu && !onBlind && !onCommitted && !onShort && !onRobust) return decision;
+  // holdemTournamentBigBlindCallIsPricedAtEffectiveDepth (default OFF): the big blind's fold to one small open
+  // (HorseHoldemTournamentBigBlindCall); holdemTournamentBlindDefenceIsPriced on owns the node instead.
+  const onBigBlindCall =
+    opts.holdemTournamentBigBlindCallIsPricedAtEffectiveDepth === true && !onBlind;
+  if (!onHu && !onBlind && !onCommitted && !onShort && !onRobust && !onBigBlindCall)
+    return decision;
   if (gs.stage !== 'preflop' || !host.inScope || gs.allInOrFold === true) return decision;
   const bb = gs.bigBlind;
   if (!(bb > 0) || player.cards.length !== 2) return decision;
@@ -292,6 +306,21 @@ export function holdemRaiseDefenceReference(
   });
   const blinds = gs.blindSeats as { smallBlind?: number; bigBlind?: number } | undefined;
   const heroBlind = player.seat === blinds?.smallBlind || player.seat === blinds?.bigBlind;
+  if (
+    onBigBlindCall &&
+    canCall &&
+    decision.action === 'fold' &&
+    raises.length === 1 &&
+    !heroActed &&
+    host.dealt >= 3 &&
+    player.seat === blinds?.bigBlind &&
+    behind.length === 0 &&
+    effBB <= BIG_BLIND_CALL_MAX_EFF_BB + 1e-9 &&
+    gs.currentBet <= BIG_BLIND_CALL_MAX_OPEN_BB * bb + 1e-9
+  ) {
+    const own = bigBlindCallAnswer(decision, player, gs, tele, host, raiser, canShove, toCall);
+    if (own !== null) return own;
+  }
   let kind: RaiseDefenceKind | null = null;
   let robustNode = false;
   if (raises.length === 1 && !heroActed && host.dealt === 2 && player.seat === blinds?.bigBlind) {
@@ -505,6 +534,87 @@ export function holdemRaiseDefenceReference(
       ? { action: 'call', amount: toCall, thinkTime }
       : decision;
   return changed ? { action: 'all_in', thinkTime } : decision;
+}
+
+/**
+ * holdemTournamentBigBlindCallIsPricedAtEffectiveDepth (default OFF): the big blind's FOLD to one small open, answered by
+ * HorseHoldemTournamentBigBlindCall. Near the bubble, in a satellite or without a trusted tournament context it stands
+ * down. Null: the node is not its own (the older blind-defence options may answer). A fold it keeps stands.
+ */
+function bigBlindCallAnswer(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  tele: boolean,
+  host: RaiseDefenceHost,
+  raiser: SeatPlayer,
+  canShove: boolean,
+  toCall: number
+): HorseDecision | null {
+  const t = gs.tournament;
+  if (!t || (t.schemaVersion === 1 && t.contextStatus !== 'complete') || t.satellite === true)
+    return null;
+  // Literal keys: the ledger contract finds each receipt by its noteFire call.
+  if (t.nearBubble === true) {
+    if (tele) noteFire('holdem_tournament_big_blind_call_bubble_stand_down_seen');
+    return decision;
+  }
+  const bb = gs.bigBlind;
+  const order = seatsEndingAtBigBlind(gs, player.seat);
+  const group = bigBlindOpenerGroup(raiser.seat, order, gs.blindSeats?.smallBlind ?? null);
+  const heroTotal = player.stack + player.bet;
+  const raiserTotal = raiser.stack + raiser.bet;
+  const price =
+    group === null
+      ? null
+      : priceBigBlindCall({
+          cards: player.cards as Card[],
+          group,
+          potBB: (gs.pot ?? 0) / bb,
+          callBB: toCall / bb,
+          heroBB: heroTotal / bb,
+          raiserBB: raiserTotal / bb,
+          heroBetBB: player.bet / bb,
+          openBB: gs.currentBet / bb,
+          canShove,
+          bubbleFactor: () => host.bubbleFactor(Math.min(heroTotal, raiserTotal)),
+        });
+  if (!price) {
+    if (tele) noteFire('holdem_tournament_big_blind_call_unpriced_seen');
+    return null;
+  }
+  if (tele) {
+    noteFire('holdem_tournament_big_blind_call_priced_seen');
+    if (price.bubble > 1) noteFire('holdem_tournament_big_blind_call_prize_zone_seen');
+    if (price.action === 'fold') noteFire('holdem_tournament_big_blind_call_fold_kept_seen');
+    else if (price.action === 'call') noteFire('holdem_tournament_big_blind_call_call');
+    else noteFire('holdem_tournament_big_blind_call_all_in');
+  }
+  if (price.action === 'fold') return decision;
+  pending = {
+    kind: 'blind_defence',
+    verdict: null,
+    anchored: null,
+    anchoredNode: null,
+    bigBlindCall: price,
+    shape: price.action,
+    raiseTo: null,
+    allInTo: Math.min(heroTotal, raiserTotal),
+  };
+  attributeToOwner(host);
+  const thinkTime = decision.thinkTime;
+  return price.action === 'call'
+    ? { action: 'call', amount: toCall, thinkTime }
+    : { action: 'all_in', thinkTime };
+}
+
+/** Every dealt seat in the order they act before the flop, the big blind last (from the blind really posted). */
+function seatsEndingAtBigBlind(gs: HorseGameStateV2, bigBlind: number): number[] {
+  const seats = [...new Set(gs.dealtSeatIds ?? gs.players.map((p) => p.seat))].sort(
+    (a, b) => a - b
+  );
+  const i = seats.indexOf(bigBlind);
+  return i < 0 ? seats : [...seats.slice(i + 1), ...seats.slice(0, i + 1)];
 }
 
 /**

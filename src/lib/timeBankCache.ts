@@ -16,7 +16,9 @@ interface CachedTimeBankAllowance extends TimeBankAllowanceValue {
 }
 
 interface CachedTimeBankDiamondCost {
+  /** The member price, and the price without VIP: one feature_pricing row. */
   cost: number;
+  costWithoutVip: number;
   fetchedAt: number;
 }
 
@@ -30,7 +32,8 @@ export interface TimeBankCache {
   invalidateAllowance: (userId: string | null | undefined) => void;
   clearAll: () => void;
   readAllowance: (requestedUserId: string) => Promise<TimeBankAllowanceValue | null>;
-  readDiamondCost: () => Promise<number | null>;
+  /** One time bank's price for this viewer. */
+  readDiamondCost: (isVip: boolean) => Promise<number | null>;
   resetForTests: () => void;
 }
 
@@ -42,7 +45,7 @@ export function createTimeBankCache(options: TimeBankCacheOptions = {}): TimeBan
   const timeBankAllowanceCache = new Map<string, CachedTimeBankAllowance>();
   const timeBankAllowanceInFlight = new Map<string, Promise<TimeBankAllowanceValue | null>>();
   let cachedTimeBankDiamondCost: CachedTimeBankDiamondCost | null = null;
-  let inFlightTimeBankDiamondCost: Promise<number | null> | null = null;
+  let inFlightTimeBankDiamondCost: Promise<CachedTimeBankDiamondCost | null> | null = null;
 
   function invalidateAllowance(userId: string | null | undefined): void {
     if (!userId) return;
@@ -123,30 +126,42 @@ export function createTimeBankCache(options: TimeBankCacheOptions = {}): TimeBan
     return request;
   }
 
-  async function readDiamondCost(): Promise<number | null> {
+  async function readDiamondCost(isVip: boolean): Promise<number | null> {
+    const price = await readPrice();
+    if (!price) return null;
+    return isVip ? price.cost : price.costWithoutVip;
+  }
+
+  async function readPrice(): Promise<CachedTimeBankDiamondCost | null> {
     if (
       cachedTimeBankDiamondCost !== null &&
       Date.now() - cachedTimeBankDiamondCost.fetchedAt < diamondCostTtlMs
     ) {
-      return cachedTimeBankDiamondCost.cost;
+      return cachedTimeBankDiamondCost;
     }
     if (inFlightTimeBankDiamondCost) return inFlightTimeBankDiamondCost;
-    let request: Promise<number | null> | null = null;
+    let request: Promise<CachedTimeBankDiamondCost | null> | null = null;
     request = (async () => {
       try {
         const { data, error } = await supabase
           .from('feature_pricing')
-          .select('diamond_cost')
+          .select('diamond_cost, diamond_cost_without_vip')
           .eq('feature', 'time_bank_seconds')
           .maybeSingle();
         if (error) {
           reportError(error, 'TablePage.timeBankPricing');
           return null;
         }
-        const cost = Number((data as { diamond_cost?: number } | null)?.diamond_cost);
-        if (Number.isFinite(cost) && cost >= 0) {
-          cachedTimeBankDiamondCost = { cost, fetchedAt: Date.now() };
-          return cost;
+        const row = data as {
+          diamond_cost?: number;
+          diamond_cost_without_vip?: number | null;
+        } | null;
+        const cost = Number(row?.diamond_cost);
+        // NULL means one price for everyone, as fn_feature_price reads it.
+        const costWithoutVip = Number(row?.diamond_cost_without_vip ?? row?.diamond_cost);
+        if (cost >= 0 && costWithoutVip >= 0) {
+          cachedTimeBankDiamondCost = { cost, costWithoutVip, fetchedAt: Date.now() };
+          return cachedTimeBankDiamondCost;
         }
         return null;
       } catch {

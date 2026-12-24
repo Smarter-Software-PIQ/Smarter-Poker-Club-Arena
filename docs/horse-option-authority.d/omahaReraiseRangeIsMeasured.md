@@ -42,3 +42,7 @@ Evidence NOT MET for a default-on; a lead switch decision only.
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (the audited-decision scorer judges recorded complaints; this option was graded on the realised results, in real chips and net, of the recorded calls and re-raises of each hand class by position, fit and held out, see above)
+
+## Off Status
+
+- Off status: needs a test. Re-raise against call by class on fresh PLO4/PLO5 hands with a person. The cell was chosen from 61 recorded 4-bets.

@@ -66,7 +66,7 @@
  * The 2026-09-05 sweep above cut "500 Free Throws Per Month" along with the
  * ladder, on the strength of `feature_pricing.throwable.vip_tiers_included`
  * being an empty array. That column is read by NOTHING - no function, no view,
- * no client code. The enforcement was `fn_use_throwable` the whole time:
+ * no client code (dropped 2026-12-23). The enforcement was `fn_use_throwable` the whole time:
  *
  *     v_free constant integer := 500;  -- VIP free throws per calendar month
  *

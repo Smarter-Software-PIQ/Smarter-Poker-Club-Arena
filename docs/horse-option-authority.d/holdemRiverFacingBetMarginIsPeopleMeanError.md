@@ -71,3 +71,7 @@ Ships dark (lead-11 ruling 2026-11-29 3:20 PM CST): the failed people2 card stay
 ## Rollback
 
 Set the switch row off (`node scripts/ops/horse-option-switch.mjs set holdemRiverFacingBetMarginIsPeopleMeanError off`); workers follow within two minutes. Rollback triggers for a live trial: its added calls (`holdem_river_people_prior_mean_error_call`) losing more than 2 standard errors below zero after 30 against people; the heads-up river fold-through of people's first bets after their own turn bet falling below break-even over 40 or more bets; any error or breaker receipt.
+
+## Off Status
+
+- Off status: dead. Its people-like bettor card failed: -0.92 +/- 0.35 bb/100 against a bar of 1 standard error.
