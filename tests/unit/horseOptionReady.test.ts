@@ -189,6 +189,29 @@ describe('the ready report of an option', () => {
     );
   });
 
+  it('an option that is already on says so: the list is what a new switch would need', () => {
+    const b = doc({
+      status: '**State: LIVE ON since audit #297.** **Evidence MET** (fixture grade).',
+    });
+    const base = {
+      option: OPTION,
+      docBytes: b,
+      read,
+      // recorded for the file as it was at the switch; the records step has rewritten the State line since
+      evidenceRows: [evidenceRow(doc())],
+      servingRegistries: REGISTERED,
+    };
+    const on = buildReadyReport({ ...base, currentState: 'on' });
+    expect(met(on)).toEqual({ a: true, b: true, c: true, d: false, e: true });
+    const text = formatReadyReport(on).join('\n');
+    expect(text).toContain(`NOTE: ${OPTION} is already on. Nothing is owed for the live row.`);
+    expect(text).toContain('the records step rewrote the file');
+    for (const state of ['off', 'shadow', 'no row', null])
+      expect(
+        formatReadyReport(buildReadyReport({ ...base, currentState: state })).join('\n')
+      ).not.toContain('NOTE:');
+  });
+
   it('the statements are safe: the option name is checked and the read is a plain select', () => {
     expect(buildEvidenceRowsSql(OPTION)).toMatch(
       /^SELECT [^;]+ FROM public\.ca_horse_option_switch_evidence WHERE option = '[A-Za-z0-9]+' ORDER BY id;$/

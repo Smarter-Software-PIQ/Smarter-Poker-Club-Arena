@@ -745,6 +745,7 @@ export function readyReportOf(option, targetState, deps) {
   const evidenceRows = tryRows(() => deps.queryDb(buildEvidenceRowsSql(safeOpt)));
   const servingRegistries = tryRows(() => deps.queryDb(buildStatusQueries().servingRegistries));
   const refusal = tryRows(() => deps.queryDb(buildRegistryRefusalSql(safeOpt, targetState)));
+  const switchRows = tryRows(() => deps.queryDb(buildStatusQueries().switchRows));
   return buildReadyReport({
     option: safeOpt,
     docBytes,
@@ -753,6 +754,9 @@ export function readyReportOf(option, targetState, deps) {
     servingRegistries,
     registryRefusal: Array.isArray(refusal) ? (refusal[0]?.refusal ?? null) : null,
     targetState,
+    currentState: Array.isArray(switchRows)
+      ? (switchRows.find((r) => r.option === safeOpt)?.state ?? 'no row')
+      : null,
   });
 }
 

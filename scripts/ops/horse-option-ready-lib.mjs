@@ -62,6 +62,7 @@ const item = (key, name, met, detail, todo) => ({
  *   servingRegistries rows of the serving-registry status query, or { unreadable: <why> }
  *   registryRefusal   fn_ca_horse_option_registry_refusal(option, state) (null = no refusal)
  *   targetState       'on' (default) or 'on_shadow'
+ *   currentState      the option's live switch state when it was read ('on', 'off', ..., 'no row'), or null (not read)
  * Returns { option, targetState, file, sha256, ready, items: [{ key, name, met: true | false | null, detail, todo }] }.
  */
 export function buildReadyReport({
@@ -72,6 +73,7 @@ export function buildReadyReport({
   servingRegistries,
   registryRefusal = null,
   targetState = 'on',
+  currentState = null,
 }) {
   assertSafeOptionName(option);
   const file = authorityDocPathOf(option);
@@ -223,6 +225,7 @@ export function buildReadyReport({
   return {
     option,
     targetState,
+    currentState,
     file,
     sha256,
     ready: items.every((i) => i.met === true),
@@ -237,6 +240,12 @@ export function formatReadyReport(report, { heading = true } = {}) {
   if (heading)
     lines.push(
       `== READY ${report.option} -> ${report.targetState}: ${report.ready ? 'YES, all five' : `NO (${report.items.filter((i) => i.met !== true).length} of 5 not met)`}`
+    );
+  // An option that is already on was switched citing the file as it was then; the records step has since rewritten
+  // its State line, so the file's sha256 is no longer the recorded one. That is not a defect of the live switch.
+  if (report.currentState === 'on' || report.currentState === 'on_shadow')
+    lines.push(
+      `   NOTE: ${report.option} is already ${report.currentState}. Nothing is owed for the live row. The list is what a NEW switch to ${report.targetState} would need (after an off): (d) then reads MISSING because the records step rewrote the file's State line after the switch, which changes its sha256.`
     );
   for (const i of report.items) {
     lines.push(`   (${i.key}) ${mark(i.met)} ${i.name}: ${i.detail}`);
