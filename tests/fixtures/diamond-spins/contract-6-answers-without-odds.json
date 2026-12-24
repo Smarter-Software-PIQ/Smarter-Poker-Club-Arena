@@ -1,0 +1,3326 @@
+{
+  "chips": {
+    "ok": true,
+    "vip": true,
+    "pool": {
+      "chips_paid": 1.5,
+      "diamond_float": 2700.0
+    },
+    "model": "wheel-v6",
+    "club_id": "d1000000-0000-4000-8000-000000000003",
+    "host_id": "d1000000-0000-4000-8000-000000000003",
+    "outcome": {
+      "ord": 2,
+      "game": null,
+      "kind": "chips",
+      "label": "1x Chips",
+      "amount": 1.0,
+      "locked": false,
+      "multiplier": 1,
+      "value_chips": 1.0
+    },
+    "spin_id": "d8d42afd-88e5-466d-979b-b3d56c0fca5b",
+    "welcome": false,
+    "balances": {
+      "diamonds": 40092300,
+      "member_chips": 54.0
+    },
+    "fairness": {
+      "roll": 52789027650721,
+      "nonce": 2,
+      "domain": "wheel-v6",
+      "locked": [],
+      "checked": true,
+      "previous": {
+        "ord": 9,
+        "game": null,
+        "tier": "main",
+        "spin_id": "14bcaf28-6832-43ea-8bf7-ba24d269c653"
+      },
+      "commit_id": "decdd48d-37d3-47a0-b31d-0e4000a926b4",
+      "client_seed": "c6",
+      "server_seed": "19b7921e9752092e6fac9ec12951e7e3b8dec01d8f459bc977a67ef1f71edcd0",
+      "server_seed_hash": "a8a1a9ccff53d2591ab13df37201a4dbbc476d366d1b7925f30bd62b82702030"
+    },
+    "replayed": false,
+    "segments": [
+      {
+        "ord": 1,
+        "game": "plinko",
+        "kind": "bonus",
+        "label": "Diamond Plinko",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 2,
+        "game": null,
+        "kind": "chips",
+        "label": "1x Chips",
+        "amount": 1.0,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 3,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 4,
+        "game": "crash",
+        "kind": "bonus",
+        "label": "Diamond Crash",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 5,
+        "game": null,
+        "kind": "diamonds",
+        "label": "Diamonds",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 6,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 7,
+        "game": "crossing",
+        "kind": "bonus",
+        "label": "Donkey Cross",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 8,
+        "game": null,
+        "kind": "chips",
+        "label": "2x Chips",
+        "amount": 2.0,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      },
+      {
+        "ord": 9,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 10,
+        "game": "mines",
+        "kind": "bonus",
+        "label": "Diamond Mines",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 11,
+        "game": null,
+        "kind": "chips",
+        "label": "3x Chips",
+        "amount": 3.0,
+        "locked": false,
+        "multiplier": 3,
+        "value_chips": 3.0
+      },
+      {
+        "ord": 12,
+        "game": null,
+        "kind": "upgrade",
+        "label": "Upgrade",
+        "amount": 200,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      }
+    ],
+    "created_at": "2026-12-24T05:39:31.124716-06:00",
+    "daily_bonus": false,
+    "bonus_ticket_id": null,
+    "entry_funded_by": "player",
+    "segment_version": 6,
+    "contract_version": 6,
+    "diamonds_per_chip": 100,
+    "spin_price_diamonds": 100,
+    "entry_value_diamonds": 100,
+    "minimum_payout_chips": 0.5,
+    "payout_rules_version": 2,
+    "player_cost_diamonds": 100,
+    "minimum_bonus_payout_chips": null
+  },
+  "state": {
+    "ok": true,
+    "vip": true,
+    "pool": {
+      "spins": 59,
+      "bank_chips": 100000.0,
+      "chips_paid": 28.5,
+      "cover_chips": 199892.15,
+      "intake_chips": 59.0,
+      "diamond_float": 8400.0,
+      "diamonds_paid": 0,
+      "welcome_spins": 0,
+      "intake_diamonds": 5900,
+      "promo_wallet_chips": 99892.15,
+      "welcome_chips_paid": 0,
+      "welcome_budget_chips": 100000
+    },
+    "awards": [],
+    "config": {
+      "max_entry": 40086600,
+      "min_entry": 1,
+      "multiplier": 1,
+      "purchased_only": false,
+      "segment_version": 4,
+      "spin_price_chips": 1.0,
+      "diamonds_per_chip": 100,
+      "spin_price_diamonds": 100,
+      "welcome_spin_enabled": true,
+      "min_seconds_between_spins": 0,
+      "welcome_budget_period_days": 30,
+      "max_spins_per_player_per_day": 1000000
+    },
+    "frozen": false,
+    "player": {
+      "diamonds": 40086600,
+      "is_member": true,
+      "spendable": 40086600,
+      "spins_today": 58,
+      "member_chips": 107.85,
+      "diamonds_today": 5800,
+      "seconds_until_next": 0,
+      "purchased_available": 0
+    },
+    "reason": null,
+    "club_id": "d1000000-0000-4000-8000-000000000003",
+    "enabled": true,
+    "host_id": "d1000000-0000-4000-8000-000000000003",
+    "welcome": {
+      "eligible": true,
+      "available": true,
+      "entry_diamonds": 100
+    },
+    "auto_run": null,
+    "segments": [
+      {
+        "ord": 1,
+        "game": "plinko",
+        "kind": "bonus",
+        "label": "Diamond Plinko",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 2,
+        "game": null,
+        "kind": "chips",
+        "label": "1x Chips",
+        "amount": 1.0,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 3,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 4,
+        "game": "crash",
+        "kind": "bonus",
+        "label": "Diamond Crash",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 5,
+        "game": null,
+        "kind": "diamonds",
+        "label": "Diamonds",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 6,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 7,
+        "game": "crossing",
+        "kind": "bonus",
+        "label": "Donkey Cross",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 8,
+        "game": null,
+        "kind": "chips",
+        "label": "2x Chips",
+        "amount": 2.0,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      },
+      {
+        "ord": 9,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 10,
+        "game": "mines",
+        "kind": "bonus",
+        "label": "Diamond Mines",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 11,
+        "game": null,
+        "kind": "chips",
+        "label": "3x Chips",
+        "amount": 3.0,
+        "locked": false,
+        "multiplier": 3,
+        "value_chips": 3.0
+      },
+      {
+        "ord": 12,
+        "game": null,
+        "kind": "upgrade",
+        "label": "Upgrade",
+        "amount": 200,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      }
+    ],
+    "available": true,
+    "host_kind": "club",
+    "max_entry": 40086600,
+    "min_entry": 1,
+    "model_version": "wheel-v6",
+    "pending_cards": [],
+    "pending_awards": [],
+    "contract_version": 6,
+    "max_funded_entry": 40086600,
+    "upgrade_segments": [
+      {
+        "ord": 1,
+        "game": "plinko",
+        "kind": "bonus",
+        "label": "Super Plinko",
+        "amount": 200,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      },
+      {
+        "ord": 2,
+        "game": "crash",
+        "kind": "bonus",
+        "label": "Super Crash",
+        "amount": 200,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      },
+      {
+        "ord": 3,
+        "game": "crossing",
+        "kind": "bonus",
+        "label": "Super Donkey Cross",
+        "amount": 200,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      },
+      {
+        "ord": 4,
+        "game": "mines",
+        "kind": "bonus",
+        "label": "Super Diamond Mines",
+        "amount": 200,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      },
+      {
+        "ord": 5,
+        "game": null,
+        "kind": "chips",
+        "label": "5x Chips",
+        "amount": 5.0,
+        "locked": false,
+        "multiplier": 5,
+        "value_chips": 5.0
+      },
+      {
+        "ord": 6,
+        "game": null,
+        "kind": "chips",
+        "label": "10x Chips",
+        "amount": 10.0,
+        "locked": false,
+        "multiplier": 10,
+        "value_chips": 10.0
+      },
+      {
+        "ord": 7,
+        "game": null,
+        "kind": "chips",
+        "label": "25x Chips",
+        "amount": 25.0,
+        "locked": false,
+        "multiplier": 25,
+        "value_chips": 25.0
+      },
+      {
+        "ord": 8,
+        "game": null,
+        "kind": "chips",
+        "label": "100x Chips",
+        "amount": 100.0,
+        "locked": false,
+        "multiplier": 100,
+        "value_chips": 100.0
+      }
+    ],
+    "pending_chip_prizes": [],
+    "minimum_payout_chips": 0.5,
+    "payout_rules_version": 2
+  },
+  "game-crash": {
+    "end": {
+      "ok": true,
+      "game": "crash",
+      "pool": {
+        "chips_paid": 1.5
+      },
+      "bonus": {
+        "id": "5b164264-c52e-4348-8fc9-0a84a160bc78",
+        "game": "crash",
+        "award_id": "b1e2cba7-eedd-4126-b290-62a99f928e5b",
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "total_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "status": "crashed",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "host_id": "d1000000-0000-4000-8000-000000000003",
+      "outcome": {
+        "status": "crashed",
+        "settled_at": "2026-12-24T05:39:31.3675-06:00",
+        "settled_by": "tick",
+        "crash_cents": 155,
+        "payout_chips": 1.5,
+        "cashout_cents": null
+      },
+      "award_id": "b1e2cba7-eedd-4126-b290-62a99f928e5b",
+      "balances": {
+        "diamonds": 40090800,
+        "member_chips": 67.6
+      },
+      "fairness": {
+        "roll": 235596134782701,
+        "nonce": 1,
+        "commit_id": "620e9df7-8514-4c14-885f-0447be2e0c3b",
+        "client_seed": "c6",
+        "crash_cents": 155,
+        "server_seed": "40faf354b1a4592a57d6091ab80eefd9fb425809e8d95a1fd5363a2cda3a0e8d",
+        "server_seed_hash": "6a9cdef848c59a2994e8cf9efb3ad698d25526cab1af664dd4abab3bebfc2068"
+      },
+      "growth_k": 0.05,
+      "round_id": "1790e4f8-d7c7-417c-b93d-cc40f16c9504",
+      "bet_chips": 1.0,
+      "cap_cents": 2000,
+      "created_at": "2026-12-24T05:39:31.124716-06:00",
+      "elapsed_ms": 600001,
+      "server_now": "2026-12-24T05:39:31.368391-06:00",
+      "started_at": "2026-12-24T05:29:31.364086-06:00",
+      "bet_diamonds": 100,
+      "payout_version": 7,
+      "crash_return_ppm": null,
+      "crash_floor_cents": 155,
+      "diamonds_per_chip": 100,
+      "auto_cashout_cents": 200,
+      "cashout_floor_cents": 126,
+      "minimum_payout_chips": 0.5,
+      "multiplier_now_cents": null,
+      "payout_rules_version": 2,
+      "wheel_contract_version": 6,
+      "wheel_diamonds_per_chip": 100,
+      "wheel_minimum_payout_chips": 1.5
+    },
+    "spin": {
+      "ok": true,
+      "vip": true,
+      "pool": {
+        "chips_paid": 7.5,
+        "diamond_float": 4200.0
+      },
+      "bonus": {
+        "id": "b1e2cba7-eedd-4126-b290-62a99f928e5b",
+        "game": "crash",
+        "club_id": "d1000000-0000-4000-8000-000000000003",
+        "cap_cents": 4000,
+        "base_diamonds": 100,
+        "entry_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "model": "wheel-v6",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "host_id": "d1000000-0000-4000-8000-000000000003",
+      "outcome": {
+        "ord": 4,
+        "game": "crash",
+        "kind": "bonus",
+        "label": "Diamond Crash",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      "spin_id": "b0ef9990-7ed9-433f-a658-40d75b3701b8",
+      "welcome": false,
+      "balances": {
+        "diamonds": 40090800,
+        "member_chips": 66.1
+      },
+      "fairness": {
+        "roll": 120878537193458,
+        "nonce": 17,
+        "domain": "wheel-v6",
+        "locked": [],
+        "checked": true,
+        "previous": {
+          "ord": 1,
+          "game": "plinko",
+          "tier": "main",
+          "spin_id": "034ca327-e586-4be5-8e90-5c5bca282030"
+        },
+        "commit_id": "16e71882-6d08-4db4-8eef-7389fa0c0977",
+        "client_seed": "c6",
+        "server_seed": "109760ff73d51abdbba7b393c2336843ced3d7c2d56c4cb52181d0874aada156",
+        "server_seed_hash": "01ee23f39e952204c4c6c552234897b26649b9030868b82c3215be2571a2e63d"
+      },
+      "replayed": false,
+      "segments": [
+        {
+          "ord": 1,
+          "game": "plinko",
+          "kind": "bonus",
+          "label": "Diamond Plinko",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 2,
+          "game": null,
+          "kind": "chips",
+          "label": "1x Chips",
+          "amount": 1.0,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 3,
+          "game": null,
+          "kind": "chips",
+          "label": "0.5x Chips",
+          "amount": 0.5,
+          "locked": false,
+          "multiplier": 0.5,
+          "value_chips": 0.5
+        },
+        {
+          "ord": 4,
+          "game": "crash",
+          "kind": "bonus",
+          "label": "Diamond Crash",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 5,
+          "game": null,
+          "kind": "diamonds",
+          "label": "Diamonds",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 6,
+          "game": null,
+          "kind": "chips",
+          "label": "0.5x Chips",
+          "amount": 0.5,
+          "locked": false,
+          "multiplier": 0.5,
+          "value_chips": 0.5
+        },
+        {
+          "ord": 7,
+          "game": "crossing",
+          "kind": "bonus",
+          "label": "Donkey Cross",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 8,
+          "game": null,
+          "kind": "chips",
+          "label": "2x Chips",
+          "amount": 2.0,
+          "locked": false,
+          "multiplier": 2,
+          "value_chips": 2.0
+        },
+        {
+          "ord": 9,
+          "game": null,
+          "kind": "chips",
+          "label": "0.5x Chips",
+          "amount": 0.5,
+          "locked": false,
+          "multiplier": 0.5,
+          "value_chips": 0.5
+        },
+        {
+          "ord": 10,
+          "game": "mines",
+          "kind": "bonus",
+          "label": "Diamond Mines",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 11,
+          "game": null,
+          "kind": "chips",
+          "label": "3x Chips",
+          "amount": 3.0,
+          "locked": false,
+          "multiplier": 3,
+          "value_chips": 3.0
+        },
+        {
+          "ord": 12,
+          "game": null,
+          "kind": "upgrade",
+          "label": "Upgrade",
+          "amount": 200,
+          "locked": false,
+          "multiplier": 2,
+          "value_chips": 2.0
+        }
+      ],
+      "created_at": "2026-12-24T05:39:31.124716-06:00",
+      "daily_bonus": false,
+      "bonus_ticket_id": null,
+      "entry_funded_by": "player",
+      "segment_version": 6,
+      "contract_version": 6,
+      "diamonds_per_chip": 100,
+      "spin_price_diamonds": 100,
+      "entry_value_diamonds": 100,
+      "minimum_payout_chips": 0.5,
+      "payout_rules_version": 2,
+      "player_cost_diamonds": 100,
+      "minimum_bonus_payout_chips": 1.5
+    },
+    "quote": {
+      "ok": true,
+      "award": {
+        "id": "b1e2cba7-eedd-4126-b290-62a99f928e5b",
+        "game": "crash",
+        "result": null,
+        "status": "pending",
+        "club_id": "d1000000-0000-4000-8000-000000000003",
+        "cap_cents": 4000,
+        "commit_id": null,
+        "won_order": 1798112371124716.0,
+        "created_at": "2026-12-24T05:39:31.124716-06:00",
+        "bet_diamonds": 100,
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "reserved_chips": 40.0,
+        "boost_multiplier": 1,
+        "original_cap_cents": 4000,
+        "payout_rules_version": 2,
+        "wheel_contract_version": 6,
+        "wheel_diamonds_per_chip": 100,
+        "wheel_minimum_payout_chips": 1.5
+      },
+      "awards": [
+        {
+          "id": "b1e2cba7-eedd-4126-b290-62a99f928e5b",
+          "game": "crash",
+          "result": null,
+          "status": "pending",
+          "club_id": "d1000000-0000-4000-8000-000000000003",
+          "cap_cents": 4000,
+          "commit_id": null,
+          "won_order": 1798112371124716.0,
+          "created_at": "2026-12-24T05:39:31.124716-06:00",
+          "bet_diamonds": 100,
+          "base_diamonds": 100,
+          "added_diamonds": 0,
+          "entry_diamonds": 100,
+          "reserved_chips": 40.0,
+          "boost_multiplier": 1,
+          "original_cap_cents": 4000,
+          "payout_rules_version": 2,
+          "wheel_contract_version": 6,
+          "wheel_diamonds_per_chip": 100,
+          "wheel_minimum_payout_chips": 1.5
+        }
+      ],
+      "enabled": true,
+      "game_state": {
+        "ok": true,
+        "bets": [
+          {
+            "playable": true,
+            "bet_chips": 1.0,
+            "cap_cents": 4000,
+            "bet_diamonds": 100
+          }
+        ],
+        "game": "crash",
+        "mode": null,
+        "pool": {
+          "rounds": 0,
+          "bank_chips": 100000.0,
+          "chips_paid": 0.0,
+          "cover_chips": 199933.9,
+          "intake_chips": 1.0,
+          "headroom_chips": 999961.0,
+          "reserved_chips": 40.0,
+          "intake_diamonds": 0,
+          "promo_wallet_chips": 99933.9,
+          "wheel_allocated_diamonds": 100
+        },
+        "config": {
+          "growth_k": 0.05,
+          "cap_fraction": 0.95,
+          "payout_version": 7,
+          "purchased_only": false,
+          "max_bet_diamonds": 5000,
+          "min_bet_diamonds": 25,
+          "diamonds_per_chip": 100,
+          "max_multiplier_cents": 2000,
+          "exposure_allowance_chips": 1000000.0,
+          "min_seconds_between_rounds": 0,
+          "max_rounds_per_player_per_day": 500
+        },
+        "frozen": false,
+        "player": {
+          "diamonds": 40090800,
+          "is_member": true,
+          "spendable": 40090800,
+          "member_chips": 66.1,
+          "rounds_today": 0,
+          "diamonds_today": 1600,
+          "seconds_until_next": 0,
+          "purchased_available": 0
+        },
+        "tables": [],
+        "club_id": "d1000000-0000-4000-8000-000000000003",
+        "host_id": "d1000000-0000-4000-8000-000000000003",
+        "available": true,
+        "cap_cents": 4000,
+        "guarantee": "standard",
+        "host_kind": "club",
+        "open_round": null,
+        "bet_diamonds": 100,
+        "plinko_table": 7,
+        "paid_diamonds": 100,
+        "payout_version": 7,
+        "crash_return_ppm": null,
+        "crash_floor_cents": 155,
+        "cashout_floor_cents": 126,
+        "minimum_payout_chips": 0.5,
+        "payout_rules_version": 2,
+        "plinko_denominations": [1, 2, 4, 5, 10, 20, 25, 50, 100],
+        "wheel_contract_version": 6,
+        "wheel_diamonds_per_chip": 100,
+        "wheel_minimum_payout_chips": 1.5
+      },
+      "contract_version": 2
+    },
+    "start": {
+      "ok": true,
+      "game": "crash",
+      "pool": {
+        "chips_paid": null
+      },
+      "bonus": {
+        "id": "5b164264-c52e-4348-8fc9-0a84a160bc78",
+        "game": "crash",
+        "award_id": "b1e2cba7-eedd-4126-b290-62a99f928e5b",
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "total_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "status": "open",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "host_id": "d1000000-0000-4000-8000-000000000003",
+      "outcome": null,
+      "award_id": "b1e2cba7-eedd-4126-b290-62a99f928e5b",
+      "balances": {
+        "diamonds": 40090800,
+        "member_chips": 66.1
+      },
+      "fairness": {
+        "nonce": 1,
+        "commit_id": "620e9df7-8514-4c14-885f-0447be2e0c3b",
+        "client_seed": "c6",
+        "server_seed_hash": "6a9cdef848c59a2994e8cf9efb3ad698d25526cab1af664dd4abab3bebfc2068"
+      },
+      "growth_k": 0.05,
+      "round_id": "1790e4f8-d7c7-417c-b93d-cc40f16c9504",
+      "bet_chips": 1.0,
+      "cap_cents": 2000,
+      "created_at": "2026-12-24T05:39:31.124716-06:00",
+      "elapsed_ms": 0,
+      "server_now": "2026-12-24T05:39:31.364672-06:00",
+      "started_at": "2026-12-24T05:39:31.364086-06:00",
+      "bet_diamonds": 100,
+      "payout_version": 7,
+      "crash_return_ppm": null,
+      "crash_floor_cents": 155,
+      "diamonds_per_chip": 100,
+      "auto_cashout_cents": 200,
+      "cashout_floor_cents": 126,
+      "minimum_payout_chips": 0.5,
+      "multiplier_now_cents": 100,
+      "payout_rules_version": 2,
+      "wheel_contract_version": 6,
+      "wheel_diamonds_per_chip": 100,
+      "wheel_minimum_payout_chips": 1.5
+    }
+  },
+  "game-mines": {
+    "end": {
+      "id": "9bb430ea-fd08-4100-8689-8f5485b5fe74",
+      "ok": true,
+      "game": "mines",
+      "mode": "6",
+      "bonus": {
+        "id": "96651baa-ed5d-4eda-927a-64174ee76c97",
+        "game": "mines",
+        "award_id": "c92d804a-94ea-48ac-b090-505a98b7d97b",
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "total_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "nonce": 2,
+      "proof": {
+        "game": "mines",
+        "mines": 6,
+        "nonce": 2,
+        "road_roll": "0",
+        "first_pick": 0,
+        "mine_cells": [3, 4, 17, 18, 21, 24],
+        "client_seed": "c6",
+        "server_seed": "4f89513d99e2f7203860094acf19136083eb69128e7a393aeb33219f64a3015c",
+        "payout_version": 9,
+        "server_seed_hash": "1140fc6d8fee0d669ba2348461ea31fe272ac6d5c867250363db199f709b0098"
+      },
+      "picked": [0],
+      "prizes": [
+        1.55, 1.5666666666666667, 1.5901960784313727, 1.6240196078431373, 1.6736274509803921,
+        1.7480392156862745, 1.8625188536953243, 2.0437782805429867, 2.3403846153846155,
+        2.844615384615385, 3.741025641025642, 5.136794871794873, 7.336904761904765,
+        11.00380952380953, 17.596380952380965, 30.790952380952408
+      ],
+      "status": "cashed",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "award_id": "c92d804a-94ea-48ac-b090-505a98b7d97b",
+      "bet_chips": 1.0,
+      "commit_id": "399eee75-3729-450a-829d-f5aec57aa04f",
+      "max_steps": 16,
+      "client_seed": "c6",
+      "bet_diamonds": 100,
+      "payout_chips": 1.55,
+      "payout_version": 9,
+      "server_seed_hash": "1140fc6d8fee0d669ba2348461ea31fe272ac6d5c867250363db199f709b0098",
+      "diamonds_per_chip": 100,
+      "minimum_payout_chips": 0.5,
+      "payout_rules_version": 2,
+      "wheel_contract_version": 6,
+      "wheel_diamonds_per_chip": 100,
+      "wheel_minimum_payout_chips": 1.5
+    },
+    "move": {
+      "id": "9bb430ea-fd08-4100-8689-8f5485b5fe74",
+      "ok": true,
+      "game": "mines",
+      "mode": "6",
+      "bonus": {
+        "id": "96651baa-ed5d-4eda-927a-64174ee76c97",
+        "game": "mines",
+        "award_id": "c92d804a-94ea-48ac-b090-505a98b7d97b",
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "total_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "nonce": 2,
+      "proof": null,
+      "picked": [0],
+      "prizes": [
+        1.55, 1.5666666666666667, 1.5901960784313727, 1.6240196078431373, 1.6736274509803921,
+        1.7480392156862745, 1.8625188536953243, 2.0437782805429867, 2.3403846153846155,
+        2.844615384615385, 3.741025641025642, 5.136794871794873, 7.336904761904765,
+        11.00380952380953, 17.596380952380965, 30.790952380952408
+      ],
+      "status": "open",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "award_id": "c92d804a-94ea-48ac-b090-505a98b7d97b",
+      "bet_chips": 1.0,
+      "commit_id": "399eee75-3729-450a-829d-f5aec57aa04f",
+      "max_steps": 16,
+      "client_seed": "c6",
+      "bet_diamonds": 100,
+      "payout_chips": 0.0,
+      "payout_version": 9,
+      "server_seed_hash": "1140fc6d8fee0d669ba2348461ea31fe272ac6d5c867250363db199f709b0098",
+      "diamonds_per_chip": 100,
+      "minimum_payout_chips": 0.5,
+      "payout_rules_version": 2,
+      "wheel_contract_version": 6,
+      "wheel_diamonds_per_chip": 100,
+      "wheel_minimum_payout_chips": 1.5
+    },
+    "spin": {
+      "ok": true,
+      "vip": true,
+      "pool": {
+        "chips_paid": 5.0,
+        "diamond_float": 3500.0
+      },
+      "bonus": {
+        "id": "c92d804a-94ea-48ac-b090-505a98b7d97b",
+        "game": "mines",
+        "club_id": "d1000000-0000-4000-8000-000000000003",
+        "cap_cents": 4000,
+        "base_diamonds": 100,
+        "entry_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "model": "wheel-v6",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "host_id": "d1000000-0000-4000-8000-000000000003",
+      "outcome": {
+        "ord": 10,
+        "game": "mines",
+        "kind": "bonus",
+        "label": "Diamond Mines",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      "spin_id": "e64bb680-6e84-4b91-a941-413b19ac6152",
+      "welcome": false,
+      "balances": {
+        "diamonds": 40091500,
+        "member_chips": 59.0
+      },
+      "fairness": {
+        "roll": 275440247010183,
+        "nonce": 10,
+        "domain": "wheel-v6",
+        "locked": [],
+        "checked": true,
+        "previous": {
+          "ord": 3,
+          "game": null,
+          "tier": "main",
+          "spin_id": "95ec72a6-c702-463b-8f56-edd7b37473b7"
+        },
+        "commit_id": "9f6aaa9b-3913-4d96-9395-3aace680d95e",
+        "client_seed": "c6",
+        "server_seed": "5e9d3ec0f24381ab6a652345d2f0a21e5fee9af30573bd1f04fe847968de422c",
+        "server_seed_hash": "da697c77a2a23f91309e11aadeb2395e4b337573e2dbe95e80dd3a345e695250"
+      },
+      "replayed": false,
+      "segments": [
+        {
+          "ord": 1,
+          "game": "plinko",
+          "kind": "bonus",
+          "label": "Diamond Plinko",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 2,
+          "game": null,
+          "kind": "chips",
+          "label": "1x Chips",
+          "amount": 1.0,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 3,
+          "game": null,
+          "kind": "chips",
+          "label": "0.5x Chips",
+          "amount": 0.5,
+          "locked": false,
+          "multiplier": 0.5,
+          "value_chips": 0.5
+        },
+        {
+          "ord": 4,
+          "game": "crash",
+          "kind": "bonus",
+          "label": "Diamond Crash",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 5,
+          "game": null,
+          "kind": "diamonds",
+          "label": "Diamonds",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 6,
+          "game": null,
+          "kind": "chips",
+          "label": "0.5x Chips",
+          "amount": 0.5,
+          "locked": false,
+          "multiplier": 0.5,
+          "value_chips": 0.5
+        },
+        {
+          "ord": 7,
+          "game": "crossing",
+          "kind": "bonus",
+          "label": "Donkey Cross",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 8,
+          "game": null,
+          "kind": "chips",
+          "label": "2x Chips",
+          "amount": 2.0,
+          "locked": false,
+          "multiplier": 2,
+          "value_chips": 2.0
+        },
+        {
+          "ord": 9,
+          "game": null,
+          "kind": "chips",
+          "label": "0.5x Chips",
+          "amount": 0.5,
+          "locked": false,
+          "multiplier": 0.5,
+          "value_chips": 0.5
+        },
+        {
+          "ord": 10,
+          "game": "mines",
+          "kind": "bonus",
+          "label": "Diamond Mines",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 11,
+          "game": null,
+          "kind": "chips",
+          "label": "3x Chips",
+          "amount": 3.0,
+          "locked": false,
+          "multiplier": 3,
+          "value_chips": 3.0
+        },
+        {
+          "ord": 12,
+          "game": null,
+          "kind": "upgrade",
+          "label": "Upgrade",
+          "amount": 200,
+          "locked": false,
+          "multiplier": 2,
+          "value_chips": 2.0
+        }
+      ],
+      "created_at": "2026-12-24T05:39:31.124716-06:00",
+      "daily_bonus": false,
+      "bonus_ticket_id": null,
+      "entry_funded_by": "player",
+      "segment_version": 6,
+      "contract_version": 6,
+      "diamonds_per_chip": 100,
+      "spin_price_diamonds": 100,
+      "entry_value_diamonds": 100,
+      "minimum_payout_chips": 0.5,
+      "payout_rules_version": 2,
+      "player_cost_diamonds": 100,
+      "minimum_bonus_payout_chips": 1.5
+    },
+    "quote": {
+      "ok": true,
+      "award": {
+        "id": "c92d804a-94ea-48ac-b090-505a98b7d97b",
+        "game": "mines",
+        "result": null,
+        "status": "pending",
+        "club_id": "d1000000-0000-4000-8000-000000000003",
+        "cap_cents": 4000,
+        "commit_id": null,
+        "won_order": 1798112371124716.0,
+        "created_at": "2026-12-24T05:39:31.124716-06:00",
+        "bet_diamonds": 100,
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "reserved_chips": 40.0,
+        "boost_multiplier": 1,
+        "original_cap_cents": 4000,
+        "payout_rules_version": 2,
+        "wheel_contract_version": 6,
+        "wheel_diamonds_per_chip": 100,
+        "wheel_minimum_payout_chips": 1.5
+      },
+      "awards": [
+        {
+          "id": "c92d804a-94ea-48ac-b090-505a98b7d97b",
+          "game": "mines",
+          "result": null,
+          "status": "pending",
+          "club_id": "d1000000-0000-4000-8000-000000000003",
+          "cap_cents": 4000,
+          "commit_id": null,
+          "won_order": 1798112371124716.0,
+          "created_at": "2026-12-24T05:39:31.124716-06:00",
+          "bet_diamonds": 100,
+          "base_diamonds": 100,
+          "added_diamonds": 0,
+          "entry_diamonds": 100,
+          "reserved_chips": 40.0,
+          "boost_multiplier": 1,
+          "original_cap_cents": 4000,
+          "payout_rules_version": 2,
+          "wheel_contract_version": 6,
+          "wheel_diamonds_per_chip": 100,
+          "wheel_minimum_payout_chips": 1.5
+        }
+      ],
+      "enabled": true,
+      "game_state": {
+        "ok": true,
+        "bets": [
+          {
+            "playable": true,
+            "bet_chips": 1.0,
+            "cap_cents": 4000,
+            "bet_diamonds": 100
+          }
+        ],
+        "game": "mines",
+        "mode": "6",
+        "frozen": false,
+        "prizes": [
+          1.55, 1.5666666666666667, 1.5901960784313727, 1.6240196078431373, 1.6736274509803921,
+          1.7480392156862745, 1.8625188536953243, 2.0437782805429867, 2.3403846153846155,
+          2.844615384615385, 3.741025641025642, 5.136794871794873, 7.336904761904765,
+          11.00380952380953, 17.596380952380965, 30.790952380952408
+        ],
+        "reason": null,
+        "club_id": "d1000000-0000-4000-8000-000000000003",
+        "history": [
+          {
+            "id": "90edddaa-6914-45be-b34b-dbed9b4e6ead",
+            "ok": true,
+            "game": "mines",
+            "mode": "6",
+            "nonce": 1,
+            "proof": {
+              "game": "mines",
+              "mines": 6,
+              "nonce": 1,
+              "road_roll": "0",
+              "first_pick": 0,
+              "mine_cells": [1, 2, 6, 17, 22, 23],
+              "client_seed": "historical-v4-transition",
+              "server_seed": "d472421324f9ae614bc30e880b094273d9c39b6dd0ae5cd777762c743f4e6c09",
+              "payout_version": 4,
+              "server_seed_hash": "8b4e905ed7e87ca61ca1989a3e472d118a4948877ed52c3d78c42614634fb962"
+            },
+            "picked": [0],
+            "prizes": [
+              20.0, 22.5, 26.029411764705884, 31.102941176470587, 38.544117647058826,
+              49.705882352941174, 66.87782805429865, 94.06674208144797, 138.55769230769232,
+              214.19230769230768, 348.65384615384613, 600.7692307692307, 1105.0, 2197.5, 4819.5
+            ],
+            "status": "cashed",
+            "club_id": "d1000000-0000-4000-8000-000000000003",
+            "bet_chips": 25.0,
+            "commit_id": "ebe3efca-3548-4241-b6d0-a56e340eef82",
+            "max_steps": 15,
+            "client_seed": "historical-v4-transition",
+            "bet_diamonds": 2500,
+            "payout_chips": 20.0,
+            "payout_version": 4,
+            "server_seed_hash": "8b4e905ed7e87ca61ca1989a3e472d118a4948877ed52c3d78c42614634fb962",
+            "diamonds_per_chip": 100,
+            "minimum_payout_chips": 12.5
+          }
+        ],
+        "diamonds": 40091500,
+        "available": true,
+        "cap_cents": 4000,
+        "guarantee": "standard",
+        "is_member": true,
+        "max_steps": 16,
+        "open_round": null,
+        "daily_limit": 500,
+        "bet_diamonds": 100,
+        "member_chips": 59.0,
+        "plinko_table": 7,
+        "rounds_today": 0,
+        "paid_diamonds": 100,
+        "diamonds_today": 900,
+        "payout_version": 9,
+        "crash_return_ppm": null,
+        "crash_floor_cents": 110,
+        "diamonds_per_chip": 100,
+        "seconds_until_next": 0,
+        "cashout_floor_cents": 111,
+        "minimum_payout_chips": 0.5,
+        "payout_rules_version": 2,
+        "plinko_denominations": [1, 2, 4, 5, 10, 20, 25, 50, 100],
+        "wheel_contract_version": 6,
+        "wheel_diamonds_per_chip": 100,
+        "wheel_minimum_payout_chips": 1.5
+      },
+      "contract_version": 2
+    },
+    "start": {
+      "id": "9bb430ea-fd08-4100-8689-8f5485b5fe74",
+      "ok": true,
+      "game": "mines",
+      "mode": "6",
+      "bonus": {
+        "id": "96651baa-ed5d-4eda-927a-64174ee76c97",
+        "game": "mines",
+        "award_id": "c92d804a-94ea-48ac-b090-505a98b7d97b",
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "total_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "nonce": 2,
+      "proof": null,
+      "picked": [],
+      "prizes": [
+        1.55, 1.5666666666666667, 1.5901960784313727, 1.6240196078431373, 1.6736274509803921,
+        1.7480392156862745, 1.8625188536953243, 2.0437782805429867, 2.3403846153846155,
+        2.844615384615385, 3.741025641025642, 5.136794871794873, 7.336904761904765,
+        11.00380952380953, 17.596380952380965, 30.790952380952408
+      ],
+      "status": "open",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "award_id": "c92d804a-94ea-48ac-b090-505a98b7d97b",
+      "bet_chips": 1.0,
+      "commit_id": "399eee75-3729-450a-829d-f5aec57aa04f",
+      "max_steps": 16,
+      "client_seed": "c6",
+      "bet_diamonds": 100,
+      "payout_chips": 0.0,
+      "payout_version": 9,
+      "server_seed_hash": "1140fc6d8fee0d669ba2348461ea31fe272ac6d5c867250363db199f709b0098",
+      "diamonds_per_chip": 100,
+      "minimum_payout_chips": 0.5,
+      "payout_rules_version": 2,
+      "wheel_contract_version": 6,
+      "wheel_diamonds_per_chip": 100,
+      "wheel_minimum_payout_chips": 1.5
+    }
+  },
+  "bonus-crash": {
+    "ok": true,
+    "vip": true,
+    "pool": {
+      "chips_paid": 7.5,
+      "diamond_float": 4200.0
+    },
+    "bonus": {
+      "id": "b1e2cba7-eedd-4126-b290-62a99f928e5b",
+      "game": "crash",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "cap_cents": 4000,
+      "base_diamonds": 100,
+      "entry_diamonds": 100,
+      "boost_multiplier": 1
+    },
+    "model": "wheel-v6",
+    "club_id": "d1000000-0000-4000-8000-000000000003",
+    "host_id": "d1000000-0000-4000-8000-000000000003",
+    "outcome": {
+      "ord": 4,
+      "game": "crash",
+      "kind": "bonus",
+      "label": "Diamond Crash",
+      "amount": 100,
+      "locked": false,
+      "multiplier": 1,
+      "value_chips": 1.0
+    },
+    "spin_id": "b0ef9990-7ed9-433f-a658-40d75b3701b8",
+    "welcome": false,
+    "balances": {
+      "diamonds": 40090800,
+      "member_chips": 66.1
+    },
+    "fairness": {
+      "roll": 120878537193458,
+      "nonce": 17,
+      "domain": "wheel-v6",
+      "locked": [],
+      "checked": true,
+      "previous": {
+        "ord": 1,
+        "game": "plinko",
+        "tier": "main",
+        "spin_id": "034ca327-e586-4be5-8e90-5c5bca282030"
+      },
+      "commit_id": "16e71882-6d08-4db4-8eef-7389fa0c0977",
+      "client_seed": "c6",
+      "server_seed": "109760ff73d51abdbba7b393c2336843ced3d7c2d56c4cb52181d0874aada156",
+      "server_seed_hash": "01ee23f39e952204c4c6c552234897b26649b9030868b82c3215be2571a2e63d"
+    },
+    "replayed": false,
+    "segments": [
+      {
+        "ord": 1,
+        "game": "plinko",
+        "kind": "bonus",
+        "label": "Diamond Plinko",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 2,
+        "game": null,
+        "kind": "chips",
+        "label": "1x Chips",
+        "amount": 1.0,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 3,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 4,
+        "game": "crash",
+        "kind": "bonus",
+        "label": "Diamond Crash",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 5,
+        "game": null,
+        "kind": "diamonds",
+        "label": "Diamonds",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 6,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 7,
+        "game": "crossing",
+        "kind": "bonus",
+        "label": "Donkey Cross",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 8,
+        "game": null,
+        "kind": "chips",
+        "label": "2x Chips",
+        "amount": 2.0,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      },
+      {
+        "ord": 9,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 10,
+        "game": "mines",
+        "kind": "bonus",
+        "label": "Diamond Mines",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 11,
+        "game": null,
+        "kind": "chips",
+        "label": "3x Chips",
+        "amount": 3.0,
+        "locked": false,
+        "multiplier": 3,
+        "value_chips": 3.0
+      },
+      {
+        "ord": 12,
+        "game": null,
+        "kind": "upgrade",
+        "label": "Upgrade",
+        "amount": 200,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      }
+    ],
+    "created_at": "2026-12-24T05:39:31.124716-06:00",
+    "daily_bonus": false,
+    "bonus_ticket_id": null,
+    "entry_funded_by": "player",
+    "segment_version": 6,
+    "contract_version": 6,
+    "diamonds_per_chip": 100,
+    "spin_price_diamonds": 100,
+    "entry_value_diamonds": 100,
+    "minimum_payout_chips": 0.5,
+    "payout_rules_version": 2,
+    "player_cost_diamonds": 100,
+    "minimum_bonus_payout_chips": 1.5
+  },
+  "bonus-mines": {
+    "ok": true,
+    "vip": true,
+    "pool": {
+      "chips_paid": 5.0,
+      "diamond_float": 3500.0
+    },
+    "bonus": {
+      "id": "c92d804a-94ea-48ac-b090-505a98b7d97b",
+      "game": "mines",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "cap_cents": 4000,
+      "base_diamonds": 100,
+      "entry_diamonds": 100,
+      "boost_multiplier": 1
+    },
+    "model": "wheel-v6",
+    "club_id": "d1000000-0000-4000-8000-000000000003",
+    "host_id": "d1000000-0000-4000-8000-000000000003",
+    "outcome": {
+      "ord": 10,
+      "game": "mines",
+      "kind": "bonus",
+      "label": "Diamond Mines",
+      "amount": 100,
+      "locked": false,
+      "multiplier": 1,
+      "value_chips": 1.0
+    },
+    "spin_id": "e64bb680-6e84-4b91-a941-413b19ac6152",
+    "welcome": false,
+    "balances": {
+      "diamonds": 40091500,
+      "member_chips": 59.0
+    },
+    "fairness": {
+      "roll": 275440247010183,
+      "nonce": 10,
+      "domain": "wheel-v6",
+      "locked": [],
+      "checked": true,
+      "previous": {
+        "ord": 3,
+        "game": null,
+        "tier": "main",
+        "spin_id": "95ec72a6-c702-463b-8f56-edd7b37473b7"
+      },
+      "commit_id": "9f6aaa9b-3913-4d96-9395-3aace680d95e",
+      "client_seed": "c6",
+      "server_seed": "5e9d3ec0f24381ab6a652345d2f0a21e5fee9af30573bd1f04fe847968de422c",
+      "server_seed_hash": "da697c77a2a23f91309e11aadeb2395e4b337573e2dbe95e80dd3a345e695250"
+    },
+    "replayed": false,
+    "segments": [
+      {
+        "ord": 1,
+        "game": "plinko",
+        "kind": "bonus",
+        "label": "Diamond Plinko",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 2,
+        "game": null,
+        "kind": "chips",
+        "label": "1x Chips",
+        "amount": 1.0,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 3,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 4,
+        "game": "crash",
+        "kind": "bonus",
+        "label": "Diamond Crash",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 5,
+        "game": null,
+        "kind": "diamonds",
+        "label": "Diamonds",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 6,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 7,
+        "game": "crossing",
+        "kind": "bonus",
+        "label": "Donkey Cross",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 8,
+        "game": null,
+        "kind": "chips",
+        "label": "2x Chips",
+        "amount": 2.0,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      },
+      {
+        "ord": 9,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 10,
+        "game": "mines",
+        "kind": "bonus",
+        "label": "Diamond Mines",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 11,
+        "game": null,
+        "kind": "chips",
+        "label": "3x Chips",
+        "amount": 3.0,
+        "locked": false,
+        "multiplier": 3,
+        "value_chips": 3.0
+      },
+      {
+        "ord": 12,
+        "game": null,
+        "kind": "upgrade",
+        "label": "Upgrade",
+        "amount": 200,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      }
+    ],
+    "created_at": "2026-12-24T05:39:31.124716-06:00",
+    "daily_bonus": false,
+    "bonus_ticket_id": null,
+    "entry_funded_by": "player",
+    "segment_version": 6,
+    "contract_version": 6,
+    "diamonds_per_chip": 100,
+    "spin_price_diamonds": 100,
+    "entry_value_diamonds": 100,
+    "minimum_payout_chips": 0.5,
+    "payout_rules_version": 2,
+    "player_cost_diamonds": 100,
+    "minimum_bonus_payout_chips": 1.5
+  },
+  "game-plinko": {
+    "end": {
+      "id": "8f624835-3249-4827-b0aa-de63422aa23c",
+      "ok": true,
+      "game": "plinko",
+      "bonus": {
+        "id": "8f624835-3249-4827-b0aa-de63422aa23c",
+        "game": "plinko",
+        "award_id": "7050fa7f-d1bc-42c3-b1c9-89ab69e55313",
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "total_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "drops": [
+        {
+          "slot": 8,
+          "index": 0,
+          "path_bits": 26026,
+          "payout_chips": 1.0,
+          "multiplier_cents": 100
+        }
+      ],
+      "nonce": 1,
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "award_id": "7050fa7f-d1bc-42c3-b1c9-89ab69e55313",
+      "commit_id": "5fbb016d-9c3c-43f4-ae0e-190fbefc46a3",
+      "drop_count": 1,
+      "table_name": "Diamond",
+      "client_seed": "c6",
+      "server_seed": "f2c0f88e65516eebd991853814554a189be6e0827d53c15d0d57bfc28763934d",
+      "bet_diamonds": 100,
+      "payout_chips": 1.5,
+      "paid_diamonds": 100,
+      "table_version": 7,
+      "payout_version": 4,
+      "server_seed_hash": "bebfa18f134e79c110a32a791dfa30fb1f4d922327b52fb58a80a32651960478",
+      "diamonds_per_chip": 100,
+      "diamonds_per_drop": 100,
+      "multipliers_cents": [
+        2000, 500, 200, 140, 125, 110, 105, 102, 100, 102, 105, 110, 125, 140, 200, 500, 2000
+      ],
+      "minimum_payout_chips": 0.5,
+      "payout_rules_version": 2,
+      "wheel_contract_version": 6,
+      "wheel_diamonds_per_chip": 100,
+      "wheel_minimum_payout_chips": 1.5
+    },
+    "spin": {
+      "ok": true,
+      "vip": true,
+      "pool": {
+        "chips_paid": 4.5,
+        "diamond_float": 3300.0
+      },
+      "bonus": {
+        "id": "7050fa7f-d1bc-42c3-b1c9-89ab69e55313",
+        "game": "plinko",
+        "club_id": "d1000000-0000-4000-8000-000000000003",
+        "cap_cents": 4000,
+        "base_diamonds": 100,
+        "entry_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "model": "wheel-v6",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "host_id": "d1000000-0000-4000-8000-000000000003",
+      "outcome": {
+        "ord": 1,
+        "game": "plinko",
+        "kind": "bonus",
+        "label": "Diamond Plinko",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      "spin_id": "9153e607-e72c-4405-938f-8b15dca8e616",
+      "welcome": false,
+      "balances": {
+        "diamonds": 40091700,
+        "member_chips": 57.0
+      },
+      "fairness": {
+        "roll": 9228739089822,
+        "nonce": 8,
+        "domain": "wheel-v6",
+        "locked": [],
+        "checked": true,
+        "previous": {
+          "ord": 9,
+          "game": null,
+          "tier": "main",
+          "spin_id": "4c0aa82a-f2d9-497a-81de-eda08a296730"
+        },
+        "commit_id": "79c68180-f02c-4315-be01-0b2eded05f6f",
+        "client_seed": "c6",
+        "server_seed": "6b9669a7518f93da5150da74af62364ab410a868f64712ae015383a32a18d59d",
+        "server_seed_hash": "1d32541b7808f95f8c6ccdabf675fb89c66c4274bf11c21515f5685f809b466b"
+      },
+      "replayed": false,
+      "segments": [
+        {
+          "ord": 1,
+          "game": "plinko",
+          "kind": "bonus",
+          "label": "Diamond Plinko",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 2,
+          "game": null,
+          "kind": "chips",
+          "label": "1x Chips",
+          "amount": 1.0,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 3,
+          "game": null,
+          "kind": "chips",
+          "label": "0.5x Chips",
+          "amount": 0.5,
+          "locked": false,
+          "multiplier": 0.5,
+          "value_chips": 0.5
+        },
+        {
+          "ord": 4,
+          "game": "crash",
+          "kind": "bonus",
+          "label": "Diamond Crash",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 5,
+          "game": null,
+          "kind": "diamonds",
+          "label": "Diamonds",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 6,
+          "game": null,
+          "kind": "chips",
+          "label": "0.5x Chips",
+          "amount": 0.5,
+          "locked": false,
+          "multiplier": 0.5,
+          "value_chips": 0.5
+        },
+        {
+          "ord": 7,
+          "game": "crossing",
+          "kind": "bonus",
+          "label": "Donkey Cross",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 8,
+          "game": null,
+          "kind": "chips",
+          "label": "2x Chips",
+          "amount": 2.0,
+          "locked": false,
+          "multiplier": 2,
+          "value_chips": 2.0
+        },
+        {
+          "ord": 9,
+          "game": null,
+          "kind": "chips",
+          "label": "0.5x Chips",
+          "amount": 0.5,
+          "locked": false,
+          "multiplier": 0.5,
+          "value_chips": 0.5
+        },
+        {
+          "ord": 10,
+          "game": "mines",
+          "kind": "bonus",
+          "label": "Diamond Mines",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 11,
+          "game": null,
+          "kind": "chips",
+          "label": "3x Chips",
+          "amount": 3.0,
+          "locked": false,
+          "multiplier": 3,
+          "value_chips": 3.0
+        },
+        {
+          "ord": 12,
+          "game": null,
+          "kind": "upgrade",
+          "label": "Upgrade",
+          "amount": 200,
+          "locked": false,
+          "multiplier": 2,
+          "value_chips": 2.0
+        }
+      ],
+      "created_at": "2026-12-24T05:39:31.124716-06:00",
+      "daily_bonus": false,
+      "bonus_ticket_id": null,
+      "entry_funded_by": "player",
+      "segment_version": 6,
+      "contract_version": 6,
+      "diamonds_per_chip": 100,
+      "spin_price_diamonds": 100,
+      "entry_value_diamonds": 100,
+      "minimum_payout_chips": 0.5,
+      "payout_rules_version": 2,
+      "player_cost_diamonds": 100,
+      "minimum_bonus_payout_chips": 1.5
+    },
+    "quote": {
+      "ok": true,
+      "award": {
+        "id": "7050fa7f-d1bc-42c3-b1c9-89ab69e55313",
+        "game": "plinko",
+        "result": null,
+        "status": "pending",
+        "club_id": "d1000000-0000-4000-8000-000000000003",
+        "cap_cents": 4000,
+        "commit_id": null,
+        "won_order": 1798112371124716.0,
+        "created_at": "2026-12-24T05:39:31.124716-06:00",
+        "bet_diamonds": 100,
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "reserved_chips": 40.0,
+        "boost_multiplier": 1,
+        "original_cap_cents": 4000,
+        "payout_rules_version": 2,
+        "wheel_contract_version": 6,
+        "wheel_diamonds_per_chip": 100,
+        "wheel_minimum_payout_chips": 1.5
+      },
+      "awards": [
+        {
+          "id": "7050fa7f-d1bc-42c3-b1c9-89ab69e55313",
+          "game": "plinko",
+          "result": null,
+          "status": "pending",
+          "club_id": "d1000000-0000-4000-8000-000000000003",
+          "cap_cents": 4000,
+          "commit_id": null,
+          "won_order": 1798112371124716.0,
+          "created_at": "2026-12-24T05:39:31.124716-06:00",
+          "bet_diamonds": 100,
+          "base_diamonds": 100,
+          "added_diamonds": 0,
+          "entry_diamonds": 100,
+          "reserved_chips": 40.0,
+          "boost_multiplier": 1,
+          "original_cap_cents": 4000,
+          "payout_rules_version": 2,
+          "wheel_contract_version": 6,
+          "wheel_diamonds_per_chip": 100,
+          "wheel_minimum_payout_chips": 1.5
+        }
+      ],
+      "enabled": true,
+      "game_state": {
+        "ok": true,
+        "bets": [
+          {
+            "playable": true,
+            "bet_chips": 1.0,
+            "cap_cents": 4000,
+            "bet_diamonds": 100
+          }
+        ],
+        "game": "plinko",
+        "mode": null,
+        "pool": {
+          "rounds": 0,
+          "bank_chips": 100000.0,
+          "chips_paid": 0.0,
+          "cover_chips": 199943.0,
+          "intake_chips": 1.0,
+          "headroom_chips": 999961.0,
+          "reserved_chips": 40.0,
+          "intake_diamonds": 0,
+          "promo_wallet_chips": 99943.0,
+          "wheel_allocated_diamonds": 100
+        },
+        "config": {
+          "growth_k": 0.12,
+          "cap_fraction": 0.95,
+          "payout_version": null,
+          "purchased_only": false,
+          "max_bet_diamonds": 5000,
+          "min_bet_diamonds": 25,
+          "diamonds_per_chip": 100,
+          "max_multiplier_cents": 2000,
+          "exposure_allowance_chips": 1000000.0,
+          "min_seconds_between_rounds": 0,
+          "max_rounds_per_player_per_day": 500
+        },
+        "frozen": false,
+        "player": {
+          "diamonds": 40091700,
+          "is_member": true,
+          "spendable": 40091700,
+          "member_chips": 57.0,
+          "rounds_today": 0,
+          "diamonds_today": 700,
+          "seconds_until_next": 0,
+          "purchased_available": 0
+        },
+        "tables": [
+          {
+            "name": "Diamond",
+            "rows": 16,
+            "version": 7,
+            "available": true,
+            "multipliers_cents": [
+              2000, 500, 200, 140, 125, 110, 105, 102, 100, 102, 105, 110, 125, 140, 200, 500, 2000
+            ],
+            "max_multiplier_cents": 2000
+          }
+        ],
+        "club_id": "d1000000-0000-4000-8000-000000000003",
+        "host_id": "d1000000-0000-4000-8000-000000000003",
+        "available": true,
+        "cap_cents": 4000,
+        "guarantee": "standard",
+        "host_kind": "club",
+        "open_round": null,
+        "bet_diamonds": 100,
+        "plinko_table": 7,
+        "paid_diamonds": 100,
+        "payout_version": 4,
+        "crash_return_ppm": null,
+        "crash_floor_cents": 110,
+        "cashout_floor_cents": 111,
+        "minimum_payout_chips": 0.5,
+        "payout_rules_version": 2,
+        "plinko_denominations": [1, 2, 4, 5, 10, 20, 25, 50, 100],
+        "wheel_contract_version": 6,
+        "wheel_diamonds_per_chip": 100,
+        "wheel_minimum_payout_chips": 1.5
+      },
+      "contract_version": 2
+    },
+    "start": {
+      "id": "8f624835-3249-4827-b0aa-de63422aa23c",
+      "ok": true,
+      "game": "plinko",
+      "bonus": {
+        "id": "8f624835-3249-4827-b0aa-de63422aa23c",
+        "game": "plinko",
+        "award_id": "7050fa7f-d1bc-42c3-b1c9-89ab69e55313",
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "total_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "drops": [
+        {
+          "slot": 8,
+          "index": 0,
+          "path_bits": 26026,
+          "payout_chips": 1.0,
+          "multiplier_cents": 100
+        }
+      ],
+      "nonce": 1,
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "award_id": "7050fa7f-d1bc-42c3-b1c9-89ab69e55313",
+      "commit_id": "5fbb016d-9c3c-43f4-ae0e-190fbefc46a3",
+      "drop_count": 1,
+      "table_name": "Diamond",
+      "client_seed": "c6",
+      "server_seed": "f2c0f88e65516eebd991853814554a189be6e0827d53c15d0d57bfc28763934d",
+      "bet_diamonds": 100,
+      "payout_chips": 1.5,
+      "paid_diamonds": 100,
+      "table_version": 7,
+      "payout_version": 4,
+      "server_seed_hash": "bebfa18f134e79c110a32a791dfa30fb1f4d922327b52fb58a80a32651960478",
+      "diamonds_per_chip": 100,
+      "diamonds_per_drop": 100,
+      "multipliers_cents": [
+        2000, 500, 200, 140, 125, 110, 105, 102, 100, 102, 105, 110, 125, 140, 200, 500, 2000
+      ],
+      "minimum_payout_chips": 0.5,
+      "payout_rules_version": 2,
+      "wheel_contract_version": 6,
+      "wheel_diamonds_per_chip": 100,
+      "wheel_minimum_payout_chips": 1.5
+    }
+  },
+  "bonus-plinko": {
+    "ok": true,
+    "vip": true,
+    "pool": {
+      "chips_paid": 4.5,
+      "diamond_float": 3300.0
+    },
+    "bonus": {
+      "id": "7050fa7f-d1bc-42c3-b1c9-89ab69e55313",
+      "game": "plinko",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "cap_cents": 4000,
+      "base_diamonds": 100,
+      "entry_diamonds": 100,
+      "boost_multiplier": 1
+    },
+    "model": "wheel-v6",
+    "club_id": "d1000000-0000-4000-8000-000000000003",
+    "host_id": "d1000000-0000-4000-8000-000000000003",
+    "outcome": {
+      "ord": 1,
+      "game": "plinko",
+      "kind": "bonus",
+      "label": "Diamond Plinko",
+      "amount": 100,
+      "locked": false,
+      "multiplier": 1,
+      "value_chips": 1.0
+    },
+    "spin_id": "9153e607-e72c-4405-938f-8b15dca8e616",
+    "welcome": false,
+    "balances": {
+      "diamonds": 40091700,
+      "member_chips": 57.0
+    },
+    "fairness": {
+      "roll": 9228739089822,
+      "nonce": 8,
+      "domain": "wheel-v6",
+      "locked": [],
+      "checked": true,
+      "previous": {
+        "ord": 9,
+        "game": null,
+        "tier": "main",
+        "spin_id": "4c0aa82a-f2d9-497a-81de-eda08a296730"
+      },
+      "commit_id": "79c68180-f02c-4315-be01-0b2eded05f6f",
+      "client_seed": "c6",
+      "server_seed": "6b9669a7518f93da5150da74af62364ab410a868f64712ae015383a32a18d59d",
+      "server_seed_hash": "1d32541b7808f95f8c6ccdabf675fb89c66c4274bf11c21515f5685f809b466b"
+    },
+    "replayed": false,
+    "segments": [
+      {
+        "ord": 1,
+        "game": "plinko",
+        "kind": "bonus",
+        "label": "Diamond Plinko",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 2,
+        "game": null,
+        "kind": "chips",
+        "label": "1x Chips",
+        "amount": 1.0,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 3,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 4,
+        "game": "crash",
+        "kind": "bonus",
+        "label": "Diamond Crash",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 5,
+        "game": null,
+        "kind": "diamonds",
+        "label": "Diamonds",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 6,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 7,
+        "game": "crossing",
+        "kind": "bonus",
+        "label": "Donkey Cross",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 8,
+        "game": null,
+        "kind": "chips",
+        "label": "2x Chips",
+        "amount": 2.0,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      },
+      {
+        "ord": 9,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 10,
+        "game": "mines",
+        "kind": "bonus",
+        "label": "Diamond Mines",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 11,
+        "game": null,
+        "kind": "chips",
+        "label": "3x Chips",
+        "amount": 3.0,
+        "locked": false,
+        "multiplier": 3,
+        "value_chips": 3.0
+      },
+      {
+        "ord": 12,
+        "game": null,
+        "kind": "upgrade",
+        "label": "Upgrade",
+        "amount": 200,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      }
+    ],
+    "created_at": "2026-12-24T05:39:31.124716-06:00",
+    "daily_bonus": false,
+    "bonus_ticket_id": null,
+    "entry_funded_by": "player",
+    "segment_version": 6,
+    "contract_version": 6,
+    "diamonds_per_chip": 100,
+    "spin_price_diamonds": 100,
+    "entry_value_diamonds": 100,
+    "minimum_payout_chips": 0.5,
+    "payout_rules_version": 2,
+    "player_cost_diamonds": 100,
+    "minimum_bonus_payout_chips": 1.5
+  },
+  "game-crossing": {
+    "end": {
+      "id": "32a72882-d21b-4a94-99c4-9368e6106169",
+      "ok": true,
+      "game": "crossing",
+      "mode": "road",
+      "bonus": {
+        "id": "c3bd8cef-8274-4351-ac62-bffacaaa0bf2",
+        "game": "crossing",
+        "award_id": "b6cd8b7c-2812-40b2-815c-4ef2039bec5e",
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "total_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "nonce": 3,
+      "proof": {
+        "game": "crossing",
+        "coins": [
+          true,
+          true,
+          true,
+          true,
+          false,
+          false,
+          false,
+          false,
+          true,
+          false,
+          true,
+          false,
+          true
+        ],
+        "mines": 0,
+        "nonce": 3,
+        "road_end": 4,
+        "road_roll": "0",
+        "first_pick": null,
+        "mine_cells": [],
+        "client_seed": "c6",
+        "server_seed": "c42749ac172410f7bf95405ed5147b196152efc7aed0cd279b78301ac3d81ab1",
+        "payout_version": 8,
+        "server_seed_hash": "ec9d2b2983c0018fe72a4145aacb1965a8f7430539645c66c5330b0e76d50a6c"
+      },
+      "picked": [0],
+      "prizes": [
+        1.55, 1.5571428571428572, 1.5653061224489797, 1.5746355685131195, 1.6492711370262392,
+        1.7985422740524781, 2.0970845481049563, 2.6941690962099125, 3.888338192419825,
+        5.82667638483965, 8.7333527696793, 13.0967055393586, 19.6434110787172
+      ],
+      "status": "cashed",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "award_id": "b6cd8b7c-2812-40b2-815c-4ef2039bec5e",
+      "bet_chips": 1.0,
+      "commit_id": "5d98d26f-b45c-4fe8-a444-19958af19aea",
+      "max_steps": 13,
+      "client_seed": "c6",
+      "bet_diamonds": 100,
+      "payout_chips": 1.55,
+      "payout_version": 8,
+      "server_seed_hash": "ec9d2b2983c0018fe72a4145aacb1965a8f7430539645c66c5330b0e76d50a6c",
+      "diamonds_per_chip": 100,
+      "minimum_payout_chips": 1.5,
+      "payout_rules_version": 2,
+      "wheel_contract_version": 6,
+      "wheel_diamonds_per_chip": 100,
+      "wheel_minimum_payout_chips": 1.5
+    },
+    "move": {
+      "id": "32a72882-d21b-4a94-99c4-9368e6106169",
+      "ok": true,
+      "game": "crossing",
+      "mode": "road",
+      "bonus": {
+        "id": "c3bd8cef-8274-4351-ac62-bffacaaa0bf2",
+        "game": "crossing",
+        "award_id": "b6cd8b7c-2812-40b2-815c-4ef2039bec5e",
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "total_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "nonce": 3,
+      "proof": null,
+      "picked": [0],
+      "prizes": [
+        1.55, 1.5571428571428572, 1.5653061224489797, 1.5746355685131195, 1.6492711370262392,
+        1.7985422740524781, 2.0970845481049563, 2.6941690962099125, 3.888338192419825,
+        5.82667638483965, 8.7333527696793, 13.0967055393586, 19.6434110787172
+      ],
+      "status": "open",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "award_id": "b6cd8b7c-2812-40b2-815c-4ef2039bec5e",
+      "bet_chips": 1.0,
+      "commit_id": "5d98d26f-b45c-4fe8-a444-19958af19aea",
+      "max_steps": 13,
+      "client_seed": "c6",
+      "bet_diamonds": 100,
+      "payout_chips": 0.0,
+      "payout_version": 8,
+      "server_seed_hash": "ec9d2b2983c0018fe72a4145aacb1965a8f7430539645c66c5330b0e76d50a6c",
+      "diamonds_per_chip": 100,
+      "minimum_payout_chips": 1.5,
+      "payout_rules_version": 2,
+      "wheel_contract_version": 6,
+      "wheel_diamonds_per_chip": 100,
+      "wheel_minimum_payout_chips": 1.5
+    },
+    "spin": {
+      "ok": true,
+      "vip": true,
+      "pool": {
+        "chips_paid": 5.0,
+        "diamond_float": 3600.0
+      },
+      "bonus": {
+        "id": "b6cd8b7c-2812-40b2-815c-4ef2039bec5e",
+        "game": "crossing",
+        "club_id": "d1000000-0000-4000-8000-000000000003",
+        "cap_cents": 4000,
+        "base_diamonds": 100,
+        "entry_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "model": "wheel-v6",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "host_id": "d1000000-0000-4000-8000-000000000003",
+      "outcome": {
+        "ord": 7,
+        "game": "crossing",
+        "kind": "bonus",
+        "label": "Donkey Cross",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      "spin_id": "c1ce3063-fdbe-4417-a782-c471015e0974",
+      "welcome": false,
+      "balances": {
+        "diamonds": 40091400,
+        "member_chips": 60.55
+      },
+      "fairness": {
+        "roll": 229758791261200,
+        "nonce": 11,
+        "domain": "wheel-v6",
+        "locked": [],
+        "checked": true,
+        "previous": {
+          "ord": 10,
+          "game": "mines",
+          "tier": "main",
+          "spin_id": "e64bb680-6e84-4b91-a941-413b19ac6152"
+        },
+        "commit_id": "ced6d988-8860-40fd-9fdd-b6cba3cb1c00",
+        "client_seed": "c6",
+        "server_seed": "36146e3c7270d8229e52e72f8d1a324ec79edd60ae60fed63cdf6b06ba9bb6ee",
+        "server_seed_hash": "c109dbe9649017a669b409a16fdf73fca895cb7a8c3431528ba1d4325f3ce09e"
+      },
+      "replayed": false,
+      "segments": [
+        {
+          "ord": 1,
+          "game": "plinko",
+          "kind": "bonus",
+          "label": "Diamond Plinko",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 2,
+          "game": null,
+          "kind": "chips",
+          "label": "1x Chips",
+          "amount": 1.0,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 3,
+          "game": null,
+          "kind": "chips",
+          "label": "0.5x Chips",
+          "amount": 0.5,
+          "locked": false,
+          "multiplier": 0.5,
+          "value_chips": 0.5
+        },
+        {
+          "ord": 4,
+          "game": "crash",
+          "kind": "bonus",
+          "label": "Diamond Crash",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 5,
+          "game": null,
+          "kind": "diamonds",
+          "label": "Diamonds",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 6,
+          "game": null,
+          "kind": "chips",
+          "label": "0.5x Chips",
+          "amount": 0.5,
+          "locked": false,
+          "multiplier": 0.5,
+          "value_chips": 0.5
+        },
+        {
+          "ord": 7,
+          "game": "crossing",
+          "kind": "bonus",
+          "label": "Donkey Cross",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 8,
+          "game": null,
+          "kind": "chips",
+          "label": "2x Chips",
+          "amount": 2.0,
+          "locked": false,
+          "multiplier": 2,
+          "value_chips": 2.0
+        },
+        {
+          "ord": 9,
+          "game": null,
+          "kind": "chips",
+          "label": "0.5x Chips",
+          "amount": 0.5,
+          "locked": false,
+          "multiplier": 0.5,
+          "value_chips": 0.5
+        },
+        {
+          "ord": 10,
+          "game": "mines",
+          "kind": "bonus",
+          "label": "Diamond Mines",
+          "amount": 100,
+          "locked": false,
+          "multiplier": 1,
+          "value_chips": 1.0
+        },
+        {
+          "ord": 11,
+          "game": null,
+          "kind": "chips",
+          "label": "3x Chips",
+          "amount": 3.0,
+          "locked": false,
+          "multiplier": 3,
+          "value_chips": 3.0
+        },
+        {
+          "ord": 12,
+          "game": null,
+          "kind": "upgrade",
+          "label": "Upgrade",
+          "amount": 200,
+          "locked": false,
+          "multiplier": 2,
+          "value_chips": 2.0
+        }
+      ],
+      "created_at": "2026-12-24T05:39:31.124716-06:00",
+      "daily_bonus": false,
+      "bonus_ticket_id": null,
+      "entry_funded_by": "player",
+      "segment_version": 6,
+      "contract_version": 6,
+      "diamonds_per_chip": 100,
+      "spin_price_diamonds": 100,
+      "entry_value_diamonds": 100,
+      "minimum_payout_chips": 0.5,
+      "payout_rules_version": 2,
+      "player_cost_diamonds": 100,
+      "minimum_bonus_payout_chips": 1.5
+    },
+    "quote": {
+      "ok": true,
+      "award": {
+        "id": "b6cd8b7c-2812-40b2-815c-4ef2039bec5e",
+        "game": "crossing",
+        "result": null,
+        "status": "pending",
+        "club_id": "d1000000-0000-4000-8000-000000000003",
+        "cap_cents": 4000,
+        "commit_id": null,
+        "won_order": 1798112371124716.0,
+        "created_at": "2026-12-24T05:39:31.124716-06:00",
+        "bet_diamonds": 100,
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "reserved_chips": 40.0,
+        "boost_multiplier": 1,
+        "original_cap_cents": 4000,
+        "payout_rules_version": 2,
+        "wheel_contract_version": 6,
+        "wheel_diamonds_per_chip": 100,
+        "wheel_minimum_payout_chips": 1.5
+      },
+      "awards": [
+        {
+          "id": "b6cd8b7c-2812-40b2-815c-4ef2039bec5e",
+          "game": "crossing",
+          "result": null,
+          "status": "pending",
+          "club_id": "d1000000-0000-4000-8000-000000000003",
+          "cap_cents": 4000,
+          "commit_id": null,
+          "won_order": 1798112371124716.0,
+          "created_at": "2026-12-24T05:39:31.124716-06:00",
+          "bet_diamonds": 100,
+          "base_diamonds": 100,
+          "added_diamonds": 0,
+          "entry_diamonds": 100,
+          "reserved_chips": 40.0,
+          "boost_multiplier": 1,
+          "original_cap_cents": 4000,
+          "payout_rules_version": 2,
+          "wheel_contract_version": 6,
+          "wheel_diamonds_per_chip": 100,
+          "wheel_minimum_payout_chips": 1.5
+        }
+      ],
+      "enabled": true,
+      "game_state": {
+        "ok": true,
+        "bets": [
+          {
+            "playable": true,
+            "bet_chips": 1.0,
+            "cap_cents": 4000,
+            "bet_diamonds": 100
+          }
+        ],
+        "game": "crossing",
+        "mode": "road",
+        "frozen": false,
+        "prizes": [
+          1.55, 1.5571428571428572, 1.5653061224489795, 1.5746355685131195, 1.6492711370262392,
+          1.7985422740524781, 2.0970845481049563, 2.6941690962099125, 3.888338192419825,
+          5.82667638483965, 8.7333527696793, 13.0967055393586, 19.6434110787172
+        ],
+        "reason": null,
+        "club_id": "d1000000-0000-4000-8000-000000000003",
+        "history": [
+          {
+            "id": "411a40eb-43d0-4e9e-9196-b8fdf8ced544",
+            "ok": true,
+            "game": "crossing",
+            "mode": "road",
+            "nonce": 2,
+            "proof": {
+              "game": "crossing",
+              "mines": 0,
+              "nonce": 2,
+              "road_roll": "187555303758207",
+              "first_pick": null,
+              "mine_cells": [],
+              "client_seed": "crossing-v5-transition",
+              "server_seed": "d60b8577268695d65b1ffdd80ddcb4724469b2defdf3a3bb293db17c80b19b2d",
+              "payout_version": 5,
+              "server_seed_hash": "7934aa126ecbec0ba72e9d310cb4cd089ccd83320169313887fb9e41d30c18a7"
+            },
+            "picked": [0, 1],
+            "prizes": [
+              20.0, 36.25, 46.25, 61.25, 78.75, 102.5, 133.75, 175.0, 227.5, 295.0, 385.0, 500.0
+            ],
+            "status": "lost",
+            "club_id": "d1000000-0000-4000-8000-000000000003",
+            "bet_chips": 25.0,
+            "commit_id": "d7e1b88c-b33b-41bf-b007-7715217086cb",
+            "max_steps": 12,
+            "client_seed": "crossing-v5-transition",
+            "bet_diamonds": 2500,
+            "payout_chips": 12.5,
+            "payout_version": 5,
+            "server_seed_hash": "7934aa126ecbec0ba72e9d310cb4cd089ccd83320169313887fb9e41d30c18a7",
+            "diamonds_per_chip": 100,
+            "minimum_payout_chips": 12.5
+          },
+          {
+            "id": "cadc7071-4997-49c9-9236-ed87f08aa745",
+            "ok": true,
+            "game": "crossing",
+            "mode": "road",
+            "nonce": 1,
+            "proof": {
+              "game": "crossing",
+              "mines": 0,
+              "nonce": 1,
+              "road_roll": "17402587835534",
+              "first_pick": null,
+              "mine_cells": [],
+              "client_seed": "historical-v4-transition",
+              "server_seed": "528cbee189e682d34734d46986f61c05a0c4a21fe42d29ae2a8a0e1be40d3cd9",
+              "payout_version": 4,
+              "server_seed_hash": "5bfc0a6f8cfd25da570988ed55e44fce7951ba514cdb1502cf343ea511507356"
+            },
+            "picked": [0],
+            "prizes": [
+              20.0, 36.25, 46.25, 61.25, 78.75, 102.5, 133.75, 175.0, 227.5, 295.0, 385.0, 500.0
+            ],
+            "status": "cashed",
+            "club_id": "d1000000-0000-4000-8000-000000000003",
+            "bet_chips": 25.0,
+            "commit_id": "a03c2551-1d09-44be-b4c2-24a85d0d3300",
+            "max_steps": 12,
+            "client_seed": "historical-v4-transition",
+            "bet_diamonds": 2500,
+            "payout_chips": 20.0,
+            "payout_version": 4,
+            "server_seed_hash": "5bfc0a6f8cfd25da570988ed55e44fce7951ba514cdb1502cf343ea511507356",
+            "diamonds_per_chip": 100,
+            "minimum_payout_chips": 12.5
+          }
+        ],
+        "diamonds": 40091400,
+        "available": true,
+        "cap_cents": 4000,
+        "guarantee": "standard",
+        "is_member": true,
+        "max_steps": 13,
+        "open_round": null,
+        "daily_limit": 500,
+        "bet_diamonds": 100,
+        "member_chips": 60.55,
+        "plinko_table": 7,
+        "rounds_today": 0,
+        "paid_diamonds": 100,
+        "diamonds_today": 1000,
+        "payout_version": 8,
+        "crash_return_ppm": null,
+        "crash_floor_cents": 110,
+        "diamonds_per_chip": 100,
+        "seconds_until_next": 0,
+        "cashout_floor_cents": 111,
+        "minimum_payout_chips": 0.5,
+        "payout_rules_version": 2,
+        "plinko_denominations": [1, 2, 4, 5, 10, 20, 25, 50, 100],
+        "wheel_contract_version": 6,
+        "wheel_diamonds_per_chip": 100,
+        "wheel_minimum_payout_chips": 1.5
+      },
+      "contract_version": 2
+    },
+    "start": {
+      "id": "32a72882-d21b-4a94-99c4-9368e6106169",
+      "ok": true,
+      "game": "crossing",
+      "mode": "road",
+      "bonus": {
+        "id": "c3bd8cef-8274-4351-ac62-bffacaaa0bf2",
+        "game": "crossing",
+        "award_id": "b6cd8b7c-2812-40b2-815c-4ef2039bec5e",
+        "base_diamonds": 100,
+        "added_diamonds": 0,
+        "entry_diamonds": 100,
+        "total_diamonds": 100,
+        "boost_multiplier": 1
+      },
+      "nonce": 3,
+      "proof": null,
+      "picked": [],
+      "prizes": [
+        1.55, 1.5571428571428572, 1.5653061224489797, 1.5746355685131195, 1.6492711370262392,
+        1.7985422740524781, 2.0970845481049563, 2.6941690962099125, 3.888338192419825,
+        5.82667638483965, 8.7333527696793, 13.0967055393586, 19.6434110787172
+      ],
+      "status": "open",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "award_id": "b6cd8b7c-2812-40b2-815c-4ef2039bec5e",
+      "bet_chips": 1.0,
+      "commit_id": "5d98d26f-b45c-4fe8-a444-19958af19aea",
+      "max_steps": 13,
+      "client_seed": "c6",
+      "bet_diamonds": 100,
+      "payout_chips": 0.0,
+      "payout_version": 8,
+      "server_seed_hash": "ec9d2b2983c0018fe72a4145aacb1965a8f7430539645c66c5330b0e76d50a6c",
+      "diamonds_per_chip": 100,
+      "minimum_payout_chips": 1.5,
+      "payout_rules_version": 2,
+      "wheel_contract_version": 6,
+      "wheel_diamonds_per_chip": 100,
+      "wheel_minimum_payout_chips": 1.5
+    }
+  },
+  "upgrade-bonus": {
+    "ok": true,
+    "vip": true,
+    "pool": {
+      "chips_paid": 28.5,
+      "diamond_float": 8400.0
+    },
+    "bonus": {
+      "id": "d9cff46f-fdb8-4d86-a3c2-aec22d6bb119",
+      "game": "crash",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "cap_cents": 3000,
+      "base_diamonds": 200,
+      "entry_diamonds": 100,
+      "boost_multiplier": 2
+    },
+    "model": "wheel-v6",
+    "club_id": "d1000000-0000-4000-8000-000000000003",
+    "host_id": "d1000000-0000-4000-8000-000000000003",
+    "outcome": {
+      "ord": 12,
+      "game": null,
+      "kind": "upgrade",
+      "label": "Upgrade",
+      "amount": 200,
+      "locked": false,
+      "multiplier": 2,
+      "value_chips": 2.0
+    },
+    "spin_id": "0483b5de-9528-47d6-9f52-7bfc886c807e",
+    "welcome": false,
+    "balances": {
+      "diamonds": 40086600,
+      "member_chips": 103.85
+    },
+    "fairness": {
+      "roll": 281072322457703,
+      "nonce": 59,
+      "domain": "wheel-v6",
+      "locked": [],
+      "checked": true,
+      "previous": {
+        "ord": 3,
+        "game": null,
+        "tier": "main",
+        "spin_id": "d51013e3-f96d-419f-a1f2-dc74c9a3fa50"
+      },
+      "commit_id": "b12d169f-f77d-4e84-8fe0-04fb19d857f1",
+      "client_seed": "c6",
+      "server_seed": "ebbb9669264911be473f9a2c8d919c63a5745dba678212f2174f8234ec4b8596",
+      "server_seed_hash": "3251af258e4e023dfc57effdc44172bdecdd253e12e3eefc51a2116104c353db"
+    },
+    "replayed": false,
+    "segments": [
+      {
+        "ord": 1,
+        "game": "plinko",
+        "kind": "bonus",
+        "label": "Diamond Plinko",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 2,
+        "game": null,
+        "kind": "chips",
+        "label": "1x Chips",
+        "amount": 1.0,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 3,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 4,
+        "game": "crash",
+        "kind": "bonus",
+        "label": "Diamond Crash",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 5,
+        "game": null,
+        "kind": "diamonds",
+        "label": "Diamonds",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 6,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 7,
+        "game": "crossing",
+        "kind": "bonus",
+        "label": "Donkey Cross",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 8,
+        "game": null,
+        "kind": "chips",
+        "label": "2x Chips",
+        "amount": 2.0,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      },
+      {
+        "ord": 9,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 10,
+        "game": "mines",
+        "kind": "bonus",
+        "label": "Diamond Mines",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 11,
+        "game": null,
+        "kind": "chips",
+        "label": "3x Chips",
+        "amount": 3.0,
+        "locked": false,
+        "multiplier": 3,
+        "value_chips": 3.0
+      },
+      {
+        "ord": 12,
+        "game": null,
+        "kind": "upgrade",
+        "label": "Upgrade",
+        "amount": 200,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      }
+    ],
+    "secondary": {
+      "outcome": {
+        "ord": 2,
+        "game": "crash",
+        "kind": "bonus",
+        "label": "Super Crash",
+        "amount": 200,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      },
+      "fairness": {
+        "roll": 93157289029492,
+        "nonce": 59,
+        "domain": "wheel-v6-upgrade",
+        "locked": [],
+        "checked": true,
+        "commit_id": "b12d169f-f77d-4e84-8fe0-04fb19d857f1",
+        "client_seed": "c6",
+        "server_seed": "ebbb9669264911be473f9a2c8d919c63a5745dba678212f2174f8234ec4b8596",
+        "server_seed_hash": "3251af258e4e023dfc57effdc44172bdecdd253e12e3eefc51a2116104c353db"
+      },
+      "segments": [
+        {
+          "ord": 1,
+          "game": "plinko",
+          "kind": "bonus",
+          "label": "Super Plinko",
+          "amount": 200,
+          "locked": false,
+          "multiplier": 2,
+          "value_chips": 2.0
+        },
+        {
+          "ord": 2,
+          "game": "crash",
+          "kind": "bonus",
+          "label": "Super Crash",
+          "amount": 200,
+          "locked": false,
+          "multiplier": 2,
+          "value_chips": 2.0
+        },
+        {
+          "ord": 3,
+          "game": "crossing",
+          "kind": "bonus",
+          "label": "Super Donkey Cross",
+          "amount": 200,
+          "locked": false,
+          "multiplier": 2,
+          "value_chips": 2.0
+        },
+        {
+          "ord": 4,
+          "game": "mines",
+          "kind": "bonus",
+          "label": "Super Diamond Mines",
+          "amount": 200,
+          "locked": false,
+          "multiplier": 2,
+          "value_chips": 2.0
+        },
+        {
+          "ord": 5,
+          "game": null,
+          "kind": "chips",
+          "label": "5x Chips",
+          "amount": 5.0,
+          "locked": false,
+          "multiplier": 5,
+          "value_chips": 5.0
+        },
+        {
+          "ord": 6,
+          "game": null,
+          "kind": "chips",
+          "label": "10x Chips",
+          "amount": 10.0,
+          "locked": false,
+          "multiplier": 10,
+          "value_chips": 10.0
+        },
+        {
+          "ord": 7,
+          "game": null,
+          "kind": "chips",
+          "label": "25x Chips",
+          "amount": 25.0,
+          "locked": false,
+          "multiplier": 25,
+          "value_chips": 25.0
+        },
+        {
+          "ord": 8,
+          "game": null,
+          "kind": "chips",
+          "label": "100x Chips",
+          "amount": 100.0,
+          "locked": false,
+          "multiplier": 100,
+          "value_chips": 100.0
+        }
+      ]
+    },
+    "created_at": "2026-12-24T05:39:31.124716-06:00",
+    "daily_bonus": false,
+    "bonus_ticket_id": null,
+    "entry_funded_by": "player",
+    "segment_version": 6,
+    "contract_version": 6,
+    "diamonds_per_chip": 100,
+    "spin_price_diamonds": 100,
+    "entry_value_diamonds": 100,
+    "minimum_payout_chips": 0.5,
+    "payout_rules_version": 2,
+    "player_cost_diamonds": 100,
+    "minimum_bonus_payout_chips": 3.0
+  },
+  "bonus-crossing": {
+    "ok": true,
+    "vip": true,
+    "pool": {
+      "chips_paid": 5.0,
+      "diamond_float": 3600.0
+    },
+    "bonus": {
+      "id": "b6cd8b7c-2812-40b2-815c-4ef2039bec5e",
+      "game": "crossing",
+      "club_id": "d1000000-0000-4000-8000-000000000003",
+      "cap_cents": 4000,
+      "base_diamonds": 100,
+      "entry_diamonds": 100,
+      "boost_multiplier": 1
+    },
+    "model": "wheel-v6",
+    "club_id": "d1000000-0000-4000-8000-000000000003",
+    "host_id": "d1000000-0000-4000-8000-000000000003",
+    "outcome": {
+      "ord": 7,
+      "game": "crossing",
+      "kind": "bonus",
+      "label": "Donkey Cross",
+      "amount": 100,
+      "locked": false,
+      "multiplier": 1,
+      "value_chips": 1.0
+    },
+    "spin_id": "c1ce3063-fdbe-4417-a782-c471015e0974",
+    "welcome": false,
+    "balances": {
+      "diamonds": 40091400,
+      "member_chips": 60.55
+    },
+    "fairness": {
+      "roll": 229758791261200,
+      "nonce": 11,
+      "domain": "wheel-v6",
+      "locked": [],
+      "checked": true,
+      "previous": {
+        "ord": 10,
+        "game": "mines",
+        "tier": "main",
+        "spin_id": "e64bb680-6e84-4b91-a941-413b19ac6152"
+      },
+      "commit_id": "ced6d988-8860-40fd-9fdd-b6cba3cb1c00",
+      "client_seed": "c6",
+      "server_seed": "36146e3c7270d8229e52e72f8d1a324ec79edd60ae60fed63cdf6b06ba9bb6ee",
+      "server_seed_hash": "c109dbe9649017a669b409a16fdf73fca895cb7a8c3431528ba1d4325f3ce09e"
+    },
+    "replayed": false,
+    "segments": [
+      {
+        "ord": 1,
+        "game": "plinko",
+        "kind": "bonus",
+        "label": "Diamond Plinko",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 2,
+        "game": null,
+        "kind": "chips",
+        "label": "1x Chips",
+        "amount": 1.0,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 3,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 4,
+        "game": "crash",
+        "kind": "bonus",
+        "label": "Diamond Crash",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 5,
+        "game": null,
+        "kind": "diamonds",
+        "label": "Diamonds",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 6,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 7,
+        "game": "crossing",
+        "kind": "bonus",
+        "label": "Donkey Cross",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 8,
+        "game": null,
+        "kind": "chips",
+        "label": "2x Chips",
+        "amount": 2.0,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      },
+      {
+        "ord": 9,
+        "game": null,
+        "kind": "chips",
+        "label": "0.5x Chips",
+        "amount": 0.5,
+        "locked": false,
+        "multiplier": 0.5,
+        "value_chips": 0.5
+      },
+      {
+        "ord": 10,
+        "game": "mines",
+        "kind": "bonus",
+        "label": "Diamond Mines",
+        "amount": 100,
+        "locked": false,
+        "multiplier": 1,
+        "value_chips": 1.0
+      },
+      {
+        "ord": 11,
+        "game": null,
+        "kind": "chips",
+        "label": "3x Chips",
+        "amount": 3.0,
+        "locked": false,
+        "multiplier": 3,
+        "value_chips": 3.0
+      },
+      {
+        "ord": 12,
+        "game": null,
+        "kind": "upgrade",
+        "label": "Upgrade",
+        "amount": 200,
+        "locked": false,
+        "multiplier": 2,
+        "value_chips": 2.0
+      }
+    ],
+    "created_at": "2026-12-24T05:39:31.124716-06:00",
+    "daily_bonus": false,
+    "bonus_ticket_id": null,
+    "entry_funded_by": "player",
+    "segment_version": 6,
+    "contract_version": 6,
+    "diamonds_per_chip": 100,
+    "spin_price_diamonds": 100,
+    "entry_value_diamonds": 100,
+    "minimum_payout_chips": 0.5,
+    "payout_rules_version": 2,
+    "player_cost_diamonds": 100,
+    "minimum_bonus_payout_chips": 1.5
+  }
+}

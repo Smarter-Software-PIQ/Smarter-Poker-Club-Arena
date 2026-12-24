@@ -16,8 +16,8 @@
  * with: eight tiles, six of which painted a fallback and selected nothing.
  *
  * Five tabs: React · Throw · Sports · Cheer · VIP
- * VIP: 500 free throws/month, then 1 Diamond each. Lifetime VIP: unlimited.
- * Non-VIP: 30 free throws/month, then 1 Diamond per throw.
+ * Free throws a month, then a Diamond price each; Lifetime VIP is unlimited.
+ * The numbers are the server's: see ThrowableService.getThrowAllowance.
  */
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -28,6 +28,7 @@ import {
   ThrowableCategory,
   ThrowAllowance,
 } from '../../services/ThrowableService';
+import { featureCost } from '../../services/VIPService';
 import { ThrowableImage, preloadThrowableImages } from './ThrowableImage';
 import { useToast } from '../common/Toast';
 import { showDiamondTopUp } from '../common/DiamondTopUpToast';
@@ -45,7 +46,11 @@ import {
   quickReadLine,
   type QuickRead,
 } from '../../services/notes/playerNoteQuickReads';
-import { PlayerNoteRuleError } from '../../services/PlayerNotesService';
+import {
+  NOTES_LIMIT_MESSAGE,
+  PlayerNoteRuleError,
+  isNotesLimit,
+} from '../../services/PlayerNotesService';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import { useHasAnyPlayerNote } from '../../hooks/useHasAnyPlayerNote';
 
@@ -302,7 +307,7 @@ export function ThrowableSelector({
       if (/diamond|insufficient/i.test(result.error || '')) {
         showDiamondTopUp(toast, navigate, {
           feature: 'Throwable',
-          cost: allowance?.diamondCost || 1,
+          cost: allowance?.diamondCost || featureCost('throwable', !!allowance?.isMember),
         });
       } else {
         toast.error(result.error || 'Could Not Send Reaction');
@@ -338,11 +343,13 @@ export function ThrowableSelector({
       } else {
         setNotePreview(null);
       }
-    } catch {
+    } catch (error) {
       // The previous colour, preview and marker all stay exactly as they were.
       // The player is told through the Toast layer; this file sends no
       // telemetry (tests/throwables-play-the-measured-grammar.law.test.ts).
-      if (isCurrent()) toast.error('Could Not Tag This Player. Please Try Again.');
+      if (!isCurrent()) return;
+      if (isNotesLimit(error)) toast.error(NOTES_LIMIT_MESSAGE);
+      else toast.error('Could Not Tag This Player. Please Try Again.');
     } finally {
       taggingRef.current = false;
       setTagging(false);
@@ -381,9 +388,11 @@ export function ThrowableSelector({
       // The note, its preview and the marker all stay exactly as they were.
       if (!isCurrent()) return;
       toast.error(
-        error instanceof PlayerNoteRuleError && error.code === 'too_long'
-          ? 'This Note Is Full. Open It To Make Room.'
-          : 'Could Not Add This Read. Please Try Again.'
+        isNotesLimit(error)
+          ? NOTES_LIMIT_MESSAGE
+          : error instanceof PlayerNoteRuleError && error.code === 'too_long'
+            ? 'This Note Is Full. Open It To Make Room.'
+            : 'Could Not Add This Read. Please Try Again.'
       );
     } finally {
       taggingRef.current = false;

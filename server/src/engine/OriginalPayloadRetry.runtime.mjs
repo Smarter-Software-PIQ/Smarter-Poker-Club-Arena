@@ -65,22 +65,25 @@ function harness(sequence, { rootB = false, onSleep, onRpc, retainSequence } = {
     'tournamentStackProofIsExact',
     'isLedgerInvariantRefusal',
     'isDeterministicHandCommitSqlError',
+    'handRollbackRetryDelayMs',
   ].map((n) =>
     ha.statements
       .find((x) => ts.isFunctionDeclaration(x) && x.name?.text === n)
       .getText(ha)
       .replace(/^export /, '')
   );
-  const retry = ha.statements
-    .find(
-      (x) =>
-        ts.isVariableStatement(x) &&
-        x.declarationList.declarations.some(
-          (d) => d.name.getText(ha) === 'HAND_COMMIT_RETRY_DELAYS_MS'
+  const retry = ['HAND_COMMIT_RETRY_DELAYS_MS', 'HAND_ROLLBACK_RETRY_DELAYS_MS']
+    .map((name) =>
+      ha.statements
+        .find(
+          (x) =>
+            ts.isVariableStatement(x) &&
+            x.declarationList.declarations.some((d) => d.name.getText(ha) === name)
         )
+        .getText(ha)
+        .replace(/^export /, '')
     )
-    .getText(ha)
-    .replace(/^export /, '');
+    .join('\n');
   const context = {
     Error,
     Map,
@@ -92,7 +95,8 @@ function harness(sequence, { rootB = false, onSleep, onRpc, retainSequence } = {
     process: { env: {} },
     horseDailyRollupContract: async () => false,
     horseHoleCardsBasisContract: async () => false,
-    Math,
+    // The retry jitter at its floor, so every recorded wait is the exact base.
+    Math: Object.assign(Object.create(Math), { random: () => 0 }),
     Number,
     Boolean,
     String,
@@ -243,7 +247,11 @@ function harness(sequence, { rootB = false, onSleep, onRpc, retainSequence } = {
       small_blind: 1,
       big_blind: 2,
     },
-    timeBankEngine: { getUsesRemaining: () => 1, getPaidUsesRemaining: () => 1, getRemainingSeconds: () => 10 },
+    timeBankEngine: {
+      getUsesRemaining: () => 1,
+      getPaidUsesRemaining: () => 1,
+      getRemainingSeconds: () => 10,
+    },
     engineLeaseAuthorityIsCurrent: () => true,
     isCurrentEngine: () => true,
     isTournamentTable: () => false,
@@ -402,11 +410,11 @@ test('first-attempt acceptance completes original F06 custody without a retry', 
   assert.equal(h.p.terminal, false);
   assert.deepEqual(h.finish, [['42', uuid]]);
 });
-test('two confirmed rollback retries exhaust with original permit retained', async () => {
+test('confirmed rollback retries exhaust with original permit retained', async () => {
   const h = harness([rollback()], { rootB: true });
   await assert.rejects(h.run());
-  assert.equal(h.calls.length, 3);
-  assert.deepEqual(h.sleeps, [250, 1000]);
+  assert.equal(h.calls.length, 8);
+  assert.deepEqual(h.sleeps, [250, 1000, 2000, 3000, 4000, 5000, 5000]);
   assert.equal(h.finish.length, 0);
   assert(h.p.f06CurrentPermit);
   assert.equal(h.p.terminal, true);
@@ -495,13 +503,13 @@ test('exhausted rollback reports zero mutable callback retry budget', async () =
   const alert = h.alerts.find((x) => x[1] === 'postHandTasks.hand_history_failed');
   assert.equal(alert[3].attempts, 1);
   assert.equal(alert[3].retry_budget, 0);
-  assert.equal(h.calls.length, 3);
+  assert.equal(h.calls.length, 8);
 });
 test('updated author budget assertions match candidate source and preserve leave budget', () => {
   const s = settlement,
     h = readCurrent('services/supabase/handHistory.ts');
   assert.doesNotMatch(s, /hand_history:\s*[1-9]/);
-  assert.match(h, /rollbackRetryDelays\s*=\s*\[250,\s*1_000\]/);
+  assert.match(h, /HAND_ROLLBACK_RETRY_DELAYS_MS[^=]*=\s*Object\.freeze\(\[\s*250,\s*1_000,/);
   assert.match(s, /STEP_RETRY[\s\S]{0,900}leave_pending:\s*2/);
   assert.match(s, /STEP_RETRY_BACKOFF_MS\s*=\s*\[250,\s*1_000\]/);
 });

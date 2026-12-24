@@ -23,15 +23,15 @@ import service, {
   type WheelCardPick,
   type WheelSpinResult,
 } from '../../src/services/DiamondWheelService';
+import { verifyWheelCardPick } from '../../src/utils/wheelFairness';
 import {
-  verifyWheelCardPick,
-  verifyWheelReceiptFairness,
+  verifyReceiptAgainstTheLaw as verifyWheelReceiptFairness,
   wheelV4MainWeights,
   wheelV4UpgradeWeights,
-} from '../../src/utils/wheelFairness';
+} from '../helpers/wheelDraw/receiptFairness';
 import { assertWheelAward } from '../../src/utils/wheelAward';
 import { assertWheelReceipt } from '../../src/utils/wheelPendingSpin';
-import { WHEEL_V4_FOLLOW, WHEEL_V4_WEIGHTS } from '../../src/utils/wheelV4Model';
+import { WHEEL_V4_FOLLOW, WHEEL_V4_WEIGHTS } from '../helpers/wheelDraw/wheelV4Model';
 
 type Entry = { kind: string; stake: number; value: unknown };
 const records = fixture.records as unknown as Entry[];

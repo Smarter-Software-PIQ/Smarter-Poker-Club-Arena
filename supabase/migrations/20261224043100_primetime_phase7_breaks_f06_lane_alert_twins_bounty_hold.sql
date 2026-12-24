@@ -710,6 +710,9 @@ EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, 
 END $_$;
 REVOKE EXECUTE ON FUNCTION public.fn_ca_incident_resolution_reaches_the_alerts()
   FROM PUBLIC, anon, authenticated;
+-- Every lookup below reaches its match by a key, never by an OR of text matches or
+-- by reading a name's whole history: the first form took over 8 s (twice on
+-- 2026-12-24), so this file rolled back and held up every migration behind it.
 CREATE OR REPLACE FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors( p_batch_limit integer DEFAULT 500 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog', 'public'
 AS $function$
@@ -733,16 +736,18 @@ BEGIN
   BEGIN
     IF to_regclass('public.financial_alerts') IS NOT NULL THEN UPDATE public.operational_alert_events o SET status = 'resolved',
              payload = o.payload || jsonb_build_object('root_cause_verified', false) WHERE o.id IN ( SELECT o2.id
-           FROM public.operational_alert_events o2 JOIN public.financial_alerts fa ON fa.id::text = split_part(o2.event_key, ':', 1)
-            AND fa.resolved = true WHERE o2.status = 'firing' AND o2.source IN ('financial-alerts-backfill', 'financial-alerts-updates')
+           FROM public.operational_alert_events o2 JOIN public.financial_alerts fa ON fa.resolved = true AND fa.id = CASE
+             WHEN split_part(o2.event_key, ':', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+             THEN split_part(o2.event_key, ':', 1)::uuid END WHERE o2.status = 'firing' AND o2.source IN ('financial-alerts-backfill', 'financial-alerts-updates')
           LIMIT v_lim FOR UPDATE OF o2 SKIP LOCKED );
       GET DIAGNOSTICS v_fin = ROW_COUNT;
     END IF;
     IF to_regclass('public.ca_drift_incidents') IS NOT NULL THEN UPDATE public.operational_alert_events o SET status = 'resolved',
              payload = o.payload || jsonb_build_object('root_cause_verified', false) WHERE o.id IN ( SELECT o2.id
-           FROM public.operational_alert_events o2 JOIN public.ca_drift_incidents di ON ( di.id::text = split_part(o2.event_key, ':', 1)
-               OR di.id::text = o2.payload->>'incident_id' OR di.id::text = o2.payload#>>'{original_event,incident_id}' OR (
-                 o2.source = 'owner-operational-notifications' AND o2.payload#>>'{original_notification,data,incident_id}' = di.id::text ) )
+           FROM public.operational_alert_events o2 CROSS JOIN LATERAL ( VALUES (split_part(o2.event_key, ':', 1)),
+               (o2.payload->>'incident_id'), (o2.payload#>>'{original_event,incident_id}'), (CASE WHEN o2.source =
+                 'owner-operational-notifications' THEN o2.payload#>>'{original_notification,data,incident_id}' END) ) k(incident_id)
+           JOIN public.ca_drift_incidents di ON di.id::text = k.incident_id
             AND (di.status = 'resolved' OR di.resolved_at IS NOT NULL) AND COALESCE(di.closure_basis, '') <> 'aged_out_unverified'
           WHERE o2.status = 'firing' AND o2.source IN ( 'drift-incidents-backfill', 'drift-incidents-updates', 'drift-incident-events-backfill',
               'owner-operational-notifications' ) LIMIT v_lim FOR UPDATE OF o2 SKIP LOCKED );
@@ -772,11 +777,18 @@ BEGIN
                    AND COALESCE(r.last_received_at, r.received_at) >= f2.received_at ) ) ) LIMIT v_lim FOR UPDATE OF f2 SKIP LOCKED );
     GET DIAGNOSTICS v_eng = ROW_COUNT;
     UPDATE public.operational_alert_events f SET status = 'resolved', payload = f.payload || jsonb_build_object('root_cause_verified', false)
-     WHERE f.id IN ( SELECT f2.id FROM public.operational_alert_events f2 WHERE f2.status = 'firing' AND EXISTS ( SELECT 1
-              FROM public.operational_alert_events r WHERE r.source = f2.source AND r.alertname = f2.alertname AND r.status = 'resolved'
-               AND r.id <> f2.id AND ( r.event_key = f2.event_key || ':resolved' OR r.payload ->> 'resolves' = f2.event_key OR (
-                   jsonb_typeof(r.payload -> 'resolves_event_ids') = 'array' AND r.payload -> 'resolves_event_ids' @> to_jsonb(f2.id) ) OR (
-                   jsonb_typeof(r.payload -> 'resolves_event_ids') = 'array' AND r.payload -> 'resolves_event_ids' @> to_jsonb(f2.id::text) ) ) )
+     WHERE f.id IN ( WITH named AS MATERIALIZED ( SELECT r.source, r.alertname, r.payload ->> 'resolves' AS event_key,
+              r.payload -> 'resolves_event_ids' AS ids FROM ( SELECT DISTINCT p.source, p.alertname
+                FROM public.operational_alert_events p WHERE p.status = 'firing' ) open_names
+              JOIN public.operational_alert_events r ON r.source = open_names.source AND r.alertname = open_names.alertname
+             WHERE r.status = 'resolved' AND (r.payload ? 'resolves' OR r.payload ? 'resolves_event_ids') )
+        SELECT f2.id FROM public.operational_alert_events f2 WHERE f2.status = 'firing' AND ( EXISTS ( SELECT 1
+              FROM public.operational_alert_events r WHERE r.source = f2.source AND r.event_key = f2.event_key || ':resolved'
+               AND r.alertname = f2.alertname AND r.status = 'resolved' )
+          OR (f2.source, f2.alertname, f2.event_key) IN ( SELECT n.source, n.alertname, n.event_key FROM named n
+               WHERE n.event_key IS NOT NULL )
+          OR (f2.source, f2.alertname, f2.id::text) IN ( SELECT n.source, n.alertname, e.id FROM named n CROSS JOIN LATERAL
+               jsonb_array_elements_text( CASE WHEN jsonb_typeof(n.ids) = 'array' THEN n.ids ELSE '[]'::jsonb END ) e(id) ) )
         LIMIT v_lim FOR UPDATE OF f2 SKIP LOCKED );
     GET DIAGNOSTICS v_twins = ROW_COUNT;
     UPDATE public.operational_alert_events f SET status = 'resolved', payload = f.payload || jsonb_build_object('root_cause_verified', false)

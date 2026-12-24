@@ -110,14 +110,16 @@ describe('the record of a hand is worth another try', () => {
   it('retries the captured hand request instead of the mutable callback', () => {
     expect(settlement()).not.toMatch(/hand_history:\s*[1-9]/);
     const history = readFileSync(join(__dirname, '../services/supabase/handHistory.ts'), 'utf8');
-    expect(history).toMatch(/rollbackRetryDelays\s*=\s*\[250,\s*1_000\]/);
+    expect(history).toMatch(
+      /HAND_ROLLBACK_RETRY_DELAYS_MS[^=]*=\s*Object\.freeze\(\[\s*250,\s*1_000,/
+    );
   });
 
   it('leaves the seats lane budget alone', () => {
     expect(settlement()).toMatch(/STEP_RETRY[\s\S]{0,900}leave_pending:\s*2/);
   });
 
-  it('still bounds the retry: two short waits inside one hand boundary', () => {
+  it('still bounds the step retry: two short waits inside one hand boundary', () => {
     // The felt holds 2.1-3.5s between hands. 250ms + 1s is invisible; an
     // unbounded retry inside the hand boundary would not be.
     expect(settlement()).toMatch(/STEP_RETRY_BACKOFF_MS\s*=\s*\[250,\s*1_000\]/);

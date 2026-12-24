@@ -262,7 +262,7 @@ describe('contract 4: the receipt readers speak the contract production seals', 
     expect(crashReturnPpmV5(3, 2)).toBe(1137983);
   });
 
-  it('contract 5: a receipt states its return, and one that states another is refused', () => {
+  it('contract 5: a receipt may keep its return back, and one that states another is refused', () => {
     const v5 = {
       ...crashReceipt,
       payout_version: 5,
@@ -288,9 +288,8 @@ describe('contract 4: the receipt readers speak the contract production seals', 
     expect(() =>
       validateCrashSettlement({ ...v5, crash_return_ppm: own + 1 }, String(v5.round_id))
     ).toThrow('The Crash Result Could Not Be Verified');
-    expect(() => validateCrashSettlement(v5, String(v5.round_id))).toThrow(
-      'The Crash Result Could Not Be Verified'
-    );
+    // The return is the club's own number: a server that keeps it back states none.
+    expect(() => validateCrashSettlement(v5, String(v5.round_id))).not.toThrow();
     // A contract-4 receipt states 0.80, or nothing, as it always did.
     expect(() =>
       validateCrashSettlement(

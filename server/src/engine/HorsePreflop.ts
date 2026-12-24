@@ -176,7 +176,9 @@ export interface PreflopIntent {
     | 'v86_plo_three_bettor_continues'
     | 'holdem_cash_adaptation_parity_three_bet'
     | 'holdem_cash_adaptation_parity_seat_rel_open'
-    | 'holdem_cash_adaptation_parity_seat_rel_call';
+    | 'holdem_cash_adaptation_parity_seat_rel_call'
+    | 'holdem_cash_five_bet_jam_priced_call'
+    | 'holdem_cash_five_bet_jam_priced_fold';
 }
 
 /** What a facing-a-raise branch reported through PreflopCtx.noteThresholds. */
@@ -748,6 +750,12 @@ export interface PreflopCtx {
   observedExtremeManiac?: boolean;
   /** Exact Hold’em AA/KK, so score jitter cannot demote a value squeeze. */
   holdemPremiumPair?: boolean;
+  /** holdemCashFiveBetJamIsPricedByDepth (default OFF; HorseHoldemCashFiveBetJam.ts, cashtwo25 2026-12-22): set by
+   *  HorseLogic only in a No Limit Hold'em cash game, heads-up against a 4-bet that is not all in, when the 4-bettor's
+   *  public record is inside the measured players: the best of all in / call / fold by the depth price. Read at one
+   *  place, the 5-bet all-in bar: an all in the price does not rank first becomes the call or the fold it names.
+   *  Absent (the option off, any other node, a stand-down), the bar is exactly what it was. */
+  cashFiveBetJamPriced?: 'jam' | 'call' | 'fold';
   /** Effective stack in big blinds against the deepest live opponent
    *  (2026-10-25 shove discipline). Undefined on legacy/offline callers. */
   effectiveStackBB?: number;
@@ -1705,6 +1713,7 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
     ctx.mode !== undefined &&
     (guardOdds <= 0.15 ||
       (effCall <= bb && guardOdds <= priceInOneBbOdds(ctx)) ||
+      // FORMAT-DEPTH-RULE(tournament-crumbs-priced-in)
       (isTourney && stackBB <= 2 && guardOdds <= 0.34) ||
       committedAllInPrice);
   if (!pricedIn) return out;
@@ -2230,6 +2239,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       (effCall <= bb && guardOdds <= priceInOneBbOdds(ctx)) || // under 1bb more at 3.5:1+
       // Tournament crumbs: with <=2bb behind, the blinds will eat the stack
       // anyway — take the flip instead of blinding out.
+      // FORMAT-DEPTH-RULE(tournament-crumbs-priced-in)
       (isTourney && stackBB <= 2 && guardOdds <= 0.34));
   // V13: the wrapper above applies this AFTER the decision, as a
   // fold-replacement. Keeping the old early return only for the ablation.
@@ -2405,6 +2415,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     if (unopened) {
       let bar = position === 'late' || position === 'sb' ? 0.5 : 0.6;
       if (ctx.isOmaha) bar += 0.08;
+      // FORMAT-DEPTH-RULE(tournament-push-fold-short-stack-widening)
       if (isTourney) {
         bar -= anteWiden + (stackBB <= 7 ? 0.08 : 0.03);
         if (mzOn && effM < 5) bar -= effM < 3 ? 0.1 : 0.05;
@@ -2562,6 +2573,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   const v70LimpersAllowed =
     limpers === 0 ||
     (v87 &&
+      // FORMAT-DEPTH-RULE(cash-deep-limpers-allowed)
       ctx.mode === 'cash' &&
       ctx.cashActionSizes !== false &&
       straddleEffectiveBB > 50 &&
@@ -2637,6 +2649,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // decides) and the red zone widens NLH jams by how burnt the M is.
       let jamThresh = position === 'late' || position === 'sb' ? 0.5 : 0.6;
       if (ctx.isOmaha) jamThresh += 0.08;
+      // FORMAT-DEPTH-RULE(tournament-push-fold-short-stack-widening)
       if (isTourney) {
         jamThresh -= anteWiden + (stackBB <= 7 ? 0.08 : 0.03) + satUrgent;
         if (mzOn && effM < 5) jamThresh -= effM < 3 ? 0.1 : 0.05;
@@ -3169,7 +3182,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       !straddled &&
       ctx.straddleActive !== true &&
       !v70JamZone &&
+      // FORMAT-DEPTH-RULE(early-position-limp-trap-depth)
       ((ctx.mode === 'cash' && ctx.cashActionSizes !== false && straddleEffectiveBB >= 55) ||
+        // FORMAT-DEPTH-RULE(early-position-limp-trap-depth)
         (isTourney && effStackBB >= 35))
     ) {
       if (v87EpCand === 'big_pair_trap') {
@@ -3294,6 +3309,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         let baseOpen = 2.2 + sz('PF-open-size') * 0.8;
         if (ctx.anteInPlay) baseOpen = 2.05 + sz('PF-open-size') * 0.35;
         else if (stackBB <= 25) baseOpen = 2.0 + sz('PF-open-size') * 0.4;
+        // FORMAT-DEPTH-RULE(cash-deep-open-size-legacy-arm)
         else if (ctx.mode === 'cash' && stackBB > 150) baseOpen = 2.5 + sz('PF-open-size') * 0.8;
         if (position === 'late') baseOpen -= 0.15;
         else if (v70Open && bvb && !trueHu && !ctx.anteInPlay && stackBB > 25) {
@@ -3549,6 +3565,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     }
     // V11 TOURNAMENT MID-STACK (16-25bb): flatting raises OOP torches stack
     // utility — shift the marginal-call band into 3-bet-or-fold.
+    // FORMAT-DEPTH-RULE(tournament-mid-stack-three-bet-or-fold)
     if (isTourney && stackBB > 12 && stackBB <= 25 && !ctx.isOmaha && !headsUp) {
       threeBetThresh = Math.min(threeBetThresh, t(0.72 - anteWiden));
       callThresh += 0.05;
@@ -3788,6 +3805,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       (unblocked86 && guardOdds <= (ctx.isOmaha ? 0.34 : 0.28) && toCall <= stack * 0.25);
     const heroLimpedEarlier =
       unblocked86 && (ctx.heroPriorAction === 'limp' || ctx.heroPriorAction === 'complete_sb');
+    // FORMAT-DEPTH-RULE(tournament-three-bet-trim-under-40)
     const tourney3betTrim = isTourney && stackBB <= 40 ? 0.5 : 0;
     // horsePreflopIsPricedNeverRolled: the priced 3-bet the mixes below are priced at (the size they would play).
     const ppnr3BetTo = (): number =>
@@ -4834,6 +4852,20 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         if (deepT > 0 && strength < fourBetThresh + deepT && toCall < stack * 0.5) {
           return decidedAt('p.four_bet_deep_call', { a: 'call' });
         }
+        // FORMAT-DEPTH-RULE(cash-five-bet-jam-priced-by-depth): holdemCashFiveBetJamIsPricedByDepth (default OFF).
+        // A hand over the 4-bet bar that faces a 4-bet moves all in here, before the 5-bet block below is reached:
+        // where the depth price of the node ranks another answer first, that answer is given
+        // (HorseHoldemCashFiveBetJam.ts; set only heads-up against a 4-bet that is not all in). Absent: all in.
+        if (ctx.cashFiveBetJamPriced === 'call')
+          return decidedAt('p.four_bet_jam_depth_call', {
+            a: 'call',
+            receipt: 'holdem_cash_five_bet_jam_priced_call',
+          });
+        if (ctx.cashFiveBetJamPriced === 'fold')
+          return decidedAt('p.four_bet_jam_depth_fold', {
+            a: 'fold',
+            receipt: 'holdem_cash_five_bet_jam_priced_fold',
+          });
         return decidedAt('p.four_bet_jam', { a: 'jam' });
       }
       // Pot limit: the 4-bet is a pot raise for the same reason the 3-bet is.
@@ -4968,6 +5000,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // -18bb each; the range that 4-bets that deep is AA/KK-heavy, and QQ
       // is a coin flip against it at best.
       if (
+        // FORMAT-DEPTH-RULE(tournament-deep-five-bet-discipline)
         isTourney &&
         !ctx.isOmaha &&
         (ctx.effectiveStackBB ?? 0) > 60 &&
@@ -5002,8 +5035,22 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         (floorMul91 < 1
           ? Math.max(t5(jamBar5, 'fourBet'), unflooredBar91(jamBar5))
           : t5(jamBar5, 'fourBet'))
-      )
+      ) {
+        // FORMAT-DEPTH-RULE(cash-five-bet-jam-priced-by-depth): the cash counterpart of the tournament depth rule
+        // above. holdemCashFiveBetJamIsPricedByDepth (default OFF): where the bar says all in and the depth price of
+        // the node ranks another answer first, that answer is given (HorseHoldemCashFiveBetJam.ts). Absent: all in.
+        if (ctx.cashFiveBetJamPriced === 'call')
+          return decidedAt('p.reraised_jam_depth_call', {
+            a: 'call',
+            receipt: 'holdem_cash_five_bet_jam_priced_call',
+          });
+        if (ctx.cashFiveBetJamPriced === 'fold')
+          return decidedAt('p.reraised_jam_depth_fold', {
+            a: 'fold',
+            receipt: 'holdem_cash_five_bet_jam_priced_fold',
+          });
         return decidedAt('p.reraised_jam', { a: 'jam' });
+      }
       // The 30% stack cap stops a call that more betting can follow; a call
       // that closes an all-in risks only what is priced (facingClosedAllIn).
       if (strength >= t5(0.88 + deepT, 'call') && (toCall <= stack * 0.3 || closedAllInCall)) {
