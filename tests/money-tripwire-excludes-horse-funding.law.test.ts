@@ -58,7 +58,7 @@ describe('horse funding still raises an alert', () => {
 
   it('exempts only the club bank to player wallet route from the freeze', () => {
     expect(live).toContain(
-      "l.from_type = 'club_treasury' AND l.to_type = 'player_wallet' AND coalesce(l.category, '') = 'horse_funding' AS fund"
+      "l.from_type = 'club_treasury' AND l.to_type = 'player_wallet' AND EXISTS (SELECT 1 FROM smarter_private.ca_money_tripwire_excluded_categories ex WHERE ex.category = coalesce(l.category, '')) AS fund"
     );
   });
 
