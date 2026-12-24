@@ -11,13 +11,13 @@
 export const PROMO_RULES_PATH = '/legal/promo-chips';
 
 export const FREEROLL_PROMO_DISCLOSURE =
-  'Freeroll Winnings Are Promo Chips. Pay 4 Times All Free Chips Received In Fees Before Cashing Out Any Chips, Plus 2 Times Your Winnings In Fees To Cash Out Profit. Promo-Only Players Collect Approved Cashouts On The 15th Of Every Month.';
+  'Freeroll Winnings Are Promo Chips. Unlock Them By Paying 4 Times Their Amount In Fees. Each Quarter You Pay Unlocks A Quarter. Your Winnings Unlock After That For 2 Times Their Amount In Fees. Players With Less Than 25 Chips Deposited Collect Approved Cashouts On The 15th Of Every Month.';
 
 export const FREE_BUY_ADDON_PROMO_DISCLOSURE =
-  'All Free Buy Winnings Are Promo Chips. Pay 4 Times All Free Chips Received In Fees Before Cashing Out Any Chips, Plus 2 Times Your Winnings In Fees To Cash Out Profit. Promo-Only Players Collect Approved Cashouts On The 15th Of Every Month.';
+  'All Free Buy Winnings Are Promo Chips. Unlock Them By Paying 4 Times Their Amount In Fees. Each Quarter You Pay Unlocks A Quarter. Your Winnings Unlock After That For 2 Times Their Amount In Fees. Players With Less Than 25 Chips Deposited Collect Approved Cashouts On The 15th Of Every Month.';
 
 export const PROMO_FEE_FRESHNESS_NOTE =
-  'Fee Progress Updates Hourly And Refreshes Automatically On Cash-Out.';
+  'Fees Usually Update Within Ten Minutes, And Right Away On Cash-Out. A Tournament Fee Counts Once The Event Starts.';
 
 export interface FreerollTournamentLike {
   buy_in_amount?: number | null;

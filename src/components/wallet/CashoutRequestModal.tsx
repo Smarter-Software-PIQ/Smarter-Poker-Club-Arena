@@ -622,9 +622,6 @@ function CashoutRequestContent({
   const promoIncomplete =
     hasPromoLocked ||
     (promoSummary !== null && (promoSummary.open_grants ?? 0) > 0 && promoFeesRemaining > 0);
-  // Only a player who never deposited is blocked outright. A depositor may cash
-  // out his own chips while the promo part stays locked; the server holds both.
-  const promoBlocksCashout = promoIncomplete && timeline?.isPromoOnly === true;
   const promoCapRemaining = timeline?.promoOnlyRemainingCap ?? null;
   const accountAgeEligibleMs = timeline?.accountAgeEligibleAt
     ? Date.parse(timeline.accountAgeEligibleAt)
@@ -677,7 +674,6 @@ function CashoutRequestContent({
     maxCashableFill < effectiveMinCashout;
   const canFillMaxCashable =
     !isSubmitting &&
-    !promoBlocksCashout &&
     !accountAgeBlocked &&
     maxCashableFill !== null &&
     maxCashableFill > 0 &&
@@ -745,10 +741,7 @@ function CashoutRequestContent({
       : null;
   const combinedError = error || requests.error || cancellations.error || requestFormError;
   const canRequest =
-    !isSubmitting &&
-    !promoBlocksCashout &&
-    !accountAgeBlocked &&
-    !!requests.get('request', 'cashout_request');
+    !isSubmitting && !accountAgeBlocked && !!requests.get('request', 'cashout_request');
 
   return (
     <div
@@ -878,7 +871,7 @@ function CashoutRequestContent({
               {hasPromoLocked && (
                 <p className="sc-copy sc-copy--center cro-note">
                   {timeline?.isPromoOnly === true &&
-                    'Promo-Only Players Who Have Never Deposited Collect Approved Cashouts On The 15th Of Every Month. '}
+                    'Players With Less Than 25 Chips Deposited Collect Approved Cashouts On The 15th Of Every Month. '}
                   <PromoRulesInlineLink label="How Promo Chips Work" className="cro-promo-link" />
                 </p>
               )}
@@ -965,19 +958,11 @@ function CashoutRequestContent({
                 </span>
               </li>
               <li className="cro-checklist__item" data-testid="checklist-promo">
-                <span
-                  className={`cro-checklist__badge ${
-                    promoBlocksCashout ? 'sc-ink--red' : 'sc-ink--green'
-                  }`}
-                >
-                  {promoBlocksCashout ? 'Blocked' : 'Pass'}
-                </span>
+                <span className="cro-checklist__badge sc-ink--green">Pass</span>
                 <span className="cro-checklist__text">
-                  {promoBlocksCashout
-                    ? `Cashouts Locked Until 100% Met (${formatWalletChips(promoFeesRemaining)} Fees Remaining)`
-                    : promoIncomplete
-                      ? `${formatWalletChips(promoLocked)} Promo Chips Stay Locked. Your Own Chips Can Be Cashed Out`
-                      : 'No Active Promo Lock'}{' '}
+                  {promoIncomplete
+                    ? `${formatWalletChips(promoLocked)} Promo Chips Stay Locked. The Rest Can Be Cashed Out`
+                    : 'No Active Promo Lock'}{' '}
                   <PromoRulesInlineLink label="Promo Rules" className="cro-promo-link" />
                 </span>
               </li>
@@ -985,7 +970,7 @@ function CashoutRequestContent({
                 <li className="cro-checklist__item" data-testid="checklist-account-age">
                   <span className="cro-checklist__badge sc-ink--red">Blocked</span>
                   <span className="cro-checklist__text">
-                    14-Day Minimum From Signup Required (Eligible {accountAgeUnlockLabel})
+                    First Cashout Opens 14 Days After Signup ({accountAgeUnlockLabel})
                   </span>
                 </li>
               )}

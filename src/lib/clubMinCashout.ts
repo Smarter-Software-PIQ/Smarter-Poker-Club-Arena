@@ -108,6 +108,12 @@ export interface PlayerCashoutVerification {
   isPromoOnly?: boolean;
   lifetimeRake?: number;
   promoGrantedTotal?: number;
+  /** Real chips bought and kept; what he was paid before; when his cashouts open. */
+  netDeposits?: number | null;
+  cashoutsPaidTotal?: number | null;
+  cashoutsPaidCount?: number | null;
+  cashoutOpensAt?: string | null;
+  promoCapRemaining?: number | null;
   payoutSchedule?: '15th_of_month' | 'standard';
   clusterMatched?: boolean;
   clusterSignals?: string[];
@@ -558,6 +564,15 @@ export async function fetchPlayerCashoutVerification(
       isPromoOnly: row.is_promo_only === true,
       lifetimeRake: finiteMoney(row.lifetime_rake),
       promoGrantedTotal: finiteMoney(row.promo_granted_total),
+      netDeposits: finiteNonNegative(row.net_deposits),
+      cashoutsPaidTotal: finiteNonNegative(row.cashouts_paid_total),
+      cashoutsPaidCount: finiteNonNegative(row.cashouts_paid_count),
+      cashoutOpensAt:
+        typeof row.cashout_opens_at === 'string' &&
+        Number.isFinite(Date.parse(row.cashout_opens_at))
+          ? row.cashout_opens_at
+          : null,
+      promoCapRemaining: finiteNonNegative(row.promo_cap_remaining),
       payoutSchedule: row.payout_schedule === '15th_of_month' ? '15th_of_month' : 'standard',
       clusterMatched: row.cluster_matched === true,
       clusterSignals: Array.isArray(row.cluster_signals)

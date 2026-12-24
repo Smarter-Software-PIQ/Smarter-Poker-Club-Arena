@@ -97,3 +97,25 @@
 .promo-progress__updated {
   color: #9aa5b3;
 }
+
+.promo-progress__next {
+  color: #cfe9ff;
+}
+.promo-progress__give-up {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(117, 202, 255, 0.24);
+}
+.promo-progress__give-up p {
+  margin: 0;
+}
+.promo-progress__give-up-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.promo-progress__retry--danger {
+  color: #ff8a8f;
+}

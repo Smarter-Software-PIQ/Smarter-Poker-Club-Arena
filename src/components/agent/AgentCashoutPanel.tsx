@@ -920,15 +920,64 @@ function AgentCashoutContent({
                             <span className="acp-verify-val">{formatWalletChips(v.wallet)}</span>
                           </span>
                           <span className="acp-verify-cell">
-                            <span className="acp-verify-label">Cashable</span>
+                            <span className="acp-verify-label">Unlocked</span>
                             <span className="acp-verify-val">{formatWalletChips(v.cashable)}</span>
                           </span>
                           <span className="acp-verify-cell">
                             <span className="acp-verify-label">Promo Locked</span>
+                            <span className="acp-verify-val">{formatWalletChips(v.locked)}</span>
+                          </span>
+                          <span className="acp-verify-cell">
+                            <span className="acp-verify-label">Winnings Locked</span>
                             <span className="acp-verify-val">
-                              {formatWalletChips(sumChips([v.locked, v.profitLocked]))}
+                              {formatWalletChips(v.profitLocked)}
                             </span>
                           </span>
+                          {v.netDeposits != null && (
+                            <span
+                              className="acp-verify-cell"
+                              data-testid={`acp-deposits-${cashout.id}`}
+                            >
+                              <span className="acp-verify-label">Deposited</span>
+                              <span className="acp-verify-val">
+                                {formatWalletChips(v.netDeposits)}
+                              </span>
+                            </span>
+                          )}
+                          {v.promoGrantedTotal != null && (
+                            <span className="acp-verify-cell">
+                              <span className="acp-verify-label">Free Chips Received</span>
+                              <span className="acp-verify-val">
+                                {formatWalletChips(v.promoGrantedTotal)}
+                              </span>
+                            </span>
+                          )}
+                          {v.cashoutsPaidTotal != null && (
+                            <span className="acp-verify-cell">
+                              <span className="acp-verify-label">Cashed Out Before</span>
+                              <span className="acp-verify-val">{`${formatWalletChips(v.cashoutsPaidTotal)} (${v.cashoutsPaidCount ?? 0})`}</span>
+                            </span>
+                          )}
+                          {v.cashoutOpensAt != null &&
+                            Date.parse(v.cashoutOpensAt) > Date.now() && (
+                              <span
+                                className="acp-verify-cell"
+                                data-testid={`acp-opens-${cashout.id}`}
+                              >
+                                <span className="acp-verify-label">Cashouts Open</span>
+                                <span className="acp-verify-val">
+                                  {new Date(v.cashoutOpensAt as string).toLocaleDateString()}
+                                </span>
+                              </span>
+                            )}
+                          {v.promoCapRemaining != null && (
+                            <span className="acp-verify-cell">
+                              <span className="acp-verify-label">Left Of 10x Limit</span>
+                              <span className="acp-verify-val">
+                                {formatWalletChips(v.promoCapRemaining)}
+                              </span>
+                            </span>
+                          )}
                           <span className="acp-verify-cell">
                             <span className="acp-verify-label">Play-Through</span>
                             <span className="acp-verify-val">{Math.round(v.percent)}%</span>
@@ -944,7 +993,7 @@ function AgentCashoutContent({
                               className="acp-verify-cell"
                               data-testid={`acp-promo-only-badge-${cashout.id}`}
                             >
-                              <span className="acp-verify-label">Promo-Only (0 Deposits)</span>
+                              <span className="acp-verify-label">Under 25 Deposited</span>
                               <span className="acp-verify-val">Pays 15th Of Month</span>
                             </span>
                           )}

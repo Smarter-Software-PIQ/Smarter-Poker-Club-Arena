@@ -186,12 +186,10 @@ describe('published promo rules copy and /legal/promotions disclosures', () => {
     // Owner request, December 22, 2026: players found the 2x/4x wording confusing.
     for (const copy of [FREEROLL_PROMO_DISCLOSURE, FREE_BUY_ADDON_PROMO_DISCLOSURE]) {
       expect(copy).toContain(
-        'Pay 4 Times All Free Chips Received In Fees Before Cashing Out Any Chips'
+        'Unlock Them By Paying 4 Times Their Amount In Fees. Each Quarter You Pay Unlocks A Quarter.'
       );
-      expect(copy).toContain('Plus 2 Times Your Winnings In Fees To Cash Out Profit');
-      expect(copy).toContain(
-        'Promo-Only Players Collect Approved Cashouts On The 15th Of Every Month.'
-      );
+      expect(copy).toContain('Your Winnings Unlock After That For 2 Times Their Amount In Fees');
+      expect(copy).toContain('Collect Approved Cashouts On The 15th Of Every Month.');
       expect(copy).not.toMatch(/[24]x|Principal|Play-Through/);
     }
   });
@@ -207,7 +205,7 @@ describe('published promo rules copy and /legal/promotions disclosures', () => {
     expect(anchoredSection?.textContent).toContain('Promo Chips And Play-Through Requirements');
     expect(anchoredSection?.textContent).toContain(PROMO_PLAY_THROUGH_TERMS);
     expect(anchoredSection?.textContent).toContain(
-      'All Freeroll And Free Buy Winnings (Prizes, Bounties, And Satellite Awards) And Promo-Funded Leaderboard Awards Are Issued As Promo Chips Subject To These Same 4x All-Promo And 2x Profit Play-Through Requirements.'
+      'All Freeroll And Free Buy Winnings (Prizes, Bounties, And Satellite Awards) And Promo-Funded Leaderboard Awards Are Issued As Promo Chips Under These Same Rules.'
     );
     const tosCrossLink = screen.getByRole('link', {
       name: 'Terms Of Service (Promo Play Through)',

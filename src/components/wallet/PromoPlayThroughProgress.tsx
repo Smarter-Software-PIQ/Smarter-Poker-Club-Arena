@@ -10,7 +10,10 @@ import {
   readPromoIntegrityReview,
   type PromoIntegrityReview,
 } from '../../services/PromoIntegrityService';
-import type { PromoPlayThroughSummary } from '../../services/PromoPlayThroughService';
+import {
+  giveUpMyPromo,
+  type PromoPlayThroughSummary,
+} from '../../services/PromoPlayThroughService';
 import {
   activePromoPercent,
   activePromoProfitPercent,
@@ -81,13 +84,12 @@ function PromoPlayThroughDetails({
       {!compact && (
         <>
           <p>
-            Pay Rake And Tournament Fees To Unlock Promo Chips. Pay 4x All Promo Chips Received In
-            Fees, Plus 2x Your Winnings, And They All Unlock Together. Promo-Only Players Who Have
-            Never Deposited Collect Approved Cashouts On The 15th Of Every Month.
+            Pay Rake And Tournament Fees To Unlock Your Free Chips. The Total Is 4x The Free Chips
+            You Got, And Each Quarter You Pay Unlocks A Quarter Of Them.
           </p>
           <p>
-            If You Have Deposited, Your Own Chips Can Be Cashed Out Any Time. If You Lose All Of A
-            Promo, It Is Over. Adding Chips Later Does Not Restart It.
+            Your Own Chips Need No Fees And Are Used First. Winnings From Free Chips Unlock After
+            All The Free Chips Are Paid For, Plus 2x Those Winnings In Fees.
           </p>
         </>
       )}
@@ -98,10 +100,19 @@ function PromoPlayThroughDetails({
             Paid {formatWalletChips(summary.fee_progress)} Of{' '}
             {formatWalletChips(summary.fee_target)} Chips In Fees
           </span>
+          {(summary.next_unlock_chips ?? 0) > 0 && (
+            <strong className="promo-progress__next" data-testid="promo-next-unlock">
+              {formatWalletChips(summary.next_unlock_fees ?? 0)} More In Fees Unlocks Your Next{' '}
+              {formatWalletChips(summary.next_unlock_chips ?? 0)}
+            </strong>
+          )}
           <span>
-            {formatWalletChips(summary.fee_remaining)} Chips In Fees Left To Unlock{' '}
-            {formatWalletChips(summary.locked)} Free Chips
+            {formatWalletChips(summary.fee_remaining)} More Unlocks All{' '}
+            {formatWalletChips(summary.locked)}
           </span>
+          {(summary.unlocked_so_far ?? 0) > 0 && (
+            <span>{formatWalletChips(summary.unlocked_so_far ?? 0)} Unlocked So Far</span>
+          )}
         </>
       )}
       {hasActivePromoProfit(summary) && (
@@ -281,6 +292,73 @@ function formatPromoFreshnessLabel(
   return `Updated ${ageHours}h Ago`;
 }
 
+/** Hands the locked promo back. The words name exactly what goes and what stays. */
+function GiveUpPromo({
+  clubId,
+  summary,
+  onDone,
+}: {
+  clubId: string;
+  summary: PromoPlayThroughSummary;
+  onDone: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const locked = summary.locked;
+  const winnings = summary.profit_locked ?? 0;
+  if (locked <= 0 && winnings <= 0) return null;
+  if (!asking)
+    return (
+      <button className="promo-progress__retry" type="button" onClick={() => setAsking(true)}>
+        Give Up Promo
+      </button>
+    );
+  const giveUp = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await giveUpMyPromo(clubId);
+      onDone();
+      setAsking(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The Promo Could Not Be Given Up. Try Again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="promo-progress__give-up" role="group" aria-label="Give Up Promo">
+      <p>
+        {locked > 0 && `${formatWalletChips(locked)} Locked Free Chips`}
+        {locked > 0 && winnings > 0 && ' And '}
+        {winnings > 0 && `${formatWalletChips(winnings)} Locked Winnings`} Go Back And The Fees Are
+        Forgotten. Your {formatWalletChips(summary.cashable)} Unlocked Chips Stay Yours. This Cannot
+        Be Undone.
+      </p>
+      {error && <p role="alert">{error}</p>}
+      <div className="promo-progress__give-up-keys">
+        <button
+          className="promo-progress__retry"
+          type="button"
+          disabled={busy}
+          onClick={() => setAsking(false)}
+        >
+          Keep My Promo
+        </button>
+        <button
+          className="promo-progress__retry promo-progress__retry--danger"
+          type="button"
+          disabled={busy}
+          onClick={() => void giveUp()}
+        >
+          {busy ? 'Giving Up...' : 'Give Up Promo'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function PromoPlayThroughProgress({
   clubId,
   cashoutRequested = false,
@@ -369,8 +447,10 @@ export function PromoPlayThroughProgress({
       ) : (
         <p role="status">No Current Promo Restrictions.</p>
       )}
-      {hasSourceReviewHold(summary) && (
+      {hasSourceReviewHold(summary) ? (
         <PlayerSourceReviewDetails clubId={clubId} userId={user.id} />
+      ) : (
+        <GiveUpPromo clubId={clubId} summary={summary} onDone={() => void reload()} />
       )}
       <div className="promo-progress__refresh-bar" data-testid="promo-live-refresh-bar">
         <span className="promo-progress__updated" data-testid="promo-live-refresh-status">

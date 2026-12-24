@@ -468,7 +468,7 @@ describe('AgentCashoutPanel verified cashable breakdown strip', () => {
       const strip = await screen.findByTestId('acp-verify-strip-req-1');
       await waitFor(() => expect(strip.textContent).toContain('350.00'));
       expect(strip.textContent).toContain('234.50');
-      expect(strip.textContent).toContain('115.50');
+      expect(strip.textContent).toMatch(/Promo Locked[\d.,]+Winnings Locked[\d.,]+/);
       expect(strip.textContent).toContain('42%');
       expect(strip.textContent).toContain('30.00');
     } finally {

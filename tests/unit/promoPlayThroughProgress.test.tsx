@@ -28,7 +28,7 @@ describe('promo play-through progress', () => {
     render(<PromoPlayThroughFigure summary={parsePromoPlayThrough(progress)} />);
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('62');
     expect(screen.getByText('Paid 124.00 Of 200.00 Chips In Fees')).toBeTruthy();
-    expect(screen.getByText('76.00 Chips In Fees Left To Unlock 50.00 Free Chips')).toBeTruthy();
+    expect(screen.getByText('76.00 More Unlocks All 50.00')).toBeTruthy();
     // The rule reads 4x; a chip amount never stands where the rule belongs (owner, 2026-12-24).
     expect(screen.getByText('Your Free Chips (4x In Fees)')).toBeTruthy();
     expect(screen.getByText('Withdrawable Balance: 30.00')).toBeTruthy();
@@ -190,7 +190,7 @@ it('keeps all explanations behind the tappable question mark and retains only th
   expect(
     document
       .getElementById(help.getAttribute('aria-controls')!)
-      ?.contains(screen.getByText(/Pay 4x All Promo Chips Received In Fees/))
+      ?.contains(screen.getByText(/Each Quarter You Pay Unlocks A Quarter Of Them/))
   ).toBe(true);
   expect(
     Array.from(view.container.querySelector('section')!.children)
