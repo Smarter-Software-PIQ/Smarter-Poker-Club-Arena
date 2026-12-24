@@ -103,6 +103,7 @@ import {
   TournamentRegisterButton,
 } from '../../components/tournament/TournamentRegisterButton';
 import { freezeRefusalText } from '../../hooks/useEntryFreeze';
+import { showMaintenanceBreakDialog } from '../../components/tournament/maintenanceBreakDialog';
 import { useToast } from '../../components/common/Toast';
 import PageErrorBoundary from '../../components/common/PageErrorBoundary';
 import { FinalTableOverlay } from '../../components/tournament/FinalTableOverlay';
@@ -1700,11 +1701,14 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     } catch (error) {
       if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reportError(error, 'TournamentDetails.reentry_failed');
-      toast.error(
-        // Maintenance break refusal is definitive (2026-10-16).
-        (await freezeRefusalText(error)) ??
-          `Re-Entry Failed: ${(error as Error).message || 'Unknown Error'}`
-      );
+      // Maintenance break refusal is definitive (2026-10-16).
+      const frozen = await freezeRefusalText(error);
+      if (frozen) {
+        toast.warning(frozen);
+        showMaintenanceBreakDialog({ tournamentName: tournament.name });
+      } else {
+        toast.error(`Re-Entry Failed: ${(error as Error).message || 'Unknown Error'}`);
+      }
     } finally {
       if (owner?.active && snapshotOwnerRef.current === owner) setIsReEntering(false);
     }

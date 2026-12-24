@@ -299,7 +299,7 @@ describe('the surfaces that ask a non-member to go VIP', () => {
 
   it('the All In Squeeze upsell carries the price only when one is known', () => {
     const panel = read('src/components/table/TableSettingsPanel.tsx');
-    expect(panel).toContain('useVipIntroEligibility(!isVIP && !vipLoading)');
+    expect(panel).toContain('useVipIntroEligibility(!isVIP && vipKnown)');
     expect(panel).toContain('withVipUpgradePrice(ALL_IN_SQUEEZE_VIP_REQUIRED_MESSAGE, priceLine)');
     expect(panel).toContain('announceVipRequired(vipIntro.priceLine);');
   });
@@ -309,10 +309,12 @@ describe('the surfaces that ask a non-member to go VIP', () => {
     expect(hand).toContain('useVipIntroEligibility(vipNoteInsteadOfButton && !hidden)');
     expect(hand).toContain('VIP {vipIntro.priceLine}');
     const gallery = read('src/components/customization/AvatarGallery.tsx');
-    expect(gallery).toContain('useVipIntroEligibility(!isVip)');
+    expect(gallery).toContain('useVipIntroEligibility(!isVip && !vipUnknown)');
     expect(gallery.match(/withVipUpgradePrice\(/g)?.length).toBe(3);
     const studio = read('src/components/table/ThemeSettingsModal.tsx');
-    expect(studio).toContain('useVipIntroEligibility(!isVip && pendingAssetPurchase !== null)');
+    expect(studio).toMatch(
+      /useVipIntroEligibility\(\s*!isVip && !vipUnknown && pendingAssetPurchase !== null\s*\)/
+    );
     expect(studio).toContain('VIP Members Use Every Premium Design. VIP ${vipIntro.priceLine}');
   });
 

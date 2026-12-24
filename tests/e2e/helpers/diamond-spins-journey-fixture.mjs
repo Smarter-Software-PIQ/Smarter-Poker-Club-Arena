@@ -100,7 +100,6 @@ export function diamondSpinsJourneyFixture() {
       // The 24-hour rule's notices: whatever the spec seeded, and nothing else.
       UnplayedGameService: `import {server} from 'spinsServer';
         import {DIAMOND_GAME_TITLES} from './src/utils/diamondGameTitles';import {gameChips} from './src/utils/bonusGameBudget';
-        export const UNPLAYED_NOTICE_DOOR=null;
         export const parseUnplayedSettlements=(value)=>value;
         export const unplayedGameTitle=(game)=>game==='cards'?'Diamond Cards':DIAMOND_GAME_TITLES[game];
         export const unplayedPaid=(n)=>n.paidDiamonds>0&&n.paidChips===0?{amount:n.paidDiamonds.toLocaleString(),unit:'Diamonds'}:{amount:gameChips(n.paidChips),unit:'Chips'};

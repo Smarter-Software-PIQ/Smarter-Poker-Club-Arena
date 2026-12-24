@@ -795,7 +795,11 @@ function DiamondPlinkoGame() {
     cannotPlay,
     unreachable: heal.unreachable,
   });
-  const releaseGuard = useLiveBonusGuard(holding, () => setError(PLAY_TO_CONTINUE));
+  const releaseGuard = useLiveBonusGuard(holding, () => {
+    // Contract 7: every drop is on its way down and nothing is left to press.
+    const playingOut = incremental?.payout_version === 5 && allReleased;
+    if (!playingOut) setError(PLAY_TO_CONTINUE);
+  });
   releaseHold.current = releaseGuard;
   // The wheel holds its own exits for this award; it reads here whether the
   // game can be played at all.
@@ -1112,6 +1116,7 @@ function DiamondPlinkoGame() {
           stakeChips={
             result.diamonds_per_chip > 0 ? result.bet_diamonds / result.diamonds_per_chip : null
           }
+          playOut={result.payout_version === 5}
           detail={
             incremental?.guarantee_top_up_chips
               ? `${result.drops.length} Drops Completed. Guarantee Added ${gameChips(incremental.guarantee_top_up_chips)} Chips.`

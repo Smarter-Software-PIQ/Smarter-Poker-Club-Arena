@@ -162,7 +162,7 @@ export default function HandHistoryPage() {
   /* Rabbit hunting a previous hand is VIP only past the felt window (Dan
      2026-11-01); the modal shows a non-VIP the note instead of a button the
      engine would refuse. The engine is the authority either way. */
-  const { isVIP: viewerIsVip } = useVIPStatus();
+  const { isVIP: viewerIsVip, known: viewerVipKnown } = useVIPStatus();
   const drilldownKey = searchParams.toString();
   const statsDrilldown = useMemo(
     () => readStatsDrilldown(new URLSearchParams(drilldownKey)),
@@ -1619,7 +1619,7 @@ export default function HandHistoryPage() {
                 : undefined
             }
             rabbitUserId={userId}
-            rabbitIsVIP={viewerIsVip}
+            rabbitIsVIP={viewerVipKnown ? viewerIsVip : undefined}
             rabbitTableId={detailHand.tableId ?? null}
             onReplay={(hand) => {
               setDetailSelection(null);

@@ -738,3 +738,5 @@ try {
 await import('./test-diamond-activity-cap-postgres.mjs');
 // The pack bonus (20261223112304) edits the card settlement the cap leaves behind.
 await import('./test-diamond-pack-bonus-postgres.mjs');
+// The report that judges these payments reads the same terms, in its own scratch database.
+await import('./test-reward-report-reads-the-terms-postgres.mjs');

@@ -14,25 +14,14 @@
  * lightning-prime-time-alert-proof.yml). This law pins the shape that proof
  * relies on and the client's visibility rule.
  * docs/changelog/2026-12-18-lightning-prime-time-calls-its-players.md
+ *
+ * RETIRED TO PLAYERS (Dan, 2026-12-23): the lobby banner is gone
+ * (tests/lightning/lightning-pools-are-never-shown-to-players
+ * .law.test.tsx). What stays here pins the applied migration's own text.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-
-const rpc = vi.fn();
-vi.mock('../src/lib/supabase', () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
-
-import {
-  PRIME_TIME_CLOSED,
-  PRIME_TIME_MAX_POLL_MS,
-  PRIME_TIME_MIN_POLL_MS,
-  PRIME_TIME_OPEN_POLL_MS,
-  nextPrimeTimePollMs,
-  parsePrimeTimeState,
-  primeTimeBannerGames,
-} from '../src/lightning/lightningPrimeTime';
-import { LightningPrimeTimeBanner } from '../src/components/lobby/LightningPrimeTimeBanner';
+import { describe, expect, it } from 'vitest';
 
 const ROOT = join(__dirname, '..');
 const MIGRATION = readFileSync(
@@ -40,25 +29,6 @@ const MIGRATION = readFileSync(
   'utf8'
 );
 const CODE = MIGRATION.replace(/--[^\n]*/g, '');
-const LOBBY = readFileSync(join(ROOT, 'src/pages/ClubHomePage.tsx'), 'utf8');
-
-const NOW = Date.parse('2026-12-18T23:30:00Z'); // 17:30 Chicago
-const OPEN = {
-  in_window: true,
-  games: [
-    { game_id: 'g-nlh', label: 'NLH 1/2 Lightning', players: 17, live_tables: 3 },
-    { game_id: 'g-plo', label: 'PLO4 .25/.50 Lightning', players: 15, live_tables: 3 },
-  ],
-  ends_at: '2026-12-19T05:00:00+00:00', // 23:00 Chicago
-  next_starts_at: '2026-12-19T23:00:00+00:00',
-  alerts: true,
-};
-
-afterEach(() => {
-  cleanup();
-  rpc.mockReset();
-  vi.useRealTimers();
-});
 
 describe('the alert reaches real players only, once a day, through the existing pipe', () => {
   it('never a Horse, a deleted account or the owner', () => {
@@ -130,95 +100,5 @@ describe('the alert reaches real players only, once a day, through the existing 
       'utf8'
     );
     for (let t = 1; t <= 10; t++) expect(proof).toContain(`'T${t} PASS`);
-  });
-});
-
-describe('the banner shows only what the server says is running, 17:00 to 23:00', () => {
-  it('in the window it shows each running game; at or after the end it shows none', () => {
-    const s = parsePrimeTimeState(OPEN);
-    expect(primeTimeBannerGames(s, NOW).map((g) => g.gameId)).toEqual(['g-nlh', 'g-plo']);
-    expect(primeTimeBannerGames(s, s.endsAtMs as number)).toEqual([]);
-    expect(primeTimeBannerGames(s, (s.endsAtMs as number) + 1)).toEqual([]);
-  });
-
-  it('closed, unknown end, no games, a game with no table, or junk: nothing', () => {
-    expect(primeTimeBannerGames(parsePrimeTimeState({ ...OPEN, in_window: false }), NOW)).toEqual(
-      []
-    );
-    expect(primeTimeBannerGames(parsePrimeTimeState({ ...OPEN, ends_at: null }), NOW)).toEqual([]);
-    expect(primeTimeBannerGames(parsePrimeTimeState({ ...OPEN, games: [] }), NOW)).toEqual([]);
-    const oneOff = { ...OPEN, games: [{ ...OPEN.games[0], live_tables: 0 }, OPEN.games[1]] };
-    expect(primeTimeBannerGames(parsePrimeTimeState(oneOff), NOW).map((g) => g.gameId)).toEqual([
-      'g-plo',
-    ]);
-    for (const junk of [null, undefined, 'x', 7, [], { in_window: 'true' }])
-      expect(primeTimeBannerGames(parsePrimeTimeState(junk), NOW)).toEqual([]);
-    expect(parsePrimeTimeState(null)).toEqual(PRIME_TIME_CLOSED);
-  });
-
-  it('asks every minute while open, and at the next start (bounded) while closed', () => {
-    const s = parsePrimeTimeState(OPEN);
-    expect(nextPrimeTimePollMs(s, NOW)).toBe(PRIME_TIME_OPEN_POLL_MS);
-    expect(nextPrimeTimePollMs(s, (s.endsAtMs as number) - 5_000)).toBe(5_000);
-    const closed = parsePrimeTimeState({ ...OPEN, in_window: false, games: [] });
-    expect(nextPrimeTimePollMs(closed, NOW)).toBe(PRIME_TIME_MAX_POLL_MS);
-    const soon = parsePrimeTimeState({
-      in_window: false,
-      next_starts_at: new Date(NOW + 1_000).toISOString(),
-    });
-    expect(nextPrimeTimePollMs(soon, NOW)).toBe(PRIME_TIME_MIN_POLL_MS);
-  });
-
-  it('renders the live counts with one-tap join, and nothing when the server says closed or clubId is a non-UUID slug', async () => {
-    const CLUB_UUID = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
-    vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-    rpc.mockResolvedValue({ data: OPEN, error: null });
-    const onJoin = vi.fn();
-
-    // An unknown URL slug like "poker-club-3be9560c-80638" must NEVER hit fn_lightning_prime_time_lobby (22P02).
-    const slugRender = render(
-      <LightningPrimeTimeBanner clubId="poker-club-3be9560c-80638" onJoin={onJoin} />
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(rpc).not.toHaveBeenCalled();
-    expect(slugRender.container.innerHTML).toBe('');
-    cleanup();
-
-    render(<LightningPrimeTimeBanner clubId={CLUB_UUID} onJoin={onJoin} />);
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(rpc).toHaveBeenCalledWith('fn_lightning_prime_time_lobby', { p_club_id: CLUB_UUID });
-    const joins = screen.getAllByTestId('lightning-prime-time-join');
-    expect(joins).toHaveLength(2);
-    expect(joins[0].getAttribute('aria-label')).toBe(
-      'Join NLH 1/2 Lightning, 17 Playing On 3 Tables'
-    );
-    expect(screen.getByTestId('lightning-prime-time-banner').textContent).toContain(
-      'Until 11:00 PM Central'
-    );
-    fireEvent.click(joins[1]);
-    expect(onJoin).toHaveBeenCalledWith('g-plo');
-    cleanup();
-
-    rpc.mockResolvedValue({ data: { in_window: false, games: [] }, error: null });
-    const { container } = render(<LightningPrimeTimeBanner clubId={CLUB_UUID} onJoin={onJoin} />);
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(container.innerHTML).toBe('');
-  });
-
-  it('the lobby passes the resolved club UUID (club.id, never the URL slug clubId) and joins through the Lightning door', () => {
-    expect(LOBBY).toContain(
-      "import LightningPrimeTimeBanner from '../components/lobby/LightningPrimeTimeBanner';"
-    );
-    expect(LOBBY).toMatch(/<LightningPrimeTimeBanner\s+clubId=\{club\.id\}/);
-    expect(LOBBY).not.toMatch(/<LightningPrimeTimeBanner\s+clubId=\{clubId\}/);
-    expect(LOBBY).toMatch(
-      /onJoin=\{\(gameId\) => \{[\s\S]{0,300}navigate\(lightningJoinRoute\(gameId\)\);/
-    );
   });
 });

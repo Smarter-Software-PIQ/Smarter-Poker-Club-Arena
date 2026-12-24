@@ -336,3 +336,7 @@ Ruling 21 stands: a budget shared between players refuses nobody.
 1. Everyone gets 5 percent extra on a pack from $25 and 10 percent from $50. A VIP gets 10 percent on every pack. The better of the two, never both.
 2. A person's first card purchase doubles its base diamonds, once, up to 2,500 extra (the cap was set 2026-12-23 while building it). When the percentage is more, the percentage is paid instead. Never both. The 100-diamond first purchase reward is separate.
 3. The rules are rows of `smarter_private.diamond_pack_bonus_terms`. A change is a new version.
+
+## Monthly reward plans from measured issuance (2026-12-23; docs/changelog/2026-12-23-a-reward-budget-line-shows-what-was-spent.md)
+
+`diamond_reward_budgets.spent_diamonds` is now `issued_before_ledger`: the figure from before the append-only ledger, never the spending. The spending is `fn_ca_diamond_engine_spent`. The December and January plans are set from what the engines issued in October, November and December. Ruling 21 is unchanged: a line over its plan reports and refuses nobody.
