@@ -44,8 +44,12 @@ vi.mock('../src/hooks/useButtonImage', () => ({
   useButtonImage: () => '/rabbit.webp',
   useTimebankIcon: () => '/time-bank.webp',
 }));
+vi.mock('../src/services/featurePricingLoader', () => ({
+  isPurchasable: () => true,
+  loadFeaturePricing: () => Promise.resolve({}),
+}));
 vi.mock('../src/services/VIPService', () => ({
-  FEATURE_PRICING: { rabbit_hunt: { cost: 5 } },
+  featureCost: (_feature: string, isVIP: boolean) => (isVIP ? 5 : 10),
   vipService: { checkVIPStatus: vi.fn() },
 }));
 vi.mock('../src/components/common/Toast', () => ({
@@ -215,7 +219,7 @@ describe('and the two memberships that keep their own rules', () => {
     signIn('22222222-2222-4333-8444-555555555555', 'none');
     vi.mocked(vipService.checkVIPStatus).mockReturnValue(new Promise(() => {}));
     const { getByRole, queryByText } = tile('22222222-2222-4333-8444-555555555555');
-    expect(getByRole('button', { name: 'Rabbit Hunt, 5 Diamonds' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Rabbit Hunt, 10 Diamonds' })).toBeTruthy();
     expect(queryByText('Unlimited')).toBeNull();
   });
 
@@ -223,7 +227,7 @@ describe('and the two memberships that keep their own rules', () => {
     signIn(LIFETIME_ID, 'lifetime');
     vi.mocked(vipService.checkVIPStatus).mockReturnValue(new Promise(() => {}));
     const { getByRole, queryByText } = tile('33333333-2222-4333-8444-555555555555');
-    expect(getByRole('button', { name: 'Rabbit Hunt, 5 Diamonds' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Rabbit Hunt, 10 Diamonds' })).toBeTruthy();
     expect(queryByText('Unlimited')).toBeNull();
   });
 });

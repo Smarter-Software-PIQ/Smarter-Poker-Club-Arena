@@ -535,6 +535,8 @@ export interface DiamondPackage {
   /** Integer cents from the same server-owned row used by checkout. */
   priceCents?: number;
   bonus: number;
+  /** Why this account gets this bonus, in the server's words. Copy only: `bonus` is the number. */
+  bonusLabel?: string;
   name: string;
   popular?: boolean;
   cardCheckoutReady?: boolean;
@@ -547,15 +549,17 @@ function exactUsdCents(value: unknown): number | null {
   return Number.isSafeInteger(cents) && Math.abs(value * 100 - cents) < 1e-8 ? cents : null;
 }
 
+/* Display copy only, never a payment. The bonus rules live in the database
+   (smarter_private.diamond_pack_bonus_terms); these are what a visitor sees. */
 const FALLBACK_DIAMOND_PACKAGES: DiamondPackage[] = [
   { id: 'micro', diamonds: 100, priceUsd: 1, bonus: 0, name: 'Micro' },
   { id: 'small', diamonds: 500, priceUsd: 5, bonus: 0, name: 'Small' },
   { id: 'medium', diamonds: 1000, priceUsd: 10, bonus: 0, name: 'Medium' },
-  { id: 'standard', diamonds: 2500, priceUsd: 25, bonus: 0, name: 'Standard' },
-  { id: 'large', diamonds: 5000, priceUsd: 50, bonus: 0, name: 'Large', popular: true },
-  { id: 'value', diamonds: 10000, priceUsd: 100, bonus: 500, name: 'Value' },
-  { id: 'premium', diamonds: 25000, priceUsd: 250, bonus: 1250, name: 'Premium' },
-  { id: 'whale', diamonds: 50000, priceUsd: 500, bonus: 2500, name: 'Whale' },
+  { id: 'standard', diamonds: 2500, priceUsd: 25, bonus: 125, name: 'Standard' },
+  { id: 'large', diamonds: 5000, priceUsd: 50, bonus: 500, name: 'Large', popular: true },
+  { id: 'value', diamonds: 10000, priceUsd: 100, bonus: 1000, name: 'Value' },
+  { id: 'premium', diamonds: 25000, priceUsd: 250, bonus: 2500, name: 'Premium' },
+  { id: 'whale', diamonds: 50000, priceUsd: 500, bonus: 5000, name: 'Whale' },
 ];
 
 /* ═══ VIP membership plans : mirrors VIP_MEMBERSHIP in WH diamondStoreData.js ═══ */
@@ -610,7 +614,7 @@ const FALLBACK_VIP_PLANS: VipPlan[] = [
       'All VIP Features, All Month',
       'Daily Diamond Bonuses',
       '20 Promo Chips And 500 Diamonds Every Paid Renewal',
-      'Time Bank, Offline Protection, Throwables',
+      'Rabbit Hunts, Time Banks, Throwables',
       'VIP Badge Across Smarter.Poker',
     ],
     featured: true,
@@ -2006,6 +2010,9 @@ const isDiamondPkg = (p: unknown): p is DiamondPackage =>
   Number.isSafeInteger((p as DiamondPackage).bonus) &&
   (p as DiamondPackage).bonus >= 0 &&
   Number.isSafeInteger((p as DiamondPackage).diamonds + (p as DiamondPackage).bonus) &&
+  (typeof (p as DiamondPackage).bonusLabel === 'undefined' ||
+    (typeof (p as DiamondPackage).bonusLabel === 'string' &&
+      (p as DiamondPackage).bonusLabel!.length <= 40)) &&
   (p as DiamondPackage).cardCheckoutReady === true &&
   (p as DiamondPackage).diamondCheckoutReady === false &&
   (typeof (p as DiamondPackage).popular === 'undefined' ||
@@ -2160,8 +2167,23 @@ export const FALLBACK_CATALOG: StoreCatalog = {
 
 let catalogCache: StoreCatalog | null = null;
 let catalogFetchedAt = 0;
+/** The pack bonus depends on who is asking, so one account's catalog is never another's. */
+let catalogAccount: string | null = null;
 /** Matches the route's s-maxage so a long-lived tab cannot show stale prices. */
 const CATALOG_TTL_MS = 300_000;
+
+/** The signed-in account, or null for a visitor. An unreadable session is a visitor's catalog. */
+async function catalogViewer(signal?: AbortSignal): Promise<{ id: string; token: string } | null> {
+  try {
+    const { data } = await readStoreAuthSession(signal);
+    const token = data?.session?.access_token;
+    const id = data?.session?.user?.id;
+    return token && id ? { id, token } : null;
+  } catch (err) {
+    if ((err as { name?: unknown })?.name === 'AbortError') throw err;
+    return null;
+  }
+}
 
 /**
  * Load the package/plan catalog from the server so displayed prices can never
@@ -2172,7 +2194,14 @@ export async function loadStoreCatalog(
   options: { force?: boolean; signal?: AbortSignal } = {}
 ): Promise<StoreCatalog> {
   if (options.signal?.aborted) throw checkoutAbortError();
-  if (!options.force && catalogCache && Date.now() - catalogFetchedAt < CATALOG_TTL_MS) {
+  const viewer = await catalogViewer(options.signal);
+  const account = viewer?.id ?? null;
+  if (
+    !options.force &&
+    catalogCache &&
+    catalogAccount === account &&
+    Date.now() - catalogFetchedAt < CATALOG_TTL_MS
+  ) {
     return catalogCache;
   }
   try {
@@ -2181,6 +2210,8 @@ export async function loadStoreCatalog(
     // authorize a payment.
     const res = await fetch('/api/club-arena/store-catalog?strict=1', {
       signal: options.signal,
+      // Signed in, the server answers with this account's own pack bonus.
+      ...(viewer ? { headers: { Authorization: `Bearer ${viewer.token}` } } : {}),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -2208,6 +2239,7 @@ export async function loadStoreCatalog(
       fromServer: true,
     };
     catalogFetchedAt = Date.now();
+    catalogAccount = account;
     return catalogCache;
   } catch (err) {
     if ((err as { name?: unknown })?.name === 'AbortError') throw err;
