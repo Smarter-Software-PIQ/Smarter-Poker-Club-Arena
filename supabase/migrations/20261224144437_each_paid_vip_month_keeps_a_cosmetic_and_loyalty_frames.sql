@@ -39,6 +39,7 @@
 -- BACKFILL: the 26 signup months already paid get their first cosmetic here.
 -- ROLLBACK: a new migration that drops the trigger. Leave the grants and unlocks.
 --
+-- @rehearsal-schema-only-exempt: it refuses unless the 13 cosmetics it gives are rows of avatar_style_catalog, and a schema-only copy has no rows; all 13 were read on production on 2026-12-24, and tests/unit/memberCosmetics.pg.test.ts installs it with the rows present
 -- @live-proof: (SELECT count(*) = 13 FROM public.fn_vip_member_cosmetics() c JOIN public.avatar_style_catalog a ON a.unlock_token = c.unlock_token)
 -- @live-proof: NOT EXISTS (SELECT 1 FROM public.vip_paid_invoice_terms t WHERE NOT EXISTS (SELECT 1 FROM public.vip_member_cosmetic_grants g WHERE g.user_id = t.user_id))
 -- @live-proof: NOT has_function_privilege('authenticated', 'public.fn_vip_grant_member_cosmetics(uuid)', 'EXECUTE') AND NOT has_table_privilege('authenticated', 'public.vip_member_cosmetic_grants', 'SELECT, INSERT, UPDATE, DELETE')
