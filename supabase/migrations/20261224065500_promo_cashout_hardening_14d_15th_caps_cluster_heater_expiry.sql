@@ -1048,14 +1048,16 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
--- @probe-for: public.fn_ca_promo_expire_inactive_profits
-DO $probe$
-BEGIN
-  PERFORM public.fn_ca_promo_expire_inactive_profits(1);
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
+-- Fixed in place 2026-12-24, before this file's first install (it sat behind the
+-- refused 20261224043100 and ahead of the Terms fix 20261224105002). The probe
+-- that ran fn_ca_promo_expire_inactive_profits(1) here is removed: the function
+-- takes no fixture argument, so the probe searched production's real custody
+-- rows. Read-only on production 2026-12-24, 369 player positions reach its
+-- deposit check, the first of the 4 that qualify is the 363rd, and checking
+-- them took 32 s on a cold cache (3.7 s warm) against a 12 s install budget;
+-- it would then have zeroed a real player's locked profit before unwinding.
+-- Nothing in this file schedules the function. No other statement changed.
+-- @probe-exempt: public.fn_ca_promo_expire_inactive_profits has no fixture argument, so a probe reads production's real custody rows (32 s cold on production) and zeroes a real position before unwinding
 
 -- @probe-for: public.fn_ca_promo_cashout_eligibility_guard
 DO $probe$

@@ -36,7 +36,13 @@ describe('Promo-cashout hardening suite anti-regression laws', () => {
     expect(PHASE1_SQL).toContain(
       'Cashouts Are Locked Until 100%% Of Your Promo Requirements Are Met'
     );
-    expect(PHASE1_SQL).toContain('UPDATE public.ca_promo_profit_gates w');
+    // A gate that already unlocked is never re-locked by this file: production's
+    // ca_promo_profit_gate_final trigger refuses that write, and with 421 such
+    // rows the first shape of this file could not install (in-place fix,
+    // 2026-12-24). The only write to a gate is its one unlock.
+    const phase1Code = PHASE1_SQL.replace(/--[^\n]*/g, '');
+    expect(phase1Code).not.toMatch(/SET\s+unlocked_at\s*=\s*NULL/i);
+    expect(phase1Code).toContain('SET unlocked_at = clock_timestamp()');
   });
 
   it('enforces 14-day min account age, 10x Promo-Only max cap, 15th owner-only approval, and cluster review via trigger on cashout_requests', () => {

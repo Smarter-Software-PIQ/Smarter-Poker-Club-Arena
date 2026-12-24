@@ -654,17 +654,23 @@ BEGIN
 END;
 $function$;
 
--- 8. Apply immediately to currently open promo grants that had their profit gate
---    unlocked early under the old 2x-of-grant rule (preserving staff overrides).
-UPDATE public.ca_promo_profit_gates w
-   SET unlocked_at = NULL
-  FROM public.ca_promo_play_through_grants g
- WHERE w.grant_id = g.id
-   AND g.closed_at IS NULL
-   AND w.unlocked_at IS NOT NULL
-   AND NOT EXISTS (
-     SELECT 1 FROM public.ca_promo_profit_overrides o WHERE o.grant_id = g.id
-   );
+-- 8. Fixed in place 2026-12-24, before this file's first install (it sat behind
+--    the refused 20261224043100 and ahead of the Terms fix 20261224105002).
+--    This step re-locked every open grant whose profit gate had already
+--    unlocked under the old 2x-of-grant rule:
+--      UPDATE public.ca_promo_profit_gates w SET unlocked_at = NULL ... (open
+--      grants, unlocked gates, no staff override)
+--    Production refuses that write. The BEFORE UPDATE trigger
+--    ca_promo_profit_gate_final (fn_ca_promo_profit_gate_is_final,
+--    20261116190221) raises 'original_winnings_unlock_is_final' (23514) for any
+--    change to a gate other than its one unlock, and 421 rows matched on
+--    production (read-only count, 2026-12-24), so the whole file would have
+--    been refused. The rehearsal copy holds no gate rows, which is why it
+--    installed there. The re-lock is removed, not moved: gates that already
+--    unlocked stay unlocked, as that trigger requires, and every gate still
+--    locked follows the new rule through the functions above. Re-locking
+--    winnings a player was already told are theirs needs its own migration
+--    that changes the finality rule on purpose. No other statement changed.
 
 -- 9. Lock down SECURITY DEFINER helper functions to service_role only (invoked by
 --    authorized RPCs and triggers, never directly by anon/authenticated callers).

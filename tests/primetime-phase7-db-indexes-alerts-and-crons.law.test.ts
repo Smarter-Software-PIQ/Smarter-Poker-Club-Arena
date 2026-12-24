@@ -395,6 +395,23 @@ describe('Prime-Time Phase 7 closed-break credit, direct-Postgres F06 lane, aler
     expect(MIG2_SQL).not.toContain('verified_fixed');
     expect(twinBlock).toContain("'root_cause_verified', false");
     expect(reconcileBlock).toContain("'root_cause_verified', false");
-    expect(MIG2_SQL).toContain("interval '4500 milliseconds'");
+    // The reconciliation is not run inside the install transaction (in-place
+    // fix of refused 20261224043100, 2026-12-24: its drift select read 8.5 s on
+    // production and the 4.5 s deadline was only checked between passes). The
+    // hourly prune from the first Phase 7 file runs it, outside prime time.
+    const mig2Code = MIG2_SQL.replace(/--[^\n]*/g, '');
+    expect(mig2Code).not.toMatch(
+      /:=\s*smarter_private\.reconcile_stale_operational_alert_mirrors\(/
+    );
+    expect(mig2Code).not.toMatch(
+      /PERFORM\s+smarter_private\.reconcile_stale_operational_alert_mirrors\(/
+    );
+    expect(MIG1_SQL).toContain(
+      'PERFORM smarter_private.reconcile_stale_operational_alert_mirrors(500);'
+    );
+    // Each mirror is looked up by primary key, never by a join on id::text.
+    expect(reconcileBlock).not.toContain('fa.id::text');
+    expect(reconcileBlock).not.toContain('di.id::text');
+    expect(reconcileBlock).toContain('di.id = ANY ( ARRAY(');
   });
 });

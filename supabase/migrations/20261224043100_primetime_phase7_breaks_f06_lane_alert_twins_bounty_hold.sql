@@ -27,7 +27,32 @@
 --          in operational_alert_events and propagating transient SQLSTATEs 40P01, 40001, 55P03, 57014, 53300)
 --        * smarter_private.reconcile_stale_operational_alert_mirrors(integer DEFAULT 500)
 --          (always recording root_cause_verified = false, never marking cause verified)
---          invoked inside a 4.5s wall-clock-bounded install loop
+--          run hourly, outside prime time, by pg_cron through
+--          public.fn_ca_prune_operational_telemetry (20261224043000); not run at install
+--
+-- Fixed in place 2026-12-24 (install refused once, apply run 51592031691,
+-- ERROR 57014 at the 8 s statement budget after 10,493 ms; it held 20261224054959,
+-- 20261224060803, 20261224065500 and the Terms fix 20261224105002 behind it).
+-- The install-time drain block called reconcile_stale_operational_alert_mirrors,
+-- whose drift-incident UPDATE joined every resolved incident (8,129) to every
+-- firing mirror (216) on an OR of four text keys read out of the payload: 8.5 s
+-- of read alone on production, for 0 rows. The financial UPDATE walked all
+-- 165,274 resolved financial alerts for 13 firing mirrors: 1.5 s. The block's
+-- 4.5 s deadline was only checked between passes, so it bounded nothing.
+-- Two changes, nothing else in this file:
+--   1. Inside reconcile_stale_operational_alert_mirrors, the financial and
+--      drift UPDATEs now start from the firing mirrors and look each alert or
+--      incident up by its primary key. A key is compared as a uuid only when it
+--      is written exactly as uuid::text writes one, so the rows matched are the
+--      same (checked read-only on production: 2,988 of 3,001 and 193 of 486
+--      sampled mirrors matched under both forms, no difference). Read time
+--      on production: 1,518 ms and 8,544 ms -> under 100 ms each.
+--   2. The install-time drain block is removed. A data repair that reads the
+--      alert history does not belong inside the install transaction. The same
+--      call, reconcile_stale_operational_alert_mirrors(500), is already made
+--      every hour at :17 outside 19:45-22:30 America/Chicago by pg_cron through
+--      public.fn_ca_prune_operational_telemetry, so the stale mirrors drain
+--      there, 500 per source group per hour, with this file's body.
 --
 -- @replaces-md5: public.fn_cancelled_tournament_parent_is_immutable()=cbc0fb6d644a76819d5beb4b66f05bce
 -- @replaces-md5: public.fn_ca_hand_gap_unintended_delay(timestamp with time zone,integer)=428fd32fa52ee0ffe3e54d47fd500d81
@@ -39,7 +64,7 @@
 -- @probe-exempt: public.fn_cancelled_tournament_parent_is_immutable trigger function returning trigger attached solely to public.tournaments
 -- @probe-exempt: public.fn_operational_alert_resolved_twin_closes_firing trigger function returning trigger on operational_alert_events
 -- @probe-exempt: public.fn_ca_incident_resolution_reaches_the_alerts trigger function returning trigger on ca_drift_incidents
--- @probe-exempt: smarter_private.reconcile_stale_operational_alert_mirrors invoked directly inside the 4.5s-bounded install drain block below
+-- @probe-exempt: smarter_private.reconcile_stale_operational_alert_mirrors a call reads the alert history for about 3 s on production and closes real mirrors; pg_cron runs it hourly through fn_ca_prune_operational_telemetry, and its two changed selects were planned and timed read-only on production 2026-12-24
 -- @live-proof: (to_regclass('public.ca_tournament_break_resumptions') IS NOT NULL AND to_regprocedure('smarter_private.fn_record_tournament_break_resumption(uuid,timestamp with time zone,timestamp with time zone)') IS NOT NULL AND to_regprocedure('smarter_private.fn_engine_f06_lane(text,jsonb,jsonb)') IS NOT NULL AND position('mystery_bounty_hold' IN pg_get_functiondef('public.fn_ca_hand_gap_unintended_delay(timestamp with time zone,integer)'::regprocedure)) > 0 AND position('ca_tournament_break_resumptions' IN pg_get_functiondef('public.fn_ca_hand_gap_unintended_delay(timestamp with time zone,integer)'::regprocedure)) > 0 AND position('mystery_bounty_hold' IN pg_get_functiondef('smarter_private.reliability_runbook_hand_gap_classification(uuid,boolean,jsonb,timestamp with time zone)'::regprocedure)) > 0 AND position('mystery_bounty_hold' IN pg_get_functiondef('public.fn_ca_felt_latency(timestamp with time zone,timestamp with time zone)'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'smarter_private.fn_engine_f06_lane(text,jsonb,jsonb)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'smarter_private.fn_engine_f06_lane(text,jsonb,jsonb)', 'EXECUTE'))
 
 BEGIN;
@@ -733,19 +758,25 @@ BEGIN
   BEGIN
     IF to_regclass('public.financial_alerts') IS NOT NULL THEN UPDATE public.operational_alert_events o SET status = 'resolved',
              payload = o.payload || jsonb_build_object('root_cause_verified', false) WHERE o.id IN ( SELECT o2.id
-           FROM public.operational_alert_events o2 JOIN public.financial_alerts fa ON fa.id::text = split_part(o2.event_key, ':', 1)
-            AND fa.resolved = true WHERE o2.status = 'firing' AND o2.source IN ('financial-alerts-backfill', 'financial-alerts-updates')
+           FROM public.operational_alert_events o2
+          WHERE o2.status = 'firing' AND o2.source IN ('financial-alerts-backfill', 'financial-alerts-updates') AND EXISTS ( SELECT 1
+               FROM public.financial_alerts fa WHERE fa.id = CASE
+                   WHEN split_part(o2.event_key, ':', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                   THEN split_part(o2.event_key, ':', 1)::uuid END AND fa.resolved = true )
           LIMIT v_lim FOR UPDATE OF o2 SKIP LOCKED );
       GET DIAGNOSTICS v_fin = ROW_COUNT;
     END IF;
     IF to_regclass('public.ca_drift_incidents') IS NOT NULL THEN UPDATE public.operational_alert_events o SET status = 'resolved',
              payload = o.payload || jsonb_build_object('root_cause_verified', false) WHERE o.id IN ( SELECT o2.id
-           FROM public.operational_alert_events o2 JOIN public.ca_drift_incidents di ON ( di.id::text = split_part(o2.event_key, ':', 1)
-               OR di.id::text = o2.payload->>'incident_id' OR di.id::text = o2.payload#>>'{original_event,incident_id}' OR (
-                 o2.source = 'owner-operational-notifications' AND o2.payload#>>'{original_notification,data,incident_id}' = di.id::text ) )
-            AND (di.status = 'resolved' OR di.resolved_at IS NOT NULL) AND COALESCE(di.closure_basis, '') <> 'aged_out_unverified'
+           FROM public.operational_alert_events o2
           WHERE o2.status = 'firing' AND o2.source IN ( 'drift-incidents-backfill', 'drift-incidents-updates', 'drift-incident-events-backfill',
-              'owner-operational-notifications' ) LIMIT v_lim FOR UPDATE OF o2 SKIP LOCKED );
+              'owner-operational-notifications' ) AND EXISTS ( SELECT 1 FROM public.ca_drift_incidents di WHERE di.id = ANY ( ARRAY(
+                 SELECT CASE WHEN k.v ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN k.v::uuid END
+                   FROM unnest(ARRAY[ split_part(o2.event_key, ':', 1), o2.payload->>'incident_id', o2.payload#>>'{original_event,incident_id}',
+                     CASE WHEN o2.source = 'owner-operational-notifications'
+                          THEN o2.payload#>>'{original_notification,data,incident_id}' END ]) AS k(v) ) )
+               AND (di.status = 'resolved' OR di.resolved_at IS NOT NULL) AND COALESCE(di.closure_basis, '') <> 'aged_out_unverified' )
+          LIMIT v_lim FOR UPDATE OF o2 SKIP LOCKED );
       GET DIAGNOSTICS v_drift = ROW_COUNT;
     END IF;
     UPDATE public.operational_alert_events f SET status = 'resolved', payload = f.payload || jsonb_build_object('root_cause_verified', false)
@@ -796,19 +827,10 @@ BEGIN
 END;
 $function$;
 REVOKE ALL ON FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors(integer) FROM PUBLIC, anon, authenticated, service_role;
--- Wall-clock-bounded 4.5s install-time reconciliation pass; remaining rows
--- drain automatically off-peak through hourly fn_ca_prune_operational_telemetry.
-DO $drain_stale_alert_mirrors$
-DECLARE
-  v_deadline timestamptz := clock_timestamp() + interval '4500 milliseconds';
-  v_pass integer := 0;
-  v_res jsonb;
-BEGIN
-  WHILE v_pass < 10 AND clock_timestamp() < v_deadline LOOP v_pass := v_pass + 1;
-    v_res := smarter_private.reconcile_stale_operational_alert_mirrors(500);
-    EXIT WHEN COALESCE((v_res->>'total_resolved')::integer, 0) = 0;
-  END LOOP;
-END $drain_stale_alert_mirrors$;
+-- No reconciliation runs at install (see "Fixed in place" in the header). The
+-- stale mirrors drain off-peak through the hourly pg_cron call of
+-- public.fn_ca_prune_operational_telemetry, which runs
+-- smarter_private.reconcile_stale_operational_alert_mirrors(500).
 -- ---------------------------------------------------------------------------
 -- 5. Mandatory Bounded Unwound Runtime Function Probes
 -- ---------------------------------------------------------------------------
