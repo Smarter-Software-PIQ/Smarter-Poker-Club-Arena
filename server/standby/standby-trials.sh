@@ -114,6 +114,17 @@ try:
             else:
                 require(instant(active_release) == release, 'foreign_release_boundary')
         else:
+            # fn_platform_frozen() turns true two minutes after the announcement
+            # by the clock; the engine writes counting_down a moment later. A
+            # first capture that lands between the two waits for the engine.
+            # Only the trial's own break waits: the routine one is refused.
+            if (sys.argv[3] == 'poll' and original is None
+                    and current['evidenceKind'] == 'active' and current['phase'] == 'last_hand'
+                    and current['startedAt'] is None and current['releaseAt'] is None
+                    and current['reason'] == 'Deployment Recovery'):
+                uuid.UUID(current['token'])
+                print('starting')
+                sys.exit(0)
             require(current['evidenceKind'] == 'active' and current['phase'] == 'counting_down', 'active_freeze_row_unavailable')
             require(isinstance(current['reason'], str), 'break_reason_invalid')
         require(isinstance(current['declaredBy'], str), 'declared_owner_invalid')
@@ -183,6 +194,7 @@ capture_frozen_seats() { # absolute bounded deadline [drained]; result in FROZEN
     snapshot=$(frozen_seat_snapshot 2>&1) || { record_seat_rejection "$snapshot" snapshot_read_failed; return 1; }
     state=$(frozen_seat_state "$snapshot" '' poll 2>&1) || { record_seat_rejection "$snapshot" "$state"; return 1; }
     if [ "$state" = frozen ]; then FROZEN_SEATS=$snapshot; return 0; fi
+    [ "$state" != starting ] || waiting=freeze_never_started_counting_down
     sleep 1
   done
   record_seat_rejection '{}' "$waiting"
@@ -808,10 +820,23 @@ PY_WITNESS_VERDICT
 # and every ending is now logged in the witness's own words.
 WITNESS_START_SECONDS=${WITNESS_START_SECONDS:-75}
 WITNESS_START_TRIES=${WITNESS_START_TRIES:-3}
+# THE FIRST HAND IS NOT ALWAYS AT A TABLE A PLAYER CAN SIT AT (2026-12-23, runs
+# 51415803852 and 51451967736). wait_pretrial_dealing passes on one hand at any
+# table, Lightning hosts included; the pick wants one at an ordinary table. Asked
+# once, seconds after the rollback, it found none and three builds were refused
+# untested. An empty answer is asked again until this deadline. A copy that
+# cannot be read still ends the trial at once, and a build that never deals at
+# an ordinary table is still refused.
+WITNESS_PICK_SECONDS=${WITNESS_PICK_SECONDS:-120}
 start_player_witness() {
   local from=$1 to=$2 row table user seat tried='' attempt said script=/usr/local/share/club-arena-standby/player-reconnect.mjs
   for (( attempt = 1; attempt <= WITNESS_START_TRIES; attempt++ )); do
-    row=$(player_witness_pick "$tried") || { log "witness: the copy could not be asked for a seated player"; return 1; }
+    local pick_end=$((SECONDS + WITNESS_PICK_SECONDS))
+    while :; do
+      row=$(player_witness_pick "$tried") || { log "witness: the copy could not be asked for a seated player"; return 1; }
+      [ -z "$row" ] && (( SECONDS < pick_end )) || break
+      sleep "${WITNESS_PICK_POLL_SECONDS:-3}"
+    done
     IFS='|' read -r table user seat <<< "$row"
     [[ "$table" =~ ^[a-f0-9-]{36}$ && "$user" =~ ^[a-f0-9-]{36}$ && "$seat" =~ ^[0-9]+$ ]] || { log "witness: no seated player at a dealing table (attempt $attempt)"; return 1; }
     # certified_player_swap reads these to know whose seat to keep an eye on.

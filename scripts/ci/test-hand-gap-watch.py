@@ -74,6 +74,8 @@ RULE_HOLD_FILE = '20261223151500_primetime_batch_doors_f06_fusion_triggers_and_r
 RULE_HOLD_MIGRATION = ROOT / 'supabase' / 'migrations' / RULE_HOLD_FILE
 PROJ_SKIP_FILE = '20261223151600_primetime_projection_after_post_commit_adjacency_skip.sql'
 PROJ_SKIP_MIGRATION = ROOT / 'supabase' / 'migrations' / PROJ_SKIP_FILE
+PHASE7_FILE = '20261224043100_primetime_phase7_breaks_f06_lane_alert_twins_bounty_hold.sql'
+PHASE7_MIGRATION = ROOT / 'supabase' / 'migrations' / PHASE7_FILE
 SCRIPT_SQL = ROOT / 'scripts' / 'sql' / 'hand-gap-unintended-delay.sql'
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -134,6 +136,9 @@ CREATE TABLE tournament_bounty_awards(id uuid PRIMARY KEY DEFAULT gen_random_uui
   tournament_id uuid NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
   table_id uuid, hand_id text, reserved_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX idx_bounty_awards_tournament ON tournament_bounty_awards(tournament_id, reserved_at);
+CREATE TABLE ca_tournament_break_resumptions(tournament_id uuid PRIMARY KEY,
+  last_break_started_at timestamptz, last_break_ended_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp());
 CREATE SCHEMA smarter_private;
 CREATE TABLE tournament_seat_move_receipts(request_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tournament_id uuid NOT NULL,
   user_id uuid, source_table_id uuid NOT NULL, destination_table_id uuid NOT NULL, moved_at timestamptz NOT NULL DEFAULT now());
@@ -1085,6 +1090,156 @@ try:
 
     run(SCRIPT_SQL.read_text())
     check('scripts/sql/hand-gap-unintended-delay.sql executes cleanly after 20261223151500', True)
+
+    # Phase 9 (20261224043100): closed-break timestamp retention (ca_tournament_break_resumptions +
+    # fn_cancelled_tournament_parent_is_immutable break-exit hook), sargable break_log predicates, and
+    # mystery_bounty_hold <= 15,000 ms watch parity across grader, runbook, felt_latency & script.
+    run("""
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'engine_lightning_lane') THEN
+          CREATE ROLE engine_lightning_lane NOLOGIN;
+        END IF;
+      END $$;
+      GRANT USAGE ON SCHEMA smarter_private TO service_role, engine_lightning_lane;
+      CREATE SCHEMA IF NOT EXISTS auth;
+      CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+      CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'service_role'::text $$;
+      CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{"role":"service_role"}'::jsonb $$;
+      CREATE TABLE IF NOT EXISTS public.tournament_cancellation_receipts(
+        tournament_id uuid PRIMARY KEY
+      );
+      CREATE OR REPLACE FUNCTION public.fn_is_platform_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
+      CREATE OR REPLACE FUNCTION public.fn_cancelled_tournament_parent_is_immutable()
+       RETURNS trigger
+       LANGUAGE plpgsql
+       SECURITY DEFINER
+       SET search_path TO 'public'
+      AS $function$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM public.tournament_cancellation_receipts h
+                    WHERE h.tournament_id=OLD.id) THEN
+          RAISE EXCEPTION 'receipted cancellation % is immutable',OLD.id
+            USING ERRCODE='55000';
+        END IF;
+        IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+      END;
+      $function$;
+      DROP TRIGGER IF EXISTS cancelled_tournament_parent_is_immutable ON public.tournaments;
+      CREATE TRIGGER cancelled_tournament_parent_is_immutable
+        BEFORE DELETE OR UPDATE OF on_break, break_started_at, break_ends_at
+        ON public.tournaments
+        FOR EACH ROW EXECUTE FUNCTION public.fn_cancelled_tournament_parent_is_immutable();
+      CREATE OR REPLACE FUNCTION smarter_private.fn_smarter_data_api_pre_request() RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
+      CREATE OR REPLACE FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors(p_batch_limit integer DEFAULT 3000)
+        RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN RETURN jsonb_build_object('total_resolved', 0); END $$;
+      ALTER TABLE public.operational_alert_events
+        ADD COLUMN IF NOT EXISTS delivery_count bigint DEFAULT 1,
+        ADD COLUMN IF NOT EXISTS received_at timestamptz DEFAULT clock_timestamp(),
+        ADD COLUMN IF NOT EXISTS last_received_at timestamptz DEFAULT clock_timestamp(),
+        ADD COLUMN IF NOT EXISTS investigation_status text DEFAULT 'new',
+        ADD COLUMN IF NOT EXISTS investigation jsonb DEFAULT '{}'::jsonb;
+    """)
+    run(PHASE7_MIGRATION.read_text())
+    phase7_proofs = [
+        line.split('@live-proof: ', 1)[1].strip()
+        for line in PHASE7_MIGRATION.read_text().splitlines()
+        if line.startswith('-- @live-proof: ')
+    ]
+    for idx, p7p in enumerate(phase7_proofs, 1):
+        check(f'migration 20261224043100 installs and @live-proof #{idx} holds',
+              run('SELECT ' + p7p) == 't', p7p)
+    run(PHASE7_MIGRATION.read_text())
+    check('migration 20261224043100 is idempotent',
+          all(run('SELECT ' + p7p) == 't' for p7p in phase7_proofs))
+
+    # 9a. mystery_bounty_hold <= 15,000 ms parity:
+    #     12,000 ms hold credits full 12,000 ms (0 ms unintended, excluded from raw felt_latency spikes),
+    #     while 25,000 ms hold is capped at 15,000 ms (+10,000 ms unintended delay caught over 250 ms budget).
+    tour_mb = str(uuid.uuid4())
+    run(f"INSERT INTO tournaments(id) VALUES ('{tour_mb}')")
+    w57_start = T0 + dt.timedelta(minutes=5 * 56)
+    w57_end = T0 + dt.timedelta(minutes=5 * 57)
+    mb_12s_cad = {'hold_ms': 1850, 'rest_ms': 1500, 'rebuy_pause_ms': 0,
+                  'rule_hold_kind': 'mystery_bounty_hold', 'rule_hold_ms': 12000}
+    mb_25s_cad = {'hold_ms': 4750, 'rest_ms': 1500, 'rebuy_pause_ms': 0,
+                  'all_in_showdown': True, 'bets_sweep_owed': False,
+                  'rule_hold_kind': 'mystery_bounty_hold', 'rule_hold_ms': 25000}
+    t_mb_12s = table('fold', on_time, [57], tournament=tour_mb,
+                     base_owed_ms=3350 + 12000, cadence=mb_12s_cad)
+    t_mb_25s = table('all_in_showdown', on_time, [57], tournament=tour_mb,
+                     base_owed_ms=6250 + 25000, cadence=mb_25s_cad)
+    g57 = grade(57)
+    r57_12s = g57.get(('tournament', 'fold'))
+    r57_25s = g57.get(('tournament', 'all_in_showdown'))
+    felt57_12s = int(run(
+        f"SELECT count(*) FROM public.fn_ca_felt_latency('{w57_start.isoformat()}', '{w57_end.isoformat()}') "
+        f"WHERE table_id = '{t_mb_12s}' AND excluded IS NULL"))
+    felt57_25s = int(run(
+        f"SELECT count(*) FROM public.fn_ca_felt_latency('{w57_start.isoformat()}', '{w57_end.isoformat()}') "
+        f"WHERE table_id = '{t_mb_25s}' AND excluded IS NULL"))
+    check('mystery_bounty_hold: 12,000 ms hold grades 0 ms unintended while 25,000 ms hold caps at 15,000 ms (+10,000 ms unintended)',
+          r57_12s and r57_12s['graded'] and r57_12s['owed_p50_ms'] == 3350 + 12000
+          and r57_12s['unintended_p95_ms'] == 0 and r57_12s['over_budget'] == 0
+          and r57_25s and r57_25s['graded'] and r57_25s['owed_p50_ms'] == 6250 + 15000
+          and r57_25s['unintended_p95_ms'] == 10000 and r57_25s['over_budget'] >= 5
+          and felt57_12s == 0 and felt57_25s > 0,
+          {'r57_12s': r57_12s, 'r57_25s': r57_25s, 'felt57_12s': felt57_12s, 'felt57_25s': felt57_25s})
+
+    # 9b. Closed-break timestamp retention via poker_arena_tournament_guard -> ca_tournament_break_resumptions:
+    #     Transitioning on_break=true, break_ends_at=T_break_end -> on_break=false, break_ends_at=NULL
+    #     stamps ca_tournament_break_resumptions.last_break_ended_at = T_break_end.
+    #     A 45s break that resumes on time (next hand +2s after last_break_ended_at) grades <= 0 ms unintended,
+    #     whereas a real +12s post-break stall after last_break_ended_at is caught over budget!
+    w58_start = T0 + dt.timedelta(minutes=5 * 57)
+    w58_end = T0 + dt.timedelta(minutes=5 * 58)
+    tour_br_ok = str(uuid.uuid4())
+    tour_br_stall = str(uuid.uuid4())
+    br_h1_start = w58_start + dt.timedelta(seconds=5)
+    br_h1_end = br_h1_start + dt.timedelta(seconds=10)
+    br_started = br_h1_end + dt.timedelta(seconds=1)
+    br_ended = br_h1_end + dt.timedelta(seconds=45)
+    run(f"""
+      INSERT INTO tournaments(id, on_break, break_started_at, break_ends_at)
+      VALUES
+        ('{tour_br_ok}', true, '{br_started.isoformat()}', '{br_ended.isoformat()}'),
+        ('{tour_br_stall}', true, '{br_started.isoformat()}', '{br_ended.isoformat()}');
+      UPDATE tournaments SET on_break = false, break_ends_at = NULL
+       WHERE id IN ('{tour_br_ok}', '{tour_br_stall}');
+    """)
+    stamped_cnt = int(run(
+        f"SELECT count(*) FROM public.ca_tournament_break_resumptions "
+        f"WHERE tournament_id IN ('{tour_br_ok}', '{tour_br_stall}') "
+        f"  AND last_break_ended_at = '{br_ended.isoformat()}'"))
+    check('break_resumptions: updating tournaments out of on_break stamps ca_tournament_break_resumptions.last_break_ended_at',
+          stamped_cnt == 2, {'stamped_cnt': stamped_cnt})
+
+    t_br_ok = str(uuid.uuid4())
+    t_br_stall = str(uuid.uuid4())
+    ok_h2_start = br_ended + dt.timedelta(milliseconds=3350)
+    ok_h2_end = ok_h2_start + dt.timedelta(seconds=10)
+    stall_h2_start = br_ended + dt.timedelta(milliseconds=5750 + 9000)
+    stall_h2_end = stall_h2_start + dt.timedelta(seconds=10)
+    shown_two = json.dumps([{'user_id': U1}, {'user_id': U2}])
+    two_players = json.dumps([{'userId': U1, 'stack': 100}, {'userId': U2, 'stack': 100}])
+    one_pot = json.dumps([{'awards': [{'userId': U1, 'amount': 10}]}])
+    run(f"""
+      INSERT INTO hand_history(id, table_id, tournament_id, created_at, started_at, ended_at, actions, players, pots, showdown)
+      VALUES
+        ('{uuid.uuid4()}', '{t_br_ok}', '{tour_br_ok}', '{br_h1_end.isoformat()}', '{br_h1_start.isoformat()}', '{br_h1_end.isoformat()}', '[]'::jsonb, '{two_players}'::jsonb, '{one_pot}'::jsonb, '[]'::jsonb),
+        ('{uuid.uuid4()}', '{t_br_ok}', '{tour_br_ok}', '{ok_h2_end.isoformat()}', '{ok_h2_start.isoformat()}', '{ok_h2_end.isoformat()}', '[]'::jsonb, '{two_players}'::jsonb, '{one_pot}'::jsonb, '[]'::jsonb),
+        ('{uuid.uuid4()}', '{t_br_stall}', '{tour_br_stall}', '{br_h1_end.isoformat()}', '{br_h1_start.isoformat()}', '{br_h1_end.isoformat()}', '[]'::jsonb, '{two_players}'::jsonb, '{one_pot}'::jsonb, '{shown_two}'::jsonb),
+        ('{uuid.uuid4()}', '{t_br_stall}', '{tour_br_stall}', '{stall_h2_end.isoformat()}', '{stall_h2_start.isoformat()}', '{stall_h2_end.isoformat()}', '[]'::jsonb, '{two_players}'::jsonb, '{one_pot}'::jsonb, '{shown_two}'::jsonb)
+    """)
+    g58 = grade(58)
+    r58_ok = g58.get(('tournament', 'fold'))
+    r58_stall = g58.get(('tournament', 'showdown_checked_river'))
+    check('break_resumptions: elapsed 45s break is credited to 0 ms unintended when resumption is on time, while +9,000 ms post-break stall is caught over budget',
+          r58_ok and r58_ok['graded'] and r58_ok['unintended_p95_ms'] == 0 and r58_ok['over_budget'] == 0
+          and r58_stall and r58_stall['graded'] and r58_stall['unintended_p95_ms'] == 9000 and r58_stall['over_budget'] == 1,
+          {'r58_ok': r58_ok, 'r58_stall': r58_stall})
+
+    run(SCRIPT_SQL.read_text())
+    check('scripts/sql/hand-gap-unintended-delay.sql executes cleanly after 20261224043100', True)
 
     results['history_rows'] = int(run('SELECT count(*) FROM ca_hand_gap_watch_history'))
     results['passed'] = True

@@ -48,3 +48,7 @@ A model, not a solver: the opponent's turn lead when the Horse is in position is
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. Measured harm or a failed evaluation, locked off-only: failed its declared evaluation: Horse-only mirror PLO4 -2.05 bb/100 (SE 0.89, z -2.31) lost beyond two standard errors.

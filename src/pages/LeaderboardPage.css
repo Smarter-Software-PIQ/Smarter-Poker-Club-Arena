@@ -1565,6 +1565,15 @@
   color: var(--lb-text-muted);
 }
 
+/* A loading board holds a screen's height, so what sits under it is already
+   out of the way when the players arrive instead of being thrown down. */
+.leaderboard-page .leaderboard-list > .lb-loading {
+  min-height: 100vh;
+  min-height: 100svh;
+  align-content: start;
+  padding-top: 72px;
+}
+
 .leaderboard-page .lb-loading {
   animation: lb-console-loading 1.5s ease-in-out infinite alternate;
 }
@@ -1580,6 +1589,13 @@
 }
 
 /* ── TOURNAMENT STATS VIEW ── */
+
+/* A virtual list adds up the height of each item's own box. A row's margin
+   escapes a plain box, so fifty rows came up 400px short and the last ones were
+   drawn over the controls underneath. This keeps the margin inside the item. */
+.leaderboard-page [data-item-index] {
+  display: flow-root;
+}
 
 .leaderboard-page .tournament-stats-scroll {
   min-width: 0;
@@ -2142,6 +2158,10 @@
     grid-template-areas:
       'main standing'
       'main prizes';
+    /* The board spans both rows. Two auto rows split its height between them,
+       which carried the prizes more than a thousand pixels down the page. The
+       first row is only ever as tall as Your Standing. */
+    grid-template-rows: auto 1fr;
     gap: 16px 20px;
     align-items: start;
   }

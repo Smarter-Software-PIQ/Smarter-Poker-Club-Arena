@@ -23,3 +23,7 @@ Evidence NOT MET for a default-on; a lead switch decision only. Expected verdict
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (no server/scripts/audited-decision-replay.ts --row run is recorded; the offline proxy is in archive repairs/EMERG/RAKE.md and work emerg/rake/work/thin.py)
+
+## Off Status
+
+- Off status: needs a test. A replay on fresh PLO4/PLO5 cash hands with a person. Its own file expects too few changed decisions.

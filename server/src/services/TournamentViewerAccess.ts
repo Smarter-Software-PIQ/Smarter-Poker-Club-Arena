@@ -23,6 +23,7 @@
  * an admission and not a refusal: the caller retries and joins nothing yet.
  */
 import { supabase } from './supabase.js';
+import { runWithCashCriticalDbScope } from './supabase/dataActorContext.js';
 import { readClubScopeIdsCoalesced } from './clubScopeIdsCache.js';
 
 export type TournamentViewerVerdict = 'allowed' | 'refused' | 'unavailable';
@@ -31,87 +32,89 @@ export async function tournamentViewerVerdict(
   tournamentId: string,
   userId: string
 ): Promise<TournamentViewerVerdict> {
-  try {
-    const { data: tournament, error: tournamentError } = await supabase
-      .from('tournaments')
-      .select('club_id, union_id, is_private')
-      .eq('id', tournamentId)
-      .maybeSingle();
-    if (tournamentError) return 'unavailable';
-    if (!tournament) return 'refused';
-    const clubId =
-      typeof tournament.club_id === 'string' && tournament.club_id ? tournament.club_id : null;
-    const unionId =
-      typeof tournament.union_id === 'string' && tournament.union_id ? tournament.union_id : null;
-    const scopeId = unionId || clubId;
-    if (!scopeId) return 'allowed';
+  return runWithCashCriticalDbScope(async () => {
+    try {
+      const { data: tournament, error: tournamentError } = await supabase
+        .from('tournaments')
+        .select('club_id, union_id, is_private')
+        .eq('id', tournamentId)
+        .maybeSingle();
+      if (tournamentError) return 'unavailable';
+      if (!tournament) return 'refused';
+      const clubId =
+        typeof tournament.club_id === 'string' && tournament.club_id ? tournament.club_id : null;
+      const unionId =
+        typeof tournament.union_id === 'string' && tournament.union_id ? tournament.union_id : null;
+      const scopeId = unionId || clubId;
+      if (!scopeId) return 'allowed';
 
-    const { data: entry, error: entryError } = await supabase
-      .from('tournament_players')
-      .select('user_id')
-      .eq('tournament_id', tournamentId)
-      .eq('user_id', userId)
-      .limit(1)
-      .maybeSingle();
-    if (entryError) return 'unavailable';
-    if (entry) return 'allowed';
-
-    const { data: club, error: clubError } = await supabase
-      .from('clubs')
-      .select('asset, is_platform, union_id, lifecycle_status, owner_id')
-      .eq('id', scopeId)
-      .maybeSingle();
-    if (clubError) return 'unavailable';
-    if (!club || club.lifecycle_status === 'retired') return 'refused';
-    if (club.asset === 'diamonds') {
-      return club.is_platform === true && !club.union_id ? 'allowed' : 'refused';
-    }
-    if (club.asset !== 'chips' || club.is_platform === true) return 'refused';
-
-    const [scope, memberships, overseer] = await Promise.all([
-      readClubScopeIdsCoalesced(supabase, scopeId, () =>
-        supabase.rpc('fn_club_scope_ids', { p_club_id: scopeId })
-      ),
-      supabase
-        .from('club_members')
-        .select('club_id, status')
+      const { data: entry, error: entryError } = await supabase
+        .from('tournament_players')
+        .select('user_id')
+        .eq('tournament_id', tournamentId)
         .eq('user_id', userId)
-        .in('status', ['active', 'approved']),
-      supabase.rpc('fn_union_oversees_club', { p_club_id: scopeId, p_user_id: userId }),
-    ]);
-    if (scope.error || memberships.error || overseer.error) return 'unavailable';
-    const scopeIds = new Set(
-      Array.isArray(scope.data)
-        ? scope.data.filter((id): id is string => typeof id === 'string')
-        : []
-    );
-    const membershipRows = memberships.data ?? [];
-    const memberInScope = membershipRows.some(
-      (row) => typeof row.club_id === 'string' && scopeIds.has(row.club_id)
-    );
-    const canReadGames = overseer.data === true || memberInScope;
-    if (!canReadGames) return 'refused';
+        .limit(1)
+        .maybeSingle();
+      if (entryError) return 'unavailable';
+      if (entry) return 'allowed';
 
-    if (tournament.is_private === true && clubId) {
-      let hostClub: { owner_id?: unknown; asset?: unknown } | null = club;
-      if (clubId !== scopeId) {
-        const { data: ownClub, error: ownClubError } = await supabase
-          .from('clubs')
-          .select('owner_id, asset')
-          .eq('id', clubId)
-          .maybeSingle();
-        if (ownClubError) return 'unavailable';
-        hostClub = ownClub;
+      const { data: club, error: clubError } = await supabase
+        .from('clubs')
+        .select('asset, is_platform, union_id, lifecycle_status, owner_id')
+        .eq('id', scopeId)
+        .maybeSingle();
+      if (clubError) return 'unavailable';
+      if (!club || club.lifecycle_status === 'retired') return 'refused';
+      if (club.asset === 'diamonds') {
+        return club.is_platform === true && !club.union_id ? 'allowed' : 'refused';
       }
-      if (hostClub?.owner_id === userId || hostClub?.asset === 'diamonds') return 'allowed';
-      const activeHostMember = membershipRows.some(
-        (row) => row.club_id === clubId && row.status === 'active'
-      );
-      return activeHostMember ? 'allowed' : 'refused';
-    }
+      if (club.asset !== 'chips' || club.is_platform === true) return 'refused';
 
-    return 'allowed';
-  } catch {
-    return 'unavailable';
-  }
+      const [scope, memberships, overseer] = await Promise.all([
+        readClubScopeIdsCoalesced(supabase, scopeId, () =>
+          supabase.rpc('fn_club_scope_ids', { p_club_id: scopeId })
+        ),
+        supabase
+          .from('club_members')
+          .select('club_id, status')
+          .eq('user_id', userId)
+          .in('status', ['active', 'approved']),
+        supabase.rpc('fn_union_oversees_club', { p_club_id: scopeId, p_user_id: userId }),
+      ]);
+      if (scope.error || memberships.error || overseer.error) return 'unavailable';
+      const scopeIds = new Set(
+        Array.isArray(scope.data)
+          ? scope.data.filter((id): id is string => typeof id === 'string')
+          : []
+      );
+      const membershipRows = memberships.data ?? [];
+      const memberInScope = membershipRows.some(
+        (row) => typeof row.club_id === 'string' && scopeIds.has(row.club_id)
+      );
+      const canReadGames = overseer.data === true || memberInScope;
+      if (!canReadGames) return 'refused';
+
+      if (tournament.is_private === true && clubId) {
+        let hostClub: { owner_id?: unknown; asset?: unknown } | null = club;
+        if (clubId !== scopeId) {
+          const { data: ownClub, error: ownClubError } = await supabase
+            .from('clubs')
+            .select('owner_id, asset')
+            .eq('id', clubId)
+            .maybeSingle();
+          if (ownClubError) return 'unavailable';
+          hostClub = ownClub;
+        }
+        if (hostClub?.owner_id === userId || hostClub?.asset === 'diamonds') return 'allowed';
+        const activeHostMember = membershipRows.some(
+          (row) => row.club_id === clubId && row.status === 'active'
+        );
+        return activeHostMember ? 'allowed' : 'refused';
+      }
+
+      return 'allowed';
+    } catch {
+      return 'unavailable';
+    }
+  });
 }

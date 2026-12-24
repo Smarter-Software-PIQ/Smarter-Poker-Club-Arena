@@ -34,3 +34,7 @@ Machine-read (README.md, "The Replay row").
 ## Rollback
 
 If enabled, run `horse-option-switch.mjs set plo6ManiacPriceRefusalToRangePlay off --rollback` (`fn_ca_horse_option_switch_set('plo6ManiacPriceRefusalToRangePlay', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: needs a test. A replay on PLO6 hands with a person facing a measured maniac. No league and no replay was run, and its reach was ruled not met.

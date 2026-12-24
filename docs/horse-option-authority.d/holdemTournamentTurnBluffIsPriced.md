@@ -109,3 +109,7 @@ Memory off: the raiser takes -8.90 ± 2.59 bb/100 and the caller -2.08 ± 2.79. 
 ## Replay
 
 - Replay: NOT RUN (the committed scorer has no adapter for the tournament hand audit decisions.csv; the lane harness trc.mjs result is recorded in Grades: newly wrong exceeds fixed)
+
+## Off Status
+
+- Off status: dead. It loses to a seat that raises the bets it faces (-4.55 bb/100): his raise over the bluff is not priced.

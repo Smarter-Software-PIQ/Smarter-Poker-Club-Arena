@@ -13,6 +13,10 @@ import {
   MICRO_TASK_SORT_OPTIONS,
   MICRO_TASK_TIME_OPTIONS,
   buildFrameBlockedFallbackPath,
+  countPaidMilestones,
+  countQuickFilterMatches,
+  parseEligibilityChecklist,
+  pickBestInProgressTask,
   dedupeAdjacentOfferArt,
   detectNewlyCompletedOffer,
   formatMissingClaimCountdown,
@@ -42,7 +46,7 @@ import {
   type MicroTaskViewMode,
   type PartnerLaunchOutcome,
 } from '../../lib/earnDiamondsFeed';
-import MicroTaskCard from './MicroTaskCard';
+import MicroTaskCard, { OfferFlagBadges } from './MicroTaskCard';
 import './ClubPromotions.css';
 
 export interface MicroTasksMenuProps {
@@ -150,6 +154,10 @@ export default function MicroTasksMenu({
   } | null>(null);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const modalTriggerRef = useRef<HTMLElement | null>(null);
+  const feedRef = useRef(feed);
+  feedRef.current = feed;
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onRefreshRef = useRef(onRefresh);
   onRefreshRef.current = onRefresh;
@@ -262,6 +270,117 @@ export default function MicroTasksMenu({
     };
   }, [userId]);
 
+  // Live credit: offerwall_ledger inserts fire the Rate & Next Best Task toast the instant a postback settles.
+  useEffect(() => {
+    if (!userId || typeof supabase.channel !== 'function') return;
+    let alive = true;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    try {
+      microTasksChannelSeq += 1;
+      const base = supabase.channel(`kings-micro-tasks-ledger-${userId}-${microTasksChannelSeq}`);
+      if (base && typeof base.on === 'function') {
+        const wired = base.on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'offerwall_ledger',
+            filter: `user_id=eq.${userId}`,
+          },
+          (payload: { new?: Record<string, unknown> }) => {
+            if (!alive) return;
+            const row = payload?.new;
+            if (!row) return;
+            const amount = Number(row.amount ?? row.diamonds ?? row.payout_diamonds ?? 0);
+            const offerId = String(row.offer_id ?? row.offerId ?? row.id ?? '');
+            if (!offerId || !Number.isFinite(amount) || amount <= 0) return;
+            const known =
+              feedRef.current.offers.find((o) => o.id === offerId) ??
+              feedRef.current.inProgressOffers.find(
+                (o) => o.id === offerId || o.offerId === offerId
+              );
+            setPostCreditToast({
+              offer: {
+                id: offerId,
+                provider: String(row.provider ?? known?.provider ?? ''),
+                title: known?.title ?? String(row.title ?? 'Micro Task'),
+                payoutDiamonds: Math.floor(amount),
+                completedAt: String(row.created_at ?? ''),
+                status: 'credited',
+                category: known?.category ?? 'other',
+                categoryLabel: known?.categoryLabel ?? 'Other',
+                image: known?.image ?? '',
+              },
+              ratedStars: 0,
+              ratingFeedback: '',
+            });
+            void onRefreshRef.current();
+          }
+        );
+        const subscribable = (wired ?? base) as typeof base;
+        if (typeof subscribable.subscribe === 'function') {
+          subscribable.subscribe();
+          channel = subscribable;
+        }
+      }
+    } catch (err) {
+      reportError(
+        err instanceof Error ? err : new Error(String(err)),
+        'MicroTasksMenu.ledgerChannel'
+      );
+    }
+    return () => {
+      alive = false;
+      if (channel && typeof supabase.removeChannel === 'function') {
+        void supabase.removeChannel(channel);
+      }
+    };
+  }, [userId]);
+
+  // Offer detail modal: remember the trigger, trap Tab, close on Escape, restore focus on close.
+  const modalOpen = modal !== null;
+  useEffect(() => {
+    if (!modalOpen) return;
+    modalTriggerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const trigger = modalTriggerRef.current;
+    const focusableSelector =
+      'button:not([disabled]):not([tabindex="-1"]), [href]:not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
+    const root = modalRef.current;
+    const first = root?.querySelector<HTMLElement>(focusableSelector);
+    first?.focus();
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setModal(null);
+        return;
+      }
+      if (event.key !== 'Tab' || !modalRef.current) return;
+      const nodes = Array.from(modalRef.current.querySelectorAll<HTMLElement>(focusableSelector));
+      if (nodes.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const head = nodes[0];
+      const tail = nodes[nodes.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === head || !modalRef.current.contains(active))) {
+        event.preventDefault();
+        tail.focus();
+      } else if (!event.shiftKey && (active === tail || !modalRef.current.contains(active))) {
+        event.preventDefault();
+        head.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      if (trigger && typeof trigger.focus === 'function' && document.contains(trigger)) {
+        trigger.focus();
+      }
+    };
+  }, [modalOpen]);
+
   const partnerOptions = useMemo(() => {
     const seen = new Map<string, string>();
     for (const offer of feed.offers) {
@@ -306,6 +425,24 @@ export default function MicroTasksMenu({
         savedIds: savedIdSet,
       }),
     [feed.offers, sortBy, device, timeBucket, partner, query, quickFilters, savedIdSet]
+  );
+
+  const quickFilterCounts = useMemo(() => {
+    const scope = { category, sortBy, device, timeBucket, partner, query, savedIds: savedIdSet };
+    const counts = {} as Record<MicroTaskQuickFilterId, number>;
+    for (const preset of MICRO_TASK_QUICK_FILTER_OPTIONS) {
+      counts[preset.id] = countQuickFilterMatches(
+        feed.offers,
+        { ...scope, quickFilters },
+        preset.id
+      );
+    }
+    return counts;
+  }, [feed.offers, category, sortBy, device, timeBucket, partner, query, quickFilters, savedIdSet]);
+
+  const bestInProgress = useMemo(
+    () => pickBestInProgressTask(feed.inProgressOffers),
+    [feed.inProgressOffers]
   );
 
   const categoryCounts = useMemo(() => {
@@ -574,6 +711,8 @@ export default function MicroTasksMenu({
     setQuery('');
   };
 
+  const eligibilityChecklist = modal ? parseEligibilityChecklist(modal.offer) : [];
+
   const totalListed = feed.offers.length + extraCount;
 
   return (
@@ -722,6 +861,29 @@ export default function MicroTasksMenu({
         </div>
       </div>
 
+      {bestInProgress && statusTab !== 'in_progress' && (
+        <div
+          className="micro-tasks-resume-banner"
+          role="region"
+          aria-label="Resume Your Best In-Progress Task"
+        >
+          <span className="micro-tasks-resume-banner__text">
+            <strong>Resume Your Best In-Progress Task</strong>
+            <small>
+              {bestInProgress.title} · {countPaidMilestones(bestInProgress)} /{' '}
+              {bestInProgress.milestones.length} Milestones Paid
+            </small>
+          </span>
+          <button
+            type="button"
+            className="micro-tasks-resume-banner__cta"
+            onClick={() => handleOpenInProgressItem(bestInProgress)}
+          >
+            Resume
+          </button>
+        </div>
+      )}
+
       {statusTab === 'available' && (
         <>
           <div
@@ -754,7 +916,7 @@ export default function MicroTasksMenu({
                   onClick={() => handleToggleQuickFilter(preset.id)}
                 >
                   <span>{preset.label}</span>
-                  {preset.id === 'saved' && <b>{savedIds.length}</b>}
+                  <b>({(quickFilterCounts[preset.id] ?? 0).toLocaleString('en-US')})</b>
                 </button>
               );
             })}
@@ -859,10 +1021,17 @@ export default function MicroTasksMenu({
           {filteredOffers.length === 0 && feed.offers.length > 0 && (
             <div className="micro-tasks-empty" role="status">
               <span>No Micro Tasks Match Your Current Filters.</span>
-              {hasActiveFilters && (
-                <button type="button" onClick={resetFilters}>
-                  Reset Filters
-                </button>
+              {(hasActiveFilters || device !== 'all') && (
+                <span className="micro-tasks-empty__actions">
+                  <button type="button" onClick={resetFilters}>
+                    Reset Filters
+                  </button>
+                  {device !== 'all' && (
+                    <button type="button" onClick={() => handleSelectDevice('all')}>
+                      Show All Devices
+                    </button>
+                  )}
+                </span>
               )}
             </div>
           )}
@@ -949,6 +1118,28 @@ export default function MicroTasksMenu({
                       {item.categoryLabel} · {Math.max(1, Math.round(item.estimatedMinutes))} Min ·{' '}
                       {item.payoutDiamonds.toLocaleString('en-US')} Diamonds
                     </span>
+                    {item.milestones.length > 1 && (
+                      <span
+                        className="micro-task-history-row__progress"
+                        role="progressbar"
+                        aria-valuemin={0}
+                        aria-valuemax={item.milestones.length}
+                        aria-valuenow={countPaidMilestones(item)}
+                        aria-label={`${countPaidMilestones(item)} / ${item.milestones.length} Milestones Paid`}
+                      >
+                        <span className="micro-task-history-row__progress-track">
+                          <span
+                            className="micro-task-history-row__progress-fill"
+                            style={{
+                              width: `${Math.round((countPaidMilestones(item) / item.milestones.length) * 100)}%`,
+                            }}
+                          />
+                        </span>
+                        <small>
+                          {countPaidMilestones(item)} / {item.milestones.length} Milestones Paid
+                        </small>
+                      </span>
+                    )}
                     <span className="micro-task-history-row__eta">
                       <span>Typical Credit: ~{etaMinutes} Min</span>
                       {!alreadyClaimed && !item.canClaimMissing && claimCountdown && (
@@ -1065,7 +1256,7 @@ export default function MicroTasksMenu({
           aria-modal="true"
           aria-label={modal.offer.title}
         >
-          <div className="micro-task-modal">
+          <div className="micro-task-modal" ref={modalRef}>
             <div className="micro-task-modal__hero">
               <img
                 className="micro-task-modal__banner"
@@ -1101,8 +1292,20 @@ export default function MicroTasksMenu({
                     Fast Credit
                   </span>
                 )}
+                <OfferFlagBadges offer={modal.offer} />
               </div>
             </div>
+
+            {eligibilityChecklist.length > 0 && (
+              <ul className="micro-task-modal__eligibility" aria-label="Eligibility Checklist">
+                {eligibilityChecklist.map((pill) => (
+                  <li key={pill}>
+                    <CheckSvg />
+                    <span>{pill}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
 
             <div className="micro-task-modal__guarantee">
               50% Screen-Out Guarantee: Partial Diamonds Paid Automatically If A Survey Screens You

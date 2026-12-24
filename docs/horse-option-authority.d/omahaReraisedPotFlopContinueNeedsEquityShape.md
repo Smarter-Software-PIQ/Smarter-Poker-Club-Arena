@@ -42,3 +42,7 @@ It is now in OPTION_SWITCH_OFF_ONLY (status `harm`) and OPTION_SWITCH_RELEASE_DE
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. Measured harm or a failed evaluation, locked off-only: measured harm on real hands: its rule omaha_reraised_flop_continue_folded took re-raised-pot heads-up flop folds from 9 of 30 to 37 of 69.

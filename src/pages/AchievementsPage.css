@@ -378,6 +378,7 @@
   width: min(420px, calc(100vw - 32px));
   padding: 14px 18px;
   transform: translateX(-50%);
+  pointer-events: none;
   /* The cue reads on the glass the same way the consoles do: a black ground
      between two engraved rules. It was a gold gradient card with a 16px radius
      and a 40px glow box. */
@@ -483,6 +484,7 @@
 
 .unlock-dismiss {
   appearance: none;
+  pointer-events: auto;
   flex: 0 0 44px;
   width: 44px;
   min-height: 44px;

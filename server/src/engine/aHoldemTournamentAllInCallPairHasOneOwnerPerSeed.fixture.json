@@ -1,0 +1,158 @@
+[
+  {
+    "decision": "b74aab8d/seat1",
+    "rows": [
+      {
+        "seed": 1,
+        "then": ["fold", null],
+        "first": ["fold", null],
+        "both": ["fold", null],
+        "firstPrices": false
+      },
+      {
+        "seed": 7,
+        "then": ["call", null],
+        "first": ["fold", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "then": ["fold", null],
+        "first": ["fold", null],
+        "both": ["fold", null],
+        "firstPrices": false
+      }
+    ]
+  },
+  {
+    "decision": "ef8e44e9/seat3",
+    "rows": [
+      {
+        "seed": 1,
+        "then": ["fold", null],
+        "first": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "then": ["fold", null],
+        "first": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "then": ["fold", null],
+        "first": ["fold", null],
+        "both": ["fold", null],
+        "firstPrices": false
+      }
+    ]
+  },
+  {
+    "decision": "8c765b43/seat6",
+    "rows": [
+      {
+        "seed": 1,
+        "then": ["fold", null],
+        "first": ["fold", null],
+        "both": ["fold", null],
+        "firstPrices": false
+      },
+      {
+        "seed": 7,
+        "then": ["call", null],
+        "first": ["fold", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "then": ["fold", null],
+        "first": ["fold", null],
+        "both": ["fold", null],
+        "firstPrices": false
+      }
+    ]
+  },
+  {
+    "decision": "18b5c52b/seat5",
+    "rows": [
+      {
+        "seed": 1,
+        "then": ["fold", null],
+        "first": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "then": ["fold", null],
+        "first": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "then": ["fold", null],
+        "first": ["fold", null],
+        "both": ["fold", null],
+        "firstPrices": false
+      }
+    ]
+  },
+  {
+    "decision": "8ba2d0b2/seat3",
+    "rows": [
+      {
+        "seed": 1,
+        "then": ["fold", null],
+        "first": ["fold", null],
+        "both": ["fold", null],
+        "firstPrices": false
+      },
+      {
+        "seed": 7,
+        "then": ["fold", null],
+        "first": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "then": ["fold", null],
+        "first": ["fold", null],
+        "both": ["fold", null],
+        "firstPrices": false
+      }
+    ]
+  },
+  {
+    "decision": "6f033bb0/seat8",
+    "rows": [
+      {
+        "seed": 1,
+        "then": ["raise", 45.63],
+        "first": ["fold", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "then": ["raise", 45.97],
+        "first": ["fold", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "then": ["fold", null],
+        "first": ["fold", null],
+        "both": ["fold", null],
+        "firstPrices": false
+      }
+    ]
+  }
+]

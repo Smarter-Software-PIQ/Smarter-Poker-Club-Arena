@@ -71,4 +71,8 @@ Per day, from the two held-out days: Horse decisions in events with an entry win
 
 ## Tests
 
-`server/src/engine/aHoldemTournamentBountyHeadIsPricedOnTheCommittedPool.law.test.ts` (24 tests): the committed pool on real event terms against the pools paid (paid PKO, free-buy PKO, free-buy mystery, guaranteed free buy, flat freezeout under its guarantee, finalized, Spin, unreadable, no forecast); the head in chips; the chart rule; the first-in jam price; registration; through `HorseLogic.decide` with the credited pool at 0.00 and the committed pool set: the only change is a fold turned into a call or a jam in a covering spot, nothing changes without cover, in a regular event, a satellite, a mystery event before its bounty period or a cash game, the same verdict on every seed, the bundle option owns the term where it is on, cost.
+`server/src/engine/aHoldemTournamentBountyHeadIsPricedOnTheCommittedPool.law.test.ts` (26 tests): the committed pool on real event terms against the pools paid (paid PKO, free-buy PKO, free-buy mystery, guaranteed free buy, flat freezeout under its guarantee, finalized, Spin, unreadable, no forecast); the head in chips; the chart rule; the first-in jam price; registration; through `HorseLogic.decide` with the credited pool at 0.00 and the committed pool set: the only change is a fold turned into a call or a jam in a covering spot, nothing changes without cover, in a regular event, a satellite, a mystery event before its bounty period or a cash game, the same verdict on every seed, the bundle option owns the term where it is on, cost.
+
+## Off Status
+
+- Off status: dead. Its one grade failed B4 and B8; superseded by holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole.

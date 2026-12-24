@@ -47,7 +47,7 @@ describe('Wave 7B engine history cache, pre-deal parallelism, metrics, and fleet
     expect(src).toContain("runInBackgroundDbLane('horse_own_public_history'");
     expect(src).toContain('export const HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_ENTRIES = 16_384;');
     expect(src).toContain(
-      'export const HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_BYTES = 64 * 1024 * 1024;'
+      'export const HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_BYTES = 192 * 1024 * 1024;'
     );
     expect(src).toContain('export const HORSE_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS = 15 * 60_000;');
     expect(src).toContain('export const HORSE_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS = 10 * 60_000;');

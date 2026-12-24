@@ -64,3 +64,7 @@ Exposure to a never-seen never-folder (memory off, reported for the owner): -42.
 ## Root cause
 
 `docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md`, P24.
+
+## Off Status
+
+- Off status: needs a test. Bar T11 (one action and size on every seed) needs seeded equity estimates, and the option built for that failed its grade; every other graded bar passed.

@@ -54,3 +54,7 @@ The two live river folds the lead named (2026-12-09): hand 7338e547 (two pair, n
 ## Replay
 
 - Replay: NOT RUN (the audited-decision-replay scorer has no placed audit set on the grading machine; the changed decisions were priced with the repo PLO hand audit library instead, bar B3r above: 239 fixed, 347 newly wrong of 586 priced)
+
+## Off Status
+
+- Off status: dead. Its one grade (2026-12-10) was NOT MET; superseded by omahaFacingBetDefenceIsShownStrengthPriced, which failed too.

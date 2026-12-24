@@ -44,3 +44,7 @@ First layer only: no flop, no preflop stack-to-pot check, heads-up only, priors 
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. Removed on measurement 2026-11-21: off was +155.4 +/- 69.9 bb against people and +1,118 +/- 112 between Horses.

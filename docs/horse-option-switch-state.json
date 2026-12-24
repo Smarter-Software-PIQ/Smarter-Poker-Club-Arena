@@ -1,7 +1,7 @@
 {
   "schema": "horse-option-switch-state/v1",
-  "asOfUtc": "2026-12-19T15:21:04.059Z",
-  "auditMax": 296,
+  "asOfUtc": "2026-12-24T06:25:30.785Z",
+  "auditMax": 297,
   "rows": {
     "cashDefenceTrimColdCalls": {
       "state": "on",
@@ -97,6 +97,11 @@
       "state": "off",
       "auditId": 282,
       "changedAt": "2026-12-08T15:22:37.586Z"
+    },
+    "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole": {
+      "state": "on",
+      "auditId": 297,
+      "changedAt": "2026-12-24T06:24:04.020Z"
     },
     "holdemTurnBluffIsPricedOnPeople": {
       "state": "on",

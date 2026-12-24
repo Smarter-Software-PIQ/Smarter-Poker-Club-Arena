@@ -93,14 +93,11 @@ describe('joint street betting replicates the authoritative controller', () => {
           if (st().stage !== 'preflop') {
             const street = liveStreet(variant, st());
             const copy = { ...player };
-            const mine = jointLegalMenu(
-              street,
-              copy,
-              st().players.every(
-                (p: SeatPlayer) =>
-                  p.seat === player.seat || p.is_folded || p.is_sitting_out || p.is_all_in
-              )
+            const nobodyCanAnswer = st().players.every(
+              (p: SeatPlayer) =>
+                p.seat === player.seat || p.is_folded || p.is_sitting_out || p.is_all_in
             );
+            const mine = jointLegalMenu(street, copy, nobodyCanAnswer);
             expect(mine, JSON.stringify({ game, step, history: st().actionHistory })).toEqual({
               legalActions: auth.legalActions,
               toCall: auth.toCall,
@@ -110,7 +107,7 @@ describe('joint street betting replicates the authoritative controller', () => {
             if (st().currentBet > player.bet && player.stack > st().currentBet - player.bet)
               if (!jointMayReopen(street, copy)) reopenRefusals++;
             // The bounded tree's one wager is always accepted by the controller.
-            const wager = jointOneWager(street, copy);
+            const wager = jointOneWager(street, copy, nobodyCanAnswer);
             if (wager && rng() < 0.35) {
               oneWagers++;
               performJointAction(street, copy, wager.action, wager.amount);

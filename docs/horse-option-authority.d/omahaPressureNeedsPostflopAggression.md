@@ -40,3 +40,7 @@ No evaluation run. The 0.15 showdown credit and the 0.15 price floor on the no-o
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. Measured harm on real cards: off was +195.0 +/- 74.1 bb on the fit day and +442.0 +/- 328.6 held out.

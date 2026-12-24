@@ -55,7 +55,8 @@ export type MicroTaskSortId =
   | 'rating_desc'
   | 'rate'
   | 'likelihood'
-  | 'recommended';
+  | 'recommended'
+  | 'for_you';
 
 export type MicroTaskDeviceFilterId = 'all' | 'my_device' | 'ios' | 'android' | 'web' | 'desktop';
 
@@ -121,6 +122,7 @@ export const MICRO_TASK_SORT_OPTIONS: readonly { id: MicroTaskSortId; label: str
   { id: 'rate', label: 'Best Diamonds / Min' },
   { id: 'likelihood', label: 'Highest Success Rate' },
   { id: 'recommended', label: 'Matched For You' },
+  { id: 'for_you', label: 'For You' },
 ] as const;
 
 export const MICRO_TASK_CATEGORIES: readonly { id: MicroTaskCategoryId; label: string }[] = [
@@ -233,6 +235,12 @@ export type EarnOffer = {
   userRating?: number | null;
   conversion: number | null;
   recommended: boolean;
+  /** Real partner-reported flags from /api/offerwall/feed; never invented client-side. */
+  payoutBoosted?: boolean;
+  endingSoon?: boolean;
+  previouslyInstalled?: boolean;
+  eligibilityPills?: string[];
+  clickId?: string;
   milestones: EarnMilestone[];
   paidMilestones?: string[];
   clickUrl: string;
@@ -791,6 +799,100 @@ export function describeMicroTaskFallback(params: {
   }
 }
 
+function flag(value: unknown): boolean {
+  return value === true || value === 1 || value === 'true' || value === '1';
+}
+
+function normalizeEligibilityPills(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const pills: string[] = [];
+  for (const item of value) {
+    const label = text(item).replace(/\s+/g, ' ').slice(0, 40);
+    const key = label.toLowerCase();
+    if (!label || seen.has(key)) continue;
+    seen.add(key);
+    pills.push(label);
+    if (pills.length >= 6) break;
+  }
+  return pills;
+}
+
+/** Eligibility checklist for the detail modal: feed-supplied pills plus facts parsed from the offer text. */
+export function parseEligibilityChecklist(
+  offer: Pick<
+    EarnOffer,
+    'title' | 'description' | 'devices' | 'eligibilityPills' | 'previouslyInstalled'
+  >,
+  userAgent?: string
+): string[] {
+  const out: string[] = [];
+  const add = (label: string) => {
+    if (!out.some((existing) => existing.toLowerCase() === label.toLowerCase())) out.push(label);
+  };
+  for (const pill of offer.eligibilityPills ?? []) add(pill);
+  const blob = `${offer.title} ${offer.description}`.toLowerCase();
+  if (
+    /new (users?|players?|customers?|accounts?)( only)?|never (used|installed|signed)/.test(blob)
+  ) {
+    add('New Users Only');
+  }
+  if (/first[- ]time|first install|fresh install/.test(blob)) add('First-Time Install');
+  if (offer.devices.length > 0) {
+    const target = detectCurrentDevice(userAgent);
+    const match =
+      offer.devices.includes(target) || (target === 'web' && offer.devices.includes('desktop'));
+    if (match) add('Device Match');
+  }
+  if (/\b(us|usa|u\.s\.)\b( only| residents)?/.test(blob) && /only|residents/.test(blob)) {
+    add('US Only');
+  }
+  if (offer.previouslyInstalled) add('Previously Installed');
+  return out;
+}
+
+/** Counts shown inside each quick-filter pill; each count applies that pill on top of the other active filters. */
+export function countQuickFilterMatches(
+  offers: readonly EarnOffer[],
+  filter: MicroTaskFilter,
+  quickFilterId: MicroTaskQuickFilterId
+): number {
+  const active = filter.quickFilters ?? [];
+  const merged = active.includes(quickFilterId) ? active : [...active, quickFilterId];
+  return sortAndFilterMicroTasks(offers, { ...filter, quickFilters: merged }).length;
+}
+
+function milestonePaidRatio(item: EarnInProgressOffer): number {
+  const total = item.milestones.length;
+  if (total === 0) return 0;
+  const paid = item.milestones.filter((step) =>
+    isMilestonePaid(step, item.paidMilestones ?? [])
+  ).length;
+  return paid / total;
+}
+
+export function countPaidMilestones(
+  item: Pick<EarnInProgressOffer, 'milestones' | 'paidMilestones'>
+): number {
+  return item.milestones.filter((step) => isMilestonePaid(step, item.paidMilestones ?? [])).length;
+}
+
+/** Best multi-milestone task still in progress: furthest along, then biggest payout, then id. */
+export function pickBestInProgressTask(
+  items: readonly EarnInProgressOffer[]
+): EarnInProgressOffer | null {
+  const candidates = items.filter(
+    (item) => item.milestones.length > 1 && milestonePaidRatio(item) < 1
+  );
+  if (candidates.length === 0) return null;
+  return [...candidates].sort((a, b) => {
+    const diff = milestonePaidRatio(b) - milestonePaidRatio(a);
+    if (Math.abs(diff) > 1e-9) return diff;
+    if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
+    return a.id.localeCompare(b.id);
+  })[0];
+}
+
 export function normalizeEarnOffer(input: unknown): EarnOffer | null {
   if (!input || typeof input !== 'object') return null;
   const raw = input as Record<string, unknown>;
@@ -827,6 +929,8 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     raw.fastCredit === true ||
     raw.fast_credit === true ||
     (typicalCreditMinutes !== null && typicalCreditMinutes <= FAST_CREDIT_MAX_MINUTES);
+  const eligibilityPills = normalizeEligibilityPills(raw.eligibilityPills ?? raw.eligibility_pills);
+  const clickId = text(raw.clickId || raw.click_id);
   const seed = initialMicroTaskRating(id, featured);
   const parsedRating = normalizeRating(raw.rating ?? raw.stars);
   const parsedCount = finiteNumber(raw.ratingCount ?? raw.rating_count);
@@ -862,6 +966,15 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     ...(userRating !== null ? { userRating } : {}),
     conversion: normalizeConversion(raw.conversion ?? raw.cvr ?? raw.successRate ?? raw.likelihood),
     recommended: Boolean(raw.recommended || raw.matched || text(raw.matchReason)),
+    ...(flag(raw.payoutBoosted ?? raw.payout_boosted ?? raw.boosted)
+      ? { payoutBoosted: true }
+      : {}),
+    ...(flag(raw.endingSoon ?? raw.ending_soon) ? { endingSoon: true } : {}),
+    ...(flag(raw.previouslyInstalled ?? raw.previously_installed)
+      ? { previouslyInstalled: true }
+      : {}),
+    ...(eligibilityPills.length > 0 ? { eligibilityPills } : {}),
+    ...(clickId ? { clickId } : {}),
     milestones,
     ...(paidMilestones.length > 0 ? { paidMilestones } : {}),
     clickUrl: text(raw.clickUrl || raw.click_url),
@@ -1167,6 +1280,7 @@ function normalizeSortId(raw?: string): MicroTaskSortId {
   if (key === 'rate') return 'rate';
   if (key === 'likelihood' || key === 'success') return 'likelihood';
   if (key === 'recommended') return 'recommended';
+  if (key === 'for_you') return 'for_you';
   return 'reward_desc';
 }
 
@@ -1175,6 +1289,17 @@ function offerLikelihoodScore(offer: EarnOffer): number {
   if (offer.conversion !== null) return offer.conversion;
   if (offer.rating !== null) return offer.rating / 5;
   return CATEGORY_LIKELIHOOD_BASELINE[offer.category] ?? 0.72;
+}
+
+/** Deterministic For You score from real feed signals only. */
+export function offerForYouScore(offer: EarnOffer): number {
+  let score = 0;
+  if (offer.recommended) score += 8;
+  if (offer.previouslyInstalled) score += 4;
+  if (offer.payoutBoosted) score += 2;
+  if (offer.endingSoon) score += 1;
+  if (offer.fastCredit) score += 1;
+  return score;
 }
 
 function offerDiamondsPerMinute(offer: EarnOffer): number {
@@ -1257,6 +1382,7 @@ export function sortAndFilterMicroTasks(
       sortBy === 'reward_desc' ||
       sortBy === 'reward_asc' ||
       sortBy === 'recommended' ||
+      sortBy === 'for_you' ||
       sortBy === 'likelihood'
     ) {
       if (aPinned !== bPinned) return aPinned ? -1 : 1;
@@ -1307,6 +1433,14 @@ export function sortAndFilterMicroTasks(
         if (a.estimatedMinutes !== b.estimatedMinutes)
           return a.estimatedMinutes - b.estimatedMinutes;
         if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
+        return a.id.localeCompare(b.id);
+      }
+      case 'for_you': {
+        const diff = offerForYouScore(b) - offerForYouScore(a);
+        if (diff !== 0) return diff;
+        if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
+        if (a.estimatedMinutes !== b.estimatedMinutes)
+          return a.estimatedMinutes - b.estimatedMinutes;
         return a.id.localeCompare(b.id);
       }
       case 'recommended': {

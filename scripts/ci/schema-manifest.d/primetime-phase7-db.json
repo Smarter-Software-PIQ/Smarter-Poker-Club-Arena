@@ -1,0 +1,6 @@
+{
+  "_owner": "agent/c33d2b37/ca-db-phase7-primetime",
+  "_comment": "Migrations 20261224043000 & 20261224043100: Prime-Time Phase 7 closed-break resumption table, push_outbox bounded pruner, and direct-Postgres F06 lane door.",
+  "tables": ["ca_tournament_break_resumptions"],
+  "functions": ["fn_ca_prune_push_outbox"]
+}
