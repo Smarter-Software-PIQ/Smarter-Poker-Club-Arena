@@ -76,3 +76,7 @@ Before the grade: pre-grade tests declared in the bars before they were run, fit
 ## Tests
 
 `server/src/engine/aHoldemTournamentReraisedOpenerIsPricedByHandClass.law.test.ts`: classes, scores, beta, every cell lookup, the tilted equities and the realisation against an independent calculation; every own cell keeps 10 players and no player over 30%; the table is calibrated by construction against its own fit sample at every level it is keyed on, through the pricing path, and the same check fails on card removal applied twice, on the association left out and on the ten-bin table; the predecessor's node tests under this switch (exact line, 721d1ef3 untouched, strong hands untouched on every seed, one answer per state or every handed answer untouched, seeds, off is off); precedence over all three predecessors; other nodes and cash untouched; cost against off and against the predecessor. The generic final-step law `aFinalStepOptionAnswerIsOneFunctionOfTheState` covers the option.
+
+## Off Status
+
+- Off status: dead. Its one grade (2026-12-22) failed B4; superseded by holdemTournamentReraisedOpenerAllInIsRobustlyPriced.

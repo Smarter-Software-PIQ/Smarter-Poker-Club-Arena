@@ -14,6 +14,7 @@
   padding: 16px;
   padding-top: var(--ca-notice-top, calc(16px + env(safe-area-inset-top, 0px)));
   background: rgba(0, 0, 0, 0.62);
+  pointer-events: none;
   animation: ca-push-prompt-fade 160ms ease-out;
 }
 
@@ -27,6 +28,7 @@
 }
 
 .ca-push-prompt__sheet {
+  pointer-events: auto;
   width: 100%;
   max-width: 420px;
   padding: 22px;

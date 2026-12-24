@@ -51,3 +51,7 @@ The league seats no person, so the line never holds in either arm. Refused match
 
 - Mechanism, scope, visibility (receipts), tests, byte-identical off: MET (above).
 - Value: NOT MET until the declared evaluation passes. Do not switch on without its PASS; the owner report above is the basis to switch on after a passing evaluation, through the switch kit, never inside a BOOKING MERGED..SEALED span.
+
+## Off Status
+
+- Off status: dead. Its held-out verdict replay was NOT MET: +0.331 pot a change, 95% from -0.026 to +0.717 (n 11).

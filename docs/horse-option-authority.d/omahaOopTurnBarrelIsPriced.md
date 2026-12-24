@@ -57,3 +57,7 @@ The card-impact model prices a check as a line in which the Horse only calls or 
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: LEGACY (as of 2026-11-19 this file records a replay in prose only; it was not written by the scorer's --row, so the scorer commit and the validity of its arms' option sets are not recorded. A row needs a new run)
+
+## Off Status
+
+- Off status: dead. Its evaluation (version 2) was NOT MET: PLO4 -1.52 +/- 1.31, PLO5 -1.39 +/- 1.14 bb/100.

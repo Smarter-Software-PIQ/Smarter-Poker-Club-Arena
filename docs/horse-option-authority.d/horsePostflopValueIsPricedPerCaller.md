@@ -44,3 +44,7 @@ Not run yet. One grade, by `job/grade.sh <end date>` of the lane record, on hand
 ## Replay
 
 - Replay: NOT RUN (the audited sets HVH48-A, B and D are replayed once inside the grade, job/grade.sh, after the window is complete)
+
+## Off Status
+
+- Off status: booked 2026-12-27. lead23/run-nocoin2c.sh; needs 30 anchor folds (7 on 2026-12-18).

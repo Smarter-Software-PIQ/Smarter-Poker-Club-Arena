@@ -34,6 +34,7 @@
 import { supabase } from './client.js';
 import { reportError } from '../errorReporter.js';
 import { allocateWeightedShareCents } from '../rakeAllocation.js';
+import { deadSmallBlindRing, type PostedBlindSeats } from '../../engine/HorseSeatRoles.js';
 import {
   canRaiseForPokerStats,
   isPokerStatDecision,
@@ -414,11 +415,28 @@ const EARLY_NAMES = ['UTG', 'UTG+1'];
  * CO), adding LJ and HJ at larger tables. '+1' spelling matches the existing
  * RPC deliberately so the two never disagree on a shared position name.
  */
-export function derivePosition(seat: number, buttonSeat: number, dealtSeats: number[]): string {
+export function derivePosition(
+  seat: number,
+  buttonSeat: number,
+  dealtSeats: number[],
+  posted?: PostedBlindSeats | null
+): string {
   const dealt = [...new Set(dealtSeats)].sort((x, y) => x - y);
   if (dealt.length === 0) return 'UNKNOWN';
   if (dealt.length === 1) return 'BTN';
   if (!dealt.includes(seat)) return 'UNKNOWN';
+
+  /* A DEAD SMALL BLIND (TDA Rule 30): the first dealt seat after the button
+     posted the BIG blind and nobody posted the small one. Counted from the
+     button that seat came out as SB, the first seat to act as BB, and every
+     seat after them one off. The empty small-blind slot keeps its place, as an
+     empty button does below (HorseSeatRoles, the one source of seat roles). */
+  const ring = deadSmallBlindRing(posted, dealt);
+  if (ring) {
+    const last = ring[ring.length - 1];
+    const slots = last === buttonSeat ? ring.length : ring.length + 1;
+    return positionName((ring.indexOf(seat) + 1) % slots, slots);
+  }
 
   /* A DEAD BUTTON (TDA Rule 30, deadButton.ts) sits on a seat nobody was dealt
      from. The old fallback made the next occupied seat the button, which is the
@@ -446,7 +464,11 @@ export function derivePosition(seat: number, buttonSeat: number, dealtSeats: num
 
   // Heads-up: the button posts the small blind and there is no separate SB seat.
   if (n === 2) return offset === 0 ? 'BTN' : 'BB';
+  return positionName(offset, n);
+}
 
+/** The name of the seat `offset` places after the button of a ring of `n` places (three or more). */
+function positionName(offset: number, n: number): string {
   if (offset === 0) return 'BTN';
   if (offset === 1) return 'SB';
   if (offset === 2) return 'BB';
@@ -461,6 +483,24 @@ export function derivePosition(seat: number, buttonSeat: number, dealtSeats: num
     return EARLY_NAMES[fromBB - 1];
   }
   return 'MP';
+}
+
+/**
+ * The blinds a hand really posted, read from its own action log: the live
+ * preflop 'sb' and 'bb' rows (a dead post by a returning player is neither).
+ * One big blind and no small blind is a dead small blind. Undefined where the
+ * log does not say (no post recorded, or more than one): the caller then
+ * counts from the button, as before.
+ */
+export function postedBlindSeatsFromActions(
+  actions: ReadonlyArray<HandAction>
+): PostedBlindSeats | undefined {
+  const posts = (name: string) =>
+    actions.filter((a) => a.stage === 'preflop' && a.action === name && a.dead !== true);
+  const big = posts('bb');
+  const small = posts('sb');
+  if (big.length !== 1 || small.length > 1) return undefined;
+  return { smallBlind: small[0]?.seat ?? null, bigBlind: big[0]!.seat };
 }
 
 export interface HandAction extends StatActionRights {
@@ -547,6 +587,7 @@ export function deriveFlowFlags(
     contextAvailable?: boolean;
     buttonSeat?: number | null;
     dealtSeats?: number[];
+    posted?: PostedBlindSeats;
   }
 ): FlowFlags {
   const mine = actions.filter((a) => a.userId === userId);
@@ -701,7 +742,7 @@ export function deriveFlowFlags(
       level = amt;
       lastAggressorPreflop = a.userId ?? null;
       if (raiseCount === 1 && typeof opts.buttonSeat === 'number' && opts.dealtSeats?.length) {
-        firstRaiserPosition = derivePosition(a.seat, opts.buttonSeat, opts.dealtSeats);
+        firstRaiserPosition = derivePosition(a.seat, opts.buttonSeat, opts.dealtSeats, opts.posted);
       }
       callsAfterRaise = 0;
     } else if (voluntary && a.action === 'call' && raiseCount > 0) {
@@ -1252,6 +1293,7 @@ export async function writeHandFacts(
       if (typeof v?.seat === 'number') dealtSeats.push(v.seat);
     }
     const playersDealt = dealtSeats.length || input.roster.length;
+    const posted = postedBlindSeatsFromActions(input.actions);
 
     // Gross awarded per user (post-rake — winners receive net of it).
     //
@@ -1367,7 +1409,7 @@ export async function writeHandFacts(
         nonFoldedCount,
         position:
           typeof seatInfo?.seat === 'number' && typeof input.buttonSeat === 'number'
-            ? derivePosition(seatInfo.seat, input.buttonSeat, dealtSeats)
+            ? derivePosition(seatInfo.seat, input.buttonSeat, dealtSeats, posted)
             : 'UNKNOWN',
         contextAvailable:
           typeof seatInfo?.seat === 'number' &&
@@ -1375,6 +1417,7 @@ export async function writeHandFacts(
           dealtSeats.length >= 2,
         buttonSeat: input.buttonSeat,
         dealtSeats,
+        posted,
       });
       // A bomb pot is a voluntary pot for everyone dealt into it (Dan
       // 2026-09-05). The hand row was always written; the flag was not.
@@ -1437,7 +1480,7 @@ export async function writeHandFacts(
         seat: seatInfo?.seat ?? null,
         position:
           typeof seatInfo?.seat === 'number' && typeof input.buttonSeat === 'number'
-            ? derivePosition(seatInfo.seat, input.buttonSeat, dealtSeats)
+            ? derivePosition(seatInfo.seat, input.buttonSeat, dealtSeats, posted)
             : 'UNKNOWN',
         players_dealt: playersDealt,
         effective_stack_bb_at_deal: (() => {

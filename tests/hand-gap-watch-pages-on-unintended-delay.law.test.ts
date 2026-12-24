@@ -41,10 +41,12 @@ const FILE = '20261119180500_sustained_hand_delay_alerts_and_cadence_grading.sql
 const PARITY_FILE = '20261122095254_all_in_showdown_sweep_and_award_groups_parity.sql';
 const RULE_HOLD_FILE =
   '20261223151500_primetime_batch_doors_f06_fusion_triggers_and_rule_holds.sql';
+const PHASE7_FILE = '20261224043100_primetime_phase7_breaks_f06_lane_alert_twins_bounty_hold.sql';
 const baseSql = read('supabase', 'migrations', BASE_FILE);
 const sql = read('supabase', 'migrations', FILE);
 const paritySql = read('supabase', 'migrations', PARITY_FILE);
 const ruleHoldSql = read('supabase', 'migrations', RULE_HOLD_FILE);
+const phase7Sql = read('supabase', 'migrations', PHASE7_FILE);
 const script = read('scripts', 'sql', 'hand-gap-unintended-delay.sql');
 const code = (s: string) => s.replace(/--[^\n]*/g, ' ');
 const flat = (s: string) => code(s).replace(/\s+/g, ' ').trim();
@@ -67,6 +69,7 @@ const parityNew = unquoteSqlConcat(
   )
 );
 const ruleHoldGradeBlock = ruleHoldSql.split('$grade_rule_hold$')[1] ?? '';
+const phase7GradeBlock = phase7Sql.split('$grade_p7$')[1] ?? '';
 const extractConst = (block: string, startVar: string, endMarker: string) =>
   unquoteSqlConcat(
     block.slice(
@@ -75,7 +78,7 @@ const extractConst = (block: string, startVar: string, endMarker: string) =>
     )
   );
 const parityGrade = grade.replace(parityOld, parityNew);
-const latestGrade = parityGrade
+const phase6Grade = parityGrade
   .replace(extractConst(ruleHoldGradeBlock, 'c_k_old', 'c_k_new constant text :='), () =>
     extractConst(ruleHoldGradeBlock, 'c_k_new', 'c_s_old constant text :=')
   )
@@ -84,6 +87,16 @@ const latestGrade = parityGrade
   )
   .replace(extractConst(ruleHoldGradeBlock, 'c_owed_old', 'c_owed_new constant text :='), () =>
     extractConst(ruleHoldGradeBlock, 'c_owed_new', 'BEGIN')
+  );
+const latestGrade = phase6Grade
+  .replace(extractConst(phase7GradeBlock, 'c_pair_old', 'c_pair_new constant text :='), () =>
+    extractConst(phase7GradeBlock, 'c_pair_new', 'c_tbreak_old constant text :=')
+  )
+  .replace(extractConst(phase7GradeBlock, 'c_tbreak_old', 'c_tbreak_new constant text :='), () =>
+    extractConst(phase7GradeBlock, 'c_tbreak_new', 'c_rh_old constant text :=')
+  )
+  .replace(extractConst(phase7GradeBlock, 'c_rh_old', 'c_rh_new constant text :='), () =>
+    extractConst(phase7GradeBlock, 'c_rh_new', 'BEGIN')
   );
 
 /** The text between two markers, both required. */
