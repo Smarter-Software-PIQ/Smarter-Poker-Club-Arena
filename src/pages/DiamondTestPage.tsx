@@ -18,9 +18,7 @@ import {
 } from '../utils/diamondChoiceMath';
 import {
   CRASH_CAP_CENTS,
-  CRASH_PAYOUT_VERSION,
   crashMultiplierCents,
-  crashPointCentsForContract,
   plinkoBitsFromPathBits,
 } from '../utils/diamondGamesFairness';
 import { plinkoAllocations } from '../utils/bonusGameBudget';
@@ -45,6 +43,8 @@ const MINE_PICKS = 25 - MINES;
 const CRASH_CAP = CRASH_CAP_CENTS;
 /** The live curve: e^(0.08 t), the 20x cap in about 37 seconds (migration 20261012140447). */
 const CRASH_K = 0.08;
+/** Where a test flight may end, for showing the scene: a list, not the game's draw. */
+const TEST_FLIGHTS = [1550, 880, 520, 240, 410, 175, 2000, 195, 330, 160] as const;
 function roll48() {
   const a = crypto.getRandomValues(new Uint32Array(2));
   return BigInt(a[0]) * 65536n + BigInt(a[1] & 65535);
@@ -179,20 +179,13 @@ export default function DiamondTestPage() {
       // stake, or for a Super award with the add-on what the player paid.
       payout.current = Math.max(dropped, minimum);
     } else if (game === 'crash')
-      crash.current = Math.min(
-        CRASH_CAP,
-        crashPointCentsForContract(
-          fixedRoll ?? roll48(),
-          chips,
-          minimum,
-          CRASH_PAYOUT_VERSION,
-          // An earned award is guaranteed 150% of its stake, rounded down.
-          Math.floor(chips * 150) / 100
-        )
-      );
+      crash.current =
+        TEST_FLIGHTS[
+          Number(((fixedRoll ?? roll48()) * BigInt(TEST_FLIGHTS.length)) / RANDOM_SPACE)
+        ];
     // A fixed road for screenshots and demos: ?roll=0.07 seals the road at that
     // fraction of the draw space (0 crosses every street, 1 is hit on street 2).
-    // The same ?roll= seals a crash point (0.02 flies to 15.5x, 0.3 crashes at 1.50x).
+    // The same ?roll= picks a test flight (0.02 flies to 15.5x, 0.3 crashes at 2.4x).
     else if (game === 'crossing') sealedRoad.current = fixedRoll ?? roll48();
     // CONTRACT 4: the board is not dealt until the first tile is picked, so
     // that tile is always a gem and the ladder's first rung is certain.

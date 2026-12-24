@@ -26,12 +26,11 @@ import {
   verifyChoiceRound,
   verifyChoiceRoundDetailed,
 } from '../../src/utils/diamondChoiceMath';
+import { crashCashoutFloorCents, crashPointFloorCents } from '../../src/utils/diamondGamesFairness';
 import {
-  crashCashoutFloorCents,
   crashPointCentsFromRoll,
-  crashPointFloorCents,
-  verifyCrashRound,
-} from '../../src/utils/diamondGamesFairness';
+  verifyCrashRoundAgainstTheLaw as verifyCrashRound,
+} from '../helpers/crashDraw';
 import { parseChoiceRound } from '../../src/services/DiamondChoiceService';
 import { validateCrashSettlement } from '../../src/utils/crashReceipt';
 import receipts from '../fixtures/diamond-bonus-minimum-receipts.json';

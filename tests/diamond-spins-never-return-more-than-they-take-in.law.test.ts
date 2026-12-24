@@ -26,12 +26,8 @@ import {
   PLINKO_TABLES,
   diamondBonusFloor,
 } from '../src/utils/diamondBonusPayout';
-import {
-  CRASH_PAYOUT_VERSION,
-  crashPointCentsV7,
-  crashRollsReachingV7,
-  crashV7Terms,
-} from '../src/utils/diamondGamesFairness';
+import { CRASH_PAYOUT_VERSION } from '../src/utils/diamondGamesFairness';
+import { crashPointCentsV7, crashRollsReachingV7, crashV7Terms } from './helpers/crashDraw';
 
 const MIGRATIONS = join(__dirname, '..', 'supabase', 'migrations');
 const CONTRACT_SIX = '20261208213000_diamond_spins_never_return_more_than_they_take_in.sql';
