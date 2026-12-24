@@ -18,7 +18,8 @@ MIGRATION = ROOT/'supabase/migrations/20261116195541_club_arena_terms_acceptance
 REVISION = '2026-11-16-87a8e57589a09136'
 OVERLAP = ROOT/'supabase/migrations/20261223111445_a_terms_change_never_locks_players_out.sql'
 NEXT = '2026-12-23-18f2aacce0a36ac0'
-DEC24 = ROOT/'supabase/migrations/20261224105002_the_database_accepts_the_dec_24_terms_revision.sql'
+# Never sent: the same function body was installed directly as 20261224141724.
+DEC24 = ROOT/'supabase/retired-unapplied/20261224105002_the_database_accepts_the_dec_24_terms_revision.sql'
 LATEST = '2026-12-24-8dec828dc0465029'
 A = 'aaaaaaaa-1111-2222-3333-444444444444'
 B = 'bbbbbbbb-1111-2222-3333-444444444444'
