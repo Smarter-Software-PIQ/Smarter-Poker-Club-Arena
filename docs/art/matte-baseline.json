@@ -25,13 +25,17 @@
       "pct": 0.7,
       "reason": "Noise, not matte. 23 pixels, mean luminance 20 - nearly black. It is nibbling the dark glow halo around the green dot, not a white ramp. Before and after are indistinguishable."
     },
-    "public/assets/club-buttons/wallets/mobile/wallet-union-bank-v1.webp": {
-      "pct": 0.6,
-      "reason": "Artwork. 3780 pixels of mean luminance 171 - bright silver - and NOT ONE of them within 4px of the image border; they are spread across rows 12-368 and columns 97-1791 of an 1800x380 plate. A baked matte hugs the outside edge by definition. These are the chrome frame's own highlights."
+    "public/assets/club-buttons/tournament-info-dock-v1/bottom.webp": {
+      "pct": 4,
+      "reason": "Cropped machined chrome rail, verified against a cleaned copy on October22. Before/after comparison shows cleaning tears the lower silver bevel into transparent streaks and nicks both corner rails. The cleaned copy still reads2.6percent, so it does not converge to zero. These are structural chrome highlights touching the cropped border, not an exterior matte."
     },
-    "public/assets/club-buttons/wallets/square/wallet-promo-wallet-square-v1.png": {
+    "public/assets/club-buttons/tournament-info-dock-v1/middle.webp": {
       "pct": 0.5,
-      "reason": "Sits exactly on the floor and under the cleaner's own threshold, so clean-shell-matte.py writes nothing for it. Recorded so the number is pinned rather than left one rounding tick away from failing the build."
+      "reason": "Eight-pixel tiling strip cropped from the same approved holder. Its two border rails occupy the full strip height; the detector sees their neutral silver edges. Cleaner leaves the copy unchanged at0.5percent, its own floor, and inspection confirms no exterior white field."
+    },
+    "public/assets/diamond-spins/mines-chrome-hazard-v2.webp": {
+      "pct": 0.5,
+      "reason": "Inspected the original transparent 384px hazard and the detector removal mask. Its 324 of 70,278 opaque pixels (0.461%) are precisely the six projecting spike tips; removing them clips the pointed chrome silhouette, not an exterior matte. Below the cleaner 0.5% write floor; rounded gate reading recorded without changing the artwork."
     },
     "public/assets/diamond-spins/wheel-matte-controls-v1.png": {
       "pct": 3.5,
@@ -49,17 +53,9 @@
       "pct": 1,
       "reason": "Matte steel pointer, inspected at full size on black on 2026-09-19. The detector removes 6072 pixels with mean RGB luminance 93.14, only two above 200; 5928 lie in the top 20% of the image along the pointed steel crest and upper shoulders. An in-memory cleaned copy reads 0.0031%, but removes the matte metal contour, not a white background. Preserve the blue crystal and matte housing and pin the measured reading."
     },
-    "public/assets/club-buttons/tournament-info-dock-v1/bottom.webp": {
-      "pct": 4,
-      "reason": "Cropped machined chrome rail, verified against a cleaned copy on October22. Before/after comparison shows cleaning tears the lower silver bevel into transparent streaks and nicks both corner rails. The cleaned copy still reads2.6percent, so it does not converge to zero. These are structural chrome highlights touching the cropped border, not an exterior matte."
-    },
-    "public/assets/club-buttons/tournament-info-dock-v1/middle.webp": {
-      "pct": 0.5,
-      "reason": "Eight-pixel tiling strip cropped from the same approved holder. Its two border rails occupy the full strip height; the detector sees their neutral silver edges. Cleaner leaves the copy unchanged at0.5percent, its own floor, and inspection confirms no exterior white field."
-    },
-    "public/assets/diamond-spins/mines-chrome-hazard-v2.webp": {
-      "pct": 0.5,
-      "reason": "Inspected the original transparent 384px hazard and the detector removal mask. Its 324 of 70,278 opaque pixels (0.461%) are precisely the six projecting spike tips; removing them clips the pointed chrome silhouette, not an exterior matte. Below the cleaner 0.5% write floor; rounded gate reading recorded without changing the artwork."
+    "public/assets/promotions/promo-banner-achievements-v1.webp": {
+      "pct": 0.7,
+      "reason": "Opaque 2:1 painted banner from the approved World Hub set, no alpha and no frame to carry a matte. Cleaned a copy and mapped every pixel it cut on 2026-12-24: all of them are the lit ceiling above the star and one ceiling reflection in the window."
     },
     "public/assets/promotions/promo-banner-afternoon-free-buy-v1.webp": {
       "pct": 0.5,
@@ -68,6 +64,10 @@
     "public/assets/promotions/promo-banner-first-deposit-v1.webp": {
       "pct": 1.9,
       "reason": "Opaque 2:1 promotion banner (Nano Banana render, 2026-12-22), no alpha channel in the art and no frame to carry a matte: the reading is bright painted sky, mist, vault light or chrome at the picture edge. Looked at the full banner on the contact sheet and on the rendered card at 390 px."
+    },
+    "public/assets/promotions/promo-banner-micro-tasks-v1.webp": {
+      "pct": 1.2,
+      "reason": "Opaque 2:1 painted banner from the approved World Hub set, no alpha and no frame to carry a matte. Cleaned a copy and mapped every pixel it cut on 2026-12-24: all of them are the sheen on the near leather rail of the table."
     },
     "public/assets/promotions/promo-banner-midway-free-buy-v1.webp": {
       "pct": 0.5,
@@ -94,5 +94,5 @@
       "reason": "Promotion icon cut out of a pure BLACK render background on 2026-12-22 (flood fill from the corners), so a white matte cannot be present: the reading is the silver edge and highlights of the object itself. Looked at the cutout composited on the navy card panel."
     }
   },
-  "generated": "2026-09-21"
+  "generated": "2026-12-24"
 }
