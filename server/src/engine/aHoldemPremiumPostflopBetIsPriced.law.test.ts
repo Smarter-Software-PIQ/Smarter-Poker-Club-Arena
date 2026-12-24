@@ -225,6 +225,7 @@ describe('the premium rule after a check, cash, two players live', () => {
     let kept = 0;
     let removed = 0;
     let acted = 0;
+    let allIn = 0;
     for (const record of RECORDS)
       for (const s of GRID) {
         const off = rule(s, {}, record);
@@ -241,6 +242,17 @@ describe('the premium rule after a check, cash, two players live', () => {
         }
         acted++;
         const p = price(off.d, on.hero, on.gs, record);
+        const wholeStack =
+          off.d.action === 'all_in' || Number(off.d.amount) >= on.hero.stack + on.hero.bet - 0.005;
+        if (wholeStack) {
+          // the rule's all-in conversion has no price (the opening price is not a price of who calls a whole stack)
+          allIn++;
+          expect(p, tag).toBeNull();
+          expect(on.d.action, tag).toBe('check');
+          expect(on.fires, tag).toContain(UNPRICED_CHECK);
+          expect(on.fires, tag).not.toContain('holdem_premium_postflop_bet');
+          continue;
+        }
         expect(p, tag).not.toBeNull();
         expect(p!.players).toBe(2);
         if (p!.bet > p!.check + 1e-9) {
@@ -259,6 +271,7 @@ describe('the premium rule after a check, cash, two players live', () => {
     // on the code before the option every one of these is the rule's wager: `removed` is 0 there
     expect(kept).toBeGreaterThan(0);
     expect(removed).toBeGreaterThan(0);
+    expect(allIn).toBeGreaterThan(0);
   }, 600_000);
 
   it("the opponent's own record moves the price: against one who folds all but his best hands fewer wagers stand than against one who calls", () => {
@@ -270,27 +283,23 @@ describe('the premium rule after a check, cash, two players live', () => {
     expect(stands({ folds: 180, opps: 200 })).toBeLessThan(stands({ folds: 30, opps: 200 }));
   }, 600_000);
 
-  it('the price is the price of the size the rule makes: a bigger share of the stack changes the bet, never the check', () => {
+  it('the price is the price of the size the rule makes: another size changes the bet, never the check; an all-in has no price', () => {
     for (const hole of HOLES.slice(0, 3)) {
       const base: Spot = { hole, board: '9h 5s 3s 2d', pot: 40, heroStack: 180 };
       const { hero, gs } = spot(base);
-      const a = HorseLogic.holdemPremiumPostflopBetPrice(
-        { action: 'bet', amount: 20, thinkTime: 0 } as HorseDecision,
-        hero,
-        gs,
-        { mind: false }
-      )!;
-      const b = HorseLogic.holdemPremiumPostflopBetPrice(
-        { action: 'all_in', thinkTime: 0 } as HorseDecision,
-        hero,
-        gs,
-        { mind: false }
-      )!;
+      const at = (d: HorseDecision) => {
+        HorseMind.reset();
+        return HorseLogic.holdemPremiumPostflopBetPrice(d, hero, gs, { mind: false });
+      };
+      const a = at({ action: 'bet', amount: 20, thinkTime: 0 } as HorseDecision)!;
+      const b = at({ action: 'bet', amount: 40, thinkTime: 0 } as HorseDecision)!;
       expect(a.check).toBeCloseTo(b.check, 9);
       expect(a.bet).not.toBeCloseTo(b.bet, 6);
       // the check is worth the realised share of the pot: between nothing and the whole pot
       expect(a.check).toBeGreaterThan(0);
       expect(a.check).toBeLessThanOrEqual(40);
+      expect(at({ action: 'all_in', thinkTime: 0 } as HorseDecision)).toBeNull();
+      expect(at({ action: 'bet', amount: 180, thinkTime: 0 } as HorseDecision)).toBeNull();
     }
   });
 

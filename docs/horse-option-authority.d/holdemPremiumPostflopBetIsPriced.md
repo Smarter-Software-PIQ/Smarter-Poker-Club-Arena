@@ -12,7 +12,7 @@ With the option on that wager stands only where the engine's own price of that w
 
 - two players live: the heads-up opening price (`HorseHoldemOpeningIsPriced.holdemOpeningPrice`) at the rule's own size. His fold comes from his own record of answers to a bet, shrunk to the equilibrium anchor; his range from his public line; the hands that call are the top of that range. EV(bet) = f P + (1 - f)(r eqCall (P + B + B') - B); EV(check) = r eqAll P.
 - three or more players on the turn or river: the multiway opening price (`holdemMultiwayOpeningPrice`) at that size.
-- no price (three or more players on the flop, an all-in or empty opponent, an unreadable range): the decision's check stands.
+- no price: the decision's check stands. That is the rule's all-in conversion (the opening price reads his fold from his answers to a bet and takes the top of his range as callers; it is not a price of who calls a whole stack), three or more players on the flop, an all-in or empty opponent, an unreadable range.
 
 The commit door does not make the unpriced wager on a check that left such a decision (`holdemPremiumPostflopCheckWasPriced`). The option never adds a bet, never changes a size, and never turns a bet the decision made itself into a check. Preflop (another lane's hold), tournaments and every other rule pass through. The deciding Horse's own cards and public state only; no identity; nothing drawn from the shared random stream. Off: identical.
 
@@ -27,7 +27,9 @@ The commit door does not make the unpriced wager on a check that left such a dec
 
 Not graded. Development reading (lane record `nlh28/out/premium-postflop.txt`, definitions hashed before it; the decisions that found the option, never grade evidence): 1,096 recorded conversions Dec 14-23 (999 hands, 294 Horses; 81 in hands with a person). The bet as played against the same hand checked down on the actual cards: -1.0 +/- 2.6 big blinds over all; all-in conversions -27.1 +/- 6.1 (n 76; by half -25.9 and -28.3); the turn first to act -11.5 +/- 6.8 (n 186); the river first to act -14.9 +/- 7.2 (n 62); the flop checked to +9.5 +/- 4.0 (n 260); flop sets +23.9 +/- 7.7 (n 34). The lane judge's model prices the bet above the check nearly everywhere, the all-ins included (+24.3), so it cannot see the loss.
 
-Not proven: that the engine's price keeps the wagers that earn and removes the ones that lose. The price was not replayed on those 1,096 decisions with each Horse's memory as it was. With no opponent record the price keeps every heads-up wager of the law's grid (the anchor fold is the break-even one); it removes wagers against an opponent whose own record says he folds all but his best hands. The grade measures the kept and the removed on the same decisions.
+Development rehearsal of the grade job on the same seen days (lane record `nlh28/out/premium-dev-rehearsal.txt`; each opponent's answers to a bet in the 72 hours before the decision installed as his record; never grade evidence). First build, which priced the all-in with the opening price: removed 144 of 1,138 at -15.1 +/- 5.5, kept 994 at +0.4 +/- 2.8, but the all-in conversions it kept still lost 22.6 +/- 8.9 (n 41). Lead ruling of 2026-12-24: the opening price is not a price of an all-in, so the all-in conversion is unpriced and the check stands. The rehearsal of this build is in the same file.
+
+Not proven: that the price separates on unseen hands with each Horse's own memory (the rehearsal installs the floor's pooled 72-hour record). With no opponent record the price keeps every heads-up bet of the law's grid (the anchor fold is the break-even one). The grade measures the kept and the removed on the same decisions.
 
 - Off status: waiting for its grade. Built 2026-12-24 (nlh28); bars hashed before the code; the grade job is prepared in the lane record `nlh28/premium`, earliest read 2027-01-07.
 

@@ -54768,8 +54768,8 @@ export class HorseLogic {
    * decision. NLH cash, one board, nothing to call. Two players live: the heads-up opening price
    * (HorseHoldemOpeningIsPriced.holdemOpeningPrice) at the rule's own size, his fold from his own record shrunk to
    * the equilibrium anchor, his range from his public line. Three or more on the turn or river: the multiway opening
-   * price (holdemMultiwayOpeningPrice) at that size. Null where no price exists (three or more on the flop, an
-   * all-in or empty opponent, an unreadable range): the caller then leaves the check. It reads the deciding Horse's
+   * price (holdemMultiwayOpeningPrice) at that size. Null where no price exists (the rule's wager is all in, three or
+   * more on the flop, an all-in or empty opponent, an unreadable range): the caller then leaves the check. It reads the deciding Horse's
    * own cards and public state only, and draws nothing from fastRandom (the equities use the priced module's own
    * seeded generator, as the opening price does).
    */
@@ -54802,14 +54802,18 @@ export class HorseLogic {
       if (!(heroStack > 0)) return null;
       // nobody has wagered on the street: the rule acts only on a check with nothing to call
       if (Math.max(0, Number(gs.currentBet ?? 0)) > heroIn + 1e-9) return null;
+      // AN ALL-IN HAS NO PRICE HERE (lead ruling, 2026-12-24). The opening price reads his fold from his answers to a
+      // bet and takes the top of his range as the callers; it is not a price of who calls a whole stack. On the
+      // development reading the rule's all-in conversions it kept still lost 22.6 +/- 8.9 bb to the check (n 41).
+      // So the rule's all-in conversion is unpriced and the check stands, like any spot with no price.
+      if (wager.action === 'all_in') return null;
       const to =
-        wager.action === 'all_in'
-          ? heroIn + heroStack
-          : (wager.action === 'bet' || wager.action === 'raise') &&
-              Number.isFinite(Number(wager.amount))
-            ? Number(wager.amount)
-            : NaN;
+        (wager.action === 'bet' || wager.action === 'raise') &&
+        Number.isFinite(Number(wager.amount))
+          ? Number(wager.amount)
+          : NaN;
       if (!Number.isFinite(to) || !(to > heroIn)) return null;
+      if (to >= heroIn + heroStack - 0.005) return null;
       const pot = Math.max(0, Number(gs.pot ?? 0));
       if (!(pot > 0)) return null;
       const scope = readScopeOf('nlh', dealtHorseTableSize(gs, player.seat));
