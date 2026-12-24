@@ -344,6 +344,8 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const [mutingTypeKey, setMutingTypeKey] = useState<string | null>(null);
   const [undoMute, setUndoMute] = useState<NotificationMuteTarget | null>(null);
   const [showMutedManager, setShowMutedManager] = useState(false);
+  const [showClearAll, setShowClearAll] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressScrollCleanupRef = useRef<(() => void) | null>(null);
   const touchOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -354,6 +356,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const mutedLoadingRef = useRef(false);
   const actionSheetTrapRef = useFocusTrap<HTMLDivElement>(Boolean(actionSheetNotif));
   const mutedManagerTrapRef = useFocusTrap<HTMLDivElement>(showMutedManager);
+  const clearAllTrapRef = useFocusTrap<HTMLDivElement>(showClearAll);
 
   useEffect(() => {
     if (!userId || typeof masterBus.subscribe !== 'function') return;
@@ -390,17 +393,18 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   }, [undoMute]);
 
   useEffect(() => {
-    if (!actionSheetNotif && !showMutedManager) return;
+    if (!actionSheetNotif && !showMutedManager && !showClearAll) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !muteBusyRef.current) {
         e.preventDefault();
         setActionSheetNotif(null);
         setShowMutedManager(false);
+        setShowClearAll(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [actionSheetNotif, showMutedManager]);
+  }, [actionSheetNotif, showMutedManager, showClearAll]);
 
   const openActionSheet = useCallback(
     (row: FeedNotification) => {
@@ -1122,6 +1126,89 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     [userId, applyRows, refresh]
   );
 
+  /**
+   * Clear every notification in the list, including older ones that are not
+   * loaded. One request, however many there are (Dan 2026-12-24: no limit on
+   * how many notifications a player can delete). Nothing newer than the top
+   * row is touched, so a signal that lands meanwhile is never lost unseen.
+   */
+  const clearAll = useCallback(async () => {
+    const owner = ownerRef.current;
+    if (!userId || !owner?.active || owner.mutations.has('clear-all')) return;
+    const cleared = rowsRef.current;
+    const through = cleared.reduce<string | null>((newest, row) => {
+      const at = row.created_at;
+      if (!at || !Number.isFinite(Date.parse(at))) return newest;
+      if (!newest) return at;
+      const gap = Date.parse(at) - Date.parse(newest);
+      return gap > 0 || (gap === 0 && at > newest) ? at : newest;
+    }, null);
+    if (!through) return;
+    owner.mutations.add('clear-all');
+    owner.pending = true;
+    setClearing(true);
+    setActionError(null);
+    try {
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const session = data?.session;
+      if (!session?.access_token || session.user.id !== userId) {
+        throw new Error('Clear All Could Not Verify Your Sign In.');
+      }
+      const send = async (url: string, method: string, body: Record<string, unknown>) => {
+        const res = await fetch(url, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify(body),
+        });
+        const payload = (await res.json().catch(() => null)) as {
+          success?: boolean;
+          done?: boolean;
+        } | null;
+        if (!res.ok || !payload?.success) throw new Error('Clear All Refused');
+        return payload;
+      };
+      // A very long list is answered in parts. Each part removed rows or the
+      // server would have refused, so this always ends.
+      while (
+        (await send('/api/notifications/delete', 'POST', { all: true, through })).done !== true
+      ) {
+        if (!owner.active || ownerRef.current !== owner) return;
+      }
+      // Page updates are shared rows: they are marked read, then hidden here.
+      if (cleared.some((row) => row.id.startsWith('poker-'))) {
+        await send('/api/poker/notifications', 'PUT', { mark_all: true });
+      }
+      if (!owner.active || ownerRef.current !== owner) return;
+      const gone = new Set(cleared.map((row) => row.id));
+      gone.forEach((id) => {
+        if (id.startsWith('poker-')) owner.dismissedSynthetic.add(id);
+      });
+      applyRows(rowsRef.current.filter((row) => !gone.has(row.id)));
+      setShowClearAll(false);
+      // Realtime cannot announce a delete (see handleDelete), so tell the bell
+      // and the other tabs directly.
+      masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true, userId });
+      gone.forEach((notificationId) =>
+        masterBus.emit('NOTIFICATION_DISMISSED', { notificationId, userId })
+      );
+    } catch (err) {
+      if (owner.active && ownerRef.current === owner) {
+        console.warn('[Notifications] clear all failed:', (err as Error)?.message || err);
+        setActionError('Not Everything Could Be Cleared. Please Try Again.');
+      }
+    } finally {
+      owner.mutations.delete('clear-all');
+      if (owner.active && ownerRef.current === owner) {
+        setClearing(false);
+        void refresh();
+      }
+    }
+  }, [userId, applyRows, refresh]);
+
   /* ── Tap ─────────────────────────────────────────────────────────────
    * No routing rules live here. `link` came from the server-side resolver;
    * all this decides is whether the destination is inside this SPA (a route
@@ -1248,6 +1335,18 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           {(unreadCount > 0 || headerNotificationCount > 0) && (
             <button type="button" className="ca-notif__markall" onClick={markAllAsRead}>
               Mark All Read
+            </button>
+          )}
+          {deliveredNotifications.length > 0 && (
+            <button
+              type="button"
+              data-testid="ca-notif-clear-all"
+              onClick={() => {
+                setActionError(null);
+                setShowClearAll(true);
+              }}
+            >
+              Clear All
             </button>
           )}
         </div>
@@ -1738,6 +1837,45 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             </div>
           );
         })()}
+      {showClearAll &&
+        renderAboveTheFooter(
+          <div
+            ref={clearAllTrapRef}
+            className="ca-notif__sheetBackdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Clear All Notifications"
+            aria-busy={clearing || undefined}
+            data-testid="ca-notif-clear-all-sheet"
+            onClick={() => setShowClearAll(false)}
+          >
+            <div className="ca-notif__sheet arena-case" onClick={(e) => e.stopPropagation()}>
+              <div className="ca-notif__sheetTitle">Clear All Notifications?</div>
+              {actionError && (
+                <div className="ca-notif__sheetError" role="alert">
+                  {actionError}
+                </div>
+              )}
+              <p className="ca-notif__clearText">
+                This Removes Every Notification, Read And Unread, Including Older Ones Not Shown
+                Yet. It Cannot Be Undone.
+              </p>
+              <div className="ca-notif__clearKeys arena-switch arena-ops-keys">
+                <button type="button" onClick={() => setShowClearAll(false)}>
+                  {clearing ? 'Close' : 'Keep Them'}
+                </button>
+                <button
+                  type="button"
+                  className="ca-notif__clearConfirm"
+                  disabled={clearing}
+                  onClick={() => void clearAll()}
+                >
+                  {clearing ? 'Clearing...' : 'Clear All'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       {showMutedManager &&
         (() => {
           const mutedTargets = listMutedNotificationTargets(mutedTypeKeys);
