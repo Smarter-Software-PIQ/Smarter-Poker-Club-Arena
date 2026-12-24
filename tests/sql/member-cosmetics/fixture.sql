@@ -125,3 +125,5 @@ INSERT INTO public.profiles (id, is_vip) VALUES ('00000000-0000-4000-8000-000000
 INSERT INTO public.vip_paid_invoice_terms VALUES
   ('in_before', 'sub_before', '00000000-0000-4000-8000-000000000001', 'signup',
    now() - interval '10 days', now() + interval '21 days', now() - interval '10 days');
+-- One who never paid: the migration's own probe pays for this player and undoes it.
+INSERT INTO public.profiles (id, is_vip) VALUES ('00000000-0000-4000-8000-000000000002', false);

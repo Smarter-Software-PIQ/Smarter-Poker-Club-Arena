@@ -200,8 +200,6 @@ CREATE TRIGGER vip_paid_month_gives_its_cosmetic
   FOR EACH ROW EXECUTE FUNCTION public.fn_vip_paid_month_gives_its_cosmetic();
 
 -- The months already paid.
--- @probe-for: public.fn_vip_grant_member_cosmetics
--- @probe-for: public.fn_vip_member_cosmetics
 DO $backfill$
 DECLARE r record;
 BEGIN
@@ -216,5 +214,39 @@ BEGIN
     END IF;
   END LOOP;
 END $backfill$;
+
+-- Pays three months for a player who has never paid (a schema-only copy has
+-- none), through the trigger, and undoes all of it.
+-- @probe-for: public.fn_vip_grant_member_cosmetics
+-- @probe-for: public.fn_vip_member_cosmetics
+-- @probe-for: public.fn_vip_paid_month_gives_its_cosmetic
+DO $probe$
+DECLARE v_user uuid; v_run text := replace(gen_random_uuid()::text, '-', '');
+BEGIN
+  IF public.fn_vip_grant_member_cosmetics(gen_random_uuid()) <> 0
+     OR public.fn_vip_grant_member_cosmetics(NULL) <> 0 THEN
+    RAISE EXCEPTION 'a cosmetic was given to nobody';
+  END IF;
+  SELECT p.id INTO v_user FROM public.profiles p
+   WHERE p.is_vip IS NOT TRUE
+     AND NOT EXISTS (SELECT 1 FROM public.vip_paid_invoice_terms t WHERE t.user_id = p.id)
+     AND NOT EXISTS (SELECT 1 FROM public.avatar_unlocks a WHERE a.user_id = p.id)
+   LIMIT 1;
+  IF v_user IS NOT NULL THEN
+    INSERT INTO public.vip_paid_invoice_terms
+      (stripe_invoice_id, stripe_subscription_id, user_id, kind, period_start, period_end, paid_at)
+    SELECT 'in_probe' || v_run || n, 'sub_probe' || v_run, v_user, 'renewal',
+           now() + make_interval(months => n), now() + make_interval(months => n + 1), now() + make_interval(months => n)
+      FROM generate_series(1, 3) n;
+    IF (SELECT count(*) FROM public.avatar_unlocks a WHERE a.user_id = v_user) <> 4
+       OR public.fn_vip_grant_member_cosmetics(v_user) <> 0
+       OR (SELECT count(*) FROM public.vip_member_cosmetic_grants g WHERE g.user_id = v_user) <> 4 THEN
+      RAISE EXCEPTION 'three paid months did not give three cosmetics and a loyalty frame once';
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;

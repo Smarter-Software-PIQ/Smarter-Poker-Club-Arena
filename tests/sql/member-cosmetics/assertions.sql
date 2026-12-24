@@ -27,6 +27,10 @@ BEGIN
   PERFORM pg_temp.ok('a month paid before the migration has its cosmetic',
     pg_temp.owns(old) = 'aura_frost', pg_temp.owns(old));
 
+  PERFORM pg_temp.ok('the migration probe left nothing behind',
+    pg_temp.owns('00000000-0000-4000-8000-000000000002') = ''
+    AND (SELECT count(*) FROM public.vip_paid_invoice_terms) = 1);
+
   INSERT INTO public.profiles (id, is_vip) VALUES (u, true), (v, true), (w, true), (x, true);
   PERFORM pg_temp.pay(u, 1);
   PERFORM pg_temp.ok('a paid month gives one cosmetic', pg_temp.owns(u) = 'aura_frost', pg_temp.owns(u));
