@@ -40,11 +40,6 @@
  *    live decision read: recorded on the node from 2026-12-10, rebuilt as of the decision for older nodes with
  *    --bounty-asof (src/benchmark/ReplayBountyAsOf.ts). With neither, the node is REFUSED (line.refused
  *    'bounty_figures_missing'): replayed without them it would run as a regular event. Every line says which (bounty).
- *  - An option's own note (2026-12-24): --notes <getter>OfLastDecision[,<getter>...] adds `perSeed` to every arm: one
- *    row per seed {seed, action, amount, notes: {<getter>: <note>}}, the node re-decided on that seed alone and the
- *    notes read right after it (src/benchmark/ReplayPerSeed.ts). A note is written nowhere else: beside the tally it
- *    would be the last seed's note only, and a reader would join one seed's owner to three seeds' answers (the pair
- *    bar of 2026-12-24). scripts/option-pair-bar.ts reads the rows.
  */
 import { createWriteStream, readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -130,7 +125,11 @@ const rows = JSON.parse(readFileSync(need('switch'), 'utf8')) as {
   state: string;
 }[];
 const seeds = (opt('seeds') ?? '1,7,42').split(',').map(Number);
-// --notes: the options' own notes, one row per seed (never beside the tally: see the header)
+// --notes <getter>OfLastDecision[,<getter>...] (2026-12-24): an option's own note of a decision. It adds `perSeed` to
+// every arm: one row per seed {seed, action, amount, notes: {<getter>: <note>}}, the node re-decided on that seed alone
+// and the notes read right after it (src/benchmark/ReplayPerSeed.ts). A note is written nowhere else: beside the tally
+// it would be the last seed's note only, and a reader would join one seed's owner to three seeds' answers (the pair
+// bar of 2026-12-24). scripts/option-pair-bar.ts reads the rows.
 const noteNames = (opt('notes') ?? '').split(',').filter(Boolean);
 const readNotes = noteNames.length
   ? noteReadersOf(HorseLogicNotes as unknown as Record<string, unknown>, noteNames)
