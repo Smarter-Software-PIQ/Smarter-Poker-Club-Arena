@@ -97,6 +97,7 @@ import '../../components/ops/ArenaOps.css';
 import './TournamentDetailsArena.css';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { MttArtwork } from '@/components/tournament/MttArtwork';
+import { preloadSignUpArtwork } from '@/components/tournament/signUpArtwork';
 import { MttEventHeader } from '../../components/tournament/details/MttEventHeader';
 import {
   TournamentEntryButton,
@@ -505,6 +506,11 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
    * button behind "In Progress", and every entry-window column (including
    * `addon_from_start`) is read directly from the tournament row.
    */
+  useEffect(() => {
+    // Keyed on the event: the row object is replaced on every refresh.
+    if (tournament && !tournamentStartsWhenFull(tournament)) preloadSignUpArtwork(tournament);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tournament?.id]);
   const lateRegAction = useMemo(
     () =>
       tournamentLateRegAction(
@@ -1358,6 +1364,9 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         if (!owner?.active || snapshotOwnerRef.current !== owner) return;
         setIsRegistered(true);
         void loadTournament(undefined, { quiet: true });
+        // A late entry goes straight to its seat. The in-game popup would be
+        // left covering it.
+        if (isLate) onClose?.();
       }
     );
   };
@@ -1702,7 +1711,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     reEntryTokenRef.current = token;
     setIsReEntering(true);
     try {
-      await tournamentService.processRebuy(tournament.id, user.id, token);
+      const seat = await tournamentService.processRebuy(tournament.id, user.id, token);
       if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reEntryTokenRef.current = null;
       setReEntryOffer(null);
@@ -1712,6 +1721,14 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           : 'Re-Entry Confirmed. Your New Seat Is Ready.'
       );
       void loadTournament(undefined, { quiet: true });
+      // Take the player to the seat the message names, as a registration does.
+      // The auto-open effect cannot: it runs once per event, and that was the
+      // seat they busted from.
+      autoOpenedTableRef.current = true;
+      markTournamentEntered(user.id, tournament.id);
+      warmTable(seat.tableId);
+      onClose?.();
+      navigate(`/table/${seat.tableId}`, tournamentSeatNavigationOptions(user.id, tournament.id));
     } catch (error) {
       if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reportError(error, 'TournamentDetails.reentry_failed');
