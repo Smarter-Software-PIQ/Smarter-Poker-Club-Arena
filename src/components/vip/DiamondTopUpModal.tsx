@@ -500,7 +500,9 @@ export function DiamondTopUpModal({
                         </span>
                         {pkg.bonus > 0 && (
                           <span className="diamond-package__bonus">
-                            +{pkg.bonus.toLocaleString()} Bonus
+                            {pkg.bonusLabel
+                              ? `${pkg.bonusLabel}: +${pkg.bonus.toLocaleString()}`
+                              : `+${pkg.bonus.toLocaleString()} Bonus`}
                           </span>
                         )}
                       </span>

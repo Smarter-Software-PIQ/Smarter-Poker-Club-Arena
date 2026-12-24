@@ -18,7 +18,11 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 
 const authState = vi.hoisted(() => ({ user: { id: 'u1' } }));
 
-vi.mock('../../src/services/VIPService', () => ({ FEATURE_PRICING: {}, vipService: {} }));
+vi.mock('../../src/services/VIPService', () => ({
+  FEATURE_PRICING: {},
+  featureCost: () => 0,
+  vipService: {},
+}));
 const read = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/supabase', () => ({ supabase: { rpc: read } }));
 vi.mock('../../src/hooks/useAuthUser', () => ({

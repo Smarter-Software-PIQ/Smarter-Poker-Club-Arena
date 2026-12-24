@@ -16,8 +16,8 @@ import { sliceBetween } from './helpers/sourceWindow';
 //    (LightningEntryPage) all open the maintenance break countdown popup on
 //    PLATFORM_FROZEN.
 // 4. Desktop scaled laptops auto-dismiss os_display_scale Auto-Fit hints after
-//    6s and hide verbose rules lines on the felt watermark so they never
-//    collide with chips or hero's plate.
+//    6s, and the felt watermark has no rules line to collide with chips or
+//    hero's plate.
 
 const src = (p: string) => readFileSync(p, 'utf8');
 
@@ -105,14 +105,11 @@ describe('scaled desktop laptops keep top seats and felt clear', () => {
     expect(block).toContain('setTimeout(() => autoDismissZoomHint(), 6000)');
   });
 
-  it('TablePage.css compacts desktop-stage felt watermark and hides verbose rules line', () => {
-    const css = src('src/pages/TablePage.css');
-    const block = sliceBetween(
-      css,
-      '.table-page.table-page--desktop-stage .table-brand__line {',
-      '.table-page.table-page--desktop-stage .lth--hud'
-    );
-    expect(block).toContain('.table-page.table-page--desktop-stage .table-brand__line--rules');
-    expect(block).toContain('display: none;');
+  it('the felt watermark has no rules line, drawn or styled', () => {
+    // The app stopped drawing it on 2026-10-21 (#7609). #14186 then hid it with
+    // a rule written inside the 768px split-screen block, which no laptop reads,
+    // and this law passed because it only looked for the text.
+    expect(src('src/pages/TablePage.tsx')).not.toContain('table-brand__line--rules');
+    expect(src('src/pages/TablePage.css')).not.toContain('table-brand__line--rules');
   });
 });

@@ -192,6 +192,8 @@ import {
   RetainedHandSubmissionRefusedError,
   LEDGER_INVARIANT_REFUSED,
   HAND_COMMIT_RETRY_DELAYS_MS,
+  HAND_ROLLBACK_RETRY_DELAYS_MS,
+  handRollbackRetryDelayMs,
 } from './handHistory.js';
 const logHandHistory: typeof rawLogHandHistory = async (input) => {
   const result = await rawLogHandHistory(input);
@@ -423,11 +425,68 @@ describe('confirmed original hand lane rollback', () => {
     error: null,
   });
 
-  it('exhausts exactly two bounded waits without rebuilding or projecting the original', async () => {
-    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
+  // 2026-12-24 04:13 UTC: a script held a club row for seven seconds and every
+  // save in the club deadlocked on it three times running. The third refusal
+  // killed the table and took its whole tournament down with it.
+  it('a hand that keeps losing to one held lock is saved once the lock lets go', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 24, 4, 13, 22) });
     try {
       const input = obligationsParams();
-      atomicRpcResults = [rollback(input), rollback(input), rollback(input)];
+      atomicRpcResults = [
+        ...Array.from({ length: 5 }, () =>
+          rollback(input, { sqlstate: '40P01', error: 'deadlock detected' })
+        ),
+        {
+          data: {
+            success: true,
+            atomic_hand_commit: true,
+            history_id: historyId,
+            post_commit_obligations: true,
+          },
+          error: null,
+        },
+      ];
+      const pending = logHandHistory(input);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await expect(pending).resolves.toMatchObject({ settlementCommitted: true });
+      expect(rpcCalls).toHaveLength(6);
+      expect(rpcCalls.every((call) => call.args === rpcCalls[0].args)).toBe(true);
+      expect(retentionCalls).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('outlasts the guard that ends a blocking session, and stays bounded', () => {
+    // fn_ca_writer_lock_sentinel: 15 s old, looked for every 5 s.
+    const floor = HAND_ROLLBACK_RETRY_DELAYS_MS.reduce((sum, delay) => sum + delay, 0);
+    expect(floor).toBeGreaterThan(20_000);
+    expect(floor * 1.5).toBeLessThan(45_000);
+    expect(HAND_ROLLBACK_RETRY_DELAYS_MS.length).toBeLessThan(HAND_COMMIT_RETRY_DELAYS_MS.length);
+    expect(handRollbackRetryDelayMs(HAND_ROLLBACK_RETRY_DELAYS_MS.length)).toBeUndefined();
+  });
+
+  it('two tables that lost to the same lock do not come back in step', () => {
+    const random = vi.spyOn(Math, 'random');
+    try {
+      random.mockReturnValue(0);
+      expect(handRollbackRetryDelayMs(0)).toBe(250);
+      expect(handRollbackRetryDelayMs(1)).toBe(1_000);
+      random.mockReturnValue(0.999);
+      expect(handRollbackRetryDelayMs(0)).toBe(250);
+      expect(handRollbackRetryDelayMs(1)).toBe(1_499);
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  it('exhausts its bounded waits without rebuilding or projecting the original', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      const input = obligationsParams();
+      const attempts = HAND_ROLLBACK_RETRY_DELAYS_MS.length + 1;
+      atomicRpcResults = Array.from({ length: attempts }, () => rollback(input));
       const pending = logHandHistory(input).catch((error: Error) => error);
       await vi.advanceTimersByTimeAsync(249);
       expect(rpcCalls).toHaveLength(1);
@@ -436,17 +495,22 @@ describe('confirmed original hand lane rollback', () => {
       await vi.advanceTimersByTimeAsync(999);
       expect(rpcCalls).toHaveLength(2);
       await vi.advanceTimersByTimeAsync(1);
+      expect(rpcCalls).toHaveLength(3);
+      await vi.advanceTimersByTimeAsync(
+        HAND_ROLLBACK_RETRY_DELAYS_MS.slice(2).reduce((sum, delay) => sum + delay, 0)
+      );
       expect(String(await pending)).toContain(
         'atomic hand commit refused (atomic_hand_rolled_back)'
       );
-      expect(rpcCalls).toHaveLength(3);
+      expect(rpcCalls).toHaveLength(attempts);
       expect(rpcCalls.every((call) => call.args === rpcCalls[0].args)).toBe(true);
       expect(retentionCalls).toHaveLength(1);
-      expect(input.assertLeaseAuthority).toHaveBeenCalledTimes(4);
+      expect(input.assertLeaseAuthority).toHaveBeenCalledTimes(attempts + 1);
       expect(mockWakeHandProjection).not.toHaveBeenCalled();
       expect(mockObserveCompletedHand).not.toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(0);
     } finally {
+      random.mockRestore();
       vi.useRealTimers();
     }
   });

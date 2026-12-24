@@ -8,9 +8,11 @@
  * average crash and the earliest crash, and all four game pages carried the
  * host's Lifetime Game Averages (average return, average crash point, losses).
  *
- * The server still sends its probability fields and the client still verifies
- * them (the wheelAward and wheelFairness utilities): that contract is untouched and is what keeps the games provable. What a PLAYER PAGE may not do
- * is print a chance, an average or a return. Operator pages are not in scope.
+ * This law holds the PAGES: a player page may not print a chance, an average or a
+ * return. That the browser is not handed the wheel's numbers at all is held by
+ * tests/the-browser-holds-no-wheel-odds.law.test.ts. The draw is still proven: the
+ * tests keep the law's own weights (tests/helpers/wheelDraw) and refuse a receipt
+ * that departs from them. Operator pages are not in scope.
  *
  * Registry: docs/laws.d/diamond-spins-show-no-odds.md
  */
@@ -19,7 +21,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import fixture from './fixtures/diamond-spins/wheel-v6-postgres-receipts.json';
 import { assertWheelAward } from '../src/utils/wheelAward';
-import { verifyWheelReceiptFairness } from '../src/utils/wheelFairness';
+import { verifyReceiptAgainstTheLaw as verifyWheelReceiptFairness } from './helpers/wheelDraw/receiptFairness';
 import { parseWheelSpinReceipt } from '../src/services/DiamondWheelService';
 
 vi.mock('../src/lib/supabase', () => ({ supabase: {} }));
