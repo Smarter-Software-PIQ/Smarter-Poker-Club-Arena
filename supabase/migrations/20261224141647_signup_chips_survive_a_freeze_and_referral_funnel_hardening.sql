@@ -1304,6 +1304,11 @@ END $function$;
 
 REVOKE ALL ON FUNCTION public.fn_send_club_welcome_text(uuid,uuid,uuid,text,bigint,text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.ca_record_device_sighting(text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION smarter_private.on_auth_sign_in() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.midway_referral_settle_friend(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.midway_referral_closed(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.notify_owner_on_referral_milestone(uuid,uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.deliver_arena_message(public.arena_onboarding_deliveries) FROM PUBLIC, anon, authenticated;
 
 -- @probe-for: public.fn_club_referral_owner_overview
 -- @probe-for: public.fn_promote_referrer_to_agent
