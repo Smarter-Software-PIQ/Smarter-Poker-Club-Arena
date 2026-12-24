@@ -51,6 +51,7 @@ CUSTODY = '20261217172635_multi_flight_start_bag_and_merge_custody.sql'
 DOOR = '20261217173915_multi_flight_registration_door_and_guarantee_waits_for_the_l.sql'
 RECEIPT_TRIGGER = '20261217174003_multi_flight_membership_follows_its_funding_receipt.sql'
 GAPS = '20261217180325_multi_flight_early_bag_per_flight_limits_and_closed_doors.sql'
+CREATE = '20261217180843_staged_tournament_creation_seals_a_flight_plan.sql'
 PREIMAGES = HERE / 'fixtures' / 'multi-flight-door' / 'production-preimages.json'
 FUNDING = '20260917233447_tournament_original_funding_and_obligation_receipts.sql'
 
@@ -931,6 +932,50 @@ def run_gaps(c):
     ok('a_decided_flight_bags_early_once_nobody_can_come_back',
        'late registration open refused; one survivor bags 30,000 at level 5; per-flight purchases counted')
 
+def run_staged_create(c):
+    ok = F.ok
+    source = (MIG / CREATE).read_text()
+    sig = 'public.fn_create_staged_tournament_request(uuid,jsonb,uuid,uuid,jsonb)'
+    md5 = "SELECT md5(prosrc) FROM pg_proc WHERE oid = '%s'::regprocedure" % sig
+    # The chain this harness installs leaves production's exact body.
+    assert c.val(md5) == 'bd4765c82e2a4449bfbabbba1d25cc7e', c.val(md5)
+    c.psql(source.replace("'bd4765c82e2a4449bfbabbba1d25cc7e'", "'changed'"), error='STAGED_REQUEST_SOURCE_CHANGED')
+    assert c.val(md5) == 'bd4765c82e2a4449bfbabbba1d25cc7e'
+    c.psql(source)
+    for proof in re.findall(r'^-- @live-proof: (.+?)\s*$', source, re.M):
+        assert c.val('SELECT (%s)::text' % proof) == 'true', proof
+    c.psql(source, error='STAGED_REQUEST_SOURCE_CHANGED')
+
+    def create(key, plan, name):
+        call = "public.fn_create_staged_tournament_request('%s','%s'::jsonb,'%s','%s','%s'::jsonb)" % (
+            CLUB, json.dumps({'name': name}), key, V.OPERATOR, json.dumps(plan))
+        return V.as_user(c, V.OPERATOR, call)
+
+    plan = flight_plan(flights=3, days=1)
+    made = create('a7000000-0000-4000-8000-0000000000f1', plan, 'Flight Series Main')
+    assert made.get('request_state') == 'accepted' and made['stage_plan']['ok'] is True, made
+    assert made['stage_plan']['flights'] == 3 and made['stage_plan']['days'] == 2
+    event = made['tournament_id']
+    assert c.val("SELECT capability_id || ':' || stage_count FROM public.tournament_stage_plans WHERE tournament_id = '%s'" % event) \
+        == 'tournament.multi_day.multi_flight:4'
+    assert c.val("SELECT is_multi_day || ':' || total_days FROM public.tournaments WHERE id = '%s'" % event) == 'true:2'
+    again = create('a7000000-0000-4000-8000-0000000000f1', plan, 'Flight Series Main')
+    assert again['stage_plan']['replay'] is True and again['tournament_id'] == event
+    # A refused flight plan leaves nothing behind.
+    count = c.val("SELECT count(*) FROM public.tournaments")
+    refused = create('a7000000-0000-4000-8000-0000000000f2', flight_plan(ends=[12, 13]), 'Broken Flights')
+    assert refused['request_state'] == 'not_created' and refused['reason'] == 'flight_end_levels_differ', refused
+    assert c.val("SELECT count(*) FROM public.tournaments") == count
+    # A single-flight plan still goes to the single-flight seal, unchanged.
+    single = create('a7000000-0000-4000-8000-0000000000f3', V.PLAN, 'Two Day Request')
+    available = c.val("SELECT public.fn_capability_available('tournament.multi_day.single_flight')") == 't'
+    if available:
+        assert single['request_state'] == 'accepted' and 'flights' not in single['stage_plan'], single
+    else:
+        assert single['reason'] == 'capability_unavailable' and single['request_state'] == 'not_created', single
+    ok('staged_creation_seals_a_flight_plan_atomically', '3 flights + Day 2 created and sealed in one request; replay; refusal leaves nothing')
+
+
 
 
 def run_blocked_over_flights(c):
@@ -994,6 +1039,7 @@ def main():
             run_door(c)
             run_flight_scenario(c)
             run_gaps(c)
+            run_staged_create(c)
         finally:
             c.stop()
     print('PASS multi-flight stages: %d cases on PostgreSQL %s' % (len(F.PASSED), F.PG))
