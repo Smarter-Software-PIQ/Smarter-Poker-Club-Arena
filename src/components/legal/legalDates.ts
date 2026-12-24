@@ -17,7 +17,7 @@
 export const TERMS_LAST_UPDATED = 'December 24, 2026';
 
 /** Exact rendered Terms revision acknowledged by the canonical acceptance endpoint. */
-export const TERMS_REVISION = '2026-12-24-80b39012449ad949';
+export const TERMS_REVISION = '2026-12-24-b04d75a19cb3d1be';
 
 /** The Privacy Policy page. */
 export const PRIVACY_LAST_UPDATED = 'December 3, 2026';

@@ -1,6 +1,6 @@
 /** Shared by the actual pre-play agreement, published terms and senders. */
 export const PROMO_PLAY_THROUGH_SENDER_TERMS =
-  'Qualifying Fees Equal To Twice The Original Grant Unlock Profits Attributable To That Promo. Four Times The Original Grant Unlocks The Remaining Original Promo Chips. The Same Qualifying Fees Count Toward Both Targets. Your Own Chips, Deposits And Rakeback Are Exempt.';
+  'Qualifying Fees Equal To Four Times All Promo Chips Received Are Required Before Cashing Out Any Promo Chips Or Promo Profits. Beyond That 4x Threshold, Promo Profits Require Twice Their Amount In Additional Qualifying Fees To Cash Out. Your Own Chips, Deposits And Rakeback Are Exempt.';
 
 export const PROMO_PLAY_THROUGH_TERMS =
   PROMO_PLAY_THROUGH_SENDER_TERMS +

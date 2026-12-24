@@ -202,7 +202,7 @@ describe('published promo rules copy and /legal/promotions disclosures', () => {
     expect(anchoredSection?.textContent).toContain('Promo Chips And Play-Through Requirements');
     expect(anchoredSection?.textContent).toContain(PROMO_PLAY_THROUGH_TERMS);
     expect(anchoredSection?.textContent).toContain(
-      'All Freeroll And Free Buy Winnings (Prizes, Bounties, And Satellite Awards) And Promo-Funded Leaderboard Awards Are Issued As Promo Chips Subject To These Same 2x Profit And 4x Principal Play-Through Requirements.'
+      'All Freeroll And Free Buy Winnings (Prizes, Bounties, And Satellite Awards) And Promo-Funded Leaderboard Awards Are Issued As Promo Chips Subject To These Same 4x All-Promo And 2x Profit Play-Through Requirements.'
     );
     const tosCrossLink = screen.getByRole('link', {
       name: 'Terms Of Service (Promo Play Through)',

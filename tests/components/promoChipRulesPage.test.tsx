@@ -18,38 +18,41 @@ describe('Promo Chip Rules', () => {
     expect(guide.seo.index).toBe(true);
     doc.innerHTML = guide.html;
     expect(doc.querySelector('h1')).toHaveTextContent('Promo Chip Rules');
-    expect(doc.querySelector('.promo-steps')).toHaveTextContent('Pay 50 In Fees');
     expect(doc.querySelector('.promo-steps')).toHaveTextContent('Pay 100 In Fees');
+    expect(doc.querySelector('.promo-steps')).toHaveTextContent('Pay 2 In Fees Per 1 Won');
     expect(doc.textContent).not.toMatch(/[24]×|Principal|Qualifying/);
     expect(doc.textContent).toContain(
       'Promo-Only Players Who Have Never Deposited Collect Approved Cashouts On The 15th Of Every Month.'
     );
     expect(doc.querySelector('a[href$="/legal/tos#promo-play-through"]')).toBeTruthy();
   });
-  it('uses the original award for both targets and carries the first fees forward', () => {
+  it('uses 4x on all promo chips received first and 2x on profit beyond that', () => {
     render(
       <MemoryRouter initialEntries={['/legal/promo-chips']}>
         <PromoChipRulesPage />
       </MemoryRouter>
     );
     expect(screen.getByRole('button', { name: '25 Chips', pressed: true })).toBeInTheDocument();
-    for (const [award, profit, principal] of [
-      [10, 20, 40],
-      [50, 100, 200],
-      [100, 200, 400],
-      [25, 50, 100],
+    for (const [award, principal] of [
+      [10, 40],
+      [50, 200],
+      [100, 400],
+      [25, 100],
     ]) {
       fireEvent.click(screen.getByRole('button', { name: award + ' Chips' }));
       expect(screen.getByRole('button', { pressed: true })).toHaveTextContent(award + ' Chips');
       const steps = screen.getByRole('list');
       expect(steps).toHaveTextContent('Your ' + award + ' Free Chips Are Ready To Play.');
-      expect(screen.getByText('Pay ' + profit + ' In Fees').parentElement).toHaveTextContent(
-        'Cash Out Anything You Won With Them.'
-      );
       expect(screen.getByText('Pay ' + principal + ' In Fees').parentElement).toHaveTextContent(
-        'Cash Out The ' + award + ' Free Chips Too.'
+        'Minimum Required On All ' +
+          award +
+          ' Free Chips Received Before Cashing Out A Single Chip.'
       );
-      expect(screen.getByText('Only ' + profit + ' More')).toBeInTheDocument();
+      expect(screen.getByText('Pay 2 In Fees Per 1 Won').parentElement).toHaveTextContent(
+        'Beyond ' +
+          principal +
+          ' In Fees, Every 2 In Additional Fees Unlocks 1 Chip Of Winnings To Cash Out.'
+      );
     }
     expect(screen.getByRole('link', { name: 'Open Wallet' })).toHaveAttribute('href', '/wallet');
   });

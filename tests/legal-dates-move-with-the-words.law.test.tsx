@@ -33,10 +33,10 @@ import {
 
 /** Re-record in the same commit as the words, with the date they shipped. */
 const RECORDED = {
-  terms: { date: 'December 24, 2026', words: '80b39012449ad949' },
-  acceptanceModal: { date: 'December 24, 2026', words: 'b71d8f0411096aef' },
+  terms: { date: 'December 24, 2026', words: 'b04d75a19cb3d1be' },
+  acceptanceModal: { date: 'December 24, 2026', words: '9c67d0812bbf4346' },
   privacy: { date: 'December 3, 2026', words: '9ab394f8f51a6b40' },
-  promotions: { date: 'December 24, 2026', words: '6dd49276e3c80245' },
+  promotions: { date: 'December 24, 2026', words: '867e4e564e7e9ef6' },
 };
 
 function fingerprint(ui: ReactElement, selector: string, date: string): string {
