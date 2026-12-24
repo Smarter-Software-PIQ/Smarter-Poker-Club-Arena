@@ -43,7 +43,7 @@ import { holdUnsavedWork } from '../lib/navigationGuard';
 import { LeaderboardSettlementCard } from '../components/leaderboard/LeaderboardSettlementCard';
 import {
   ChevronIcon,
-  GoldTrophyIcon,
+  PrizeTrophyIcon,
   HeaderChevronWing,
   RankShield,
   SearchGlassIcon,
@@ -2031,7 +2031,7 @@ export default function LeaderboardPage() {
                     <span className="lb-col-value">{valueColumnLabel}</span>
                   </div>
 
-                  {/* ── TOP 3 METALLIC PODIUM ROWS (GOLD / SILVER / BRONZE) ── */}
+                  {/* ── TOP 3 METALLIC PODIUM ROWS (BLUE CHROME / SILVER / BRONZE) ── */}
                   {top3.length >= 3 && (
                     <div className="podium-section" style={podiumAnimationStyle}>
                       {top3.map((entry) => (
@@ -2367,7 +2367,7 @@ export default function LeaderboardPage() {
                 >
                   <div className="lb-standing-head">
                     <span className="lb-standing-kicker lb-prize-kicker-row">
-                      <GoldTrophyIcon className="lb-prize-trophy-sm" />
+                      <PrizeTrophyIcon className="lb-prize-trophy-sm" />
                       {activePrizePeriod === 'monthly' ? 'Monthly Prize Pool' : 'Weekly Prize Pool'}
                     </span>
                     <span className="lb-prize-countdown">{remainingTimeLabel}</span>
@@ -2694,7 +2694,7 @@ export default function LeaderboardPage() {
             onClick={() => setPrizeDrawerOpen((open) => !open)}
           >
             <span className="lb-sticky-prize-left">
-              <GoldTrophyIcon className="lb-sticky-prize-icon" />
+              <PrizeTrophyIcon className="lb-sticky-prize-icon" />
               <span className="lb-sticky-prize-label">
                 {activePrizePeriod === 'monthly' ? 'Monthly Prize Pool:' : 'Weekly Prize Pool:'}{' '}
                 <strong className="lb-sticky-prize-amount">

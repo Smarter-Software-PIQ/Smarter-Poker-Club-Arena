@@ -700,7 +700,7 @@ describe('wheel v4 is still exactly 80 percent, and no prize may repeat', () => 
   });
 
   it('the browser mirror carries the same law as the migration', async () => {
-    const mirror = await import('../src/utils/wheelV4Model');
+    const mirror = await import('./helpers/wheelDraw/wheelV4Model');
     expect(mirror.WHEEL_V4_WEIGHTS).toEqual(v4Model().map((r) => r.weight));
     expect(mirror.WHEEL_V4_FOLLOW.map((row) => [...row])).toEqual(v4Follow());
     expect(mirror.WHEEL_V4_TOTAL).toBe(100000);

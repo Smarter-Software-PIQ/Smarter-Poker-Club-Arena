@@ -276,6 +276,7 @@ describe('import', () => {
       missingPlayer: 1,
       tooLong: 0,
       failed: 0,
+      overLimit: 0,
     });
     const byTarget = new Map(db().tables.player_notes.map((row) => [row.target_user_id, row]));
     expect(byTarget.get(id(1))).toMatchObject({
