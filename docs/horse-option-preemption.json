@@ -333,6 +333,22 @@
       ]
     },
     {
+      "id": "server/src/engine/HorseLogic.ts#omaha_tournament_hu_first_in_raise",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "omaha_tournament_hu_first_in_raise",
+            "holdem_tournament_hu_open_shove_small_open"
+          ],
+          "options": [
+            "omahaTournamentHeadsUpFirstInFoldIsPriced",
+            "holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate"
+          ]
+        }
+      ]
+    },
+    {
       "id": "server/src/engine/HorseLogic.ts#omaha_turn_pot_prior_call",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
@@ -547,6 +563,13 @@
         "omahaRiverRecordCountsMuckedBets"
       ],
       "why": "legs of one computation in omahaFacingBetEvRule / omahaLateFlattenedCallIsPricedRule (own-record recency, river frequency recency, mucked-bet record all feed his measured record): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
+    },
+    "server/src/engine/HorseLogic.ts#omaha_tournament_hu_first_in_raise@omaha_tournament_hu_first_in_raise": {
+      "order": [
+        "omahaTournamentHeadsUpFirstInFoldIsPriced",
+        "holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate"
+      ],
+      "why": "headsUpFirstInPriced: one site, two games. The first acts only on an Omaha fold, the second only on a two-card no-limit hold'em all in, so no decision can reach both; the Omaha test is read first."
     },
     "server/src/engine/HorseLogic.ts#omaha_turn_pot_prior_call@omaha_own_record_recency_changed": {
       "order": [
