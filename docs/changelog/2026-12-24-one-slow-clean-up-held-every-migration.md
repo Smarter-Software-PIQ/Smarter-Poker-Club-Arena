@@ -15,3 +15,7 @@ The installed function would also have failed hourly, so this is the cause and n
 Edited in place because the file has never been installed.
 
 Proof: `scripts/ci/test-alert-mirror-reconcile-is-indexed-postgres.py`. The previous text times out on the same rows.
+
+The terms function was then installed directly at 08:17 CST as `20261224141724`, which ended the lockout. This change
+records those exact bytes and marks `20261224105002` superseded: it expects the previous function, so the installer
+would have refused it and stopped the queue again.

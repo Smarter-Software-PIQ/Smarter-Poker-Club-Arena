@@ -1,3 +1,5 @@
+-- SUPERSEDED BY 20261224141724
+-- The same function was installed directly at 08:17 CST on 2026-12-24; this file must never run.
 -- 20261224105002_the_database_accepts_the_dec_24_terms_revision.sql
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
