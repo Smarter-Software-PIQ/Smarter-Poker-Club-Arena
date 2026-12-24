@@ -5050,8 +5050,24 @@ export abstract class TournamentManagerBase {
           const out = await runBatchSlice(chunk);
           if (out.kind === 'stop') break;
           if (out.kind === 'ok') {
-            recordBatchSliceSuccess(chunk, out.results);
-            nextIndex += chunk.length;
+            // The database returns before its own time limit with the purchases it
+            // made (20261224145557). A horse it does not name was not reached: ask
+            // for it next, instead of leaving it for a later pass of a 90 s break.
+            const answered = new Set(out.results.map((r) => r?.horse_id));
+            const served = chunk.filter((h) => answered.has(h.id));
+            if (served.length > 0) {
+              horseRows.splice(
+                nextIndex,
+                chunk.length,
+                ...served,
+                ...chunk.filter((h) => !answered.has(h.id))
+              );
+              recordBatchSliceSuccess(served, out.results);
+              nextIndex += served.length;
+            } else {
+              recordBatchSliceSuccess(chunk, out.results);
+              nextIndex += chunk.length;
+            }
             continue;
           }
           let processed = 0;
