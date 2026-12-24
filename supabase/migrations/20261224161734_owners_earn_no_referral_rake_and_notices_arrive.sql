@@ -117,7 +117,7 @@ BEGIN
     INTO v_club
     FROM public.clubs
    WHERE id = p_club_id
-   FOR UPDATE;
+   FOR NO KEY UPDATE;
 
   IF NOT FOUND THEN
     RETURN jsonb_build_object('success', false, 'code', 'club_not_found', 'error', 'Club not found.');
@@ -1498,7 +1498,7 @@ DO $postimage$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('smarter_private.settle_one_club_referrer_rake(uuid,uuid,text,uuid)', 'dacc93bc99badbb474b1d3deebdd2372'),
+    ('smarter_private.settle_one_club_referrer_rake(uuid,uuid,text,uuid)', '2f3be71cfa208709699ef42bcab65989'),
     ('smarter_private.notify_upline_verification_status(uuid,uuid,uuid,text,text)', '209fd4a5f41ea3b432354e4f4a9c3e8a'),
     ('smarter_private.notify_unverified_referrals_batch(integer,uuid)', '95d2b28a54785bee385b84e55397aff4'),
     ('smarter_private.settle_club_referral_rake_monday(uuid)', '95df0d52bb1a7d487c2e96457787b7ea'),
