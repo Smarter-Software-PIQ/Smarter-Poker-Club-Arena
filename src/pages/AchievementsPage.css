@@ -370,7 +370,7 @@
   container-type: inline-size;
   position: fixed;
   z-index: 1000;
-  bottom: 5rem;
+  top: var(--ca-notice-top, max(16px, env(safe-area-inset-top, 0px)));
   left: 50%;
   display: flex;
   align-items: center;

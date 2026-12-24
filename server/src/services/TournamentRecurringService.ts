@@ -51,6 +51,9 @@ import { isGuaranteeBankRefusal } from '../domain/guaranteeBankRefusal.js';
  */
 
 import { supabase } from './supabase.js';
+import { runWithServiceTournamentEventScope } from './supabase/dataActorContext.js';
+import { tournamentLaneCoordinator } from './supabase/tournamentLaneCoordinator.js';
+import { emitInProcessTournamentWake } from '../tournament/inProcessTournamentWakeBus.js';
 import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { spinSngBoardsOpen, tournamentStartAllowed } from '../maintenance/dailyWindow.js';
 import { fetchAllRows } from './supabase/pagination.js';
@@ -8299,6 +8302,62 @@ export class TournamentRecurringService {
                 () => this.diamondArenaHost(clubId),
                 (v) => v !== null
               );
+          const bankrollCacheStore = ((
+            this as unknown as {
+              horseTournamentBankrollCache?: Map<
+                string,
+                Map<string, { balance: number; atMs: number }>
+              >;
+            }
+          ).horseTournamentBankrollCache ??= new Map());
+          const walletScopeKey = unionId
+            ? `union:${unionId}:event:${tournamentId}`
+            : `club:${clubId}`;
+          let scopeMap = bankrollCacheStore.get(walletScopeKey);
+          if (!scopeMap) {
+            scopeMap = new Map();
+            bankrollCacheStore.set(walletScopeKey, scopeMap);
+          }
+          const readCachedOrFreshBankrolls = async () => {
+            const nowMs = Date.now();
+            const cachedRows: Array<{ user_id: string; chip_balance: number | null }> = [];
+            const missingIds: string[] = [];
+            for (const horseId of ids) {
+              const hit = scopeMap!.get(horseId);
+              if (hit && nowMs - hit.atMs < 20_000) {
+                cachedRows.push({ user_id: horseId, chip_balance: hit.balance });
+              } else {
+                if (hit) scopeMap!.delete(horseId);
+                missingIds.push(horseId);
+              }
+            }
+            if (missingIds.length === 0) {
+              return { rows: cachedRows, complete: true };
+            }
+            const fetched = await selectInChunks<{ user_id: string; chip_balance: number | null }>(
+              missingIds,
+              (batch) =>
+                runWithServiceTournamentEventScope(tournamentId, () =>
+                  supabase.rpc('fn_ca_horse_tournament_bankrolls', {
+                    p_tournament_id: tournamentId,
+                    p_horse_ids: batch,
+                  })
+                ),
+              'TournamentRecurring.bankrolls'
+            );
+            if (!fetched.complete) return fetched;
+            const stampedAtMs = Date.now();
+            for (const r of fetched.rows) {
+              if (r.chip_balance === null) continue;
+              const v = Number(r.chip_balance);
+              if (!Number.isFinite(v)) continue;
+              scopeMap!.set(r.user_id, { balance: v, atMs: stampedAtMs });
+            }
+            return {
+              rows: cachedRows.length > 0 ? [...cachedRows, ...fetched.rows] : fetched.rows,
+              complete: true,
+            };
+          };
           const rollPage = diamondEvent
             ? await this.diamondRollsFor(ids)
             : diamondEvent === null
@@ -8306,14 +8365,11 @@ export class TournamentRecurringService {
                   rows: [] as Array<{ user_id: string; chip_balance: number | null }>,
                   complete: false,
                 }
-              : await selectInChunks<{ user_id: string; chip_balance: number | null }>(
-                  ids,
-                  (batch) =>
-                    supabase.rpc('fn_ca_horse_tournament_bankrolls', {
-                      p_tournament_id: tournamentId,
-                      p_horse_ids: batch,
-                    }),
-                  'TournamentRecurring.bankrolls'
+              : await viaTopUpPass(
+                  pass,
+                  `horse-bankrolls:${walletScopeKey}`,
+                  readCachedOrFreshBankrolls,
+                  (page) => page.complete
                 );
           if (rollPage.complete) {
             for (const r of rollPage.rows) {
@@ -8502,12 +8558,19 @@ export class TournamentRecurringService {
         // The caller's roster snapshot cannot serialize independent fill
         // passes. The target-qualified door checks the real field under the
         // ordinary acquisition lock, then delegates the same paid admission.
-        const { data: res, error: regError } = await (isMtt
-          ? supabase.rpc('fn_register_horse_for_tournament_to_target', {
-              ...registrationArgs,
-              p_target_live_entries: attendanceTarget,
-            })
-          : supabase.rpc('fn_register_horse_for_tournament', registrationArgs));
+        const { data: res, error: regError } = await tournamentLaneCoordinator.run(
+          tournamentId,
+          2,
+          () =>
+            runWithServiceTournamentEventScope(tournamentId, () =>
+              isMtt
+                ? supabase.rpc('fn_register_horse_for_tournament_to_target', {
+                    ...registrationArgs,
+                    p_target_live_entries: attendanceTarget,
+                  })
+                : supabase.rpc('fn_register_horse_for_tournament', registrationArgs)
+            )
+        );
 
         if (regError) {
           const capRefusal = horseEntryCapRefusalContext(
@@ -8534,6 +8597,20 @@ export class TournamentRecurringService {
         const ok = (res as { ok?: boolean } | null)?.ok === true;
         if (ok) {
           this.horseEntryBackoff.settled(tournamentId, horse.id);
+          const cacheStore = (
+            this as unknown as {
+              horseTournamentBankrollCache?: Map<
+                string,
+                Map<string, { balance: number; atMs: number }>
+              >;
+            }
+          ).horseTournamentBankrollCache;
+          if (cacheStore) {
+            for (const [, scopeEntries] of cacheStore) {
+              scopeEntries.delete(horse.id);
+            }
+          }
+          emitInProcessTournamentWake(tournamentId, 'late_registration');
           registered++;
         } else {
           const reason = (res as { reason?: string } | null)?.reason || 'unknown';

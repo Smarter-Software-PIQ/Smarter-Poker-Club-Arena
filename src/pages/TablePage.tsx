@@ -1,5 +1,4 @@
 import { setOwnTurnActive } from '../lib/actionLane';
-import { openNamedWindow } from '../lib/openExternal';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
 import { seatPaint, type SeatPaint, type SeatPaintEvent } from '../lib/sharedSeatPresentation';
@@ -390,6 +389,8 @@ import {
   type EnginePublicPlayer,
 } from '../utils/mapEngineSnapshot';
 import { resolveHandForHandState, selectBoundaryHoldBanner } from '../utils/boundaryHoldBanner';
+import { heroHasLiveHandForBreakPopup } from '../utils/liveHandBreakGuard';
+import { useHoldPromptLane } from '../lib/promptLane';
 import { useTournamentAddOnBreak } from '../hooks/useTournamentAddOnBreak';
 import {
   foldRevealed,
@@ -606,9 +607,7 @@ import LightningStartTicker from '../components/table/LightningStartTicker';
 import LightningJoining from '../components/table/LightningJoining';
 import LightningEndedNotice from '../components/table/LightningEndedNotice';
 import { LightningInPoolHud } from '../components/lightning/LightningInPoolHud';
-import { useLightningMySessions } from '../components/lightning/LightningMySessions';
-import { lightningMultiTableLimit } from '../lightning/lightningCapabilities';
-import { lightningDeviceNow, markLightningRoom } from '../lightning/lightningDeviceReport';
+import { markLightningRoom } from '../lightning/lightningDeviceReport';
 import { engineSocketMux } from '../services/EngineSocketMux';
 import { lightningReturnPath, useLightningReversion } from '../lightning/lightningReversion';
 import { lightningSessionEndText, useLightningSessionEnd } from '../lightning/lightningReconnect';
@@ -8971,8 +8970,6 @@ function LiveTablePage({
     const hero = tableState.players[tableState.heroSeat - 1];
     if (!hero || !tableState.isHandInProgress || hero.status === 'folded') return '';
     if (heroHandIsOver || breakHidesCards) return '';
-    // The tab must not show a hand the felt is still dealing (Dan 2026-12-21).
-    if (dealInFlight) return '';
     return (hero.holeCards ?? [])
       .filter((c): c is NonNullable<typeof c> => c != null)
       .map((c) => `${c.rank}${c.suit}`)
@@ -8983,7 +8980,6 @@ function LiveTablePage({
     tableState.isHandInProgress,
     heroHandIsOver,
     breakHidesCards,
-    dealInFlight,
   ]);
   /* One verdict for everything a seat draws about the hand that is over. */
   const feltShowsNoHand = tableHandIsOver || breakHidesCards;
@@ -8994,6 +8990,30 @@ function LiveTablePage({
     heroHandIsOver,
     breakHidesCards
   );
+  // Hold the global prompt lane (push, consent, daily bonus, tutorial) while
+  // the hero has live cards in an ongoing hand so nothing non-essential pops up
+  // until the hero folds or the hand completes (Dan 2026-12-23).
+  const heroSeatForPromptGate =
+    tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1] : null;
+  const heroHasLiveHand = heroHasLiveHandForBreakPopup({
+    isHandInProgress: tableState.isHandInProgress,
+    heroHandIsOver,
+    heroStatus: heroSeatForPromptGate?.status,
+    heroCardCount: heroSeatForPromptGate?.holeCards?.length ?? 0,
+  });
+  useHoldPromptLane('live-hand', isActive && heroHasLiveHand);
+
+  // On Windows scaled laptops (125%/150% OS scale), auto-dismiss the one-time
+  // Auto-Fit hint pill after 6 seconds so it never sits indefinitely over the
+  // top seats' avatars.
+  const autoDismissZoomHint = desktopFit.dismissZoomHint;
+  const showOsScaleZoomHint =
+    isActive && desktopFit.zoomHint.showHint && desktopFit.zoomHint.reason === 'os_display_scale';
+  useEffect(() => {
+    if (!showOsScaleZoomHint) return undefined;
+    const t = setTimeout(() => autoDismissZoomHint(), 6000);
+    return () => clearTimeout(t);
+  }, [showOsScaleZoomHint, autoDismissZoomHint]);
   const heroLastRebuyLevel =
     tableState.isTournament &&
     tableState.heroSeat > 0 &&
@@ -9465,21 +9485,19 @@ function LiveTablePage({
     return () => window.clearTimeout(id);
   }, [ownTurnLive, ownTurnUnderCover]);
   useEffect(() => {
-    /* Lightning only. Its engine starts the first clock after its deal budget,
-       so if the authoritative turn has arrived, local motion yields at once.
-       A Classic engine starts that clock while the cards are still flying, so
-       yielding there showed the first player to act their hand mid-deal. Dan
-       2026-12-21: the hero's cards appear only after the deal is completed.
-       Classic cards and controls therefore arrive together when the flight
-       lands, or at beginDealHold's ceiling. */
-    if (dealInFlight && liveLightningDecision) {
-      if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
-      if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
-      setDealAnimationKey(0);
+    // Dan 2026-12-23: hero cards show immediately without waiting for the deal
+    // animation to finish. Yield local deal hold as soon as the authoritative
+    // turn arrives with cards (Lightning still respects its arrival clock).
+    if (dealInFlight && heroCanDecideWithCards && (!lightningRoom || liveLightningDecision)) {
+      if (lightningRoom) {
+        if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+        if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
+        setDealAnimationKey(0);
+      }
       endDealHold();
       settleHeroDealSoundRef.current?.(heldHeroDealSoundRef.current);
     }
-  }, [liveLightningDecision, dealInFlight, endDealHold]);
+  }, [lightningRoom, liveLightningDecision, heroCanDecideWithCards, dealInFlight, endDealHold]);
   /**
    * The bell and the buzz follow the SAME boolean. The TURN_CHANGE handler
    * rings on the discrete event (which lands before the snapshot, so the
@@ -12009,10 +12027,11 @@ function LiveTablePage({
    * felt. Everyone for whom this is false sees the ordinary reveal on the
    * ordinary rhythm, which is exactly what they saw yesterday.
    *
-   * The VIP check is src/utils/vipStatus.ts through useVIPStatus (VIP or
-   * Lifetime VIP; there is no other rung - docs/laws.d/vip-is-not-a-ladder.md).
+   * The VIP check is the server's own answer through useVIPStatus
+   * (services/vipEntitlement): VIP, Lifetime, the free first week or a pass.
+   * There is no other rung - docs/laws.d/vip-is-not-a-ladder.md.
    */
-  const { isVIP: viewerIsVip } = useVIPStatus();
+  const { isVIP: viewerIsVip, known: viewerVipKnown } = useVIPStatus();
   /**
    * "ALL IN" MEANS IN THE RUN-OUT, NOT ONLY OUT OF CHIPS (audit 2026-09-05).
    * The engine's ALL_IN_RUNOUT carries `getActivePlayers()` - every live
@@ -19783,7 +19802,7 @@ function LiveTablePage({
                 }));
                 if (data.payload?.active) {
                   setAnnouncement({ type: 'hand_for_hand', data: data.payload });
-                  toast?.info?.('Hand-for-hand play activated - bubble approaching');
+                  toast?.info?.('Hand-For-Hand Play Activated. Bubble Approaching.');
                 }
               } else if (data?.type === 'final_table') {
                 // DEAD-WIRING FIX 2026-08-15: the server has always broadcast
@@ -30612,8 +30631,9 @@ function LiveTablePage({
     hotkeys: desktopPrefs.hotkeys,
     onToggleCheatSheet: () => setShowDesktopShortcutSheet((v) => !v),
     onFixDisplay: () => {
-      triggerDesktopDisplayRepair();
-      toast?.success?.('Display Refreshed');
+      desktopFit.repairDisplay();
+      desktopFit.dismissZoomHint();
+      handleResyncTable({ toastMessage: 'Display Refreshed' });
     },
     onToggleTournamentDock: () => {
       if (!tableState.isTournament || !tableState.tournamentId) return;
@@ -32635,42 +32655,14 @@ function LiveTablePage({
     ]
   );
 
-  const lightningMySessions = useLightningMySessions(
-    lightningRoom?.clusterId ?? null,
-    Boolean(lightningRoom && !lightningRoomClosed)
-  );
-  const lightningCanAddAnotherTable = useMemo(() => {
-    const rows = lightningMySessions.rows;
-    if (!rows) return true;
-    const limit = lightningMultiTableLimit(lightningDeviceNow(), null);
-    return rows.length < limit;
-  }, [lightningMySessions.rows]);
-
-  const handleOpenSiblingLightningPool = useCallback(
-    (gameId: string) => {
-      const path = lightningJoinRoute(gameId);
-      const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
-      const opened = openNamedWindow(`${base}${path}`, '_blank', 'noopener,noreferrer');
-      if (!opened && !embeddedTableId) {
-        navigate(path);
-      }
-    },
-    [embeddedTableId, navigate]
-  );
-
   const hudUpperRight = useMemo(
     () => (
       <div className="hud-ur-column">
         {lightningRoom && !lightningRoomClosed && tableId ? (
           <LightningInPoolHud
-            clusterId={lightningRoom.clusterId}
             poolSessionId={tableId}
-            clubId={lightningRoom.meta?.clubId ?? null}
-            handCountRefreshKey={tableState.handNumber ?? 0}
             autoTopUpEnabled={isAutoRebuyEnabled}
             onToggleAutoTopUp={() => setIsAutoRebuyEnabled(!isAutoRebuyEnabled)}
-            onOpenSiblingPool={handleOpenSiblingLightningPool}
-            canAddAnotherTable={lightningCanAddAnotherTable}
           />
         ) : null}
         {!tableState.isTournament &&
@@ -32695,9 +32687,7 @@ function LiveTablePage({
       clusterRefreshKey,
       handleClusterGoToTable,
       handleOpenMustMoveLobby,
-      handleOpenSiblingLightningPool,
       isAutoRebuyEnabled,
-      lightningCanAddAnotherTable,
       lightningRoom,
       lightningRoomClosed,
       seatChangeEnabled,
@@ -34570,7 +34560,7 @@ function LiveTablePage({
                      no cards beside it is the same finished hand still on
                      show (2026-10-04). */
                   handStrength={
-                    displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards && !dealInFlight
+                    displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards
                       ? heroHandStrength
                       : null
                   }
@@ -34792,11 +34782,11 @@ function LiveTablePage({
                     tableState.heroSeat === seatNumber || pendingSeat === seatNumber
                   }
                   onAvatarClick={seatHandlers?.onAvatarClick}
-                  /* Dan 2026-12-21: the hero's cards appear only once the
-                     deal is completed, on every table. The seat slide-in runs
-                     from the first card out, so it is for the other seats. */
-                  isDealing={isSeatDealing && !displayPlayer?.isHero}
-                  dealPending={lightningDealPending || (!!displayPlayer?.isHero && dealInFlight)}
+                  /* Dan 2026-12-23: show hero cards right away without waiting
+                     for the deal animation to finish (Lightning keeps its own
+                     arrival pending gate). */
+                  isDealing={isSeatDealing}
+                  dealPending={lightningDealPending}
                   isMucking={muckingSeats[idx] || false}
                   /* CARD SLIDE (Dan 2026-09-04): the corner peel — hero only.
                      Force-reveal conditions (showdown stage) are folded in
@@ -36928,7 +36918,11 @@ function LiveTablePage({
           <button
             type="button"
             className="desktop-fit-hint__action"
-            onClick={desktopFit.repairDisplay}
+            onClick={() => {
+              desktopFit.repairDisplay();
+              desktopFit.dismissZoomHint();
+              handleResyncTable({ toastMessage: 'Display Refreshed' });
+            }}
           >
             Fix Display
           </button>
@@ -37056,7 +37050,7 @@ function LiveTablePage({
                shows the offer for ~2.5s; a player who missed it can buy the same
                reveal here, through the same charging call. */
               onRabbitHunt={handleRabbitReveal}
-              rabbitIsVIP={viewerIsVip}
+              rabbitIsVIP={viewerVipKnown ? viewerIsVip : undefined}
               rabbitTableId={lightningRoom ? null : (tableId ?? null)}
               onRabbitHuntReceipt={handleRabbitReceipt}
               rabbitUserId={userId === 'guest' ? null : userId}
@@ -37113,14 +37107,26 @@ function LiveTablePage({
           gate a break would stack four identical full-screen dialogs on top
           of each other. The break is platform-wide, so the foreground tile
           speaks for all of them. */}
-      <MaintenanceBreakScreen
-        isVisible={maintenanceBreak.active && (!isMultiTable || isActive)}
-        phase={maintenanceBreak.phase}
-        breakEndsAtMs={maintenanceBreak.breakEndsAtMs}
-        reason={maintenanceBreak.reason}
-        minimized={maintenanceBreakClosed}
-        onMinimize={() => setMaintenanceBreakClosed(true)}
-      />
+      {(() => {
+        const heroSeatPlayer =
+          tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1] : null;
+        const heroHasLiveHand = heroHasLiveHandForBreakPopup({
+          isHandInProgress: tableState.isHandInProgress,
+          heroHandIsOver,
+          heroStatus: heroSeatPlayer?.status,
+          heroCardCount: heroSeatPlayer?.holeCards?.length ?? 0,
+        });
+        return (
+          <MaintenanceBreakScreen
+            isVisible={maintenanceBreak.active && (!isMultiTable || isActive) && !heroHasLiveHand}
+            phase={maintenanceBreak.phase}
+            breakEndsAtMs={maintenanceBreak.breakEndsAtMs}
+            reason={maintenanceBreak.reason}
+            minimized={maintenanceBreakClosed}
+            onMinimize={() => setMaintenanceBreakClosed(true)}
+          />
+        );
+      })()}
       {/* HIT AND RUN (owner 2026-11-06): the full-screen leave confirmation. */}
       {(lightningLeaveAfterHand.owed ?? hitRunConfirmHands ?? 0) > 0 && (
         <Suspense fallback={null}>
@@ -37178,7 +37184,7 @@ function LiveTablePage({
             style={{
               position: 'fixed',
               left: '50%',
-              top: '18%',
+              top: 'max(10px, env(safe-area-inset-top))',
               transform: 'translateX(-50%)',
               zIndex: 45,
               pointerEvents: 'none',
@@ -37233,6 +37239,16 @@ function LiveTablePage({
         bombGameId={lightningRoom?.clusterId ?? tableState.clusterId ?? tableId}
         isActive={isActive}
         tableVisible={isVisible}
+        heroHasLiveHand={heroHasLiveHandForBreakPopup({
+          isHandInProgress: tableState.isHandInProgress,
+          heroHandIsOver,
+          heroStatus:
+            tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1]?.status : null,
+          heroCardCount:
+            tableState.heroSeat > 0
+              ? (tableState.players[tableState.heroSeat - 1]?.holeCards?.length ?? 0)
+              : 0,
+        })}
         /* THE DIAMONDS-TO-CHIPS DOOR (Dan 2026-09-10). The club the player
            came in through, never the union that hosts the table: membership,
            and therefore the games' own admission check, is against that one.

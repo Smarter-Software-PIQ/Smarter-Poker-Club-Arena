@@ -28,6 +28,8 @@ import { useAuthUser } from '../hooks/useAuthUser';
 import { bonusPrizeBay, GameConsole, GamePanel } from '../components/games/GameConsole';
 import BonusSetup, { guaranteeCopy } from '../components/games/BonusSetup';
 import SealedPrize from '../components/games/SealedPrize';
+import SealedGame, { type SealedEntry } from '../components/games/SealedGame';
+import { useSealedEntry } from '../hooks/useSealedEntry';
 import { useGameCooldown } from '../hooks/useGameCooldown';
 import { useAutoSettle, useStandingRefresh } from '../hooks/useAutoSettle';
 import { useRefusedAward } from '../hooks/useRefusedAward';
@@ -117,9 +119,39 @@ const ONE_SETTING = {
 export default function DiamondChoicePage({ game }: { game: ChoiceGame }) {
   const { user } = useAuthUser();
   const { clubId } = useParams();
-  return <DiamondChoiceGame key={`${user?.id ?? ''}:${clubId ?? ''}:${game}`} game={game} />;
+  const { search } = useLocation();
+  const scope = `${user?.id ?? ''}:${clubId ?? ''}:${game}`;
+  // A game won under wheel contract 7 is drawn and paid when it starts and plays
+  // itself out on its own page; every earlier game is played below, unchanged.
+  const visit = `${scope}:${new URLSearchParams(search).get('wheelAward') ?? ''}`;
+  const [sealed, setSealed] = useState<{ visit: string; uuid: string; entry: SealedEntry } | null>(
+    null
+  );
+  if (clubId && sealed?.visit === visit)
+    return (
+      <SealedGame
+        key={visit}
+        clubId={clubId}
+        clubUuid={sealed.uuid}
+        game={game}
+        entry={sealed.entry}
+      />
+    );
+  return (
+    <DiamondChoiceGame
+      key={scope}
+      game={game}
+      onSealed={(uuid, entry) => setSealed({ visit, uuid, entry })}
+    />
+  );
 }
-function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
+function DiamondChoiceGame({
+  game,
+  onSealed,
+}: {
+  game: ChoiceGame;
+  onSealed: (uuid: string, entry: SealedEntry) => void;
+}) {
   const { clubId } = useParams();
   const { user } = useAuthUser();
   const navigate = useNavigate();
@@ -142,6 +174,7 @@ function DiamondChoiceGame({ game }: { game: ChoiceGame }) {
   const mode = CHOICE_MODE[game];
   const [selectedBudget, setBudget] = useBonusBudget(clubId, game);
   const earned = useEarnedBonus(uuid, game, selectedBudget, mode);
+  useSealedEntry(uuid, earned, round, onSealed);
   const budget = earned.budget;
   // Only the player's own tap on Start Round begins play (Dan 2026-09-21, R9).
   // Double Diamonds is retired (Dan 2026-10-16), so there is no offer step.
