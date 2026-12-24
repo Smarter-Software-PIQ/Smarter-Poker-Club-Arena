@@ -1,0 +1,15 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate (do not edit by hand)",
+  "option": "holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_hu_open_shove_priced_seen",
+      "holdem_tournament_hu_open_shove_small_open"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

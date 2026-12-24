@@ -119,6 +119,10 @@ it('warns about a matching union event and recurrence without changing the sched
       }),
   };
   const read = vi.spyOn(supabase, 'from').mockReturnValue(query as never);
+  // restoreAllMocks does not empty the shared client double, and the event form
+  // above checks its schedule 350 ms after it opens: on a slow runner those two
+  // reads were counted here and stopped a publish (run 51639523017, 2026-12-24).
+  read.mockClear();
   const club = '11111111-1111-1111-1111-111111111111';
   const draft = { name: 'Evening Game', buyIn: 10, startingChips: 2000, mttArtwork: {} };
   render(

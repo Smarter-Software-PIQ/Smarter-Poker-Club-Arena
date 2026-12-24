@@ -18,7 +18,8 @@ MIGRATION = ROOT/'supabase/migrations/20261116195541_club_arena_terms_acceptance
 REVISION = '2026-11-16-87a8e57589a09136'
 OVERLAP = ROOT/'supabase/migrations/20261223111445_a_terms_change_never_locks_players_out.sql'
 NEXT = '2026-12-23-18f2aacce0a36ac0'
-DEC24 = ROOT/'supabase/migrations/20261224105002_the_database_accepts_the_dec_24_terms_revision.sql'
+DEC24 = ROOT/'supabase/migrations/20261224141724_terms_revision_dec24_is_accepted.sql'
+DEC24_CONTRACT = ROOT/'supabase/retired-unapplied/20261224105002_the_database_accepts_the_dec_24_terms_revision.sql'
 LATEST = '2026-12-24-8dec828dc0465029'
 A = 'aaaaaaaa-1111-2222-3333-444444444444'
 B = 'bbbbbbbb-1111-2222-3333-444444444444'
@@ -133,9 +134,9 @@ INSERT INTO public.profiles VALUES('{A}','2026-11-16T19:00:00Z','First'),('{B}',
     check('an unknown revision is still refused', unknown.returncode != 0 and '22023' in unknown.stderr, True)
     # 2026-12-24: the words changed again at 4:15 AM Central and the database still
     # accepted only the Dec 23 and Nov 16 revisions, so nobody could accept.
-    latest_source = DEC24.read_text()
-    query(latest_source)
-    latest_proof = next(line.split('-- @live-proof: ',1)[1] for line in latest_source.splitlines() if line.startswith('-- @live-proof: '))
+    # Installed directly as 20261224141724; the retired file of the same change states its contract.
+    query(DEC24.read_text())
+    latest_proof = next(line.split('-- @live-proof: ',1)[1] for line in DEC24_CONTRACT.read_text().splitlines() if line.startswith('-- @live-proof: '))
     check('the Dec 24 contract and private RPC privileges hold', one('SELECT '+latest_proof), 't')
     query(f"UPDATE public.profiles SET club_arena_tos_revision='{REVISION}' WHERE id='{B}'")
     check('a Nov 16 holder accepts the Dec 24 terms', json.loads(one(rpc(user=B, revision=LATEST)))['termsRevision'], LATEST)

@@ -37,11 +37,13 @@
         {
           "receipts": [
             "holdem_tournament_rejam_precomputed_call",
-            "holdem_tournament_rejam_measured_call"
+            "holdem_tournament_rejam_measured_call",
+            "holdem_tournament_opener_rejam_rate_call"
           ],
           "options": [
             "holdemTournamentRejamCallReadsPrecomputedRange",
-            "holdemTournamentRejamCallReadsMeasuredRange"
+            "holdemTournamentRejamCallReadsMeasuredRange",
+            "holdemTournamentOpenerCallsAReJamOnItsMeasuredRate"
           ]
         }
       ]
@@ -53,21 +55,24 @@
         {
           "receipts": [
             "holdem_tournament_rejam_precomputed_fold",
-            "holdem_tournament_rejam_measured_fold"
+            "holdem_tournament_rejam_measured_fold",
+            "holdem_tournament_opener_rejam_rate_fold"
           ],
           "options": [
             "holdemTournamentRejamCallReadsPrecomputedRange",
-            "holdemTournamentRejamCallReadsMeasuredRange"
+            "holdemTournamentRejamCallReadsMeasuredRange",
+            "holdemTournamentOpenerCallsAReJamOnItsMeasuredRate"
           ]
         }
       ]
     },
     {
-      "id": "server/src/engine/HorseLogic.ts#horse_postflop_value_priced_per_caller_decided",
+      "id": "server/src/engine/HorseLogic.ts#horse_knockout_head_current_applied",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
         {
           "receipts": [
+            "horse_knockout_head_current_applied",
             "horse_postflop_value_priced_per_caller_decided",
             "horse_postflop_flips_converged_ev_decided",
             "horse_postflop_priced_never_rolled_decided",
@@ -77,6 +82,7 @@
             "horse_preflop_priced_never_rolled_decided"
           ],
           "options": [
+            "horseKnockoutHeadIsCurrentNextHand",
             "horsePostflopValueIsPricedPerCaller",
             "horsePostflopFlipsAreDecidedByConvergedEv",
             "horsePostflopIsPricedNeverRolled",
@@ -125,6 +131,19 @@
       ]
     },
     {
+      "id": "server/src/engine/HorseLogic.ts#omaha_bet_raise_reply_at_size_call",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": ["omaha_bet_raise_reply_at_size_call", "omaha_small_bet_raise_reply_call"],
+          "options": [
+            "omahaBetRaiseReplyReadsRateAtBetSize",
+            "omahaSmallBetRaiseReplyReadsRaiseRate"
+          ]
+        }
+      ]
+    },
+    {
       "id": "server/src/engine/HorseLogic.ts#omaha_bet_read_lifetime_changed",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
@@ -133,12 +152,14 @@
             "omaha_bet_read_lifetime_changed",
             "omaha_people_tables_per_player_changed",
             "omaha_facing_bet_tables_per_player_changed",
+            "opponent_memory_every_hand_changed",
             "omaha_bettor_record_changed"
           ],
           "options": [
             "omahaBetReadIsLifetime",
             "omahaPeopleTablesArePerPlayer",
             "omahaFacingBetTablesArePerPlayer",
+            "opponentMemoryCountsEveryHand",
             "omahaBettorRecordCoversRaisesAndEveryHand"
           ]
         }
@@ -164,6 +185,10 @@
         {
           "receipts": ["omaha_facing_bet_equity_call"],
           "options": []
+        },
+        {
+          "receipts": ["omaha_river_bet_raise_reply_call"],
+          "options": ["omahaRiverBetRaiseReplyReadsRaiseRate"]
         },
         {
           "receipts": ["omaha_aces_measured_reraise"],
@@ -333,6 +358,42 @@
       ]
     },
     {
+      "id": "server/src/engine/HorseLogic.ts#omaha_paired_board_fold_priced_changed",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "omaha_paired_board_fold_priced_changed",
+            "plo6_river_shown_priced_changed",
+            "plo6_river_facing_composition_changed",
+            "plo6_facing_bet_line_priced_changed"
+          ],
+          "options": [
+            "omahaPairedBoardFoldIsPriced",
+            "plo6RiverFacingBetIsPricedOnShownHands",
+            "plo6RiverFacingBetIsCompositionPriced",
+            "plo6FacingBetIsLinePriced"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "server/src/engine/HorseLogic.ts#omaha_tournament_hu_first_in_raise",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "omaha_tournament_hu_first_in_raise",
+            "holdem_tournament_hu_open_shove_small_open"
+          ],
+          "options": [
+            "omahaTournamentHeadsUpFirstInFoldIsPriced",
+            "holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate"
+          ]
+        }
+      ]
+    },
+    {
       "id": "server/src/engine/HorseLogic.ts#omaha_turn_pot_prior_call",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
@@ -405,24 +466,6 @@
       ]
     },
     {
-      "id": "server/src/engine/HorseLogic.ts#plo6_river_shown_priced_changed",
-      "file": "server/src/engine/HorseLogic.ts",
-      "steps": [
-        {
-          "receipts": [
-            "plo6_river_shown_priced_changed",
-            "plo6_river_facing_composition_changed",
-            "plo6_facing_bet_line_priced_changed"
-          ],
-          "options": [
-            "plo6RiverFacingBetIsPricedOnShownHands",
-            "plo6RiverFacingBetIsCompositionPriced",
-            "plo6FacingBetIsLinePriced"
-          ]
-        }
-      ]
-    },
-    {
       "id": "server/src/engine/HorseLogic.ts#vpip_floor_limp_raised_fold",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
@@ -460,20 +503,23 @@
     },
     "server/src/engine/HorseLogic.ts#holdem_tournament_rejam_precomputed_call@holdem_tournament_rejam_precomputed_call": {
       "order": [
+        "holdemTournamentOpenerCallsAReJamOnItsMeasuredRate",
         "holdemTournamentRejamCallReadsPrecomputedRange",
         "holdemTournamentRejamCallReadsMeasuredRange"
       ],
-      "why": "holdemAllInCallReference: one price, two range sources; the precomputed range is read when its option is on (rejamPre), else the measured range: precomputed first, measured only when precomputed is off."
+      "why": "holdemAllInCallReference: one price, three range sources for a re-jam. The opener's measured rate answers first, before the pick point, only at its own node (the Horse's own first-in raise, one all in over it, nobody else) and only where it has a width; else the precomputed range is read when its option is on (rejamPre), else the measured range: precomputed first, measured only when precomputed is off."
     },
     "server/src/engine/HorseLogic.ts#holdem_tournament_rejam_precomputed_fold@holdem_tournament_rejam_precomputed_fold": {
       "order": [
+        "holdemTournamentOpenerCallsAReJamOnItsMeasuredRate",
         "holdemTournamentRejamCallReadsPrecomputedRange",
         "holdemTournamentRejamCallReadsMeasuredRange"
       ],
-      "why": "holdemAllInCallReference: one price, two range sources; the precomputed range is read when its option is on (rejamPre), else the measured range: precomputed first, measured only when precomputed is off."
+      "why": "holdemAllInCallReference: one price, three range sources for a re-jam. The opener's measured rate answers first, before the pick point, only at its own node (the Horse's own first-in raise, one all in over it, nobody else) and only where it has a width; else the precomputed range is read when its option is on (rejamPre), else the measured range: precomputed first, measured only when precomputed is off."
     },
-    "server/src/engine/HorseLogic.ts#horse_postflop_value_priced_per_caller_decided@horse_postflop_value_priced_per_caller_decided": {
+    "server/src/engine/HorseLogic.ts#horse_knockout_head_current_applied@horse_knockout_head_current_applied": {
       "order": [
+        "horseKnockoutHeadIsCurrentNextHand",
         "horsePostflopValueIsPricedPerCaller",
         "horsePostflopFlipsAreDecidedByConvergedEv",
         "horsePostflopIsPricedNeverRolled",
@@ -482,7 +528,7 @@
         "preflopDecisionIsDeterministic",
         "horsePreflopIsPricedNeverRolled"
       ],
-      "why": "legs of one computation in HorseLogic.decide (the per-decision \"decided\" receipts written once the decision is final): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
+      "why": "legs of one computation in HorseLogic.decide (the per-decision \"decided\" receipts written once the decision is final): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21). horseKnockoutHeadIsCurrentNextHand (evfix25, 2026-12-22) is the outermost frame of decide: it only replaces the bounty heads the decision reads, before every other leg, and then the whole decision runs once on them, so it cannot take a decision away from another option."
     },
     "server/src/engine/HorseLogic.ts#horse_tournament_utility_work_budget_decided@horse_tournament_utility_work_budget_decided": {
       "order": [
@@ -503,6 +549,7 @@
         "omahaBetReadIsLifetime",
         "omahaPeopleTablesArePerPlayer",
         "omahaFacingBetTablesArePerPlayer",
+        "opponentMemoryCountsEveryHand",
         "omahaBettorRecordCoversRaisesAndEveryHand"
       ],
       "why": "HorseLogic.decide: each of these options re-runs the decision with itself off and receipts off -> on; they are whole-decision comparisons, not steps of one chain. Order = receipt order in source. Whether one hides another's change is NOT measured (dead24, 2026-12-21)."
@@ -548,6 +595,13 @@
       ],
       "why": "legs of one computation in omahaFacingBetEvRule / omahaLateFlattenedCallIsPricedRule (own-record recency, river frequency recency, mucked-bet record all feed his measured record): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
     },
+    "server/src/engine/HorseLogic.ts#omaha_tournament_hu_first_in_raise@omaha_tournament_hu_first_in_raise": {
+      "order": [
+        "omahaTournamentHeadsUpFirstInFoldIsPriced",
+        "holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate"
+      ],
+      "why": "headsUpFirstInPriced: one site, two games. The first acts only on an Omaha fold, the second only on a two-card no-limit hold'em all in, so no decision can reach both; the Omaha test is read first."
+    },
     "server/src/engine/HorseLogic.ts#omaha_turn_pot_prior_call@omaha_own_record_recency_changed": {
       "order": [
         "omahaOwnRecordIsRecencyWeighted",
@@ -584,13 +638,18 @@
       ],
       "why": "decideInternal: decided receipts with no option-off decision (null -> decision), each written by its own option's site once the decision is final; they report, they are not a chain. Order = receipt order in source. Whether one hides another's change is NOT measured (dead24, 2026-12-21)."
     },
-    "server/src/engine/HorseLogic.ts#plo6_river_shown_priced_changed@plo6_river_shown_priced_changed": {
+    "server/src/engine/HorseLogic.ts#omaha_paired_board_fold_priced_changed@omaha_paired_board_fold_priced_changed": {
       "order": [
+        "omahaPairedBoardFoldIsPriced",
         "plo6RiverFacingBetIsPricedOnShownHands",
         "plo6RiverFacingBetIsCompositionPriced",
         "plo6FacingBetIsLinePriced"
       ],
-      "why": "legs of one computation in the PLO6 river facing-bet price (shown-hand, composition and line pricing re-price one call/fold): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
+      "why": "receipt order in source: omahaPairedBoardFoldIsPriced is the first block of pairedBoardFold and returns when it stands the fold aside, so the PLO6 legs after it in that function are then not asked. It never acts on the PLO6 river, so it shares no node with the two river options; it shares the PLO6 cash turn with plo6FacingBetIsLinePriced, whose own priced answer still runs outermost after this stage and can overrule the call that was left standing (pairedfold25, 2026-12-22, read from source; not measured). The other three: legs of one computation in the PLO6 river facing-bet price (shown-hand, composition and line pricing re-price one call/fold): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
+    },
+    "server/src/engine/HorseLogic.ts#omaha_bet_raise_reply_at_size_call@omaha_bet_raise_reply_at_size_call": {
+      "order": ["omahaBetRaiseReplyReadsRateAtBetSize", "omahaSmallBetRaiseReplyReadsRaiseRate"],
+      "why": "omahaSmallBetRaiseReplyAfterRules: one step, one price, two reads of the raiser's record. The successor (the rate at the bet's own size, weighed by how people differ) takes the step when it is on; the first option's small-cell read runs only when the successor is off."
     }
   },
   "preemptions": [

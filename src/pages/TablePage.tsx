@@ -279,6 +279,7 @@ import { tableHudControl } from '../components/table/tableHudControl';
 import { ClusterWaitlistCallToAction } from '../components/table/ClusterWaitlistCallToAction';
 import type { CardPresentationMode } from '../presentation/cardPresentation';
 import { viewerMaySqueeze } from '../presentation/cardPresentation/squeezeEligibility';
+import { useSqueezeSession } from '../hooks/useSqueezeSession';
 import { useHeldValue } from '../hooks/useHeldValue';
 import { useVIPStatus } from '../hooks/useVIP';
 import { CommunityCards } from '../components/table/CommunityCards';
@@ -1449,6 +1450,7 @@ import {
 } from '../lib/handHistoryLive';
 import { startHandHistoryHydration } from '../lib/handHistoryHydration';
 import { useUserStore } from '../stores/useUserStore';
+import { featureCost } from '../services/VIPService';
 import { useRewardAppearance } from '../components/member-rewards/useRewardAppearance';
 import { resolveLobbyClubId, resolveLobbyClubIdSync } from '../utils/clubQuickLink';
 import { relayTournamentEvent } from '../services/tournamentEventBridge';
@@ -4978,11 +4980,17 @@ function LiveTablePage({
    * Real diamond price of one time-bank extension, read from `feature_pricing`
    * (the same row `fn_purchase_feature` prices from, so the button cannot
    * advertise a number the server will not charge). The TimeBank component
-   * used to hard-code 5; the price is whatever `feature_pricing` says.
-   * Dan 2026-08-21 (item 3) set it to 5 diamonds per bank; the seed below is
-   * only what renders for the ~1 frame before the real row lands.
+   * used to hard-code 5; the price is whatever `feature_pricing` says, and a
+   * player without VIP pays that row's second price. The seed below is only
+   * what renders for the ~1 frame before the real row lands.
    */
-  const [timeBankDiamondCost, setTimeBankDiamondCost] = useState(5);
+  const heroPaysMemberPrice = useUserStore((state) => {
+    const own = state.user;
+    return !!own && own.id === userId && (own.vip_status ?? 'none') !== 'none';
+  });
+  const [timeBankDiamondCost, setTimeBankDiamondCost] = useState(() =>
+    featureCost('time_bank_seconds', heroPaysMemberPrice)
+  );
   /** Dan 2026-08-21, item 3: the buy-more sheet (1/10/25/100/500 presets). */
   const [showTimeBankStore, setShowTimeBankStore] = useState(false);
   const [diamondBalance, setDiamondBalance] = useState<number | null>(null);
@@ -12093,6 +12101,8 @@ function LiveTablePage({
    * There is no other rung - docs/laws.d/vip-is-not-a-ladder.md.
    */
   const { isVIP: viewerIsVip, known: viewerVipKnown } = useVIPStatus();
+  /* Without VIP it can be bought for the session (2026-12-24). */
+  const squeezeSession = useSqueezeSession(userId, viewerVipKnown && !viewerIsVip);
   /**
    * "ALL IN" MEANS IN THE RUN-OUT, NOT ONLY OUT OF CHIPS (audit 2026-09-05).
    * The engine's ALL_IN_RUNOUT carries `getActivePlayers()` - every live
@@ -12110,7 +12120,7 @@ function LiveTablePage({
       allInEquities.some((e) => (e.userId ? e.userId === userId : e.seat === tableState.heroSeat)));
   const heroSqueezeEligible = viewerMaySqueeze({
     heroAllIn: heroInRunout,
-    isVip: viewerIsVip,
+    isVip: viewerIsVip || squeezeSession,
     settingOn: v8Settings.all_in_squeeze,
     runItMultiple: ritRunsThisHand > 1 || (ritResult?.boards?.length ?? 0) > 1,
     /* Dan 2026-09-05: "THIS ISN'T ALLOWED ON BOMB POTS". bombPotActive is the
@@ -29941,7 +29951,7 @@ function LiveTablePage({
 
   useEffect(() => {
     let alive = true;
-    void readCachedTimeBankDiamondCost()
+    void readCachedTimeBankDiamondCost(heroPaysMemberPrice)
       .then((cost) => {
         if (alive && cost !== null) setTimeBankDiamondCost(cost);
       })
@@ -29949,7 +29959,7 @@ function LiveTablePage({
     return () => {
       alive = false;
     };
-  }, []);
+  }, [heroPaysMemberPrice]);
 
   // Diamond balance for the buy-more sheet. Display only — the purchase is
   // priced and charged server-side by fn_purchase_time_banks_v2 either way; this

@@ -1,0 +1,72 @@
+{
+  "schema": "horse-format-depth-rules/v1",
+  "what": "Every preflop rule in server/src/engine/HorsePreflop.ts that tests the format (tournament or cash) together with a stack depth, by its FORMAT-DEPTH-RULE tag: what it does, and for the other format either where its counterpart is declared or why it has none. Law: server/src/engine/aDepthRuleOfOneFormatIsDeclaredForTheOther.law.test.ts. Root cause: docs/horse-root-causes.d/the-cash-five-bet-jam-had-no-depth-price.md.",
+  "file": "server/src/engine/HorsePreflop.ts",
+  "rules": {
+    "tournament-crumbs-priced-in": {
+      "format": "tournament",
+      "rule": "with 2 big blinds or fewer behind a tournament stack calls any two cards at 34% pot odds: the blinds will eat the stack anyway",
+      "otherFormat": {
+        "absent": "a cash stack is topped up or leaves the table, it is never blinded out, so nothing eats it: the call keeps the pot-odds prices of the same statement (any two at 15%, under one big blind more at the one-big-blind price)"
+      }
+    },
+    "tournament-push-fold-short-stack-widening": {
+      "format": "tournament",
+      "rule": "the push/fold bars widen with antes, a burnt M and a stack of 7 big blinds or fewer",
+      "otherFormat": {
+        "absent": "antes that grow, the M zones and a stack that cannot be topped up are tournament pressures; cash keeps the unwidened bar, and an All-In-Or-Fold cash table tightens it by depth instead (aofDepth, the same block)"
+      }
+    },
+    "early-position-limp-trap-depth": {
+      "format": "both",
+      "rule": "the early-position limp and big-pair trap candidates are read from 55 big blinds effective in cash (straddle units) and from 35 in tournaments",
+      "otherFormat": {
+        "declared": "one statement names both formats and their depths side by side: HorsePreflop.ts, the V87 early-position candidate condition"
+      }
+    },
+    "tournament-mid-stack-three-bet-or-fold": {
+      "format": "tournament",
+      "rule": "from 12 to 25 big blinds a tournament stack 3-bets or folds instead of flatting a raise (V11)",
+      "otherFormat": {
+        "absent": "the rule protects stack utility that a cash stack does not have (it can be topped up); cash stacks of 12 to 25 big blinds facing a raise are not measured apart and no cash rule is claimed"
+      }
+    },
+    "tournament-three-bet-trim-under-40": {
+      "format": "tournament",
+      "rule": "under 40 big blinds the tournament 3-bet size is trimmed by half a step",
+      "otherFormat": {
+        "absent": "the trim keeps a tournament stack from committing itself with a 3-bet; cash 3-bets are sized by the cash size rule (cash_nlh_three_bet_size) at every depth and are not measured short"
+      }
+    },
+    "tournament-deep-five-bet-discipline": {
+      "format": "tournament",
+      "rule": "facing a 4-bet past 60 big blinds effective only aces and kings put the stack in (2026-10-25); the rule sits in the 5-bet block, below the 4-bet bar",
+      "otherFormat": {
+        "declared": "cash-five-bet-jam-priced-by-depth: the default-OFF option holdemCashFiveBetJamIsPricedByDepth prices the cash 5-bet all in by depth at both places a cash hand moves all in facing a 4-bet",
+        "option": "holdemCashFiveBetJamIsPricedByDepth"
+      }
+    },
+    "cash-five-bet-jam-priced-by-depth": {
+      "format": "cash",
+      "rule": "heads-up against a 4-bet that is not all in, an all in the depth price does not rank first becomes the call or the fold it names (holdemCashFiveBetJamIsPricedByDepth, default OFF; HorseHoldemCashFiveBetJam.ts)",
+      "otherFormat": {
+        "declared": "tournament-deep-five-bet-discipline: the tournament depth rule on the same node since 2026-10-25 (its reach above the 4-bet bar is not measured here)"
+      },
+      "tagOnly": true
+    },
+    "cash-deep-limpers-allowed": {
+      "format": "cash",
+      "rule": "past 50 big blinds effective (straddle units) the V87 cash action pack lets the unopened-pot rules run behind limpers",
+      "otherFormat": {
+        "absent": "the V87 pack is qualified for cash only (cashActionSizes); a tournament keeps the no-limpers condition of the V70 rule at every depth"
+      }
+    },
+    "cash-deep-open-size-legacy-arm": {
+      "format": "cash",
+      "rule": "in the explicit off arm of the V74 open sizes a cash stack past 150 big blinds opens to 2.5 and more",
+      "otherFormat": {
+        "absent": "the arm is kept only so recorded corpora keep their meaning (nlhOpenSizes false); tournaments open on the ante and short-stack rows of the same ladder and have no row past 150 big blinds"
+      }
+    }
+  }
+}
