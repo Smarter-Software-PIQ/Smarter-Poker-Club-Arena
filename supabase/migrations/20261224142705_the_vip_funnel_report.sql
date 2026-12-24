@@ -36,7 +36,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '20s';
+SET LOCAL statement_timeout = '8s';
 
 -- 1. PRE-FLIGHT ASSERTIONS ------------------------------------------------
 DO $pre$
