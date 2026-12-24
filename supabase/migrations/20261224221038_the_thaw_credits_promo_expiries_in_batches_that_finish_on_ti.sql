@@ -38,8 +38,8 @@
 -- per-grant receipts, the exact amount credited, the refusal when a target
 -- changed, and fn_thaw_platform, whose body the engine release proof pins.
 --
--- ALSO: one data row files the new Prometheus alert PlatformFreezeRanLong with
--- the other release alerts, so a long break is recorded and not unclassified.
+-- The new Prometheus alert PlatformFreezeRanLong is filed by 20261224230758, a data-only
+-- migration of its own.
 --
 -- NOT CHANGED: fn_thaw_platform still estimates 200 a batch, so a thaw that
 -- starts too late to finish still waits longer than it needs. That errs on the
@@ -106,14 +106,5 @@ BEGIN
   END IF;
 END
 $patch$;
-
-INSERT INTO smarter_private.reliability_alert_classes
-  (priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
-   default_severity, escalate_immediately, is_incident, note)
-SELECT 100, '%', 'PlatformFreezeRanLong', '%', 'release', 'warning', false, true,
-       'rule file: one maintenance break held past its end (20261224221038)'
- WHERE NOT EXISTS (
-   SELECT 1 FROM smarter_private.reliability_alert_classes
-    WHERE alertname_pattern = 'PlatformFreezeRanLong');
 
 COMMIT;
