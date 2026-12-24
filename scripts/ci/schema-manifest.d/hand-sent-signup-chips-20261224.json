@@ -1,0 +1,10 @@
+{
+  "_owner": "20261224204212 hand sent signup chips count once and a break never eats them (Dan 2026-12-24).",
+  "functions": [
+    "fn_ca_finish_break_held_signup_chips",
+    "smarter_private.hold_signup_chips_for_break",
+    "smarter_private.is_december_free_signup",
+    "smarter_private.record_hand_sent_signup_chips"
+  ],
+  "tables": ["smarter_private.signup_chips_held_by_break"]
+}
