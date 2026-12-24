@@ -1,4 +1,4 @@
-import type { WheelPreviousOutcome } from '../services/DiamondWheelService';
+import type { WheelPreviousOutcome } from '../../../src/services/DiamondWheelService';
 import { paidWheelMainWeights } from './wheelV5Model';
 
 /** Contract 6 (Dan, 2026-12-08: keep the 150% earned-game guarantee and trim the

@@ -17,10 +17,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { WheelPreviousOutcome } from '../src/services/DiamondWheelService';
-import { WHEEL_V4_GAME_BY_ORD, WHEEL_V4_UPGRADE_WEIGHTS } from '../src/utils/wheelV4Model';
-import { wheelV4UpgradeWeights } from '../src/utils/wheelFairness';
-import { WHEEL_V6_NON_GAME_BASE, wheelV6MainWeights } from '../src/utils/wheelV6Model';
-import { wheelV5MainWeights } from '../src/utils/wheelV5Model';
+import { WHEEL_V4_GAME_BY_ORD, WHEEL_V4_UPGRADE_WEIGHTS } from './helpers/wheelDraw/wheelV4Model';
+import { wheelV4UpgradeWeights } from './helpers/wheelDraw/receiptFairness';
+import { WHEEL_V6_NON_GAME_BASE, wheelV6MainWeights } from './helpers/wheelDraw/wheelV6Model';
+import { wheelV5MainWeights } from './helpers/wheelDraw/wheelV5Model';
 import {
   PLINKO_LIVE_TABLES,
   PLINKO_TABLES,
