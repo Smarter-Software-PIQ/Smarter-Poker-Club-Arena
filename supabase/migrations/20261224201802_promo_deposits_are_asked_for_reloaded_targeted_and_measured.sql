@@ -1555,6 +1555,8 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.fn_ca_promo_emit_notice(uuid,text,numeric,numeric,numeric)', '04cd2331c7178ee6d245018483ed69f9'),
+    ('public.fn_ca_promo_notice_profit_unlocked(uuid,timestamptz)', '1ad642151cd636d7782a27925c05ec5b'),
+    ('public.fn_ca_promo_plinko_notice(uuid,text)', '47c24d6c29913045cae5b197184499ce'),
     ('public.fn_club_promo_claim(uuid,uuid,text)', '9fc2cbdff7fcfd90b8c250c53b5b4546'),
     ('public.fn_club_promo_deposit_host(uuid,jsonb)', '798ca2a5a3ab4f2b8003fbc2734a97af'),
     ('public.fn_club_promo_engine(uuid,text,jsonb)', 'f8092964abd26e341d363f5536985f71'),
@@ -1563,7 +1565,9 @@ BEGIN
     ('smarter_private.promo_campaign_rules(smarter_private.promo_campaigns,uuid,uuid)', 'e88fdbf5eaf72a3e973d8f292807e955'),
     ('smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns,uuid,uuid)', 'e57e2daf347a93174f638a80fd110185'),
     ('smarter_private.promo_campaigns_for(uuid,uuid)', 'e6182a91fba7bf136e270d6e61751324'),
-    ('smarter_private.promo_deposit_host(uuid,numeric,uuid,uuid,text)', 'e767fdfc251b4a53b6d11c65990050ad')
+    ('smarter_private.promo_cashed_out(uuid,timestamptz)', 'b514c1e40d6d3715eba3fd4ccde3e1c5'),
+    ('smarter_private.promo_deposit_host(uuid,numeric,uuid,uuid,text)', 'e767fdfc251b4a53b6d11c65990050ad'),
+    ('smarter_private.promo_rule_words(text,uuid,uuid,uuid[],text,numeric,numeric)', 'aaf420fc8cd525b40c63367a93af68e4')
   ) x(signature, md5) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.md5 THEN
       RAISE EXCEPTION 'post-image mismatch: %', r.signature;
