@@ -16,6 +16,8 @@
  * fractions written from the formulas, not from the engine). Every decision test goes through HorseLogic.decide with
  * the production switch snapshot and the re-dealt production tournament request.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { HorseLogic, holdemExactHeadOfLastDecision, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
@@ -68,6 +70,7 @@ import {
   HAND_OPTION_RULE_RECEIPTS,
 } from './HorseHandOptionReceipts.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
+import { KNOCKOUT_HEAD_OWNERS_OFF, liveFileHolding } from './testing/knockoutHeadSwitchStates.js';
 
 const OPT = 'holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole';
 const PRICED = 'holdemTournamentAllInCallIsPriced';
@@ -536,6 +539,8 @@ function run(
       {
         ...PROD,
         [PRICED]: true,
+        // the four head owners are stated by the law, never read from the live file (testing/knockoutHeadSwitchStates.ts)
+        ...KNOCKOUT_HEAD_OWNERS_OFF,
         ...extra,
         telemetry: true,
         observeMind: false,
@@ -893,6 +898,35 @@ describe('through HorseLogic.decide', () => {
         expect(pred.head, cls).toBeNull();
       }
   }, 300_000);
+
+  it('the switch states are stated, never inherited: whatever the live switch file holds for the four head owners, every arm decides the same', () => {
+    const live = PROD;
+    const specs = SAMPLE.slice(0, 12).flatMap((cls) => [
+      loneJam(9, 15, comboOf(cls)),
+      rejam(9, 15, comboOf(cls)),
+      rejamClosed(12, 15, comboOf(cls)),
+      twoAllIn(15, comboOf(cls)),
+      firstIn(10, 8, comboOf(cls)),
+    ]);
+    const arms: Record<string, unknown>[] = [
+      {},
+      { [OPT]: true },
+      { [DUE_POOL]: true },
+      { [DUE_POOL]: true, [COMMITTED_POOL]: true, [FIRST_HEAD]: true, [OPT]: true },
+    ];
+    const read = () => specs.map((spec) => arms.map((extra) => run(spec, 'pko', extra)));
+    try {
+      PROD = liveFileHolding(live, false);
+      const everyOwnerOff = read();
+      PROD = liveFileHolding(live, true);
+      const everyOwnerOn = read();
+      expect(everyOwnerOn).toEqual(everyOwnerOff);
+      // the arms are not idle: this option's own arm prices a head on these spots
+      expect(everyOwnerOff.some((byArm) => byArm[1].head !== null)).toBe(true);
+    } finally {
+      PROD = live;
+    }
+  }, 600_000);
 
   it('costs at most 1.5x the option-off decision measured relative to it (src/testing/relativeCost.ts: fastest of alternating rounds)', () => {
     const specs = SAMPLE.slice(0, 14).flatMap((cls) => [

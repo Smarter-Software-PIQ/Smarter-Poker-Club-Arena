@@ -95,7 +95,12 @@
 }
 
 .maint-break-dialog__timer-box--open {
-  border-color: rgb(56 189 248 / 45%);
+  border-color: rgb(56 189 248 / 55%);
+  background: rgb(56 189 248 / 8%);
+}
+
+.maint-break-dialog-modal--ready .maint-break-dialog__headline {
+  color: #7dd3fc;
 }
 
 .maint-break-dialog__timer-label {

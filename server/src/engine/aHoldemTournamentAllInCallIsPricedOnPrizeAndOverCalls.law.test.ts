@@ -13,6 +13,8 @@
  * B8 one answer whatever the seed, Math.random or the order of the field
  * HARDENING: every input the price needs moves it, and the lone first-in all in is priced at all
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -55,6 +57,10 @@ import {
 } from './HorseHandOptionReceipts.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import { productionDecideOpts } from './HorseHoldemTournamentRaiseDefence.spots.js';
+import {
+  KNOCKOUT_HEAD_OWNER_OPTIONS,
+  KNOCKOUT_HEAD_OWNERS_OFF,
+} from './testing/knockoutHeadSwitchStates.js';
 
 const OPT = 'holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls';
 const RECEIPT = 'holdem_tournament_all_in_call_prize';
@@ -70,7 +76,15 @@ let BASE: Record<string, unknown> = {};
 let ON: Record<string, unknown> = {};
 beforeAll(async () => {
   enableBrainTelemetry();
-  BASE = { ...(await productionDecideOpts()), telemetry: true, observeMind: false };
+  // The production switch snapshot, with the four knockout head owners stated off by the law (never read from the live
+  // file: testing/knockoutHeadSwitchStates.ts). With any of them on this option stands aside in a knockout event; B2
+  // states that arm for each of the four.
+  BASE = {
+    ...(await productionDecideOpts()),
+    ...KNOCKOUT_HEAD_OWNERS_OFF,
+    telemetry: true,
+    observeMind: false,
+  };
   ON = { ...BASE, [OPT]: true };
 });
 
@@ -462,12 +476,21 @@ describe('LAW: a call of an all in is priced on prize value with the players sti
     expect(waiting.fold).toBeGreaterThan(gone.fold);
     expect(mystery('pending', 0).fold).toBeCloseTo(gone.fold, 9);
     const { gs, hero } = buildSpot(buttonSpot('AJo', { 7: 40_000 }, heads));
-    expect(
-      holdemAllInCallPrize(hero, gs, {
-        ...BASE,
-        holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole: true,
-      } as never)
-    ).toBeNull();
+    // the same covered call with every head owner off is priced; with any one of them on, the bounty options own the
+    // knockout event and this option stands aside (holdemBountyPriceOptionOn)
+    const ownersOff = holdemAllInCallPrize(hero, gs, BASE as never);
+    expect(ownersOff === null || ownersOff === 'unpriced').toBe(false);
+    for (const owner of KNOCKOUT_HEAD_OWNER_OPTIONS)
+      expect(holdemAllInCallPrize(hero, gs, { ...BASE, [owner]: true } as never), owner).toBeNull();
+    // outside a knockout event a head owner changes nothing here
+    const regular = buildSpot(buttonSpot('AJo', { 7: 40_000 }));
+    const regularOff = holdemAllInCallPrize(regular.hero, regular.gs, BASE as never);
+    expect(regularOff === null || regularOff === 'unpriced').toBe(false);
+    for (const owner of KNOCKOUT_HEAD_OWNER_OPTIONS)
+      expect(
+        holdemAllInCallPrize(regular.hero, regular.gs, { ...BASE, [owner]: true } as never),
+        owner
+      ).toEqual(regularOff);
   });
 
   it('B6: rulings: 20+ bb always calls an all in of under 3 bb, and is never made to fold to one of 8 bb or less', () => {

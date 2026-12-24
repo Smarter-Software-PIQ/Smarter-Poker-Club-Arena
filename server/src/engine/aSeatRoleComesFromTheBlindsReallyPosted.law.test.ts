@@ -12,6 +12,8 @@
  * B6  bounded relative cost; no random number drawn by the seat source.
  * B7  no new walk from the button outside the shared source.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';

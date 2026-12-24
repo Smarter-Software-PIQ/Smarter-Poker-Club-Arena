@@ -22,6 +22,10 @@ import {
   microTaskImageSrcSet,
   microTaskStartPath,
   normalizeEarnOffer,
+  countQuickFilterMatches,
+  offerForYouScore,
+  parseEligibilityChecklist,
+  pickBestInProgressTask,
   readEarnDiamondsFeed,
   readEarnFeedBundle,
   readEarnFeedPayload,
@@ -265,7 +269,7 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
     expect(bundle.inProgressOffers[1].canClaimMissing).toBe(true);
   });
 
-  it('sorts deterministically across all 7 sort modes and filters by category, device, time, partner & search', () => {
+  it('sorts deterministically across all 9 sort modes and filters by category, device, time, partner & search', () => {
     expect(MICRO_TASK_SORT_OPTIONS.map((o) => o.id)).toEqual([
       'reward_desc',
       'reward_asc',
@@ -275,6 +279,7 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
       'rate',
       'likelihood',
       'recommended',
+      'for_you',
     ]);
     expect(MICRO_TASK_CATEGORIES.map((c) => c.id)).toEqual([
       'all',
@@ -801,5 +806,102 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
       chipsEarned: 30,
       totalReferrals: 5,
     });
+  });
+});
+
+describe('v5 feed flags, For You sort, eligibility, quick-filter counts', () => {
+  it('parses payoutBoosted, endingSoon, previouslyInstalled, eligibilityPills and clickId only when the feed supplies them', () => {
+    const plain = makeOffer({ id: 'p:1', title: 'Plain' });
+    expect(plain.payoutBoosted).toBeUndefined();
+    expect(plain.endingSoon).toBeUndefined();
+    expect(plain.previouslyInstalled).toBeUndefined();
+    expect(plain.eligibilityPills).toBeUndefined();
+    expect(plain.clickId).toBeUndefined();
+    const flagged = normalizeEarnOffer({
+      id: 'p:2',
+      title: 'Flagged',
+      provider: 'offery',
+      category: 'games',
+      payoutDiamonds: 100,
+      payoutBoosted: true,
+      endingSoon: true,
+      previouslyInstalled: true,
+      eligibilityPills: ['New Users Only', 'new users only', ' ', 'US Only'],
+      clickId: 'ck_123',
+    });
+    expect(flagged?.payoutBoosted).toBe(true);
+    expect(flagged?.endingSoon).toBe(true);
+    expect(flagged?.previouslyInstalled).toBe(true);
+    expect(flagged?.eligibilityPills).toEqual(['New Users Only', 'US Only']);
+    expect(flagged?.clickId).toBe('ck_123');
+  });
+
+  it('for_you sort deterministically boosts recommended and flagged offers', () => {
+    const a = makeOffer({ id: 'a', title: 'A', payoutDiamonds: 900 });
+    const b = makeOffer({ id: 'b', title: 'B', payoutDiamonds: 100, recommended: true });
+    const c = makeOffer({ id: 'c', title: 'C', payoutDiamonds: 500, payoutBoosted: true });
+    expect(offerForYouScore(b)).toBeGreaterThan(offerForYouScore(c));
+    const first = sortAndFilterMicroTasks([a, b, c], { sortBy: 'for_you' }).map((o) => o.id);
+    const second = sortAndFilterMicroTasks([c, b, a], { sortBy: 'for_you' }).map((o) => o.id);
+    expect(first).toEqual(['b', 'c', 'a']);
+    expect(second).toEqual(first);
+    expect(MICRO_TASK_SORT_OPTIONS.some((o) => o.id === 'for_you')).toBe(true);
+  });
+
+  it('builds the eligibility checklist from feed pills and offer text', () => {
+    const offer = makeOffer({
+      id: 'e:1',
+      title: 'Casino',
+      description: 'New users only. First-time install required.',
+      devices: ['ios'],
+    });
+    const list = parseEligibilityChecklist(
+      offer,
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)'
+    );
+    expect(list).toEqual(
+      expect.arrayContaining(['New Users Only', 'First-Time Install', 'Device Match'])
+    );
+  });
+
+  it('counts quick-filter matches on top of the other active filters', () => {
+    const offers = [
+      makeOffer({ id: 'q:1', title: 'Q1', payoutDiamonds: 2000, estimatedMinutes: 2 }),
+      makeOffer({ id: 'q:2', title: 'Q2', payoutDiamonds: 50, estimatedMinutes: 2 }),
+    ];
+    expect(countQuickFilterMatches(offers, {}, 'high_payout')).toBe(1);
+    expect(countQuickFilterMatches(offers, {}, 'quick_wins')).toBe(2);
+    expect(countQuickFilterMatches(offers, { quickFilters: ['high_payout'] }, 'quick_wins')).toBe(
+      1
+    );
+    expect(countQuickFilterMatches(offers, {}, 'saved')).toBe(0);
+  });
+
+  it('picks the furthest-along multi-milestone in-progress task', () => {
+    const base = {
+      offerId: 'x',
+      provider: 'offery',
+      payoutDiamonds: 100,
+      estimatedMinutes: 5,
+      category: 'games' as const,
+      categoryLabel: 'Games',
+      startedAt: '',
+      canClaimMissing: false,
+      claimSubmitted: false,
+      image: '',
+      clickUrl: '',
+      startUrl: '',
+    };
+    const steps = [
+      { id: '1', title: 'a', payoutDiamonds: 1 },
+      { id: '2', title: 'b', payoutDiamonds: 1 },
+      { id: '3', title: 'c', payoutDiamonds: 1 },
+    ];
+    expect(pickBestInProgressTask([{ ...base, id: 'single', milestones: [steps[0]] }])).toBeNull();
+    const best = pickBestInProgressTask([
+      { ...base, id: 'low', milestones: steps, paidMilestones: [] },
+      { ...base, id: 'high', milestones: steps, paidMilestones: ['1', '2'] },
+    ]);
+    expect(best?.id).toBe('high');
   });
 });

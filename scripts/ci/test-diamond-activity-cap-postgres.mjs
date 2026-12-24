@@ -341,6 +341,55 @@ try {
  assert.match((await one("SELECT verdict FROM public.fn_ca_diamond_cap_headroom(1) WHERE engine='trivia'")).verdict,/diamond_activity_terms/);
  assert.equal((await one("SELECT count(*)::int n FROM public.test_incidents WHERE rule='DR7:ledger_write_failed'")).n,0);
  console.log('PASS PostgreSQL: one activity cap for free, VIP and horse accounts, social and egg limits, rolling window, VIP lapse, replays, races, refused bypass, Challenge claims with parts, trivia runs and wheel, first purchase, lifetime grant, check-in');
+ // ── A budget line shows what was spent, and refuses nobody ──
+ {
+  const BUDGET=process.env.BUDGET_MIGRATION || '20261223071429_a_reward_budget_line_shows_what_was_spent';
+  await root.query(await slurp('scripts/ci/fixtures/diamond-activity-cap/budgets-20261223.sql'));
+  const budgets=await slurp('supabase/migrations/'+BUDGET+'.sql');
+  const reviewed=[...budgets.matchAll(/^-- @replaces-md5: (\S+)=([0-9a-f]{32})$/gm)];
+  assert.equal(reviewed.length,2);
+  for(const [,signature,hash] of reviewed)
+   assert.equal((await one('SELECT md5(pg_get_functiondef($1::regprocedure)) h',[signature])).h,hash,'the reviewed body of '+signature);
+  const period=(await one("SELECT to_char(now() AT TIME ZONE 'America/Chicago','YYYY-MM') p")).p;
+  const line=async(engine,p=period)=>one('SELECT * FROM public.diamond_reward_budgets WHERE engine=$1 AND period=$2',[engine,p]);
+  const spent=async(engine,p=period)=>Number((await one('SELECT public.fn_ca_diamond_engine_spent($1,$2) n',[p,engine])).n);
+  const appended=async engine=>Number((await one('SELECT coalesce(sum(amount),0) n FROM public.ca_diamond_engine_spend WHERE engine=$1 AND period=$2',[engine,period])).n);
+  // The defect: the ledger has the awards above, and the column beside the plan says 0.
+  const before=await appended('catalog_v2');
+  assert.ok(before>0);assert.equal(Number((await line('catalog_v2')).spent_diamonds),0);
+  await root.query("INSERT INTO public.diamond_reward_budgets(period,engine,budget_diamonds,spent_diamonds) VALUES('2026-09','daily_challenges',10,74505)");
+  await root.query(budgets);
+  if(process.argv.includes('--post-images')) {
+   const out={};
+   for(const [,signature] of reviewed) out[signature]=(await one('SELECT md5(pg_get_functiondef($1::regprocedure)) h',[signature])).h;
+   console.log(JSON.stringify(out));
+  }
+  const checks=[...budgets.matchAll(/^-- @live-proof: (.+)$/gm)].map(m=>m[1]);
+  assert.equal(checks.length,3);
+  for(const expression of checks) assert.equal((await one('SELECT ('+expression+') passed')).passed,true,expression);
+  await service(root);
+  assert.equal(await spent('daily_challenges','2026-09'),74505,'the opening figure is kept');
+  assert.equal(await spent('catalog_v2'),before);
+  await assert.rejects(()=>root.query('SELECT spent_diamonds FROM public.diamond_reward_budgets'),/does not exist/,'the old name is an error, not a 0');
+  // A plan of nothing is passed by the first award: it is paid, counted once, and named by the report.
+  await root.query("UPDATE public.diamond_reward_budgets SET budget_diamonds=0 WHERE engine='catalog_v2' AND period=$1",[period]);
+  const id=await person();
+  const paid=await award(id,'training_reward','budget:'+id,{reward_diamonds:50});
+  await award(id,'training_reward','budget:'+id,{reward_diamonds:50});
+  assert.equal(paid.awarded,50);assert.equal(await balance(id),50);
+  assert.equal(await spent('catalog_v2'),before+50);assert.equal(await appended('catalog_v2'),before+50);
+  const report=await one('SELECT * FROM public.fn_ca_diamond_budget_reality($1) WHERE engine=$2',[period,'catalog_v2']);
+  assert.equal(Number(report.actual),before+50);assert.match(report.verdict,/BUDGETED ZERO, ISSUED/);
+  // A month with no line yet opens one, carrying the last plan forward.
+  await root.query("DELETE FROM public.diamond_reward_budgets WHERE engine='catalog_v2' AND period>='2026-12'");
+  await root.query("INSERT INTO public.diamond_reward_budgets(period,engine,budget_diamonds) VALUES('2026-11','catalog_v2',777) ON CONFLICT(period,engine) DO UPDATE SET budget_diamonds=777");
+  assert.equal((await award(id,'training_reward','budget2:'+id,{reward_diamonds:50})).awarded,50);
+  const opened=await line('catalog_v2');
+  assert.deepEqual([Number(opened.budget_diamonds),Number(opened.issued_before_ledger)],[777,0]);
+  assert.equal(await spent('catalog_v2'),before+100);
+  assert.equal((await one("SELECT count(*)::int n FROM public.test_incidents WHERE rule='DR7:ledger_write_failed'")).n,0);
+  console.log('PASS PostgreSQL: a reward budget line shows what was spent, opens itself each month and refuses nobody');
+ }
 } finally {
  for(const c of connections) await c.end().catch(()=>{});
  await admin.query('DROP DATABASE IF EXISTS '+db+' WITH (FORCE)').catch(()=>{});

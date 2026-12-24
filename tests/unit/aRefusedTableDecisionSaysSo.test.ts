@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { showHandIsOffered } from '../../src/lib/showHandOffer';
 
 const src = readFileSync(join(__dirname, '..', '..', 'src', 'pages', 'TablePage.tsx'), 'utf8');
 
@@ -39,5 +40,34 @@ describe('a refused table decision says so', () => {
         "toast?.error('Your Hand Could Not Be Shown');"
       )
     ).toBe(true);
+  });
+});
+
+/* 2026-12-24: seven players a day were told "Your Hand Could Not Be Shown".
+   The engine answered "No active hand": the hand was already complete, and the
+   button stood until the next deal. */
+describe('Show Hand is offered only while the engine can take it', () => {
+  const atShowdown = { heroMucked: true, handNumber: 63259884, settlingHandNumber: null };
+
+  it('a private hand at showdown can be shown', () => {
+    expect(showHandIsOffered(atShowdown)).toBe(true);
+    expect(showHandIsOffered({ ...atShowdown, settlingHandNumber: 63259883 })).toBe(true);
+  });
+
+  it('leaves once that hand is complete', () => {
+    expect(showHandIsOffered({ ...atShowdown, settlingHandNumber: 63259884 })).toBe(false);
+  });
+
+  it('is not offered for a hand that is already face up', () => {
+    expect(showHandIsOffered({ ...atShowdown, heroMucked: false })).toBe(false);
+  });
+
+  it('the table asks that rule before it draws the button', () => {
+    const button = src.lastIndexOf('showHandIsOffered({');
+    expect(button).toBeGreaterThan(-1);
+    const bar = src.slice(button, src.indexOf('serverShowHand(tableId)', button));
+    expect(bar.length).toBeLessThan(900);
+    expect(bar).toContain('settlingHandNumber,');
+    expect(bar).toContain('getPlayerAtSeat(tableState.heroSeat)?.isMucked === true');
   });
 });

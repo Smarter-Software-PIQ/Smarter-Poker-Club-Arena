@@ -155,7 +155,10 @@ describe('Wave 4 Lightning DB, Ops & Client UX Hardening', () => {
 
     const entry = read('src/pages/LightningEntryPage.tsx');
     expect(entry).toContain('if (mine.rows === null) return;');
-    expect(entry).toContain('!entryFreeze.freeze.frozen &&');
+    // During a freeze the buy-in is still never opened, and the player is told why (2026-12-24).
+    expect(entry).toMatch(
+      /if \(entryFreeze\.freeze\.frozen\) \{\s*toast\.warning\(entryFreeze\.message\);[^}]*\}\);\s*return;\s*\}\s*void openLightningBuyIn\(\);/
+    );
     expect(entry).toContain('cashoutRestriction={buyIn.cashoutRestriction}');
     expect(entry).toContain('cashoutRestrictionExpiresAt={buyIn.rejoinFloorExpiresAt}');
     expect(entry).toContain('onRetryBalance={() => {');
