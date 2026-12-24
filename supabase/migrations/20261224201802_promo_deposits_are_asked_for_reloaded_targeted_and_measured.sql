@@ -36,9 +36,9 @@
 -- stays for 7 days, so playing does not take it away.
 --
 -- WHAT A RELOAD PAYS ON: the first unclaimed deposit of a week, for a player who
--- already made a first deposit. It is a percent of new money: chips cashed out in
--- the 7 days before the deposit are taken off, so the same chips cannot go out
--- and back in for a bonus. A deposit keeps the week it was made in and can be
+-- already made a first deposit. It is a percent of new money: chips taken out in
+-- any club since 7 days before the deposit are taken off, so the same chips
+-- cannot go out and back in for a bonus. A deposit keeps the week it was made in and can be
 -- claimed for 7 days.
 --
 -- MONEY: nothing new pays. Every claim still goes verdict -> promo_campaign_pay
@@ -83,8 +83,6 @@ ALTER TABLE smarter_private.promo_campaigns
     ELSE destination IS NOT NULL AND num_nonnulls(match_percent, max_bonus, min_deposit, reward, weekly_budget, max_claims, task_url) = 0 END) NOT VALID;
 ALTER TABLE smarter_private.promo_campaigns VALIDATE CONSTRAINT promo_campaigns_kind_check;
 ALTER TABLE smarter_private.promo_campaigns VALIDATE CONSTRAINT promo_campaign_is_complete;
-CREATE UNIQUE INDEX promo_campaigns_one_deposit_reload ON smarter_private.promo_campaigns (COALESCE(union_id, club_id))
-  WHERE kind = 'deposit_reload' AND status IN ('live', 'paused');
 
 -- One switch per host per club, whichever deposit bonuses the club is running.
 ALTER TABLE smarter_private.promo_deposit_hosts
@@ -211,6 +209,26 @@ AS $fn$
      AND COALESCE((t.metadata ->> 'claimed_back')::numeric, 0) < t.amount;
 $fn$;
 
+-- Chips this player handed back or cashed out in any club since p_since, net of
+-- a cash out request that was returned. Read club by club, through the ledger's
+-- club and player indexes.
+CREATE FUNCTION smarter_private.promo_cashed_out(p_user uuid, p_since timestamptz)
+RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'public'
+AS $fn$
+  SELECT COALESCE(sum(x.chips), 0) FROM (
+    SELECT m.club_id FROM public.club_members m WHERE m.user_id = p_user
+    UNION SELECT d.club_id FROM smarter_private.promo_deposits(p_user) d) b
+  CROSS JOIN LATERAL (
+    SELECT GREATEST(COALESCE((SELECT sum(l.amount) FROM public.chip_ledger l
+         WHERE l.club_id = b.club_id AND l.from_entity_id = p_user AND l.from_type = 'player_wallet' AND l.created_at > p_since
+           AND COALESCE(l.status, 'posted') = 'posted'
+           AND (l.to_type IN ('agent_wallet', 'club_treasury') OR (l.to_type = 'escrow' AND l.category = 'escrow_hold'))), 0)
+       - COALESCE((SELECT sum(l.amount) FROM public.chip_ledger l
+         WHERE l.club_id = b.club_id AND l.to_entity_id = p_user AND l.to_type = 'player_wallet' AND l.created_at > p_since
+           AND COALESCE(l.status, 'posted') = 'posted' AND l.from_type = 'escrow' AND l.category = 'escrow_release'), 0), 0) AS chips) x;
+$fn$;
+
 -- Is this campaign for this player at p_as_of? See WHAT "QUIET" MEANS above.
 CREATE FUNCTION smarter_private.promo_in_audience(c smarter_private.promo_campaigns, p_user uuid, p_as_of timestamptz)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
@@ -288,8 +306,6 @@ DECLARE
   v_deposit boolean := c.kind IN ('deposit_match', 'deposit_reload');
   v_claim record;
   v_dep record;
-  v_since timestamptz;
-  v_in numeric;
   v_out numeric;
   v_kept numeric;
   v_ready timestamptz;
@@ -386,25 +402,21 @@ BEGIN
        OR EXISTS (SELECT 1 FROM smarter_private.promo_campaign_claims p WHERE p.deposit_id = v_dep.id) THEN
       RETURN jsonb_build_object('state', 'hidden');
     END IF;
-    -- What they kept: money in, less anything handed back or cashed out. A first
-    -- deposit counts from the deposit; a reload from 7 days before it, so chips
-    -- cashed out and sent back in are not new money.
-    v_since := v_dep.created_at;
-    v_in := v_dep.amount;
+    -- What they kept: this deposit, less anything handed back or cashed out. A
+    -- first deposit counts here, from the deposit. A reload counts in every club,
+    -- from 7 days before it, so chips cashed out and sent back in are not new
+    -- money; and an earlier deposit never makes up for them.
     IF c.kind = 'deposit_reload' THEN
-      v_since := v_dep.created_at - interval '7 days';
-      SELECT COALESCE(sum(t.amount), 0) INTO v_in FROM public.chip_transactions t
-       WHERE t.to_user_id = p_user AND t.club_id = p_club AND t.transaction_type IN ('agent_wallet_send', 'club_bank_send')
-         AND COALESCE(t.metadata ->> 'destination', 'player_wallet') = 'player_wallet'
-         AND t.from_user_id IS DISTINCT FROM p_user AND t.created_at > v_since;
+      v_out := smarter_private.promo_cashed_out(p_user, v_dep.created_at - interval '7 days');
+    ELSE
+      SELECT GREATEST(COALESCE(sum(CASE WHEN l.from_type = 'player_wallet' THEN l.amount ELSE -l.amount END), 0), 0) INTO v_out
+        FROM public.chip_ledger l
+       WHERE l.club_id = p_club AND l.created_at > v_dep.created_at AND COALESCE(l.status, 'posted') = 'posted'
+         AND ((l.from_entity_id = p_user AND l.from_type = 'player_wallet'
+               AND (l.to_type IN ('agent_wallet', 'club_treasury') OR (l.to_type = 'escrow' AND l.category = 'escrow_hold')))
+           OR (l.to_entity_id = p_user AND l.to_type = 'player_wallet' AND l.from_type = 'escrow' AND l.category = 'escrow_release'));
     END IF;
-    SELECT GREATEST(COALESCE(sum(CASE WHEN l.from_type = 'player_wallet' THEN l.amount ELSE -l.amount END), 0), 0) INTO v_out
-      FROM public.chip_ledger l
-     WHERE l.club_id = p_club AND l.created_at > v_since AND COALESCE(l.status, 'posted') = 'posted'
-       AND ((l.from_entity_id = p_user AND l.from_type = 'player_wallet'
-             AND (l.to_type IN ('agent_wallet', 'club_treasury') OR (l.to_type = 'escrow' AND l.category = 'escrow_hold')))
-         OR (l.to_entity_id = p_user AND l.to_type = 'player_wallet' AND l.from_type = 'escrow' AND l.category = 'escrow_release'));
-    v_kept := LEAST(v_dep.amount, v_in - v_out);
+    v_kept := v_dep.amount - v_out;
     v_amount := LEAST(round(GREATEST(v_kept, 0) * c.match_percent / 100, 2), c.max_bonus, v_cap);
     IF v_amount < 0.01 THEN RETURN jsonb_build_object('state', 'blocked', 'reason', 'returned'); END IF;
     v_ready := CASE v_dep.transaction_type WHEN 'agent_wallet_send' THEN COALESCE(v_dep.reversible_until, v_dep.created_at)
@@ -847,6 +859,15 @@ BEGIN
     IF v_status = 'live' THEN
       IF c.kind <> 'spotlight' AND smarter_private.promo_campaign_left(c) < COALESCE(c.reward, c.max_bonus) THEN
         RAISE EXCEPTION 'Fund The Promo Wallet First' USING ERRCODE = '22023';
+      END IF;
+      -- One reload bonus per fund. This door is the only writer of status, so
+      -- launches of one fund take turns here and each sees the one before it.
+      IF c.kind = 'deposit_reload' THEN
+        PERFORM pg_advisory_xact_lock(hashtextextended('promo-deposit-reload:' || COALESCE(c.union_id, c.club_id)::text, 0));
+        IF EXISTS (SELECT 1 FROM smarter_private.promo_campaigns p WHERE p.kind = 'deposit_reload' AND p.id <> c.id
+             AND p.status IN ('live', 'paused') AND COALESCE(p.union_id, p.club_id) = COALESCE(c.union_id, c.club_id)) THEN
+          RAISE EXCEPTION 'A Reload Bonus Is Already Running' USING ERRCODE = '22023';
+        END IF;
       END IF;
       IF c.status = 'draft' AND c.starts_at < now() THEN c.starts_at := now(); END IF;
     END IF;
@@ -1341,6 +1362,7 @@ REVOKE ALL ON FUNCTION smarter_private.promo_week_spent(uuid) FROM PUBLIC, anon,
 REVOKE ALL ON FUNCTION smarter_private.promo_budget_resets_at() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.promo_campaign_gone(smarter_private.promo_campaigns, numeric, numeric) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.promo_deposits(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.promo_cashed_out(uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.promo_in_audience(smarter_private.promo_campaigns, uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.promo_deposit_host(uuid, numeric, uuid, uuid, text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.promo_campaign_rules(smarter_private.promo_campaigns, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
@@ -1372,10 +1394,10 @@ BEGIN
     ('public.fn_ca_promo_emit_notice(uuid,text,numeric,numeric,numeric)', '0d8b1b24800af294778e6286b7c464a2'),
     ('public.fn_club_promo_claim(uuid,uuid,text)', '9fc2cbdff7fcfd90b8c250c53b5b4546'),
     ('public.fn_club_promo_deposit_host(uuid,jsonb)', '798ca2a5a3ab4f2b8003fbc2734a97af'),
-    ('public.fn_club_promo_engine(uuid,text,jsonb)', '99beccda4388b1272540d7acef371fb6'),
+    ('public.fn_club_promo_engine(uuid,text,jsonb)', 'f8092964abd26e341d363f5536985f71'),
     ('public.fn_club_promo_offer_tap(uuid,text)', 'c6e1933d5689f63a7cbbfd58495b4c23'),
     ('smarter_private.promo_campaign_pay(uuid)', 'e0870a755804ddf05cfa066a6b0aace9'),
-    ('smarter_private.promo_campaign_rules(smarter_private.promo_campaigns,uuid,uuid)', 'c831b892845523f438d97ec1d5b18135'),
+    ('smarter_private.promo_campaign_rules(smarter_private.promo_campaigns,uuid,uuid)', 'e88fdbf5eaf72a3e973d8f292807e955'),
     ('smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns,uuid,uuid)', 'e57e2daf347a93174f638a80fd110185'),
     ('smarter_private.promo_campaigns_for(uuid,uuid)', 'e6182a91fba7bf136e270d6e61751324'),
     ('smarter_private.promo_deposit_host(uuid,numeric,uuid,uuid,text)', 'e767fdfc251b4a53b6d11c65990050ad')

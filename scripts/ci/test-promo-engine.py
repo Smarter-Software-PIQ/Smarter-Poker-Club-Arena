@@ -30,6 +30,9 @@ SETUP = """
 UPDATE smarter_private.promo_campaign_claims SET paid_at=now()-interval '20 days' WHERE state='paid';
 DELETE FROM smarter_private.promo_budget_notices; DELETE FROM notifications; DELETE FROM smarter_private.promo_deposit_requests;
 UPDATE union_wallets SET promo_wallet=1000;
+CREATE FUNCTION t_launch(c uuid, k uuid) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
+ PERFORM fn_club_promo_engine(c,'status',jsonb_build_object('id',k,'status','live')); RETURN 'live';
+EXCEPTION WHEN invalid_parameter_value THEN RETURN SQLERRM; END $$;
 CREATE TABLE race(kind text, n int, u uuid, camp uuid, club uuid);
 DO $$ DECLARE c uuid := (SELECT id FROM clubs WHERE owner_id=(SELECT owner_id FROM unions)); dep uuid; x uuid; c3 uuid := gen_random_uuid(); BEGIN
  SELECT id INTO STRICT dep FROM smarter_private.promo_campaigns WHERE kind='deposit_match' AND status='live';
@@ -39,12 +42,18 @@ DO $$ DECLARE c uuid := (SELECT id FROM clubs WHERE owner_id=(SELECT owner_id FR
  x := t_player(c); PERFORM t_deposit(c,x,80,interval '1 hour'); FOR i IN 1..8 LOOP INSERT INTO race VALUES('double',i,x,dep,c); END LOOP;
  INSERT INTO clubs VALUES(c3,gen_random_uuid(),(SELECT id FROM unions),false,0); INSERT INTO union_clubs VALUES((SELECT id FROM unions),c3);
  FOR i IN 1..8 LOOP INSERT INTO race VALUES('page',i,t_player(c3),dep,c3); END LOOP;
+ UPDATE smarter_private.promo_campaigns SET status='ended' WHERE kind='deposit_reload';
+ FOR i IN 1..8 LOOP x := gen_random_uuid();
+  INSERT INTO smarter_private.promo_campaigns(id,union_id,kind,title,banner,icon,match_percent,min_deposit,max_bonus,weekly_budget,cadence,created_by)
+  SELECT x,u.id,'deposit_reload','Reload '||i,'fallback','claim-reward',10,20,20,100,'weekly',u.owner_id FROM unions u;
+  INSERT INTO race SELECT 'launch',i,u.owner_id,x,c FROM unions u; END LOOP;
 END $$;
 """
 RACES = [
     # Ask first: the budget race uses the week up, and then nobody may ask.
     ("ask", "fn_club_promo_deposit_request(club,camp)", """SELECT (SELECT count(*) FROM smarter_private.promo_deposit_requests)=1
        AND (SELECT count(*) FROM notifications WHERE data->>'source'='promo_deposit_request')=1"""),
+    ("launch", "t_launch(club,camp)", "SELECT count(*)=1 FROM smarter_private.promo_campaigns WHERE kind='deposit_reload' AND status='live'"),
     ("page", "fn_club_promo_offer_tap(club,'page')", """SELECT (SELECT count(*) FROM notifications WHERE data->>'source'='promo_host_reminder')=1
        AND (SELECT count(*) FROM smarter_private.promo_host_misses m WHERE m.club_id=(SELECT club FROM race WHERE kind='page' LIMIT 1))=8"""),
     ("double", "fn_club_promo_claim(club,camp)", """SELECT (SELECT promo_wallet FROM union_wallets)=980

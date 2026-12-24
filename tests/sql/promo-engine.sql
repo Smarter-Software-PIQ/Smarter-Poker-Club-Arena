@@ -543,6 +543,7 @@ END $$;
 DO $$
 DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); dep uuid := (SELECT id FROM smarter_private.promo_campaigns WHERE kind='deposit_match');
  o uuid := current_setting('t.o')::uuid; rl uuid; a uuid; b uuid; r jsonb; e jsonb; d1 uuid; k uuid;
+ other uuid := (SELECT id FROM clubs WHERE union_id IS NULL);
 BEGIN
  PERFORM t_as(o);
  BEGIN
@@ -556,7 +557,7 @@ BEGIN
   PERFORM fn_club_promo_engine(c,'status',jsonb_build_object('id',e #>> '{saved,1}','status','live'));
   RAISE EXCEPTION 'Two Reloads Running';
  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
- UPDATE smarter_private.promo_campaigns SET starts_at=now()-interval '30 days' WHERE id=rl;
+ UPDATE smarter_private.promo_campaigns SET starts_at=now()-interval '30 days' WHERE id IN (rl,dep);
  e := fn_club_promo_deposit_host(c);
  ASSERT e->>'title'='First Deposit Bonus' AND (e->>'ceiling')::numeric=250 AND jsonb_array_length(e->'offers')=2 AND e->>'enabled'='true', e::text;
  -- A new player is offered the first deposit bonus and not the reload; their first deposit is matched once.
@@ -584,14 +585,32 @@ BEGIN
  END IF;
  UPDATE smarter_private.promo_campaign_claims SET period='2000-W01', paid_at=now()-interval '20 days' WHERE campaign_id=rl;
  r := fn_club_promo_claim(c,rl); ASSERT r->>'paid'='true' AND (r->>'amount')::numeric=50, r::text;
- -- The same chips out and back in are not new money; an agent's returned mistake costs nothing.
+ -- The same chips out and back in are not new money.
  b := t_player(c); PERFORM t_as(b);
  PERFORM t_deposit(c,b,1000,interval '40 days'); PERFORM t_out(c,b,1000,interval '2 days'), t_deposit(c,b,1000,interval '1 day');
  ASSERT fn_club_promo_claim(c,rl)->>'reason'='returned', 'cashed out and sent back in earned a bonus';
+ -- Deposit 100, cash it out, deposit it again: an earlier deposit never pays for its own cash out.
  b := t_player(c); PERFORM t_as(b);
- PERFORM t_deposit(c,b,50,interval '40 days'); k := t_deposit(c,b,500,interval '2 days'); UPDATE chip_transactions SET is_reversed=true WHERE id=k;
- PERFORM t_out(c,b,500,interval '47 hours'), t_deposit(c,b,60,interval '1 day');
- ASSERT (fn_club_promo_claim(c,rl)->>'amount')::numeric=6;
+ PERFORM t_deposit(c,b,100,interval '4 days'); ASSERT (fn_club_promo_claim(c,dep)->>'amount')::numeric=25;
+ PERFORM t_out(c,b,100,interval '3 days'), t_deposit(c,b,100,interval '2 days');
+ r := fn_club_promo_claim(c,rl); ASSERT r->>'reason'='returned' AND NOT r ? 'paid', 'the same chips earned a second bonus '||r::text;
+ -- The same chips cashed out in another club are not new here either.
+ b := t_player(c); PERFORM t_as(b); INSERT INTO club_members(club_id,user_id) VALUES(other,b);
+ PERFORM t_deposit(other,b,100,interval '4 days'), t_out(other,b,100,interval '3 days'), t_deposit(c,b,100,interval '2 days');
+ r := fn_club_promo_claim(c,rl); ASSERT r->>'reason'='returned' AND NOT r ? 'paid', 'chips from another club read as new '||r::text;
+ -- Played and lost, then a clean reload: paid in full, with an old cash out and a cash out request that was sent back.
+ b := t_player(c); PERFORM t_as(b);
+ PERFORM t_deposit(c,b,100,interval '20 days'), t_out(c,b,60,interval '12 days'), t_deposit(c,b,100,interval '4 days'), t_deposit(c,b,90,interval '2 days');
+ INSERT INTO chip_ledger(from_type,from_entity_id,to_type,to_entity_id,amount,category,club_id,created_at) VALUES
+  ('player_wallet',b,'escrow',b,40,'escrow_hold',c,now()-interval '3 days'),('escrow',b,'player_wallet',b,40,'escrow_release',c,now()-interval '70 hours');
+ r := fn_club_promo_claim(c,rl); ASSERT r->>'paid'='true' AND (r->>'amount')::numeric=10, r::text;
+ -- Part cashed out before it: only the rest is new. Part cashed out after it: only what was kept.
+ b := t_player(c); PERFORM t_as(b);
+ PERFORM t_deposit(c,b,50,interval '40 days'), t_out(c,b,30,interval '3 days'), t_deposit(c,b,100,interval '2 days');
+ r := fn_club_promo_claim(c,rl); ASSERT (r->>'amount')::numeric=7, r::text;
+ b := t_player(c); PERFORM t_as(b);
+ PERFORM t_deposit(c,b,50,interval '40 days'), t_deposit(c,b,100,interval '2 days'), t_out(c,b,60,interval '1 day');
+ r := fn_club_promo_claim(c,rl); ASSERT (r->>'amount')::numeric=4, r::text;
  -- A deposit keeps its own week and can be claimed for seven days.
  b := t_player(c); PERFORM t_as(b);
  PERFORM t_deposit(c,b,50,interval '40 days'), t_deposit(c,b,100,interval '6 days 20 hours');
@@ -692,7 +711,7 @@ END $$;
 
 -- 14. RECENT PAYOUTS: no names, members only, nothing under three players.
 DO $$
-DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); lone uuid := (SELECT id FROM clubs WHERE union_id IS NULL); r jsonb; x uuid := (SELECT user_id FROM club_members WHERE club_id=(SELECT id FROM clubs WHERE union_id IS NULL));
+DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); lone uuid := (SELECT id FROM clubs WHERE union_id IS NULL); r jsonb; x uuid := (SELECT user_id FROM club_members WHERE club_id=(SELECT id FROM clubs WHERE union_id IS NULL) LIMIT 1);
 BEGIN
  PERFORM t_as(t_player(c)); r := fn_club_promo_recent_payouts(c);
  ASSERT jsonb_array_length(r->'payouts')=5, r::text;

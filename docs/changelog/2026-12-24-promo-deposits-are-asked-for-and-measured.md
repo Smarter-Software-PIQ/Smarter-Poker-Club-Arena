@@ -13,7 +13,7 @@ What broke, and what stops it now:
 
 New:
 
-- **Weekly reload bonus**, on the same code path as the first deposit bonus. It pays on new money: chips cashed out in the 7 days before the deposit come off first.
+- **Weekly reload bonus**, on the same code path as the first deposit bonus. It pays on new money: chips taken out in any club since 7 days before the deposit come off it, and an earlier deposit never makes up for them.
 - **Audience**: every player, or players not dealt a hand anywhere for 7 or 14 days. A new account is not quiet. An offer already shown stays for 7 days.
 - **Held-out group**: 0 to 50% of players are never shown the offer, so its results have something to be compared with.
 - **Results** and **recent payouts** (no names, and nothing until 3 players have been paid).

@@ -60,8 +60,12 @@ it('a claim sends one notice, and a notice never decides the payment', () => {
 it('both deposit bonuses share one path, one switch and one deposit rule', () => {
   const rules = latest('smarter_private.promo_campaign_rules');
   expect(rules).toContain("v_deposit boolean := c.kind IN ('deposit_match', 'deposit_reload')");
-  expect(rules).toContain('v_kept := LEAST(v_dep.amount, v_in - v_out)');
-  expect(rules).toContain("v_since := v_dep.created_at - interval '7 days'");
+  // This deposit less what left since, never topped up by an earlier deposit.
+  expect(rules).toContain('v_kept := v_dep.amount - v_out;');
+  expect(rules).toContain("promo_cashed_out(p_user, v_dep.created_at - interval '7 days')");
+  // Every club the player has been in, not only this one.
+  expect(latest('smarter_private.promo_cashed_out')).not.toContain('p_club');
+  expect(latest('public.fn_club_promo_engine')).toContain('A Reload Bonus Is Already Running');
   expect(sources.join('\n')).toMatch(
     /promo_deposit_hosts_pkey PRIMARY KEY \(club_id, scope, host_id\)/
   );
