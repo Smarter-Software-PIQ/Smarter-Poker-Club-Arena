@@ -84,11 +84,6 @@ import { SpadeConsole } from '../console/SpadeConsole';
 import { formatBuyIn, money, moneyExact, totalBuyIn } from '../../utils/buyIn';
 import { reportError } from '../../utils/errorReporter';
 import { loadSignUpArtwork, readySignUpArtwork } from './signUpArtwork';
-import {
-  noteEntryCardClosed,
-  noteEntryCardOpened,
-  watchEntryConfirm,
-} from '../../lib/entryCardWatch';
 import { freeBuyTicketCardValue, type FreeBuyTicketBook } from '../../utils/freeBuyTickets';
 import { formatPrizeAtUnit, moneyWordAtUnit } from '../../utils/format';
 import { CHIP_UNIT_CENTS, DIAMOND_UNIT_CENTS } from '../../../server/src/tournament/tournamentUnit';
@@ -557,13 +552,27 @@ function SignUpDialogCard({
   const confirmedIdRef = useRef(0);
   useEffect(() => {
     const entry = { tournamentId, userId, late: isLateRegistration === true };
-    noteEntryCardOpened(entry);
     const card = cardRef.current;
-    const stopWatching = card ? watchEntryConfirm(card, entry) : undefined;
+    const openedAt = Date.now();
+    let closed = false;
+    let stopWatching: (() => void) | undefined;
+    // Loaded with the card, not with the app. A watch that cannot load must not
+    // cost the player the card.
+    const watching = import('../../lib/entryCardWatch').then(
+      (watch) => {
+        watch.noteEntryCardOpened(entry, openedAt);
+        if (card && !closed) stopWatching = watch.watchEntryConfirm(card, entry);
+        return watch;
+      },
+      () => null
+    );
     // Cancel, the X, Escape, the browser's Back: every way out passes here.
     return () => {
+      closed = true;
       stopWatching?.();
-      if (confirmedIdRef.current !== id && !explainedRef.current) noteEntryCardClosed(entry);
+      if (confirmedIdRef.current === id || explainedRef.current) return;
+      const closedAt = Date.now();
+      void watching.then((watch) => watch?.noteEntryCardClosed(entry, closedAt));
     };
   }, [id, tournamentId, userId, isLateRegistration, cardRef]);
   const artworkRow = o.artworkTournament as

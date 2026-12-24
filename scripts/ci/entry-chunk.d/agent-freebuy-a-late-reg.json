@@ -1,0 +1,4 @@
+{
+  "_owner": "agent/freebuy/a-late-reg - signUpArtwork is the 60-line loader the Sign Up card already in the entry asks for its artwork. It has to answer in the card's first frame, so it cannot itself be lazy; the artwork catalogue it loads still is.",
+  "modules": ["src/components/tournament/signUpArtwork.ts"]
+}
