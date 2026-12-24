@@ -41,6 +41,7 @@ type FixtureMode =
   | 'empty'
   | 'malformed'
   | 'permission_blind'
+  | 'bypass_unseen'
   | 'divergent'
   | 'hash_failure';
 
@@ -94,12 +95,13 @@ case "\${1:-}" in
           unreadable) exit 75 ;;
           empty) exit 0 ;;
           malformed) printf '{"id":102,"target":"branch","rules":"not-an-array"}\\n' ;;
+          bypass_unseen) printf '{"id":102,"target":"branch","enforcement":"active","rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Stage B Release Freeze"}]}}]}\\n' ;;
           permission_blind) printf '{"id":102,"target":"branch","enforcement":"active"}\\n' ;;
           forbidden) valid_detail 102 '[{"context":"Stage B Release Freeze"}]' ;;
           absent|divergent|hash_failure) valid_detail 102 '[{"context":"Another Check"}]' ;;
         esac
         ;;
-      repos/Smarter-Poker/Smarter-Poker-Diamond-Arena/contents/.github/workflows/agent-autopilot.yml|repos/Smarter-Poker/Smarter-Poker-Diamond-Arena/contents/.github/workflows/agent-open-pr.yml)
+      repos/Smarter-Poker/Smarter-Poker-Diamond-Arena/contents/scripts/ensure-hooks.sh|repos/Smarter-Poker/Smarter-Poker-Diamond-Arena/contents/scripts/agent-trees-audit.sh)
         # Recorded in estate-integrity.sh's RETIRED_PATHS: that repo's own
         # PR #64 (d70fcbcd1928, 2026-09-18) deleted both and added a test
         # there to keep them retired. gh prints the 404 body on STDOUT and
@@ -154,10 +156,8 @@ esac
     killSignal: 'SIGKILL',
     env: {
       ESTATE_INJECT_REPO: 'Smarter-Poker-Diamond-Arena',
-      ESTATE_INJECT_RETIRED_PATH1:
-        '.github/workflows/agent-autopilot.yml|Smarter-Poker-Diamond-Arena|test',
-      ESTATE_INJECT_RETIRED_PATH2:
-        '.github/workflows/agent-open-pr.yml|Smarter-Poker-Diamond-Arena|test',
+      ESTATE_INJECT_RETIRED_PATH1: 'scripts/ensure-hooks.sh|Smarter-Poker-Diamond-Arena|test',
+      ESTATE_INJECT_RETIRED_PATH2: 'scripts/agent-trees-audit.sh|Smarter-Poker-Diamond-Arena|test',
       ...process.env,
       ESTATE_FIXTURE_MODE: mode,
       ESTATE_REAL_SHASUM: REAL_SHASUM,
@@ -237,6 +237,26 @@ describe('LAW - every branch ruleset detail must be readable before the audit ca
     AUDIT_CASE_TIMEOUT_MS
   );
 
+  /**
+   * MEASURED 2026-12-24. Club Arena is read with an administration READ token.
+   * GitHub shows `bypass_actors` only to a caller that could change the
+   * ruleset, so that field is never there and every rule is. Reported as a
+   * missing permission the token already had, it left everything else about
+   * this repository unchecked for three months.
+   */
+  it(
+    'checks every rule it can see when only the bypass list is withheld, and says so',
+    () => {
+      const { result, combined } = runAudit('bypass_unseen');
+
+      expect(result.status).toBe(1);
+      expect(combined).toContain('unauthorized required context `Stage B Release Freeze`');
+      expect(combined).toMatch(/bypass=NOT CHECKED \(a read-only token/);
+      expect(combined).not.toContain('Administration: Read');
+    },
+    AUDIT_CASE_TIMEOUT_MS
+  );
+
   it(
     'does not raise a forbidden-context alarm when every detail is valid and absent',
     () => {
@@ -249,7 +269,7 @@ describe('LAW - every branch ruleset detail must be readable before the audit ca
       // the stored World Hub copy, World Hub's own bytes (which differ from Club
       // Arena's and are compared against the stored copy, not the estate), and
       // commander's bytes, which differ from the last payload seen.
-      expect(hashes).toBe(16);
+      expect(hashes).toBe(14);
     },
     AUDIT_CASE_TIMEOUT_MS
   );
@@ -262,7 +282,7 @@ describe('LAW - every branch ruleset detail must be readable before the audit ca
       expect(combined).toContain('AGENT-PLAYBOOK.md');
       expect(combined).toContain('2 different versions');
       expect(combined).toContain('Smarter-Poker-World-Hub');
-      expect(hashes).toBe(18);
+      expect(hashes).toBe(16);
     },
     AUDIT_CASE_TIMEOUT_MS
   );
@@ -274,7 +294,7 @@ describe('LAW - every branch ruleset detail must be readable before the audit ca
       expect(result.status).toBe(1);
       expect(combined).toContain('could not decode or hash');
       expect(combined).not.toContain('estate-integrity: 0 problem(s).');
-      expect(hashes).toBe(77);
+      expect(hashes).toBe(64);
     },
     AUDIT_CASE_TIMEOUT_MS
   );

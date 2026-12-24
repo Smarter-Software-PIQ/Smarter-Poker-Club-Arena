@@ -52,12 +52,15 @@ FORBIDDEN_REQUIRED_CONTEXT='Stage B Release Freeze'
 
 # Files that must be byte-identical in every repo that has them. Each is a
 # guard the whole estate depends on behaving the same way everywhere.
+#
+# Two files left this list on 2026-12-24. queue-pr.sh only served autopilot,
+# which the owner retired. agent-open-pr.yml is each repo's own: five repos held
+# five versions on purpose (Club Arena's closed-commit rule, World Hub's
+# unfinished-work guard), each pinned by that repo's tests.
 SHARED_FILES=(
   AGENT-PLAYBOOK.md
   .agents/rules/00-agent-playbook.md
   .github/scripts/check-token.sh
-  .github/scripts/queue-pr.sh
-  .github/workflows/agent-open-pr.yml
   scripts/guard-shared-clone.sh
   scripts/guard-commit-identity.sh
   scripts/check-unpushed-work.sh
@@ -155,6 +158,7 @@ for r in "${REPOS[@]}"; do
 
   FORBIDDEN_RULESETS=""
   PERM_BLIND=""
+  BYPASS_UNSEEN=""
   D=""
   while IFS= read -r RULESET_ID; do
     [ -n "$RULESET_ID" ] || continue
@@ -195,9 +199,18 @@ for r in "${REPOS[@]}"; do
     fi
     case "$MISSING" in
       "") ;;
-      "bypass_actors"|"rules"|"bypass_actors rules")
-        # Exactly the shape a non-admin caller gets. Reported once per repo,
-        # below, rather than once per ruleset.
+      "bypass_actors")
+        # GitHub shows `bypass_actors` only to a caller that could change the
+        # ruleset. Club Arena is read with an administration READ token, on
+        # purpose, so this one field is never there, while every rule is. This
+        # used to be reported with "rules" as one blindness, asking for a
+        # permission the token already had, and everything it COULD read went
+        # unchecked (2026-12-24). So: check all of that, and say plainly what
+        # was not checked. An audit is not given write access to close the gap.
+        BYPASS_UNSEEN="$BYPASS_UNSEEN $RULESET_ID"
+        ;;
+      "rules"|"bypass_actors rules")
+        # Exactly the shape a caller without Administration: Read gets.
         PERM_BLIND="$PERM_BLIND $RULESET_ID"
         continue
         ;;
@@ -228,7 +241,7 @@ for r in "${REPOS[@]}"; do
   ENF=$(printf '%s' "$D" | jq -r '.enforcement')
   TYPES=$(printf '%s' "$D" | jq -r '[.rules[].type] | sort | join(",")')
   NCHECKS=$(printf '%s' "$D" | jq -r '[.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | length')
-  BYPASS=$(printf '%s' "$D" | jq -c '.bypass_actors')
+  BYPASS=$(printf '%s' "$D" | jq -c '.bypass_actors // []')
 
   [ "$ENF" = "active" ] || add "**$r** — ruleset enforcement is \`$ENF\`, not \`active\`. A ruleset in evaluate mode reports violations and blocks nothing."
   case ",$TYPES," in *,non_fast_forward,*) ;; *) add "**$r** — no \`non_fast_forward\` rule. \`main\` can be rewound, which is how four commits already live in production were dropped on 2026-08-21." ;; esac
@@ -240,6 +253,9 @@ for r in "${REPOS[@]}"; do
   N_BYPASS=$(printf '%s' "$BYPASS" | jq 'length')
   if [ "$N_BYPASS" -gt 0 ]; then
     add "**$r** — has $N_BYPASS bypass actor(s): \`$BYPASS\`. No repo may have any. Remove it through a separately reviewed administration change; do not teach this audit to repair its own finding."
+  fi
+  if [ -n "$BYPASS_UNSEEN" ]; then
+    N_BYPASS="NOT CHECKED (a read-only token is not shown bypass actors on$BYPASS_UNSEEN)"
   fi
   note "$r: enforcement=$ENF rules=[$TYPES] checks=$NCHECKS bypass=$N_BYPASS"
 done
@@ -334,9 +350,9 @@ RETIRED_PATHS=(
 VARIANTS_DIR=".github/estate-variants"
 
 DELIBERATE_VARIANTS=(
+  "AGENT-PLAYBOOK.md|Smarter-Poker-Club-Arena|Club Arena's playbook carries the engine release, Backup and Mac terminal directions, which are about Club Arena's engine and say nothing true in the other repos (recorded 2026-12-24)."
   ".husky/reference-transaction|Smarter-Poker-Club-Arena|Club Arena's copy is preventive and read-only ON PURPOSE. CLAUDE.md 10.12 forbids recovery machinery, and tests/unit/resetGuardCannotSaveTheWorktree.test.ts fails on any \`git update-ref\` or \`refs/wip\` inside this hook. The newer World Hub variant writes rescue refs and adds an AGENT_REF_GUARD_OK bypass, which CLAUDE.md 12 rule 3 separately forbids here. Do not copy it into Club Arena; it would ship a red test and a banned band-aid."
   ".husky/reference-transaction|Smarter-Poker-World-Hub|World Hub keeps its own hook ON PURPOSE, reviewed 2026-10-05 when every other shared guard in the estate converged on Club Arena's copy. Its scripts/git-safe-push.sh rebases and force-pushes under the announced AGENT_REF_GUARD_OK hatch, and its __tests__/ref-guard-tells-the-truth-about-origin.test.mjs asserts the refs/wip/orphan-guard snapshot; Club Arena's read-only hook would wedge the first and fail the second. The reviewed copy is stored at .github/estate-variants/Smarter-Poker-World-Hub/.husky/reference-transaction: if World Hub changes the hook, re-read it and update that copy in the same pull request."
-  ".github/workflows/agent-open-pr.yml|Smarter-Poker-Club-Arena|Club Arena moved to the split-privilege design in PR #4189 (2026-09-11): an unprivileged \`Agent Branch Proposal\` signal plus this trusted \`workflow_run\` consumer, which mints a short-lived GitHub App token and never holds a PAT. The rest of the estate converged on it on 2026-10-05. If a repo drifts from it again, converge it onto this one; do not reintroduce the create/push opener with its GH_PAT fallback, and do not take Club Arena back."
   ${ESTATE_INJECT_VARIANT_NOTE:+"$ESTATE_INJECT_VARIANT_NOTE"}
 )
 
@@ -472,6 +488,14 @@ for f in "${SHARED_FILES[@]}"; do
     # Matching: noted, and out of the agreement set. Not matching: a finding,
     # AND back into the comparison, so a stale record is never cover. A copy
     # this cannot hash is COULD NOT TELL and exempts nothing (10.86 rule 1).
+    # This repository's own deliberate variant IS its reviewed copy: it changes
+    # only through a pull request here. Storing a second copy beside it would
+    # turn every edit into an alarm.
+    if [ "$r" = "${HOME_REPO##*/}" ] && has_deliberate_note "$f" "$r"; then
+      note "$f: $r keeps its own copy on purpose ($D)"
+      EXEMPT=$((EXEMPT + 1))
+      continue
+    fi
     if VF=$(expected_variant_file "$f" "$r"); then
       if VD=$(shasum -a256 < "$VF" | cut -c1-12) && [[ "$VD" =~ ^[0-9a-f]{12}$ ]]; then
         if [ "$D" = "$VD" ]; then
