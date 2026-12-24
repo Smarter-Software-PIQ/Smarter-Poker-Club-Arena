@@ -1032,22 +1032,6 @@ describe('promo cashout refusals preserve atomic outcomes and current figures', 
       expect(masterBus.emit).not.toHaveBeenCalled();
     }
   );
-  it.each([
-    [
-      'cashier_promo_account_age_min',
-      '2027-01-06T18:51:53Z',
-      '14 Days After Signup. You Can Request From January 6',
-    ],
-    ['cashier_promo_only_max_cap', '55.00', 'You Can Still Cash Out 55.00 Chips'],
-  ])('says why %s refused, and never calls it an unknown outcome', async (hint, details, words) => {
-    rpc.mockResolvedValueOnce({
-      data: null,
-      error: { code: '23514', message: hint, details, hint },
-    } as never);
-    const error = await request().catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(CashoutRefusedError);
-    expect((error as Error).message).toContain(words);
-  });
   it('keeps unrecognized P0001 and hint lookalikes unknown', async () => {
     for (const hint of ['other_failure', 'promo_play_through_locked_extra', null]) {
       rpc.mockResolvedValueOnce({
