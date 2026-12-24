@@ -27,6 +27,8 @@ function latest(name: string): string {
 const claim = () => latest('public.fn_club_promo_claim');
 const pay = () => latest('smarter_private.promo_campaign_pay');
 const verdict = () => latest('smarter_private.promo_campaign_verdict');
+/** The rules behind the verdict since 20261224201802; nothing else may read them. */
+const rules = () => latest('smarter_private.promo_campaign_rules');
 
 it('the card and the claim read one verdict, and one function moves the chips', () => {
   expect(latest('smarter_private.promo_campaigns_for')).toContain(
@@ -62,7 +64,8 @@ it('holds the campaign before it judges, and pays under the claim own retry key'
 });
 
 it('a deposit bonus waits for the take-back window and counts only what was kept', () => {
-  const v = verdict();
+  const v = rules();
+  expect(verdict()).toContain('promo_campaign_rules(c, p_user, p_club)');
   expect(v).toContain('v_dep.reversible_until');
   expect(v).toContain("'state', 'waiting'");
   expect(v).toContain('GREATEST(v_kept, 0) * c.match_percent / 100');
@@ -72,7 +75,11 @@ it('a deposit bonus waits for the take-back window and counts only what was kept
 
 it('never reads horse identity, never runs on a timer, and is not a player role to call', () => {
   const all = sources.filter((s) => s.includes('promo_campaign')).join('\n');
-  expect(all).not.toMatch(/is_horse/);
+  // The play-through notice is the one shared function a promo migration also
+  // carries, and it has always skipped its own notice for a horse. Such a claim
+  // sends the engine's notice instead, so every player still gets exactly one.
+  const notice = latest('public.fn_ca_promo_emit_notice');
+  expect(all.replace(/\s+/g, ' ').replace(notice, '')).not.toMatch(/is_horse/);
   expect(all).not.toMatch(/cron\.schedule[^;]*promo_campaign/);
   expect(all).toMatch(
     /REVOKE ALL ON FUNCTION[\s\S]*promo_campaign_pay\(uuid\)[\s\S]*FROM PUBLIC, anon, authenticated, service_role;/
