@@ -698,7 +698,7 @@ async function mutateCashout(
               : '') +
             `${formatWalletChips(summary.fee_remaining)} More In Fees Unlocks All Your Free Chips.` +
             ((summary.profit_fee_remaining ?? 0) > 0
-              ? ` ${formatWalletChips(summary.profit_fee_remaining ?? 0)} More Unlocks Your Winnings Too.`
+              ? ` Your Winnings Unlock At ${formatWalletChips(summary.profit_fee_remaining ?? 0)} More.`
               : '');
         } catch (readError) {
           assertCashoutCurrent(context);
