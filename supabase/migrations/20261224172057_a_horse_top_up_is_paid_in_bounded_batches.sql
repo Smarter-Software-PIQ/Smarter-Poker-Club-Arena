@@ -104,7 +104,8 @@ BEGIN
     UPDATE smarter_private.horse_top_up_runs SET status = 'expired', closed_at = clock_timestamp() WHERE id = p_run_id;
     PERFORM public.fn_record_operational_alert('horse-top-up', 'expired:' || p_run_id::text, 'HorseTopUpExpired', 'firing', 'warning',
       jsonb_build_object('summary', format('A horse top-up was closed after 24 hours with horses still owed (waiting for: %s).',
-        coalesce(v_run.waiting_for, 'its next batch')), 'run_id', p_run_id, 'club_id', v_run.club_id));
+        coalesce(v_run.waiting_for, 'its next batch')), 'run_id', p_run_id, 'club_id', v_run.club_id,
+        'runbook', 'docs/security/MONEY-TRIPWIRE.md', 'target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
     RETURN jsonb_build_object('horses', 0, 'chips', 0, 'state', 'expired');
   END IF;
 
@@ -184,6 +185,12 @@ BEGIN
      SET waiting_for = NULL, status = CASE WHEN v_left = 0 THEN 'done' ELSE 'open' END,
          closed_at = CASE WHEN v_left = 0 THEN clock_timestamp() END
    WHERE id = p_run_id;
+  IF v_left = 0 THEN
+    -- The club's Horses are paid, so an earlier top-up that ran out of time is settled.
+    UPDATE public.operational_alert_events e SET status = 'resolved', last_received_at = clock_timestamp(),
+       payload = e.payload || jsonb_build_object('resolved_at', clock_timestamp(), 'resolution', 'a later top-up for the club finished')
+     WHERE e.source = 'horse-top-up' AND e.status = 'firing' AND e.payload ->> 'club_id' = v_run.club_id::text;
+  END IF;
   RETURN jsonb_build_object('horses', coalesce(cardinality(v_ids), 0), 'chips', coalesce(v_need, 0),
     'treasury_after', coalesce(v_after, v_before), 'horses_still_owed', v_left,
     'state', CASE WHEN v_left = 0 THEN 'done' ELSE 'open' END);
@@ -227,6 +234,9 @@ BEGIN
          WHERE cm.club_id = p_club_id AND p.is_horse AND cm.chip_balance < p_floor
            AND coalesce(cm.membership_lifecycle_status, 'active') = 'active';
         IF v_count = 0 THEN
+            UPDATE public.operational_alert_events e SET status = 'resolved', last_received_at = clock_timestamp(),
+               payload = e.payload || jsonb_build_object('resolved_at', clock_timestamp(), 'resolution', 'no horse in the club is short')
+             WHERE e.source = 'horse-top-up' AND e.status = 'firing' AND e.payload ->> 'club_id' = p_club_id::text;
             RETURN QUERY SELECT 0, 0::numeric, v_bank;
             RETURN;
         END IF;

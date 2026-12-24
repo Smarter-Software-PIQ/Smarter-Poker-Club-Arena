@@ -65,8 +65,9 @@ STUBS="""
 CREATE SCHEMA cron;
 CREATE TABLE cron.job(jobid bigserial PRIMARY KEY,jobname text UNIQUE,schedule text,command text,active boolean DEFAULT true);
 CREATE FUNCTION cron.schedule(a text,b text,c text) RETURNS bigint LANGUAGE sql AS $$INSERT INTO cron.job(jobname,schedule,command) VALUES(a,b,c) RETURNING jobid$$;
-CREATE TABLE public.fixture_alerts(source text,event_key text,alertname text,status text,severity text,payload jsonb);
-CREATE FUNCTION public.fn_record_operational_alert(p_source text,p_event_key text,p_alertname text,p_status text,p_severity text,p_payload jsonb) RETURNS void LANGUAGE sql AS $$INSERT INTO public.fixture_alerts VALUES($1,$2,$3,$4,$5,$6)$$;
+CREATE TABLE public.operational_alert_events(source text,event_key text,alertname text,status text,severity text,payload jsonb,last_received_at timestamptz DEFAULT now(),UNIQUE(source,event_key),
+ CHECK (payload->>'target_task_id' IS NOT NULL));  -- production refuses an alert addressed to nobody
+CREATE FUNCTION public.fn_record_operational_alert(p_source text,p_event_key text,p_alertname text,p_status text,p_severity text,p_payload jsonb) RETURNS void LANGUAGE sql AS $$INSERT INTO public.operational_alert_events VALUES($1,$2,$3,$4,$5,$6)$$;
 CREATE FUNCTION public.fn_ca_horse_club_refusal(uuid,uuid,uuid,boolean) RETURNS text LANGUAGE sql AS $$SELECT NULL::text$$;
 """
 # Horses 1..n-1 are short a spread of amounts; the last one makes the club's total exact.
@@ -195,7 +196,10 @@ def waits(db):
     legs=one(db,"SELECT h.legs('A');"); r=json.loads(one(db,AGE+TICK)); eq(r.get('waiting_for'),'the platform break or freeze to end','frozen'); eq(one(db,"SELECT h.legs('A');"),legs,'nothing moves in a break')
     one(db,'DELETE FROM public.engine_maintenance_break;'); assert json.loads(one(db,TICK))['horses']>0
     one(db,"UPDATE smarter_private.horse_top_up_runs SET requested_at=requested_at-interval '25 hours';"); eq(json.loads(one(db,TICK))['state'],'expired','a day old')
-    eq(one(db,"SELECT alertname||'/'||severity FROM public.fixture_alerts;"),'HorseTopUpExpired/warning','and it says so')
+    eq(one(db,"SELECT alertname||'/'||severity||'/'||status FROM public.operational_alert_events;"),'HorseTopUpExpired/warning/firing','and it says so')
+    one(db,seed('A'))
+    for _ in range(40): one(db,AGE+TICK)
+    eq(one(db,"SELECT h.legs('A')||' '||(SELECT status FROM public.operational_alert_events);"),f'{A_N}/{A_N}/{A_T} resolved','asking again pays only who is still owed, and the alert resolves')
 
 def refuses(db):
     refused(db,seed('A',0),'floor must be positive'); refused(db,"SELECT * FROM public.fn_seed_horses_to_floor(h.u('nowhere'),1);",'not found')
@@ -231,7 +235,7 @@ try:
     case('eight callers at once: one leg per horse, still under the hourly limit',at_the_same_time)
     case('with no time passing the hourly limit stops the batches',hourly_limit)
     case('a horse that played or left before its batch',wallets_that_move)
-    case('a short bank and a platform break wait; a day-old request closes and alerts',waits)
+    case('a short bank and a platform break wait; a day-old request closes, alerts, and resolves when it is asked again',waits)
     case('bad requests plan nothing and no browser role can ask',refuses)
     print(json.dumps({'status':'passed','cases':len(passed)}))
 finally:
