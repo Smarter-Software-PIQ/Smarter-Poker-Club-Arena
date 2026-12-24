@@ -8,6 +8,7 @@ const EXAMPLES = [10, 25, 50, 100];
 
 function PromoExample() {
   const [chips, setChips] = useState(25);
+  const profitTarget = chips * 2;
   const chipTarget = chips * 4;
   return (
     <section className="arena-case" aria-labelledby="promo-example">
@@ -15,9 +16,8 @@ function PromoExample() {
         How Promo Chips Work
       </h2>
       <p>
-        Promo Chips Are Free Chips To Play With. Pay Four Times All Free Chips Received In Rake And
-        Tournament Fees Before Cashing Out A Single Chip. Beyond That Threshold, Winnings Require
-        Twice Their Amount In Additional Fees To Cash Out.
+        Promo Chips Are Free Chips To Play With. Pay Rake And Tournament Fees, And They Become Chips
+        You Can Cash Out.
       </p>
       <h3 id="promo-amount">How Many Free Chips Did You Get?</h3>
       <div className="arena-switch" role="group" aria-labelledby="promo-amount">
@@ -39,27 +39,22 @@ function PromoExample() {
             <span>Your {chips} Free Chips Are Ready To Play.</span>
           </li>
           <li>
-            <b>Pay {chipTarget} In Fees</b>
-            <span>
-              Minimum Required On All {chips} Free Chips Received Before Cashing Out A Single Chip.
-            </span>
+            <b>Pay {profitTarget} In Fees</b>
+            <span>Cash Out Anything You Won With Them.</span>
           </li>
           <li>
-            <b>Pay 2 In Fees Per 1 Won</b>
-            <span>
-              Beyond {chipTarget} In Fees, Every 2 In Additional Fees Unlocks 1 Chip Of Winnings To
-              Cash Out.
-            </span>
+            <b>Pay {chipTarget} In Fees</b>
+            <span>Cash Out The {chips} Free Chips Too.</span>
           </li>
         </ol>
         <p className="promo-total">
-          You Must First Clear <strong>{chipTarget} In Fees</strong> Across All Free Chips Received
-          Before Cashing Out Anything. Profit Beyond That Requires <strong>2x In Fees</strong>.
+          Every Fee Counts Toward Both Numbers. After {profitTarget}, You Need{' '}
+          <strong>Only {chipTarget - profitTarget} More</strong> To Reach {chipTarget}.
         </p>
         <h3>Example</h3>
         <p>
-          You Get {chips} Free Chips And Win 100. First Pay {chipTarget} In Fees To Unlock The{' '}
-          {chips} Free Chips. Then Pay 200 More In Fees To Cash Out The 100 You Won.
+          You Get {chips} Free Chips And Win 10. After {profitTarget} In Fees You Can Cash Out The
+          10. After {chipTarget} In Fees You Can Cash Out The {chips} Too.
         </p>
       </div>
     </section>
@@ -86,7 +81,7 @@ export default function PromoChipRulesPage() {
           },
           {
             title: 'Read The Three Steps',
-            body: 'Play Right Away. Pay Four Times All Free Chips Received In Fees Before Cashing Out Any Chip. Beyond That, Pay Twice Your Winnings In Fees To Cash Out Profit.',
+            body: 'Play Right Away. Pay The First Number In Fees To Cash Out What You Won. Pay The Second Number To Cash Out The Free Chips Too.',
             target: '.promo-steps',
           },
           {
@@ -143,17 +138,6 @@ export default function PromoChipRulesPage() {
               <p>
                 Yes. Entering A Tournament With Free Chips Keeps The Same Fee Numbers. Buying Or
                 Sending Tickets Needs Chips You Can Cash Out.
-              </p>
-            </details>
-            <details>
-              <summary className="arena-ledger-row">
-                When Do Promo-Only Players Collect Cashouts?
-              </summary>
-              <p>
-                Promo-Only Players Who Have Never Deposited Must Wait At Least 14 Days From Signup,
-                Clear 100% Of Their Fee Requirements, Are Limited To Stakes Up To 0.25/0.50 While
-                Locked And 10x Total Free Chips Granted, And Collect Approved Cashouts On The 15th
-                Of Every Month.
               </p>
             </details>
           </section>

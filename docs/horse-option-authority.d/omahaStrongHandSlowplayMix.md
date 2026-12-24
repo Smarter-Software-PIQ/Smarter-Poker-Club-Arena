@@ -37,3 +37,7 @@ The slowplay shares and the dry-board definition are the builder's constants, un
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. Measured harm in chips to people: slow play minus fast play -45.1 +/- 10.0 bb a decision over 346 decisions.

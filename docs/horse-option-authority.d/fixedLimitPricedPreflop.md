@@ -45,3 +45,7 @@ None is significant. The eight evidence rows, table type by table type, are in `
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-21 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it; no audited fixed-limit-versus-people decision set is named in the repository)
+
+## Off Status
+
+- Off status: owner hold. Owner preflop range hold: changes a preflop range: held until the owner lifts it by name.

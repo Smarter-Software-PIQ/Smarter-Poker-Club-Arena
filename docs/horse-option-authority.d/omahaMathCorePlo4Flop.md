@@ -27,3 +27,7 @@ With `omahaMathCore` on, the math core owns PLO4 cash flop decisions (table and 
 - Learning-bench adversarial confirm (`CRITERIA-CORE-LEAD4-PLO4-FLOP-BENCH.md` sha256 `bde9c643b46b`, 28 cells across fresh seeds `20261207`/`20261208`, **VERIFIER-10 V287 EXACT CONFIRM**): 28/28 CTRL perfect zero (`0` parted, `0.00 +/- 0.00`), 28/28 Horse hard flags zero, 7/7 RULING-1 GUARD-POOLED PASS (`check_raise +0.02 z=+0.01`, `pot_stab_turn_river -7.90 z=-2.29`, `overfold_to_raises -7.69 z=-3.27`), 26/26 GUARD-CELL PASS (`max z=+2.09`), `ALL 28 IV -3.97 z=-2.93` (`plo4:hu IV -5.49 z=-3.50`), C1 HU `-4.36 +/- 5.53 z=-0.79` (strict `BENCH-NO-GAIN` on C1 alone; zero guard regressions).
 - Untouched fresh-window 3,143-hand symmetric M5 real-hand grade (**VERIFIER-10 V318 EXACT CONFIRM**, `b1adb0ac4cfb`): `+273.6 +/- 72.1 bb (z = +3.79) -> HELPED`, 4/4 slices positive, 0 hurt classes, 0 flags: **MET**.
 - Remaining activation preconditions: (1) merged & serving build on `engine.smarter.poker/health` descends from this PR, (2) VERIFIER-10 passes serving-build Rule 9 latency gate for `omahaMathCorePlo4Flop`, (3) live shadow/watched activation per lead authorization.
+
+## Off Status
+
+- Off status: needs a test. It acts only with omahaMathCore on, so it is graded with that option, never alone.

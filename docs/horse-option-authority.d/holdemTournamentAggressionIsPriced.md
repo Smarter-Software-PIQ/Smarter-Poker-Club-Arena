@@ -62,3 +62,7 @@ It stays OFF. The successor is specified in `docs/horse-root-causes.d/a-multiway
 ## Rollback
 
 Switch off via `node scripts/ops/horse-option-switch.mjs set holdemTournamentAggressionIsPriced off --rollback --reason <text> --authority <ref> --changed-by <actor>` (`fn_ca_horse_option_switch_set('holdemTournamentAggressionIsPriced', 'off', '<actor>', '<reason>')`). Off is byte-identical to the base brain; no data migration. Rollback triggers: any `horse_decision_refused_isolated` or `phase15_execution_fallback` row, `recoverableRequestErrors > 0`, or new `horse_error_log` rows tied to its receipts or module.
+
+## Off Status
+
+- Off status: dead. A real-hand reading of 2026-12-22 found that it does not do its job; the successor is specified in docs/horse-root-causes.d/a-multiway-low-stack-bet-kept-a-heads-up-bar.md.

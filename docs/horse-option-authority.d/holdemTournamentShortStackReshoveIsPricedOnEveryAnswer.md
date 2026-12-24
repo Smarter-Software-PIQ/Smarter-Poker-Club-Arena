@@ -76,3 +76,7 @@ Before the grade: development replay only (Dec 14-16 hands, already counted by t
 ## Tests
 
 `server/src/engine/aHoldemTournamentShortStackReshoveIsPricedOnEveryAnswer.law.test.ts`: the EVs equal the independent calculation and the class-range equities the independent table; the measured tables equal the predecessor's graded tables; the best-action choice ignores the option-off answer (ties fold, call, all in); registration and receipts; every own probe node handed every answer the engine could give gives one answer while the predecessor mixes; precedence; bounty stand-down (covering, and a bounty option on) and the priced bounty node covering nobody; off is off; a priced node answers only fold, call or all in; a blind facing an open, the opener facing a re-raise, deeper than 25 big blinds and cash untouched; through `HorseLogic.decide` every priced node gives the same action and amount on seeds 1, 7, 42 and with Math.random replaced; cost at most 1.5x. `server/src/engine/aFinalStepOptionAnswerIsOneFunctionOfTheState.law.test.ts`: the generic final-step law covers this option (also at a bounty event).
+
+## Off Status
+
+- Off status: dead. Its one grade (2026-12-21) failed B3, B4 and B6a; superseded by holdemTournamentShortStackReshoveIsPricedWithOverCalls.

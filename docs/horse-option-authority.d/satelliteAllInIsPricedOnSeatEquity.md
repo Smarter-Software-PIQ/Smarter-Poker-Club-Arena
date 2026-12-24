@@ -46,3 +46,7 @@ Why it failed: the Malmuth-Harville factor is above 1 for a stack under the seat
 ## Tests
 
 `server/src/engine/aSatelliteAllInIsPricedOnSeatEquity.law.test.ts`, `server/src/engine/aSatelliteAllInIsPricedOnSeatEquityIsFast.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. Its one grade failed S3 and S4; superseded by satelliteSeatHolderAllInIsPricedOnSeatEquity.

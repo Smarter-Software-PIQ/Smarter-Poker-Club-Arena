@@ -32,3 +32,7 @@ Not graded. Bars (BARS.md): B0 flag-off 0 of 34,254; B1 off arm equals the base 
 ## Tests
 
 `server/src/engine/aHoldemTournamentIcmClocksAreSharedPerTableIsFast.law.test.ts`: a nine-seat hand at a 400-player field builds at most one population per reader on and one per seat off; on, every answer is the same from a cold or warm cache and in any seat order; off is the seat-seeded estimator exactly; the option never turns on the older table-shared mode and never moves a trial count; the grade reference scope at scale 1 and salt 0 is the live estimator and no engine or service module enters it; the prize-pressure work of a hand costs at most 0.8 of today (measureRelativeCost).
+
+## Off Status
+
+- Off status: booked 2026-12-27. icm24/b/RUN-GRADE.sh, daily to 2027-01-05. A pass alone does not allow a switch (BARS-AMEND-2).

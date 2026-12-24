@@ -36,3 +36,7 @@ Development figures (seen data and development seeds, never a grade), 2026-12-22
 ## Tests
 
 `server/src/engine/aSeatRoleComesFromTheBlindsReallyPosted.law.test.ts`: over every set of two to nine dealt seats on nine chairs and every pair of seats the last blinds can have held (36,144 layouts), each role equals what `HandController` posted, and the same check fails with the option off in every hand with a dead small blind; no decision and no random number moves where both blinds are posted; the same hand over the 169 hand classes is defended and opened within 2 points of the hand whose small blind posted and folded (off, more than 5 points away in all six lines); the live client's attribution check accepts the decisions; a census refuses a new walk from the button outside the shared source (`server/src/engine/seatRoleButtonWalks.census.json`).
+
+## Off Status
+
+- Off status: booked 2026-12-26. seatorder24/RUN-GRADE.sh; the lane expects NOT MET on prize money.

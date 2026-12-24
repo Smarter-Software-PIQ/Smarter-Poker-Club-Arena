@@ -61,3 +61,7 @@ The pressure play itself (which hands raise once it is admitted, and to what siz
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: LEGACY (as of 2026-11-19 this file records a replay in prose only; it was not written by the scorer's --row, so the scorer commit and the validity of its arms' option sets are not recorded. A row needs a new run)
+
+## Off Status
+
+- Off status: dead. Its evaluation (version 2) was NOT MET: +1.17 +/- 1.12 and +0.92 +/- 0.98 bb/100, neither proven.
