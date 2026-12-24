@@ -45,6 +45,12 @@
       "via": "this.opponentRead(",
       "why": "the opponent read of the persisted floor-wide public profile (every table, every worker)"
     },
+    "bandFor:thin.hands": {
+      "source": "shared-persisted",
+      "option": "holdemThinViewBandReadsThePlatformRecord",
+      "via": "this.thinViewBandReadOf(",
+      "why": "the hands of the platform row of this game and format (the persisted floor-wide public profile) behind the band read of an own row under 8 hands; the two rates come through the shared opponent read"
+    },
     "bandFor:s.hands": {
       "source": "own-measured",
       "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",

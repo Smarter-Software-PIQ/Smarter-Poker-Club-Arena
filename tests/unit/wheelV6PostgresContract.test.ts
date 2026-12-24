@@ -9,7 +9,7 @@ import {
   saveWheelPending,
   readWheelPending,
 } from '../../src/utils/wheelPendingSpin';
-import { verifyCrashRound } from '../../src/utils/diamondGamesFairness';
+import { verifyCrashRoundAgainstTheLaw as verifyCrashRound } from '../helpers/crashDraw';
 import { validateCrashSettlement } from '../../src/utils/crashReceipt';
 import { earnedWheelMinimum } from '../../src/utils/diamondBonusPayout';
 const rpc = vi.hoisted(() => vi.fn());
