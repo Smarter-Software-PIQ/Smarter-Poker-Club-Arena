@@ -67,7 +67,10 @@ export interface BBJInfoModalProps {
   diamondUnavailable?: boolean;
   onClose: () => void;
   poolId: string | null;
-  poolAmount: number;
+  /** Null while the pool has not been read; the header says so instead of 0. */
+  poolAmount: number | null;
+  /** The pool was asked for and could not be read. Only used while poolAmount is null. */
+  poolUnread?: boolean;
   /** Table's game variant (key or display name). Omit when opened from a lobby. */
   gameType?: string | null;
   /** Table's big blind, for the "what this table pays" figure. Omit in a lobby. */
@@ -108,7 +111,8 @@ export function BBJInfoModal({
   diamondUnavailable = false,
   onClose,
   poolId,
-  poolAmount,
+  poolAmount: readAmount,
+  poolUnread = false,
   gameType,
   bigBlind = 0,
   currentUserName,
@@ -247,6 +251,9 @@ export function BBJInfoModal({
 
   if (!isOpen) return null;
 
+  const poolKnown = readAmount !== null;
+  const poolAmount = readAmount ?? 0;
+
   // A lobby opens this with no table context — then we show the full tables
   // only, with nothing marked "yours", instead of inventing a stake.
   const hasTableContext = !!gameType && bigBlind > 0;
@@ -363,7 +370,11 @@ export function BBJInfoModal({
                   miniPause === 'reserve_at_floor'
                   ? 'Paused'
                   : 'Off'
-        : jackpotChips(poolAmount);
+        : !poolKnown
+          ? poolUnread
+            ? 'Unavailable'
+            : 'Reading'
+          : jackpotChips(poolAmount);
   const sublabel =
     isMini && (miniTier || miniPause)
       ? miniPause
@@ -466,6 +477,14 @@ export function BBJInfoModal({
                   kind={tier}
                   onOpenHand={openHand}
                 />
+              ) : !poolKnown ? (
+                <div className="bbj-hits" data-initial-layout={poolUnread ? 'settled' : 'pending'}>
+                  <div className="bbj-hits__empty" role="status">
+                    {poolUnread
+                      ? 'Could Not Load Recent Jackpots. Try Again Shortly.'
+                      : 'Loading Recent Jackpots'}
+                  </div>
+                </div>
               ) : (
                 <BBJRecentHits
                   key={tier}

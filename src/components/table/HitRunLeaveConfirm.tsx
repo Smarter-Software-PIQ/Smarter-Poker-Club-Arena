@@ -100,7 +100,7 @@ export default function HitRunLeaveConfirm({
       aria-describedby="hit-run-confirm-desc"
       data-testid="hit-run-confirm"
     >
-      <div className="hit-run-confirm__dialog ac-popup">
+      <div className="hit-run-confirm__dialog ac-popup sc-held">
         <SpadeConsole
           /* The painted X answers like Escape: it keeps the player at the
              table. It goes dark while a Leave is in flight. */

@@ -16,7 +16,7 @@ import DiamondGamesService, { normaliseCrash } from '../../src/services/DiamondG
 import { DiamondChoiceService, parseChoiceRound } from '../../src/services/DiamondChoiceService';
 import { pendingBonus } from '../../src/services/diamondBonusRecovery';
 import { bonusTotal, bonusWalletDebit } from '../../src/utils/bonusGameBudget';
-import { verifyChoiceRound } from '../../src/utils/diamondChoiceMath';
+import { verifyChoiceRound } from '../helpers/choiceLaw/diamondChoiceMath';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/supabase', () => ({ supabase: { rpc } }));

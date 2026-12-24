@@ -28,13 +28,7 @@ import {
 
 const ROOT = join(__dirname, '..', '..');
 
-type RealtimeHandler = (payload: { new?: Record<string, unknown> }) => void;
-
 const rtState = vi.hoisted(() => ({
-  insertHandler: null as RealtimeHandler | null,
-  ledgerHandler: null as RealtimeHandler | null,
-  removedChannels: 0,
-  lastFilter: '',
   sessionToken: 'tok-live',
   busEmit: vi.fn(),
 }));
@@ -47,28 +41,6 @@ vi.mock('../../src/lib/supabase', () => ({
         error: null,
       })),
     },
-    channel: vi.fn(() => {
-      const ch = {
-        on: vi.fn(
-          (
-            _type: string,
-            cfg: { filter?: string; table?: string },
-            cb: (payload: { new?: Record<string, unknown> }) => void
-          ) => {
-            rtState.lastFilter = cfg.filter ?? '';
-            if (cfg.table === 'offerwall_ledger') rtState.ledgerHandler = cb;
-            else rtState.insertHandler = cb;
-            return ch;
-          }
-        ),
-        subscribe: vi.fn(() => ch),
-      };
-      return ch;
-    }),
-    removeChannel: vi.fn(async () => {
-      rtState.removedChannels += 1;
-      return 'ok';
-    }),
   },
 }));
 
@@ -87,10 +59,6 @@ function buildOffer(raw: Record<string, unknown>): EarnOffer {
 }
 
 beforeEach(() => {
-  rtState.insertHandler = null;
-  rtState.ledgerHandler = null;
-  rtState.removedChannels = 0;
-  rtState.lastFilter = '';
   rtState.busEmit.mockReset();
   document.body?.removeAttribute('data-ca-live-tables');
   if (typeof window !== 'undefined' && window.localStorage) {
@@ -135,8 +103,8 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(menuSrc).not.toMatch(/<iframe\b/i);
     expect(menuSrc).toContain('useInTabLobby');
     expect(menuSrc).toContain("'OPEN_HUB_TAB'");
-    expect(menuSrc).toContain("table: 'diamond_transactions'");
-    expect(menuSrc).toContain('filter: `user_id=eq.${userId}`');
+    // Neither payment table is published to Realtime, so listening to one is a promise nobody keeps.
+    expect(menuSrc).not.toContain('postgres_changes');
 
     // Wrapping filter pills (zero horizontal scroll), single-line title over hero image,
     // description below image, and player rating badge
@@ -190,7 +158,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     ]);
   });
 
-  it('windows 120+ micro tasks at 48 per page, supports sorting/filtering/compact view, opens the in-place Kings Club Offer Detail Modal, and fires Realtime credit toast', async () => {
+  it('windows 120+ micro tasks at 48 per page, supports sorting/filtering/compact view, opens the in-place Kings Club Offer Detail Modal', async () => {
     const survey = buildOffer({
       id: 'smarter:survey',
       provider: 'smarterpoker',
@@ -332,7 +300,9 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     fireEvent.click(searchedCards[0] as HTMLElement);
     const dialog = await screen.findByRole('dialog', { name: 'Galactic Empire Quest' });
     expect(within(dialog).getByText(/Milestone Checklist \(2\)/)).toBeTruthy();
-    expect(within(dialog).getByText(/50% Screen-Out Guarantee/)).toBeTruthy();
+    // A game cannot screen anyone out, so it promises nothing about it.
+    expect(within(dialog).queryByText(/Screened Out/)).toBeNull();
+    expect(within(dialog).getByText('No Player Ratings Yet')).toBeTruthy();
     expect(onAssignOut).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close Task Drawer' }));
 
@@ -351,17 +321,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(screen.getByText('Completed Quiz')).toBeTruthy();
     expect(screen.getByText('+140 Diamonds')).toBeTruthy();
 
-    // Realtime credit celebration toast fires on offerwall_* INSERT and cleans up channel on unmount
-    expect(rtState.lastFilter).toBe('user_id=eq.player-42');
-    await act(async () => {
-      rtState.insertHandler?.({
-        new: { transaction_type: 'offerwall_reward', amount: 1250 },
-      });
-    });
-    expect(await screen.findByText('+1,250 Diamonds Credited!')).toBeTruthy();
-
     unmount();
-    expect(rtState.removedChannels).toBe(2);
   });
 
   it('launches store installs via /api/offerwall/out keeping In-Progress modal open, and routes Hub tasks through inTabLobby.openHub / OPEN_HUB_TAB / location.assign', async () => {
@@ -521,6 +481,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
       estimatedMinutes: 3,
       typicalCreditMinutes: 10,
       rating: 4.9,
+      playerRatingsCount: 6,
       paidMilestones: ['m1'],
       milestones: [
         { id: 'm1', title: 'Complete Round 1', payoutDiamonds: 500 },
@@ -532,19 +493,20 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
       id: 'admantum:slow-quest',
       provider: 'admantum',
       title: 'Long Grind Strategy',
-      image: sharedArt,
+      image: 'https://smarter.poker/images/micro-tasks/treasure-chest-open-glow.webp',
       category: 'games',
       payoutDiamonds: 400,
       estimatedMinutes: 20,
       typicalCreditMinutes: 45,
       rating: 3.9,
+      playerRatingsCount: 6,
       clickUrl: 'https://admantum.com/click/slow-quest',
     });
 
     const fetchMock = vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ ok: true, rating: 4.9, ratingCount: 12 }),
+      json: async () => ({ ok: true, rating: 4.9, playerRatingsCount: 12 }),
     }));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -671,7 +633,6 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(modal.querySelector('img.micro-task-modal__banner')).toBeTruthy();
     expect(within(modal).getByText('Fast Credit')).toBeTruthy();
     expect(within(modal).getByText(/Disable VPNs And Ad-Blockers/i)).toBeTruthy();
-    expect(within(modal).getByText(/50% Screen-Out Guarantee/)).toBeTruthy();
     expect(within(modal).getByLabelText('Paid')).toBeTruthy();
     fireEvent.click(within(modal).getByRole('button', { name: 'Close Task Drawer' }));
 
@@ -699,6 +660,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
         payoutDiamonds: 1500,
         estimatedMinutes: 3,
         rating: 4.8,
+        playerRatingsCount: 6,
         devices: ['ios'],
       }),
       buildOffer({
@@ -709,6 +671,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
         payoutDiamonds: 200,
         estimatedMinutes: 20,
         rating: 3.9,
+        playerRatingsCount: 6,
         devices: ['ios'],
       }),
     ];
@@ -807,7 +770,9 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(document.activeElement).toBe(card);
   });
 
-  it('v5: In Progress milestone bar, Resume banner, and guarded offerwall_ledger live toast', async () => {
+  it('v5: In Progress milestone bar, Resume banner, and a credit read from the feed while a task is open', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const onRefresh = vi.fn();
     const steps = [
       { id: 'm1', title: 'Install', payoutDiamonds: 100 },
       { id: 'm2', title: 'Level 5', payoutDiamonds: 200 },
@@ -852,7 +817,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
             completedOffers: [],
             error: '',
           },
-          onRefresh: vi.fn(),
+          onRefresh,
         })
       )
     );
@@ -870,16 +835,16 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(await screen.findByRole('dialog', { name: 'Multi Step Game' })).toBeTruthy();
     fireEvent.keyDown(document, { key: 'Escape' });
 
-    await act(async () => {
-      rtState.ledgerHandler?.({ new: { offer_id: 'n:1', amount: 500 } });
-    });
-    expect(screen.getByRole('status', { name: 'Rate And Next Best Task' })).toBeTruthy();
+    // The player's own payments are read every minute while a task is open.
+    expect(onRefresh).not.toHaveBeenCalled();
+    await act(async () => void vi.advanceTimersByTime(60_000));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
-  it('v5 source laws: ledger subscription guarded, no Math.random, no iframes, focus trap present', () => {
+  it('v5 source laws: no Math.random, no iframes, focus trap present', () => {
     const menuSrc = readFileSync(join(ROOT, 'src/components/lobby/MicroTasksMenu.tsx'), 'utf8');
     const cardSrc = readFileSync(join(ROOT, 'src/components/lobby/MicroTaskCard.tsx'), 'utf8');
-    expect(menuSrc).toContain("table: 'offerwall_ledger'");
     expect(menuSrc).toContain("event.key === 'Escape'");
     expect(menuSrc).toContain('Resume Your Best In-Progress Task');
     expect(menuSrc).toContain('Show All Devices');

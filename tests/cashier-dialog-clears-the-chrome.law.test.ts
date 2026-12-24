@@ -25,36 +25,62 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { cssDecls, cssRules } from './helpers/cssDecls';
 
 const ROOT = resolve(__dirname, '..');
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf8');
 
-function overlayRule(): string {
-  const css = read('src/pages/CashierTradePage.module.css');
-  const start = css.indexOf('.page .modalOverlay {');
-  expect(start).toBeGreaterThan(-1);
-  return css.slice(start, css.indexOf('}', start) + 1).replace(/\s+/g, ' ');
-}
+/** Splits a shorthand on its top-level spaces, so max( ... ) stays whole. */
+const splitTop = (value: string): string[] => {
+  const parts = [''];
+  let depth = 0;
+  for (const c of value) {
+    if (c === '(') depth += 1;
+    if (c === ')') depth -= 1;
+    if (c === ' ' && depth === 0) parts.push('');
+    else parts[parts.length - 1] += c;
+  }
+  return parts;
+};
+const css = read('src/pages/CashierTradePage.module.css');
+const OVERLAY = '.page .modalOverlay';
 
 describe('a cashier dialog is never under the chrome', () => {
-  it('the overlay reserves the footer live height below the dialog', () => {
-    expect(overlayRule()).toContain('calc(var(--bottom-nav-stack-base, 0px) + 12px)');
+  /* PARSED, NOT SEARCHED (2026-12-24). This took the first rule with the name,
+     so a later rule or a media block could undo it unseen. And it called Confirm
+     "always reachable" because the dialog said max-height and overflow: auto,
+     which was true while Confirm opened below the fold. The real dialogs are now
+     measured by tests/e2e/css/moneyPopupCases.ts. */
+  it('the overlay reserves the header above the dialog and the footer below it', () => {
+    const { padding, position, inset } = cssDecls(css, OVERLAY);
+    expect({ position, inset }).toEqual({ position: 'fixed', inset: '0' });
+    const [top, , bottom] = splitTop(padding);
+    expect(top).toContain('--ca-global-header-height');
+    expect(top).toContain('--ca-in-tab-header-height');
+    expect(bottom).toContain('calc(var(--bottom-nav-stack-base, 0px) + 12px)');
     // A dropped footer publishes 0px; the home indicator is still reserved.
-    expect(overlayRule()).toContain('env(safe-area-inset-bottom, 0px)');
+    expect(bottom).toContain('env(safe-area-inset-bottom, 0px)');
   });
 
-  it('the overlay reserves the header measured height above the dialog', () => {
-    const rule = overlayRule();
-    expect(rule).toContain('--ca-global-header-height');
-    expect(rule).toContain('--ca-in-tab-header-height');
+  it('no other rule or screen size takes that room back', () => {
+    const others = cssRules(css, (s) => /\.modalOverlay(?![\w-])[^ >+~]*$/.test(s)).filter(
+      (rule) => rule.media.length > 0 || !rule.selectors.includes(OVERLAY)
+    );
+    for (const { selectors, decls } of others) {
+      for (const [prop, value] of Object.entries(decls)) {
+        if (!/^(padding|inset|top|bottom)/.test(prop)) continue;
+        // The keyboard layout may move the edges, but only by its own measurements.
+        expect(`${selectors.join()} ${prop}: ${value}`).toMatch(
+          /data-keyboard-viewport='true'\] .*(--cashier-viewport-|--bottom-nav-stack-base)/
+        );
+      }
+    }
   });
 
-  it('the dialog scrolls inside what is left, so Confirm is always reachable', () => {
-    const css = read('src/pages/CashierTradePage.module.css');
-    const start = css.indexOf('.consoleDialog {');
-    const rule = css.slice(start, css.indexOf('}', start) + 1);
-    expect(rule).toMatch(/max-height:\s*100%/);
-    expect(rule).toMatch(/overflow:\s*visible auto/);
+  it('the dialog never grows past the room that is left', () => {
+    const rules = cssRules(css, (s) => s === '.consoleDialog');
+    expect(cssDecls(css, '.consoleDialog')['max-height']).toBe('100%');
+    for (const rule of rules) expect(rule.decls['max-height'] ?? '100%').toBe('100%');
   });
 
   it('the chrome still publishes the heights the overlay reserves', () => {

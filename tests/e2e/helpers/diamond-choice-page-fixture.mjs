@@ -55,7 +55,7 @@ export function diamondChoicePageFixture() {
       DiamondBonusService: `export class BonusRefusal extends Error{};export class BonusUnreadable extends Error{};export const BONUS_SAVED='Your Wager Is Saved. It Finishes By Itself.';
         export const DiamondBonusService={start:async()=>{throw new Error('This Layout Fixture Cannot Wager')}};`,
       DiamondChoiceService: `
-        import {CHOICE_MODE,ROAD_LADDERS,minePrize} from './src/utils/diamondChoiceMath';
+        import {CHOICE_MODE,ROAD_LADDERS,minePrize} from './tests/helpers/choiceLaw/diamondChoiceMath';
         import {diamondBonusMinimum} from './src/utils/diamondBonusPayout';
         const game=new URLSearchParams(location.search).get('game')==='mines'?'mines':'crossing';
         const ROAD=ROAD_LADDERS[CHOICE_MODE.crossing];

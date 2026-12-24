@@ -211,6 +211,10 @@ export function TournamentLobbyModal({
           <TournamentDetails
             tournamentIdOverride={tournamentId}
             suppressAutoOpenTable
+            /* It stays mounted while closed: hidden, it must not keep polling,
+               and the table's own ?tab= and ?watch= are not this lobby's. */
+            isVisible={isOpen}
+            searchOverride=""
             onClose={onClose}
             currentTableId={currentTableId}
             followedPlayer={followedPlayer}
