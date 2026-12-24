@@ -148,6 +148,7 @@ import {
   type CashierWalletType,
   type PromoSource,
 } from './cashierModes';
+import { sendKindLine } from './sendKind';
 import { cashierRecipientBlock } from '../../lib/cashierRoster';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { enumToTitleCase, titleCase } from '../../utils/titleCase';
@@ -571,6 +572,14 @@ export default function WalletCashierModal({
     DESTINATION_LABELS[
       !ownerClaim && spendWallet === 'promo_wallet' && key === 'agent_wallet' ? 'promo_wallet' : key
     ];
+  const sendKind =
+    tab === 'send' && recipient
+      ? sendKindLine({
+          source: spendWallet,
+          destination: shownDestination,
+          toSelf: recipient.user_id === user?.id,
+        })
+      : null;
   const agentClaimTab =
     walletType === 'agent_wallet' &&
     tab === 'claim' &&
@@ -2553,6 +2562,11 @@ export default function WalletCashierModal({
                     {bankTransfer && (
                       <div className={transferStyles.modalTotal}>
                         Total: {fmtMovement(exactRequest)}
+                      </div>
+                    )}
+                    {sendKind && (
+                      <div className="cbc-blurb" data-testid="send-kind">
+                        {sendKind}
                       </div>
                     )}
                     {tab === 'claim' && recipient && !bankTransfer && (
