@@ -18,8 +18,8 @@
  * AnAllInPressCountsAsACall.law.test.ts), and a raise sent anyway is still
  * accepted with its excess returned. `all_in` stays listed where it is a wager
  * (a deep stack's one bet or raise) so an absent `all_in` always means a
- * passive press (HandFuzzer INV-ALLIN-IS-CALL). No-limit and pot-limit menus
- * are unchanged.
+ * passive press (HandFuzzer INV-ALLIN-IS-CALL). No-limit and pot-limit follow
+ * the same menu rule since 2026-12-22 (ARaiseNobodyCanAnswerIsTheCall.law.test.ts).
  */
 import { describe, it, expect } from 'vitest';
 import { HandController } from './HandController.js';
@@ -149,17 +149,17 @@ describe('a fixed-limit menu offers what it executes', () => {
     expect(h.menu(1)).toContain('call');
   });
 
-  it('no-limit is unchanged: a raise is offered against a full all-in nobody can answer', () => {
+  it('no-limit follows the same rule since 2026-12-22: no raise against an all-in nobody can answer', () => {
     const h = hand('nlh', [1000, 10]);
     expect(h.hc.performAction(1, 'raise', 4)).toBe(true);
     expect(h.hc.performAction(2, 'all_in')).toBe(true);
-    expect(h.menu(1)).toEqual(['fold', 'call', 'raise', 'all_in']);
+    expect(h.menu(1)).toEqual(['fold', 'call']);
   });
 
-  it('pot-limit is unchanged: a raise is offered against a full all-in nobody can answer', () => {
+  it('pot-limit follows the same rule since 2026-12-22: no raise against an all-in nobody can answer', () => {
     const h = hand('plo4', [1000, 10]);
     expect(h.hc.performAction(1, 'raise', 4)).toBe(true);
     expect(h.hc.performAction(2, 'all_in')).toBe(true);
-    expect(h.menu(1)).toContain('raise');
+    expect(h.menu(1)).toEqual(['fold', 'call']);
   });
 });

@@ -388,9 +388,9 @@ function exactDisplayEquity(
   ) {
     throw new Error('Invalid exact equity pot eligibility');
   }
-  // Each percentage is equity in the pots THIS player can win, matching the
-  // existing EV consumer's maxWinnable denominator. Different eligibility sets
-  // need not sum to 100% across players.
+  // Each percentage is equity in the pots THIS player can win; the EV consumer
+  // multiplies it by those same pots (handFacts eligiblePotTotal). Different
+  // eligibility sets need not sum to 100% across players.
   const eligibleTotals = hands.map((_, i) =>
     pots.reduce((sum, p) => sum + (p.eligible.includes(i) ? p.amount : 0), 0)
   );

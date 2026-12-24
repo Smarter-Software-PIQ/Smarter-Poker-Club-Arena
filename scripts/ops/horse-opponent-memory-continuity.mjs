@@ -16,7 +16,8 @@
  *                   every hand of 24 h and more, so its bound is ONE_MEMORY_MAX_PLAUSIBLE_HANDS.
  *   C2 FALL IN VIEW the count of one opponent fell between two decisions that read the SAME view (same worker and
  *                   view serial). A view only learns; an emptied view gets a new serial. ZERO TOLERANCE (owner
- *                   order 2026-12-22): any -> ACT.
+ *                   order 2026-12-22): any -> ACT. A fall between two hands that overlap in time (a
+ *                   Lightning pool: the order of the two reads is not known) is counted apart: IN_FLIGHT below.
  *   C3 ONE VIEW     a Horse's decisions inside one hand read more than one view. ZERO TOLERANCE: any -> ACT.
  *   C4 EMPTY VIEWS  the share of decisions that ran on an empty view because a completion was learned after their
  *                   snapshot (`cu`), the hand or context was unknown (`uh`, `uc`) or the view was emptied over
@@ -62,27 +63,47 @@ export const ONE_MEMORY_MAX_PLAUSIBLE_HANDS = 5000;
 /** Hands a mirrored completion may still be missing on another worker. */
 export const CROSS_WORKER_LAG_HANDS = 3;
 
+/**
+ * TWO HANDS THAT OVERLAP IN TIME (2026-12-23, PLO lead-25 worker memory27). In a Lightning pool a player who folds is
+ * dealt into his next hand while the hand he left is still being played, so two hands of one Horse and one opponent
+ * overlap. The record stores no instant per decision: this read orders decisions by their hand's end, so between two
+ * overlapping hands it cannot know which read came first, and a view learns a hand only when it completes while the
+ * stored count includes the hand in progress once that opponent has acted in it. Dec 23, PLO4 cash, 4:00-5:00 PM
+ * Central: 90 falls inside one view of 14,934 same-view reads, all 90 between two hands of one pool that overlapped in
+ * time (87 by 1 to 3 hands and back at the next read; 3 larger, where the hand read "second" had started first and its
+ * decision ran before the view's history window had loaded); Hold'em tournaments (one table per player) 0 of 6,787.
+ * No memory was lost, and C2 read ACT on every cash boot
+ * (docs/horse-root-causes.d/the-memory-read-called-two-overlapping-hands-a-lost-memory.md). A fall is IN FLIGHT when
+ * the previous read's hand is another hand that had not ended when this read's hand started. It is counted apart and
+ * reported with its largest size; every other fall inside one view stays ACT. The worker's own counter
+ * (observer_memory_fell_in_view, opponentMemoryContinuity.ts) sees the real order of decisions and stays the check
+ * for overlapping hands.
+ */
+const IN_FLIGHT = `(ph IS DISTINCT FROM hand_id AND pe IS NOT NULL AND started_at IS NOT NULL AND started_at < pe)`;
+
 export function buildSql(sinceMs, untilMs) {
   const s = new Date(sinceMs).toISOString();
   const u = new Date(untilMs).toISOString();
   const bound = OWN_HISTORY_WINDOW_HANDS + IMPLAUSIBLE_SLACK_HANDS;
   const over = `(CASE WHEN rd.om->>'d' = 'one' THEN rd.n > ${ONE_MEMORY_MAX_PLAUSIBLE_HANDS} ELSE rd.n > ${bound} + coalesce(co.c, 0) END)`;
-  return `WITH r AS MATERIALIZED (SELECT d.hand_id, d.played_at, d.game_variant gv, d.tournament trn, d.decisions, h.players FROM public.ca_horse_decision_records d JOIN public.hand_history h ON h.id = d.hand_id WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz),
+  // The hands are named by key: the read-only session turns nested loops off, and a plain join then walked the whole
+  // hand_history primary key and timed out on any window (2026-12-23; twelve minutes now read in under a second).
+  return `WITH r AS MATERIALIZED (SELECT d.hand_id, d.played_at, d.game_variant gv, d.tournament trn, d.decisions, h.players, h.started_at, h.ended_at FROM public.ca_horse_decision_records d JOIN (SELECT id, players, started_at, ended_at FROM public.hand_history WHERE id = ANY (ARRAY(SELECT d.hand_id FROM public.ca_horse_decision_records d WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz))) h ON h.id = d.hand_id WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz),
 pl AS MATERIALIZED (SELECT r.hand_id, (p->>'seat')::int seat, p->>'userId' uid FROM r, jsonb_array_elements(r.players) p WHERE p->>'seat' ~ '^[0-9]+$'),
 hd AS MATERIALIZED (SELECT hand_id, count(*)::int dealt FROM pl GROUP BY 1),
-e AS MATERIALIZED (SELECT r.hand_id, r.played_at, r.gv, r.trn, hd.dealt, (x->>'o')::int o, (x->>'s')::int s, coalesce((x->>'w')::int, -1) w, x->'om' om, x->'or' orr FROM r JOIN hd USING (hand_id), jsonb_array_elements(r.decisions) x WHERE x ? 'o' AND x ? 's' AND jsonb_typeof(x->'or') = 'array'),
-rd AS MATERIALIZED (SELECT e.hand_id, e.played_at, e.gv, e.trn, e.dealt, e.o, e.s, e.w, e.om, a.uid hid, b.uid oid, (q->>1)::bigint n FROM e JOIN pl a ON a.hand_id = e.hand_id AND a.seat = e.s CROSS JOIN LATERAL jsonb_array_elements(e.orr) q JOIN pl b ON b.hand_id = e.hand_id AND b.seat = (q->>0)::int),
+e AS MATERIALIZED (SELECT r.hand_id, r.played_at, r.started_at, r.ended_at, r.gv, r.trn, hd.dealt, (x->>'o')::int o, (x->>'s')::int s, coalesce((x->>'w')::int, -1) w, x->'om' om, x->'or' orr FROM r JOIN hd USING (hand_id), jsonb_array_elements(r.decisions) x WHERE x ? 'o' AND x ? 's' AND jsonb_typeof(x->'or') = 'array'),
+rd AS MATERIALIZED (SELECT e.hand_id, e.played_at, e.started_at, e.ended_at, e.gv, e.trn, e.dealt, e.o, e.s, e.w, e.om, a.uid hid, b.uid oid, (q->>1)::bigint n FROM e JOIN pl a ON a.hand_id = e.hand_id AND a.seat = e.s CROSS JOIN LATERAL jsonb_array_elements(e.orr) q JOIN pl b ON b.hand_id = e.hand_id AND b.seat = (q->>0)::int),
 pairs AS (SELECT DISTINCT hid, oid FROM rd),
 co AS MATERIALIZED (SELECT a.uid hid, b.uid oid, r.gv, r.trn, hd.dealt, count(*)::int c FROM r JOIN hd USING (hand_id) JOIN pl a USING (hand_id) JOIN pl b ON b.hand_id = a.hand_id AND b.uid <> a.uid JOIN pairs k ON k.hid = a.uid AND k.oid = b.uid GROUP BY 1, 2, 3, 4, 5),
 c1 AS (SELECT count(*) reads, count(*) FILTER (WHERE ${over}) implausible, count(DISTINCT (rd.hand_id, rd.o)) FILTER (WHERE ${over}) implausible_decisions, coalesce(max(rd.n), 0) max_count FROM rd LEFT JOIN co ON co.hid = rd.hid AND co.oid = rd.oid AND co.gv = rd.gv AND co.trn = rd.trn AND co.dealt = rd.dealt),
-v AS (SELECT rd.*, (om->>'v')::bigint vs, lag(n) OVER (PARTITION BY w, (om->>'v'), hid, oid ORDER BY played_at, o) pn FROM rd WHERE om ? 'v' AND (om->>'v')::bigint > 0),
-c2 AS (SELECT count(*) FILTER (WHERE pn IS NOT NULL) same_view_reads, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn) falls, count(*) FILTER (WHERE pn IS NOT NULL AND n * 2 < pn) falls_under_half FROM v),
+v AS (SELECT rd.*, (om->>'v')::bigint vs, lag(n) OVER wv pn, lag(ended_at) OVER wv pe, lag(hand_id) OVER wv ph FROM rd WHERE om ? 'v' AND (om->>'v')::bigint > 0 WINDOW wv AS (PARTITION BY w, (om->>'v'), hid, oid ORDER BY played_at, o)),
+c2 AS (SELECT count(*) FILTER (WHERE pn IS NOT NULL) same_view_reads, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn AND NOT ${IN_FLIGHT}) falls, count(*) FILTER (WHERE pn IS NOT NULL AND n * 2 < pn AND NOT ${IN_FLIGHT}) falls_under_half, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn AND ${IN_FLIGHT}) falls_in_flight, coalesce(max(pn - n) FILTER (WHERE pn IS NOT NULL AND n < pn AND ${IN_FLIGHT}), 0) max_fall_in_flight FROM v),
 hv AS (SELECT hand_id, s, count(DISTINCT om->>'v') nv FROM e WHERE om ? 'v' GROUP BY 1, 2),
 c3 AS (SELECT count(*) horse_hands, count(*) FILTER (WHERE nv > 1) many_views FROM hv),
 nx AS (SELECT rd.n, rd.dealt, rd.om, lag(n) OVER w1 pn, lag(dealt) OVER w1 pd, rd.w, lag(rd.w) OVER w1 pw, lag(om->>'v') OVER w1 pv FROM rd WINDOW w1 AS (PARTITION BY hid, oid, gv, trn ORDER BY played_at, o)),
 c4 AS (SELECT count(*) FILTER (WHERE pn IS NOT NULL AND n < pn) falls_all, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn AND (w = pw OR pn - n > ${CROSS_WORKER_LAG_HANDS})) falls_beyond_lag, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn AND dealt <> pd) falls_at_dealt_change, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn AND dealt <> pd AND (CASE WHEN dealt <= 2 THEN 0 WHEN dealt <= 5 THEN 1 ELSE 2 END) = (CASE WHEN pd <= 2 THEN 0 WHEN pd <= 5 THEN 1 ELSE 2 END)) falls_same_class, count(*) FILTER (WHERE pn IS NOT NULL AND n < pn AND om ? 'v' AND (om->>'v') IS DISTINCT FROM pv) falls_at_new_view FROM nx),
 ds AS (SELECT coalesce(jsonb_object_agg(d, c), '{}'::jsonb) by_disposition FROM (SELECT coalesce(om->>'d', 'none') d, count(*) c FROM e GROUP BY 1) t)
-SELECT jsonb_build_object('hands', (SELECT count(*) FROM r), 'decisions', (SELECT count(*) FROM e), 'with_om', (SELECT count(*) FROM e WHERE om ? 'v'), 'reads', c1.reads, 'implausible', c1.implausible, 'implausible_decisions', c1.implausible_decisions, 'max_count', c1.max_count, 'same_view_reads', c2.same_view_reads, 'falls_in_view', c2.falls, 'falls_in_view_under_half', c2.falls_under_half, 'horse_hands', c3.horse_hands, 'many_views', c3.many_views, 'falls_all', c4.falls_all, 'falls_beyond_lag', c4.falls_beyond_lag, 'falls_at_dealt_change', c4.falls_at_dealt_change, 'falls_same_class', c4.falls_same_class, 'falls_at_new_view', c4.falls_at_new_view, 'by_disposition', ds.by_disposition) AS continuity FROM c1, c2, c3, c4, ds`;
+SELECT jsonb_build_object('hands', (SELECT count(*) FROM r), 'decisions', (SELECT count(*) FROM e), 'with_om', (SELECT count(*) FROM e WHERE om ? 'v'), 'reads', c1.reads, 'implausible', c1.implausible, 'implausible_decisions', c1.implausible_decisions, 'max_count', c1.max_count, 'same_view_reads', c2.same_view_reads, 'falls_in_view', c2.falls, 'falls_in_view_under_half', c2.falls_under_half, 'falls_in_view_in_flight', c2.falls_in_flight, 'max_fall_in_flight', c2.max_fall_in_flight, 'horse_hands', c3.horse_hands, 'many_views', c3.many_views, 'falls_all', c4.falls_all, 'falls_beyond_lag', c4.falls_beyond_lag, 'falls_at_dealt_change', c4.falls_at_dealt_change, 'falls_same_class', c4.falls_same_class, 'falls_at_new_view', c4.falls_at_new_view, 'by_disposition', ds.by_disposition) AS continuity FROM c1, c2, c3, c4, ds`;
 }
 
 const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
@@ -100,6 +121,8 @@ export function judge(counts, { min = 2000, zeroFalls = false } = {}) {
     sameViewReads: num(counts?.same_view_reads),
     fallsInView: num(counts?.falls_in_view),
     fallsInViewUnderHalf: num(counts?.falls_in_view_under_half),
+    fallsInViewInFlight: num(counts?.falls_in_view_in_flight),
+    maxFallInFlight: num(counts?.max_fall_in_flight),
     horseHands: num(counts?.horse_hands),
     manyViews: num(counts?.many_views),
     fallsAll: num(counts?.falls_all),
@@ -182,6 +205,7 @@ export function formatText(j, { sinceMs, untilMs }) {
     ),
     '',
     `Counts that fell between two reads of one opponent by one Horse in one game: ${j.fallsAll} (${pct(j.fallsAll, j.reads)} of reads); at a change of dealt count ${j.fallsAtDealtChange} (inside one table-size class ${j.fallsSameClass}); with a new view ${j.fallsAtNewView}.`,
+    `Falls inside one view between two hands that overlapped in time (a Lightning pool: the order of the two reads is not known; counted apart from C2): ${j.fallsInViewInFlight}, the largest by ${j.maxFallInFlight} hands.`,
     `Decisions by view disposition: ${
       Object.entries(j.byDisposition)
         .sort((a, b) => num(b[1]) - num(a[1]))

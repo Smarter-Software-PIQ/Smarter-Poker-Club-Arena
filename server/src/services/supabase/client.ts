@@ -18,7 +18,12 @@ import { resolveClientTimeoutMs } from '../cashAccountingBatchBudget.js';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { reportError } from '../errorReporter.js';
 import { stampOwnedDataActorHeaders } from './dataActorContext.js';
-import { bindToProcessRoot, currentTournamentIdOrNull } from './dataActorContext.js';
+import {
+  bindToProcessRoot,
+  currentTournamentDataAuthority,
+  currentTournamentIdOrNull,
+} from './dataActorContext.js';
+import { tournamentLaneCoordinator } from './tournamentLaneCoordinator.js';
 import { bindRealtimeCallbacksToRegistration } from './realtimeCallbackContext.js';
 import { observeFenceInResponse } from './tournamentManagerFence.js';
 import { measureLightningFoldFetch } from '../../lightning/LightningFoldTiming.js';
@@ -594,6 +599,7 @@ function createBoundedServiceClient(
             bounded && eventKey === null && isInBackgroundDbLane()
               ? (currentBackgroundDbLaneSource() ?? 'background')
               : null;
+          let laneRelease: (() => void) | null = null;
           let permit: EventDbPermit | null = null;
           let backgroundPermit: BackgroundDbPermit | null = null;
           let cashServiceAttempt: CashAndServiceDbAttempt | null = null;
@@ -607,10 +613,26 @@ function createBoundedServiceClient(
             callerSignal?.addEventListener('abort', onAbort, { once: true });
             callerSignal?.throwIfAborted();
             if (eventKey !== null) {
+              const isTmActor = currentTournamentDataAuthority() !== null;
+              const lanePriority = tournamentLaneCoordinator.classifyTransportRpc(
+                eventKey,
+                attemptInput,
+                isTmActor
+              );
+              if (lanePriority !== null) {
+                const admittedLane = tournamentLaneCoordinator.acquireFromTransport(
+                  eventKey,
+                  lanePriority,
+                  ctl.signal
+                );
+                laneRelease = admittedLane instanceof Promise ? await admittedLane : admittedLane;
+              }
               const admitted = eventDatabaseBulkhead.acquire(
                 eventKey,
                 ctl.signal,
-                eventDbAdmissionPriority(attemptInput, getEventDbPriorityOverride()),
+                lanePriority === 0
+                  ? 'high'
+                  : eventDbAdmissionPriority(attemptInput, getEventDbPriorityOverride()),
                 classifyEventDbConcurrencyLane(attemptInput)
               );
               // Under the bound the permit is returned synchronously: no await.
@@ -695,6 +717,37 @@ function createBoundedServiceClient(
               } else {
                 authoritativeHeaders = stampOwnedDataActorHeaders(headers);
               }
+              if (!actorToken && !replacementSubject) {
+                const rawMethod = (
+                  init.method ??
+                  (typeof Request !== 'undefined' && attemptInput instanceof Request
+                    ? attemptInput.method
+                    : 'GET')
+                ).toUpperCase();
+                if (rawMethod === 'POST' || rawMethod === 'PATCH' || rawMethod === 'DELETE') {
+                  try {
+                    const reqUrl = new URL(
+                      typeof Request !== 'undefined' && attemptInput instanceof Request
+                        ? attemptInput.url
+                        : String(attemptInput)
+                    );
+                    if (
+                      reqUrl.pathname.startsWith('/rest/v1/') &&
+                      !reqUrl.pathname.startsWith('/rest/v1/rpc/') &&
+                      !reqUrl.searchParams.has('select')
+                    ) {
+                      const existingPrefer = authoritativeHeaders.get('Prefer');
+                      if (!existingPrefer) {
+                        authoritativeHeaders.set('Prefer', 'return=minimal');
+                      } else if (!/(?:^|[,\s])return=/i.test(existingPrefer)) {
+                        authoritativeHeaders.set('Prefer', `${existingPrefer},return=minimal`);
+                      }
+                    }
+                  } catch {
+                    /* non-URL test fixture input leaves headers unchanged */
+                  }
+                }
+              }
               const dispatcher = resolveSupabaseKeepAliveDispatcher();
               const req = fetch(attemptInput, {
                 ...init,
@@ -762,6 +815,7 @@ function createBoundedServiceClient(
             clearTimeout(t);
             callerSignal?.removeEventListener('abort', onAbort);
             if (permit) eventDatabaseBulkhead.release(permit, eventOutcome);
+            if (laneRelease) laneRelease();
             if (backgroundPermit)
               backgroundDatabaseBulkhead.release(backgroundPermit, backgroundAnswered);
             if (cashServiceAttempt) {
@@ -776,7 +830,29 @@ function createBoundedServiceClient(
         };
 
         const RETRYABLE = new Set(['PGRST001', 'PGRST002', 'PGRST003']);
-        const DELAYS_MS = [300, 1200];
+        const MAX_RETRIES = 2;
+        const retryJitterMs = (retryAttempt: number): number =>
+          retryAttempt === 0
+            ? 150 + Math.floor(Math.random() * 350)
+            : 600 + Math.floor(Math.random() * 1200);
+        const retryCallerSignal =
+          init.signal ??
+          (typeof Request !== 'undefined' && input instanceof Request ? input.signal : undefined);
+        const sleepWithSignal = (waitMs: number): Promise<void> => {
+          retryCallerSignal?.throwIfAborted();
+          return new Promise<void>((resolve, reject) => {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const onAbortRetry = () => {
+              if (timer !== undefined) clearTimeout(timer);
+              reject(retryCallerSignal!.reason);
+            };
+            timer = setTimeout(() => {
+              retryCallerSignal?.removeEventListener('abort', onAbortRetry);
+              resolve();
+            }, waitMs);
+            retryCallerSignal?.addEventListener('abort', onAbortRetry, { once: true });
+          });
+        };
         let attempt = 0;
         for (;;) {
           const resp = await attemptOnce();
@@ -785,7 +861,7 @@ function createBoundedServiceClient(
           // still returned so the caller's own error handling runs once.
           if (resp.status === 403 && !replacementSubject) await observeFenceInResponse(resp);
           recordDbResponseStatus(resp.status);
-          if (resp.status !== 503 || attempt >= DELAYS_MS.length) return resp;
+          if (resp.status !== 503 || attempt >= MAX_RETRIES) return resp;
           let code: unknown;
           try {
             code = ((await resp.clone().json()) as { code?: unknown } | null)?.code;
@@ -793,7 +869,7 @@ function createBoundedServiceClient(
             return resp;
           }
           if (typeof code !== 'string' || !RETRYABLE.has(code)) return resp;
-          await new Promise((r) => setTimeout(r, DELAYS_MS[attempt] + Math.random() * 200));
+          await sleepWithSignal(retryJitterMs(attempt));
           attempt++;
         }
       },
@@ -954,7 +1030,11 @@ async function executePrivateRecordTopicAllowed(token: string, topic: string): P
           ? (parsed as { code?: unknown }).code
           : undefined;
       if (typeof code === 'string' && RETRYABLE.has(code)) {
-        await new Promise((r) => setTimeout(r, DELAYS_MS[attempt] + Math.random() * 200));
+        const waitMs =
+          attempt === 0
+            ? 150 + Math.floor(Math.random() * 350)
+            : 600 + Math.floor(Math.random() * 1200);
+        await new Promise((r) => setTimeout(r, waitMs));
         continue;
       }
     }

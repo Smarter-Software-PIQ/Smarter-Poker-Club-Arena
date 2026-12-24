@@ -96,6 +96,8 @@ export interface CrashCurveProps {
   cashoutCents: number | null;
   crashCents?: number | null;
   autoCashoutCents: number | null;
+  /** A sealed game (wheel contract 7) plays itself out: the player has no move, so none is named. */
+  playOut?: boolean;
   /**
    * A multiplier the page holds still while the round is open (its cash-out
    * request is pending). The hero prints exactly this. Absent, the hero prints
@@ -148,8 +150,15 @@ export function floorCents(
 function wouldHaveGone(
   cashoutCents: number,
   crashCents: number,
-  capCents: number
+  capCents: number,
+  playOut = false
 ): { title: string; figure: string; sub: string } {
+  if (playOut)
+    return {
+      title: 'Your Flight Stopped At',
+      figure: tickerLabel(crashCents),
+      sub: crashCents >= capCents ? 'The Most This Game Pays' : 'Prize Paid',
+    };
   if (cashoutCents >= capCents)
     return {
       title: `Booked At The ${tickerLabel(capCents)} Max`,
@@ -1472,7 +1481,8 @@ export default function CrashCurve(props: CrashCurveProps) {
       ? wouldHaveGone(
           props.cashoutCents ?? 100,
           props.crashCents ?? props.finalCents ?? 100,
-          props.capCents
+          props.capCents,
+          props.playOut
         )
       : null;
   return (
@@ -1532,7 +1542,7 @@ export default function CrashCurve(props: CrashCurveProps) {
           </button>
         )}
         <div className={styles.launchLine} data-attract="launch-line" aria-hidden="true" />
-        {reveal && props.cashoutCents != null && (
+        {reveal && props.cashoutCents != null && !props.playOut && (
           <p className={styles.bookedFlight} data-booked-flight="">
             Booked At <strong>{tickerLabel(props.cashoutCents)}</strong>
           </p>

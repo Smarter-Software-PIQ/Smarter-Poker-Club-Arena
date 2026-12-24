@@ -2521,6 +2521,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
                 await pending;
                 if (this.postHandTasksPromise === pending) break;
               }
+              await this.awaitInFlightChipContinuity();
               if (this.isTournamentTable()) return stale();
               // A reserved seat can be absent from the in-memory roster. Do
               // not let that fallback bypass the Horse profit floor. Wait for
@@ -2769,6 +2770,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
           // Lightning anchor's count moves at every Lightning settlement (a
           // database trigger), which this engine's mirror does not see, so it
           // is read fresh first.
+          await this.awaitInFlightChipContinuity();
           if (
             !opts.forced &&
             (this.isLightningAnchorNow() ||

@@ -455,6 +455,14 @@
   text-transform: none;
 }
 
+/* The console's copy is sized to its console (cqw). This panel is drawn on the
+   body, outside every console, where the same rule measures the whole window:
+   47px at 1280 wide. Inside the panel it reads at the panel's own size. */
+.ca-tutorial-popup .ca-tutorial-popup__details .sc-copy {
+  margin: 0 0 8px;
+  font: inherit;
+}
+
 .ca-tutorial-popup[hidden] {
   display: none !important;
 }

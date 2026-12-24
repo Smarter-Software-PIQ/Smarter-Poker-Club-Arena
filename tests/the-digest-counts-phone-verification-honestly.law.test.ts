@@ -78,7 +78,7 @@ describe('Club Arena offers Verify Your Phone Number to every unverified player'
     'utf8'
   );
   it('reads phone_verified with the profile and shows Verify Your Phone Number right under the profile card while unverified', () => {
-    expect(menu).toMatch(/is_vip, tier, role, phone_verified`/);
+    expect(menu).toMatch(/is_vip, vip_tier, vip_expires_at, role, phone_verified`/);
     expect(menu).toMatch(/setPhoneUnverified\(data\.phone_verified !== true\);/);
     expect(menu).toMatch(/\{phoneUnverified && !IS_NATIVE_BUILD && \(/);
     expect(menu).toMatch(/tc\('Verify Your Phone Number'\)/);

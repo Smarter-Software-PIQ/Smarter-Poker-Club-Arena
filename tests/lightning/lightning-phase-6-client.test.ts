@@ -324,13 +324,14 @@ describe('lobby card states', () => {
     const legacy = cashEntry(row({}));
     expect({ ...legacy, raw: null }).toEqual({ ...e, raw: null });
   });
-  it('a Lightning card says LIGHTNING LIVE, its pool count and status, and Join Lightning', () => {
+  it('a Lightning card says LIGHTNING LIVE, its players, and Join Lightning', () => {
     const e = cashEntry(row({ cluster_mode: 'lightning', cluster_lightning: st(40) }));
     expect(e.rules[0]).toMatchObject({
       key: 'lightning_live',
       label: 'LIGHTNING LIVE',
-      detail: 'HOT',
     });
+    // The pool's status is internal (Dan, 2026-12-23): the card never says it.
+    expect(e.rules[0].detail).toBeUndefined();
     expect(e.players).toBe(40);
     expect(e.capacity).toBe(0);
     expect(e.game?.lightning).toEqual({ players: 40, status: 'HOT' });

@@ -381,6 +381,7 @@ export class HandController {
   }
 
   private emit(event: HandEvent): void {
+    this.stateRevision++;
     // Late runout callbacks must not distribute an already completed pot again.
     if (event.type === 'HAND_COMPLETE') this.handCompleted = true;
     for (const handler of this.eventHandlers) {
@@ -416,6 +417,7 @@ export class HandController {
    * If invalid, logs warning but still sets stage (defensive — don't break game).
    */
   private transitionStage(newStage: HandStage): void {
+    this.stateRevision++;
     const fsmState = HandController.STAGE_TO_FSM[newStage];
     if (fsmState) {
       this.handFSM.transition(fsmState);
@@ -567,6 +569,24 @@ export class HandController {
     if (live.length !== 1 || allIn.length === 0) return false;
     const mine = live[0].bet ?? 0;
     return allIn.every((p) => (p.bet ?? 0) <= mine + 0.005);
+  }
+
+  /** True when every other player still in the hand is all in: nobody can answer a bet or a raise. */
+  private noOpponentCanRespond(player: SeatPlayer): boolean {
+    return !this.getActivePlayers().some((p) => p.seat !== player.seat && !p.is_all_in);
+  }
+
+  /**
+   * THE PRICE AGAINST A SHORT ALL-IN BLIND (2026-12-22, hand fcd0a0e5). A blind posted short leaves the bet level at
+   * the full blind, for everyone behind it who can still bet. Once nobody else can bet, that level is owed to nobody:
+   * the seat to act plays only for the chips the all-in players put in (the small blind had 25 in, the big blind was
+   * all in for 28 of 50, and the seat was asked for 25 to win what 3 covers). The level comes down to the deepest
+   * live bet before the turn is offered, so the price, the menu and the call are all the real ones.
+   */
+  private settleBetLevelNobodyCanAnswer(player: SeatPlayer): void {
+    if (!this.noOpponentCanRespond(player)) return;
+    const deepest = Math.max(...this.getActivePlayers().map((p) => p.bet ?? 0));
+    if (deepest < this.state.currentBet - 0.005) this.state.currentBet = deepest;
   }
 
   /**
@@ -1321,6 +1341,23 @@ export class HandController {
       }
       if (!validateAction(passive, undefined, player.stack, bettingState).valid) return false;
       effAction = passive;
+      effAmount = undefined;
+    }
+    // A RAISE NOBODY CAN ANSWER IS THE CALL (2026-12-22, no-limit and pot-limit). Every other live player is all in,
+    // so the chips over the call were always returned uncalled. The menu no longer offers it; one that arrives anyway
+    // (a press from an old view) runs as the call it is, and is recorded as one. It used to be recorded as `all_in` or
+    // `raise`: of 555 such calls before the flop, 547 carried a 3-bet or 4-bet flag in the results rows (3 in 100 of
+    // the all-ins that were a call for less do). The chips end where they ended before. All-in-or-fold keeps its one
+    // wager; fixed limit keeps the execution its own law pins.
+    if (
+      (effAction === 'raise' ||
+        effAction === 'bet' ||
+        (effAction === 'all_in' && player.stack > bettingState.toCall + 0.005)) &&
+      !isFixedLimitVariant(this.config.gameVariant) &&
+      !(this.config.allInOrFold && this.state.stage === 'preflop') &&
+      this.noOpponentCanRespond(player)
+    ) {
+      effAction = bettingState.toCall > 0 ? 'call' : 'check';
       effAmount = undefined;
     }
     action = effAction;
@@ -3700,6 +3737,7 @@ export class HandController {
       this.advanceStage();
       return;
     }
+    this.settleBetLevelNobodyCanAnswer(player);
     const availableActions = this.getAvailableActions(player);
     this.emit({ type: 'TURN_CHANGE', seat: this.state.currentPlayerSeat, availableActions });
   }
@@ -3723,14 +3761,11 @@ export class HandController {
     const wagersCapped =
       isFixed &&
       isFixedLimitCapped(this.state.actionHistory, this.state.stage, this.streetBetSize());
-    // 2026-11-15 (fixed limit): a raise needs someone to answer it. When every
-    // other live player is already all in, a fixed-limit raise is only an
-    // uncalled excess returned at once, so it is not offered. performAction
-    // still accepts it (the excess comes back exactly as before); only the
-    // menu stops advertising a move nobody can respond to. No-limit and
-    // pot-limit menus are unchanged.
-    const noOpponentCanRespond =
-      isFixed && !this.getActivePlayers().some((p) => p.seat !== player.seat && !p.is_all_in);
+    // A raise needs someone to answer it (fixed limit 2026-11-15; every structure 2026-12-22). When every other
+    // live player is already all in, a raise is only an uncalled excess returned at once, so it is not offered.
+    // No-limit and pot-limit went on offering it until 2026-12-22: 754 times in 18 days of hands with a person a
+    // seat took it, and the record and every statistic then read the call of an all-in as a raise.
+    const noOpponentCanRespond = this.noOpponentCanRespond(player);
     if (toCall === 0) {
       actions.push('check');
 
@@ -3789,9 +3824,11 @@ export class HandController {
     // as a wager (a deep stack's one bet or raise to the street's ceiling,
     // including into opponents who are all all in, where the excess is
     // returned): an absent all_in must mean the press is passive, which is
-    // what HandFuzzer INV-ALLIN-IS-CALL holds every structure to. Pot-limit
-    // and no-limit are unchanged, and performAction still executes a pressed
-    // ALL IN exactly as before.
+    // what HandFuzzer INV-ALLIN-IS-CALL holds every structure to.
+    //
+    // 2026-12-22 (no-limit and pot-limit): with nobody left who can answer,
+    // all_in is listed only where the stack does not cover the call. A press
+    // that covers it executes as the call (performBettingAction).
     if (player.stack > 0) {
       // 2026-08-23: probe through the SAME clamp performAction uses, so the
       // menu and the rule cannot drift apart — that drift is exactly what the
@@ -3802,8 +3839,11 @@ export class HandController {
       const raisesBet =
         probe.action === 'raise' ||
         (probe.action === 'all_in' && player.stack > bettingState.toCall + 0.005);
+      const wagersAtNobody =
+        !isFixed && noOpponentCanRespond && (raisesBet || probe.action === 'bet');
       const legal =
         validateAction(probe.action, probe.amount, player.stack, bettingState).valid &&
+        !wagersAtNobody &&
         (!raisesBet || this.canReopenBetting(player));
       const fixedLimitButtonOnlyCalls =
         isFixed && (probe.action === 'call' || probe.action === 'check');
@@ -4129,17 +4169,77 @@ export class HandController {
     };
   }
 
+  private stateRevision = 0;
+  private cachedRecoverySerialization: {
+    readonly revision: number;
+    readonly fingerprint: string;
+    readonly json: string;
+  } | null = null;
+
+  private bumpStateRevision(): void {
+    this.stateRevision++;
+    this.cachedRecoverySerialization = null;
+  }
+
+  private recoveryPayloadHasBigInt(value: unknown): boolean {
+    if (typeof value === 'bigint') return true;
+    if (value === null || typeof value !== 'object') return false;
+    if (Array.isArray(value)) return value.some((item) => this.recoveryPayloadHasBigInt(item));
+    for (const v of Object.values(value as Record<string, unknown>)) {
+      if (this.recoveryPayloadHasBigInt(v)) return true;
+    }
+    return false;
+  }
+
   serializeRecoveryState(): string {
     if (this.boardDealtOutsideState)
       throw new Error('Hand Recovery Requires The External Runout Original');
-    const { deck: _deck, ...state } = this.state;
+    const remainingDeck = this.getRemainingDeck();
+    const s = this.state;
+    let playerFingerprint = '';
+    for (let i = 0; i < s.players.length; i++) {
+      const p = s.players[i]!;
+      playerFingerprint += `${p.stack}:${p.bet}:${p.totalInvested}:${p.is_folded ? 1 : 0}:${p.is_all_in ? 1 : 0}:${p.cards.length};`;
+    }
+    const fingerprint = [
+      this.handStarted ? 1 : 0,
+      this.handCompleted ? 1 : 0,
+      this.handFSM.state,
+      s.stage,
+      s.pot,
+      s.currentBet,
+      s.currentPlayerSeat,
+      s.dealerSeat,
+      s.actionHistory.length,
+      s.communityCards.length,
+      s.communityCards2?.length ?? 0,
+      s.communityCards3?.length ?? 0,
+      s.pots.length,
+      remainingDeck.length,
+      this.riverRecoveryWithoutDeck ? 1 : 0,
+      this.riverCalled.size,
+      this.pineappleDiscardsRemaining.size,
+      this.pineappleKnownDeadCards.size,
+      this.preparedPineappleRunoutDiscards?.flopKey ?? '',
+      this.activeBoardCount,
+      this.allInShowdownLocked ? 1 : 0,
+      this.allInRunoutWitness ? 1 : 0,
+      this.pendingWinnersByBoard ? 1 : 0,
+      this.pendingPerPotAwards ? 1 : 0,
+      playerFingerprint,
+    ].join('|');
+    const cached = this.cachedRecoverySerialization;
+    if (cached && cached.revision === this.stateRevision && cached.fingerprint === fingerprint) {
+      return cached.json;
+    }
+    const { deck: _deck, ...state } = s;
     const recoveryPayload = {
       version: 1,
       handStarted: this.handStarted,
       handCompleted: this.handCompleted,
       config: this.config,
       state,
-      deck: this.getRemainingDeck(),
+      deck: remainingDeck,
       deckAvailability: this.riverRecoveryWithoutDeck ? 'unused_after_river' : 'complete',
       riverCalled: [...this.riverCalled],
       pineappleDiscardsRemaining: [...this.pineappleDiscardsRemaining],
@@ -4164,16 +4264,29 @@ export class HandController {
     // §25.5.2.2, native JSON.stringify throws TypeError if any bigint primitive
     // is encountered (unless BigInt.prototype.toJSON was installed), falling
     // back seamlessly to the exact recoveryBigInt replacer.
+    let json: string;
     if (!('toJSON' in BigInt.prototype)) {
       try {
-        return JSON.stringify(recoveryPayload);
+        json = JSON.stringify(recoveryPayload);
       } catch {
-        // Fall through to BigInt-tagging replacer (or rethrow non-BigInt failures identically).
+        if (!this.recoveryPayloadHasBigInt(recoveryPayload)) {
+          throw new Error('Hand Recovery State Serialization Failed');
+        }
+        json = JSON.stringify(recoveryPayload, (_key, value) =>
+          typeof value === 'bigint' ? { recoveryBigInt: value.toString() } : value
+        );
       }
+    } else {
+      json = JSON.stringify(recoveryPayload, (_key, value) =>
+        typeof value === 'bigint' ? { recoveryBigInt: value.toString() } : value
+      );
     }
-    return JSON.stringify(recoveryPayload, (_key, value) =>
-      typeof value === 'bigint' ? { recoveryBigInt: value.toString() } : value
-    );
+    this.cachedRecoverySerialization = {
+      revision: this.stateRevision,
+      fingerprint,
+      json,
+    };
+    return json;
   }
 
   static fromRecoveryState(
