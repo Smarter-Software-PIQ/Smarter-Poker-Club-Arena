@@ -4006,6 +4006,7 @@ export class LightningHandHost {
         stacksBefore: new Map(participants.map((p) => [p.playerId, p.stackBefore])),
         allInRunoutWitness: this.hc?.getAllInRunoutWitness() ?? null,
         allInEquity: this.runoutEquityHand === this.handNumber ? this.runoutEquity : null,
+        pots: state.pots.map((p) => ({ amount: p.amount, eligible: p.eligiblePlayers })),
         winners: this.winners,
         actions: this.actions,
         participants,
