@@ -139,6 +139,18 @@ for (const [size, width, height] of SIZES) {
         await expect(start).toBeEnabled({ timeout: 30_000 });
         await expect(page.locator('[data-sealed-promise]')).toHaveText(`Pays 1.5x Up To ${g.top}`);
         await expect(page.getByRole('button', { name: /Book The Win|Cash Out/ })).toHaveCount(0);
+        // No lit face of the dashboard is empty, and nothing says the game is worth zero.
+        const bays = page.locator('[data-game-actions] dl > div');
+        const middle = { crossing: /^Street0 Of \d+$/, crash: /^ClimbReady$/ }[g.path];
+        await expect(bays).toHaveCount(middle ? 5 : 4);
+        if (middle) {
+          await expect(bays.nth(4)).toHaveText(middle);
+          const [bay, press] = [await bays.nth(4).boundingBox(), await start.boundingBox()];
+          expect(bay!.y + bay!.height).toBeLessThanOrEqual(press!.y + 2);
+        } else {
+          await expect(page.getByText('Pays At Least (1.50x)')).toBeVisible();
+          await expect(page.getByText(/Total Profit/)).toHaveCount(0);
+        }
         await page.waitForTimeout(1200);
         await shot(page, `${size}-${g.play}-1-ready`);
         await leave(page, '/clubs/fixture/diamond-games');
@@ -159,8 +171,20 @@ for (const [size, width, height] of SIZES) {
         }
         await page.waitForTimeout(g.path === 'crash' ? 5300 : g.play.includes('_') ? 1900 : 4500);
         await shot(page, `${size}-${g.play}-2-playing`);
+        // One frame, two readouts, one street: the dashboard never trails the scene.
+        if (g.path === 'crossing') {
+          const [said, bay] = await page.evaluate(() => [
+            document.querySelector('[data-phase] > div')?.textContent ?? '',
+            document.querySelectorAll('[data-game-actions] dl > div')[4]?.textContent ?? '',
+          ]);
+          const street = /Street (\d+)/.exec(said)?.[1] ?? '0';
+          expect(bay, said).toMatch(new RegExp(`^Street${street} Of `));
+        }
         const receipt = page.getByRole('dialog');
         await expect(receipt).toBeVisible({ timeout: 40_000 });
+        // Read before the pictures: the receipt goes back to the wheel by itself.
+        if (g.path === 'crossing') await expect(bays.nth(4)).toHaveText(/^Street[1-9]\d* Of \d+$/);
+        if (g.path === 'crash') await expect(bays.nth(4)).toHaveText(/^Climb\d+\.\d\dx$/);
         await expect(receipt).toContainText(g.chips);
         await page.waitForTimeout(900);
         await shot(page, `${size}-${g.play}-3-paid`);
@@ -319,3 +343,42 @@ test.describe('when something fails', () => {
     await expect.poll(() => routeOf(page)).toBe('/clubs/fixture/diamond-games');
   });
 });
+
+/* THE WAY BACK. If the release is ever returned to contract 6, its answers carry no odds
+   either, so the real pages have to open the wheel, take the spin and play the game it wins
+   from exactly what the rolled back functions answered (recorded by the SQL proof diamond-spins-send-no-odds). */
+for (const [game, first] of [
+  ['mines', 'Tile 1'],
+  ['crossing', /^(Start|Cross Street 1)/],
+] as const)
+  test(`after the way back to contract 6 a player spins, wins ${game}, plays it and is paid`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, '/clubs/fixture/wheel', { wayBack: game });
+    const spin = page.getByRole('button', { name: /^Spin/ }).first();
+    await expect(spin).toBeEnabled({ timeout: 30_000 });
+    await spin.click();
+    const play = page.getByRole('button', { name: /^Play / }).first();
+    await expect(play).toBeEnabled({ timeout: 60_000 });
+    await shot(page, `way-back-${game}-won`);
+    await play.click();
+    await expect.poll(() => routeOf(page)).toContain(`/${game}`);
+    const move = page
+      .getByRole('button', { name: first, exact: typeof first === 'string' })
+      .first();
+    await expect(move).toBeEnabled({ timeout: 30_000 });
+    await move.click();
+    const book = page.getByRole('button', { name: /^Book The Win For 1\.55 Chips/ });
+    await expect(book).toBeEnabled({ timeout: 30_000 });
+    await shot(page, `way-back-${game}-playing`);
+    await book.click();
+    // The receipt is shown as soon as it lands, and the wheel follows it by itself.
+    await expect(page.getByText(/1\.55/).filter({ visible: true }).first()).toBeVisible();
+    await shot(page, `way-back-${game}-paid`);
+    await expect
+      .poll(async () => (await c7(page)).sent.filter((n) => n === 'fn_choice_act').length)
+      .toBe(2);
+    expect((await c7(page)).opened).toBe(1);
+    await expect.poll(() => routeOf(page), { timeout: 30_000 }).toContain('/wheel');
+  });

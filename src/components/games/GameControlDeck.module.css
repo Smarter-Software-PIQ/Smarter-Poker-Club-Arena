@@ -281,6 +281,18 @@
 .crossing .metrics > div:nth-child(2) {
   inset: 62% 8% 20% 66%;
 }
+/* The middle face of a sealed game's dashboard, where Book The Win sits in a live one. */
+.crash .metrics > div:nth-child(5),
+.crossing .metrics > div:nth-child(5) {
+  left: 50%;
+  top: 25%;
+  width: 14%;
+  rotate: 0deg;
+}
+.crossing .metrics > div:nth-child(5) {
+  top: 33%;
+  width: 16%;
+}
 .mines .primary {
   left: 40%;
   top: 27%;
