@@ -13,6 +13,7 @@ on:
       - supabase/migrations/*money_drain_trips_the_wire*.sql
       - supabase/migrations/*emergency_money_freeze*.sql
       - supabase/migrations/20261223231017_horse_funding_raises_an_alert_and_never_freezes.sql
+      - supabase/migrations/20261224035139_money_tripwire_category_registry_horse_velocity_and_top5.sql
       - tests/sql/money-tripwire-2026-12-11/**
       - .github/workflows/the-money-tripwire-is-proven.yml
 
