@@ -1565,6 +1565,15 @@
   color: var(--lb-text-muted);
 }
 
+/* A loading board holds a screen's height, so what sits under it is already
+   out of the way when the players arrive instead of being thrown down. */
+.leaderboard-page .leaderboard-list > .lb-loading {
+  min-height: 100vh;
+  min-height: 100svh;
+  align-content: start;
+  padding-top: 72px;
+}
+
 .leaderboard-page .lb-loading {
   animation: lb-console-loading 1.5s ease-in-out infinite alternate;
 }
@@ -2142,6 +2151,10 @@
     grid-template-areas:
       'main standing'
       'main prizes';
+    /* The board spans both rows. Two auto rows split its height between them,
+       which carried the prizes more than a thousand pixels down the page. The
+       first row is only ever as tall as Your Standing. */
+    grid-template-rows: auto 1fr;
     gap: 16px 20px;
     align-items: start;
   }
