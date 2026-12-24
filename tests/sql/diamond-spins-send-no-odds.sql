@@ -73,6 +73,7 @@ BEGIN
     round:=(won->>'id')::uuid; won:=public.fn_choice_act(round,'pick',0,0); PERFORM pg_temp.must(NOT pg_temp.odds(won),'a '||k||' step carries no odds',won);
     IF won->>'status'='open' THEN game:=game||jsonb_build_object('move',won); won:=public.fn_choice_act(round,'cashout',NULL,1); END IF; END IF;
    RESET ROLE; PERFORM pg_temp.must(won->>'ok'='true' AND NOT pg_temp.odds(won) AND (k='plinko' OR won->>'status'<>'open'),'a '||k||' finishes without its odds',won);
+   PERFORM pg_temp.must(k NOT IN('mines','crossing') OR won#>>'{proof,checked}'='true','a '||k||' the server checked says so',won);
    -- One whole game of each kind is kept, quote to payment, for the browser's own proof.
    IF NOT k=ANY(games) AND (k NOT IN('mines','crossing') OR game ? 'move') THEN games:=games||k; INSERT INTO seen VALUES('game-'||k,game||jsonb_build_object('end',won)); END IF;
   END IF;

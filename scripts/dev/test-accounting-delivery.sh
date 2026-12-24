@@ -569,6 +569,10 @@ done
 "${diamond_psql[@]}" -c "UPDATE extensions.published_client SET (status,content)=(200,'{\"acceptsReceiptsWithoutOdds\":true}')"
 "${diamond_psql[@]}" -f "$no_odds"
 echo 'PASS: the odds leave the answers only after the published client takes a receipt without them'
+# An older Mines or Donkey Cross round says what the server checked (2026-12-24).
+"${diamond_psql[@]}" -f "$root/supabase/migrations/20261224210457_diamond_spins_older_rounds_say_what_the_server_checked.sql"
+DIAMOND_HISTORICAL_ROUNDS="$diamond/historical-rounds-20261223.json" \
+  "${diamond_psql[@]}" -f "$root/tests/sql/diamond-spins-older-rounds-checked.sql"
 "${diamond_psql[@]}" -At -f "$diamond/snapshot.sql" > "$fixture/diamond-before.jsonl"
 run_game_probe diamond-spins-send-no-odds 'NOTICE:  PASS Diamond Spins send no odds:'
 DIAMOND_HISTORICAL_ROUNDS="$diamond/historical-rounds-20261223.json" \
