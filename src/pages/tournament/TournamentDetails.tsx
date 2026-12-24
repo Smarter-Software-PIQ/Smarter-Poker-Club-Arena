@@ -98,7 +98,14 @@ import './TournamentDetailsArena.css';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { MttArtwork } from '@/components/tournament/MttArtwork';
 import { MttEventHeader } from '../../components/tournament/details/MttEventHeader';
-import { TournamentRegisterButton } from '../../components/tournament/TournamentRegisterButton';
+import {
+  TournamentEntryButton,
+  TournamentRegisterButton,
+} from '../../components/tournament/TournamentRegisterButton';
+import { freezeRefusalText, useEntryFreeze } from '../../hooks/useEntryFreeze';
+import { showMaintenanceBreakDialog } from '../../components/tournament/maintenanceBreakDialog';
+import { MaintenanceBreakBanner } from '../../components/tournament/MaintenanceBreakBanner';
+import { formatEntryRefusalCopy } from '../../lib/entryRefusalCopy';
 import { useToast } from '../../components/common/Toast';
 import PageErrorBoundary from '../../components/common/PageErrorBoundary';
 import { FinalTableOverlay } from '../../components/tournament/FinalTableOverlay';
@@ -127,7 +134,6 @@ import { blindLevelMinutes } from '../../components/lobby/tournamentFigures';
 import { reportError } from '../../utils/errorReporter';
 import { reportSlowLoadIfNeeded } from '../../utils/slowLoadMonitor';
 import { warmTable } from '../../services/tableWarmup';
-import { platformFrozenMessage } from '../../utils/platformFrozen';
 import { formatBuyIn, lobbyBuyInLabel } from '../../utils/buyIn';
 import { useTournamentRegistration, isLateStatus } from '../../hooks/useTournamentRegistration';
 import { useTournamentStartHold } from '../../hooks/useTournamentStartHold';
@@ -229,6 +235,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration(
     useCallback(() => setShowMttUpdateModal(true), [])
   );
+  const entryFreeze = useEntryFreeze();
   const autoShownMttHoldRef = useRef(false);
   useEffect(() => {
     if (mttStartHold.blocked && !autoShownMttHoldRef.current) {
@@ -1300,7 +1307,18 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
    */
   const handleRegister = (isLate = false) => {
     if (entryAccess.current && !entryAccess.current.allowRegistration()) return;
-    if (!tournament || isTournamentEntryUnavailable(tournament, tournament.current_players)) return;
+    if (!tournament) {
+      toast.warning(formatEntryRefusalCopy(null, 'Tournament Details Are Still Loading.'));
+      return;
+    }
+    if (isTournamentEntryUnavailable(tournament, tournament.current_players)) {
+      const atCap =
+        typeof tournament.max_players === 'number' &&
+        tournament.max_players > 0 &&
+        (tournament.current_players ?? 0) >= tournament.max_players;
+      toast.warning(formatEntryRefusalCopy(atCap ? 'TOURNAMENT_FULL' : 'LATE_REG_CLOSED'));
+      return;
+    }
     const t = tournament as unknown as {
       is_bounty?: boolean;
       bounty_amount?: number;
@@ -1697,11 +1715,17 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     } catch (error) {
       if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reportError(error, 'TournamentDetails.reentry_failed');
-      toast.error(
-        // Maintenance break refusal is definitive (2026-10-16).
-        platformFrozenMessage(error) ??
-          `Re-Entry Failed: ${(error as Error).message || 'Unknown Error'}`
-      );
+      // Maintenance break refusal is definitive (2026-10-16).
+      const frozen = await freezeRefusalText(error);
+      if (frozen) {
+        toast.warning(frozen);
+        showMaintenanceBreakDialog({
+          tournamentName: tournament.name,
+          onRetry: () => void handleReEnter(),
+        });
+      } else {
+        toast.error(formatEntryRefusalCopy(error, 'Re-Entry Failed. Please Try Again.'));
+      }
     } finally {
       if (owner?.active && snapshotOwnerRef.current === owner) setIsReEntering(false);
     }
@@ -2248,11 +2272,12 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
                 className={`${registerClass} late-reg`}
                 type="button"
                 onClick={() => void handleReEnter()}
-                disabled={isReEntering}
+                disabled={isReEntering || entryFreeze.freeze.frozen}
               >
                 {isReEntering
                   ? 'Processing...'
-                  : `${tournament.is_rebuy ? 'Rebuy' : 'Re-Enter'} (${chipsCompact(reEntryOffer.cost)})`}
+                  : (entryFreeze.label ??
+                    `${tournament.is_rebuy ? 'Rebuy' : 'Re-Enter'} (${chipsCompact(reEntryOffer.cost)})`)}
               </RegisterButton>
               {watchBtn}
             </>
@@ -2269,7 +2294,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       if (!isRegistered && lateRegOpen) {
         return (
           <>
-            <RegisterButton
+            <TournamentEntryButton
               className={`${registerClass} late-reg`}
               type="button"
               onClick={() => handleRegister(true)}
@@ -2280,7 +2305,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
               }
             >
               Late Register
-            </RegisterButton>
+            </TournamentEntryButton>
             {watchBtn}
           </>
         );
@@ -2380,7 +2405,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     }
 
     return (
-      <RegisterButton
+      <TournamentEntryButton
         className={registerClass}
         type="button"
         onClick={() => handleRegister(false)}
@@ -2393,7 +2418,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           : isRegisteringMtt
             ? 'Processing...'
             : 'Register'}
-      </RegisterButton>
+      </TournamentEntryButton>
     );
   };
 
@@ -2408,6 +2433,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         data-lobby-tab={inLobbyTab}
       >
         {recoveryNotice}
+        <MaintenanceBreakBanner />
         {closeButton}
         {privateInvite.element}
         {sitAndGoHold.element}

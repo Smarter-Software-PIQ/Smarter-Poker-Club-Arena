@@ -44,3 +44,7 @@ Additional 7-day memory-ON live replay (Dec 1-7, 2026 on `276ce82972c5`, `18,330
 ## Tests
 
 `server/src/engine/anOmahaWave2AdaptationIsPriced.law.test.ts`, `server/src/engine/anOmahaWave2AdaptationIsFast.law.test.ts`, `server/src/engine/TheLifetimeHudConsumerIsTheOnlyDecisionReader.law.test.ts`.
+
+## Off Status
+
+- Off status: needs a test. A chip grade of its bet sizes on fresh PLO5 cash hands with a person. The replay moved only sizes, against 2 people.

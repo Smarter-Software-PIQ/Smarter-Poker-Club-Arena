@@ -87,7 +87,7 @@
 }
 
 .card[data-turning] .value {
-  color: var(--realism-gold);
+  color: #a0e6ff;
 }
 
 /* Turned over. The two the player did not take stay readable but unlit: they
@@ -107,7 +107,7 @@
 }
 
 .card[data-taken] {
-  border-color: var(--realism-gold);
+  border-color: #a0e6ff;
   background: linear-gradient(180deg, #16202d 0%, var(--realism-panel-raised) 100%);
 }
 
@@ -117,7 +117,7 @@
 
 .card[data-taken] .value,
 .card[data-taken] .rank {
-  color: var(--realism-gold);
+  color: #a0e6ff;
 }
 
 .card:disabled {

@@ -110,3 +110,7 @@ How the row is produced (run from `server/` on the operations Mac; `C` is `/Volu
 1. `npx tsx scripts/audited-decision-replay.ts --plo6 $C/decisions.csv --plo6-meta $C/meta.jsonl --plo6-hands $C/hands.jsonl --emit-nodes plo6-nodes.jsonl`
 2. The auditor's harness (`plo6_arm_replay.ts`, derived from `hvhC_replay.ts`, keeping voluntary actions in `actionHistory`) re-decides every emitted node with the production switch set of the audit day (`plo6FacingBetIsPriced` off vs on) and checks `horseDecisionReceiptRefusal` and action legality on every node (`0` illegal, `0` refused).
 3. Per seed (`1, 7, 42`): `npx tsx scripts/audited-decision-replay.ts --plo6 $C/decisions.csv --plo6-meta $C/meta.jsonl --plo6-hands $C/hands.jsonl --replay ours-replay-seed1.jsonl --line on --row on --set "HVH48 auditor C PLO6 seed 1"`, and the printed `- Replay:` row is copied here unedited.
+
+## Off Status
+
+- Off status: dead. Measured harm or a failed evaluation, locked off-only: Declared eval-40aba893fbc9 (2026-11-21) VALID FAIL: F6 human-calibrated PLO6 field 400/400 sessions (200,000 pairs / 400,000 hands) -15.510 +/- 2.655 bb/100 (z = -5.84 < -2.0, 256/400 sessions negative).

@@ -13,6 +13,7 @@
  * whenever their suite is skipped (scripts/ci/run-docs-readers.mjs).
  */
 import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -96,6 +97,37 @@ describe('a docs change runs the tests that read it', () => {
     expect(readersOf(ROOT, [BROKE_MAIN], ['tests/unit/holdemBlanketScoreboard.test.ts'])).toEqual([
       'tests/unit/holdemBlanketScoreboard.test.ts',
     ]);
+  });
+
+  it('a switch records change runs every server law that reads the switch snapshot through a helper (2026-12-24)', async () => {
+    // #14218 changed only the switch snapshot and one authority doc, after
+    // holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole went on. Its checks ran 8 server tests and were green;
+    // merged, it would have failed 18 tests in five engine laws on main. Those laws read the snapshot through
+    // productionDecideOpts (HorseHoldemTournamentRaiseDefence.spots.ts), a path no scanner here follows, so each
+    // declares it.
+    const { docsReaderPlan } = await load('scripts/ci/run-docs-readers.mjs');
+    const { classifyChangedPaths } = await load('scripts/ci/classify-ci-changes.mjs');
+    // Spelled in two pieces so this file does not itself read the path.
+    const snapshot = ['doc', 's/horse-option-switch-state.json'].join('');
+    const flags = classifyChangedPaths([snapshot]);
+    expect(flags.server).not.toBe(true);
+    const plan = docsReaderPlan(ROOT, [snapshot], flags).server as string[];
+    for (const law of [
+      'aHoldemTournamentAllInPriceCountsTheBounty',
+      'aHoldemTournamentBountyHeadIsPricedOnTheCommittedPool',
+      'aHoldemTournamentBountyHeadIsPricedOnTheDueAddOnPool',
+      'aHoldemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole',
+      'aHoldemTournamentAllInCallIsPricedOnPrizeAndOverCalls',
+    ])
+      expect(plan).toContain(`server/src/engine/${law}.law.test.ts`);
+    // every server test that takes the snapshot from the helper is a reader, whoever adds the next one
+    const helper = 'productionDecide' + 'Opts';
+    const users = execFileSync('git', ['grep', '-l', helper, '--', 'server/src'], { cwd: ROOT })
+      .toString()
+      .split('\n')
+      .filter((f) => /\.test\.ts$/.test(f));
+    expect(users.length).toBeGreaterThan(20);
+    expect(users.filter((f) => !plan.includes(f))).toEqual([]);
   });
 
   it('runs in the ungated compile job behind the required TypeScript Check', () => {

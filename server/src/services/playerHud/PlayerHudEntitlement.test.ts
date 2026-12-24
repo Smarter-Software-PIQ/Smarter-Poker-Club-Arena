@@ -35,6 +35,24 @@ describe('player HUD entitlement: the membership test is the rabbit hunt test', 
   });
 });
 
+describe('player HUD entitlement: the database answer comes before the row', () => {
+  const lapsedRow = { is_vip: false, vip_expires_at: '2026-11-01T00:00:00Z' };
+  it('opens the HUD to the free first week and a pass, a lapsed member with a pass included', () => {
+    expect(playerHudMembershipActive({ is_vip: false, included: true }, NOW)).toBe(true);
+    expect(playerHudMembershipActive({ ...lapsedRow, included: true }, NOW)).toBe(true);
+    expect(playerHudMembershipLapsed({ ...lapsedRow, included: true }, NOW)).toBe(false);
+  });
+  it('closes it when the answer says no, and a lapsed member still gets no trial', () => {
+    expect(playerHudMembershipActive({ is_vip: true, included: false }, NOW)).toBe(false);
+    expect(playerHudMembershipLapsed({ ...lapsedRow, included: false }, NOW)).toBe(true);
+    expect(playerHudMembershipLapsed({ is_vip: false, included: false }, NOW)).toBe(false);
+  });
+  it('without an answer the row decides, as before', () => {
+    expect(playerHudMembershipActive({ is_vip: true, included: undefined }, NOW)).toBe(true);
+    expect(playerHudMembershipActive({ is_vip: false }, NOW)).toBe(false);
+  });
+});
+
 describe('player HUD entitlement: the pure decision', () => {
   it('vip, then trial while hands remain, then locked', () => {
     expect(decidePlayerHudAccess({ vipActive: true, trialHandsUsed: 500 })).toEqual({

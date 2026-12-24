@@ -50,3 +50,7 @@ Declared before the run: archive repairs/FLOP-DEFENCE/EVAL-DECLARATION-v2.md (wi
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. It keys on person against Horse, which the owner's rule forbids (one policy for every opponent); locked off-only 2026-11-21. A version without the label would be a new option.

@@ -99,3 +99,7 @@ Newly wrong, restricted view, 52: by the audit's own price the option's action i
 ## Tests
 
 `server/src/engine/aHoldemTournamentBlindDefenceIsRobustlyPriced.law.test.ts`: the rule (keeps below the margin, maximin choice, never replaces an unpriced reference), registration, off is off and a kept decision is the option-off decision exactly, every change beats the option-off decision by the margin under every model, no random draw, a non-all-in raise is never replaced, the all-in call price is untouched with the re-jam successor on, BlindDefence on owns the node, cost.
+
+## Off Status
+
+- Off status: booked 2027-01-08. bdgrade24/RUN-GRADE.sh; held by the lead until its plain bounty minimum. In watch-only since 2026-12-11.

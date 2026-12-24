@@ -403,7 +403,8 @@ describe('OperatorPromoHealthCard', () => {
     expect(screen.getByTestId('health-human-profit-locked').textContent).toContain('75.50');
     expect(screen.getByTestId('health-human-expiring-7d').textContent).toContain('100.00');
     expect(screen.getByTestId('health-pending-cashouts').textContent).toContain('420.00');
-    expect(screen.getByTestId('health-horse-grants').textContent).toContain('900.00');
+    expect(screen.queryByTestId('health-horse-grants')).toBeNull();
+    expect(screen.getByTestId('operator-promo-health-card').textContent).not.toMatch(/horse/i);
     expect(screen.getByTestId('health-club-overrides').textContent).toContain('2 Custom');
   });
 });

@@ -2100,11 +2100,11 @@ class CopyFreshnessTests(unittest.TestCase):
         self.assertEqual(seen, [("/repo", "c" * 40, (self.SHA,))])
         # A version the candidate itself ships is never inert: the helper leaves it out of its answer.
         self.assertEqual(self._judge(gh_get, gh_text, helper=self._helper(set()))[0], "stale")
-        # Above the helper's limit nothing is left out anywhere.
+        # Above the helper's O(1) full-drop limit nothing is left out anywhere.
         real = mod.load_inert_helper(ROOT)
-        many = {f"202611270001{i:02d}" for i in range(real.INERT_SUBSET_LIMIT + 1)} | {"20261127000005"}
+        many = {f"20261127001{i:03d}" for i in range(real.INERT_FULL_DROP_LIMIT + 1)} | {"20261127000005"}
         self.assertEqual(self._judge(gh_get, gh_text, helper=self._helper(many))[0], "stale")
-        within = {f"202611270001{i:02d}" for i in range(real.INERT_SUBSET_LIMIT - 1)} | {"20261127000005"}
+        within = {f"20261127001{i:03d}" for i in range(real.INERT_SUBSET_LIMIT + 5)} | {"20261127000005"}
         self.assertEqual(self._judge(gh_get, gh_text, helper=self._helper(within))[0], "fresh")
         # The real helper, asked about SHAs it cannot list, leaves nothing out.
         self.assertEqual(mod.inert_carve_out(real, ROOT, "c" * 40, self.SHA), frozenset())

@@ -429,3 +429,34 @@ Still open, in build order:
 3. Thin-flight cancel and refund through the established per-entry refund.
 4. Engine flight mode, then the client, then the R0 lockdown of the legacy
    `tournament_flights` table and staged-create support for flight plans.
+
+### 12.7 The Door And The Guarantee (steps 3 and 5, migrations `20261217173915` and `20261217174003`)
+
+Built as 12.6 items 1 and 2 describe: the three status gates and the custody
+fence each changed by one pinned replacement, the membership written by a
+trigger on the funding receipts (daily window; the door stays closed until it
+is attached), and the guarantee and pool finalization held while a later flight
+is pending. Still open: per-flight re-entry and rebuy counts, ticket entry while
+BAGGED, add-on events with flights (the flight seal must refuse them before the
+capability is offered), thin-flight cancel and refund, the engine flight mode,
+the client, the legacy `tournament_flights` lockdown and staged-create support.
+
+### 12.8 Gaps Closed (migration `20261217180325`) And The Refund Stop
+
+Built: decided-flight early bag; merge level from the common end level; per-flight
+re-entry and rebuy counts; add-on events refused by the flight seal; ticket entry
+refused for flight events (v1). Not built: thin-flight cancel and refund. The
+established per-entry refund is the inline loop of `atomic_cancel_tournament`
+(md5 `c7172f9d760fc00219cb2186f19f93ed`), which refuses a started event
+(`started_at`, `hand_history`), and `fn_settle_tournament_refund_exact`
+(`a6516464b1a69941c8316bd326a06908`) admits only its listed platform sources. A
+flight refund needs that loop extracted into one shared per-entry function used by
+both the event cancel and the flight cancel, so there is never a second refund
+implementation; until then `fn_begin_flight_start` refuses a thin flight and its
+entries remain registered and unrefunded.
+
+### 12.9 Staged Creation (migration `20261217180843`)
+
+The atomic create-plus-seal request routes a plan whose first stage is
+`"kind": "flight"` to the flight seal; every other plan is unchanged. The client
+sends the flight plan shape of 12.4 through the same request.

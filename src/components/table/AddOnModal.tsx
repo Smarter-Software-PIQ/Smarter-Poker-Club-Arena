@@ -21,6 +21,9 @@ import { money } from '../../utils/buyIn';
 import DiamondsToChipsButton from '../games/DiamondsToChipsButton';
 import { TournamentPurchaseNotSubmittedError } from '../../services/TournamentPurchaseIntent';
 import { PLATFORM_FROZEN_MESSAGE } from '../../utils/platformFrozen';
+import { withFreezeTime } from '../../hooks/useEntryFreeze';
+import { showMaintenanceBreakDialog } from '../tournament/maintenanceBreakDialog';
+import { classifyEntryRefusalCode, formatEntryRefusalCopy } from '../../lib/entryRefusalCopy';
 import { recordAddOnFunnelEvent, recordClockSkewSample } from '../../lib/tournamentDiagnostics';
 import { FREE_BUY_ADDON_PROMO_DISCLOSURE } from '../../lib/freerollPromoDisclosure';
 
@@ -133,6 +136,7 @@ export default function AddOnModal({
   onDeclineRef.current = onDecline;
   const decidedRef = useRef(false);
   const dismissedRef = useRef(false);
+  const handleAcceptRef = useRef<() => Promise<void>>(async () => undefined);
 
   // Add-ons are currently unraked, but preserve exact cents if a historical
   // row supplies a split. Adding before formatting prevents component-wise
@@ -244,12 +248,20 @@ export default function AddOnModal({
           arenaAsset: arenaAsset ?? null,
           reason: error.message === PLATFORM_FROZEN_MESSAGE ? 'platform_frozen' : 'not_submitted',
         });
-        setFailureMessage(
-          // Maintenance break refusal is definitive (2026-10-16).
-          error.message === PLATFORM_FROZEN_MESSAGE
-            ? PLATFORM_FROZEN_MESSAGE
-            : 'The Purchase Was Not Submitted. Please Try Again.'
-        );
+        if (error.message === PLATFORM_FROZEN_MESSAGE) {
+          const frozenText = await withFreezeTime(PLATFORM_FROZEN_MESSAGE);
+          setFailureMessage(frozenText);
+          showMaintenanceBreakDialog({
+            tournamentName: 'Tournament Add-On',
+            onRetry: () => void handleAcceptRef.current(),
+          });
+        } else {
+          setFailureMessage(
+            classifyEntryRefusalCode(error)
+              ? formatEntryRefusalCopy(error)
+              : 'The Purchase Was Not Submitted. Please Try Again.'
+          );
+        }
         return;
       }
       if (timerRef.current) clearInterval(timerRef.current);
@@ -267,6 +279,7 @@ export default function AddOnModal({
       setProcessing(false);
     }
   };
+  handleAcceptRef.current = handleAccept;
 
   const handleDecline = () => {
     if (processingRef.current || processing || dismissedRef.current) return;

@@ -21,6 +21,7 @@ import { prepareSeatMove } from '../services/seatMoveHandover';
 import { engineSocketMux } from '../services/EngineSocketMux';
 import { setVisiblePokerTable } from '../lib/visiblePokerTable';
 import { arenaDisplayText } from '../lib/arenaDisplay/text';
+import { createRafBatcher } from '../utils/rafBatch';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  MULTI-TABLE PAGE — Premium-Style Multi-Table Container
@@ -148,6 +149,7 @@ import {
   lightningUrgencyByRoom,
   lightningDecisions as readLightningDecisions,
 } from '../lightning/lightningDecisionQueue';
+import '../components/lightning/LightningSession.css';
 import { lightningShortcut, lightningShortcutRoom } from '../lightning/lightningShortcuts';
 import { readLightningPrefs } from '../lightning/lightningPrefs';
 import { tableBlocksLightningNavigation } from '../hooks/useTableKeyboard';
@@ -156,7 +158,10 @@ import {
   readLightningPlatformSignals,
   lightningCapabilities,
 } from '../lightning/lightningCapabilities';
-import { useLightningDecisions } from '../components/lightning/useLightningDecisions';
+import {
+  useLightningDecisions,
+  useLightningDecisionTick,
+} from '../components/lightning/useLightningDecisions';
 import {
   getLightningPoolSession,
   getLightningEntryIntent,
@@ -4544,6 +4549,47 @@ export default function MultiTablePage() {
   // SAME array reference — React then skips the re-render, which breaks the
   // parent-render → new-callback-prop → child-effect → setTables feedback loop
   // that was pegging a CPU core for as long as any table was open.
+  // Phase 7 (#18b): Coalesce non-urgent tab metadata/HUD updates (pot, stack,
+  // blinds, player counts across multi-table tiles) into one React commit per
+  // animation frame while applying urgent turn/move/seat transitions synchronously.
+  const pendingTabMetadataUpdatesRef = useRef(new Map<string, Partial<TableInstance>>());
+  const tabMetadataBatcherRef = useRef<ReturnType<typeof createRafBatcher> | null>(null);
+  if (!tabMetadataBatcherRef.current) {
+    tabMetadataBatcherRef.current = createRafBatcher(() => {
+      const queued = pendingTabMetadataUpdatesRef.current;
+      if (queued.size === 0) return;
+      const entries = [...queued.entries()];
+      queued.clear();
+      setTables((prev) => {
+        let next: TableInstance[] | null = null;
+        for (const [tid, patch] of entries) {
+          const base = next ?? prev;
+          const idx = base.findIndex((t) => t.id === tid);
+          if (idx === -1) continue;
+          const current = base[idx];
+          let changed = false;
+          for (const key of Object.keys(patch) as (keyof TableInstance)[]) {
+            if (current[key] !== patch[key]) {
+              changed = true;
+              break;
+            }
+          }
+          if (!changed) continue;
+          if (!next) next = prev.slice();
+          next[idx] = { ...current, ...patch };
+        }
+        return next ?? prev;
+      });
+    });
+  }
+  useEffect(() => {
+    const queued = pendingTabMetadataUpdatesRef.current;
+    return () => {
+      queued.clear();
+      tabMetadataBatcherRef.current?.cancel();
+    };
+  }, []);
+
   const updateTableInfo = useCallback(
     (tableId: string, updates: Partial<TableInstance>) => {
       const before = tablesRef.current.find((tab) => tab.id === tableId);
@@ -4619,6 +4665,34 @@ export default function MultiTablePage() {
         if (updates.buyInRequested)
           navigateRef.current(`/table/${updates.movedToTableId}?buyin=1`, { replace: true });
         else navigateRef.current(`/table/${updates.movedToTableId}`, { replace: true });
+      }
+      const isUrgentTabTransition =
+        Boolean(updates.movedToTableId) ||
+        updates.isMyTurn !== undefined ||
+        updates.buyInRequested !== undefined ||
+        updates.leavingFelt !== undefined ||
+        updates.heroSeated !== undefined ||
+        updates.holeCards !== undefined ||
+        (updates.isTournament !== undefined &&
+          Boolean(updates.isTournament) !== tabIsTournament(before)) ||
+        (updates.tournamentId !== undefined && updates.tournamentId !== before?.tournamentId) ||
+        (updates.tournamentName !== undefined &&
+          updates.tournamentName !== before?.tournamentName) ||
+        (updates.gameCode !== undefined && updates.gameCode !== before?.gameCode) ||
+        (updates.name !== undefined && updates.name !== before?.name);
+      if (!isUrgentTabTransition) {
+        const existingPatch = pendingTabMetadataUpdatesRef.current.get(tableId);
+        pendingTabMetadataUpdatesRef.current.set(
+          tableId,
+          existingPatch ? { ...existingPatch, ...updates } : { ...updates }
+        );
+        tabMetadataBatcherRef.current?.schedule();
+        return;
+      }
+      const queuedMeta = pendingTabMetadataUpdatesRef.current.get(tableId);
+      if (queuedMeta) {
+        pendingTabMetadataUpdatesRef.current.delete(tableId);
+        updates = { ...queuedMeta, ...updates };
       }
       setTables((prev) => {
         const idx = prev.findIndex((t) => t.id === tableId);
@@ -5584,7 +5658,10 @@ export default function MultiTablePage() {
         )
           return;
         const current = tablesRef.current[activeIndexRef.current]?.id ?? null;
-        if (!getLightningPoolSession(current)) return;
+        const hasAnyLightningRoom = tablesRef.current.some((t) =>
+          Boolean(getLightningPoolSession(t.id))
+        );
+        if (!hasAnyLightningRoom) return;
         const room = lightningShortcutRoom(
           lightningKey,
           tablesRef.current.map((t) => t.id),
@@ -6227,10 +6304,12 @@ export default function MultiTablePage() {
   );
 
   // Existing table tabs retain urgency without a duplicate decision strip.
+  // Live 1-second urgency transitions and deadline pruning run via useLightningDecisionTick.
   const lightningDecisions = useLightningDecisions();
+  const lightningUrgencyTick = useLightningDecisionTick(lightningDecisions.length > 0);
   const lightningUrgency = useMemo(
     () => lightningUrgencyByRoom(lightningDecisions, serverNow()),
-    [lightningDecisions]
+    [lightningDecisions, lightningUrgencyTick]
   );
   // ─── Render ──────────────────────────────────────────────────────────
   if (tables.length === 0) {

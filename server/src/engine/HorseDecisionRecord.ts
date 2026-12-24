@@ -258,6 +258,8 @@ export const HORSE_DECISION_RECORD_VIEW_DISPOSITIONS: Readonly<Record<string, st
     unknown_hand: 'uh',
     cutoff_unavailable: 'cu',
     capacity_reset: 'cr',
+    cutoff_carried: 'cc',
+    one_memory: 'one',
     history_unavailable: 'hu',
   });
 const VIEW_CODES = new Set(Object.values(HORSE_DECISION_RECORD_VIEW_DISPOSITIONS));
@@ -330,6 +332,16 @@ export interface HorseDecisionRecordEntry {
    * or key names it.
    */
   readonly ov?: HorseDecisionRecordOwnVpip;
+  /**
+   * RECORD ONLY (2026-12-22, adapt25): WHAT THE PLATFORM HELD. [seat, hands] of each live opponent whose lifetime
+   * public profile was warm on the engine main thread when this decision was asked (OpponentHudStore
+   * opponentKnowledgeHeldBySeat): the hands the platform holds on that player in this game family. Read beside `or`
+   * (the hands the deciding Horse's own memory held), it shows every decision that read a thin record while the
+   * platform's was not. Carried whether or not a packet was attached; absent for a game with no lifetime profile.
+   * Read after the decision key is built, kept beside the snapshot, never in the snapshot, the worker request or the
+   * key; by seat, never by a person id; no decision reads it.
+   */
+  readonly kh?: Array<[number, number]>;
   /** THE BRANCH THAT DECIDED (2026-12-22), record only: see HorseDecisionRecordCore. */
   readonly b?: string;
   readonly ba?: HorseDecisionActionKind;
@@ -1036,6 +1048,8 @@ export function horseDecisionRecordEntry(
     workerShard?: unknown;
     /** RECORD ONLY: the own-VPIP floor read of this decision (horseDecisionOwnVpipOf of its snapshot's game state) */
     ownVpip?: unknown;
+    /** RECORD ONLY: OpponentHudStore opponentKnowledgeHeldBySeat of this decision's snapshot, kept beside it */
+    knowledgeHeld?: unknown;
   }
 ): HorseDecisionRecordEntry | null {
   try {
@@ -1077,6 +1091,7 @@ export function horseDecisionRecordEntry(
         ? node.workerShard
         : undefined;
     const ov = cleanOwnVpip(node.ownVpip);
+    const kh = cleanOpponentRecords(node.knowledgeHeld);
     const b = isHorseDecisionBranch(c?.b) ? c.b : undefined;
     const ba = b === undefined ? null : horseDecisionActionKind(c?.ba);
     const inputs = b === undefined ? undefined : cleanInputs(c?.in);
@@ -1098,6 +1113,7 @@ export function horseDecisionRecordEntry(
       ...(om ? { om } : {}),
       ...(w !== undefined ? { w } : {}),
       ...(ov ? { ov } : {}),
+      ...(kh ? { kh } : {}),
       ...(b !== undefined ? { b } : {}),
       ...(ba !== null ? { ba } : {}),
       ...(inputs ? { in: inputs } : {}),
@@ -1233,6 +1249,9 @@ const ENTRY_FIELD_INPUTS: {
   ov: (v, into) => {
     into.node.ownVpip = v;
   },
+  kh: (v, into) => {
+    into.node.knowledgeHeld = v;
+  },
   b: toCore('b'),
   ba: toCore('ba'),
   in: toCore('in'),
@@ -1269,6 +1288,7 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   om: 'when_it_applies',
   w: 'always',
   ov: 'when_it_applies',
+  kh: 'when_it_applies',
   b: 'when_it_applies',
   ba: 'when_it_applies',
   in: 'when_it_applies',

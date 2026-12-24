@@ -261,8 +261,9 @@ SELECT jsonb_build_object(
   'btn', hh.button_seat, 'board', hh.board, 'build', left(hh.engine_build, 12), 'rake', hh.rake_amount, 'bbj', hh.bbj_amount,
   'tt', t.tournament_type, 'tmax', t.max_players, 'tbuy', coalesce(t.buy_in_amount, 0) + coalesce(t.buy_in_fee, 0),
   'taof', t.all_in_or_fold, 'tname', t.name,
-  'pl', (SELECT jsonb_agg(jsonb_build_array((p->>'seat')::int, p->>'userId', p->>'username', (p->>'stack')::float8, coalesce(pr.is_horse, false)))
-         FROM jsonb_array_elements(hh.players) p LEFT JOIN public.profiles pr ON pr.id = ${PLAYER_PROFILE_ID('p')}),
+  'pl', (SELECT jsonb_agg(jsonb_build_array((p->>'seat')::int, p->>'userId', p->>'username', (p->>'stack')::float8,
+           coalesce((SELECT pr.is_horse FROM public.profiles pr WHERE pr.id = ${PLAYER_PROFILE_ID('p')}), false)))
+         FROM jsonb_array_elements(hh.players) p),
   'sd', (SELECT jsonb_agg(jsonb_build_array((s->>'seat')::int, s->>'user_id', s->>'mucked'))
          FROM jsonb_array_elements(coalesce(hh.showdown, '[]'::jsonb)) s),
   'shown', (SELECT jsonb_object_agg(s->>'user_id', hh.hole_cards -> (s->>'user_id'))

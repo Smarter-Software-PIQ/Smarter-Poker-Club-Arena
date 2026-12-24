@@ -23,15 +23,17 @@ import { Navigate } from 'react-router-dom';
 import {
   formatNotificationDisplayText,
   isInAppClubArenaRoute,
+  isSameSmarterPokerHost,
   stripClubArenaBasePrefix,
 } from '../lib/notificationDisplay';
-import { leaveForHub } from '../lib/openExternal';
+import { leaveForHub, openInBrowser } from '../lib/openExternal';
 
 export interface NotificationCenterRecord {
   title?: string | null;
   message?: string | null;
   type?: string | null;
   data?: Record<string, unknown> | null;
+  operational_resolution?: { status?: string | null } | null;
   link?: string | null;
   action_url?: string | null;
 }
@@ -48,8 +50,18 @@ export function formatNotificationCenterRecord(notif: NotificationCenterRecord):
     ''
   ).trim();
   return {
-    title: formatNotificationDisplayText(notif.title, notif.type, notif.data),
-    message: formatNotificationDisplayText(notif.message, notif.type, notif.data),
+    title: formatNotificationDisplayText(
+      notif.title,
+      notif.type,
+      notif.data,
+      notif.operational_resolution
+    ),
+    message: formatNotificationDisplayText(
+      notif.message,
+      notif.type,
+      notif.data,
+      notif.operational_resolution
+    ),
     destination: rawTarget || null,
   };
 }
@@ -57,7 +69,8 @@ export function formatNotificationCenterRecord(notif: NotificationCenterRecord):
 export function navigateFromNotificationCenter(
   notif: NotificationCenterRecord,
   navigate: (to: string) => void,
-  onExternalHub: (to: string) => void = leaveForHub
+  onExternalHub: (to: string) => void = leaveForHub,
+  onExternalBrowser: (to: string) => void = openInBrowser
 ): boolean {
   const { destination } = formatNotificationCenterRecord(notif);
   if (!destination) return false;
@@ -65,10 +78,11 @@ export function navigateFromNotificationCenter(
   if (path.startsWith('http://') || path.startsWith('https://')) {
     try {
       const parsed = new URL(path);
-      if (parsed.hostname === window.location.hostname || parsed.hostname === 'smarter.poker') {
+      if (isSameSmarterPokerHost(parsed.hostname)) {
         path = parsed.pathname + parsed.search + parsed.hash;
       } else {
-        return false;
+        onExternalBrowser(path);
+        return true;
       }
     } catch {
       return false;

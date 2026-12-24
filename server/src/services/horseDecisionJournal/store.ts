@@ -39,6 +39,9 @@ import {
   horseJournalByteQuotaVerdict,
   HORSE_JOURNAL_DRAIN_MIN_FREE_BYTES,
   HORSE_JOURNAL_MAX_DISK_FLOOR_INODE_PCT,
+  HORSE_JOURNAL_OFF_PEAK_PROACTIVE_TRIM_RATIO,
+  HORSE_JOURNAL_PRIME_TIME_RETIRE_LIMIT,
+  isHorseJournalPrimeTimeWindow,
   parseHorseJournalDeclaredHold,
   type HorseJournalArchiveOptions,
   type HorseJournalDeclaredHold,
@@ -1268,6 +1271,15 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
       fresh
     );
     if (empty) return empty;
+    const hardMaxBytes =
+      this.archive!.hardMaxBytes !== undefined && this.archive!.hardMaxBytes > 0
+        ? this.archive!.hardMaxBytes
+        : null;
+    const primeTime = hardMaxBytes !== null && isHorseJournalPrimeTimeWindow();
+    const proactiveTrimBytes =
+      hardMaxBytes !== null && !primeTime
+        ? Math.floor(hardMaxBytes * HORSE_JOURNAL_OFF_PEAK_PROACTIVE_TRIM_RATIO)
+        : null;
     for (let retired = 0; ; retired++) {
       const usage = db.prepare('SELECT * FROM archive_meta WHERE id=1').get()!;
       const refusal: RingRefusal | null =
@@ -1276,9 +1288,22 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
       const target = this.effectiveTargetMaxSegments();
       const softTargetExceeded =
         !refusal && target !== null && Number(usage.segments) + segments.length > target;
-      if (!refusal && !softTargetExceeded) return null;
-      if (retired >= (this.archive!.ringRetireLimit ?? RING_RETIRE_LIMIT)) {
-        if (softTargetExceeded) return null;
+      const proactiveByteTrim =
+        !refusal &&
+        !softTargetExceeded &&
+        proactiveTrimBytes !== null &&
+        Number(usage.bytes) + bytes > proactiveTrimBytes;
+      if (!refusal && !softTargetExceeded && !proactiveByteTrim) return null;
+      const hardByteCapExceeded =
+        hardMaxBytes !== null && Number(usage.bytes) + bytes > hardMaxBytes;
+      const retireLimit =
+        this.archive!.ringRetireLimit ??
+        (primeTime && !hardByteCapExceeded
+          ? HORSE_JOURNAL_PRIME_TIME_RETIRE_LIMIT
+          : RING_RETIRE_LIMIT);
+      if (retired >= retireLimit) {
+        if (softTargetExceeded || proactiveByteTrim) return null;
+        if (hardByteCapExceeded) return refusal;
         return refusal === 'archive_bytes' && this.drainMayAccept(usage, bytes, segments, fresh)
           ? null
           : refusal;
@@ -1837,10 +1862,18 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
     }
     // Reclaim catalog freelist pages in bounded chunks on retirement boundaries.
     // Safe no-op on legacy auto_vacuum=NONE catalogs; active on all fresh/vacuumed catalogs.
+    // During Prime-Time on sharded writers, keep vacuum gentle (16 pages) and drain 256 pages off-peak.
     const freePages = Number(db.prepare('PRAGMA freelist_count').get()?.freelist_count ?? 0);
     if (freePages > 0) {
       try {
-        db.exec('PRAGMA incremental_vacuum(64);');
+        if (this.archive?.hardMaxBytes === undefined) {
+          db.exec('PRAGMA incremental_vacuum(64);');
+        } else if (isHorseJournalPrimeTimeWindow()) {
+          db.exec('PRAGMA incremental_vacuum(16);');
+        } else {
+          db.exec('PRAGMA incremental_vacuum(64);');
+          db.exec('PRAGMA incremental_vacuum(192);');
+        }
       } catch {
         /* best-effort freelist reclamation must never fail journal appends */
       }
@@ -1991,6 +2024,15 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
   ): 'archive_bytes' | 'archive_segments' | null {
     const archive = this.archive!;
     const maxSegments = this.effectiveMaxSegments();
+    const hardMaxBytes =
+      archive.hardMaxBytes !== undefined && archive.hardMaxBytes > 0 ? archive.hardMaxBytes : null;
+    if (
+      options.byteQuota !== false &&
+      fresh &&
+      hardMaxBytes !== null &&
+      Number(usage.bytes) + bytes > hardMaxBytes
+    )
+      return 'archive_bytes';
     if (
       options.byteQuota !== false &&
       fresh &&

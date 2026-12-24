@@ -55,3 +55,7 @@ Before any run. Bars B0-B8 (flag-off including real tournament decisions, arithm
 ## Tests
 
 `server/src/engine/aHoldemTournamentShortStackReshoveIsPriced.law.test.ts`: the EVs equal an independent calculation to 1e-9 big blinds and the class-range equities an independent 169 x 169 table within 0.02; the tables' shape; the two-way choice; registration; off is off (absent equals false); only fold, call or all in on the node, never a non-all-in raise; a blind facing an open, the opener facing a re-raise, a 40 big blind stack and cash hands untouched; no random draw (seeds and Math.random); cost at most 1.5x.
+
+## Off Status
+
+- Off status: dead. Never graded, by ruling; superseded by holdemTournamentShortStackReshoveIsPricedOnEveryAnswer.

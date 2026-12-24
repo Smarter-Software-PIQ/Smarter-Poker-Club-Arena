@@ -36,3 +36,7 @@ HorseOmahaRiverNutBlockerBluffReachable.test.ts (all pass on the PLO strategy he
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. Off by the owner's reset order of 2026-11-19 22:52, and it never fired in production. The live omahaRiverBluffIsPricedOnBlockers prices river bluffs with blockers now.

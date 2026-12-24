@@ -17,6 +17,7 @@ import './LightningFoldBar.css';
 
 export default function LightningEndedNotice({
   onViewGame,
+  onLobby,
   session = null,
   eyebrow = LIGHTNING_ENDED_EYEBROW,
   title = 'Session Results',
@@ -25,6 +26,8 @@ export default function LightningEndedNotice({
   ctaLabel = LIGHTNING_RETURN_LABEL,
 }: {
   onViewGame: () => void;
+  /** Optional embedded multi-table tab close handler for the nested summary's lobby CTA. */
+  onLobby?: () => void;
   /**
    * LIGHTNING PHASE 8: the session that just ended, summarised under the
    * notice (VIEW SESSION opens its hands). No PLAY AGAIN: the Cluster is
@@ -65,6 +68,8 @@ export default function LightningEndedNotice({
             poolSessionId={session.poolSessionId}
             clusterId={session.clusterId}
             name={session.name}
+            inline
+            onLobby={onLobby}
           />
         ) : null}
       </SpadeConsole>

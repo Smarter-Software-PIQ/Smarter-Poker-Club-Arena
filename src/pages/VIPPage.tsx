@@ -133,8 +133,8 @@ export default function VIPPage() {
         title: 'Time Bank',
         description: isLifetime
           ? 'Unlimited Standard 20-Second Time Bank Activations'
-          : `${VIP_MONTHLY_ALLOWANCES.timeBankSeconds}s Free Per Month`,
-        value: isLifetime ? 'Unlimited' : `${VIP_MONTHLY_ALLOWANCES.timeBankSeconds}s`,
+          : `${VIP_MONTHLY_ALLOWANCES.timeBanks} Free Per Month, 20 Seconds Each`,
+        value: isLifetime ? 'Unlimited' : `${VIP_MONTHLY_ALLOWANCES.timeBanks} / Month`,
       },
       {
         id: 'emojis',

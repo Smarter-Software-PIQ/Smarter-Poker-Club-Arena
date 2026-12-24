@@ -70,3 +70,7 @@ Runs 2026-12-11 12:18-12:22 PM Chicago from the build `d2d2ba7110a6`, each once.
 ## Tests
 
 `server/src/engine/aHoldemTournamentBlindDefenceJamIsPricedOnMeasuredFolds.law.test.ts`: the table's shape and reading, the pure rule, registration, off is off, the only difference from the predecessor is a fold turned into a call turned into the all in by the rule, no random draw, a non-all-in raise is never replaced, the all-in call price is untouched, `holdemTournamentBlindDefenceIsPriced` on owns the node, cost.
+
+## Off Status
+
+- Off status: dead. Its one grade failed five bars and read worse than holdemTournamentBlindDefenceIsRobustlyPriced in the same run.

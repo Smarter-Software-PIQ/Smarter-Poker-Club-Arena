@@ -35,6 +35,8 @@ import {
 
 const MIGRATIONS = join(__dirname, '..', 'supabase', 'migrations');
 const CONTRACT_SIX = '20261208213000_diamond_spins_never_return_more_than_they_take_in.sql';
+/** Contract 7 is proved below, from its own file (re-made proof, 2026-12-23). */
+const CONTRACT_SEVEN = '_diamond_spins_contract_seven_seals_games_and_keeps_a_pool.sql';
 const sixSql = readFileSync(join(MIGRATIONS, CONTRACT_SIX), 'utf8');
 const TWO_48 = 1n << 48n;
 
@@ -113,7 +115,8 @@ const states: Array<WheelPreviousOutcome | null> = [
 
 function stateValue(
   previous: WheelPreviousOutcome | null,
-  weightsOf: (p: WheelPreviousOutcome | null) => number[] = wheelV6MainWeights
+  weightsOf: (p: WheelPreviousOutcome | null) => number[] = wheelV6MainWeights,
+  games: Record<string, Q> = GAME_VALUE
 ): Q {
   const w = weightsOf(previous);
   const up = wheelV4UpgradeWeights(previous);
@@ -121,7 +124,7 @@ function stateValue(
   expect(up.reduce((a, b) => a + b, 0)).toBe(100000);
   let upgrade = q(0);
   up.forEach((weight, i) => {
-    const prize = i < 4 ? mul(q(2), GAME_VALUE[UPGRADE_GAMES[i]]) : q(UPGRADE_CHIPS[i - 4]);
+    const prize = i < 4 ? mul(q(2), games[UPGRADE_GAMES[i]]) : q(UPGRADE_CHIPS[i - 4]);
     upgrade = add(upgrade, mul(q(weight, 100000), prize));
   });
   let value = q(0);
@@ -133,7 +136,7 @@ function stateValue(
         : kind === 'diamonds'
           ? mul(multiple, CARDS)
           : kind === 'bonus'
-            ? mul(multiple, GAME_VALUE[WHEEL_V4_GAME_BY_ORD[ord]])
+            ? mul(multiple, games[WHEEL_V4_GAME_BY_ORD[ord]!])
             : upgrade;
     value = add(value, mul(q(w[ord - 1], 100000), prize));
   }
@@ -288,9 +291,46 @@ describe('a later change to any payout input must re-prove this law', () => {
     /UPDATE public\.diamond_wheel_release SET contract_version/,
     /fn_choice_prizes_v\d+|fn_diamond_spins_game_value/,
   ];
+  /**
+   * A later migration that names a payout input only to DROP it (owner ruling
+   * 2026-12-22: clean up every dead version). The proof above is of contract
+   * 6 and of what contract 6 calls, so dropping the inputs of a version with
+   * no stored round and no caller moves no economics. Each entry lists the
+   * inputs it may name, and the assertion below holds that the file drops
+   * them and declares, inserts and updates nothing.
+   */
+  const REVIEWED_DROPS: Record<string, string[]> = {
+    '20261223021748_diamond_spins_dead_versions_are_dropped.sql': ['fn_wheel_v2_model'],
+  };
+  it('a reviewed drop removes a dead input and changes no payout input', () => {
+    for (const [file, dropped] of Object.entries(REVIEWED_DROPS)) {
+      const sql = readFileSync(join(MIGRATIONS, file), 'utf8');
+      const statements = sql
+        .split('\n')
+        .map((line) => line.replace(/--.*$/, ''))
+        .join('\n');
+      // Every payout input the file names is one it is reviewed to drop.
+      for (const re of INPUTS)
+        for (const match of statements.matchAll(new RegExp(re.source, 'g')))
+          expect(dropped, `${file} names payout input ${match[0]}`).toContain(match[0]);
+      for (const fn of dropped) {
+        expect(statements).toMatch(new RegExp(`DROP FUNCTION public\\.${fn}\\(`));
+        // Not the proven contract's input, and not one it calls.
+        expect(sixSql).not.toContain(`public.${fn}(`);
+      }
+      expect(statements).not.toMatch(/\bCREATE\s+(OR\s+REPLACE\s+)?FUNCTION\b/i);
+      expect(statements).not.toMatch(/\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM|ALTER\s+TABLE)\b/i);
+    }
+  });
+
   it(`no migration after ${PROVEN_THROUGH} touches a payout input`, () => {
     const later = readdirSync(MIGRATIONS)
       .filter((f) => f.endsWith('.sql') && f > PROVEN_THROUGH)
+      .filter((f) => !(f in REVIEWED_DROPS))
+      // Contract 7's own proof, at every pool full, is the last block of this law.
+      .filter((f) => !f.endsWith(CONTRACT_SEVEN))
+      // Its switch deals that proved contract; the last block holds it to the one row change.
+      .filter((f) => !f.endsWith('_diamond_spins_contract_seven_goes_live.sql'))
       .filter((f) => {
         const sql = readFileSync(join(MIGRATIONS, f), 'utf8');
         return INPUTS.some((re) => re.test(sql));
@@ -299,5 +339,145 @@ describe('a later change to any payout input must re-prove this law', () => {
       later,
       'Re-prove tests/diamond-spins-never-return-more-than-they-take-in.law.test.ts'
     ).toEqual([]);
+  });
+});
+
+/**
+ * Owner ruling, 2026-12-22, verbatim: "no game should ever 'always pay 1.5x' thats the
+ * minimum, all the games needs to be truly random and pay 1.5x to there max possible
+ * payout."
+ *
+ * WHEEL CONTRACT 7 (owner rulings 2026-12-22, approved 2026-12-23): one sealed
+ * prize table per game and a prize pool that lifts the biggest wins. The tables
+ * are read from the migration itself, so this proof is of the numbers that are
+ * installed. It is made at the most a table can ever pay: every pool full.
+ */
+describe('contract 7 returns at most 100% from every state with every pool full', () => {
+  const sevenFile = readdirSync(MIGRATIONS).find((f) => f.endsWith(CONTRACT_SEVEN))!;
+  const seven = readFileSync(join(MIGRATIONS, sevenFile), 'utf8');
+  type Tier = { tier: number; weight: number; base: number; full: number };
+  const tables = new Map<string, Tier[]>();
+  for (const m of seven.matchAll(/\(7,'([a-z]+)',(\d+),(\d+),(\d+),(\d+)\)/g)) {
+    const row = { tier: +m[2], weight: +m[3], base: +m[4], full: +m[5] };
+    tables.set(m[1], [...(tables.get(m[1]) ?? []), row]);
+  }
+  const TIERS = { plinko: 9, crash: 10, crossing: 12, mines: 8 };
+  /** What one hundredth of stake in this game is worth, paid at `level`. */
+  const valueOf = (game: string, level: 'base' | 'full'): Q => {
+    const rows = tables.get(game)!;
+    const total = rows.reduce((sum, r) => sum + r.weight, 0);
+    return rows.reduce((sum, r) => add(sum, q(r.weight * r[level], total * 100)), q(0));
+  };
+
+  it('reads one complete table per game, each prize from 1.5x and none above 20x or 50x', () => {
+    expect([...tables.keys()].sort()).toEqual(['crash', 'crossing', 'mines', 'plinko']);
+    for (const [game, count] of Object.entries(TIERS)) {
+      const rows = tables.get(game)!;
+      expect(rows.map((r) => r.tier)).toEqual(Array.from({ length: count }, (_, i) => i + 1));
+      expect(rows[0].base).toBe(150);
+      rows.forEach((r, i) => {
+        expect(r.weight).toBeGreaterThan(0);
+        expect(r.full).toBeGreaterThanOrEqual(r.base);
+        if (i) expect(r.base).toBeGreaterThanOrEqual(rows[i - 1].base);
+        if (i) expect(r.full).toBeGreaterThanOrEqual(rows[i - 1].full);
+      });
+      expect([rows[count - 1].base, rows[count - 1].full], game).toEqual([2000, 5000]);
+      // Not "always 1.5x": a player who plays wins more than the guarantee at times.
+      const lowest = rows.filter((r) => r.base === 150).reduce((sum, r) => sum + r.weight, 0);
+      expect(lowest).toBeLessThan(rows.reduce((sum, r) => sum + r.weight, 0));
+    }
+    // Plinko's tiers are its slots, by distance from the centre.
+    expect(tables.get('plinko')!.map((r) => r.weight)).toEqual([
+      12870, 22880, 16016, 8736, 3640, 1120, 240, 32, 2,
+    ]);
+  });
+
+  it('every one of the 17 states is worth at most the entry at the full pool, in exact arithmetic', () => {
+    const at = (level: 'base' | 'full') =>
+      Object.fromEntries(UPGRADE_GAMES.map((g) => [g, valueOf(g, level)]));
+    let worst = q(0);
+    for (const previous of states) {
+      const full = stateValue(previous, wheelV6MainWeights, at('full'));
+      const empty = stateValue(previous, wheelV6MainWeights, at('base'));
+      expect(le(full, q(1)), `state ${JSON.stringify(previous)} worth ${toNumber(full)}`).toBe(
+        true
+      );
+      expect(le(empty, full)).toBe(true);
+      if (le(worst, full)) worst = full;
+    }
+    expect(toNumber(worst)).toBeCloseTo(0.999487590035, 11);
+    // The wheel the proof used is the wheel the door draws, for every spin mode.
+    expect(seven).toContain('v_weights:=public.fn_wheel_v6_weights(v_prev_ord,v_prev_super_game);');
+  });
+
+  it('1.5x of every entry it takes is a whole cent, so rounding the guarantee up adds nothing', () => {
+    // Rounded up on an odd entry the guarantee alone returns 111% at 1 diamond.
+    expect(seven).toContain('CHECK (entry_diamonds>0 AND entry_diamonds%2=0)');
+    expect(seven).toContain('CONSTRAINT sealed_guarantee CHECK (guarantee_cents*2=stake_cents*3)');
+    for (let entry = 2; entry <= 2500; entry += 2) expect((entry * 150) % 100).toBe(0);
+  });
+
+  it('the pool can only spend half of what paid spins put in, and the database holds it to that', () => {
+    for (const rule of [
+      'CONSTRAINT sealed_top_up_is_half_the_surplus CHECK (extra_reserved*2<=greatest(available_cents,0))',
+      "CONSTRAINT sealed_top_up_is_paid_spins_only CHECK (book='paid' OR extra_reserved=0)",
+      'CONSTRAINT sealed_top_up_ceiling CHECK (extra_reserved<=30*stake_cents)',
+      'CONSTRAINT sealed_top_up_paid_from_its_reserve CHECK (extra_paid IS NULL OR extra_paid BETWEEN 0 AND extra_reserved)',
+      "CONSTRAINT sealed_floor CHECK (status<>'played' OR base_paid+extra_paid>=guarantee_cents)",
+    ])
+      expect(seven).toContain(rule);
+    // Changing a row of the tables re-proves the whole wheel inside the database,
+    // and so does moving the release switch, for both contracts.
+    expect(seven).toMatch(
+      /CREATE TRIGGER diamond_sealed_tables_never_overpay AFTER INSERT OR UPDATE OR DELETE ON public\.diamond_sealed_tiers/
+    );
+    expect(seven).toMatch(/fn_diamond_spins_refuse_overpaying_release/);
+    expect(seven.match(/IF worst>1 THEN/g)?.length).toBe(2);
+  });
+
+  it('installs switched off: no statement moves the release to contract 7', () => {
+    expect(seven).not.toMatch(/UPDATE public\.diamond_wheel_release SET[^;]*contract_version/);
+    const flips = readdirSync(MIGRATIONS)
+      .filter((f) => f.endsWith('.sql') && f > sevenFile)
+      .filter((f) =>
+        /UPDATE public\.diamond_wheel_release SET[^;]*contract_version\s*=\s*7/.test(
+          readFileSync(join(MIGRATIONS, f), 'utf8')
+        )
+      );
+    // The flip is its own migration, after the owner has approved the new pages.
+    for (const f of flips) expect(f).toMatch(/_diamond_spins_contract_seven_goes_live\.sql$/);
+  });
+
+  it('goes live by one guarded row change, with a written way back that is one row change too', () => {
+    const live = readdirSync(MIGRATIONS).filter((f) =>
+      f.endsWith('_diamond_spins_contract_seven_goes_live.sql')
+    );
+    expect(live).toHaveLength(1);
+    const code = (sql: string) => sql.replace(/--.*$/gm, '');
+    const flip = code(readFileSync(join(MIGRATIONS, live[0]), 'utf8'));
+    // It moves the release row and touches nothing else.
+    expect(flip.match(/\b(?:UPDATE|INSERT|DELETE|CREATE|ALTER|DROP|GRANT|REVOKE)\b[^;]*/g)).toEqual(
+      [
+        'UPDATE public.diamond_wheel_release SET contract_version=7 WHERE singleton AND enabled AND contract_version=6',
+      ]
+    );
+    expect(flip).toContain('IF public.fn_diamond_sealed_worst_return()>1 THEN');
+    expect(flip).toContain('the prize tables are not the ones the owner approved');
+    const back = code(
+      readFileSync(
+        join(__dirname, '..', 'scripts/ops/diamond-spins-contract-seven-rollback.sql'),
+        'utf8'
+      )
+    ).trim();
+    expect(back).toBe(
+      'UPDATE public.diamond_wheel_release SET contract_version=6 WHERE singleton AND contract_version=7;'
+    );
+    // The way back is run by the database proof, on prizes won under contract 7.
+    expect(
+      readFileSync(
+        join(__dirname, '..', 'tests/sql/diamond-spins-contract-seven.sql'),
+        'utf8'
+      ).match(/diamond-spins-contract-seven-rollback\.sql/g)?.length
+    ).toBeGreaterThanOrEqual(5);
   });
 });

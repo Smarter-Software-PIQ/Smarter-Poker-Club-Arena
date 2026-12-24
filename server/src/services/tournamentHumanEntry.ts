@@ -12,6 +12,7 @@
  * the fleet's own registration decision.
  */
 import { supabase } from './supabase.js';
+import { runWithCashCriticalDbScope } from './supabase/dataActorContext.js';
 import { reportError } from './errorReporter.js';
 import { selectInChunks } from './supabase/chunkedIn.js';
 import { rosterHasHuman } from './humanDemandHorseSupply.js';
@@ -40,42 +41,44 @@ export type TournamentEntryState =
   | { humanEntered: false; rosterEmpty: boolean };
 
 async function read(tournamentId: string): Promise<TournamentEntryState | null> {
-  const { data: roster, error } = await supabase
-    .from('tournament_players')
-    .select('user_id')
-    .eq('tournament_id', tournamentId)
-    .order('user_id', { ascending: true })
-    .limit(HUMAN_ENTRY_ROSTER_LIMIT);
-  if (error || !Array.isArray(roster)) {
-    reportError(
-      new Error(
-        `[HumanDemandSupply] roster unreadable for ${tournamentId.slice(0, 8)}: ${error?.message ?? 'no rows'}`
+  return runWithCashCriticalDbScope(async () => {
+    const { data: roster, error } = await supabase
+      .from('tournament_players')
+      .select('user_id')
+      .eq('tournament_id', tournamentId)
+      .order('user_id', { ascending: true })
+      .limit(HUMAN_ENTRY_ROSTER_LIMIT);
+    if (error || !Array.isArray(roster)) {
+      reportError(
+        new Error(
+          `[HumanDemandSupply] roster unreadable for ${tournamentId.slice(0, 8)}: ${error?.message ?? 'no rows'}`
+        ),
+        'HumanDemandSupply.roster_unreadable'
+      );
+      return null;
+    }
+    if (roster.length >= HUMAN_ENTRY_ROSTER_LIMIT) return null;
+    const ids = [
+      ...new Set(
+        roster
+          .map((r) => (r as { user_id?: unknown }).user_id)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0)
       ),
-      'HumanDemandSupply.roster_unreadable'
+    ];
+    if (roster.length === 0) return { humanEntered: false, rosterEmpty: true };
+    // Entries with no readable user id: not an empty roster, and not a known person.
+    if (ids.length === 0) return null;
+    const horses = await selectInChunks<{ id: string }>(
+      ids,
+      (chunk) => supabase.from('profiles').select('id').in('id', chunk).eq('is_horse', true),
+      'HumanDemandSupply.horseIds'
     );
-    return null;
-  }
-  if (roster.length >= HUMAN_ENTRY_ROSTER_LIMIT) return null;
-  const ids = [
-    ...new Set(
-      roster
-        .map((r) => (r as { user_id?: unknown }).user_id)
-        .filter((id): id is string => typeof id === 'string' && id.length > 0)
-    ),
-  ];
-  if (roster.length === 0) return { humanEntered: false, rosterEmpty: true };
-  // Entries with no readable user id: not an empty roster, and not a known person.
-  if (ids.length === 0) return null;
-  const horses = await selectInChunks<{ id: string }>(
-    ids,
-    (chunk) => supabase.from('profiles').select('id').in('id', chunk).eq('is_horse', true),
-    'HumanDemandSupply.horseIds'
-  );
-  // selectInChunks has already reported the failed chunk.
-  if (!horses.complete) return null;
-  return rosterHasHuman(ids, new Set(horses.rows.map((h) => h.id)))
-    ? { humanEntered: true }
-    : { humanEntered: false, rosterEmpty: false };
+    // selectInChunks has already reported the failed chunk.
+    if (!horses.complete) return null;
+    return rosterHasHuman(ids, new Set(horses.rows.map((h) => h.id)))
+      ? { humanEntered: true }
+      : { humanEntered: false, rosterEmpty: false };
+  });
 }
 
 /** See the file header. One read per event is in flight at a time. null = could not tell. */
@@ -137,62 +140,64 @@ export async function readTournamentDemandNow(
   tournamentId: string
 ): Promise<TournamentDemandNow | null> {
   if (!tournamentId) return null;
-  try {
-    const { data: roster, error } = await supabase
-      .from('tournament_players')
-      .select('user_id, is_satellite_qualifier, source_satellite_id')
-      .eq('tournament_id', tournamentId)
-      .order('user_id', { ascending: true })
-      .limit(HUMAN_ENTRY_ROSTER_LIMIT);
-    if (error || !Array.isArray(roster) || roster.length >= HUMAN_ENTRY_ROSTER_LIMIT) return null;
-    const rows = roster as {
-      user_id?: unknown;
-      is_satellite_qualifier?: unknown;
-      source_satellite_id?: unknown;
-    }[];
-    const ids = [
-      ...new Set(
-        rows.map((r) => r.user_id).filter((id): id is string => typeof id === 'string' && !!id)
-      ),
-    ];
-    // A row with no readable user id is not a known horse.
-    if (rows.some((r) => typeof r.user_id !== 'string' || !r.user_id)) return null;
-    const { data: tickets, error: ticketError } = await supabase
-      .from('tournament_tickets')
-      .select('id')
-      .eq('source_tournament_id', tournamentId)
-      .eq('status', 'issued')
-      .limit(1);
-    if (ticketError || !Array.isArray(tickets)) return null;
-    let humanEntered = false;
-    if (ids.length > 0) {
-      const horses = await selectInChunks<{ id: string }>(
-        ids,
-        (chunk) => supabase.from('profiles').select('id').in('id', chunk).eq('is_horse', true),
-        'HumanDemandSupply.demandNowHorseIds'
-      );
-      if (!horses.complete) return null;
-      humanEntered = rosterHasHuman(ids, new Set(horses.rows.map((h) => h.id)));
+  return runWithCashCriticalDbScope(async () => {
+    try {
+      const { data: roster, error } = await supabase
+        .from('tournament_players')
+        .select('user_id, is_satellite_qualifier, source_satellite_id')
+        .eq('tournament_id', tournamentId)
+        .order('user_id', { ascending: true })
+        .limit(HUMAN_ENTRY_ROSTER_LIMIT);
+      if (error || !Array.isArray(roster) || roster.length >= HUMAN_ENTRY_ROSTER_LIMIT) return null;
+      const rows = roster as {
+        user_id?: unknown;
+        is_satellite_qualifier?: unknown;
+        source_satellite_id?: unknown;
+      }[];
+      const ids = [
+        ...new Set(
+          rows.map((r) => r.user_id).filter((id): id is string => typeof id === 'string' && !!id)
+        ),
+      ];
+      // A row with no readable user id is not a known horse.
+      if (rows.some((r) => typeof r.user_id !== 'string' || !r.user_id)) return null;
+      const { data: tickets, error: ticketError } = await supabase
+        .from('tournament_tickets')
+        .select('id')
+        .eq('source_tournament_id', tournamentId)
+        .eq('status', 'issued')
+        .limit(1);
+      if (ticketError || !Array.isArray(tickets)) return null;
+      let humanEntered = false;
+      if (ids.length > 0) {
+        const horses = await selectInChunks<{ id: string }>(
+          ids,
+          (chunk) => supabase.from('profiles').select('id').in('id', chunk).eq('is_horse', true),
+          'HumanDemandSupply.demandNowHorseIds'
+        );
+        if (!horses.complete) return null;
+        humanEntered = rosterHasHuman(ids, new Set(horses.rows.map((h) => h.id)));
+      }
+      if (humanEntered) {
+        if (present.size >= CACHE_MAX) present.clear();
+        present.add(tournamentId);
+        absent.delete(tournamentId);
+      }
+      return {
+        entrants: rows.length,
+        humanEntered,
+        satelliteEntry: rows.some(
+          (r) =>
+            r.is_satellite_qualifier === true ||
+            (typeof r.source_satellite_id === 'string' && r.source_satellite_id.length > 0)
+        ),
+        ticketPending: tickets.length > 0,
+      };
+    } catch (err) {
+      reportError(err, 'HumanDemandSupply.demand_now_read_failed');
+      return null;
     }
-    if (humanEntered) {
-      if (present.size >= CACHE_MAX) present.clear();
-      present.add(tournamentId);
-      absent.delete(tournamentId);
-    }
-    return {
-      entrants: rows.length,
-      humanEntered,
-      satelliteEntry: rows.some(
-        (r) =>
-          r.is_satellite_qualifier === true ||
-          (typeof r.source_satellite_id === 'string' && r.source_satellite_id.length > 0)
-      ),
-      ticketPending: tickets.length > 0,
-    };
-  } catch (err) {
-    reportError(err, 'HumanDemandSupply.demand_now_read_failed');
-    return null;
-  }
+  });
 }
 
 /** Is a person entered: true, false, or null for could not tell. */

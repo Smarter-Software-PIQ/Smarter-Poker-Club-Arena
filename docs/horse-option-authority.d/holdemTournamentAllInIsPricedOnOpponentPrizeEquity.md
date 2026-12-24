@@ -86,3 +86,7 @@ HVH-TRN2 (`docs/audits/2026-12-10-hvh-trn2/`; the pack is on the operations driv
 ## Tests
 
 `server/src/engine/aHoldemTournamentAllInIsPricedOnOpponentPrizeEquity.law.test.ts` (removing the factor from the Nash call fails it: proven), `server/src/engine/aHoldemTournamentAllInIsPricedOnOpponentPrizeEquityIsFast.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. Both of its grades failed (2026-12-10); superseded by holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved. It is also under the owner's preflop range hold.

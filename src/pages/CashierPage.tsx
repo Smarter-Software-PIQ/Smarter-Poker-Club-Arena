@@ -96,6 +96,7 @@ import {
 } from '../components/wallet/cashierModes';
 import { canHoldAgentWallet } from '../components/wallet/walletRows';
 import PlayerWalletModal from '../components/wallet/PlayerWalletModal';
+import ClubBBJModal from '../components/bbj/ClubBBJModal';
 import StandardContentLayout from '../components/layouts/StandardContentLayout';
 import styles from './CashierPage.module.css';
 import { useIsMounted } from '../hooks/useIsMounted';
@@ -508,6 +509,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
   // ALL TRANSACTIONS AND OTHER AVAILABLE DATA WHEN CLICKED." The row opens the
   // member's own statement - a read-only view, so it is not an activeCashier.
   const [showPlayerWallet, setShowPlayerWallet] = useState(false);
+  const [showBBJInfo, setShowBBJInfo] = useState(false);
   const [standaloneMintClub, setStandaloneMintClub] = useState<string | null>(null);
   const [isUnionOwner, setIsUnionOwner] = useState(false);
   const [clubName, setClubName] = useState('');
@@ -2599,7 +2601,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             onOpenPromoWallet={() => setActiveCashier('promo_wallet')}
             onOpenAgentWallet={() => setActiveCashier('agent_wallet')}
             onOpenClubBank={() => setActiveCashier('club_bank')}
-            onOpenBBJ={() => clubId && navigate(`/clubs/${clubId}/jackpot`)}
+            onOpenBBJ={() => clubId && setShowBBJInfo(true)}
           />
           {/* "Get Chips" (diamonds -> chips) REMOVED 2026-08-19.
               Chips can NEVER be bought with diamonds — product rule, Dan.
@@ -2626,6 +2628,12 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             isOpen={showPlayerWallet}
             onClose={() => setShowPlayerWallet(false)}
             clubId={clubId}
+          />
+          <ClubBBJModal
+            isOpen={showBBJInfo}
+            onClose={() => setShowBBJInfo(false)}
+            clubId={clubId}
+            currentUserId={user?.id}
           />
         </>
       )}

@@ -83,6 +83,7 @@ import { readCommittedTournamentBlinds } from '../utils/committedTournamentBlind
 import type { Tournament, TournamentPlayer } from '../types/database.types';
 import type { TournamentGameVariant } from '../config/tournamentVariants';
 import { reportError } from '../utils/errorReporter';
+import { FLIGHT_REFUSAL_MESSAGES, flightRefusalMessage } from '../utils/multiFlightSchedule';
 import { computePlacePrize } from '../lib/payoutMath';
 import {
   mysteryBountyCreationOptions,
@@ -250,6 +251,9 @@ const REGISTER_REASON_TEXT: Record<string, string> = {
   // Five Free Buy tickets a day (owner, 2026-11-06): the redeem refuses inside
   // the registration transaction, so nothing was charged and a retry cannot pass.
   ...FREE_BUY_TICKET_REFUSAL_TEXT,
+  // Multi-flight events (MULTI-DAY-DESIGN.md 12): tickets and add-ons are not
+  // offered, and one live entry per player.
+  ...FLIGHT_REFUSAL_MESSAGES,
 };
 
 /**
@@ -259,7 +263,21 @@ const REGISTER_REASON_TEXT: Record<string, string> = {
  * the PostgREST `error` renders "Insufficient chips" as a successful buy-in.
  */
 export function registerReasonText(reason: string | undefined): string {
-  return REGISTER_REASON_TEXT[reason ?? ''] ?? `Could not register (${reason ?? 'unknown'})`;
+  return (
+    REGISTER_REASON_TEXT[reason ?? ''] ??
+    flightRefusalMessage(reason) ??
+    `Could not register (${reason ?? 'unknown'})`
+  );
+}
+
+/**
+ * A registration refusal that keeps the server's reason beside the sentence
+ * (BUG-8D358E96, 2026-12-23). A bare Error lost it, so a player refused by the
+ * maintenance freeze was filed as a plain ERROR and PlayersRefusedDuringFreeze
+ * never counted him.
+ */
+function registerRefusal(reason: string | undefined): Error {
+  return Object.assign(new Error(registerReasonText(reason)), { reason });
 }
 
 function unregisterReasonText(reason: string | undefined): string {
@@ -1759,7 +1777,7 @@ class TournamentService {
       );
       throw new Error('Could Not Check For A Tournament Ticket. No Chips Were Charged.');
     }
-    if (!res.ok) throw new Error(registerReasonText(res.reason));
+    if (!res.ok) throw registerRefusal(res.reason);
     if (res.ticket_id === null) return null;
 
     const ticketId = typeof res.ticket_id === 'string' ? res.ticket_id.trim() : '';
@@ -1939,9 +1957,11 @@ class TournamentService {
       );
       // A Free Buy ticket refusal rolled the whole registration back; asking
       // again cannot pass, so it is not retried (owner, 2026-11-06). Nor is a
-      // seat held for an invited friend: the rule gives the same answer.
+      // seat held for an invited friend or a maintenance/platform freeze: the
+      // rule gives the same definitive answer immediately.
       if (
         rpcCall.error &&
+        !isPlatformFrozenError(rpcCall.error) &&
         !freeBuyTicketRefusalReason(rpcCall.error) &&
         !isPrivateGameSeatHeldError(rpcCall.error)
       )
@@ -1965,7 +1985,7 @@ class TournamentService {
       } | null;
       const registrationId = res?.registration_id;
       // Maintenance break refusal is definitive (2026-10-16).
-      if (isPlatformFrozenError(rpcError)) throw new Error(registerReasonText('platform_frozen'));
+      if (isPlatformFrozenError(rpcError)) throw registerRefusal('platform_frozen');
       const ticketRefusal = freeBuyTicketRefusalReason(rpcError);
       if (ticketRefusal) throw new Error(registerReasonText(ticketRefusal));
       // The entry guard refused a seat held for an invited friend: say so.
@@ -1984,7 +2004,7 @@ class TournamentService {
             : 'Could Not Confirm Tournament Registration. Please Refresh Before Trying Again.'
         );
       }
-      if (res?.ok === false) throw new Error(registerReasonText(res.reason));
+      if (res?.ok === false) throw registerRefusal(res.reason);
       if (
         res?.ok !== true ||
         typeof registrationId !== 'string' ||

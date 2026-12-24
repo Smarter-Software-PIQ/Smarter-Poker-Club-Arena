@@ -62,3 +62,7 @@ What it says: the audit's verdicts judge the recorded action of the 120-sample d
 - Population weight: none read by the option.
 - Own record: none.
 - No unshown cards: the deciding Horse's own cards and the public state only; no identity input.
+
+## Off Status
+
+- Off status: needs a test. The regrade under the repeatability rule (verdict reopened 2026-12-20: the judge it failed scores unrepeatable mixed decisions). Not scheduled.

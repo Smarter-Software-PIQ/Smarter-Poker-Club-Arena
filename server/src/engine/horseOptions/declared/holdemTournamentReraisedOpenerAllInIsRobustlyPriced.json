@@ -1,0 +1,273 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentReraisedOpenerAllInIsRobustlyPriced",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 worker reraise25: narrower successor of holdemTournamentReraisedOpenerIsPricedByHandClass (graded once, NOT MET on its call-price bar). Default off (read === true). No-limit hold'em tournaments, preflop, the Horse's first-in raise re-raised once (not all in) with everybody else folded, 40bb effective or less; aces, kings, queens and ace-king never touched. One move only: the all-in 4-bet, whatever answer was handed in, where its value at the WORSE of two measured answers (Horses' answer per hand class and price; people's, who folded 10 of 172) beats folding, beats the call's price and is not under the measured 4-bet line. Otherwise the handed answer stands: a call is never made and never folded. Tables fitted on hands where both players are Horses, 2026-12-04 to 2026-12-22 00:00 Chicago. Development, fit to Dec 13, Dec 14-21 hands: +2.25 +/- 0.15 bb a change even if the re-raiser never folds (n 4,877). Takes precedence over the four older options of the family. No random draw, no identity. Cash and every other game untouched. Off: identical in every state of the other options.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_reraised_opener_robust_priced_seen",
+        "consumer": "HorseLogic.holdemOpenerReraiseFinal (holdemTournamentReraisedOpenerAllInIsRobustlyPriced)",
+        "note": "default-off holdemTournamentReraisedOpenerAllInIsRobustlyPriced: the node was reached and the all in was priced at both answers; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_reraised_opener_robust_stood_seen",
+        "consumer": "HorseLogic.holdemOpenerReraiseFinal (holdemTournamentReraisedOpenerAllInIsRobustlyPriced)",
+        "note": "the priced all in did not clear the rule and the handed answer stood; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_reraised_opener_robust_people_refused_seen",
+        "consumer": "HorseLogic.holdemOpenerReraiseFinal (holdemTournamentReraisedOpenerAllInIsRobustlyPriced)",
+        "note": "the all in clears folding and calling only if he folds as Horses do, not as people do: refused; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_reraised_opener_robust_unpriced_seen",
+        "consumer": "HorseLogic.holdemOpenerReraiseFinal (holdemTournamentReraisedOpenerAllInIsRobustlyPriced)",
+        "note": "no range cell or no equity: the handed answer stood; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_reraised_opener_robust_strong_hand_seen",
+        "consumer": "HorseLogic.holdemOpenerReraiseFinal (holdemTournamentReraisedOpenerAllInIsRobustlyPriced)",
+        "note": "aces, kings, queens or ace-king: nothing priced, the handed answer stood; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_reraised_opener_robust_prize_zone_seen",
+        "consumer": "HorseLogic.holdemOpenerReraiseFinal (holdemTournamentReraisedOpenerAllInIsRobustlyPriced)",
+        "note": "priced with a pairwise bubble factor above 1; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_reraised_opener_robust_all_in",
+        "consumer": "HorseLogic.holdemOpenerReraiseFinal (holdemTournamentReraisedOpenerAllInIsRobustlyPriced)",
+        "note": "the handed answer was replaced by the all-in 4-bet",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_reraised_opener_robust_all_in"]
+  },
+  "costLaw": "engine/aHoldemTournamentReraisedOpenerAllInIsRobustlyPriced.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_reraised_opener_all_in_robust_17bb",
+      "seats": 6,
+      "stackBB": 17,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentReraisedOpenerAllInIsRobustlyPriced": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts": "the generated re-raise ranges, the Horses' answer to an all-in 4-bet, the people's measured fold and the call hurdle (server/scripts/holdem-tournament-reraised-opener-fit/refit7.py) the default-off holdemTournamentReraisedOpenerAllInIsRobustlyPriced reads; read only through HorseHoldemTournamentReraisedOpenerAllIn.ts",
+    "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.ts": "the default-off holdemTournamentReraisedOpenerAllInIsRobustlyPriced: the all-in 4-bet priced at the worse of the Horses' and the people's measured answers, run by HorseLogic.holdemOpenerReraiseFinal"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts": {
+      "options": ["holdemTournamentReraisedOpenerAllInIsRobustlyPriced"],
+      "whose": "horses",
+      "measures": "Horse re-raisers' hand class behind one non-all-in re-raise of a first-in open in no-limit hold'em tournaments, their answer to an all-in 4-bet and the opener's call realisation, both players Horses; plus one people's rate (folds to a 4-bet, 10 of 172, public actions)",
+      "fitWindow": {
+        "from": "2026-12-04",
+        "to": "2026-12-22",
+        "recorded": "its generated header (Dec 4 to Dec 22 00:00 Chicago); the people's rate 2026-10-15 to 2026-12-21"
+      },
+      "horseShare": 1,
+      "horseShareRecorded": "by construction: a hand with a person as opener or re-raiser is dropped",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"],
+      "fit": "holdem-tournament-reraised-opener-all-in",
+      "pools": [
+        {
+          "what": "hand class of the opener that moves all in (place in the call order: 0 = the best hand)",
+          "unit": "share that really called the all in minus the table's answer, all in 4-bets of 40 big blinds or less",
+          "groups": [
+            {
+              "name": "0-0.02",
+              "n": 2325,
+              "players": 888,
+              "mean": 0.0001,
+              "se": 0.0048
+            },
+            {
+              "name": "0.02-0.05",
+              "n": 2449,
+              "players": 915,
+              "mean": 0.0004,
+              "se": 0.004
+            },
+            {
+              "name": "0.05-0.1",
+              "n": 1328,
+              "players": 747,
+              "mean": 0.0008,
+              "se": 0.0056
+            },
+            {
+              "name": "0.1-0.2",
+              "n": 475,
+              "players": 377,
+              "mean": -0.0041,
+              "se": 0.0092
+            }
+          ],
+          "chi2": 0.23,
+          "df": 3,
+          "p": 0.9727,
+          "pooled": true
+        },
+        {
+          "what": "hand class of the opener that was re-raised (place in the call order: 0 = the best hand)",
+          "unit": "equity against the class he really held minus against the table's range, 40 big blinds or less",
+          "groups": [
+            {
+              "name": "0-0.02",
+              "n": 5187,
+              "players": 993,
+              "mean": -0.0029,
+              "se": 0.002
+            },
+            {
+              "name": "0.02-0.05",
+              "n": 8096,
+              "players": 1000,
+              "mean": -0.0023,
+              "se": 0.0021
+            },
+            {
+              "name": "0.05-0.1",
+              "n": 12278,
+              "players": 1000,
+              "mean": -0.0014,
+              "se": 0.0015
+            },
+            {
+              "name": "0.1-0.2",
+              "n": 17902,
+              "players": 1000,
+              "mean": -0.0004,
+              "se": 0.001
+            },
+            {
+              "name": "0.2-0.35",
+              "n": 11442,
+              "players": 1000,
+              "mean": -0.0013,
+              "se": 0.0011
+            },
+            {
+              "name": "0.35-1",
+              "n": 5484,
+              "players": 990,
+              "mean": -0.0003,
+              "se": 0.0012
+            }
+          ],
+          "chi2": 2.13,
+          "df": 5,
+          "p": 0.8312,
+          "pooled": true
+        }
+      ]
+    }
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "reraisedOpenerAllInOfLastDecision": [
+        1,
+        "holdemTournamentReraisedOpenerAllInIsRobustlyPriced receipts: reads the verdict the rule already reached, after the answer is made; it returns a stored object and decides nothing"
+      ],
+      "reraisedOpenerAllInUnpricedOfLastDecision": [
+        1,
+        "holdemTournamentReraisedOpenerAllInIsRobustlyPriced receipts: reads why the node was not priced, after the answer is made; it decides nothing"
+      ]
+    }
+  }
+}
