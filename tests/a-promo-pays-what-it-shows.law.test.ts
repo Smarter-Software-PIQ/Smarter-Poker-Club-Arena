@@ -75,11 +75,25 @@ it('a deposit bonus waits for the take-back window and counts only what was kept
 
 it('never reads horse identity, never runs on a timer, and is not a player role to call', () => {
   const all = sources.filter((s) => s.includes('promo_campaign')).join('\n');
-  // The play-through notice is the one shared function a promo migration also
-  // carries, and it has always skipped its own notice for a horse. Such a claim
-  // sends the engine's notice instead, so every player still gets exactly one.
-  const notice = latest('public.fn_ca_promo_emit_notice');
-  expect(all.replace(/\s+/g, ' ').replace(notice, '')).not.toMatch(/is_horse/);
+  // The shared play-through notices are the only functions a promo migration also
+  // carries that name horses, and only to skip their own notice, as they did
+  // before it. A horse's claim sends the engine's notice instead, so every
+  // player still gets exactly one. Nothing about an offer or a payment does.
+  const skip = "COALESCE((to_jsonb(p)->>'is_horse')::boolean, false)=false";
+  const rest = [
+    'public.fn_ca_promo_emit_notice',
+    'public.fn_ca_promo_notice_profit_unlocked',
+    'public.fn_ca_promo_plinko_notice',
+  ].reduce(
+    (text, name) => {
+      const body = latest(name);
+      expect(body.replace(/\s/g, '').split('is_horse'), name).toHaveLength(2);
+      expect(body.replace(/\s/g, ''), name).toContain(skip.replace(/\s/g, ''));
+      return text.replace(body, '');
+    },
+    all.replace(/\s+/g, ' ')
+  );
+  expect(rest).not.toMatch(/is_horse/);
   expect(all).not.toMatch(/cron\.schedule[^;]*promo_campaign/);
   expect(all).toMatch(
     /REVOKE ALL ON FUNCTION[\s\S]*promo_campaign_pay\(uuid\)[\s\S]*FROM PUBLIC, anon, authenticated, service_role;/
