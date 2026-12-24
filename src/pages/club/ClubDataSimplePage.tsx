@@ -70,6 +70,7 @@ import {
 } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { resolveClubLogoUrl } from '../../utils/clubLogo';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { resolveClubUUID, isUUID } from '../../utils/clubIdResolver';
 import { isAuthzError } from '../../utils/clubDashboard';
@@ -476,8 +477,8 @@ export default function ClubDataSimplePage({
         const row = data as { name?: string | null; avatar_url?: string | null } | null;
         const name = row?.name;
         if (!dead && name) setClubName((prev) => prev ?? name);
-        const logo = row?.avatar_url?.trim();
-        if (!dead) setClubLogo(logo || null);
+        const logo = resolveClubLogoUrl(row?.avatar_url);
+        if (!dead) setClubLogo(logo);
       })
       .catch(() => undefined);
     return () => {

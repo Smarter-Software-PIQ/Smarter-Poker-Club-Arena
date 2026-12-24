@@ -168,6 +168,7 @@ export function ClubPlayerHudSwitchSection({ clubId }: { clubId: string }) {
 import { reportError } from '../utils/errorReporter';
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { SHARK_CLUB_ID } from '../lib/constants';
+import { resolveClubLogoUrl } from '../utils/clubLogo';
 import { RAKE_INHERIT, getRakeConfig } from '../config/RakeConfig';
 import {
   BUYIN_BB_CEILING,
@@ -1733,10 +1734,10 @@ export default function ClubSettingsPage() {
           <div className="form-group">
             <label>Club Logo</label>
             <div className="settings-inline-row">
-              {pendingLogo?.preview || currentLogoUrl ? (
+              {pendingLogo?.preview || resolveClubLogoUrl(currentLogoUrl) ? (
                 <img
                   className="settings-logo"
-                  src={pendingLogo?.preview || currentLogoUrl || undefined}
+                  src={pendingLogo?.preview || resolveClubLogoUrl(currentLogoUrl) || undefined}
                   alt="Club Logo"
                 />
               ) : (

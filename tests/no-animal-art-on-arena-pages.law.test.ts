@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { HEADER_ART, resolveHeaderDesign } from '../src/components/lobby/clubLobbyCatalog';
 import { getClubOperationItems } from '../src/config/clubOperationsNavigation';
 import { getClubNavigationCapabilities } from '../src/config/clubArenaNavigation';
+import { RETIRED_ANIMAL_CLUB_LOGO_FILES, resolveClubLogoUrl } from '../src/utils/clubLogo';
 
 const ROOT = join(__dirname, '..');
 const ANIMAL_ART =
@@ -51,6 +52,87 @@ describe('no animal plaque on any Poker Arena page', () => {
   it('offers no animal in the club lobby designer, and a saved one falls back', () => {
     expect(HEADER_ART.map(({ id }) => id).filter((id) => ANIMAL_ART.test(id))).toEqual([]);
     expect(resolveHeaderDesign({ art: 'membership-silver-wolf' }).art).toBe('membership');
+  });
+});
+
+describe('no animal club logo is offered, shipped or drawn', () => {
+  const ANIMAL_NAME =
+    /wolf|lion|eagle|dragon|phoenix|knight|horse(?!shoe)|bear|tiger|shark|bull|fox|hawk|snake|owl/i;
+  const catalog = (path: string, pattern: RegExp) => {
+    const body = pattern.exec(readFileSync(join(ROOT, path), 'utf8'))?.[1];
+    expect(body, path).toBeTruthy();
+    return {
+      files: [...body!.matchAll(/file: '([^']+)'/g)].map((m) => m[1]),
+      names: [...body!.matchAll(/name: '([^']+)'/g)].map((m) => m[1]),
+      ids: [...body!.matchAll(/id: '([^']+)'/g)].map((m) => m[1]),
+    };
+  };
+  const pickers = [
+    catalog('src/components/ClubLogoSelector.tsx', /const PRESET_LOGOS = \[([\s\S]*?)\];/),
+    catalog(
+      'src/components/modals/CreateClubModal.tsx',
+      /export const DEFAULT_CLUB_LOGOS = \[([\s\S]*?)\] as const;/
+    ),
+  ];
+
+  it('ships none of the retired animal crest files', () => {
+    for (const file of RETIRED_ANIMAL_CLUB_LOGO_FILES) {
+      expect(existsSync(join(ROOT, 'public/club-logos', file)), file).toBe(false);
+    }
+  });
+
+  it('every shipped crest is a kept crest', () => {
+    const shipped = readdirSync(join(ROOT, 'public/club-logos'));
+    expect(shipped.length).toBeGreaterThan(0);
+    for (const file of shipped) {
+      expect(resolveClubLogoUrl(`/club-logos/${file}`), file).toBe(`/club-logos/${file}`);
+    }
+  });
+
+  it('neither logo picker offers an animal, and every offered crest exists', () => {
+    for (const { files, names, ids } of pickers) {
+      expect(files.length).toBeGreaterThan(0);
+      for (const file of files) {
+        expect(resolveClubLogoUrl(file), file).toBe(file);
+        expect(existsSync(join(ROOT, 'public', file)), file).toBe(true);
+      }
+      expect([...names, ...ids].filter((label) => ANIMAL_NAME.test(label))).toEqual([]);
+    }
+  });
+
+  it('no client source names a retired crest path', () => {
+    const retired = new RegExp(
+      `club-logos/(?:${RETIRED_ANIMAL_CLUB_LOGO_FILES.map((f) => f.replace('.', '\\.')).join('|')})`
+    );
+    const offenders = walk(join(ROOT, 'src'))
+      .filter((file) => retired.test(readFileSync(file, 'utf8')))
+      .map((file) => relative(ROOT, file));
+    expect(offenders).toEqual([]);
+  });
+
+  it('every component that draws a stored club logo reads it through the resolver', () => {
+    for (const path of [
+      'src/components/club/ClubDashboardAvatar.tsx',
+      'src/components/club/ClubCardPanel.tsx',
+      'src/components/club/CashierClubSwitcher.tsx',
+      'src/components/clubs/ClubDiscovery.tsx',
+      'src/components/tournament/details/UnionsTab.tsx',
+      'src/components/union/UnionWalletModal.tsx',
+      'src/components/ClubLogoSelector.tsx',
+      'src/pages/InvitePage.tsx',
+      'src/pages/ClubDetailPage.tsx',
+      'src/pages/ClubHomePage.tsx',
+      'src/pages/ClubSettingsPage.tsx',
+      'src/pages/CashierTradePage.tsx',
+      'src/pages/SearchPage.tsx',
+      'src/pages/club/ClubDataSimplePage.tsx',
+      'src/services/ClubInviteService.ts',
+      'src/services/ClubCardBackfill.ts',
+    ]) {
+      expect(readFileSync(join(ROOT, path), 'utf8'), path).toMatch(
+        /import \{[^}]*\b(resolveClubLogoUrl|isRetiredClubLogo)\b[^}]*\} from '[./]+utils\/clubLogo'/
+      );
+    }
   });
 });
 

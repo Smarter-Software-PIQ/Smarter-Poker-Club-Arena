@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import ClubDashboardAvatar from '../../src/components/club/ClubDashboardAvatar';
+import { RETIRED_ANIMAL_CLUB_LOGO_FILES } from '../../src/utils/clubLogo';
 
 describe('Club Dashboard Avatar', () => {
   it('replaces an unavailable stored logo with the club initial', () => {
@@ -15,6 +16,25 @@ describe('Club Dashboard Avatar', () => {
     fireEvent.error(screen.getByRole('img'));
     rerender(<ClubDashboardAvatar src="/new.png" name="Club JAQK" />);
     expect(screen.getByRole('img').getAttribute('src')).toBe('/new.png');
+  });
+
+  it.each(RETIRED_ANIMAL_CLUB_LOGO_FILES)(
+    'shows the initial, never the animal, for a club still saved with %s',
+    (file) => {
+      render(
+        <ClubDashboardAvatar
+          src={`https://smarter.poker/hub/club-arena/club-logos/${file}`}
+          name="Club JAQK"
+        />
+      );
+      expect(screen.queryByRole('img')).toBeNull();
+      expect(screen.getByText('C')).toBeTruthy();
+    }
+  );
+
+  it('still draws a kept crest', () => {
+    render(<ClubDashboardAvatar src="/club-logos/preset-19.webp" name="Club JAQK" />);
+    expect(screen.getByRole('img').getAttribute('src')).toBe('/club-logos/preset-19.webp');
   });
 
   it('uses the current club initial when no logo is configured', () => {

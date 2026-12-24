@@ -107,6 +107,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } fr
 import { roleLabel, roleRank, type ClubRole } from '../types/clubRoles';
 import { Link, Navigate, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { resolveClubLogoUrl } from '../utils/clubLogo';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useCashoutScope, useCashoutScopeKey } from '../hooks/useCashoutScope';
 import {
@@ -1343,7 +1344,7 @@ function CashierTradeWorkspace() {
               clubCode: c?.club_id ?? null,
               slug: c?.slug || null,
               name: c?.name || 'Club',
-              logoUrl: c?.logo_url || null,
+              logoUrl: resolveClubLogoUrl(c?.logo_url),
               role: (r.role as string) || 'player',
               chipBalance: Number(r.chip_balance) || 0,
               entityType: c?.is_union === true ? ('union' as const) : ('club' as const),
@@ -1359,7 +1360,7 @@ function CashierTradeWorkspace() {
           clubCode: null,
           slug: union.slug || null,
           name: union.name,
-          logoUrl: union.avatarUrl || null,
+          logoUrl: resolveClubLogoUrl(union.avatarUrl),
           role: 'owner',
           chipBalance: 0,
           entityType: 'union',
