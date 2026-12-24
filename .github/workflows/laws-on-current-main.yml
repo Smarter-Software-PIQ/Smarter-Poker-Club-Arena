@@ -80,6 +80,7 @@ jobs:
       run: ${{ steps.decide.outputs.run }}
       number: ${{ steps.decide.outputs.number }}
       head: ${{ steps.decide.outputs.head }}
+      companions: ${{ steps.decide.outputs.companions }}
     steps:
       - name: Check out main's script
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -122,6 +123,7 @@ jobs:
         id: merge
         env:
           HEAD_SHA: ${{ needs.decide.outputs.head }}
+          COMPANIONS: ${{ needs.decide.outputs.companions }}
           LAWS_FILE: ${{ runner.temp }}/laws.json
         run: |
           set -euo pipefail
@@ -194,6 +196,7 @@ jobs:
           HEAD_SHA: ${{ needs.decide.outputs.head }}
           RESULT: ${{ needs.check.result }}
           VERDICT: ${{ needs.check.outputs.verdict }}
+          COMPANIONS: ${{ needs.decide.outputs.companions }}
         run: node scripts/ci/laws-on-current-main.mjs report
 
   reconcile:
