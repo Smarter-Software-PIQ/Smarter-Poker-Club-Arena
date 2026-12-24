@@ -13,9 +13,9 @@
 -- verified before 20261223203314 installed.
 --
 -- WHAT CHANGES
---   1. smarter_private.retry_unpaid_signup_chips: every five minutes asks the
---      existing, idempotent payment doors again for a verified member who is
---      owed signup chips. At most three a pass. It pays nothing itself.
+--   1. smarter_private.settle_owed_signup_chips, called by the player's own app
+--      open (ca_record_device_sighting), asks the existing payment doors again.
+--      No schedule: the open is the event, as it is for a held referral reward.
 --   2. A daily limit on the 10 chip Midway reward, inside the payment.
 --   3. The four referral alert and the owner overview say who really played.
 --      A chip transaction is not play: the signup chips are one.
@@ -24,10 +24,10 @@
 --   6. A club welcome is not sent twice in the same words.
 --   7. public.phone_line_type_cache for the World Hub app number check.
 --
--- LOCKS: none on an existing table. MONEY: this migration moves none. The retry
--- pays 25 promo chips from the Midway Union promo fund through fn_ca_signup_bonus
+-- LOCKS: none on an existing table. MONEY: this migration moves none. The app
+-- open pays 25 promo chips from the Midway Union promo fund through fn_ca_signup_bonus
 -- and fn_sp_vip_signup_promo_claim_chips, whose op ids pay each player once.
--- ROLLBACK: unschedule 'ca-signup-chips-retry-5m'; restore the eight prior bodies.
+-- ROLLBACK: restore the nine prior bodies.
 --
 -- @replaces-md5: smarter_private.on_auth_sign_in()=ffcf0959efa92d27e0f7059ebcef7ee8
 -- @replaces-md5: smarter_private.midway_referral_settle_friend(uuid)=cead82cc696366387405fedca1111b6a
@@ -36,13 +36,14 @@
 -- @replaces-md5: public.fn_club_referral_owner_overview(uuid)=3f03489a1e92df20840ab0048fd2bce6
 -- @replaces-md5: public.fn_ca_promo_referral_status(uuid)=23a85de9cc6871d15464ed501c9a67c2
 -- @replaces-md5: public.fn_send_club_welcome_text(uuid,uuid,uuid,text,bigint,text)=dc87a812a3cd86d42cb37502b0044076
+-- @replaces-md5: public.ca_record_device_sighting(text)=11a9f0a6ae005940eea2854731276bbe
 -- @replaces-md5: smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)=ae01c90014ffd4cbdc94a1ee3a3093ca
 -- @probe-exempt: smarter_private.on_auth_sign_in Trigger function (RETURNS trigger), not callable outside a trigger; its body is pinned and live-proven.
 -- @probe-exempt: smarter_private.deliver_arena_message Sends a real message; the unchanged body around one appended paragraph is pinned.
 -- @probe-exempt: public.fn_send_club_welcome_text Sends a real message; executed in scripts/ci/test-signup-chips-survive-a-freeze.py.
 -- @probe-exempt: public.fn_ca_promo_referral_status Needs a signed in session; one word is added to a list.
--- @probe-exempt: smarter_private.retry_unpaid_signup_chips Pays chips; executed in scripts/ci/test-signup-chips-survive-a-freeze.py.
--- @live-proof: to_regclass('public.phone_line_type_cache') IS NOT NULL AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-signup-chips-retry-5m' AND active)
+-- @probe-exempt: public.ca_record_device_sighting Records a signed in browser's own request; one line is added.
+-- @live-proof: to_regclass('public.phone_line_type_cache') IS NOT NULL AND position('settle_owed_signup_chips' in pg_get_functiondef('public.ca_record_device_sighting(text)'::regprocedure)) > 0
 -- @live-proof: position('REFERRAL_DAILY_LIMIT_20261224' in pg_get_functiondef('smarter_private.midway_referral_closed(uuid)'::regprocedure)) > 0 AND position('arena_phone_reminder' in pg_get_functiondef('smarter_private.on_auth_sign_in()'::regprocedure)) = 0
 
 BEGIN;
@@ -61,6 +62,7 @@ BEGIN
     ('public.fn_club_referral_owner_overview(uuid)', '3f03489a1e92df20840ab0048fd2bce6'),
     ('public.fn_ca_promo_referral_status(uuid)', '23a85de9cc6871d15464ed501c9a67c2'),
     ('public.fn_send_club_welcome_text(uuid,uuid,uuid,text,bigint,text)', 'dc87a812a3cd86d42cb37502b0044076'),
+    ('public.ca_record_device_sighting(text)', '11a9f0a6ae005940eea2854731276bbe'),
     ('smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)', 'ae01c90014ffd4cbdc94a1ee3a3093ca')
   ) AS reviewed(signature, pin) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pin THEN
@@ -81,18 +83,6 @@ CREATE TABLE IF NOT EXISTS public.phone_line_type_cache (
 ALTER TABLE public.phone_line_type_cache ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.phone_line_type_cache FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.phone_line_type_cache TO service_role;
-
--- What the retry has already tried. No foreign key: it must never lock profiles.
-CREATE TABLE IF NOT EXISTS smarter_private.signup_chip_retries (
-  user_id         uuid PRIMARY KEY,
-  attempts        integer NOT NULL DEFAULT 0,
-  last_status     text,
-  last_attempt_at timestamptz,
-  settled_at      timestamptz,
-  alerted_at      timestamptz
-);
-ALTER TABLE smarter_private.signup_chip_retries ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE smarter_private.signup_chip_retries FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE TABLE IF NOT EXISTS smarter_private.midway_referral_hold_alerts (
   inviter_id uuid NOT NULL,
@@ -129,95 +119,60 @@ AS $fn$
 $fn$;
 REVOKE ALL ON FUNCTION smarter_private.december_signup_chips_unclaimed(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION smarter_private.retry_unpaid_signup_chips(p_limit integer DEFAULT 3)
-RETURNS integer
+-- The player's own app open settles what an engine break refused, as it already
+-- does for a held referral reward. It asks the existing doors again and pays
+-- nothing itself; their op ids pay each player once.
+CREATE OR REPLACE FUNCTION smarter_private.settle_owed_signup_chips(p_user_id uuid)
+RETURNS text
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public'
+SET lock_timeout TO '2s'
 AS $fn$
 DECLARE
-  r record;
+  v_paid_vip boolean;
   v_result jsonb;
-  v_status text;
-  v_settled boolean;
-  v_paid integer := 0;
+  v_role text := current_setting('request.jwt.claim.role', true);
+  v_sub text := current_setting('request.jwt.claim.sub', true);
+  v_claims text := current_setting('request.jwt.claims', true);
 BEGIN
-  IF NOT pg_try_advisory_xact_lock(hashtextextended('ca-signup-chips-retry', 0)) THEN RETURN 0; END IF;
-  IF public.fn_platform_frozen() IS NOT FALSE OR public.fn_entry_purchases_frozen() IS NOT FALSE THEN RETURN 0; END IF;
+  IF p_user_id IS NULL THEN RETURN 'nothing_owed'; END IF;
+  -- Paid 1 USD VIP, chips not granted.
+  v_paid_vip := EXISTS (SELECT 1 FROM public.vip_signup_promo_awards a
+     WHERE a.user_id = p_user_id AND a.reversed_at IS NULL
+       AND a.amount_paid_cents = 100 AND a.chips_status <> 'granted');
+  IF NOT v_paid_vip AND NOT smarter_private.december_signup_chips_unclaimed(p_user_id) THEN RETURN 'nothing_owed'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = p_user_id AND p.phone_verified IS TRUE)
+     OR NOT EXISTS (SELECT 1 FROM smarter_private.sp_real_humans h WHERE h.id = p_user_id) THEN RETURN 'not_eligible'; END IF;
+  -- An active member, or someone no Midway club has ever had: the door places
+  -- them in KINGS CLUB exactly as the live event would have. Never someone who
+  -- left or was not approved: the door would bring them back.
+  IF NOT EXISTS (SELECT 1 FROM public.club_members cm
+        JOIN public.union_clubs uc ON uc.club_id = cm.club_id AND uc.union_id = 'fade0000-0000-0000-0000-000000000001'
+       WHERE cm.user_id = p_user_id AND cm.role <> 'owner' AND COALESCE(cm.is_active, true)
+         AND COALESCE(cm.status, 'active') IN ('active', 'approved'))
+     AND EXISTS (SELECT 1 FROM public.club_members cm
+        JOIN public.union_clubs uc ON uc.club_id = cm.club_id AND uc.union_id = 'fade0000-0000-0000-0000-000000000001'
+       WHERE cm.user_id = p_user_id) THEN RETURN 'not_a_member'; END IF;
+  IF public.fn_platform_frozen() IS NOT FALSE OR public.fn_entry_purchases_frozen() IS NOT FALSE THEN RETURN 'frozen'; END IF;
 
-  FOR r IN
-    WITH owed AS (
-      -- Paid 1 USD VIP, chips not granted.
-      SELECT a.user_id, true AS paid_vip FROM public.vip_signup_promo_awards a
-       WHERE a.reversed_at IS NULL AND a.amount_paid_cents = 100 AND a.chips_status <> 'granted'
-      UNION ALL
-      SELECT p.id, false FROM public.profiles p
-       WHERE p.created_at >= '2026-12-23 06:00:00+00'::timestamptz
-         AND p.created_at <  '2027-01-01 06:00:00+00'::timestamptz
-         AND p.phone_verified IS TRUE
-         AND smarter_private.december_signup_chips_unclaimed(p.id)
-         AND NOT EXISTS (SELECT 1 FROM public.vip_signup_promo_awards a
-                          WHERE a.user_id = p.id AND a.reversed_at IS NULL
-                            AND a.amount_paid_cents = 100 AND a.chips_status <> 'granted')
-    )
-    SELECT o.user_id, o.paid_vip FROM owed o
-      JOIN smarter_private.sp_real_humans h ON h.id = o.user_id
-      LEFT JOIN smarter_private.signup_chip_retries t ON t.user_id = o.user_id
-     -- The live event had its turn first; this never races the signup itself.
-     WHERE EXISTS (SELECT 1 FROM public.ca_signup_promo_verified_phones v
-                    WHERE v.user_id = o.user_id AND v.verified_at < now() - interval '2 minutes')
-       -- An active member, or someone no Midway club has ever had: the door
-       -- places them in KINGS CLUB exactly as the live event would have. Never
-       -- someone who left or was not approved: the door would bring them back.
-       AND (EXISTS (SELECT 1 FROM public.club_members cm
-                      JOIN public.union_clubs uc ON uc.club_id = cm.club_id
-                       AND uc.union_id = 'fade0000-0000-0000-0000-000000000001'
-                     WHERE cm.user_id = o.user_id AND cm.role <> 'owner'
-                       AND COALESCE(cm.is_active, true)
-                       AND COALESCE(cm.status, 'active') IN ('active', 'approved'))
-            OR NOT EXISTS (SELECT 1 FROM public.club_members cm
-                      JOIN public.union_clubs uc ON uc.club_id = cm.club_id
-                       AND uc.union_id = 'fade0000-0000-0000-0000-000000000001'
-                     WHERE cm.user_id = o.user_id))
-       AND (t.user_id IS NULL OR (t.settled_at IS NULL
-            AND t.last_attempt_at < now() - LEAST(t.attempts, 36) * interval '10 minutes'))
-     ORDER BY t.last_attempt_at NULLS FIRST, o.user_id
-     LIMIT GREATEST(1, LEAST(COALESCE(p_limit, 3), 10))
-  LOOP
-    BEGIN
-      IF r.paid_vip THEN v_result := public.fn_sp_vip_signup_promo_claim_chips(r.user_id);
-      ELSE v_result := public.fn_ca_signup_bonus(r.user_id); END IF;
-      v_status := COALESCE(v_result ->> 'status', 'unknown');
-    EXCEPTION WHEN OTHERS THEN
-      v_result := NULL;
-      v_status := 'error:' || SQLSTATE;
-    END;
-    -- A break began under us. That is not an attempt.
-    EXIT WHEN v_status = 'frozen';
-    v_settled := COALESCE((v_result ->> 'success')::boolean, false)
-      OR v_status IN ('already_claimed', 'already_granted', 'review_denied',
-                      'chip_dumping_disqualified', 'ineligible_account', 'payment_reversed');
-    IF COALESCE((v_result ->> 'success')::boolean, false) THEN v_paid := v_paid + 1; END IF;
-    INSERT INTO smarter_private.signup_chip_retries AS t (user_id, attempts, last_status, last_attempt_at, settled_at)
-    VALUES (r.user_id, 1, v_status, clock_timestamp(), CASE WHEN v_settled THEN clock_timestamp() END)
-    ON CONFLICT (user_id) DO UPDATE
-      SET attempts = t.attempts + 1, last_status = EXCLUDED.last_status,
-          last_attempt_at = EXCLUDED.last_attempt_at, settled_at = EXCLUDED.settled_at;
-  END LOOP;
-
-  -- Said once per player: a retry that keeps failing needs a person.
-  WITH stuck AS (
-    UPDATE smarter_private.signup_chip_retries t SET alerted_at = clock_timestamp()
-     WHERE t.settled_at IS NULL AND t.alerted_at IS NULL AND t.attempts >= 6
-    RETURNING t.user_id, t.last_status, t.attempts)
-  INSERT INTO public.financial_alerts (severity, source, message, context)
-  SELECT 'warning', 'signup_chips_unpaid', 'A verified signup is still owed its 25 chips after repeated tries.',
-         jsonb_build_object('user_id', s.user_id, 'status', s.last_status, 'attempts', s.attempts)
-    FROM stuck s;
-  RETURN v_paid;
+  -- Service context for these fixed doors only. An exception rolls it back.
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  IF v_paid_vip THEN v_result := public.fn_sp_vip_signup_promo_claim_chips(p_user_id);
+  ELSE v_result := public.fn_ca_signup_bonus(p_user_id); END IF;
+  PERFORM set_config('request.jwt.claim.role', COALESCE(v_role, ''), true);
+  PERFORM set_config('request.jwt.claim.sub', COALESCE(v_sub, ''), true);
+  PERFORM set_config('request.jwt.claims', COALESCE(v_claims, ''), true);
+  RETURN COALESCE(v_result ->> 'status', 'unknown');
+EXCEPTION WHEN OTHERS THEN
+  -- An app open is never refused because of a bonus.
+  RAISE WARNING 'signup chips for % are owed and waiting: % (%)', p_user_id, SQLERRM, SQLSTATE;
+  RETURN 'unavailable';
 END
 $fn$;
-REVOKE ALL ON FUNCTION smarter_private.retry_unpaid_signup_chips(integer) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.settle_owed_signup_chips(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
 -- How real a player's referrals are. Played means a raked cash hand or a
 -- tournament they sat down in. An IP is shared by a home or a phone network, so
@@ -914,6 +869,58 @@ BEGIN
  RETURN jsonb_build_object('status','sent','conversation_id',v_conversation,'message_id',v_message);
 END $function$;
 
+CREATE OR REPLACE FUNCTION public.ca_record_device_sighting(p_device_id text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_uid     uuid := auth.uid();
+  v_headers text;
+  v_h       jsonb;
+  v_ip      text := '';
+  v_ua      text;
+BEGIN
+  -- Who is asking: only a signed-in player, and only about themselves.
+  IF v_uid IS NULL THEN
+    RETURN;
+  END IF;
+  IF p_device_id IS NULL
+     OR p_device_id !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    RETURN;
+  END IF;
+
+  -- The address and agent come from the request, never from the client.
+  v_headers := current_setting('request.headers', true);
+  IF v_headers IS NOT NULL AND pg_input_is_valid(v_headers, 'jsonb') THEN
+    v_h := v_headers::jsonb;
+    v_ip := btrim(coalesce(
+      nullif(v_h ->> 'cf-connecting-ip', ''),
+      nullif(v_h ->> 'x-real-ip', ''),
+      nullif(split_part(v_h ->> 'x-forwarded-for', ',', 1), ''),
+      ''));
+    v_ua := left(v_h ->> 'user-agent', 300);
+  END IF;
+  IF v_ip <> '' AND NOT pg_input_is_valid(v_ip, 'inet') THEN
+    v_ip := '';
+  END IF;
+
+  INSERT INTO public.anti_cheat_device_sightings AS s
+    (user_id, device_id, ip, user_agent, first_seen, last_seen, hits)
+  VALUES (v_uid, p_device_id, v_ip, v_ua, now(), now(), 1)
+  ON CONFLICT (user_id, device_id, ip) DO UPDATE
+    SET last_seen = now(),
+        hits = s.hits + 1,
+        user_agent = coalesce(EXCLUDED.user_agent, s.user_agent)
+    WHERE s.last_seen < now() - interval '5 minutes';
+
+  PERFORM smarter_private.settle_owed_signup_chips(v_uid);
+  PERFORM smarter_private.midway_referral_settle_friend(v_uid);
+  PERFORM smarter_private.midway_referral_settle_inviter(v_uid);
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION smarter_private.deliver_arena_message(job arena_onboarding_deliveries)
  RETURNS text
  LANGUAGE plpgsql
@@ -1038,10 +1045,10 @@ BEGIN
     -- it applies to, and only while it is still theirs to earn.
     IF phone AND smarter_private.december_signup_chips_unclaimed(player) THEN
       body:=body||E'\n\n'||(ARRAY[
-        'Your December signup also earns 25 Free Chips when you verify, and another 25 Chips when you join VIP for $1.',
-        'Tu registro de diciembre también te da 25 fichas gratis al verificar, y otras 25 fichas al unirte a VIP por $1.',
-        'Seu cadastro de dezembro também dá 25 fichas grátis ao verificar, e mais 25 fichas ao entrar no VIP por $1.',
-        'Votre inscription de décembre vous donne aussi 25 jetons gratuits à la vérification, et 25 jetons de plus en rejoignant le VIP pour 1 $.'])
+        'Your December signup also earns 25 Free Chips when you verify, and another 25 Chips when you join VIP for 1 USD.',
+        'Tu registro de diciembre también te da 25 fichas gratis al verificar, y otras 25 fichas al unirte a VIP por 1 USD.',
+        'Seu cadastro de dezembro também dá 25 fichas grátis ao verificar, e mais 25 fichas ao entrar no VIP por 1 USD.',
+        'Votre inscription de décembre vous donne aussi 25 jetons gratuits à la vérification, et 25 jetons de plus en rejoignant le VIP pour 1 USD.'])
         [coalesce(array_position(ARRAY['en','es','pt','fr'],lang),1)];
     END IF;
     -- NEVER_DOUBLE_SEND_SAME_MESSAGE_20261223: never send the exact same message
@@ -1094,12 +1101,16 @@ BEGIN
   RETURN outcome;
 END $function$;
 
+REVOKE ALL ON FUNCTION public.fn_send_club_welcome_text(uuid,uuid,uuid,text,bigint,text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ca_record_device_sighting(text) FROM PUBLIC, anon;
+
 -- @probe-for: public.fn_club_referral_owner_overview
 -- @probe-for: public.fn_promote_referrer_to_agent
 -- @probe-for: smarter_private.midway_referral_closed
 -- @probe-for: smarter_private.midway_referral_settle_friend
 -- @probe-for: smarter_private.notify_owner_on_referral_milestone
 -- @probe-for: smarter_private.december_signup_chips_unclaimed
+-- @probe-for: smarter_private.settle_owed_signup_chips
 -- @probe-for: smarter_private.referral_quality
 -- @probe-for: smarter_private.referral_four_plus_players
 -- @probe-for: smarter_private.signup_promo_summary
@@ -1109,6 +1120,9 @@ DECLARE n constant uuid := '00000000-0000-4000-8000-00000000dead'; f text;
 BEGIN
   BEGIN
     PERFORM smarter_private.midway_referral_closed(n);
+    IF smarter_private.settle_owed_signup_chips(n) IS DISTINCT FROM 'nothing_owed' THEN
+      RAISE EXCEPTION 'verify: an unknown player is owed chips';
+    END IF;
     PERFORM smarter_private.midway_referral_settle_friend(NULL);
     PERFORM smarter_private.notify_owner_referral_rewards_held(n);
     IF smarter_private.notify_owner_on_referral_milestone(NULL, NULL) IS DISTINCT FROM false
@@ -1121,7 +1135,7 @@ BEGIN
     IF COALESCE((public.fn_club_referral_owner_overview(NULL) ->> 'success')::boolean, true) IS NOT FALSE THEN
       RAISE EXCEPTION 'verify: the owner overview answered no one';
     END IF;
-    FOREACH f IN ARRAY ARRAY['smarter_private.retry_unpaid_signup_chips(integer)',
+    FOREACH f IN ARRAY ARRAY['smarter_private.settle_owed_signup_chips(uuid)',
       'smarter_private.referral_quality(uuid,uuid)', 'smarter_private.signup_promo_summary(uuid)',
       'smarter_private.referral_four_plus_players(uuid)', 'smarter_private.on_auth_sign_in()',
       'smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)',
@@ -1138,12 +1152,5 @@ BEGIN
     IF SQLERRM IS DISTINCT FROM 'probe-unwind' THEN RAISE; END IF;
   END;
 END $verify$;
-
-DO $schedule$
-BEGIN
-  IF to_regclass('cron.job') IS NULL THEN RETURN; END IF;
-  PERFORM cron.schedule('ca-signup-chips-retry-5m', '2-57/5 * * * *',
-    'SELECT smarter_private.retry_unpaid_signup_chips(3)');
-END $schedule$;
 
 COMMIT;

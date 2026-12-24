@@ -2,7 +2,7 @@
 """SIGNUP CHIPS SURVIVE A FREEZE, AND THE REFERRAL FUNNEL HOLDS (2026-12-24).
 
 Runs the real bodies the migration installs, in a throwaway PostgreSQL:
-phone verified inside an engine break -> not paid -> paid by the retry, once
+phone verified inside an engine break -> not paid -> paid by the next app open, once
 -> 1 USD VIP -> referral reward -> the daily limit, through BOTH payment doors
 -> the owner's four referral alert -> the same DM never sent twice.
 
@@ -89,9 +89,10 @@ def paid(u):
     return int(q(f"SELECT coalesce(sum(amount),0)::int FROM payments WHERE user_id='{u}'"))
 
 
-def retry():
-    q("UPDATE smarter_private.signup_chip_retries SET last_attempt_at=now()-interval '1 day' WHERE settled_at IS NULL")
-    return int(q('SELECT smarter_private.retry_unpaid_signup_chips(10)'))
+def open_app(*players):
+    """What the app's own open calls, for each player, as that signed in player."""
+    for u in players:
+        q(f"SELECT set_config('request.jwt.claim.role','authenticated',false); SELECT smarter_private.settle_owed_signup_chips('{u}')")
 
 
 DEC = "'2026-12-24 10:02:00+00'::timestamptz"
@@ -117,6 +118,8 @@ CREATE TABLE knobs(k text PRIMARY KEY, v text); INSERT INTO knobs VALUES('frozen
 CREATE FUNCTION fn_platform_frozen() RETURNS boolean LANGUAGE sql AS $$SELECT v='yes' FROM knobs WHERE k='frozen'$$;
 CREATE FUNCTION fn_entry_purchases_frozen() RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
 CREATE FUNCTION fn_ca_signup_bonus(u uuid) RETURNS jsonb LANGUAGE plpgsql AS $$BEGIN
+ IF coalesce(current_setting('request.jwt.claim.role',true),'service_role') NOT IN ('service_role','') THEN RAISE EXCEPTION 'service_role only'; END IF;
+ IF (SELECT v FROM knobs WHERE k='refuse')='crash' THEN RAISE EXCEPTION 'wallet lock' USING ERRCODE='55P03'; END IF;
  IF fn_platform_frozen() THEN RETURN '{{"success":false,"status":"frozen"}}'; END IF;
  IF (SELECT v FROM knobs WHERE k='refuse')='yes' THEN RETURN '{{"success":false,"status":"disburse_refused"}}'; END IF;
  IF EXISTS(SELECT 1 FROM sp_signup_welcome_back_awards WHERE user_id=u AND status='awarded') THEN RETURN '{{"success":false,"status":"already_claimed"}}'; END IF;
@@ -182,7 +185,7 @@ try:
     tables = text[text.index('CREATE TABLE IF NOT EXISTS public.phone_line_type_cache'):
                   text.index('-- A Dec 23 to 31 signup')]
     q(SCHEMA + tables + ''.join(body(n) for n in (
-        'smarter_private.december_signup_chips_unclaimed', 'smarter_private.retry_unpaid_signup_chips',
+        'smarter_private.december_signup_chips_unclaimed', 'smarter_private.settle_owed_signup_chips',
         'smarter_private.referral_quality', 'smarter_private.referral_four_plus_players',
         'smarter_private.signup_promo_summary', 'smarter_private.notify_owner_referral_rewards_held',
         'smarter_private.midway_referral_closed', 'smarter_private.midway_referral_settle_friend',
@@ -194,11 +197,13 @@ try:
     u = player(DEC)
     q(f"SELECT fn_ca_signup_bonus('{u}')")
     check('BEFORE: a phone verified inside a break is not paid, and nothing asks again', paid(u) == 0)
-    check('the retry pays nothing while the break is on', retry() == 0 and paid(u) == 0
-          and q('SELECT count(*) FROM smarter_private.signup_chip_retries') == '0')
+    open_app(u)
+    check('opening the app inside the break pays nothing', paid(u) == 0)
     q("UPDATE knobs SET v='no' WHERE k='frozen'")
-    check('after the break the retry pays 25', retry() == 1 and paid(u) == 25)
-    check('and never pays again', retry() == 0 and paid(u) == 25)
+    open_app(u)
+    check('the next open after the break pays 25', paid(u) == 25)
+    open_app(u, u)
+    check('and never again', paid(u) == 25)
 
     # 2. Who it must not touch.
     skip = {
@@ -208,44 +213,42 @@ try:
         'someone who left the club': player(DEC, member='left'),
         'a member the club has not approved': player(DEC, member='pending'),
         'a horse': player(DEC, human=False),
-        'a phone verified a moment ago': player(DEC, verified_ago='5 seconds'),
         'a player the ad offer paid': player(DEC),
         'a player the owner paid by hand': player(DEC),
     }
     q(f"INSERT INTO club_invite_ticket_queue VALUES('{skip['a player the ad offer paid']}','chips25','auto_issued',NULL);"
       f"INSERT INTO chip_transactions VALUES('{skip['a player the owner paid by hand']}','promo_wallet_send',25,false)")
-    retry()
+    open_app(*skip.values())
     for name, who in skip.items():
         check(f'never pays {name}', paid(who) == 0)
     early = player(DEC, member=None)
-    retry()
+    open_app(early)
     check('someone who verified before any club is asked for too, as the live event does', paid(early) == 25)
     edge = player("'2027-01-01 05:59:59+00'::timestamptz")
-    retry()
+    open_app(edge)
     check('the last second of Dec 31 in Chicago still counts', paid(edge) == 25)
 
     # 3. The dollar.
     v = player(DEC)
     q(f"INSERT INTO vip_signup_promo_awards VALUES('{v}',100,'waiting',NULL)")
-    retry(); retry()
+    open_app(v, v)
     check('a paid 1 USD VIP signup gets both 25s, once each', paid(v) == 50)
     old = player("'2026-06-01'::timestamptz")
     q(f"INSERT INTO vip_signup_promo_awards VALUES('{old}',100,'waiting',now())")
-    retry()
+    open_app(old)
     check('a reversed payment gets nothing', paid(old) == 0)
 
-    # 4. Failing for good.
-    q("UPDATE knobs SET v='yes' WHERE k='refuse'")
+    # 4. A door that fails must not fail the app open.
+    q("UPDATE knobs SET v='crash' WHERE k='refuse'")
     s = player(DEC)
-    for _ in range(8):
-        retry()
-    check('a signup that keeps failing raises one alert, not eight',
-          q(f"SELECT count(*) FROM financial_alerts WHERE source='signup_chips_unpaid' AND context->>'user_id'='{s}'") == '1')
+    open_app(s)
+    check('a payment that fails never breaks the app open', paid(s) == 0)
     q("UPDATE knobs SET v='no' WHERE k='refuse'")
-    check('and is paid when the cause is gone', retry() == 1 and paid(s) == 25)
-    fresh = [player(DEC) for _ in range(12)]
-    q('SELECT smarter_private.retry_unpaid_signup_chips(3)')
-    check('one pass pays three at most', sum(paid(x) for x in fresh) == 75)
+    open_app(s)
+    check('and the next open pays it', paid(s) == 25)
+    check('the caller stays the signed in player afterwards', q(
+        f"SELECT set_config('request.jwt.claim.role','authenticated',false); SELECT smarter_private.settle_owed_signup_chips('{player(DEC)}');"
+        " SELECT current_setting('request.jwt.claim.role')").splitlines()[-1] == 'authenticated')
 
     # 5. The daily limit, through every door.
     def friend():
@@ -290,10 +293,9 @@ try:
     check('the owner promotes in one step', promote(BOSS, INVITER) == 'true')
     check('and the player leaves the list', q(f"SELECT smarter_private.referral_four_plus_players('{CLUB}')") == '[]')
     owed = q(f"SELECT x->>'free_chips_owed' FROM smarter_private.signup_promo_summary('{CLUB}') x")
-    while retry():
-        pass
+    open_app(*q('SELECT id FROM profiles').splitlines())
     check('the summary counts what is owed, and reaches zero', int(owed) > 0 and int(q(
-        f"SELECT x->>'free_chips_owed' FROM smarter_private.signup_promo_summary('{CLUB}') x")) <= 1, owed)
+        f"SELECT x->>'free_chips_owed' FROM smarter_private.signup_promo_summary('{CLUB}') x")) == 0, owed)
 
     # 8. The same words, once.
     q("""CREATE TABLE social_conversations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), is_group boolean, is_request boolean, context_entity_id uuid, created_at timestamptz DEFAULT now());

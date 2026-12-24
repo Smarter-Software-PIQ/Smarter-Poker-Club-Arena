@@ -26,14 +26,15 @@ function latest(name: string): string {
   return found[found.length - 1].replace(/--[^\n]*/g, '').replace(/\s+/g, ' ');
 }
 
-it('asks again for signup chips an engine break swallowed', () => {
-  const retry = latest('smarter_private.retry_unpaid_signup_chips');
-  expect(retry).toContain('public.fn_ca_signup_bonus(r.user_id)');
-  expect(retry).toContain('public.fn_sp_vip_signup_promo_claim_chips(r.user_id)');
-  expect(retry).toContain("EXIT WHEN v_status = 'frozen'");
-  // The doors own the money. A retry that paid by itself could pay twice.
-  expect(retry).not.toContain('fn_promo_disburse');
-  expect(sources.join('\n')).toContain("cron.schedule('ca-signup-chips-retry-5m'");
+it('settles chips an engine break swallowed when the player opens the app', () => {
+  const settle = latest('smarter_private.settle_owed_signup_chips');
+  expect(settle).toContain('public.fn_ca_signup_bonus(p_user_id)');
+  expect(settle).toContain('public.fn_sp_vip_signup_promo_claim_chips(p_user_id)');
+  // The doors own the money. A settle that paid by itself could pay twice.
+  expect(settle).not.toContain('fn_promo_disburse');
+  expect(latest('public.ca_record_device_sighting')).toContain(
+    'smarter_private.settle_owed_signup_chips(v_uid)'
+  );
 });
 
 it('never pays a player another door already paid', () => {
@@ -47,11 +48,7 @@ it('never pays a player another door already paid', () => {
 });
 
 it('ends the December offer at midnight Chicago on January 1', () => {
-  for (const name of [
-    'december_signup_chips_unclaimed',
-    'retry_unpaid_signup_chips',
-    'signup_promo_summary',
-  ])
+  for (const name of ['december_signup_chips_unclaimed', 'signup_promo_summary'])
     expect(latest(`smarter_private.${name}`)).toMatch(
       />= '2026-12-23 06:00:00\+00'::timestamptz[\s\S]*< '2027-01-01 06:00:00\+00'::timestamptz/
     );
