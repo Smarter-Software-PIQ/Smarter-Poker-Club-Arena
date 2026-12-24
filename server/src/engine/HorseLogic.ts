@@ -21033,11 +21033,8 @@ export function omahaRiverBetRaiseReplyAfterRules(
       noteFire('omaha_river_bet_raise_reply_record_asked');
       if (replied.outcome === 'stand_down') noteFire('omaha_river_bet_raise_reply_stand_down');
       else if (replied.outcome === 'fold') noteFire('omaha_river_bet_raise_reply_fold');
-      else {
-        noteFire('omaha_river_bet_raise_reply_call');
-        // PER-HAND OPTION RECEIPT (telemetry only): the fold this option turned into the call.
-        noteDecisionRuleReceipt('omaha_river_bet_raise_reply_call', ruled, replied.decision);
-      }
+      // the per-hand receipt of a call is written by the two callers, where the decision chain reads it
+      else noteFire('omaha_river_bet_raise_reply_call');
     }
     return replied.decision;
   } catch {
@@ -25365,14 +25362,13 @@ function omahaRaiseNeedsNutsOutsideGraph(
 ): HorseDecision {
   // omahaRiverBetRaiseReplyReadsRaiseRate (default off) is the last answer here: a river fold, the one a refused
   // raise has just become included, asks for the raiser's record (omahaRiverBetRaiseReplyAfterRules).
-  return decision.policyGraph === undefined
-    ? omahaRiverBetRaiseReplyAfterRules(
-        omahaTurnRiverRaiseNeedsNutsRule(decision, player, gs, opts),
-        player,
-        gs,
-        opts
-      )
-    : decision;
+  if (decision.policyGraph !== undefined) return decision;
+  const refused = omahaTurnRiverRaiseNeedsNutsRule(decision, player, gs, opts);
+  const replied = omahaRiverBetRaiseReplyAfterRules(refused, player, gs, opts);
+  // PER-HAND OPTION RECEIPT (telemetry only): the fold this option turned into the call.
+  if (replied !== refused && telemetryOn(opts))
+    noteDecisionRuleReceipt('omaha_river_bet_raise_reply_call', refused, replied);
+  return replied;
 }
 
 function pairedBoardFoldOutsideGraph(
@@ -32434,7 +32430,7 @@ export class HorseLogic {
       // retained the reference or was refused for depth.
       // plo6FacingBetIsPriced (default off, PLO6 only), the bluff price and omahaMultiwayIsPricedInTournaments
       // (default off) run inside the public size; the FACING answer below changes only a fold after them.
-      const ownersBeforeRiverReply = publicSized(
+      const ownersFinal = publicSized(
         namedStep(
           'omaha_multiway_is_priced_in_tournaments',
           namedStep(
@@ -32469,17 +32465,7 @@ export class HorseLogic {
           (stepIn) => omahaMultiwayIsPricedInTournamentsRule(stepIn, player, gs, opts)
         )
       );
-      // omahaRiverBetRaiseReplyReadsRaiseRate (default off): the node's last answer on the river before the equity call
-      // below. A final fold facing one raise of the Horse's own small first wager, whichever step above made it (a
-      // refused raise included), asks for the raiser's own raise record; it changes only a fold
-      // (omahaRiverBetRaiseReplyAfterRules). The equity answer after it also changes only a fold.
-      const ownersFinal = omahaRiverBetRaiseReplyAfterRules(
-        ownersBeforeRiverReply,
-        player,
-        gs,
-        opts
-      );
-      const equityPriced = omahaFacingBetIsPricedByEquityRule(
+      const equityOnly = omahaFacingBetIsPricedByEquityRule(
         ownersFinal,
         player,
         gs,
@@ -32525,10 +32511,17 @@ export class HorseLogic {
             }
           : null
       );
-      if (equityPriced !== ownersFinal && tele) {
+      if (equityOnly !== ownersFinal && tele) {
         noteFire('omaha_facing_bet_equity_call');
-        noteDecisionRuleReceipt('omaha_facing_bet_equity_call', ownersFinal, equityPriced);
+        noteDecisionRuleReceipt('omaha_facing_bet_equity_call', ownersFinal, equityOnly);
       }
+      // omahaRiverBetRaiseReplyReadsRaiseRate (default off): the node's last answer on the river. A final fold facing
+      // one raise of the Horse's own small first wager, whichever step above made it (a refused raise included), asks
+      // for the raiser's own raise record; it changes only a fold (omahaRiverBetRaiseReplyAfterRules).
+      const equityPriced = omahaRiverBetRaiseReplyAfterRules(equityOnly, player, gs, opts);
+      // PER-HAND OPTION RECEIPT (telemetry only): the fold this option turned into the call.
+      if (equityPriced !== equityOnly && tele)
+        noteDecisionRuleReceipt('omaha_river_bet_raise_reply_call', equityOnly, equityPriced);
       // EMERG lane PREFLOP-AUDIT 2026-11-20 (omahaColdCallOutsideBigBlindIsMeasured, default off):
       // preflop only, so it never meets the postflop owners above. A final cold call of one raise
       // from a seat without a big blind posted, with a hand class measured to lose against folding,
