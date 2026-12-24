@@ -1,0 +1,129 @@
+name: A red main is paged
+# A RED MAIN IS PAGED (2026-12-23). Main broke a law at 7:10 AM Chicago and no
+# alert fired before a person found it at 10:11. The reasons and the rules are
+# in scripts/ci/red-main-is-paged.mjs. Two events, no timer:
+#   - a push to main runs the laws it can have broken, on main. Pushes that land
+#     during a run share the next one (one group, never cancelled), and the range
+#     starts at the last main this workflow found good;
+#   - a finished scheduled run of ci.yml on main.
+# Each answer fires or resolves MainIsRed in the production alerts. The run is
+# red while main breaks a law. A run that could not tell is red too, and
+# check-main-is-green (production-integrity-audit.yml) reads that.
+#
+# `laws` runs repository code, so it holds no secret and no token. `page` holds
+# the database secret and runs only this repository's script.
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: ['CI — Build & Type Safety']
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: a-red-main-is-paged-${{ github.event_name == 'workflow_run' && github.run_id || 'push' }}
+  cancel-in-progress: false
+
+jobs:
+  base:
+    name: Find the last main found good
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      base: ${{ steps.base.outputs.base }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            server/src/maintenance/maintenanceSchedulePolicy.json
+          sparse-checkout-cone-mode: false
+      - name: Read this workflow's last good run
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: node scripts/ci/red-main-is-paged.mjs base
+
+  laws:
+    name: Run the laws this push can have broken
+    needs: base
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      verdict: ${{ steps.laws.outputs.verdict }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix server --ignore-scripts --no-audit --no-fund
+      - name: Run them, and what fails once more
+        id: laws
+        env:
+          BASE_SHA: ${{ needs.base.outputs.base }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: node scripts/ci/red-main-is-paged.mjs laws
+
+  page:
+    name: Fire or resolve the alert
+    needs: laws
+    if: >-
+      always()
+      && ((github.event_name == 'push' && needs.laws.result == 'success')
+      || (github.event_name == 'workflow_run'
+      && github.event.workflow_run.path == '.github/workflows/ci.yml'
+      && github.event.workflow_run.event == 'schedule'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'success')))
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            server/src/maintenance/maintenanceSchedulePolicy.json
+            package-lock.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - name: Install the pinned database client
+        run: |
+          set -euo pipefail
+          PG=$(node -p "require('./package-lock.json').packages['node_modules/pg'].version")
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/pgc" "pg@$PG"
+      - name: Record it
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          NODE_PATH: ${{ runner.temp }}/pgc/node_modules
+          KIND: ${{ github.event_name == 'push' && 'laws' || 'ci' }}
+          VERDICT: ${{ needs.laws.outputs.verdict }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_HEAD: ${{ github.event.workflow_run.head_sha }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: node scripts/ci/red-main-is-paged.mjs record
