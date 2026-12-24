@@ -293,6 +293,15 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: timeout 30s node scripts/ci/check-mtt-payout-publication.mjs
 
+      # Asked of the live function, not of the migration files: a merged file that
+      # never installed locked players out on 2026-12-23 and 2026-12-24.
+      - name: Verify the live database accepts this client's terms before origin publication
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HEAD_SHA: ${{ inputs.target_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: timeout 45s node scripts/ci/check-terms-revision-publication.mjs
+
       - name: Download the dist built by the previous job
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:

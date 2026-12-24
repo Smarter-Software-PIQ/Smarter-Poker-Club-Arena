@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════════════
    CLUB ARENA LEADERBOARD — Option #2: Mobile-First Pro Analytics & Standings
-   1:1 3D Metallic Dark-Luxury Clone (Obsidian / Midnight Navy / Cobalt / Cyan / Gold)
+   1:1 3D Metallic Dark-Luxury Clone (Obsidian / Midnight Navy / Cobalt / Cyan / Chrome)
    ═══════════════════════════════════════════════════════════════════════════════ */
 
 .leaderboard-page {
@@ -12,7 +12,6 @@
   --lb-cyan: #00e5ff;
   --lb-cyan-text: #55efff;
   --lb-cyan-glow: rgba(0, 229, 255, 0.44);
-  --lb-gold: #f0c259;
   --lb-silver: #cbd8e6;
   --lb-bronze: #de8f52;
   --lb-positive: #62e8a4;
@@ -414,7 +413,7 @@
     sans-serif;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #f0d798;
+  color: #dce7f2;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
 
@@ -806,24 +805,24 @@
   color: #f4f9ff;
 }
 
-.leaderboard-page .lb-shield--gold .lb-shield-wing {
-  stroke: #ffd978;
+.leaderboard-page .lb-shield--champion .lb-shield-wing {
+  stroke: #78bcff;
 }
 
-.leaderboard-page .lb-shield--gold .lb-shield-fill {
-  fill: #8d6319;
-  stroke: #ffe494;
+.leaderboard-page .lb-shield--champion .lb-shield-fill {
+  fill: #19538d;
+  stroke: #94caff;
   stroke-width: 2.4;
 }
 
-.leaderboard-page .lb-shield--gold .lb-shield-inner {
-  fill: #4f3409;
-  stroke: #f5c654;
+.leaderboard-page .lb-shield--champion .lb-shield-inner {
+  fill: #092c4f;
+  stroke: #54a4f5;
   stroke-width: 1.3;
 }
 
-.leaderboard-page .lb-shield--gold .lb-shield-text {
-  color: #fff6d2;
+.leaderboard-page .lb-shield--champion .lb-shield-text {
+  color: #e8f4ff;
   font-size: 15px;
 }
 
@@ -985,7 +984,7 @@
 
 .leaderboard-page .lb-filter-chip.active {
   color: #ffffff;
-  border: 1.5px solid #e6c678;
+  border: 1.5px solid #78afe6;
   background: linear-gradient(180deg, rgba(24, 52, 84, 0.96), rgba(12, 28, 52, 0.98));
   box-shadow:
     inset 0 0 0 1px rgba(0, 229, 255, 0.55),
@@ -1159,14 +1158,14 @@
   margin-bottom: 0;
 }
 
-/* Rank #1 Luminous Gold Metallic Row */
+/* Rank #1 Luminous Blue Chrome Row */
 .leaderboard-page .podium-rank-1 {
-  background-color: #2b2314;
-  border-color: rgba(242, 198, 92, 0.72);
+  background-color: #14202b;
+  border-color: rgba(92, 167, 242, 0.72);
   box-shadow:
-    inset 5px 0 0 #ffd76a,
-    inset 68px 0 64px -24px rgba(240, 188, 66, 0.42),
-    inset 0 1px 0 rgba(255, 242, 194, 0.36),
+    inset 5px 0 0 #6ab4ff,
+    inset 68px 0 64px -24px rgba(66, 153, 240, 0.42),
+    inset 0 1px 0 rgba(194, 224, 255, 0.36),
     0 6px 18px rgba(0, 0, 0, 0.56);
 }
 
@@ -1219,7 +1218,7 @@
 }
 
 .leaderboard-page .podium-rank-1 .entry-avatar {
-  background: linear-gradient(145deg, #ffe8a3, #9e6e16);
+  background: linear-gradient(145deg, #a3d1ff, #165a9e);
 }
 
 .leaderboard-page .podium-rank-2 .entry-avatar {
@@ -1293,9 +1292,9 @@
 }
 
 .leaderboard-page .entry-vip-tag {
-  background-color: #362912;
-  border: 1px solid rgba(242, 198, 92, 0.75);
-  color: #fce29a;
+  background-color: #122436;
+  border: 1px solid rgba(92, 167, 242, 0.75);
+  color: #e5f1fc;
 }
 
 .leaderboard-page .hot-streak-badge {
@@ -1376,7 +1375,7 @@
 }
 
 .leaderboard-page .payout-badge {
-  color: #fae098;
+  color: #e3effa;
   font-size: 10.5px;
   font-weight: 700;
 }
@@ -1473,8 +1472,8 @@
 }
 
 .leaderboard-page .lb-action-btn.lb-action-prize {
-  border-color: rgba(240, 194, 89, 0.55);
-  color: #f6d57f;
+  border-color: rgba(89, 164, 240, 0.55);
+  color: #e0ebf6;
 }
 
 .leaderboard-page .lb-action-btn:disabled {
@@ -1650,7 +1649,7 @@
 
 .leaderboard-page .stats-cell.prizes,
 .leaderboard-page .stats-cell.biggest {
-  color: #f6d57f;
+  color: #e0ebf6;
   font-weight: 700;
 }
 
@@ -1683,11 +1682,11 @@
     sans-serif;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #f6d57f;
+  color: #e0ebf6;
   padding: 4px 8px;
   border-radius: 6px;
-  background: rgba(240, 194, 89, 0.14);
-  border: 1px solid rgba(240, 194, 89, 0.35);
+  background: rgba(89, 164, 240, 0.14);
+  border: 1px solid rgba(89, 164, 240, 0.35);
 }
 
 .leaderboard-page .lb-prize-pool-total {
@@ -1703,7 +1702,7 @@
     800 22px/1.1 'Roboto Condensed',
     Inter,
     sans-serif;
-  color: #fae098;
+  color: #e3effa;
 }
 
 .leaderboard-page .lb-prize-pool-total span {
@@ -1732,8 +1731,8 @@
 }
 
 .leaderboard-page .lb-payout-rank-1 {
-  border-color: rgba(240, 194, 89, 0.45);
-  box-shadow: inset 3px 0 0 #f5c85c;
+  border-color: rgba(89, 164, 240, 0.45);
+  box-shadow: inset 3px 0 0 #5ca9f5;
 }
 
 .leaderboard-page .lb-payout-rank-2 {
@@ -1752,7 +1751,7 @@
 }
 
 .leaderboard-page .lb-payout-amount {
-  color: #fae098;
+  color: #e3effa;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1763,7 +1762,7 @@
 }
 
 .leaderboard-page .lb-prize-program-kicker {
-  color: #f0d798;
+  color: #dce7f2;
   font:
     800 12px/1.2 'Roboto Condensed',
     Inter,
@@ -1834,7 +1833,7 @@
 
 .leaderboard-page .lb-prize-program-totals dd {
   margin: 4px 0 0;
-  color: #fae098;
+  color: #e3effa;
   font-weight: 700;
   font-size: 13px;
 }
@@ -1909,7 +1908,7 @@
   font-size: 12.5px;
 }
 
-/* ── 5. STICKY EXPANDABLE PRIZE POOL BAR (GOLD + CYAN DOUBLE-BORDERED) ── */
+/* ── 5. STICKY EXPANDABLE PRIZE POOL BAR (CHROME BLUE + CYAN DOUBLE-BORDERED) ── */
 
 .leaderboard-page .lb-sticky-prize-dock {
   position: fixed;
@@ -1937,7 +1936,7 @@
     rgba(16, 28, 48, 0.99) 55%,
     rgba(12, 22, 40, 0.99) 100%
   );
-  border: 1.5px solid rgba(242, 198, 92, 0.85);
+  border: 1.5px solid rgba(92, 167, 242, 0.85);
   box-shadow:
     inset 0 0 0 2px #0a1424,
     inset 0 0 0 3px rgba(0, 229, 255, 0.65),
@@ -1971,7 +1970,7 @@
 }
 
 .leaderboard-page .lb-sticky-prize-amount {
-  color: #fae098;
+  color: #e3effa;
   font-weight: 800;
 }
 
@@ -1996,9 +1995,9 @@
 .leaderboard-page .lb-sticky-prize-drawer {
   border-radius: 12px;
   background: linear-gradient(180deg, rgba(16, 30, 54, 0.98), rgba(8, 15, 28, 0.99));
-  border: 1.5px solid rgba(240, 194, 89, 0.6);
+  border: 1.5px solid rgba(89, 164, 240, 0.6);
   box-shadow:
-    inset 0 1px 0 rgba(255, 238, 188, 0.22),
+    inset 0 1px 0 rgba(188, 222, 255, 0.22),
     0 -10px 30px rgba(0, 0, 0, 0.78);
   max-height: 46vh;
   overflow-y: auto;
@@ -2021,7 +2020,7 @@
     sans-serif;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #fae098;
+  color: #e3effa;
 }
 
 .leaderboard-page .lb-drawer-head span {
