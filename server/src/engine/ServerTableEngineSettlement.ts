@@ -2024,7 +2024,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       if (!item) continue;
       const { horse, amount, funding } = item;
       horse.stack = funding.stack;
-      this.clearPreparedLoadSeats();
+      this.clearPreparedLoadSeats?.();
       this.hub?.emitEvent(this.tableId, {
         type: 'add_on_applied',
         table_id: this.tableId,
@@ -3150,51 +3150,38 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
                 leaseAuthority?.verified === true && leaseAuthority.scope === 'cash',
             },
           });
-        // Phase 7 (#21): Overlap read-only cash-bust Horse wallet balance & rebuy
-        // sizing with `commitAuthoritativeHand` so `autoRebuyHorse` can fire
-        // immediately after the hand commit succeeds (overlapping the 4.75-6.25s
-        // post-hand display hold) instead of waiting behind post-commit obligations,
-        // rake, BBJ, and tournament callback steps.
-        const startEarlyHorseRebuySizing = (): Promise<Array<{
-          horse: SeatedPlayer;
-          currentRebuys: number;
-          rebuyAmount: number;
-        }> | null> | null => {
+        const startEarlyHorseRebuySizing = () => {
           try {
             if (
               isDiamondCash ||
-              (typeof this.isTournamentTable === 'function' && this.isTournamentTable()) ||
+              this.isTournamentTable?.() ||
               (typeof isMaintenanceFrozen === 'function' && isMaintenanceFrozen()) ||
               typeof atRebuyStopLoss !== 'function' ||
               typeof horseRebuyAmount !== 'function' ||
               !this.lifecycleCanMutate()
-            ) {
+            )
               return null;
-            }
             const bustCandidates = players
               .filter((p) => p.is_horse && p.stack === 0)
               .map((horse) => ({
                 horse,
                 currentRebuys: this.horseRebuys?.get?.(horse.user_id) || 0,
               }))
-              .filter(
-                ({ horse, currentRebuys }) =>
-                  !atRebuyStopLoss(horse.user_id, currentRebuys, this.tableInfo)
-              );
-            if (bustCandidates.length === 0) return null;
+              .filter((c) => !atRebuyStopLoss(c.horse.user_id, c.currentRebuys, this.tableInfo));
+            if (!bustCandidates.length) return null;
             const clubId = this.tableInfo?.club_id || '';
             return (async () => {
-              let prefetchedBustBalances: Map<string, number> | null = null;
+              let balances: Map<string, number> | null = null;
               if (bustCandidates.length > 1 && typeof readSeatWalletBalances === 'function') {
-                const candidateIds = bustCandidates
+                const ids = bustCandidates
                   .filter(
-                    ({ horse, currentRebuys }) =>
+                    (c) =>
                       typeof rebuyStopLossReached !== 'function' ||
-                      !rebuyStopLossReached(horse.user_id, currentRebuys, this.tableInfo)
+                      !rebuyStopLossReached(c.horse.user_id, c.currentRebuys, this.tableInfo)
                   )
-                  .map(({ horse }) => horse.user_id);
-                if (candidateIds.length > 1) {
-                  prefetchedBustBalances = await readSeatWalletBalances(this.tableId, candidateIds);
+                  .map((c) => c.horse.user_id);
+                if (ids.length > 1) {
+                  balances = await readSeatWalletBalances(this.tableId, ids);
                   if (
                     (typeof isMaintenanceFrozen === 'function' && isMaintenanceFrozen()) ||
                     !this.lifecycleCanMutate()
@@ -3202,11 +3189,11 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
                     return null;
                 }
               }
-              const sized = await Promise.all(
-                bustCandidates.map(async ({ horse, currentRebuys }) => {
-                  const hasPrefetchedWalletBalance =
-                    prefetchedBustBalances !== null && prefetchedBustBalances.has(horse.user_id);
-                  const rebuyAmount = await horseRebuyAmount({
+              return Promise.all(
+                bustCandidates.map(async ({ horse, currentRebuys }) => ({
+                  horse,
+                  currentRebuys,
+                  rebuyAmount: await horseRebuyAmount({
                     clubId,
                     tableId: this.tableId,
                     userId: horse.user_id,
@@ -3216,17 +3203,15 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
                     minBuyIn: this.tableInfo?.min_buy_in as number | null | undefined,
                     maxBuyIn: this.tableInfo?.max_buy_in as number | null | undefined,
                     rebuysTaken: currentRebuys,
-                    ...(hasPrefetchedWalletBalance
+                    ...(balances?.has(horse.user_id)
                       ? {
                           hasPrefetchedWalletBalance: true,
-                          prefetchedWalletBalance: prefetchedBustBalances!.get(horse.user_id),
+                          prefetchedWalletBalance: balances.get(horse.user_id),
                         }
                       : {}),
-                  });
-                  return { horse, currentRebuys, rebuyAmount };
-                })
+                  }),
+                }))
               );
-              return sized;
             })().catch(() => null);
           } catch {
             return null;
@@ -3578,7 +3563,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
                 earlyHandledBustHorseIds.add(horse.user_id);
                 earlyReloadedHorseIds.add(horse.user_id);
                 this.directSeatCreditEpoch = (this.directSeatCreditEpoch ?? 0) + 1;
-                this.clearPreparedLoadSeats();
+                this.clearPreparedLoadSeats?.();
                 this.horseRebuys.set(horse.user_id, currentRebuys + 1);
                 console.log(
                   `[ServerTableEngine:${this.tableId}] Auto-rebuy: ${horse.username} -> ${rebuyAmount} chips (Rebuy #${currentRebuys + 1})`
@@ -4790,7 +4775,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           const { horse, currentRebuys, rebuyAmount, funding } = outcome;
           if (funding.status === 'funded') {
             horse.stack = funding.stack;
-            this.clearPreparedLoadSeats();
+            this.clearPreparedLoadSeats?.();
             horsesReloadedThisHand.add(horse.user_id);
             this.horseRebuys.set(horse.user_id, currentRebuys + 1);
             console.log(

@@ -128,11 +128,9 @@ import {
 import {
   backgroundDatabaseBulkhead,
   backgroundDbBulkheadPrometheusLines,
-} from './services/supabase/backgroundDatabaseBulkhead.js';
-import {
   serviceDbBulkheadPrometheusLines,
   serviceReadBulkhead,
-} from './services/supabase/serviceReadBulkhead.js';
+} from './services/supabase/backgroundDatabaseBulkhead.js';
 import {
   cashAndServiceDbMetrics,
   cashAndServiceDbPrometheusLines,
@@ -273,16 +271,14 @@ import {
   lightningFoldSessionToPrometheus,
 } from './services/lightningFoldSession.js';
 import {
-  startLightningLaneSession,
-  stopLightningLaneSession,
-  lightningLaneToPrometheus,
-} from './services/lightningLaneSession.js';
-import {
   f06LaneSnapshot,
   f06LaneToPrometheus,
+  lightningLaneToPrometheus,
   startF06LaneSession,
+  startLightningLaneSession,
   stopF06LaneSession,
-} from './services/f06LaneSession.js';
+  stopLightningLaneSession,
+} from './services/lightningLaneSession.js';
 import { warmSupabaseKeepAlivePool } from './services/supabase/client.js';
 import { handProjectionWakesToPrometheus } from './services/supabase/handProjection.js';
 import {
@@ -4777,12 +4773,12 @@ export class GameServer {
   public invalidateAndRefreshAllOperatorFloors(): Promise<PromiseSettledResult<void>[]> {
     const seenEngines = new Set<ServerTableEngine>();
     const refreshes: Promise<void>[] = [];
-    for (const engine of this.tableEngines.values()) {
+    for (const engine of this.tableEngines?.values() ?? []) {
       seenEngines.add(engine);
       engine.invalidateOperatorFloorCache?.();
       refreshes.push(engine.refreshOperatorFloor());
     }
-    for (const tm of this.tournamentEngines.values()) {
+    for (const tm of this.tournamentEngines?.values() ?? []) {
       if (typeof tm.invalidateAndRefreshOperatorFloor === 'function') {
         refreshes.push(
           tm.invalidateAndRefreshOperatorFloor(seenEngines).then((results) => {

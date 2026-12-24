@@ -699,7 +699,7 @@ const readHorseOwnPublicHistoryAtRoot = bindToProcessRoot(
     const outcome = await flight.promise;
     if (outcome.status === 'failed') {
       if (!joined) {
-        recordTransientFailureCooldown(baseKey, outcome.reason, Date.now());
+        recordTransientFailureCooldown(baseKey, outcome.reason, cutoffMs);
       }
       failed(outcome.reason);
       return null;

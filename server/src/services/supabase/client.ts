@@ -42,19 +42,17 @@ import {
 } from './eventDatabaseBulkhead.js';
 import {
   backgroundDatabaseBulkhead,
+  classifyServiceDbSource,
   currentBackgroundDbLaneSource,
   isInBackgroundDbLane,
+  serviceReadBulkhead,
   type BackgroundDbPermit,
+  type ServiceDbPermit,
 } from './backgroundDatabaseBulkhead.js';
 import {
   cashAndServiceDbMetrics,
   type CashAndServiceDbAttempt,
 } from './cashAndServiceDbMetrics.js';
-import {
-  classifyServiceDbSource,
-  serviceReadBulkhead,
-  type ServiceDbPermit,
-} from './serviceReadBulkhead.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION

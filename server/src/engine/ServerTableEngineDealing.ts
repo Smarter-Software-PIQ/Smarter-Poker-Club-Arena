@@ -34,13 +34,13 @@ import {
   refreshClaimedContinuationChairs,
 } from '../services/supabase/handContinuation.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
-import { tournamentBlindsFor } from '../tournament/tournamentLevelRegistry.js';
 import {
   hasTournamentTimeBankCache,
   lookupCachedTournamentAutoTimeBankPreferences,
   lookupCachedTournamentTimeBankExtras,
   setCachedTournamentAutoTimeBankPreferences,
-} from '../tournament/tournamentTimeBankCache.js';
+  tournamentBlindsFor,
+} from '../tournament/tournamentLevelRegistry.js';
 import { captureHandSeatGenerations } from './handSeatGeneration.js';
 import {
   bindCashHandManifest,
@@ -3663,20 +3663,16 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   } | null = null;
 
   protected canUseTournamentTimeBankCache(): string | null {
-    if (!this.isTournamentTable() || !this.tableInfo?.tournament_id) return null;
+    const tid = this.isTournamentTable() ? this.tableInfo?.tournament_id : null;
     if (
+      !tid ||
       Object.prototype.hasOwnProperty.call(this, 'fetchTimeBankExtras') ||
-      (this.fetchTimeBankExtras as unknown as { mock?: unknown })?.mock !== undefined ||
-      (readAutoTimeBankPreferences as unknown as { mock?: unknown })?.mock !== undefined
-    ) {
+      (this.fetchTimeBankExtras as any)?.mock !== undefined ||
+      (readAutoTimeBankPreferences as any)?.mock !== undefined ||
+      ((supabase.rpc as any)?.mock !== undefined && !hasTournamentTimeBankCache(tid))
+    )
       return null;
-    }
-    const tournamentId = this.tableInfo.tournament_id;
-    const rpcMocked = (supabase.rpc as unknown as { mock?: unknown })?.mock !== undefined;
-    if (rpcMocked && !hasTournamentTimeBankCache(tournamentId)) {
-      return null;
-    }
-    return tournamentId;
+    return tid;
   }
 
   protected clearPreparedTimeBankReads(): void {
@@ -3714,7 +3710,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         prefIds.push(p.user_id);
       }
     }
-    const cacheTournamentId = this.canUseTournamentTimeBankCache();
+    const cacheTid = this.canUseTournamentTimeBankCache();
     const now = Date.now();
     const existingExtras = this.preparedTimeBankExtras;
     const reuseExtras =
@@ -3725,52 +3721,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     if (!reuseExtras) {
       this.preparedTimeBankExtras = null;
       if (tbNewIds.length > 0) {
-        if (cacheTournamentId) {
-          const { cached, missingUserIds } = lookupCachedTournamentTimeBankExtras(
-            cacheTournamentId,
-            tbNewIds
-          );
-          if (missingUserIds.length === 0) {
-            this.preparedTimeBankExtras = {
-              userIds: new Set(tbNewIds),
-              at: now,
-              result: Promise.resolve(cached),
-            };
-          } else {
-            let extrasCall: ReturnType<ServerTableEngineBase['fetchTimeBankExtras']> | null = null;
-            try {
-              extrasCall = this.fetchTimeBankExtras(missingUserIds);
-            } catch {
-              extrasCall = null;
-            }
-            if (extrasCall) {
-              this.preparedTimeBankExtras = {
-                userIds: new Set(tbNewIds),
-                at: now,
-                result: extrasCall
-                  .then((fetched) => {
-                    const merged = new Map(cached);
-                    for (const [uid, val] of fetched) merged.set(uid, val);
-                    return merged;
-                  })
-                  .catch(() => null),
-              };
-            }
-          }
-        } else {
-          let extrasCall: ReturnType<ServerTableEngineBase['fetchTimeBankExtras']> | null = null;
-          try {
-            extrasCall = this.fetchTimeBankExtras(tbNewIds);
-          } catch {
-            extrasCall = null;
-          }
-          if (extrasCall) {
-            this.preparedTimeBankExtras = {
-              userIds: new Set(tbNewIds),
-              at: now,
-              result: extrasCall.catch(() => null),
-            };
-          }
+        const extrasCall = this.readTimeBankExtrasCached(cacheTid, tbNewIds);
+        if (extrasCall) {
+          this.preparedTimeBankExtras = {
+            userIds: new Set(tbNewIds),
+            at: now,
+            result: extrasCall.catch(() => null),
+          };
         }
       }
     }
@@ -3783,40 +3740,60 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     if (!reusePrefs) {
       this.preparedAutoTimeBankPreferences = null;
       if (prefIds.length > 0) {
-        if (cacheTournamentId) {
-          const { cached, missingUserIds } = lookupCachedTournamentAutoTimeBankPreferences(
-            cacheTournamentId,
-            prefIds
-          );
-          if (missingUserIds.length === 0) {
-            this.preparedAutoTimeBankPreferences = {
-              userIds: new Set(prefIds),
-              at: now,
-              result: Promise.resolve(cached),
-            };
-          } else {
-            this.preparedAutoTimeBankPreferences = {
-              userIds: new Set(prefIds),
-              at: now,
-              result: readAutoTimeBankPreferences(missingUserIds)
-                .then((fetched) => {
-                  setCachedTournamentAutoTimeBankPreferences(cacheTournamentId, fetched);
-                  const merged = new Map(cached);
-                  for (const [uid, val] of fetched) merged.set(uid, val);
-                  return merged;
-                })
-                .catch(() => null),
-            };
-          }
-        } else {
-          this.preparedAutoTimeBankPreferences = {
-            userIds: new Set(prefIds),
-            at: now,
-            result: readAutoTimeBankPreferences(prefIds).catch(() => null),
-          };
-        }
+        this.preparedAutoTimeBankPreferences = {
+          userIds: new Set(prefIds),
+          at: now,
+          result: this.readAutoTimeBankPrefsCached(cacheTid, prefIds, false).catch(() => null),
+        };
       }
     }
+  }
+
+  private readTimeBankExtrasCached(
+    cacheTid: string | null,
+    userIds: string[]
+  ): ReturnType<ServerTableEngineBase['fetchTimeBankExtras']> | null {
+    if (!cacheTid) {
+      try {
+        return this.fetchTimeBankExtras(userIds);
+      } catch {
+        return null;
+      }
+    }
+    const { cached, missingUserIds } = lookupCachedTournamentTimeBankExtras(cacheTid, userIds);
+    if (!missingUserIds.length) return Promise.resolve(cached);
+    try {
+      return this.fetchTimeBankExtras(missingUserIds).then((fetched) => {
+        for (const [uid, val] of fetched) cached.set(uid, val);
+        return cached;
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  private async readAutoTimeBankPrefsCached(
+    cacheTid: string | null,
+    userIds: string[],
+    fallbackFalseOnError: boolean
+  ): Promise<Map<string, boolean>> {
+    const fetchMissing = (ids: string[]) =>
+      fallbackFalseOnError
+        ? readAutoTimeBankPreferences(ids).catch((error) => {
+            reportError(error, 'ServerTableEngine.time_bank_preferences_unreadable');
+            return new Map(ids.map((id) => [id, false]));
+          })
+        : readAutoTimeBankPreferences(ids);
+    if (!cacheTid) return fetchMissing(userIds);
+    const { cached, missingUserIds } = lookupCachedTournamentAutoTimeBankPreferences(
+      cacheTid,
+      userIds
+    );
+    if (!missingUserIds.length) return cached;
+    const fetched = await fetchMissing(missingUserIds);
+    setCachedTournamentAutoTimeBankPreferences(cacheTid, fetched);
+    for (const [uid, val] of fetched) cached.set(uid, val);
+    return cached;
   }
 
   protected async takePreparedTimeBankExtras(
@@ -3824,10 +3801,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   ): ReturnType<ServerTableEngineBase['fetchTimeBankExtras']> {
     const prepared = this.preparedTimeBankExtras;
     this.preparedTimeBankExtras = null;
-    if (userIds.length === 0) {
-      if (this.canUseTournamentTimeBankCache()) return new Map();
-      return this.fetchTimeBankExtras(userIds);
-    }
+    const cacheTid = this.canUseTournamentTimeBankCache();
+    if (!userIds.length) return cacheTid ? new Map() : this.fetchTimeBankExtras(userIds);
     if (
       prepared &&
       Date.now() - prepared.at <= ServerTableEngineDealing.PREPARED_HAND_NUMBER_MAX_AGE_MS &&
@@ -3836,19 +3811,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const resolved = await prepared.result;
       if (resolved) return resolved;
     }
-    const cacheTournamentId = this.canUseTournamentTimeBankCache();
-    if (cacheTournamentId) {
-      const { cached, missingUserIds } = lookupCachedTournamentTimeBankExtras(
-        cacheTournamentId,
-        userIds
-      );
-      if (missingUserIds.length === 0) return cached;
-      const fetched = await this.fetchTimeBankExtras(missingUserIds);
-      const merged = new Map(cached);
-      for (const [uid, val] of fetched) merged.set(uid, val);
-      return merged;
-    }
-    return this.fetchTimeBankExtras(userIds);
+    return this.readTimeBankExtrasCached(cacheTid, userIds) ?? this.fetchTimeBankExtras(userIds);
   }
 
   protected async takePreparedAutoTimeBankPreferences(
@@ -3856,7 +3819,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   ): Promise<Map<string, boolean>> {
     const prepared = this.preparedAutoTimeBankPreferences;
     this.preparedAutoTimeBankPreferences = null;
-    if (userIds.length === 0) return new Map();
+    if (!userIds.length) return new Map();
     if (
       prepared &&
       Date.now() - prepared.at <= ServerTableEngineDealing.PREPARED_HAND_NUMBER_MAX_AGE_MS &&
@@ -3865,28 +3828,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const resolved = await prepared.result;
       if (resolved) return resolved;
     }
-    const cacheTournamentId = this.canUseTournamentTimeBankCache();
-    if (cacheTournamentId) {
-      const { cached, missingUserIds } = lookupCachedTournamentAutoTimeBankPreferences(
-        cacheTournamentId,
-        userIds
-      );
-      if (missingUserIds.length === 0) return cached;
-      const fetched = await readAutoTimeBankPreferences(missingUserIds).catch((error) => {
-        reportError(error, 'ServerTableEngine.time_bank_preferences_unreadable');
-        return new Map(missingUserIds.map((id) => [id, false]));
-      });
-      setCachedTournamentAutoTimeBankPreferences(cacheTournamentId, fetched);
-      const merged = new Map(cached);
-      for (const [uid, val] of fetched) merged.set(uid, val);
-      return merged;
-    }
-    return readAutoTimeBankPreferences(userIds).catch((error) => {
-      reportError(error, 'ServerTableEngine.time_bank_preferences_unreadable');
-      // Do not spend a paid bank on an unreadable opt-out. The player's
-      // next foreground heartbeat supplies the actual choice.
-      return new Map(userIds.map((id) => [id, false]));
-    });
+    return this.readAutoTimeBankPrefsCached(this.canUseTournamentTimeBankCache(), userIds, true);
   }
 
   protected override invalidatePreparedAllocatorValue(): void {
@@ -4073,19 +4015,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     this.preparedLoadSeats = null;
   }
 
-  /**
-   * On tournament and classic cash completion holds (`remainingHoldMs >= 900 ms`,
-   * covering both `1,850 ms` fold holds and `2,500-4,750 ms` showdown holds),
-   * settlement typically finishes well before the hold ends. Launch read-only
-   * high-priority `loadSeatedPlayers` (plus F06 allocation/state on tournaments
-   * and `fn_ca_operator_floor_state`) at the tail of the hold (`650 ms` before
-   * `holdDeadlineMs` on tournaments, `400 ms` on cash tables, or immediately upon
-   * `postHandTasksPromise` completion if settlement finishes inside that tail
-   * with `>= 150 ms` of hold left) once no pause/move/halt/seat-boundary change
-   * stands, pulling the Wave-1 read round trip out of the rest window.
-   */
+  /* Pre-warm loadSeatedPlayers + F06/operator floor at the tail of tournament (650 ms) and cash (400 ms) completion holds. */
   protected scheduleShowdownLoadSeatsPrewarm(resultDisplayMs: number): () => void {
-    this.clearPreparedLoadSeats();
+    this.clearPreparedLoadSeats?.();
     const isTournament = this.isTournamentTable();
     const isLightningCluster =
       !isTournament &&
@@ -8187,7 +8119,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       }
       if (funding.status === 'funded') {
         horse.stack = funding.stack;
-        this.clearPreparedLoadSeats();
+        this.clearPreparedLoadSeats?.();
         this.noteBustRecoverySeatChange();
         this.horseRebuys.set(horse.user_id, currentRebuys + 1);
         this.bustRecoveryLastAttempt.delete(horse.user_id);

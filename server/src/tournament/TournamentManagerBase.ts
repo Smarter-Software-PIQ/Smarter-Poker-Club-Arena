@@ -263,15 +263,13 @@ import {
 } from './unprovedHandSuccessor.js';
 import { throughCancellationLane } from './cancellationLane.js';
 import {
+  clearTournamentTimeBankCache,
   forgetTournamentLevel,
   publishTournamentLevel,
   tournamentBlindsFor,
-} from './tournamentLevelRegistry.js';
-import {
-  clearTournamentTimeBankCache,
   warmTournamentTimeBankEntrants,
-} from './tournamentTimeBankCache.js';
-import { f06LaneCall, isF06LaneFunction } from '../services/f06LaneSession.js';
+} from './tournamentLevelRegistry.js';
+import { f06LaneCall, isF06LaneFunction } from '../services/lightningLaneSession.js';
 import { warmSupabaseKeepAlivePool } from '../services/supabase/client.js';
 import {
   computePaidPlacesForHud,
@@ -3530,17 +3528,14 @@ export abstract class TournamentManagerBase {
       await resumeRetainedHandSubmission(tableId, INSTANCE_ID, leaseGeneration);
       if (!current() || !this.gameServer.tournamentRetirementCustody.admissionAllowed(tableId))
         throw new Error('f06_engine_admission_fenced');
+      const handStateArgs = {
+        p_tournament_id: this.tournamentId,
+        p_lease_generation: leaseGeneration,
+        p_table_id: tableId,
+      };
       let { data, error } =
-        (await this.tryF06LaneRpc?.('fn_f06_hand_number_state', {
-          p_tournament_id: this.tournamentId,
-          p_lease_generation: leaseGeneration,
-          p_table_id: tableId,
-        })) ??
-        (await supabase.rpc('fn_f06_hand_number_state', {
-          p_tournament_id: this.tournamentId,
-          p_lease_generation: leaseGeneration,
-          p_table_id: tableId,
-        }));
+        (await this.tryF06LaneRpc?.('fn_f06_hand_number_state', handStateArgs)) ??
+        (await supabase.rpc('fn_f06_hand_number_state', handStateArgs));
       let state = data as {
         ok?: boolean;
         table_id?: string;
@@ -3684,16 +3679,8 @@ export abstract class TournamentManagerBase {
               )
                 throw new Error('f06_engine_admission_fenced');
               const refreshed =
-                (await this.tryF06LaneRpc?.('fn_f06_hand_number_state', {
-                  p_tournament_id: this.tournamentId,
-                  p_lease_generation: leaseGeneration,
-                  p_table_id: tableId,
-                })) ??
-                (await supabase.rpc('fn_f06_hand_number_state', {
-                  p_tournament_id: this.tournamentId,
-                  p_lease_generation: leaseGeneration,
-                  p_table_id: tableId,
-                }));
+                (await this.tryF06LaneRpc?.('fn_f06_hand_number_state', handStateArgs)) ??
+                (await supabase.rpc('fn_f06_hand_number_state', handStateArgs));
               data = refreshed.data;
               error = refreshed.error;
               state = data as typeof state;
@@ -3792,16 +3779,8 @@ export abstract class TournamentManagerBase {
             }
           }
           const { data: allocation, error: allocationError } =
-            (await this.tryF06LaneRpc?.('fn_f06_allocate_hand_number', {
-              p_tournament_id: this.tournamentId,
-              p_lease_generation: leaseGeneration,
-              p_table_id: tableId,
-            })) ??
-            (await supabase.rpc('fn_f06_allocate_hand_number', {
-              p_tournament_id: this.tournamentId,
-              p_lease_generation: leaseGeneration,
-              p_table_id: tableId,
-            }));
+            (await this.tryF06LaneRpc?.('fn_f06_allocate_hand_number', handStateArgs)) ??
+            (await supabase.rpc('fn_f06_allocate_hand_number', handStateArgs));
           const a = allocation as {
             ok?: boolean;
             reason?: string | null;
@@ -3852,16 +3831,8 @@ export abstract class TournamentManagerBase {
           async (): Promise<F06OwnReservedReconcileOutcome> => {
             if (!current()) return 'skipped';
             const probe =
-              (await this.tryF06LaneRpc?.('fn_f06_hand_number_state', {
-                p_tournament_id: this.tournamentId,
-                p_lease_generation: leaseGeneration,
-                p_table_id: tableId,
-              })) ??
-              (await supabase.rpc('fn_f06_hand_number_state', {
-                p_tournament_id: this.tournamentId,
-                p_lease_generation: leaseGeneration,
-                p_table_id: tableId,
-              }));
+              (await this.tryF06LaneRpc?.('fn_f06_hand_number_state', handStateArgs)) ??
+              (await supabase.rpc('fn_f06_hand_number_state', handStateArgs));
             const st = probe.data as {
               ok?: boolean;
               table_id?: string;
@@ -3905,25 +3876,16 @@ export abstract class TournamentManagerBase {
             // permit carrying start evidence (dispatch, atomic commit, history,
             // snapshot, private state, hole cards), so a started or committed
             // hand is never cancelled; it is idempotent on the permit_id.
+            const cancelArgs = {
+              ...handStateArgs,
+              p_lifecycle: tableLifecycle,
+              p_permit_id: permitId,
+              p_hand_number: handNumber,
+              p_custody_id: custodyId,
+            };
             const cancelled =
-              (await this.tryF06LaneRpc?.('fn_f06_cancel_prepared_hand', {
-                p_tournament_id: this.tournamentId,
-                p_lease_generation: leaseGeneration,
-                p_table_id: tableId,
-                p_lifecycle: tableLifecycle,
-                p_permit_id: permitId,
-                p_hand_number: handNumber,
-                p_custody_id: custodyId,
-              })) ??
-              (await supabase.rpc('fn_f06_cancel_prepared_hand', {
-                p_tournament_id: this.tournamentId,
-                p_lease_generation: leaseGeneration,
-                p_table_id: tableId,
-                p_lifecycle: tableLifecycle,
-                p_permit_id: permitId,
-                p_hand_number: handNumber,
-                p_custody_id: custodyId,
-              }));
+              (await this.tryF06LaneRpc?.('fn_f06_cancel_prepared_hand', cancelArgs)) ??
+              (await supabase.rpc('fn_f06_cancel_prepared_hand', cancelArgs));
             if (!current()) return 'skipped';
             if (cancelled.error) return 'evidence';
             const done = cancelled.data as Record<string, unknown> | null;
@@ -3941,16 +3903,8 @@ export abstract class TournamentManagerBase {
         )
       );
       const readFreshHandState = async () =>
-        (await this.tryF06LaneRpc?.('fn_f06_hand_number_state', {
-          p_tournament_id: this.tournamentId,
-          p_lease_generation: leaseGeneration,
-          p_table_id: tableId,
-        })) ??
-        (await supabase.rpc('fn_f06_hand_number_state', {
-          p_tournament_id: this.tournamentId,
-          p_lease_generation: leaseGeneration,
-          p_table_id: tableId,
-        }));
+        (await this.tryF06LaneRpc?.('fn_f06_hand_number_state', handStateArgs)) ??
+        (await supabase.rpc('fn_f06_hand_number_state', handStateArgs));
       engine.installF06HandStatePrefetch?.(
         async () => {
           if (projection && !projection.handNumber && current()) projection.prepared = true;
@@ -5017,22 +4971,9 @@ export abstract class TournamentManagerBase {
         !this.batchHorseAddOnRpcUnavailable &&
         horseRows.length > 0
       ) {
-        type HorseAddOnBatchEntry = {
-          horse_id?: string;
-          ok?: boolean;
-          taken?: boolean;
-          result?: { success?: boolean } | null;
-          error?: string | null;
-        };
-        type HorseAddOnBatchPayload = {
-          ok?: boolean;
-          results?: HorseAddOnBatchEntry[];
-        };
-        const runBatchSlice = async (
-          slice: typeof horseRows
-        ): Promise<{ batchError: unknown; payload: HorseAddOnBatchPayload | null }> => {
-          let batchError: unknown = null;
-          let batchData: unknown = null;
+        const runBatchSlice = async (slice: typeof horseRows) => {
+          let batchError: any = null;
+          let payload: any = null;
           try {
             const reply = await supabase.rpc('fn_process_tournament_horse_addons_batch', {
               p_tournament_id: this.tournamentId,
@@ -5040,27 +4981,36 @@ export abstract class TournamentManagerBase {
               p_current_level: this.currentLevel,
             });
             if (reply.error) batchError = reply.error;
-            else batchData = reply.data;
+            else payload = reply.data;
           } catch (error) {
             batchError = error;
           }
-          return { batchError, payload: (batchData as HorseAddOnBatchPayload | null) ?? null };
+          if (!this.running || this.eliminationSweepSignal?.aborted)
+            return { kind: 'stop' as const };
+          if (
+            batchError &&
+            TournamentManagerBase.isMissingRpcError(
+              batchError,
+              'fn_process_tournament_horse_addons_batch'
+            )
+          ) {
+            this.batchHorseAddOnRpcUnavailable = true;
+            return { kind: 'stop' as const };
+          }
+          if (batchError || !payload || payload.ok !== true || !Array.isArray(payload.results)) {
+            const msg =
+              typeof batchError?.message === 'string'
+                ? batchError.message
+                : String(batchError ?? 'batch_horse_addons_invalid_response');
+            return { kind: 'fail' as const, msg };
+          }
+          return { kind: 'ok' as const, results: payload.results as any[] };
         };
-        const formatBatchErrorMsg = (batchError: unknown): string =>
-          batchError && typeof (batchError as { message?: unknown }).message === 'string'
-            ? String((batchError as { message: string }).message)
-            : String(batchError ?? 'batch_horse_addons_invalid_response');
-        const recordBatchSliceSuccess = (
-          slice: typeof horseRows,
-          results: HorseAddOnBatchEntry[]
-        ): void => {
+        const recordBatchSliceSuccess = (slice: typeof horseRows, results: any[]): void => {
           const byId = new Map(
             results
-              .filter(
-                (r): r is HorseAddOnBatchEntry & { horse_id: string } =>
-                  typeof r?.horse_id === 'string'
-              )
-              .map((r) => [r.horse_id, r])
+              .filter((r) => typeof r?.horse_id === 'string')
+              .map((r) => [r.horse_id as string, r])
           );
           let sliceTaken = 0;
           for (const h of slice) {
@@ -5081,9 +5031,7 @@ export abstract class TournamentManagerBase {
               sliceTaken++;
             }
           }
-          if (sliceTaken > 0) {
-            emitInProcessTournamentWake(this.tournamentId, 'addon');
-          }
+          if (sliceTaken > 0) emitInProcessTournamentWake(this.tournamentId, 'addon');
         };
 
         while (nextIndex < horseRows.length && mayContinue()) {
@@ -5091,68 +5039,42 @@ export abstract class TournamentManagerBase {
             nextIndex,
             nextIndex + TournamentManagerBase.BATCH_HORSE_ADD_ON_CHUNK_SIZE
           );
-          if (chunk.length === 0) break;
-          const { batchError, payload } = await runBatchSlice(chunk);
-          if (!this.running || this.eliminationSweepSignal?.aborted) break;
-          if (
-            batchError &&
-            TournamentManagerBase.isMissingRpcError(
-              batchError,
-              'fn_process_tournament_horse_addons_batch'
-            )
-          ) {
-            this.batchHorseAddOnRpcUnavailable = true;
-            break;
-          }
-          if (batchError || !payload || payload.ok !== true || !Array.isArray(payload.results)) {
-            let processedInSubChunks = 0;
-            let stopBatchLoop = false;
-            const subSize = TournamentManagerBase.BATCH_HORSE_ADD_ON_SUBCHUNK_SIZE;
-            for (let offset = 0; offset < chunk.length; offset += subSize) {
-              if (!mayContinue()) {
-                stopBatchLoop = true;
-                break;
-              }
-              const subSlice = chunk.slice(offset, offset + subSize);
-              if (subSlice.length === 0) break;
-              const subOutcome = await runBatchSlice(subSlice);
-              if (!this.running || this.eliminationSweepSignal?.aborted) {
-                stopBatchLoop = true;
-                break;
-              }
-              if (
-                subOutcome.batchError &&
-                TournamentManagerBase.isMissingRpcError(
-                  subOutcome.batchError,
-                  'fn_process_tournament_horse_addons_batch'
-                )
-              ) {
-                this.batchHorseAddOnRpcUnavailable = true;
-                stopBatchLoop = true;
-                break;
-              }
-              if (
-                subOutcome.batchError ||
-                !subOutcome.payload ||
-                subOutcome.payload.ok !== true ||
-                !Array.isArray(subOutcome.payload.results)
-              ) {
-                const subMsg = formatBatchErrorMsg(subOutcome.batchError ?? batchError);
-                for (const h of subSlice) {
-                  this.addOnBatchCursor = h.id;
-                  declined.set(subMsg, (declined.get(subMsg) || 0) + 1);
-                }
-              } else {
-                recordBatchSliceSuccess(subSlice, subOutcome.payload.results);
-              }
-              processedInSubChunks += subSlice.length;
-            }
-            nextIndex += processedInSubChunks;
-            if (stopBatchLoop) break;
+          if (!chunk.length) break;
+          const out = await runBatchSlice(chunk);
+          if (out.kind === 'stop') break;
+          if (out.kind === 'ok') {
+            recordBatchSliceSuccess(chunk, out.results);
+            nextIndex += chunk.length;
             continue;
           }
-          recordBatchSliceSuccess(chunk, payload.results);
-          nextIndex += chunk.length;
+          let processed = 0;
+          let stopped = false;
+          const subSize = TournamentManagerBase.BATCH_HORSE_ADD_ON_SUBCHUNK_SIZE;
+          for (let offset = 0; offset < chunk.length; offset += subSize) {
+            if (!mayContinue()) {
+              stopped = true;
+              break;
+            }
+            const sub = chunk.slice(offset, offset + subSize);
+            if (!sub.length) break;
+            const subOut = await runBatchSlice(sub);
+            if (subOut.kind === 'stop') {
+              stopped = true;
+              break;
+            }
+            if (subOut.kind === 'ok') {
+              recordBatchSliceSuccess(sub, subOut.results);
+            } else {
+              const subMsg = subOut.msg || out.msg;
+              for (const h of sub) {
+                this.addOnBatchCursor = h.id;
+                declined.set(subMsg, (declined.get(subMsg) || 0) + 1);
+              }
+            }
+            processed += sub.length;
+          }
+          nextIndex += processed;
+          if (stopped) break;
         }
       }
       if (nextIndex < horseRows.length && mayContinue()) {

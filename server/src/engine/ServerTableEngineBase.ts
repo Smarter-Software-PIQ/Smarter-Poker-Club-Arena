@@ -21,13 +21,13 @@ import { SeatSitOutPersistence } from './SeatSitOutPersistence.js';
 import { randomUUID } from 'node:crypto';
 import { positionLabelsFor } from './presentation/projectHandState.js';
 import { custodyJSON } from '../tournament/mixedF06Custody.js';
-import { tournamentLevelFor } from '../tournament/tournamentLevelRegistry.js';
 import {
   decrementCachedTournamentTimeBankExtras,
   hasTournamentTimeBankCache,
   invalidateTournamentTimeBankUser,
   setCachedTournamentTimeBankExtras,
-} from '../tournament/tournamentTimeBankCache.js';
+  tournamentLevelFor,
+} from '../tournament/tournamentLevelRegistry.js';
 import type { RetirementCustody } from '../services/TournamentRetirementCustody.js';
 import { AllocatorIssuerMeasurement } from '../services/AllocatorIssuerMeasurement.js';
 import { FinancialPublicationBoundary } from '../services/FinancialPublicationBoundary.js';
@@ -12751,7 +12751,7 @@ export abstract class ServerTableEngineBase {
     }
     // A seat can leave this table only while it stands at this gate, so no
     // roster read before the gate may be dealt after it (2026-12-22).
-    this.clearPreparedLoadSeats();
+    this.clearPreparedLoadSeats?.();
     this.notifyPauseOwnersSnapshot();
     console.log(
       `[ServerTableEngine:${this.tableId}] Parked between hands - waiting for the pause to lift...`
@@ -13190,15 +13190,7 @@ export abstract class ServerTableEngineBase {
             unlimitedActivations: row.is_lifetime === true && row.unlimited_activations === true,
           });
         }
-        const tournamentId = this.isTournamentTable() ? this.tableInfo?.tournament_id : null;
-        if (
-          tournamentId &&
-          !Object.prototype.hasOwnProperty.call(this, 'fetchTimeBankExtras') &&
-          ((supabase.rpc as unknown as { mock?: unknown })?.mock === undefined ||
-            hasTournamentTimeBankCache(tournamentId))
-        ) {
-          setCachedTournamentTimeBankExtras(tournamentId, userIds, extras);
-        }
+        this.maybeCacheFetchedTournamentTimeBankExtras(userIds, extras);
         return extras;
       }
 
@@ -13228,19 +13220,25 @@ export abstract class ServerTableEngineBase {
           unlimitedActivations: undefined,
         });
       }
-      const tournamentId = this.isTournamentTable() ? this.tableInfo?.tournament_id : null;
-      if (
-        tournamentId &&
-        !Object.prototype.hasOwnProperty.call(this, 'fetchTimeBankExtras') &&
-        ((supabase.rpc as unknown as { mock?: unknown })?.mock === undefined ||
-          hasTournamentTimeBankCache(tournamentId))
-      ) {
-        setCachedTournamentTimeBankExtras(tournamentId, userIds, extras);
-      }
+      this.maybeCacheFetchedTournamentTimeBankExtras(userIds, extras);
     } catch (err) {
       reportError(err, 'TimeBank.allowance_fetch_failed');
     }
     return extras;
+  }
+
+  private maybeCacheFetchedTournamentTimeBankExtras(
+    userIds: string[],
+    extras: Map<string, { extraSeconds: number; unlimitedActivations?: boolean }>
+  ): void {
+    const tid = this.isTournamentTable() ? this.tableInfo?.tournament_id : null;
+    if (
+      tid &&
+      !Object.prototype.hasOwnProperty.call(this, 'fetchTimeBankExtras') &&
+      ((supabase.rpc as any)?.mock === undefined || hasTournamentTimeBankCache(tid))
+    ) {
+      setCachedTournamentTimeBankExtras(tid, userIds, extras);
+    }
   }
 
   /**
@@ -15823,150 +15821,8 @@ export abstract class ServerTableEngineBase {
 
       const sweepStartedAt = Date.now();
       const dealWait = this.departureDealWait();
-      const leaseAuth = this.getEngineLeaseAuthority();
-      const offCriticalPathEviction = Boolean(
-        dealWait !== undefined && leaseAuth?.scope === 'cash' && leaseAuth.verified === true
-      );
-      if (offCriticalPathEviction && dealWait) {
-        this.clearPreparedLoadSeats();
-        const detachedTasks = eligibleToEvict.map((candidate) => {
-          const { userId, seated, awayBlindEvict, nitEvict, abandonedEvict } = candidate;
-          const occKey = seated.occupancy_id ?? null;
-          const seatNumber = seated.seat_number;
-          this.markCashoutOutcomeUnconfirmed(seated.occupancy_id);
-          if (typeof seatNumber === 'number' && Number.isFinite(seatNumber)) {
-            this.pendingEvictionSeatNumbers.add(seatNumber);
-          }
-          if (seated.occupancy_id) {
-            this.seatedPlayers = this.seatedPlayers.filter(
-              (p) => p.occupancy_id !== seated.occupancy_id
-            );
-          } else {
-            this.seatedPlayers = this.seatedPlayers.filter((p) => p.user_id !== userId);
-          }
-          this.hub?.emitEvent(this.tableId, {
-            type: 'seat_left',
-            table_id: this.tableId,
-            seat: seatNumber,
-            user_id: userId,
-            mid_hand: false,
-            reason: awayBlindEvict
-              ? 'away_blind_cap'
-              : nitEvict
-                ? 'nit_game_vpip'
-                : abandonedEvict
-                  ? 'abandoned_seat'
-                  : 'sit_out_timeout',
-            timestamp: Date.now(),
-          });
-          this.disconnectEngine.unregisterPlayer(this.tableId, userId);
-          this.forgetTimeBank(userId);
-          this.straddleEngine.removePlayer(this.tableId, userId);
-          this.preActionEngine.removePlayer(this.tableId, userId);
-          this.leaveHeldByClock.delete(userId);
-          this.chipContinuity.forget(userId);
-
-          const runTask = (async () => {
-            let cashoutRefused = false;
-            try {
-              await atomicCashout(userId, this.tableId, seatNumber, {
-                occupancyId: seated.occupancy_id,
-                ...(nitEvict ? { leaveMode: 'vpip_evicted' as const } : {}),
-                onLocked: () => {
-                  cashoutRefused = true;
-                },
-                onLightningHandInProgress: () => {
-                  cashoutRefused = true;
-                },
-              });
-              this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
-              if (cashoutRefused) {
-                this.clearPreparedLoadSeats();
-              }
-            } catch (err) {
-              this.markCashoutOutcomeUnconfirmed(seated.occupancy_id);
-              reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_evict_cashout');
-            }
-          })()
-            .catch((err) => {
-              reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_evict_cashout');
-            })
-            .finally(() => {
-              if (typeof seatNumber === 'number' && Number.isFinite(seatNumber)) {
-                this.pendingEvictionSeatNumbers.delete(seatNumber);
-              }
-              if (occKey && inFlightEvictions.get(occKey) === runTask) {
-                inFlightEvictions.delete(occKey);
-              }
-            });
-          if (occKey) {
-            inFlightEvictions.set(occKey, runTask);
-          }
-          return runTask;
-        });
-        this.wakeClusterGame('seat_left');
-        const allDetached = Promise.allSettled(detachedTasks).then(() => undefined);
-        allDetached.catch((err) =>
-          reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_evict_detached')
-        );
-        dealWait.onDetachedWork(allDetached);
-        return;
-      }
-      let detached = false;
-      const settledOccupancies = new Set<string>();
-      const confirmedBeforeDetach: EvictionCandidate[] = [];
-
-      const finalizeConfirmedEviction = (candidate: EvictionCandidate, isLate: boolean): void => {
+      const emitEvictedSeatLeft = (candidate: EvictionCandidate): void => {
         const { userId, seated, awayBlindEvict, nitEvict, abandonedEvict } = candidate;
-        if (isLate && (!this.lifecycleCanMutate() || this.terminal)) return;
-        if (
-          this.seatedPlayers.some(
-            (p) => p.user_id === userId && p.occupancy_id !== seated.occupancy_id
-          )
-        ) {
-          return;
-        }
-        if (isLate) {
-          const wasStillSeated = this.seatedPlayers.some(
-            (p) => p.occupancy_id === seated.occupancy_id
-          );
-          if (seated.occupancy_id) {
-            this.seatedPlayers = this.seatedPlayers.filter(
-              (p) => p.occupancy_id !== seated.occupancy_id
-            );
-          } else {
-            this.seatedPlayers = this.seatedPlayers.filter((p) => p.user_id !== userId);
-          }
-          this.hub?.emitEvent(this.tableId, {
-            type: 'seat_left',
-            table_id: this.tableId,
-            seat: seated.seat_number,
-            user_id: userId,
-            mid_hand: false,
-            reason: awayBlindEvict
-              ? 'away_blind_cap'
-              : nitEvict
-                ? 'nit_game_vpip'
-                : abandonedEvict
-                  ? 'abandoned_seat'
-                  : 'sit_out_timeout',
-            timestamp: Date.now(),
-          });
-          this.disconnectEngine.unregisterPlayer(this.tableId, userId);
-          this.forgetTimeBank(userId);
-          this.straddleEngine.removePlayer(this.tableId, userId);
-          this.preActionEngine.removePlayer(this.tableId, userId);
-          this.leaveHeldByClock.delete(userId);
-          this.chipContinuity.forget(userId);
-          if (wasStillSeated) this.wakeClusterGame('seat_left');
-          return;
-        }
-        if (seated.occupancy_id) {
-          departed.add(seated.occupancy_id);
-        } else {
-          this.seatedPlayers = this.seatedPlayers.filter((p) => p.user_id !== userId);
-        }
-        evicted++;
         this.hub?.emitEvent(this.tableId, {
           type: 'seat_left',
           table_id: this.tableId,
@@ -15988,6 +15844,97 @@ export abstract class ServerTableEngineBase {
         this.preActionEngine.removePlayer(this.tableId, userId);
         this.leaveHeldByClock.delete(userId);
         this.chipContinuity.forget(userId);
+      };
+      const leaseAuth = this.getEngineLeaseAuthority();
+      const offCriticalPathEviction = Boolean(
+        dealWait !== undefined && leaseAuth?.scope === 'cash' && leaseAuth.verified === true
+      );
+      if (offCriticalPathEviction && dealWait) {
+        this.clearPreparedLoadSeats?.();
+        const detachedTasks = eligibleToEvict.map((candidate) => {
+          const { userId, seated, nitEvict } = candidate;
+          const occKey = seated.occupancy_id ?? null;
+          const seatNumber = seated.seat_number;
+          this.markCashoutOutcomeUnconfirmed(seated.occupancy_id);
+          if (typeof seatNumber === 'number' && Number.isFinite(seatNumber)) {
+            this.pendingEvictionSeatNumbers.add(seatNumber);
+          }
+          this.seatedPlayers = seated.occupancy_id
+            ? this.seatedPlayers.filter((p) => p.occupancy_id !== seated.occupancy_id)
+            : this.seatedPlayers.filter((p) => p.user_id !== userId);
+          emitEvictedSeatLeft(candidate);
+
+          const runTask = (async () => {
+            let cashoutRefused = false;
+            try {
+              await atomicCashout(userId, this.tableId, seatNumber, {
+                occupancyId: seated.occupancy_id,
+                ...(nitEvict ? { leaveMode: 'vpip_evicted' as const } : {}),
+                onLocked: () => {
+                  cashoutRefused = true;
+                },
+                onLightningHandInProgress: () => {
+                  cashoutRefused = true;
+                },
+              });
+              this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+              if (cashoutRefused) this.clearPreparedLoadSeats?.();
+            } catch (err) {
+              this.markCashoutOutcomeUnconfirmed(seated.occupancy_id);
+              reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_evict_cashout');
+            }
+          })()
+            .catch((err) =>
+              reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_evict_cashout')
+            )
+            .finally(() => {
+              if (typeof seatNumber === 'number' && Number.isFinite(seatNumber)) {
+                this.pendingEvictionSeatNumbers.delete(seatNumber);
+              }
+              if (occKey && inFlightEvictions.get(occKey) === runTask) {
+                inFlightEvictions.delete(occKey);
+              }
+            });
+          if (occKey) inFlightEvictions.set(occKey, runTask);
+          return runTask;
+        });
+        this.wakeClusterGame('seat_left');
+        const allDetached = Promise.allSettled(detachedTasks).then(() => undefined);
+        allDetached.catch((err) =>
+          reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_evict_detached')
+        );
+        dealWait.onDetachedWork(allDetached);
+        return;
+      }
+      let detached = false;
+      const settledOccupancies = new Set<string>();
+      const confirmedBeforeDetach: EvictionCandidate[] = [];
+
+      const finalizeConfirmedEviction = (candidate: EvictionCandidate, isLate: boolean): void => {
+        const { userId, seated } = candidate;
+        if (isLate && (!this.lifecycleCanMutate() || this.terminal)) return;
+        if (
+          this.seatedPlayers.some(
+            (p) => p.user_id === userId && p.occupancy_id !== seated.occupancy_id
+          )
+        ) {
+          return;
+        }
+        if (isLate) {
+          const wasStillSeated = this.seatedPlayers.some(
+            (p) => p.occupancy_id === seated.occupancy_id
+          );
+          this.seatedPlayers = seated.occupancy_id
+            ? this.seatedPlayers.filter((p) => p.occupancy_id !== seated.occupancy_id)
+            : this.seatedPlayers.filter((p) => p.user_id !== userId);
+          emitEvictedSeatLeft(candidate);
+          if (wasStillSeated) this.wakeClusterGame('seat_left');
+          return;
+        }
+        if (seated.occupancy_id) departed.add(seated.occupancy_id);
+        else this.seatedPlayers = this.seatedPlayers.filter((p) => p.user_id !== userId);
+        evicted++;
+        emitEvictedSeatLeft(candidate);
       };
 
       const evictionTasks = eligibleToEvict.map((candidate) => {

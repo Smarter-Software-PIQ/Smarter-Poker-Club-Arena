@@ -1,7 +1,7 @@
 import { HandController } from '../../engine/HandController.js';
 import type { GameState, HandConfig } from '../../types.js';
 import { supabase } from './client.js';
-import { f06LaneOrPostgrestRpc } from '../f06LaneSession.js';
+import { f06LaneOrPostgrestRpc } from '../lightningLaneSession.js';
 import {
   decodePrivateHandContinuation,
   encodePrivateHandContinuation,

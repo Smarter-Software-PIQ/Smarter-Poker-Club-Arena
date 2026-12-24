@@ -125,9 +125,11 @@ import {
 } from './services/OpponentHudStore.js';
 import { persistPlayerHudBeforeExit } from './services/playerHud/PlayerHudFormatStore.js';
 import { eventDatabaseBulkhead } from './services/supabase/eventDatabaseBulkhead.js';
-import { backgroundDatabaseBulkhead } from './services/supabase/backgroundDatabaseBulkhead.js';
-import { serviceReadBulkhead } from './services/supabase/serviceReadBulkhead.js';
-import { stopF06LaneSession } from './services/f06LaneSession.js';
+import {
+  backgroundDatabaseBulkhead,
+  serviceReadBulkhead,
+} from './services/supabase/backgroundDatabaseBulkhead.js';
+import { stopF06LaneSession } from './services/lightningLaneSession.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION

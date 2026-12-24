@@ -1207,14 +1207,6 @@ function cachedPreparedJointPots(
   if (canUseBitmask) {
     const byMask = candidateCache.preparedJointByMask.get(responseMask);
     if (byMask !== undefined) return byMask;
-    const jointKey = jointSeatsStateKey(seats, chipUnit);
-    let entry = plan.jointPotCache.get(jointKey);
-    if (entry === undefined) {
-      entry = buildCachedPreparedJointPots(seats, chipUnit);
-      plan.jointPotCache.set(jointKey, entry);
-    }
-    candidateCache.preparedJointByMask.set(responseMask, entry);
-    return entry;
   }
   const jointKey = jointSeatsStateKey(seats, chipUnit);
   let entry = plan.jointPotCache.get(jointKey);
@@ -1222,6 +1214,7 @@ function cachedPreparedJointPots(
     entry = buildCachedPreparedJointPots(seats, chipUnit);
     plan.jointPotCache.set(jointKey, entry);
   }
+  if (canUseBitmask) candidateCache.preparedJointByMask.set(responseMask, entry);
   return entry;
 }
 
@@ -2073,17 +2066,13 @@ function evaluateCandidate(args: {
           countedEstimate
         );
         if (option && !args.isOperationBudgetHit()) {
-          // Since cached vectors remain resident in estimateCache across the
-          // action, replaying this exact terminal signature adds 0 new entries
-          // to estimateCache while preserving exact MAX_ACTION_ICM_VECTORS guard.
-          const vectorCallsDelta = Math.max(0, args.getIcmVectorCount() - beforeVectors);
+          void beforeVectors;
           args.plan.terminalOutcomeMemo.set(terminalKey, {
             icm,
             option,
             estimateCalls,
             vectorCallsDelta: 0,
           });
-          void vectorCallsDelta;
         }
       }
     } else {

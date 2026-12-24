@@ -3,7 +3,7 @@ import { emitInProcessTournamentWake } from './inProcessTournamentWakeBus.js';
 import {
   clearTournamentTimeBankCache,
   invalidateTournamentTimeBankUser,
-} from './tournamentTimeBankCache.js';
+} from './tournamentLevelRegistry.js';
 import { tournamentLaneCoordinator } from '../services/supabase/tournamentLaneCoordinator.js';
 /**
  * TournamentManager, layer 2/3 — eliminations, bounties, payouts.

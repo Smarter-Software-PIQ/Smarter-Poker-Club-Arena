@@ -1174,8 +1174,8 @@ export function evaluateOmahaVariantPolicy(
       }),
       depth: Object.freeze({
         effectiveBB: depth,
-        heroCoverBB: stackRaiseTo / s.bigBlind,
-        deepestOpponentCoverBB: deepestOpponentCover / s.bigBlind,
+        heroCoverBB: stackRaiseTo / effectiveBlindUnit,
+        deepestOpponentCoverBB: deepestOpponentCover / effectiveBlindUnit,
         basis: packDepthResult.basis,
       }),
       board: Object.freeze({

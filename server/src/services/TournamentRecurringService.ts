@@ -17,6 +17,8 @@ import {
   spinWaitsForHuman,
 } from './humanDemandHorseSupply.js';
 import { HUMAN_ENTRY_ABSENT_TTL_MS, tournamentEntryState } from './tournamentHumanEntry.js';
+import { readLightningPrimeRulesCoalesced } from './lightningPrimeTargetsCache.js';
+import { LIGHTNING_SEEDED_POOL_PLAYERS } from './HorseUnionCashPlan.js';
 import { engineRuntimeSettings } from '../engine/runtimeSettings/index.js';
 
 /**
@@ -2498,6 +2500,38 @@ export function computeLightningFeederClusterFloor(primeTarget: number | null | 
       ? Math.round(primeTarget)
       : 0;
   return Math.max(LIGHTNING_FEEDER_MIN_PRIME_TARGET, target) + LIGHTNING_FEEDER_SURGE_BUFFER;
+}
+
+function isLightningFeederVariant(raw: unknown): boolean {
+  const v = String(raw ?? '').toLowerCase();
+  return v === '' || v.includes('nlh') || v.includes('holdem') || v.includes('plo4') || v === 'plo';
+}
+
+async function readLightningFeederFloorMap(): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const cgQuery = supabase.from('cash_games') as any;
+  if (typeof cgQuery?.select !== 'function') return out;
+  const { data: games, error } = await cgQuery
+    .select('id, variant, enabled, lightning_enabled')
+    .eq('enabled', true)
+    .eq('lightning_enabled', true);
+  if (error || !Array.isArray(games) || !games.length) return out;
+  const primeRules =
+    typeof (supabase as any).rpc === 'function' && (supabase.from as any)?.mock === undefined
+      ? await readLightningPrimeRulesCoalesced(
+          supabase,
+          () => supabase.rpc('fn_lightning_prime_time_targets'),
+          Date.now
+        ).catch(() => null)
+      : null;
+  const fallback = isChicagoPrimeTimeHorseReserveWindow() ? 18 : LIGHTNING_SEEDED_POOL_PLAYERS;
+  for (const g of games) {
+    const id = String(g?.id ?? '');
+    if (!id || !isLightningFeederVariant(g?.variant)) continue;
+    const t = primeRules?.get(id)?.target;
+    out.set(id, computeLightningFeederClusterFloor(Number.isFinite(t) ? t : fallback));
+  }
+  return out;
 }
 
 /**
@@ -6035,63 +6069,24 @@ export class TournamentRecurringService {
         return null;
       }
 
-      // Dedicated Lightning Feeder Liquidity Floor (max(12, primeTarget) + 6
-      // per active/ruled PLO4 & NLH Lightning cluster) + classic table floor,
-      // raised to PRIME_TIME_HORSE_RESERVE_SLOTS (2,500) during 19:45-22:30 CST.
       let lightningClusterFloor = 0;
-      const lightningClusterIds = new Set<string>();
+      let lightningFloors = new Map<string, number>();
       try {
-        const cgQuery = supabase.from('cash_games') as unknown as {
-          select?: (cols: string) => any;
-        };
-        if (typeof cgQuery?.select === 'function') {
-          const { data: lightningGames, error: cgErr } = await cgQuery
-            .select('id, variant, enabled, lightning_enabled, horse_prime_target')
-            .eq('enabled', true)
-            .eq('lightning_enabled', true);
-          if (!cgErr && Array.isArray(lightningGames)) {
-            for (const g of lightningGames) {
-              const id = String((g as { id?: unknown }).id ?? '');
-              const variant = String((g as { variant?: unknown }).variant ?? '').toLowerCase();
-              if (!id) continue;
-              if (
-                variant === '' ||
-                variant.includes('nlh') ||
-                variant.includes('holdem') ||
-                variant.includes('plo4') ||
-                variant === 'plo'
-              ) {
-                lightningClusterIds.add(id);
-                const primeTarget = Number(
-                  (g as { horse_prime_target?: unknown }).horse_prime_target
-                );
-                lightningClusterFloor += computeLightningFeederClusterFloor(
-                  Number.isFinite(primeTarget) ? primeTarget : undefined
-                );
-              }
-            }
-          }
-        }
+        lightningFloors = await readLightningFeederFloorMap();
+        for (const f of lightningFloors.values()) lightningClusterFloor += f;
       } catch {
         /* fail open to table-count floor when cash_games is unavailable in isolated mocks */
       }
-
       const classicTableCount =
-        lightningClusterIds.size > 0
-          ? cashTables.filter(
-              (t) =>
-                !lightningClusterIds.has(
-                  String((t as { cluster_id?: string | null }).cluster_id ?? '')
-                )
-            ).length
+        lightningFloors.size > 0
+          ? cashTables.filter((t: any) => !lightningFloors.has(String(t?.cluster_id ?? ''))).length
           : ids.length;
       const baseWanted =
         lightningClusterFloor > 0
           ? classicTableCount * CASH_FLOOR_PER_TABLE + lightningClusterFloor
           : ids.length * CASH_FLOOR_PER_TABLE;
-      const isRealRuntime = (supabase.from as unknown as { mock?: unknown })?.mock === undefined;
       const wanted =
-        isRealRuntime && isChicagoPrimeTimeHorseReserveWindow()
+        (supabase.from as any)?.mock === undefined && isChicagoPrimeTimeHorseReserveWindow()
           ? Math.max(baseWanted, PRIME_TIME_HORSE_RESERVE_SLOTS)
           : baseWanted;
       return Math.max(0, wanted - seated);
@@ -6100,11 +6095,6 @@ export class TournamentRecurringService {
     }
   }
 
-  /**
-   * Snapshot of live cash ring vs active PLO4/NLH Lightning feeder occupancy so
-   * `registerHorses()` and `callHorsesFromCash` vacate Classic ring seats first
-   * and never pull Horses out of under-target or Prime-Time Lightning pools.
-   */
   private async readLightningFeederProtectionState(pass?: HorseTopUpPass): Promise<{
     lightningDeficit: number;
     classicSeatedHorseIds: ReadonlySet<string>;
@@ -6115,45 +6105,14 @@ export class TournamentRecurringService {
       classicSeatedHorseIds: new Set<string>(),
       protectedLightningOnlyHorseIds: new Set<string>(),
     };
-    if ((supabase.from as unknown as { mock?: unknown })?.mock !== undefined) {
-      return empty;
-    }
+    if ((supabase.from as any)?.mock !== undefined) return empty;
     try {
       return (
         (await viaTopUpPass(
           pass,
           'lightning-feeder-protection',
           async () => {
-            const { data: games, error: gErr } = await supabase
-              .from('cash_games')
-              .select('id, variant, horse_prime_target')
-              .eq('enabled', true)
-              .eq('lightning_enabled', true);
-            if (gErr || !Array.isArray(games) || games.length === 0) return empty;
-            const targetByCluster = new Map<string, number>();
-            for (const g of games) {
-              const id = String((g as { id?: unknown }).id ?? '');
-              const v = String((g as { variant?: unknown }).variant ?? '').toLowerCase();
-              if (
-                !id ||
-                !(
-                  v === '' ||
-                  v.includes('nlh') ||
-                  v.includes('holdem') ||
-                  v.includes('plo4') ||
-                  v === 'plo'
-                )
-              ) {
-                continue;
-              }
-              const rawTarget = Number((g as { horse_prime_target?: unknown }).horse_prime_target);
-              targetByCluster.set(
-                id,
-                computeLightningFeederClusterFloor(
-                  Number.isFinite(rawTarget) ? rawTarget : undefined
-                )
-              );
-            }
+            const targetByCluster = await readLightningFeederFloorMap();
             if (targetByCluster.size === 0) return empty;
             const { data: cashTables, error: tErr } = await supabase
               .from('tables')
@@ -6162,18 +6121,14 @@ export class TournamentRecurringService {
               .eq('is_deleted', false)
               .in('status', ['waiting', 'running'])
               .limit(2500);
-            if (tErr || !Array.isArray(cashTables) || cashTables.length === 0) return empty;
+            if (tErr || !Array.isArray(cashTables) || !cashTables.length) return empty;
             const clusterOfTable = new Map<string, string | null>();
-            for (const t of cashTables) {
-              clusterOfTable.set(
-                String((t as { id: string }).id),
-                (t as { cluster_id?: string | null }).cluster_id
-                  ? String((t as { cluster_id: string }).cluster_id)
-                  : null
-              );
-            }
+            for (const t of cashTables as any[])
+              clusterOfTable.set(String(t.id), t.cluster_id ? String(t.cluster_id) : null);
             const tableIds = [...clusterOfTable.keys()];
-            const seats: Array<{ user_id: string; table_id: string }> = [];
+            const seatedByCluster = new Map<string, number>();
+            const classicSeated = new Set<string>();
+            const lightningClustersByUser = new Map<string, Set<string>>();
             for (let i = 0; i < tableIds.length; i += IN_LIST_CHUNK) {
               const { data: rows, error: sErr } = await supabase
                 .from('table_seats')
@@ -6181,50 +6136,34 @@ export class TournamentRecurringService {
                 .is('left_at', null)
                 .in('table_id', tableIds.slice(i, i + IN_LIST_CHUNK));
               if (sErr || !Array.isArray(rows)) return empty;
-              for (const r of rows) {
-                if (r.user_id && r.table_id) {
-                  seats.push({ user_id: String(r.user_id), table_id: String(r.table_id) });
+              for (const r of rows as any[]) {
+                if (!r.user_id || !r.table_id) continue;
+                const uid = String(r.user_id);
+                const cid = clusterOfTable.get(String(r.table_id)) ?? null;
+                if (cid && targetByCluster.has(cid)) {
+                  seatedByCluster.set(cid, (seatedByCluster.get(cid) ?? 0) + 1);
+                  let set = lightningClustersByUser.get(uid);
+                  if (!set) lightningClustersByUser.set(uid, (set = new Set()));
+                  set.add(cid);
+                } else {
+                  classicSeated.add(uid);
                 }
-              }
-            }
-            const seatedByCluster = new Map<string, number>();
-            const classicSeated = new Set<string>();
-            const lightningClustersByUser = new Map<string, Set<string>>();
-            for (const s of seats) {
-              const cid = clusterOfTable.get(s.table_id) ?? null;
-              if (cid && targetByCluster.has(cid)) {
-                seatedByCluster.set(cid, (seatedByCluster.get(cid) ?? 0) + 1);
-                let set = lightningClustersByUser.get(s.user_id);
-                if (!set) {
-                  set = new Set();
-                  lightningClustersByUser.set(s.user_id, set);
-                }
-                set.add(cid);
-              } else {
-                classicSeated.add(s.user_id);
               }
             }
             let lightningDeficit = 0;
-            const underTargetClusters = new Set<string>();
+            const underTarget = new Set<string>();
             const primeTime = isChicagoPrimeTimeHorseReserveWindow();
             for (const [cid, floor] of targetByCluster) {
               const cur = seatedByCluster.get(cid) ?? 0;
               if (cur < floor) {
                 lightningDeficit += floor - cur;
-                underTargetClusters.add(cid);
-              } else if (primeTime) {
-                underTargetClusters.add(cid);
-              }
+                underTarget.add(cid);
+              } else if (primeTime) underTarget.add(cid);
             }
             const protectedLightningOnly = new Set<string>();
             for (const [uid, clusters] of lightningClustersByUser) {
-              if (classicSeated.has(uid)) continue;
-              for (const cid of clusters) {
-                if (underTargetClusters.has(cid)) {
-                  protectedLightningOnly.add(uid);
-                  break;
-                }
-              }
+              if (!classicSeated.has(uid) && [...clusters].some((c) => underTarget.has(c)))
+                protectedLightningOnly.add(uid);
             }
             return {
               lightningDeficit,

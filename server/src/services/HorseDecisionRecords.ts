@@ -236,48 +236,56 @@ export interface HorseDecisionRecordsFlushProfile {
   coalesceMs: number;
 }
 
+const mkFlushProfile = (
+  window: HorseDecisionRecordsFlushProfile['window'],
+  maxInFlight: number,
+  batchMaxRows: number,
+  minDispatchGapMs = 0,
+  coalesceMs = 0
+): HorseDecisionRecordsFlushProfile => ({
+  window,
+  maxInFlight,
+  batchMaxRows,
+  minDispatchGapMs,
+  coalesceMs,
+});
+
 export function horseDecisionRecordsFlushProfile(
   nowMs: number,
   occupancyRatio: number
 ): HorseDecisionRecordsFlushProfile {
   if (occupancyRatio > HORSE_DECISION_RECORDS_OCCUPANCY_STEP_UP_RATIO) {
-    return {
-      window: 'high_occupancy_step_up',
-      maxInFlight: HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX,
-      batchMaxRows: HORSE_DECISION_RECORDS_OFF_PEAK_BATCH_ROWS,
-      minDispatchGapMs: 0,
-      coalesceMs: 0,
-    };
+    return mkFlushProfile(
+      'high_occupancy_step_up',
+      HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX,
+      HORSE_DECISION_RECORDS_OFF_PEAK_BATCH_ROWS
+    );
   }
   const { hour, minute } = readChicagoClock(nowMs);
-  const minutesOfDay = hour * 60 + minute;
-  const isBoundarySurge = minute >= 54 || minute <= 10;
-  const isPrimeTime = minutesOfDay >= 19 * 60 + 45 && minutesOfDay <= 22 * 60 + 30;
-  if (isBoundarySurge) {
-    return {
-      window: 'surge_boundary',
-      maxInFlight: HORSE_DECISION_RECORDS_SURGE_IN_FLIGHT_MAX,
-      batchMaxRows: HORSE_DECISION_RECORDS_SURGE_BATCH_ROWS,
-      minDispatchGapMs: HORSE_DECISION_RECORDS_SURGE_MIN_GAP_MS,
-      coalesceMs: 200,
-    };
+  const mins = hour * 60 + minute;
+  if (minute >= 54 || minute <= 10) {
+    return mkFlushProfile(
+      'surge_boundary',
+      HORSE_DECISION_RECORDS_SURGE_IN_FLIGHT_MAX,
+      HORSE_DECISION_RECORDS_SURGE_BATCH_ROWS,
+      HORSE_DECISION_RECORDS_SURGE_MIN_GAP_MS,
+      200
+    );
   }
-  if (isPrimeTime) {
-    return {
-      window: 'prime_time',
-      maxInFlight: HORSE_DECISION_RECORDS_PRIME_TIME_IN_FLIGHT_MAX,
-      batchMaxRows: HORSE_DECISION_RECORDS_SURGE_BATCH_ROWS,
-      minDispatchGapMs: HORSE_DECISION_RECORDS_PRIME_TIME_MIN_GAP_MS,
-      coalesceMs: 100,
-    };
+  if (mins >= 19 * 60 + 45 && mins <= 22 * 60 + 30) {
+    return mkFlushProfile(
+      'prime_time',
+      HORSE_DECISION_RECORDS_PRIME_TIME_IN_FLIGHT_MAX,
+      HORSE_DECISION_RECORDS_SURGE_BATCH_ROWS,
+      HORSE_DECISION_RECORDS_PRIME_TIME_MIN_GAP_MS,
+      100
+    );
   }
-  return {
-    window: 'off_peak',
-    maxInFlight: HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX,
-    batchMaxRows: HORSE_DECISION_RECORDS_OFF_PEAK_BATCH_ROWS,
-    minDispatchGapMs: 0,
-    coalesceMs: 0,
-  };
+  return mkFlushProfile(
+    'off_peak',
+    HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX,
+    HORSE_DECISION_RECORDS_OFF_PEAK_BATCH_ROWS
+  );
 }
 
 /** Oldest rows, in memory, in arrival order; `headAt` is the next to send. */
@@ -654,39 +662,18 @@ function pump(): void {
         arm(restUntil - now);
         break;
       }
-      if (!primeTimePacingEnabled) {
-        // Legacy unpaced single-row path for deterministic hold/cost unit harnesses.
-        const ceiling =
-          restMs > 0
-            ? 1
-            : draining
-              ? HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX
-              : HORSE_DECISION_RECORDS_IN_FLIGHT_MAX;
-        if (inFlight >= ceiling) break;
-        if (now - minuteStartedAt >= 60_000) {
-          minuteStartedAt = now;
-          minuteRows = 0;
-        }
-        if (minuteRows >= HORSE_DECISION_RECORDS_PER_MINUTE_MAX) {
-          arm(minuteStartedAt + 60_000 - now);
-          break;
-        }
-        const item = takeOldest();
-        minuteRows += 1;
-        inFlight += 1;
-        item.sending = sendBatch([item]);
-        continue;
-      }
-
       const totalCapacity =
         HORSE_DECISION_RECORDS_HOLD_MEMORY_MAX + HORSE_DECISION_RECORDS_SPILL_ROWS_MAX;
-      const occupancyRatio = totalCapacity > 0 ? heldRows() / totalCapacity : 0;
-      const profile = horseDecisionRecordsFlushProfile(now, occupancyRatio);
+      const profile = primeTimePacingEnabled
+        ? horseDecisionRecordsFlushProfile(now, totalCapacity > 0 ? heldRows() / totalCapacity : 0)
+        : null;
       const ceiling =
         restMs > 0
           ? 1
-          : profile.window === 'off_peak' && !draining && headRows() <= 1
-            ? HORSE_DECISION_RECORDS_IN_FLIGHT_MAX
+          : !profile || (profile.window === 'off_peak' && !draining && headRows() <= 1)
+            ? draining
+              ? HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX
+              : HORSE_DECISION_RECORDS_IN_FLIGHT_MAX
             : profile.maxInFlight;
       if (inFlight >= ceiling) break;
       if (now - minuteStartedAt >= 60_000) {
@@ -696,6 +683,13 @@ function pump(): void {
       if (minuteRows >= HORSE_DECISION_RECORDS_PER_MINUTE_MAX) {
         arm(minuteStartedAt + 60_000 - now);
         break;
+      }
+      if (!profile) {
+        const item = takeOldest();
+        minuteRows += 1;
+        inFlight += 1;
+        item.sending = sendBatch([item]);
+        continue;
       }
       if (profile.minDispatchGapMs > 0 && lastBatchDispatchedAt > 0) {
         const sinceLast = now - lastBatchDispatchedAt;

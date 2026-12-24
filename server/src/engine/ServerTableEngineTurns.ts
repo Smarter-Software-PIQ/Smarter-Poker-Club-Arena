@@ -71,7 +71,7 @@ import { canQuickCheckFold, facingShovePrice } from './HorseQuickCheckFold.js';
 import {
   invalidateTournamentTimeBankUser,
   updateCachedTournamentTimeBankAutoActivate,
-} from '../tournament/tournamentTimeBankCache.js';
+} from '../tournament/tournamentLevelRegistry.js';
 import { HorseLogic, holdemPremiumAggression, type HorseGameStateV2 } from './HorseLogic.js';
 import { resolveHorseHybridProfile } from './HorseHybridProfile.js';
 import { riverNutsRaise, fullPotNearPotWager } from './HorseRiverNuts.js';

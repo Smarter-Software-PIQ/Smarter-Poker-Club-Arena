@@ -206,16 +206,53 @@ export function bindTournamentDataAuthority<This, Args extends unknown[], Result
  * Future class methods are covered automatically because the binder walks the
  * complete prototype chain; a later attempt to exchange authority is refused.
  */
+function wrapPrototypeMethods<ObjectType extends object>(
+  target: ObjectType,
+  markSymbol: symbol,
+  markValue: unknown,
+  wrap: (fn: (this: ObjectType, ...args: unknown[]) => unknown) => unknown
+): ObjectType {
+  const methods = new Map<PropertyKey, PropertyDescriptor>();
+  let owner: object | null = target;
+  while (owner && owner !== Object.prototype) {
+    for (const key of Reflect.ownKeys(owner)) {
+      if (
+        key === 'constructor' ||
+        key === boundAuthority ||
+        key === boundCashCriticalScope ||
+        methods.has(key)
+      )
+        continue;
+      const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+      if (descriptor && typeof descriptor.value === 'function') methods.set(key, descriptor);
+    }
+    owner = Object.getPrototypeOf(owner);
+  }
+  for (const [key, descriptor] of methods) {
+    Object.defineProperty(target, key, {
+      configurable: true,
+      enumerable: descriptor.enumerable ?? false,
+      writable: true,
+      value: wrap(descriptor.value as (this: ObjectType, ...args: unknown[]) => unknown),
+    });
+  }
+  Object.defineProperty(target, markSymbol, {
+    configurable: false,
+    enumerable: false,
+    writable: false,
+    value: markValue,
+  });
+  return target;
+}
+
 export function bindTournamentDataAuthorityMethods<ObjectType extends object>(
   authority: TournamentDataAuthority,
   target: ObjectType
 ): ObjectType {
   const normalized = normalizeAuthority(authority);
-  const existing = (
-    target as ObjectType & {
-      [boundAuthority]?: TournamentManagerActorContext;
-    }
-  )[boundAuthority];
+  const existing = (target as ObjectType & { [boundAuthority]?: TournamentManagerActorContext })[
+    boundAuthority
+  ];
   if (existing) {
     if (
       existing.tournamentId !== normalized.tournamentId ||
@@ -225,34 +262,9 @@ export function bindTournamentDataAuthorityMethods<ObjectType extends object>(
     }
     return target;
   }
-
-  const methods = new Map<PropertyKey, PropertyDescriptor>();
-  let owner: object | null = target;
-  while (owner && owner !== Object.prototype) {
-    for (const key of Reflect.ownKeys(owner)) {
-      if (key === 'constructor' || key === boundAuthority || methods.has(key)) continue;
-      const descriptor = Object.getOwnPropertyDescriptor(owner, key);
-      if (descriptor && typeof descriptor.value === 'function') methods.set(key, descriptor);
-    }
-    owner = Object.getPrototypeOf(owner);
-  }
-
-  for (const [key, descriptor] of methods) {
-    const original = descriptor.value as (this: ObjectType, ...args: unknown[]) => unknown;
-    Object.defineProperty(target, key, {
-      configurable: true,
-      enumerable: descriptor.enumerable ?? false,
-      writable: true,
-      value: bindTournamentDataAuthority(normalized, original),
-    });
-  }
-  Object.defineProperty(target, boundAuthority, {
-    configurable: false,
-    enumerable: false,
-    writable: false,
-    value: normalized,
-  });
-  return target;
+  return wrapPrototypeMethods(target, boundAuthority, normalized, (fn) =>
+    bindTournamentDataAuthority(normalized, fn)
+  );
 }
 
 /**
@@ -330,17 +342,10 @@ export function currentTournamentDataAuthority(): Readonly<TournamentDataAuthori
     : null;
 }
 
-/**
- * Enter the cash/latency-critical DB scope (Prime-Time Phase 7, Item #6) so
- * cash hand dealing, commits, Lightning hands, leases, operator commands,
- * viewer access checks, and direct player seating actions bypass
- * `ServiceReadBulkhead` with 0 ms queueing.
- */
 export function runWithCashCriticalDbScope<Result>(work: () => Result): Materialized<Result> {
-  if (cashCriticalDbScope.getStore() === true) {
-    return invokeAndMaterialize(work);
-  }
-  return cashCriticalDbScope.run(true, () => invokeAndMaterialize(work));
+  return cashCriticalDbScope.getStore() === true
+    ? invokeAndMaterialize(work)
+    : cashCriticalDbScope.run(true, () => invokeAndMaterialize(work));
 }
 
 export function isCashCriticalDbScope(): boolean {
@@ -358,44 +363,7 @@ export function bindCashCriticalDbScope<This, Args extends unknown[], Result>(
 export function bindCashCriticalDbScopeMethods<ObjectType extends object>(
   target: ObjectType
 ): ObjectType {
-  const annotated = target as ObjectType & {
-    [boundCashCriticalScope]?: boolean;
-    [boundAuthority]?: TournamentManagerActorContext;
-  };
-  if (annotated[boundCashCriticalScope] || annotated[boundAuthority]) {
-    return target;
-  }
-  const methods = new Map<PropertyKey, PropertyDescriptor>();
-  let owner: object | null = target;
-  while (owner && owner !== Object.prototype) {
-    for (const key of Reflect.ownKeys(owner)) {
-      if (
-        key === 'constructor' ||
-        key === boundAuthority ||
-        key === boundCashCriticalScope ||
-        methods.has(key)
-      ) {
-        continue;
-      }
-      const descriptor = Object.getOwnPropertyDescriptor(owner, key);
-      if (descriptor && typeof descriptor.value === 'function') methods.set(key, descriptor);
-    }
-    owner = Object.getPrototypeOf(owner);
-  }
-  for (const [key, descriptor] of methods) {
-    const original = descriptor.value as (this: ObjectType, ...args: unknown[]) => unknown;
-    Object.defineProperty(target, key, {
-      configurable: true,
-      enumerable: descriptor.enumerable ?? false,
-      writable: true,
-      value: bindCashCriticalDbScope(original),
-    });
-  }
-  Object.defineProperty(target, boundCashCriticalScope, {
-    configurable: false,
-    enumerable: false,
-    writable: false,
-    value: true,
-  });
-  return target;
+  const annotated = target as any;
+  if (annotated[boundCashCriticalScope] || annotated[boundAuthority]) return target;
+  return wrapPrototypeMethods(target, boundCashCriticalScope, true, bindCashCriticalDbScope);
 }

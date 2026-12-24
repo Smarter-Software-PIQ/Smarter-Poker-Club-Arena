@@ -177,7 +177,6 @@ describe('Stage-A tournament-manager Data API request fence', () => {
       .map((path) => path.slice(src.length + 1))
       .sort();
     expect(rawSessions).toEqual([
-      'services/f06LaneSession.ts',
       'services/horseCorrectiveReview/riverAcceptedOracle.ts',
       'services/horseCorrectiveReview/riverAcceptedWindow.ts',
       'services/leaseHeartbeatSession.ts',
@@ -370,10 +369,15 @@ describe('Stage-A tournament-manager Data API request fence', () => {
   });
 
   it('keeps the F06 lane raw exception fixed, actor-fenced and durable before acknowledgement', () => {
-    const lane = readFileSync(join(process.cwd(), 'src', 'services', 'f06LaneSession.ts'), 'utf8');
+    const lane = readFileSync(
+      join(process.cwd(), 'src', 'services', 'lightningLaneSession.ts'),
+      'utf8'
+    );
     expect(lane).toContain("supabase.rpc('fn_engine_lightning_lane_session_url')");
     expect(lane).toContain("export const F06_LANE_ROLE = 'engine_lightning_lane'");
-    expect(lane).toContain("decodeURIComponent(url.username).split('.')[0] !== F06_LANE_ROLE");
+    expect(lane).toContain(
+      "decodeURIComponent(url.username).split('.')[0] !== LIGHTNING_LANE_ROLE"
+    );
     expect(lane).toContain('ssl: enginePgSsl()');
     expect(lane).toContain('export const F06_LANE_POOL_MAX = 8');
     expect(lane).toContain('export const F06_LANE_ACQUIRE_MS = 50');

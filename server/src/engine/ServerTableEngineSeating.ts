@@ -109,7 +109,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
           return { success: false, error: 'Player not seated' };
         if (!Number.isFinite(amount) || amount <= 0)
           return { success: false, error: 'Invalid amount' };
-        this.clearPreparedLoadSeats();
+        this.clearPreparedLoadSeats?.();
         const operationId = opId || randomUUID();
         const key = `${userId}:${operationId}`;
         const existing = this.addChipsInFlight.get(key);
@@ -1788,7 +1788,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
       runWithCashCriticalDbScope(() => {
         const refusal = this.sitOutRefusal(userId, sitOut, proof);
         if (refusal) return refusal;
-        this.clearPreparedLoadSeats();
+        this.clearPreparedLoadSeats?.();
         return this.applySitOut(userId, sitOut, proof);
       })
     );
@@ -2409,7 +2409,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
   }> {
     return await runOutsideBackgroundDbLane(() =>
       runWithCashCriticalDbScope(async () => {
-        this.clearPreparedLoadSeats();
+        this.clearPreparedLoadSeats?.();
         this.noteExternalLeaveSignal();
         // A chair shown before the hand boundary is not left behind (SeatArrivalDisplay).
         if (this.seatArrivals.forget(userId)) {
