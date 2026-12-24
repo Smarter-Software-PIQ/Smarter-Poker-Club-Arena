@@ -399,7 +399,7 @@ describe('Prime-Time Phase 7 closed-break credit, direct-Postgres F06 lane, aler
   });
 
   it('finds each stale alert mirror by a key, so the repair fits the install and the hourly job', () => {
-    // 2026-12-24: the ORed text join ran past 8 s, the file rolled back three
+    // 2026-12-24: the ORed text join ran past 8 s, the file rolled back two
     // times, and the migration that let players accept the terms waited behind it.
     const block = extractFunctionBlock(
       MIG2_SQL,

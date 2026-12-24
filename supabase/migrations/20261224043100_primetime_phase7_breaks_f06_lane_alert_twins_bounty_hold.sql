@@ -711,7 +711,7 @@ END $_$;
 REVOKE EXECUTE ON FUNCTION public.fn_ca_incident_resolution_reaches_the_alerts()
   FROM PUBLIC, anon, authenticated;
 -- Every lookup below reaches its match by a key, never by an OR of text matches or
--- by reading a name's whole history: the first form took over 8 s (three times on
+-- by reading a name's whole history: the first form took over 8 s (twice on
 -- 2026-12-24), so this file rolled back and held up every migration behind it.
 CREATE OR REPLACE FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors( p_batch_limit integer DEFAULT 500 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog', 'public'
