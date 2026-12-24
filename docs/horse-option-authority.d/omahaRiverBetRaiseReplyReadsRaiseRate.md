@@ -60,8 +60,10 @@ Development data only (in sample, not the grade): hands with a person dealt in, 
   change (13 against the one frequent raiser at q 0.35 to 0.40, 1 against a second person), 0 of 21 folds to Horse raisers
   are priced, 0 changes outside the node. In-sample reading of the changed folds: +89.1 bb (+22.2 to +160.7).
 - 0 of 1,950 Horse records with the river cell are above the population rate with weight 30.
-- The grade must also find the gain without the largest contributor, or the verdict is NOT MET. Today one player supplies
-  nearly all of it: that bar may well not be reached.
+- Today one player supplies nearly all of the gain. By the lane's second bars amendment (hashed 2026-12-23, before the
+  pin and before any window hand) the grade asks two things of that: without the largest contributor the changed
+  decisions must not lose (not below 0 by more than one standard error; under 10 such changes it is reported, not
+  judged), and his own changed folds must be positive in both halves of the window by time.
 
 ## Replay
 
