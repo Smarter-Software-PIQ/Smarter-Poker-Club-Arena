@@ -17,6 +17,8 @@ import {
   HORSE_OWN_PUBLIC_HISTORY_DEFINITION_MD5,
   HORSE_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS,
   HORSE_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS,
+  HORSE_OWN_PUBLIC_HISTORY_UNCHANGED_TTL_MS,
+  noteHorseOwnHandCommitted,
 } from './HorseOwnPublicHistory.js';
 import {
   currentBackgroundDbLaneSource,
@@ -524,10 +526,19 @@ it('enforces TTL expiry for positive (15m) and negative (10m) reads and monotoni
   await readHorseOwnPublicHistory(context);
   expect(fixture.rpc).toHaveBeenCalledTimes(3);
 
-  // Positive cache (non-empty hands): hits within 15m, expires at 15m.
+  // Positive cache (non-empty hands): retains up to 2h while ownHandsSinceRead === 0,
+  // and drops to 15m once 1..7 own hands commit (evicting immediately at >= 8).
+  nowSpy.mockReturnValue(
+    t0 + HORSE_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS + HORSE_OWN_PUBLIC_HISTORY_UNCHANGED_TTL_MS - 1
+  );
+  await readHorseOwnPublicHistory(context);
+  expect(fixture.rpc).toHaveBeenCalledTimes(3);
+
+  // Once an own hand commits, TTL tightens to 15m from fetchedAtMs.
   nowSpy.mockReturnValue(
     t0 + HORSE_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS + HORSE_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS - 1
   );
+  noteHorseOwnHandCommitted(context);
   await readHorseOwnPublicHistory(context);
   expect(fixture.rpc).toHaveBeenCalledTimes(3);
   nowSpy.mockReturnValue(

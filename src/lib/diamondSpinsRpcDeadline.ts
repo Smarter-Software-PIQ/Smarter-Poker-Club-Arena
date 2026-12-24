@@ -25,8 +25,8 @@
  * happened, a move re-reads its round, the tick asks again on its next beat.
  *
  * WHY ASKING AGAIN IS SAFE. Every money door behind these calls is idempotent
- * on the identity the request carries: `fn_plinko_drop` and the bonus starts
- * on their commit (a completed game replays its receipt), a cash-out and a
+ * on the identity the request carries: the bonus starts on their commit
+ * (a completed game replays its receipt), a cash-out and a
  * settle on their round, a wheel spin on its commit. So a request that DID
  * commit before the deadline answers the replay with the same receipt instead
  * of charging twice. That is also the path a dropped connection has always

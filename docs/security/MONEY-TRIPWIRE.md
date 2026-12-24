@@ -23,6 +23,13 @@ All four read `public.chip_ledger` through a `created_at` range on
 | `platform_outflow` | House to holder wallets inside 60 minutes above the warn tier (alert) or the freeze tier (alert and emergency freeze).                                                                                                                                                   | alert / freeze |
 | `replay`           | The same (from, to, category, amount) leg at least 5 times inside 10 minutes, at least 500 chips in all, outside the felt, prize pools and escrow.                                                                                                                       | alert          |
 
+A club bank topping up its horses (`club_treasury` to `player_wallet`, category
+`horse_funding`) counts toward the alert tier and never toward the freeze tier
+(20261223231017). On 2026-12-23 one 2,355,159.70 chip batch froze the platform
+for 43 minutes. The same label on any other route counts toward both tiers.
+`evidence.horse_funding_total` says how much of the outflow it was. Anyone
+planning a top-up above 1,000,000 chips an hour should expect the alert.
+
 Table cash-outs return a player's own stack (`table_stack` to `player_wallet`)
 and cashier cash-outs move player to agent through escrow; neither is house
 outflow. Both are still in each account's net for `account_credit`.
@@ -112,7 +119,7 @@ take 0.3 to 4.4 ms. Every sort is in memory.
 ## Proof
 
 `bash tests/sql/money-tripwire-2026-12-11/run.sh` (PostgreSQL 17, never
-production): the migration refuses to install without 20261211141935, then 27
+production) (`SEED=0`, about ten seconds, is what CI runs): the migration refuses to install without 20261211141935, then 27
 cases run before (26 fail: the function does not exist) and after (all pass):
 168 hourly dry runs across seven days of normal traffic with every legitimate
 extreme report nothing; each drain pattern trips its own signal once; the

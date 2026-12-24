@@ -32,3 +32,7 @@ Leave-one-out exact journal replay on the live image aec0d93b40cd with the live 
 ## Replay
 
 - Replay: NOT RUN (as of 2026-11-20 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it; lane HIDDEN-ON's exact journal replay with fit and holdout grades is in repairs/EMERG/HIDDEN-ON.md)
+
+## Off Status
+
+- Off status: needs a test. Replay on fresh PLO4/PLO5 cash hands with a person. The only reading is 27 changed decisions over two days (+469 +/- 306 and +570 +/- 354 bb).

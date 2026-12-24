@@ -73,3 +73,7 @@ The component's own follow-up migration 20261118014131 was deleted; the option i
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. Its paired evaluation (2026-11-17) was inconclusive; the bar for on was a human-field card above 2 standard errors.

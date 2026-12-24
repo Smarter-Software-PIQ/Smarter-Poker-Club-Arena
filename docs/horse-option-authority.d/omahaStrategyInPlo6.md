@@ -122,3 +122,7 @@ Still pinned as source text because no behavioural route exists in a unit test: 
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: needs a test. The six-card port has to be finished and reviewed first; its lane holds it off until then.

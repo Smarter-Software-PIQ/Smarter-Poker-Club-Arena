@@ -1,6 +1,7 @@
 import { HandController } from '../../engine/HandController.js';
 import type { GameState, HandConfig } from '../../types.js';
 import { supabase } from './client.js';
+import { f06LaneOrPostgrestRpc } from '../lightningLaneSession.js';
 import {
   decodePrivateHandContinuation,
   encodePrivateHandContinuation,
@@ -8,7 +9,7 @@ import {
   type PrivateHandContinuation,
 } from '../../engine/PrivateHandContinuation.js';
 import type { HandContinuationBatch } from '../../engine/HandContinuationLane.js';
-import type { F06HandIdentity } from '../F06HandPermit.js';
+import type { F06HandIdentity, F06HandPermit } from '../F06HandPermit.js';
 import { recordDbRpcRetry } from './dbReplyMetrics.js';
 
 /** Transient canonical SQL admission; never serialized into the original capsule. */
@@ -108,7 +109,9 @@ type Transport = (
   args: Record<string, unknown>
 ) => PromiseLike<{ data: unknown; error: unknown }>;
 const rpc: Transport = (name, args) =>
-  supabase.rpc(name, args).abortSignal(AbortSignal.timeout(8000));
+  f06LaneOrPostgrestRpc(name, args, (fn, params) =>
+    supabase.rpc(fn, params).abortSignal(AbortSignal.timeout(8000))
+  );
 
 /**
  * A returned error whose SQLSTATE is missing or malformed never reached a
@@ -207,6 +210,97 @@ export async function retainHandContinuation(
     // The receipt arrived after at least one retry: a warning, never critical.
     if (attempt > 0) recordDbRpcRetry(RPC, 'recovered');
     return;
+  }
+}
+
+/**
+ * Fused permit-begin + seq-0 retention in a single database transaction via
+ * `fn_f06_begin_and_retain_hand` (Prime-Time Phase 6). Idempotent on byte-identical
+ * retry; falls back cleanly to `fn_f06_begin_hand` + `retainHandContinuation` on
+ * PGRST202/PGRST203/42883 when the SQL door has not yet installed.
+ */
+export async function retainFusedHandBeginAndSeq0(
+  permit: F06HandPermit,
+  original: Readonly<F06HandIdentity>,
+  writerGeneration: string,
+  seats: readonly ContinuationSeat[],
+  batch: HandContinuationBatch,
+  current: () => boolean,
+  transport: Transport = rpc,
+  wait: Sleep = sleep,
+  seq1Batch?: HandContinuationBatch
+): Promise<void> {
+  if (!current()) throw new Error('Hand Continuation Owner Changed');
+  const encoded = encodePrivateHandContinuation({ version: 1, original, seats, batch });
+  const encodedSeq1 = seq1Batch
+    ? encodePrivateHandContinuation({ version: 1, original, seats, batch: seq1Batch })
+    : undefined;
+  const unproven = (reason: string) => {
+    const error = new Error(`Hand Continuation Write Is Unproven [${reason}]`);
+    writeRefusals.set(error, reason);
+    return error;
+  };
+  // Fused begin+seq0(+seq1) continues to report under the closed hand-continuation
+  // Prometheus retry series watched by DatabaseWriteRetriesExhausted.
+  const RPC = 'fn_f06_retain_hand_continuation';
+  for (let attempt = 0; ; attempt++) {
+    if (attempt > 0) {
+      await wait(HAND_CONTINUATION_RETRY_DELAYS_MS[attempt - 1]);
+      if (!current()) throw unproven('owner_changed');
+    }
+    const outcome = await permit.executeFusedBeginAndSeq0(
+      writerGeneration,
+      encoded.payload,
+      encoded.sha256,
+      current,
+      encodedSeq1 ? { payloadText: encodedSeq1.payload, sha256: encodedSeq1.sha256 } : undefined
+    );
+    if (!current()) throw unproven('owner_changed');
+    if (outcome.status === 'ok') {
+      if (attempt > 0) recordDbRpcRetry(RPC, 'recovered');
+      return;
+    }
+    if (outcome.status === 'fallback_to_seq0') {
+      await retainHandContinuation(
+        original,
+        writerGeneration,
+        seats,
+        batch,
+        current,
+        transport,
+        wait
+      );
+      if (seq1Batch) {
+        await retainHandContinuation(
+          original,
+          writerGeneration,
+          seats,
+          seq1Batch,
+          current,
+          transport,
+          wait
+        );
+      }
+      return;
+    }
+    if (outcome.status === 'refused_no_row') {
+      throw unproven(`transport_error sqlstate=${outcome.sqlstate}`);
+    }
+    if (outcome.receiptReason) {
+      throw unproven(outcome.receiptReason);
+    }
+    const code = (outcome.error as { code?: unknown } | null)?.code;
+    const sqlstate = typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? code : 'unknown';
+    const transient = isTransientHandContinuationSqlstate(sqlstate);
+    if (attempt < HAND_CONTINUATION_RETRY_DELAYS_MS.length && transient) {
+      console.warn(
+        `[HandContinuation] fused begin+retain retry attempt=${attempt + 2} sqlstate=${sqlstate}`
+      );
+      recordDbRpcRetry(RPC, 'retry');
+      continue;
+    }
+    if (transient) recordDbRpcRetry(RPC, 'exhausted');
+    throw unproven(`transport_error sqlstate=${sqlstate}`);
   }
 }
 

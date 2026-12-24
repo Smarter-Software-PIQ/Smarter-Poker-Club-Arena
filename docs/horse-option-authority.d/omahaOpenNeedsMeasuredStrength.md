@@ -59,3 +59,7 @@ The option now acts only in PLO5 on a table (`omahaOpenMeasuredCell`): folding t
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (the audited-decision scorer judges recorded complaints; this option was graded on realised all-in-adjusted results of 10,017 recorded opens, fit and held out, see above)
+
+## Off Status
+
+- Off status: needs a test. The job is written (offaudit27/pf, cell open): the PLO5 table open against folding, on hands with a person dealt from 2026-11-21, after its fit. In the old data that open cost 1.94 +/- 1.35 bb (n 523), held out 4.58 +/- 3.18 (n 194).

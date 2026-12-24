@@ -48,3 +48,7 @@ Locked `off`-only under the owner preflop range hold (`OPTION_SWITCH_OFF_ONLY.hu
 ## Evidence check, 2026-11-24
 
 Checked 2026-11-24: `HYDRATED-TIER1-RESULTS-20261122.md` is present at `/Volumes/SmarterArchives/agent-evidence/extreme-archive/antigravity-coordinator-20261121/HYDRATED-TIER1-RESULTS-20261122.md` (sha256 `9afabb5a6a86bd160d087fddf8c3a4d2059545e3a46297152286a7b52d46533a`).
+
+## Off Status
+
+- Off status: owner hold. Owner preflop range hold: changes a preflop range: held until the owner lifts it by name.

@@ -1072,6 +1072,8 @@ export async function logHandHistory(params: {
           dealtStacksAtDeal:
             params.dealtStacksAtDeal ?? dealtStacksFromAtomicCommit(params.atomicCommit),
           allInRunoutWitness: params.allInRunoutWitness,
+          // The pots the hand row stores: the denominator of the all-in EV.
+          pots: params.pots ?? null,
           winners: params.winners,
           actions: params.actions,
           roster: params.roster!,
@@ -1411,21 +1413,35 @@ export async function logHandHistory(params: {
   // their legacy non-blocking writer until the protocol is fully retired.
   if (handId && factsInput) {
     if (!params.atomicCommit.acceptedPostCommitFacts?.stats_facts) {
-      void writeHandFacts({ ...factsInput, handId });
+      if (typeof bindToProcessRoot === 'function' && typeof runInBackgroundDbLane === 'function') {
+        void bindToProcessRoot(() =>
+          runInBackgroundDbLane('hand_facts', () => writeHandFacts({ ...factsInput, handId }))
+        )().catch(() => undefined);
+      } else {
+        void writeHandFacts({ ...factsInput, handId });
+      }
     }
     // (V16 deep-read observation moved ABOVE the handId gate — V28 audit.)
 
     // HORSE HAND REVIEW 2026-08-26 (Dan): every horse that won or lost 20bb+
     // in this hand gets a review row with leak tags — same exact in-memory
     // inputs as the fact write above, same fire-and-forget contract.
-    if (horseReviewInput)
-      void recordHorseHandReviews({
+    if (horseReviewInput) {
+      const reviewPayload = {
         ...horseReviewInput,
         handId,
         rollupsInAcceptedFacts: Boolean(
           params.atomicCommit.acceptedPostCommitFacts?.stats_facts?.horse_rollups
         ),
-      });
+      };
+      if (typeof bindToProcessRoot === 'function' && typeof runInBackgroundDbLane === 'function') {
+        void bindToProcessRoot(() =>
+          runInBackgroundDbLane('horse_hand_reviews', () => recordHorseHandReviews(reviewPayload))
+        )().catch(() => undefined);
+      } else {
+        void recordHorseHandReviews(reviewPayload);
+      }
+    }
   }
 
   // PER-HAND OPTION RECEIPTS (2026-11-25): one row per receipt, only for a committed hand a person was dealt

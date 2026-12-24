@@ -41,3 +41,7 @@ Replay-only for the chips (an input option cannot be evaluated by the live shado
 ## Note 2026-12-21: The Opponent Memory Of The Pending Grade
 
 Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules. The pending grade job replays with one pooled memory of every people hand in its OFF arm. This option replaces the deciding Horse's own thin view, so that OFF arm is not the production state the bars name. On seen hands (Dec 18 to 20 2026, 12,222 Horse decisions with a person dealt in, three seeds, majority) the option changes 16 decisions against the per-Horse view and 26 against the pooled memory, 2 in common. A grade on the pooled OFF arm judges mostly changes no live Horse would make. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+## Off Status
+
+- Off status: booked 2026-12-29. readsB2-24/job2/RUN-GRADE.sh, tried weekly; realistic about 2027-01-22.

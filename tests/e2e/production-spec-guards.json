@@ -111,6 +111,24 @@
           ]
         }
       ]
+    },
+    "tests/e2e/live-hand-and-high-dpi-hardening.spec.ts": {
+      "contracts": [
+        {
+          "asserts": "Top-edge table banners arbitrate through topBannerSlot with pointer-events click-through safety, break popups defer while hero holds a live hand, and Windows High-DPI viewports (1366x768 @ 1.25x, 1536x864 @ 1.5x) keep banners, watermarks, and seats strictly non-overlapping",
+          "sources": [
+            "src/lib/topBannerSlot.ts",
+            "src/lib/desktopTableFit.ts",
+            "src/utils/liveHandBreakGuard.ts",
+            "src/components/table/TournamentAnnouncementOverlay.css",
+            "src/pages/TablePage.css"
+          ],
+          "guards": [
+            "tests/table-top-banner-slot-focus-and-dpi-hardening.law.test.tsx",
+            "tests/break-popups-wait-for-live-hand.law.test.ts"
+          ]
+        }
+      ]
     }
   },
   "unmapped": [
