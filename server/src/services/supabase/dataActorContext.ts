@@ -37,7 +37,9 @@ interface TournamentManagerActorContext {
 
 const tournamentManagerActor = new AsyncLocalStorage<TournamentManagerActorContext>();
 const serviceTournamentEventScope = new AsyncLocalStorage<string>();
+const cashCriticalDbScope = new AsyncLocalStorage<boolean>();
 const boundAuthority = Symbol('smarter.tournament-data-authority');
+const boundCashCriticalScope = Symbol('smarter.cash-critical-db-scope');
 
 /**
  * THE PROCESS'S OWN SCOPE (2026-09-11). Captured here, in the same module
@@ -80,7 +82,7 @@ export function bindToProcessRoot<Args extends unknown[], Result>(
   return processRootScope.bind((...args: Args) =>
     tournamentManagerActor.run(undefined as unknown as TournamentManagerActorContext, () =>
       serviceTournamentEventScope.run(undefined as unknown as string, () =>
-        runOutsideBackgroundDbLane(() => work(...args))
+        cashCriticalDbScope.run(false, () => runOutsideBackgroundDbLane(() => work(...args)))
       )
     )
   ) as (...args: Args) => Result;
@@ -102,14 +104,16 @@ export function bindToProcessRootPreservingBackgroundLane<Args extends unknown[]
     const wasContinuation = isBackgroundDbContinuation();
     const runAtRoot = processRootScope.bind(() =>
       tournamentManagerActor.run(undefined as unknown as TournamentManagerActorContext, () =>
-        serviceTournamentEventScope.run(undefined as unknown as string, () => {
-          if (activeSource === null) {
-            return runOutsideBackgroundDbLane(() => work(...args));
-          }
-          return runInBackgroundDbLane(activeSource, () =>
-            wasContinuation ? runWithBackgroundDbContinuation(() => work(...args)) : work(...args)
-          );
-        })
+        serviceTournamentEventScope.run(undefined as unknown as string, () =>
+          cashCriticalDbScope.run(false, () => {
+            if (activeSource === null) {
+              return runOutsideBackgroundDbLane(() => work(...args));
+            }
+            return runInBackgroundDbLane(activeSource, () =>
+              wasContinuation ? runWithBackgroundDbContinuation(() => work(...args)) : work(...args)
+            );
+          })
+        )
       )
     );
     return runAtRoot();
@@ -324,4 +328,74 @@ export function currentTournamentDataAuthority(): Readonly<TournamentDataAuthori
         leaseGeneration: current.leaseGeneration,
       })
     : null;
+}
+
+/**
+ * Enter the cash/latency-critical DB scope (Prime-Time Phase 7, Item #6) so
+ * cash hand dealing, commits, Lightning hands, leases, operator commands,
+ * viewer access checks, and direct player seating actions bypass
+ * `ServiceReadBulkhead` with 0 ms queueing.
+ */
+export function runWithCashCriticalDbScope<Result>(work: () => Result): Materialized<Result> {
+  if (cashCriticalDbScope.getStore() === true) {
+    return invokeAndMaterialize(work);
+  }
+  return cashCriticalDbScope.run(true, () => invokeAndMaterialize(work));
+}
+
+export function isCashCriticalDbScope(): boolean {
+  return cashCriticalDbScope.getStore() === true;
+}
+
+export function bindCashCriticalDbScope<This, Args extends unknown[], Result>(
+  work: (this: This, ...args: Args) => Result
+): (this: This, ...args: Args) => Materialized<Result> {
+  return function boundCashCriticalDbScope(this: This, ...args: Args): Materialized<Result> {
+    return runWithCashCriticalDbScope(() => work.apply(this, args));
+  };
+}
+
+export function bindCashCriticalDbScopeMethods<ObjectType extends object>(
+  target: ObjectType
+): ObjectType {
+  const annotated = target as ObjectType & {
+    [boundCashCriticalScope]?: boolean;
+    [boundAuthority]?: TournamentManagerActorContext;
+  };
+  if (annotated[boundCashCriticalScope] || annotated[boundAuthority]) {
+    return target;
+  }
+  const methods = new Map<PropertyKey, PropertyDescriptor>();
+  let owner: object | null = target;
+  while (owner && owner !== Object.prototype) {
+    for (const key of Reflect.ownKeys(owner)) {
+      if (
+        key === 'constructor' ||
+        key === boundAuthority ||
+        key === boundCashCriticalScope ||
+        methods.has(key)
+      ) {
+        continue;
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+      if (descriptor && typeof descriptor.value === 'function') methods.set(key, descriptor);
+    }
+    owner = Object.getPrototypeOf(owner);
+  }
+  for (const [key, descriptor] of methods) {
+    const original = descriptor.value as (this: ObjectType, ...args: unknown[]) => unknown;
+    Object.defineProperty(target, key, {
+      configurable: true,
+      enumerable: descriptor.enumerable ?? false,
+      writable: true,
+      value: bindCashCriticalDbScope(original),
+    });
+  }
+  Object.defineProperty(target, boundCashCriticalScope, {
+    configurable: false,
+    enumerable: false,
+    writable: false,
+    value: true,
+  });
+  return target;
 }

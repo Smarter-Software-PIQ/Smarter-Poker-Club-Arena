@@ -68,6 +68,10 @@ import type {
 } from '../types.js';
 
 import { canQuickCheckFold, facingShovePrice } from './HorseQuickCheckFold.js';
+import {
+  invalidateTournamentTimeBankUser,
+  updateCachedTournamentTimeBankAutoActivate,
+} from '../tournament/tournamentTimeBankCache.js';
 import { HorseLogic, holdemPremiumAggression, type HorseGameStateV2 } from './HorseLogic.js';
 import { resolveHorseHybridProfile } from './HorseHybridProfile.js';
 import { riverNutsRaise, fullPotNearPotWager } from './HorseRiverNuts.js';
@@ -2181,13 +2185,24 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       this.disconnectEngine.getState(this.tableId, userId)
     ) {
       this.timeBankEngine.setAutoActivate(this.tableId, userId, presenceOptions.autoTimeBank);
+      if (this.isTournamentTable() && this.tableInfo?.tournament_id) {
+        updateCachedTournamentTimeBankAutoActivate(
+          this.tableInfo.tournament_id,
+          userId,
+          presenceOptions.autoTimeBank
+        );
+      }
     }
+    const wasConnected = this.disconnectEngine.isConnected(this.tableId, userId);
     this.disconnectEngine.heartbeat(this.tableId, userId, presenceOptions?.transportOnly);
     if (presenceOptions?.turnRendered) {
       this.disconnectEngine.noteTurnRendered(this.tableId, userId);
     }
     if (presenceOptions?.rebuyPromptOpen) this.noteRebuyPromptOpen(userId);
     const connected = this.disconnectEngine.isConnected(this.tableId, userId);
+    if (!wasConnected && connected && this.isTournamentTable() && this.tableInfo?.tournament_id) {
+      invalidateTournamentTimeBankUser(this.tableInfo.tournament_id, userId);
+    }
     return { success: true, connected, gracePeriodRemaining: 0 };
   }
 

@@ -41,7 +41,7 @@
  */
 
 import { supabase } from './supabase/client.js';
-import { bindToProcessRoot } from './supabase/dataActorContext.js';
+import { bindToProcessRoot, runWithCashCriticalDbScope } from './supabase/dataActorContext.js';
 import { leaseHeartbeatRpc } from './leaseHeartbeatSession.js';
 /* Counted, not merely returned: every branch below that declines to renew a
    lease used to be silent, and repeated silent declines are exactly how a
@@ -185,13 +185,15 @@ export async function claimTournamentLease(
   }
   const proofDeadlineMonotonicMs = tournamentLeaseMonotonicNow() + TOURNAMENT_LEASE_PROOF_WINDOW_MS;
   try {
-    const { data, error } = await supabase.rpc('claim_tournament_lease_v2', {
-      p_tournament_id: tournamentId,
-      p_instance_id: INSTANCE_ID,
-      p_version: INSTANCE_VERSION,
-      p_requested_generation: requestedGeneration,
-      p_stale_seconds: TOURNAMENT_LEASE_STALE_SECONDS,
-    });
+    const { data, error } = await runWithCashCriticalDbScope(() =>
+      supabase.rpc('claim_tournament_lease_v2', {
+        p_tournament_id: tournamentId,
+        p_instance_id: INSTANCE_ID,
+        p_version: INSTANCE_VERSION,
+        p_requested_generation: requestedGeneration,
+        p_stale_seconds: TOURNAMENT_LEASE_STALE_SECONDS,
+      })
+    );
     if (error) {
       return unverifiedClaimResult(
         tournamentId,
@@ -412,14 +414,16 @@ async function heartbeatTournamentBatch(
     /* LEASE RENEWAL CANNOT QUEUE BEHIND GAME TRAFFIC (2026-09-24): the
        dedicated session when configured, the shared client otherwise. Same
        arguments, same { data, error } answer. See leaseHeartbeatSession.ts. */
-    const { data, error } = await leaseHeartbeatRpc('tournament', {
-      p_instance_id: INSTANCE_ID,
-      p_claims: claims.map((claim) => ({
-        tournament_id: claim.tournamentId,
-        lease_generation: claim.leaseGeneration,
-      })),
-      p_stale_seconds: TOURNAMENT_LEASE_STALE_SECONDS,
-    });
+    const { data, error } = await runWithCashCriticalDbScope(() =>
+      leaseHeartbeatRpc('tournament', {
+        p_instance_id: INSTANCE_ID,
+        p_claims: claims.map((claim) => ({
+          tournament_id: claim.tournamentId,
+          lease_generation: claim.leaseGeneration,
+        })),
+        p_stale_seconds: TOURNAMENT_LEASE_STALE_SECONDS,
+      })
+    );
     if (error) {
       heartbeatErrors++;
       warnTournamentLease(
@@ -551,7 +555,8 @@ const releaseExactTournamentClaimsAtProcessRoot = bindToProcessRoot(
   async (payload: {
     p_instance_id: string;
     p_claims: Array<{ tournament_id: string; lease_generation: string }>;
-  }) => await supabase.rpc('release_tournament_leases_v2', payload)
+  }) =>
+    await runWithCashCriticalDbScope(() => supabase.rpc('release_tournament_leases_v2', payload))
 );
 
 /**

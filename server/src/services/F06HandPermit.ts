@@ -121,6 +121,9 @@ export class F06HandPermit {
   wasFusedPreInsertBeginRefusal(): boolean {
     return this.fusedPreInsertRefusal !== null;
   }
+  wasFusedNoDbRowCommitted(): boolean {
+    return this.fusedNoDbRowCommitted;
+  }
   stageCombinedAcceptedReceipt(evidenceId: string, row: unknown): void {
     if (!uuid.test(evidenceId) || !row || typeof row !== 'object' || Array.isArray(row)) {
       this.stagedAcceptedReceipt = null;
@@ -254,7 +257,8 @@ export class F06HandPermit {
     writerGeneration: string,
     payloadText: string,
     sha256: string,
-    stillCurrent: () => boolean
+    stillCurrent: () => boolean,
+    seq1?: { payloadText: string; sha256: string }
   ): Promise<
     | { status: 'ok' }
     | { status: 'fallback_to_seq0' }
@@ -275,8 +279,8 @@ export class F06HandPermit {
       p_custody_id: b.custody_id,
       p_seq0_payload: payloadText,
       p_seq0_sha256: sha256,
-      p_seq1_payload: null,
-      p_seq1_sha256: null,
+      p_seq1_payload: seq1 ? seq1.payloadText : null,
+      p_seq1_sha256: seq1 ? seq1.sha256 : null,
     });
     if (!this.current() || !stillCurrent()) {
       return { status: 'error', error: null, receiptReason: 'owner_changed' };
@@ -365,6 +369,27 @@ export class F06HandPermit {
     }
     if (seq0.writer_generation !== writerGeneration) {
       return { status: 'error', error: null, receiptReason: 'receipt_writer_generation' };
+    }
+    if (seq1) {
+      const seq1Row = row.seq1 as Record<string, unknown> | null;
+      if (!seq1Row || seq1Row.ok !== true) {
+        return { status: 'error', error: null, receiptReason: 'receipt_seq1_not_ok' };
+      }
+      if (seq1Row.table_id !== b.table_id) {
+        return { status: 'error', error: null, receiptReason: 'receipt_seq1_table_id' };
+      }
+      if (seq1Row.hand_number !== b.hand_number) {
+        return { status: 'error', error: null, receiptReason: 'receipt_seq1_hand_number' };
+      }
+      if (seq1Row.sequence !== '1') {
+        return { status: 'error', error: null, receiptReason: 'receipt_seq1_sequence' };
+      }
+      if (seq1Row.sha256 !== seq1.sha256) {
+        return { status: 'error', error: null, receiptReason: 'receipt_seq1_sha256' };
+      }
+      if (seq1Row.writer_generation !== writerGeneration) {
+        return { status: 'error', error: null, receiptReason: 'receipt_seq1_writer_generation' };
+      }
     }
     this.fusedBeginPending = false;
     this.fusedNoDbRowCommitted = false;
@@ -611,7 +636,9 @@ export class F06HandPermit {
       throw new Error('f06_retained_cancellation_unproven');
     this.retainedCancellation = true;
     this.originalRetentionAwaitingStart = false; // start() is refused from here on.
-    if (this.fusedNoDbRowCommitted) {
+    if (this.fusedBeginPending || this.fusedNoDbRowCommitted) {
+      this.fusedBeginPending = false;
+      this.fusedNoDbRowCommitted = true;
       this.phase = 'terminated';
       this.preparedCancellation = true;
       return;

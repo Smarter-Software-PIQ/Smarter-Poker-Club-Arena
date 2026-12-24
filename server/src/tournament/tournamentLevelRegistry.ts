@@ -12,6 +12,7 @@
  * grants nothing: a player is never handed a bank for a level nobody named.
  */
 import { forgetTournamentHudSnapshot } from './tournamentHudRegistry.js';
+import { clearTournamentTimeBankCache } from './tournamentTimeBankCache.js';
 
 export interface PublishedTournamentBlinds {
   small_blind: number;
@@ -92,4 +93,5 @@ export function forgetTournamentLevel(tournamentId: string): void {
   levels.delete(tournamentId);
   blindsByTournament.delete(tournamentId);
   forgetTournamentHudSnapshot(tournamentId);
+  clearTournamentTimeBankCache(tournamentId);
 }

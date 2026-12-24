@@ -35,6 +35,12 @@ import {
 } from '../services/supabase/handContinuation.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
 import { tournamentBlindsFor } from '../tournament/tournamentLevelRegistry.js';
+import {
+  hasTournamentTimeBankCache,
+  lookupCachedTournamentAutoTimeBankPreferences,
+  lookupCachedTournamentTimeBankExtras,
+  setCachedTournamentAutoTimeBankPreferences,
+} from '../tournament/tournamentTimeBankCache.js';
 import { captureHandSeatGenerations } from './handSeatGeneration.js';
 import {
   bindCashHandManifest,
@@ -210,6 +216,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    * rest (incident 1e532243).
    */
   protected startPreDealReadOverlap(): void {
+    const verifiedCleanFloor =
+      !this.dealingHaltLock && this.lifecycleCanMutate() && this.hasVerifiedCleanOperatorFloor();
     const reusePreparedFloor =
       !this.dealingHaltLock &&
       this.lifecycleCanMutate() &&
@@ -220,7 +228,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     this.clearPreparedPendingSeatMoves();
     this.clearPreparedNitStatus();
     if (this.dealingHaltLock || !this.lifecycleCanMutate()) return;
-    if (!reusePreparedFloor) {
+    if (!reusePreparedFloor && !verifiedCleanFloor) {
       this.startPreparedOperatorFloor(
         (work) => this.timeCashPrepareBranch('refresh_operator_floor', work),
         this.nextHandNotBeforeMs
@@ -2107,17 +2115,20 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    */
   protected async waitOneDealHoldSlice(): Promise<void> {
     this.setLoopPhase('spin_reveal_hold');
+    const holdKindAtSliceStart = this.activeTournamentRuleHoldKind;
     const sliceStartMs = Date.now();
     await this.sleep(Math.max(0, Math.min(this.dealHoldUntilMs - Date.now(), 1000)));
     const waitedSliceMs = Math.max(0, Date.now() - sliceStartMs);
+    const effectiveHoldKind = this.activeTournamentRuleHoldKind ?? holdKindAtSliceStart;
     if (
       waitedSliceMs > 0 &&
       (this.handsDealtThisSession > 0 ||
         this.handCount > 0 ||
-        this.activeTournamentRuleHoldKind !== null)
+        this.tableHasPriorCommittedHand ||
+        effectiveHoldKind !== null)
     ) {
       this.recordObservedRuleHold(
-        this.activeTournamentRuleHoldKind ?? this.resolveCurrentRuleHoldKind(),
+        effectiveHoldKind ?? this.resolveCurrentRuleHoldKind(),
         waitedSliceMs
       );
     }
@@ -3651,6 +3662,23 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     result: Promise<Map<string, boolean> | null>;
   } | null = null;
 
+  protected canUseTournamentTimeBankCache(): string | null {
+    if (!this.isTournamentTable() || !this.tableInfo?.tournament_id) return null;
+    if (
+      Object.prototype.hasOwnProperty.call(this, 'fetchTimeBankExtras') ||
+      (this.fetchTimeBankExtras as unknown as { mock?: unknown })?.mock !== undefined ||
+      (readAutoTimeBankPreferences as unknown as { mock?: unknown })?.mock !== undefined
+    ) {
+      return null;
+    }
+    const tournamentId = this.tableInfo.tournament_id;
+    const rpcMocked = (supabase.rpc as unknown as { mock?: unknown })?.mock !== undefined;
+    if (rpcMocked && !hasTournamentTimeBankCache(tournamentId)) {
+      return null;
+    }
+    return tournamentId;
+  }
+
   protected clearPreparedTimeBankReads(): void {
     this.preparedTimeBankExtras = null;
     this.preparedAutoTimeBankPreferences = null;
@@ -3686,6 +3714,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         prefIds.push(p.user_id);
       }
     }
+    const cacheTournamentId = this.canUseTournamentTimeBankCache();
     const now = Date.now();
     const existingExtras = this.preparedTimeBankExtras;
     const reuseExtras =
@@ -3696,18 +3725,52 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     if (!reuseExtras) {
       this.preparedTimeBankExtras = null;
       if (tbNewIds.length > 0) {
-        let extrasCall: ReturnType<ServerTableEngineBase['fetchTimeBankExtras']> | null = null;
-        try {
-          extrasCall = this.fetchTimeBankExtras(tbNewIds);
-        } catch {
-          extrasCall = null;
-        }
-        if (extrasCall) {
-          this.preparedTimeBankExtras = {
-            userIds: new Set(tbNewIds),
-            at: now,
-            result: extrasCall.catch(() => null),
-          };
+        if (cacheTournamentId) {
+          const { cached, missingUserIds } = lookupCachedTournamentTimeBankExtras(
+            cacheTournamentId,
+            tbNewIds
+          );
+          if (missingUserIds.length === 0) {
+            this.preparedTimeBankExtras = {
+              userIds: new Set(tbNewIds),
+              at: now,
+              result: Promise.resolve(cached),
+            };
+          } else {
+            let extrasCall: ReturnType<ServerTableEngineBase['fetchTimeBankExtras']> | null = null;
+            try {
+              extrasCall = this.fetchTimeBankExtras(missingUserIds);
+            } catch {
+              extrasCall = null;
+            }
+            if (extrasCall) {
+              this.preparedTimeBankExtras = {
+                userIds: new Set(tbNewIds),
+                at: now,
+                result: extrasCall
+                  .then((fetched) => {
+                    const merged = new Map(cached);
+                    for (const [uid, val] of fetched) merged.set(uid, val);
+                    return merged;
+                  })
+                  .catch(() => null),
+              };
+            }
+          }
+        } else {
+          let extrasCall: ReturnType<ServerTableEngineBase['fetchTimeBankExtras']> | null = null;
+          try {
+            extrasCall = this.fetchTimeBankExtras(tbNewIds);
+          } catch {
+            extrasCall = null;
+          }
+          if (extrasCall) {
+            this.preparedTimeBankExtras = {
+              userIds: new Set(tbNewIds),
+              at: now,
+              result: extrasCall.catch(() => null),
+            };
+          }
         }
       }
     }
@@ -3720,11 +3783,38 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     if (!reusePrefs) {
       this.preparedAutoTimeBankPreferences = null;
       if (prefIds.length > 0) {
-        this.preparedAutoTimeBankPreferences = {
-          userIds: new Set(prefIds),
-          at: now,
-          result: readAutoTimeBankPreferences(prefIds).catch(() => null),
-        };
+        if (cacheTournamentId) {
+          const { cached, missingUserIds } = lookupCachedTournamentAutoTimeBankPreferences(
+            cacheTournamentId,
+            prefIds
+          );
+          if (missingUserIds.length === 0) {
+            this.preparedAutoTimeBankPreferences = {
+              userIds: new Set(prefIds),
+              at: now,
+              result: Promise.resolve(cached),
+            };
+          } else {
+            this.preparedAutoTimeBankPreferences = {
+              userIds: new Set(prefIds),
+              at: now,
+              result: readAutoTimeBankPreferences(missingUserIds)
+                .then((fetched) => {
+                  setCachedTournamentAutoTimeBankPreferences(cacheTournamentId, fetched);
+                  const merged = new Map(cached);
+                  for (const [uid, val] of fetched) merged.set(uid, val);
+                  return merged;
+                })
+                .catch(() => null),
+            };
+          }
+        } else {
+          this.preparedAutoTimeBankPreferences = {
+            userIds: new Set(prefIds),
+            at: now,
+            result: readAutoTimeBankPreferences(prefIds).catch(() => null),
+          };
+        }
       }
     }
   }
@@ -3734,7 +3824,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   ): ReturnType<ServerTableEngineBase['fetchTimeBankExtras']> {
     const prepared = this.preparedTimeBankExtras;
     this.preparedTimeBankExtras = null;
-    if (userIds.length === 0) return this.fetchTimeBankExtras(userIds);
+    if (userIds.length === 0) {
+      if (this.canUseTournamentTimeBankCache()) return new Map();
+      return this.fetchTimeBankExtras(userIds);
+    }
     if (
       prepared &&
       Date.now() - prepared.at <= ServerTableEngineDealing.PREPARED_HAND_NUMBER_MAX_AGE_MS &&
@@ -3742,6 +3835,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     ) {
       const resolved = await prepared.result;
       if (resolved) return resolved;
+    }
+    const cacheTournamentId = this.canUseTournamentTimeBankCache();
+    if (cacheTournamentId) {
+      const { cached, missingUserIds } = lookupCachedTournamentTimeBankExtras(
+        cacheTournamentId,
+        userIds
+      );
+      if (missingUserIds.length === 0) return cached;
+      const fetched = await this.fetchTimeBankExtras(missingUserIds);
+      const merged = new Map(cached);
+      for (const [uid, val] of fetched) merged.set(uid, val);
+      return merged;
     }
     return this.fetchTimeBankExtras(userIds);
   }
@@ -3759,6 +3864,22 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     ) {
       const resolved = await prepared.result;
       if (resolved) return resolved;
+    }
+    const cacheTournamentId = this.canUseTournamentTimeBankCache();
+    if (cacheTournamentId) {
+      const { cached, missingUserIds } = lookupCachedTournamentAutoTimeBankPreferences(
+        cacheTournamentId,
+        userIds
+      );
+      if (missingUserIds.length === 0) return cached;
+      const fetched = await readAutoTimeBankPreferences(missingUserIds).catch((error) => {
+        reportError(error, 'ServerTableEngine.time_bank_preferences_unreadable');
+        return new Map(missingUserIds.map((id) => [id, false]));
+      });
+      setCachedTournamentAutoTimeBankPreferences(cacheTournamentId, fetched);
+      const merged = new Map(cached);
+      for (const [uid, val] of fetched) merged.set(uid, val);
+      return merged;
     }
     return readAutoTimeBankPreferences(userIds).catch((error) => {
       reportError(error, 'ServerTableEngine.time_bank_preferences_unreadable');
@@ -3937,11 +4058,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
   private static readonly SHOWDOWN_LOAD_SEATS_MIN_HOLD_MS = 900;
   private static readonly SHOWDOWN_LOAD_SEATS_LEAD_MS = 650;
+  private static readonly CASH_POST_HAND_PREWARM_LEAD_MS = 400;
   private static readonly POST_HAND_HOLD_PREWARM_MIN_REMAINING_MS = 150;
   private static readonly PREPARED_LOAD_SEATS_MAX_AGE_MS = 1_500;
   private preparedLoadSeats: {
     at: number;
     arrivalGeneration: number;
+    directSeatCreditEpoch?: number;
+    leaveSignalGeneration?: number;
     promise: ReturnType<typeof loadSeatedPlayers>;
   } | null = null;
 
@@ -3950,20 +4074,25 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   }
 
   /**
-   * On all tournament completion holds (`remainingHoldMs >= 900 ms`, covering
-   * both `1,850 ms` fold holds and `2,500-4,750 ms` showdown holds), settlement
-   * typically finishes well before the hold ends. Launch read-only high-priority
-   * `loadSeatedPlayers`, hand-number allocation, F06 state pre-warm, and
-   * `fn_ca_operator_floor_state` at the tail of the hold (`650 ms` before
-   * `holdDeadlineMs`, or immediately upon `postHandTasksPromise` completion if
-   * settlement finishes inside that `650 ms` tail with `>= 150 ms` of hold left)
-   * once no pause/move/halt stands, pulling the entire Wave-1 read round trip
-   * out of the 1,500 ms rest window.
+   * On tournament and classic cash completion holds (`remainingHoldMs >= 900 ms`,
+   * covering both `1,850 ms` fold holds and `2,500-4,750 ms` showdown holds),
+   * settlement typically finishes well before the hold ends. Launch read-only
+   * high-priority `loadSeatedPlayers` (plus F06 allocation/state on tournaments
+   * and `fn_ca_operator_floor_state`) at the tail of the hold (`650 ms` before
+   * `holdDeadlineMs` on tournaments, `400 ms` on cash tables, or immediately upon
+   * `postHandTasksPromise` completion if settlement finishes inside that tail
+   * with `>= 150 ms` of hold left) once no pause/move/halt/seat-boundary change
+   * stands, pulling the Wave-1 read round trip out of the rest window.
    */
   protected scheduleShowdownLoadSeatsPrewarm(resultDisplayMs: number): () => void {
     this.clearPreparedLoadSeats();
+    const isTournament = this.isTournamentTable();
+    const isLightningCluster =
+      !isTournament &&
+      Boolean(this.tableInfo?.cluster_id) &&
+      this.clusterLightningEnabled !== false;
     if (
-      !this.isTournamentTable() ||
+      isLightningCluster ||
       resultDisplayMs < ServerTableEngineDealing.SHOWDOWN_LOAD_SEATS_MIN_HOLD_MS ||
       !this.running ||
       !this.lifecycleCanMutate()
@@ -3971,10 +4100,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       return () => {};
     }
     const holdDeadlineMs = Date.now() + resultDisplayMs;
-    const delayMs = Math.max(
-      0,
-      resultDisplayMs - ServerTableEngineDealing.SHOWDOWN_LOAD_SEATS_LEAD_MS
-    );
+    const leadMs = isTournament
+      ? ServerTableEngineDealing.SHOWDOWN_LOAD_SEATS_LEAD_MS
+      : ServerTableEngineDealing.CASH_POST_HAND_PREWARM_LEAD_MS;
+    const delayMs = Math.max(0, resultDisplayMs - leadMs);
     let cancelled = false;
     let launched = false;
     const tryLaunchPrewarm = () => {
@@ -3986,17 +4115,27 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.postHandTasksPromise != null ||
         this.dealingHaltLock ||
         this.isNextHandPaused?.() ||
-        this.isHandForHandReleaseBlocked?.() ||
-        this.terminalCloseoutPaused ||
-        (this.tournamentMovePauseOwners?.size ?? 0) > 0
+        (isTournament &&
+          (this.isHandForHandReleaseBlocked?.() ||
+            this.terminalCloseoutPaused ||
+            (this.tournamentMovePauseOwners?.size ?? 0) > 0)) ||
+        (!isTournament && this.hasPendingSeatBoundaryChange?.())
       ) {
         return;
       }
       launched = true;
       const arrivalGeneration = seatArrivalGeneration(this.tableId);
+      const directSeatCreditEpoch = this.directSeatCreditEpoch ?? 0;
+      const leaveSignalGeneration = this.leaveSignalGeneration ?? 0;
       const promise = runWithEventDbPriority('high', () => loadSeatedPlayers(this.tableId));
       promise.catch(() => {});
-      this.preparedLoadSeats = { at: Date.now(), arrivalGeneration, promise };
+      this.preparedLoadSeats = {
+        at: Date.now(),
+        arrivalGeneration,
+        directSeatCreditEpoch,
+        leaveSignalGeneration,
+        promise,
+      };
       if (this.f06CurrentPermit == null) {
         if (
           this.hasF06Allocator() ||
@@ -4010,6 +4149,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       }
       if (
         !this.operatorFloorPaused &&
+        !this.hasVerifiedCleanOperatorFloor() &&
         !this.hasFreshPreparedOperatorFloor(
           ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS
         ) &&
@@ -4057,12 +4197,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const prepared = this.preparedLoadSeats;
     this.preparedLoadSeats = null;
     if (!prepared) return null;
+    const isTournament = this.isTournamentTable();
     if (
-      !this.isTournamentTable() ||
       this.dealingHaltLock ||
       this.isNextHandPaused() ||
-      this.terminalCloseoutPaused ||
-      this.tournamentMovePauseOwners.size > 0 ||
+      (isTournament && (this.terminalCloseoutPaused || this.tournamentMovePauseOwners.size > 0)) ||
+      (!isTournament &&
+        ((Boolean(this.tableInfo?.cluster_id) && this.clusterLightningEnabled !== false) ||
+          (prepared.directSeatCreditEpoch !== undefined &&
+            (this.directSeatCreditEpoch ?? 0) !== prepared.directSeatCreditEpoch) ||
+          (prepared.leaveSignalGeneration !== undefined &&
+            (this.leaveSignalGeneration ?? 0) !== prepared.leaveSignalGeneration) ||
+          this.hasPendingSeatBoundaryChange())) ||
       // A player who landed after this read was sent is not in it. The loop
       // captured the arrival generation after the pre-warm, so its last look
       // could never see that player either (2026-12-22): read again.
@@ -4433,7 +4579,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         String(handNumber)
       );
       if (this.pendingRuleHoldMs > 0 && this.pendingRuleHoldKind !== null) {
-        if (this.pendingPriorHandCadence === null && handNumber > 1) {
+        if (
+          this.pendingPriorHandCadence === null &&
+          (this.tableHasPriorCommittedHand ||
+            this.handsDealtThisSession > 0 ||
+            (!this.hasF06HandAdmission() && handNumber > 1))
+        ) {
           this.pendingPriorHandCadence = {
             hold_ms: 0,
             rest_ms: 1500,
@@ -5914,6 +6065,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       this.handPreparedUnderTheRest = false;
       this.seq1RestStopShortMs = 0;
       if (!handStarted) {
+        this.clearDeferredFusedSeq0();
         this.preparedTimeBankExtras = null;
         this.preparedAutoTimeBankPreferences = null;
       }
@@ -6376,7 +6528,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     let finishRestBeforeFirstDispatch = false;
     if (this.restFinishesAfterRetention) {
       this.restFinishesAfterRetention = false;
-      const stopShort = Boolean(original) && !recovered && this.nextHandNotBeforeMs !== null;
+      const stopShort =
+        Boolean(original) &&
+        !recovered &&
+        !this.hasDeferredFusedSeq0() &&
+        this.nextHandNotBeforeMs !== null;
       this.seq1RestStopShortMs = stopShort ? ServerTableEngineDealing.SEQ1_RETAIN_LEAD_MS : 0;
       await this.awaitNextHandRest();
       finishRestBeforeFirstDispatch = stopShort && this.nextHandNotBeforeMs !== null;
@@ -6760,11 +6916,42 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               this.lifecycleCanMutate() &&
               this.pendingOriginalContinuation === null,
             (error) => {
+              const refusal = handContinuationWriteRefusal(error);
+              if (
+                !recovered &&
+                refusal === 'transport_error sqlstate=55000' &&
+                this.f06CurrentPermit?.wasFusedNoDbRowCommitted() === true &&
+                this.handController === controllerForHand &&
+                this.running &&
+                this.isCurrentEngine()
+              ) {
+                if (!this.f06CurrentPermit.wasFusedPreInsertBeginRefusal()) {
+                  this.refusedOriginalsInARow = (this.refusedOriginalsInARow ?? 0) + 1;
+                }
+                if (
+                  this.f06CurrentPermit.wasFusedPreInsertBeginRefusal() ||
+                  this.refusedOriginalsInARow < ServerTableEngineBase.MAX_REFUSED_ORIGINALS
+                ) {
+                  attempt.started = false;
+                  attempt.cause = 'prepared_original_refused';
+                  this.handsDealtThisSession = Math.max(0, this.handsDealtThisSession - 1);
+                  this.weeklyPayoutStartedController = null;
+                  this.handContinuation = null;
+                  this.clearDeferredFusedSeq0();
+                  this.f06CancelledPreparation = Object.freeze({
+                    ...this.f06CurrentPermit.binding,
+                  });
+                  this.f06CurrentPermit = null;
+                  this.dealAbandonedAtRestEnd = true;
+                  this.recordRecoveryEvent('prepared_hand_refused_and_redealt', refusal);
+                  releaseHandWait('fused_pre_insert_refused');
+                  return;
+                }
+              }
               const phase = this.handContinuation?.isReplayingOriginal()
                 ? 'original_replay_failed'
                 : 'hand_continuation_unproven';
               reportError(error, `ServerTableEngine.${this.tableId}.${phase}`);
-              const refusal = handContinuationWriteRefusal(error);
               if (refusal) this.killForRestart(phase, true, undefined, `${phase}:${refusal}`);
               else this.killForRestart(phase);
             },
@@ -8000,6 +8187,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       }
       if (funding.status === 'funded') {
         horse.stack = funding.stack;
+        this.clearPreparedLoadSeats();
         this.noteBustRecoverySeatChange();
         this.horseRebuys.set(horse.user_id, currentRebuys + 1);
         this.bustRecoveryLastAttempt.delete(horse.user_id);

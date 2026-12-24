@@ -34,6 +34,11 @@ export interface HorseJournalArchiveOptions {
   /** Minimum free filesystem inode percentage (0-95) below which the time
    * guarantee yields alongside diskFloorBytes. Absent or 0: disabled. */
   diskFloorInodePct?: number;
+  /** Hard compressed-segment byte ceiling for sharded production runtime
+   * writers (`shard !== undefined`) so per-shard compressed bytes never exceed
+   * `maxBytes` (`<= 8 GiB = 8.59 GB <= 8.6 GB`), with gentle Prime-Time
+   * retirement and off-peak proactive `0.95 * hardMaxBytes` trimming. */
+  hardMaxBytes?: number;
   /** TESTS ONLY (never set by the runtime options): the ring's per-append
    * retirement bound, 1 to 1,024 (store.ts RING_RETIRE_LIMIT, the default), so a
    * drain far over the allocation can be tested without thousands of appends. */
@@ -234,6 +239,35 @@ export const HORSE_JOURNAL_MAX_DISK_FLOOR_INODE_PCT = 95;
 export const HORSE_JOURNAL_BATCH_COALESCE_MS = 250;
 export const HORSE_JOURNAL_MAX_BATCH_COALESCE_MS = 1_000;
 export const HORSE_JOURNAL_BATCH_COALESCE_BYTES = 256 * 1024;
+export const HORSE_JOURNAL_PRIME_TIME_RETIRE_LIMIT = 32;
+export const HORSE_JOURNAL_OFF_PEAK_PROACTIVE_TRIM_RATIO = 0.95;
+
+const journalChicagoFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Chicago',
+  hour12: false,
+  hour: '2-digit',
+  minute: '2-digit',
+});
+let cachedJournalChicagoMinuteBucket = -1;
+let cachedJournalPrimeTime = false;
+
+/** True during 19:45-22:30 America/Chicago so sharded journal rings retire in
+ * gentle 32-segment batches at peak and drain/vacuum proactively off-peak. */
+export function isHorseJournalPrimeTimeWindow(nowMs = Date.now()): boolean {
+  const bucket = Math.floor(nowMs / 60_000);
+  if (bucket !== cachedJournalChicagoMinuteBucket) {
+    let hour = 0;
+    let minute = 0;
+    for (const part of journalChicagoFormatter.formatToParts(new Date(nowMs))) {
+      if (part.type === 'hour') hour = Number(part.value) % 24;
+      else if (part.type === 'minute') minute = Number(part.value);
+    }
+    const mins = (Number.isFinite(hour) ? hour : 0) * 60 + (Number.isFinite(minute) ? minute : 0);
+    cachedJournalChicagoMinuteBucket = bucket;
+    cachedJournalPrimeTime = mins >= 19 * 60 + 45 && mins <= 22 * 60 + 30;
+  }
+  return cachedJournalPrimeTime;
+}
 
 export type HorseJournalByteQuotaVerdict = 'retire' | 'keep' | 'breach';
 /** Pure. Whether the oldest retirable segment may be retired for the byte
@@ -517,10 +551,13 @@ export function runtimeHorseJournalArchiveOptions(
 export function runtimeHorseJournalWriterArchiveOptions(
   directory: string,
   environment: Readonly<Record<string, string | undefined>> = process.env,
-  shard: HorseJournalArchiveShard = { index: 0 }
+  shard?: HorseJournalArchiveShard
 ): HorseJournalArchiveOptions {
+  const resolvedShard = shard ?? { index: 0 };
+  const base = runtimeHorseJournalArchiveOptions(directory, environment, resolvedShard);
   return {
-    ...runtimeHorseJournalArchiveOptions(directory, environment, shard),
+    ...base,
+    ...(shard !== undefined ? { hardMaxBytes: base.maxBytes } : {}),
     minRetentionMs:
       retentionHours(environment.HORSE_DECISION_JOURNAL_ARCHIVE_MIN_RETENTION_HOURS) * 3_600_000,
     diskFloorBytes: positiveInteger(
@@ -530,7 +567,7 @@ export function runtimeHorseJournalWriterArchiveOptions(
     ),
     targetMaxSegments: nonNegativeInteger(
       environment.HORSE_DECISION_JOURNAL_ARCHIVE_TARGET_SEGMENTS,
-      shard.index < 2
+      resolvedShard.index < 2
         ? HORSE_JOURNAL_WRITER_TARGET_SEGMENTS
         : HORSE_JOURNAL_WRITER_ADDITIONAL_TARGET_SEGMENTS,
       HORSE_JOURNAL_ARCHIVE_SEGMENTS

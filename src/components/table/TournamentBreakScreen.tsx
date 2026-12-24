@@ -141,6 +141,8 @@ export interface TournamentBreakScreenProps {
    * ON THE CARD?! THERE IS NO WAY TO ACTUALLY ADD ON").
    */
   onAddOn?: () => void;
+  /** True while the add-on quote/modal open or purchase RPC is currently in flight. */
+  isAddOnSubmitting?: boolean;
   /**
    * Absolute end of the break, epoch ms, once the countdown has actually
    * started. Preferred over breakTimeRemaining when present: an absolute
@@ -555,6 +557,7 @@ function TournamentBreakScreenImpl({
   phase = 'counting_down',
   heroHandLive = false,
   onAddOn,
+  isAddOnSubmitting = false,
   breakEndsAtMs = null,
   tournamentName,
   tournamentId = null,
@@ -584,6 +587,45 @@ function TournamentBreakScreenImpl({
   const hasAddOnNotice = Boolean(addOnNotice);
   const [minimized, setMinimized] = useState(false);
   const [retryingFacts, setRetryingFacts] = useState(false);
+  const addOnClickLockRef = useRef(false);
+  const [optimisticAddOnSubmitting, setOptimisticAddOnSubmitting] = useState(false);
+  const prevAddOnSubmittingRef = useRef(isAddOnSubmitting);
+  useEffect(() => {
+    if (!isVisible || !hasAddOnNotice) {
+      addOnClickLockRef.current = false;
+      setOptimisticAddOnSubmitting(false);
+    } else if (prevAddOnSubmittingRef.current && !isAddOnSubmitting) {
+      addOnClickLockRef.current = false;
+      setOptimisticAddOnSubmitting(false);
+    }
+    prevAddOnSubmittingRef.current = isAddOnSubmitting;
+  }, [isVisible, hasAddOnNotice, isAddOnSubmitting]);
+  const isAddOnBusy = Boolean(isAddOnSubmitting || optimisticAddOnSubmitting);
+  const handleBreakAddOnClick = () => {
+    if (!onAddOn || isAddOnBusy || addOnClickLockRef.current) return;
+    addOnClickLockRef.current = true;
+    setOptimisticAddOnSubmitting(true);
+    try {
+      const res = onAddOn() as unknown;
+      if (res && typeof (res as Promise<unknown>).finally === 'function') {
+        void (res as Promise<unknown>).finally(() => {
+          addOnClickLockRef.current = false;
+          setOptimisticAddOnSubmitting(false);
+        });
+      } else if (!isAddOnSubmitting) {
+        queueMicrotask(() => {
+          if (!prevAddOnSubmittingRef.current) {
+            addOnClickLockRef.current = false;
+            setOptimisticAddOnSubmitting(false);
+          }
+        });
+      }
+    } catch (err) {
+      addOnClickLockRef.current = false;
+      setOptimisticAddOnSubmitting(false);
+      throw err;
+    }
+  };
   const [hydratedAddOnReceipt, setHydratedAddOnReceipt] = useState<{
     tournamentId: string;
     userId: string;
@@ -1436,10 +1478,12 @@ function TournamentBreakScreenImpl({
           <button
             type="button"
             className="break-screen__addon-btn break-screen__mini-addon-btn"
-            onClick={onAddOn}
+            onClick={handleBreakAddOnClick}
+            disabled={isAddOnBusy}
+            aria-busy={isAddOnBusy || undefined}
           >
             <TournamentCobaltFrame variant="silver" />
-            Add On
+            {isAddOnBusy ? 'Opening...' : 'Add On'}
           </button>
         </div>
       );
@@ -1625,11 +1669,23 @@ function TournamentBreakScreenImpl({
               modal the persisted window uses; it is enabled only while the
               60-second period is running, because the purchase window does not
               exist before every table has parked. */}
-            {canPresentAddOnAction && (
+            {canPresentAddOnAction && isAddOnBusy && (
               <button
                 type="button"
                 className="break-screen__addon-btn"
-                onClick={onAddOn}
+                disabled
+                aria-busy="true"
+                aria-label="Opening Add-On"
+              >
+                <TournamentCobaltFrame variant="silver" />
+                <span>{'Opening Add-On...'}</span>
+              </button>
+            )}
+            {canPresentAddOnAction && !isAddOnBusy && (
+              <button
+                type="button"
+                className="break-screen__addon-btn"
+                onClick={handleBreakAddOnClick}
                 disabled={!countingDown}
                 aria-label={countingDown ? 'Add On Now' : 'Add-On Opens When Every Table Finishes'}
               >

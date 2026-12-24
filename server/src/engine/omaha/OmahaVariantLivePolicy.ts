@@ -976,11 +976,21 @@ export function evaluateOmahaVariantPolicy(
   // EMERG PACK 2026-11-19: the depth the pack gate reads (OmahaPackDepth.ts;
   // omahaPackEffectiveDepth and omahaPackClampDeepDepth, both default off:
   // with both off this is the legacy deepest-live-opponent number exactly).
+  // Phase 7 (#17): on cash games with a live ante (e.g. 'PLO5 1/2 Madness' with
+  // a $2 = 1 BB ante), normalize the blind denominator to the effective forced
+  // blind unit `bigBlind + min(ante, bigBlind)` so $500-$1,000 stacks map to
+  // their true [125, 250] effective-BB SPR instead of spuriously tripping
+  // `depth_or_ante_outside_pack` above 250 raw BB. `ante === 0` spots are 100%
+  // bit-identical (`effectiveBlindUnit === s.bigBlind`).
+  const effectiveBlindUnit =
+    s.gameMode === 'cash' && (s.ante ?? 0) > 0
+      ? s.bigBlind + Math.min(s.ante!, s.bigBlind)
+      : s.bigBlind;
   const packDepthResult = omahaPackDepth(
     hero,
     active,
     s.currentBet,
-    s.bigBlind,
+    effectiveBlindUnit,
     omahaAggressorSeat(hero.user_id, s.stage, s.actionHistory),
     OMAHA_VARIANT_DOMAIN.maxStackBB,
     packDepth
