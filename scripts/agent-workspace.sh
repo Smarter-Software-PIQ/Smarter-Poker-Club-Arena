@@ -678,8 +678,12 @@ if [ -d "$DIR" ] && git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1; then
     # startup, and a workspace script that said "leaving it as it is" and did.
     provision_all_package_roots
     verify_all_native_deps
-    node "$DIR/docs/agent-policy/agent-policy.mjs" check >&2
-    echo "# Read current policy: node '$DIR/docs/agent-policy/agent-policy.mjs' read" >&2
+    # smarter-poker-workers carries no policy bundle; its tree was made and then
+    # this script exited 1 (2026-12-24). A bundle that is there must still pass.
+    if [ -f "$DIR/docs/agent-policy/agent-policy.mjs" ]; then
+      node "$DIR/docs/agent-policy/agent-policy.mjs" check >&2
+      echo "# Read current policy: node '$DIR/docs/agent-policy/agent-policy.mjs' read" >&2
+    fi
     [ "$MODE" = "--print-path" ] && echo "$DIR" || echo "cd '$DIR'"
     exit 0
   fi
@@ -748,8 +752,12 @@ bash "$ROOT/scripts/check-checkout-freshness.sh" --quiet 2>&1 | sed "s/^/# /" >&
 provision_all_package_roots
 verify_all_native_deps
 
-node "$DIR/docs/agent-policy/agent-policy.mjs" check >&2
-echo "# Read current policy: node '$DIR/docs/agent-policy/agent-policy.mjs' read" >&2
+# smarter-poker-workers carries no policy bundle; its tree was made and then
+# this script exited 1 (2026-12-24). A bundle that is there must still pass.
+if [ -f "$DIR/docs/agent-policy/agent-policy.mjs" ]; then
+  node "$DIR/docs/agent-policy/agent-policy.mjs" check >&2
+  echo "# Read current policy: node '$DIR/docs/agent-policy/agent-policy.mjs' read" >&2
+fi
 echo "# worktree: $DIR" >&2
 echo "# branch:   $BRANCH  (from origin/main)" >&2
 if [ "$MODE" = "--print-path" ]; then
