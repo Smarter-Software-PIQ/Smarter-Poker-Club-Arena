@@ -238,8 +238,8 @@ describe('owner wallet cashout recap', () => {
     );
     expect(screen.getByText('Minimum Cash Out').nextSibling?.textContent).toBe('50.00 Chips');
     expect(screen.getByText('Withdrawable Balance').nextSibling?.textContent).toBe('49.99 Chips');
-    expect(screen.getByText(/100.00 Of 200.00 In Fees/)).toBeTruthy();
-    expect(screen.getByText(/95.00 Of 100.00 In Fees/)).toBeTruthy();
+    expect(screen.getByText(/100.00 Of 200.00 Chips In Fees/)).toBeTruthy();
+    expect(screen.getByText(/95.00 Of 100.00 Chips In Fees/)).toBeTruthy();
   });
 
   it.each([50, 50.01])('shows %s chips as available once the minimum is met', (cashable) => {

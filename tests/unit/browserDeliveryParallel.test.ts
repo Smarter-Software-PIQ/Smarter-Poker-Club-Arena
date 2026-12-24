@@ -318,13 +318,14 @@ function reserve(free: string, fail = false, failRemove = false) {
   }
 }
 
-it.each(['104857600', '386924544', '0104857600'])(
+// 89128960 KiB is the 85 GiB a standard hosted runner starts with (2026-12-24).
+it.each(['41943040', '89128960', '386924544', '041943040'])(
   'proven ample capacity %s avoids SDK cleanup',
   (free) => {
     expect(reserve(free)).toEqual({ status: 0, exists: true, calls: [] });
   }
 );
-it.each(['104857599', '0', '', 'unknown', '-1', '1.2'])(
+it.each(['41943039', '0', '', 'unknown', '-1', '1.2'])(
   'low or unreadable capacity %s retains the exact SDK cleanup',
   (free) => {
     expect(reserve(free)).toEqual({

@@ -217,6 +217,7 @@ describe('the fits and the refit proposal', () => {
   it('every fit names its table, a pull kind, an existing generator and a dated or explained window', () => {
     // 17 fits (refit24, fitfix24) + the river who-continues table (omahabluff25) + the two all-in-call tables
     // + the re-raised opener's all in (reraise25) + the cash preflop all-in ranges (cashjam24)
+    // + the measured re-jam rate over an opener (spinsfix26)
     // + the big blind's answer to a first-in raise (bbcall24)
     // + the folded-to short stack's small raise (firstin24)
     // + the Omaha paired-board fold price (pairedfold25)
@@ -224,7 +225,7 @@ describe('the fits and the refit proposal', () => {
     // + the NLH cash 4-bet ranges (cashtwo25)
     // + the satellite seat price (satshort24)
     // + the recent crowd's river fold by position (rivbluff24)
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(29);
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(30);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();

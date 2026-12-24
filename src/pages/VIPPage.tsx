@@ -447,7 +447,9 @@ export default function VIPPage() {
               ? 'throwable'
               : feature === 'time_bank_seconds'
                 ? 'time_bank'
-                : null;
+                : feature === 'all_in_squeeze'
+                  ? 'table_feature'
+                  : null;
         if (category) {
           masterBus.emit('ENTITLEMENTS_CHANGED', {
             userId: requestedUserId,

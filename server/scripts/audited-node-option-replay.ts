@@ -8,7 +8,7 @@
  *   npx tsx scripts/audited-node-option-replay.ts --job <job.json> --switch <switch-rows.json> \
  *     --arms <arm>=<option>[+<option>][,<arm>=...] --out <replay.jsonl> [--seeds 1,7,42] [--shard <i>/<n>]
  *     [--history <dir of part*.jsonl.gz> (--observer-boots <engine-boots.json> | --pooled-memory)]
- *     [--bounty-asof <bounty-events.json>] [--runtime-settings <settings.json>]
+ *     [--bounty-asof <bounty-events.json>] [--pricing-asof <pricing.json>] [--runtime-settings <settings.json>]
  *
  * job.json (scripts/hvh48-audit-nodes.py writes it): {set, hands: [{hand: <ExtractedHand of
  * engine/HorseComplaintReplay>, nodes: [{ord, seat, street, k}]}]}. switch-rows.json: the rows of
@@ -40,6 +40,13 @@
  *    live decision read: recorded on the node from 2026-12-10, rebuilt as of the decision for older nodes with
  *    --bounty-asof (src/benchmark/ReplayBountyAsOf.ts). With neither, the node is REFUSED (line.refused
  *    'bounty_figures_missing'): replayed without them it would run as a regular event. Every line says which (bounty).
+ *  - Pricing figures (2026-12-24): the committed prize pool, the due add-on pricing pool and chips, and the final pool
+ *    per chip are not on a recorded node; an option that prices a knockout head reads them and stands aside without
+ *    them. With --pricing-asof (src/benchmark/ReplayPricingAsOf.ts: the event row and the purchases counted before the
+ *    decision, one record per hand) they are computed by the engine's own functions and installed on every arm, and a
+ *    bounty-event node the file has no record of is REFUSED (line.refused 'pricing_figures_missing'). Without the
+ *    flag such a node replays as before and its line says pricing 'missing': a head option is inert on it, and the
+ *    end line counts them. Every bounty-event line says which (pricing).
  */
 import { createWriteStream, readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -75,6 +82,7 @@ import {
 } from '../src/engine/HorseStyleSwitch.js';
 import { replayReceiptKeep } from '../src/benchmark/ReplayArmReceipts.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
+import { ReplayPricingAsOf, installReplayPricing } from '../src/benchmark/ReplayPricingAsOf.js';
 import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
 import {
   bountyOptsAt,
@@ -279,6 +287,9 @@ out.write(
       // what bounty-event nodes ran with: recorded figures always; 'asof' = rebuilt for older nodes (--bounty-asof);
       // a bounty node with neither is refused (line.refused), never run as a regular event
       bounty: opt('bounty-asof') ? 'asof' : 'recorded-only',
+      // the pricing figures of bounty-event nodes: 'asof' = installed from --pricing-asof (a node it has no record of
+      // is refused); 'recorded-only' = only what a node itself carries, so a head priced on them is inert elsewhere
+      pricing: opt('pricing-asof') ? 'asof' : 'recorded-only',
       runtimeSettings: settingsFile ? 'published' : 'compiled',
       solverStore,
       pushFoldCharts,
@@ -310,6 +321,12 @@ const bountySource = opt('bounty-asof')
   ? new ReplayBountyAsOf(JSON.parse(readFileSync(opt('bounty-asof')!, 'utf8')))
   : null;
 let bountyRefused = 0;
+// --pricing-asof <file>: the pricing figures of bounty-event nodes as of each decision (ReplayPricingAsOf).
+const pricingSource = opt('pricing-asof')
+  ? new ReplayPricingAsOf(JSON.parse(readFileSync(opt('pricing-asof')!, 'utf8')))
+  : null;
+let pricingRefused = 0;
+let pricingMissing = 0;
 for (const { hand, n, node, t } of work) {
   {
     const line: Record<string, unknown> = {
@@ -341,9 +358,12 @@ for (const { hand, n, node, t } of work) {
       ? bountyOptsAt(bountySource, hand, node, t ?? decisionTimeMs(node))
       : {};
     let bountyState: string | null = null;
+    let pricingState: string | null = null;
     if (node?.publicNode) {
       try {
-        bountyState = stateAt(hand, node, bountyOpts).bounty;
+        const probe = stateAt(hand, node, bountyOpts);
+        bountyState = probe.bounty;
+        pricingState = installReplayPricing(probe, pricingSource, hand.handId);
       } catch {
         bountyState = null;
       }
@@ -356,12 +376,24 @@ for (const { hand, n, node, t } of work) {
       done++;
       continue;
     }
+    if (pricingState && pricingState !== 'not_bounty') line.pricing = pricingState;
+    if (pricingState === 'missing') {
+      if (pricingSource) {
+        line.refused = 'pricing_figures_missing';
+        pricingRefused++;
+        out.write(JSON.stringify(line) + '\n');
+        done++;
+        continue;
+      }
+      pricingMissing++;
+    }
     for (const [arm, set] of Object.entries(arms)) {
       try {
         if (!node?.publicNode) throw new Error('no recorded public snapshot at this node');
         if (memory && t === null)
           throw new Error('no recorded action time at this node (memory on)');
         const st0 = stateAt(hand, node, bountyOpts);
+        installReplayPricing(st0, pricingSource, hand.handId);
         const st = memory ? withSeatIds(st0, hand) : st0;
         const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
         // the memory this arm reads: the deciding Horse's own view composed as the live worker composes it, or the one
@@ -437,8 +469,12 @@ for (const { hand, n, node, t } of work) {
 }
 out.end(() => {
   console.error(
-    `done: ${done} nodes, ${errors} arm errors, ${bountyRefused} refused (bounty figures missing), ${Math.round((Date.now() - started) / 1000)} s`
+    `done: ${done} nodes, ${errors} arm errors, ${bountyRefused} refused (bounty figures missing), ${pricingRefused} refused (pricing figures missing), ${Math.round((Date.now() - started) / 1000)} s`
   );
+  if (pricingMissing > 0)
+    console.error(
+      `NOTE: ${pricingMissing} bounty-event node(s) replayed WITHOUT pricing figures (committed pool, due add-on pool, final pool per chip): an option that prices a knockout head on them is inert on these nodes. Give --pricing-asof <file> (src/benchmark/ReplayPricingAsOf.ts)`
+    );
   // The engine modules loaded above hold the process open; release them now
   // that the output is flushed, or this script never exits (ReplayProcessEnd).
   void releaseReplayProcess();
