@@ -241,6 +241,7 @@ AS $fn$
             JOIN public.clubs cl ON cl.id = p_club_id AND cl.owner_id IS DISTINCT FROM g.referrer_id
             JOIN public.club_members me ON me.club_id = p_club_id AND me.user_id = g.referrer_id
              AND me.status IN ('active', 'approved', 'automatic')
+             AND me.role NOT IN ('owner', 'co_owner', 'admin')
            WHERE NOT EXISTS (SELECT 1 FROM public.agents a
                    WHERE a.club_id = p_club_id AND a.user_id = g.referrer_id AND a.status = 'active')) c
     LEFT JOIN public.profiles p ON p.id = c.referrer_id
@@ -854,6 +855,8 @@ DECLARE
   v_agent_id          uuid := NULL;
   v_attached_count    integer := 0;
   v_players           uuid[];
+  v_role              text;
+  v_agent_status      text;
 BEGIN
   IF NOT public.fn_caller_session_is_live() THEN
     RAISE EXCEPTION 'SESSION_REVOKED: please sign in again before reviewing agent requests.' USING ERRCODE = '28000';
@@ -933,6 +936,25 @@ BEGIN
   END IF;
 
   -- Approved path:
+  -- 0) THE_PLAYER_PAGE_DECIDES_20261224: a role or a rate set on the player page
+  -- (fn_club_set_member_role, fn_admin_update_agent) is never overwritten here.
+  SELECT cm.role INTO v_role FROM public.club_members cm
+   WHERE cm.club_id = v_req.club_id AND cm.user_id = v_req.user_id
+     AND cm.status IN ('active', 'approved', 'automatic');
+  SELECT a.status INTO v_agent_status FROM public.agents a
+   WHERE a.club_id = v_req.club_id AND a.user_id = v_req.user_id;
+  IF v_role IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'code', 'not_a_member', 'error', 'That Player Is Not An Active Member.');
+  END IF;
+  IF v_role IN ('owner', 'co_owner', 'admin') THEN
+    RETURN jsonb_build_object('success', false, 'code', 'is_staff',
+      'error', 'Club Staff Earn No Agent Commission. Change Their Role On The Player Page First.');
+  END IF;
+  IF v_role IN ('super_agent', 'agent', 'sub_agent') AND v_agent_status IS DISTINCT FROM 'active' THEN
+    RETURN jsonb_build_object('success', false, 'code', 'agent_suspended',
+      'error', 'That Agent Is Suspended. Activate Them In Agents First.');
+  END IF;
+
   -- 1) Pre-promotion settlement so zero accrued 20% referral chips are stranded.
   v_settle_res := smarter_private.settle_one_club_referrer_rake(
     v_req.club_id, v_req.user_id, 'pre_promotion', v_uid
@@ -964,12 +986,20 @@ BEGIN
     SELECT id INTO v_agent_id
       FROM public.agents
      WHERE club_id = v_req.club_id AND user_id = v_req.user_id;
-  ELSE
-    UPDATE public.agents
-       SET status = 'active',
-           commission_rate = GREATEST(commission_rate, v_req.requested_commission_rate),
-           updated_at = now()
-     WHERE id = v_agent_id;
+  ELSIF v_role NOT IN ('super_agent', 'agent', 'sub_agent') THEN
+    -- They were an Agent once. The role door writes the role, the wallet row,
+    -- the audit line and fresh terms together; their old terms do not return.
+    v_create_res := public.fn_club_set_member_role(
+      v_req.club_id, v_req.user_id, 'agent', NULL,
+      v_req.requested_commission_rate, 0.0000, true, 0
+    );
+    IF NOT COALESCE((v_create_res ->> 'success')::boolean, false) THEN
+      RETURN jsonb_build_object(
+        'success', false,
+        'code', 'agent_create_failed',
+        'error', COALESCE(v_create_res ->> 'error', 'Could not promote player to agent.')
+      );
+    END IF;
   END IF;
 
   -- 3) Every referred player still under the owner, or under nobody, moves to
@@ -1164,7 +1194,7 @@ BEGIN
     ('smarter_private.notify_owner_on_referral_milestone(uuid,uuid)', '7b224c377e6ef436a535925ad7260045'),
     ('public.fn_club_referral_owner_overview(uuid)', '42b11fb8e502a252334ee9cbd23204ab'),
     ('public.fn_ca_promo_referral_status(uuid)', '964457c2d4a6830972b8d713f70ca2bf'),
-    ('public.fn_review_club_referral_agent_request(uuid,text,text)', '888348f38d465a46de3b05c75b1a27a7'),
+    ('public.fn_review_club_referral_agent_request(uuid,text,text)', 'a89418f47a86109415d98019c7d917d8'),
     ('public.fn_send_club_welcome_text(uuid,uuid,uuid,text,bigint,text)', 'e42b145990ea028465c92f646d1d9655'),
     ('public.ca_record_device_sighting(text)', '1ea12767865ecaaeb22ece9e974f8955'),
     ('smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)', '5f0e63306c49a928986676dcf39726f3')
