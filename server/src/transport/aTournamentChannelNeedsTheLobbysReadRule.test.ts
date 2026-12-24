@@ -53,6 +53,7 @@ import {
   tournamentViewerVerdict,
   type TournamentViewerVerdict,
 } from '../services/TournamentViewerAccess.js';
+import { invalidateClubScopeIdsCache } from '../services/clubScopeIdsCache.js';
 
 const TOURNAMENT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const CLUB = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -173,6 +174,7 @@ describe('the tournament channel applies the lobby read rule (review F4.9)', () 
 
 describe('the rule itself: who may follow a tournament', () => {
   const seed = (over: Partial<Record<string, Row[]>> = {}) => {
+    invalidateClubScopeIdsCache();
     db.failing.clear();
     db.scope = [CLUB];
     db.overseer = false;
@@ -256,7 +258,9 @@ describe('the rule itself: who may follow a tournament', () => {
       // Sister-club member in the same union scope
       seed({
         tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: null, is_private: true }],
-        clubs: [{ id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' }],
+        clubs: [
+          { id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' },
+        ],
         club_members: [{ club_id: OTHER_CLUB, user_id: USER, status: 'active' }],
       });
       db.scope = [CLUB, OTHER_CLUB];
@@ -265,7 +269,9 @@ describe('the rule itself: who may follow a tournament', () => {
       // Union overseer who is neither club owner nor active club member
       seed({
         tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: null, is_private: true }],
-        clubs: [{ id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' }],
+        clubs: [
+          { id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' },
+        ],
         club_members: [],
       });
       db.overseer = true;
@@ -274,7 +280,9 @@ describe('the rule itself: who may follow a tournament', () => {
       // Approved (not active) member of the host club
       seed({
         tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: null, is_private: true }],
-        clubs: [{ id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' }],
+        clubs: [
+          { id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' },
+        ],
         club_members: [{ club_id: CLUB, user_id: USER, status: 'approved' }],
       });
       expect(await ask()).toBe('refused');
@@ -284,7 +292,9 @@ describe('the rule itself: who may follow a tournament', () => {
       // Active member of host club
       seed({
         tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: null, is_private: true }],
-        clubs: [{ id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' }],
+        clubs: [
+          { id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' },
+        ],
         club_members: [{ club_id: CLUB, user_id: USER, status: 'active' }],
       });
       expect(await ask()).toBe('allowed');
@@ -300,7 +310,9 @@ describe('the rule itself: who may follow a tournament', () => {
       // Entered player even without active membership
       seed({
         tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: null, is_private: true }],
-        clubs: [{ id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' }],
+        clubs: [
+          { id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' },
+        ],
         club_members: [],
         tournament_players: [{ tournament_id: TOURNAMENT, user_id: USER }],
       });
@@ -309,7 +321,9 @@ describe('the rule itself: who may follow a tournament', () => {
       // Diamond platform club
       seed({
         tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: null, is_private: true }],
-        clubs: [{ id: CLUB, asset: 'diamonds', is_platform: true, union_id: null, owner_id: 'owner-x' }],
+        clubs: [
+          { id: CLUB, asset: 'diamonds', is_platform: true, union_id: null, owner_id: 'owner-x' },
+        ],
         club_members: [],
       });
       expect(await ask()).toBe('allowed');
@@ -320,7 +334,13 @@ describe('the rule itself: who may follow a tournament', () => {
       seed({
         tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: UNION, is_private: true }],
         clubs: [
-          { id: UNION, asset: 'chips', is_platform: false, union_id: null, owner_id: 'union-owner' },
+          {
+            id: UNION,
+            asset: 'chips',
+            is_platform: false,
+            union_id: null,
+            owner_id: 'union-owner',
+          },
           { id: CLUB, asset: 'chips', is_platform: false, union_id: UNION, owner_id: 'club-owner' },
         ],
         club_members: [{ club_id: OTHER_CLUB, user_id: USER, status: 'active' }],
@@ -331,7 +351,13 @@ describe('the rule itself: who may follow a tournament', () => {
       seed({
         tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: UNION, is_private: true }],
         clubs: [
-          { id: UNION, asset: 'chips', is_platform: false, union_id: null, owner_id: 'union-owner' },
+          {
+            id: UNION,
+            asset: 'chips',
+            is_platform: false,
+            union_id: null,
+            owner_id: 'union-owner',
+          },
           { id: CLUB, asset: 'chips', is_platform: false, union_id: UNION, owner_id: USER },
         ],
         club_members: [{ club_id: OTHER_CLUB, user_id: USER, status: 'active' }],

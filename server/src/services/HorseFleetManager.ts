@@ -3,6 +3,7 @@ import {
   invalidatePloLightningPostHumanDemandCache,
   readPloLightningPostHumanDemandCoalesced,
 } from './ploLightningPostHumanDemandCache.js';
+import { readLightningPrimeRulesCoalesced } from './lightningPrimeTargetsCache.js';
 import { horseCashGameAllowed } from './HorseCashSchedule.js';
 import {
   invalidateHourlyDrainCandidateCache,
@@ -14,6 +15,8 @@ import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js'
 import {
   HORSE_STARTED_CASH_GAMES,
   LIGHTNING_HORSE_SEEDED,
+  LIGHTNING_SEEDED_POOL_PLAYERS,
+  applyLightningTaperStandDown,
   horseCashPlanPrimaryTables,
   horseCashPlanSecondTables,
   horseUnionCashTableAllowed,
@@ -780,6 +783,7 @@ export class HorseFleetManager {
    * pass is unchanged: this only moves WHEN the pass runs.
    */
   private lightningPrimeTables = new Map<string, string>();
+  private lightningTaperingGames = new Set<string>();
   private lightningRefillTimer: ReturnType<typeof setTimeout> | null = null;
   private lightningRefillOwed = false;
   private lightningRefillsAsked = 0;
@@ -826,27 +830,22 @@ export class HorseFleetManager {
   }
 
   private async lightningPrimeTargets(): Promise<LightningPrimeTargets> {
-    const now = Date.now();
-    if (now - this.lightningPrimeRead.at < 60_000) return this.lightningPrimeRead.targets;
-    const keepOrDrop = (): LightningPrimeTargets => {
-      const stale = now - this.lightningPrimeRead.okAt > 600_000;
-      this.lightningPrimeRead = {
-        at: now,
-        okAt: this.lightningPrimeRead.okAt,
-        targets: stale ? new Map() : this.lightningPrimeRead.targets,
-      };
-      return this.lightningPrimeRead.targets;
-    };
-    try {
-      const { data, error } = await supabase.rpc('fn_lightning_prime_time_targets');
-      if (error) return keepOrDrop();
-      /* One parser for the fleet and the rotator's hand-off (HorseLightningHandoff). */
-      const targets = lightningPrimeTargetsOf(parseLightningPrimeRules(data ?? []));
-      this.lightningPrimeRead = { at: now, okAt: now, targets };
-      return targets;
-    } catch {
-      return keepOrDrop();
+    const rules = await readLightningPrimeRulesCoalesced(supabase, () =>
+      supabase.rpc('fn_lightning_prime_time_targets')
+    );
+    const targets = lightningPrimeTargetsOf(rules);
+    const tapering = new Set<string>();
+    for (const [gameId, rule] of rules) {
+      if (rule.target < LIGHTNING_SEEDED_POOL_PLAYERS) tapering.add(gameId);
     }
+    this.lightningTaperingGames = tapering;
+    const now = Date.now();
+    this.lightningPrimeRead = {
+      at: now,
+      okAt: rules.size > 0 ? now : this.lightningPrimeRead.okAt,
+      targets,
+    };
+    return targets;
   }
 
   /** Does this horse sit at this table with Auto Top Up on? (HorseTopUpStyle) */
@@ -871,7 +870,9 @@ export class HorseFleetManager {
    * has no engine here or has not dealt yet; the choice then ignores position.
    */
   private readonly buttonSeatOf: (tableId: string) => number | null;
-  private readonly wakeCashTableOption: ((tableId: string) => void) | null;
+  private readonly wakeCashTableOption:
+    | ((tableId: string, clusterId?: string | null) => void)
+    | null;
   private readonly seatArrivalOf:
     | ((
         tableId: string,
@@ -902,7 +903,7 @@ export class HorseFleetManager {
   constructor(
     opts: {
       buttonSeatOf?: (tableId: string) => number | null;
-      wakeCashTable?: (tableId: string) => void;
+      wakeCashTable?: (tableId: string, clusterId?: string | null) => void;
       seatArrivalOf?: (
         tableId: string,
         userId: string,
@@ -919,13 +920,21 @@ export class HorseFleetManager {
     return this.pendingHorseBuyIns.has(tableId);
   }
 
-  private notifyCashTableWoken(tableId: string): void {
+  private notifyCashTableWoken(tableId: string, clusterId?: string | null): void {
     try {
-      this.wakeCashTableOption?.(tableId);
+      if (clusterId !== undefined) {
+        this.wakeCashTableOption?.(tableId, clusterId);
+      } else {
+        this.wakeCashTableOption?.(tableId);
+      }
     } catch {
       /* best-effort wake */
     }
-    wakeCashTable(tableId);
+    if (clusterId !== undefined) {
+      wakeCashTable(tableId, clusterId);
+    } else {
+      wakeCashTable(tableId);
+    }
   }
 
   private buttonSeat(tableId: string): number | null {
@@ -1307,32 +1316,34 @@ export class HorseFleetManager {
    * `bootIso` keeps this process's own beats out, whenever the read lands.
    */
   private async readBeatBeforeBoot(bootIso: string): Promise<BeatBeforeBoot | null> {
-    try {
-      const { data, error } = await supabase
-        .from('ca_horse_fleet_heartbeat')
-        .select('beat_at, detail')
-        .lt('beat_at', bootIso)
-        .order('beat_at', { ascending: false })
-        .limit(1);
-      if (error || !Array.isArray(data) || data.length === 0) return null;
-      const row = data[0] as { beat_at?: unknown; detail?: unknown };
-      const detail = row.detail as
-        | {
-            variety_owed_since?: unknown;
-            variety_start_marks?: unknown;
-            variety_cannot_start?: unknown;
-          }
-        | null
-        | undefined;
-      return {
-        beatAt: row.beat_at,
-        owedSince: detail?.variety_owed_since ?? null,
-        marks: detail?.variety_start_marks ?? null,
-        cannotStart: detail?.variety_cannot_start ?? null,
-      };
-    } catch {
-      return null;
-    }
+    return runInBackgroundDbLane('HorseFleetManager', async () => {
+      try {
+        const { data, error } = await supabase
+          .from('ca_horse_fleet_heartbeat')
+          .select('beat_at, detail')
+          .lt('beat_at', bootIso)
+          .order('beat_at', { ascending: false })
+          .limit(1);
+        if (error || !Array.isArray(data) || data.length === 0) return null;
+        const row = data[0] as { beat_at?: unknown; detail?: unknown };
+        const detail = row.detail as
+          | {
+              variety_owed_since?: unknown;
+              variety_start_marks?: unknown;
+              variety_cannot_start?: unknown;
+            }
+          | null
+          | undefined;
+        return {
+          beatAt: row.beat_at,
+          owedSince: detail?.variety_owed_since ?? null,
+          marks: detail?.variety_start_marks ?? null,
+          cannotStart: detail?.variety_cannot_start ?? null,
+        };
+      } catch {
+        return null;
+      }
+    });
   }
 
   /** Takes the boot read: the first caller gets its times and its marks,
@@ -1612,7 +1623,9 @@ export class HorseFleetManager {
    * its list now instead of at the next cycle. See HorseLineOnArrival.
    */
   lineOnSeatCommitted(tableId: string): void {
-    if (!this.isRunning || isMaintenanceFrozen() || this.lineAsksInFlight.has(tableId)) return;
+    if (!this.isRunning || isMaintenanceFrozen()) return;
+    invalidatePloLightningPostHumanDemandCache(supabase);
+    if (this.lineAsksInFlight.has(tableId)) return;
     this.lineAsksInFlight.add(tableId);
     const generation = this.lifecycleGeneration;
     void this.trackLifecycleJob(this.askLineOnArrival(tableId, generation))
@@ -2083,7 +2096,10 @@ export class HorseFleetManager {
         } else if (rescueRamp.inRamp) {
           recordNewTableHorseSeated('staggered');
         }
-        this.notifyCashTableWoken(String(table.id));
+        this.notifyCashTableWoken(
+          String(table.id),
+          table.cluster_id ? String(table.cluster_id) : null
+        );
       };
       const ok = await this.seatHorse(
         String(table.id),
@@ -2439,33 +2455,35 @@ export class HorseFleetManager {
   }
 
   private async ensureAllTablesExist(): Promise<void> {
-    console.log(`[HorseFleet] Ensuring ${DEFAULT_TABLES.length} cash tables exist...`);
+    return runInBackgroundDbLane('HorseFleetManager', async () => {
+      console.log(`[HorseFleet] Ensuring ${DEFAULT_TABLES.length} cash tables exist...`);
 
-    // Clamping alone would hide a wrong config forever — the table would just
-    // quietly be one seat smaller than the array says. Say so instead. This is
-    // how PLO5-at-8 and PLO6-at-7 survived: nothing ever disagreed out loud.
-    for (const config of DEFAULT_TABLES) {
-      const legal = maxSeatsForVariant(config.gameVariant);
-      if (config.maxPlayers > legal) {
-        reportError(
-          new Error(
-            `HorseFleet config "${config.name}" asks for ${config.maxPlayers} seats; ` +
-              `${config.gameVariant} is ${legal}-max. Seating ${legal}.`
-          ),
-          'HorseFleet.seat_law_override'
-        );
+      // Clamping alone would hide a wrong config forever — the table would just
+      // quietly be one seat smaller than the array says. Say so instead. This is
+      // how PLO5-at-8 and PLO6-at-7 survived: nothing ever disagreed out loud.
+      for (const config of DEFAULT_TABLES) {
+        const legal = maxSeatsForVariant(config.gameVariant);
+        if (config.maxPlayers > legal) {
+          reportError(
+            new Error(
+              `HorseFleet config "${config.name}" asks for ${config.maxPlayers} seats; ` +
+                `${config.gameVariant} is ${legal}-max. Seating ${legal}.`
+            ),
+            'HorseFleet.seat_law_override'
+          );
+        }
       }
-    }
 
-    /* GATE 7 (2026-09-05): this method no longer inserts or reactivates a
-       table. Every DEFAULT_TABLES key is a `cash_games` row now (the union
-       ladder), the ClusterController keeps each game's Main 1 open (R3) and
-       reopens a closed one every tick (RECONCILE), and the database refuses
-       a cash table with no game behind it (tables_cash_needs_a_game). The
-       seat-law check above stays: a wrong config still says so out loud. */
-    console.log(
-      `[HorseFleet] ${DEFAULT_TABLES.length} default keys are cash_games rows; the controller keeps them open`
-    );
+      /* GATE 7 (2026-09-05): this method no longer inserts or reactivates a
+         table. Every DEFAULT_TABLES key is a `cash_games` row now (the union
+         ladder), the ClusterController keeps each game's Main 1 open (R3) and
+         reopens a closed one every tick (RECONCILE), and the database refuses
+         a cash table with no game behind it (tables_cash_needs_a_game). The
+         seat-law check above stays: a wrong config still says so out loud. */
+      console.log(
+        `[HorseFleet] ${DEFAULT_TABLES.length} default keys are cash_games rows; the controller keeps them open`
+      );
+    });
   }
 
   // ─────────────────────────────────────────────────────────────────────
@@ -2619,12 +2637,19 @@ export class HorseFleetManager {
       const cashPlanLightningGames = await this.lightningClusterIds();
       /* Lightning prime time (Dan 2026-12-17): the ruled games' pool targets. */
       const lightningPrimeTargets = await this.lightningPrimeTargets();
-      /* The tables whose departures start a pass at once (seatVacated). */
+      /* The tables whose departures start a pass at once (seatVacated). Skip
+         ruled games actively tapering below two rings so taper departures do
+         not immediately trigger refill passes. */
       {
         const primeTables = new Map<string, string>();
         for (const t of tables) {
           const gameId = t.cluster_id ? String(t.cluster_id) : '';
-          if (gameId && lightningPrimeTargets.has(gameId)) primeTables.set(String(t.id), gameId);
+          if (
+            gameId &&
+            lightningPrimeTargets.has(gameId) &&
+            !this.lightningTaperingGames.has(gameId)
+          )
+            primeTables.set(String(t.id), gameId);
         }
         this.lightningPrimeTables = primeTables;
       }
@@ -2912,17 +2937,24 @@ export class HorseFleetManager {
       // We NO LONGER check for 'available' status because horses can multi-table.
       // 2026-08-20: paged, same reason as the seat read above — the fleet is
       // 574 horses and a truncated pool silently shrinks who can ever be seated.
+      // Wave 5 CPU optimization: fetch the full horse fleet ONCE per seeding cycle
+      // (`id, display_name, username, horse_status, diamonds`) and derive `validHorses`,
+      // Diamond Arena rolls, and `horseIdSet` in memory instead of scanning `profiles`
+      // 3 separate times per cycle. Preserves exact SQL `.neq('horse_status', 'disabled')`
+      // 3-valued logic (excluding NULL and 'disabled' from `validHorses`, while retaining
+      // all `is_horse = true` rows in `allHorseProfiles` for `diamondRolls` and `horseIdSet`).
       const horsePage = await fetchAllRows<{
         id: string;
         display_name: string | null;
         username: string | null;
+        horse_status?: string | null;
+        diamonds?: number | string | null;
       }>(
         (cursor, want) => {
           let q = supabase
             .from('profiles')
-            .select('id, display_name, username')
+            .select('id, display_name, username, horse_status, diamonds')
             .eq('is_horse', true)
-            .neq('horse_status', 'disabled') // 'disabled' is the only status that prevents playing
             .order('id', { ascending: true })
             .limit(want);
           if (cursor) q = q.gt('id', cursor);
@@ -2936,7 +2968,12 @@ export class HorseFleetManager {
         console.warn('[HorseFleet] Seeding cycle SKIPPED - the horse pool came back incomplete.');
         return;
       }
-      const validHorses = horsePage.rows;
+      const allHorseProfiles = horsePage.rows;
+      const validHorses = allHorseProfiles.filter((h) =>
+        'horse_status' in h
+          ? h.horse_status !== null && h.horse_status !== undefined && h.horse_status !== 'disabled'
+          : true
+      );
 
       /**
        * BANKROLLS (Dan 2026-08-31). A horse's `club_members.chip_balance` is
@@ -3138,19 +3175,32 @@ export class HorseFleetManager {
               }
               for (const m of memberPage.rows) arenaHorseIds.add(String(m.user_id));
             }
-            const rollPage = await fetchAllRows<{ id: string; diamonds: number | string | null }>(
-              (cursor, want) => {
-                let q = supabase
-                  .from('profiles')
-                  .select('id, diamonds')
-                  .eq('is_horse', true)
-                  .order('id', { ascending: true })
-                  .limit(want);
-                if (cursor) q = q.gt('id', cursor);
-                return q;
-              },
-              { label: 'HorseFleet.diamondRolls', maxRows: 50_000, shouldContinue: readIsCurrent }
-            );
+            const rollPage =
+              allHorseProfiles.length > 0 && 'diamonds' in allHorseProfiles[0]!
+                ? {
+                    complete: horsePage.complete,
+                    rows: allHorseProfiles.map((h) => ({
+                      id: h.id,
+                      diamonds: h.diamonds ?? null,
+                    })),
+                  }
+                : await fetchAllRows<{ id: string; diamonds: number | string | null }>(
+                    (cursor, want) => {
+                      let q = supabase
+                        .from('profiles')
+                        .select('id, diamonds')
+                        .eq('is_horse', true)
+                        .order('id', { ascending: true })
+                        .limit(want);
+                      if (cursor) q = q.gt('id', cursor);
+                      return q;
+                    },
+                    {
+                      label: 'HorseFleet.diamondRolls',
+                      maxRows: 50_000,
+                      shouldContinue: readIsCurrent,
+                    }
+                  );
             if (!readIsCurrent()) return;
             if (arenaMembersComplete && rollPage.complete) {
               const arena = diamondArenaId;
@@ -3497,28 +3547,14 @@ export class HorseFleetManager {
       // horse seats — humans get rescue priority below.
       // Paged: a horse missing from this set reads as a HUMAN, which triggers
       // the short-handed-human rescue path and reorders the whole seeding queue.
-      const idPage = await fetchAllRows<{ id: string }>(
-        (cursor, want) => {
-          let q = supabase
-            .from('profiles')
-            .select('id')
-            .eq('is_horse', true)
-            .order('id', { ascending: true })
-            .limit(want);
-          if (cursor) q = q.gt('id', cursor);
-          return q;
-        },
-        { label: 'HorseFleet.horseIds', maxRows: 50_000, shouldContinue: readIsCurrent }
-      );
-      if (!readIsCurrent()) return;
-      // A horse missing from this set reads as a HUMAN, which triggers the
-      // short-handed-human rescue path and reorders the whole seeding queue.
-      if (!idPage.complete) {
+      // Reuse `allHorseProfiles` already loaded whole at the start of this cycle
+      // (`horsePage.complete` verified above).
+      if (!horsePage.complete) {
         beat.reason = 'horse_ids_incomplete';
         console.warn('[HorseFleet] Seeding cycle SKIPPED - the horse id set came back incomplete.');
         return;
       }
-      const horseIdSet = new Set(idPage.rows.map((h) => h.id));
+      const horseIdSet = new Set(allHorseProfiles.map((h) => h.id));
       publishActiveHorseIds(horseIdSet);
       const hourUTC = new Date().getUTCHours();
 
@@ -3917,9 +3953,13 @@ export class HorseFleetManager {
          a playing human joins the starter set and lifts its pool target to at
          least LIGHTNING_HUMAN_REBOOST_TARGET (18), so dormant stakes seed rapidly
          and a human joining during a 1-2 AM taper immediately re-boosts the pool. */
-      const effectiveLightning = lightningEffectiveSeededAndTargets(
-        LIGHTNING_HORSE_SEEDED,
-        lightningPrimeTargets,
+      const effectiveLightning = applyLightningTaperStandDown(
+        lightningEffectiveSeededAndTargets(
+          LIGHTNING_HORSE_SEEDED,
+          lightningPrimeTargets,
+          cashPlanLightningHumanGames
+        ),
+        this.lightningTaperingGames,
         cashPlanLightningHumanGames
       );
       const lightningStarters = lightningStarterGameSeats(
@@ -5617,6 +5657,7 @@ export class HorseFleetManager {
             if (
               !queueOnly &&
               !hostAllowsNewBody({
+                isLightningStarter: lightningStarters.has(String((table as any).cluster_id ?? '')),
                 hostId: String((table as any).club_id ?? ''),
                 horseId: h.id,
                 caps: stableHandCaps,
@@ -6114,7 +6155,10 @@ export class HorseFleetManager {
             };
             const finalizeSeedCommit = async () => {
               recordSeedPaceEvidence();
-              this.notifyCashTableWoken(String(table.id));
+              this.notifyCashTableWoken(
+                String(table.id),
+                table.cluster_id ? String(table.cluster_id) : null
+              );
               if (stagedSeed && currentCount + 1 >= 2) {
                 await supabase
                   .from('tables')
@@ -6161,7 +6205,10 @@ export class HorseFleetManager {
             if (!success) return false;
             if (!stagedSeed) {
               recordSeedPaceEvidence();
-              this.notifyCashTableWoken(String(table.id));
+              this.notifyCashTableWoken(
+                String(table.id),
+                table.cluster_id ? String(table.cluster_id) : null
+              );
             }
             if (hourly.startsGame) {
               if (!horseStarted) hourlyAutonomousStarted = true;
@@ -7664,7 +7711,10 @@ export class HorseFleetManager {
           if (updErr) {
             reportError(new Error(updErr.message), 'HorseFleet.claimOfferedSeats_mark_seated');
           }
-          this.notifyCashTableWoken(String(table.id));
+          this.notifyCashTableWoken(
+            String(table.id),
+            table.cluster_id ? String(table.cluster_id) : null
+          );
         };
 
         const ok = await this.seatHorse(

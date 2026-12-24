@@ -1,7 +1,18 @@
 /* ═══════════════════════════════════════════════════════════════════════════════
-   MUST MOVE LOBBY (Dan 2026-09-05) - the 3/4 geometry is TournamentLobbyModal.css
-   (tlm-*: the overlay, the slide, the sheet-on-a-phone); this sheet is the
-   material and the content. Mobile-first: 375px is the reference width.
+   MUST MOVE LOBBY (Dan 2026-09-05). Mobile-first: 375px is the reference width.
+
+   THIS SHEET IS THE WHOLE LOBBY (Dan 2026-12-23: "you can't see who is at what
+   table, and how many chips they have"). It used to borrow the overlay, panel,
+   header and body from TournamentLobbyModal.css (tlm-*) and override them here
+   at equal specificity, which is a bet on which sheet the browser loads last.
+   Once the two popups were separate chunks (#13476) the build loaded the
+   tournament sheet last: its `overflow: hidden` and `flex: 1 1 auto;
+   min-height: 0` won, the lobby stopped scrolling and every table was squashed
+   to its first row of seats. The 3/4 geometry now lives here under mml-* names
+   and nothing outside this file lays the lobby out. Never import another
+   popup's sheet to borrow its shape. Pinned by
+   tests/the-game-lobby-owns-its-own-sheet.law.test.ts and measured in a browser
+   by tests/e2e/support/mustMoveLobbyRosterCases.ts.
 
    #SMARTERCASINOREALISM (audit 2026-09-09, lane H). This used to be a flat
    generic panel: Facebook-blue rectangles on rgba(255,255,255,0.04) cards with
@@ -32,14 +43,40 @@
    live data. No gold, no amber, no browns.
    ═══════════════════════════════════════════════════════════════════════════════ */
 
-/* Keep Join Game and Close below the live announcement strip. Its existing
-   measured height includes the safe area and disappears when the strip does. */
+/* ─── The geometry: a 3/4 panel on the right, a 75dvh sheet on a phone ─── */
 .mml-overlay {
+  position: fixed;
+  inset: 0;
+  /* Keep Join Game and Close below the live announcement strip. Its existing
+     measured height includes the safe area and disappears when the strip does. */
   top: var(--mtt-ticker-h, 0px);
+  /* Above .table-page (1100) and the table menu drawer (2000), below the
+     toast layer. */
+  z-index: 2100;
+  display: flex;
+  align-items: stretch;
+  /* Dan 2026-08-30: "JUST OPENS RIGHT TO LEFT AS A 3/4 PAGE POP UP". */
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, 0.55);
 }
 
 /* ─── The chassis ─── */
 .mml-panel {
+  /* A DARK SURFACE OWNS ITS INK (2026-09-05): the app theme's text tokens are
+     dark green on the light theme, unreadable on this panel. */
+  --text-primary: #ffffff;
+  --text-secondary: #b0b8c4;
+  --text-muted: #7c8696;
+  --text-inverse: #10151f;
+  display: flex;
+  flex-direction: column;
+  width: 75vw;
+  min-width: min(560px, 100vw);
+  max-width: 100vw;
+  height: 100%;
+  overflow: hidden;
+  color: var(--text-primary);
+  animation: mmlSlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
   --mml-panel: var(--realism-panel, #0b1017);
   --mml-panel-raised: var(--realism-panel-raised, #111925);
   --mml-obsidian: var(--realism-obsidian, #05070a);
@@ -81,8 +118,51 @@
     -18px 0 44px rgba(0, 0, 0, 0.62);
 }
 
+@keyframes mmlSlideIn {
+  from {
+    transform: translateX(6%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes mmlSlideUp {
+  from {
+    transform: translateY(3%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+/* The grab handle is a phone affordance only. */
+.mml-grab {
+  display: none;
+  flex: 0 0 auto;
+  justify-content: center;
+  padding: 8px 0 2px;
+}
+
+.mml-grab span {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.24);
+}
+
 /* The header is a plate that sits proud of the chassis. */
-.mml-panel .tlm-header {
+.mml-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 10px;
   background: linear-gradient(180deg, var(--mml-panel-raised) 0%, var(--mml-panel) 100%);
   border-bottom: 1px solid var(--mml-gunmetal);
   box-shadow:
@@ -91,7 +171,7 @@
     0 5px 12px rgba(0, 0, 0, 0.3);
 }
 
-.mml-panel .tlm-title {
+.mml-title {
   font-family: var(--mml-font-display);
   font-size: 1.05rem;
   font-weight: 700;
@@ -103,7 +183,20 @@
     0 0 14px rgba(24, 119, 242, 0.22);
 }
 
+.mml-close {
+  appearance: none;
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+/* The one scroller. Its sections keep their own height: a lobby taller than the
+   panel scrolls, it never squeezes a table until its seats disappear. */
 .mml-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 10px 12px calc(16px + env(safe-area-inset-bottom, 0px));
   display: flex;
@@ -112,7 +205,8 @@
   -webkit-overflow-scrolling: touch;
 }
 
-.mml-body > * {
+.mml-body > *,
+.mml-table {
   flex: 0 0 auto;
 }
 
@@ -240,7 +334,10 @@
 
 .mml-figures {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  /* Three figures or four (no Must Move figure in a Lightning or Classic game):
+     they share the whole row. */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
   margin-top: 10px;
 }
@@ -414,7 +511,7 @@
 }
 
 /* JOIN GAME, beside Close in the header (Dan 2026-09-05). Its own geometry -
-   the same 44px floor and width as .tlm-close - and the lit face, so it reads
+   the same 44px floor and width as .mml-close - and the lit face, so it reads
    as the action rather than the dismissal. margin-left:auto keeps the pair
    together on the right of a space-between header that has three children. */
 .mml-join {
@@ -560,7 +657,9 @@
 
 .mml-seat {
   display: grid;
-  grid-template-columns: 18px 1fr auto;
+  grid-template-columns: 14px 32px minmax(0, 1fr) auto;
+  /* An open chair beside a taller row starts level with its neighbour. */
+  align-content: start;
   align-items: center;
   gap: 6px;
   font-size: 0.8rem;
@@ -584,6 +683,17 @@
   color: var(--mml-muted);
 }
 
+/* The player's own portrait, whole: library busts are drawn to stand in a square. */
+.mml-avatar {
+  display: block;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: radial-gradient(circle at 50% 30%, #24415f, #07111c 75%);
+  box-shadow: 0 0 0 1px #c6cbd0;
+}
+
 .mml-seat-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -598,7 +708,7 @@
 }
 
 .mml-seat-meta {
-  grid-column: 2 / -1;
+  grid-column: 3 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -703,7 +813,7 @@
 
 .mml-list-row {
   display: grid;
-  grid-template-columns: 30px 1fr auto;
+  grid-template-columns: 26px 32px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
@@ -738,7 +848,14 @@
   white-space: nowrap;
 }
 
+.mml-list-time {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .mml-list-table {
+  text-align: right;
   font-family: var(--mml-font-label);
   font-size: 0.74rem;
   letter-spacing: 0.04em;
@@ -768,13 +885,53 @@
 
 /* On a phone the panel is a sheet: the rail moves to the top edge. */
 @media (max-width: 640px) {
+  .mml-overlay {
+    align-items: flex-end;
+    justify-content: stretch;
+  }
+
   .mml-panel {
+    width: 100vw;
+    min-width: 0;
+    height: 75vh;
+    height: 75dvh;
+    animation: mmlSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
     border-left: none;
     border-top: 1px solid var(--mml-gunmetal-lit);
     box-shadow:
       inset 0 3px 0 var(--mml-blue-deep),
       inset 0 4px 0 rgba(255, 255, 255, 0.1),
       0 -18px 44px rgba(0, 0, 0, 0.62);
+  }
+
+  .mml-grab {
+    display: flex;
+  }
+
+  /* The safe-area inset belongs to the top of the screen, not of a sheet. */
+  .mml-header {
+    padding: 4px 12px 8px;
+  }
+
+  /* Two chairs across a phone leave no room for a portrait, a name and a stack
+     on one line, so the stack stands under the name. */
+  .mml-seats:not(.mml-seats--with-actions) .mml-seat {
+    grid-template-columns: 14px 32px minmax(0, 1fr);
+    column-gap: 6px;
+    row-gap: 0;
+  }
+
+  .mml-seats:not(.mml-seats--with-actions) .mml-seat :is(.mml-seat-n, .mml-avatar) {
+    grid-row: 1 / span 2;
+  }
+
+  .mml-seats:not(.mml-seats--with-actions) .mml-seat .mml-seat-stack {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  .mml-seat--open .mml-seat-stack {
+    display: none;
   }
 
   .mml-seats.mml-seats--with-actions,
@@ -814,7 +971,7 @@
    `!important`s answer metallic-popups.css (buttons, close hardware) and the
    chassis' own `!important` shadows.
    ══════════════════════════════════════════════════════════════════════════ */
-.tlm-panel.mml-panel.mml-panel {
+.mml-panel.mml-panel.mml-panel {
   position: relative;
   isolation: isolate;
   border: 0;
@@ -824,7 +981,7 @@
     linear-gradient(160deg, #0b1a2b, #030b14 72%);
   box-shadow: -18px 0 44px rgb(0 0 0 / 62%);
 }
-.tlm-panel.mml-panel.mml-panel::before {
+.mml-panel.mml-panel.mml-panel::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -837,10 +994,10 @@
   border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-case.webp') 41 / 19px
     stretch;
 }
-.mml-panel.mml-panel .tlm-grab span {
+.mml-panel.mml-panel .mml-grab span {
   background: rgb(134 218 255 / 40%);
 }
-.mml-panel.mml-panel .tlm-header {
+.mml-panel.mml-panel .mml-header {
   margin: 0 12px;
   padding-left: 4px;
   padding-right: 4px;
@@ -848,7 +1005,7 @@
   background: none;
   box-shadow: none;
 }
-.mml-panel.mml-panel .tlm-title {
+.mml-panel.mml-panel .mml-title {
   color: var(--sd-white);
   font-family: 'Rajdhani', 'Roboto Condensed', sans-serif;
   font-size: 1.35rem;
@@ -856,7 +1013,7 @@
   text-transform: none;
   text-shadow: none;
 }
-.mml-panel.mml-panel :is(.tlm-close, .mml-btn, .mml-join) {
+.mml-panel.mml-panel :is(.mml-close, .mml-btn, .mml-join) {
   min-height: 44px;
   border: 4px solid transparent !important;
   border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 5px
@@ -893,10 +1050,10 @@
   opacity: 1;
   filter: none;
 }
-.mml-panel.mml-panel :is(.tlm-close, .mml-btn, .mml-join):active:not(:disabled) {
+.mml-panel.mml-panel :is(.mml-close, .mml-btn, .mml-join):active:not(:disabled) {
   filter: brightness(0.86);
 }
-.mml-panel.mml-panel :is(.tlm-close, .mml-btn, .mml-join):focus-visible {
+.mml-panel.mml-panel :is(.mml-close, .mml-btn, .mml-join):focus-visible {
   outline: 2px solid #9ee3ff;
   outline-offset: 2px;
 }
@@ -1012,7 +1169,7 @@
   color: #fff;
 }
 @media (max-width: 640px) {
-  .tlm-panel.mml-panel.mml-panel {
+  .mml-panel.mml-panel.mml-panel {
     border-radius: 0;
   }
 }

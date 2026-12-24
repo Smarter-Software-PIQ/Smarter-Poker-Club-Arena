@@ -89,6 +89,7 @@ import { uuid } from '../utils/uuid';
 import { PromoPlayThroughProgress } from '../components/wallet/PromoPlayThroughProgress';
 import './PlayerWalletPage.css';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import type { TutorialStep } from '../components/help/PageHelp';
 import '../components/ops/ArenaOps.css';
 import './PlayerWalletArena.css';
 import RewardGateway from '../components/member-rewards/RewardGateway';
@@ -97,6 +98,45 @@ import { copyText as copyTextShared } from '../lib/share';
 
 type WalletTab = 'overview' | 'send' | 'receive' | 'earn' | 'history';
 type WalletType = 'BUSINESS' | 'PLAYER' | 'PROMO';
+
+/**
+ * What the wallet's panels used to print under their titles, one paragraph
+ * each. Dan, 2026-10-17: explanations live behind the page's "?", which walks
+ * them as its tour. What a player acts on (a gift cannot be reversed, what the
+ * next claim pays, a figure that could not be read) stays on the page.
+ */
+const WALLET_TOUR: TutorialStep[] = [
+  {
+    title: 'Send Diamonds',
+    body: 'Diamonds Move Instantly To Any Accepted Friend. Every Gift You Have Sent Is Listed There Newest First, With Any Gift That Was Returned To You.',
+    target: '#wallet-tab-send',
+  },
+  {
+    title: 'Club Chips',
+    body: 'Chips Belong To Their Club. Open The Club Cashier To View Your Balance And Available Transfers.',
+    target: '#wallet-tab-send',
+  },
+  {
+    title: 'Receive',
+    body: 'Friends Send Diamonds From Their Wallet. Chips Arrive From Your Club Cashier Or Agent. Every Diamond Credit Is Listed Newest First.',
+    target: '#wallet-tab-receive',
+  },
+  {
+    title: 'Daily Login Reward',
+    body: 'Claim Once A Day. The Payout Climbs With Your Streak, Up To 25 Diamonds.',
+    target: '#wallet-tab-earn',
+  },
+  {
+    title: 'Where Your Diamonds Go',
+    body: 'Lifetime Figures Come From Your Whole Diamond Ledger. Earned Is Every Credit; Spent Is Every Debit, Split By What It Bought And Where It Came From.',
+    target: '#wallet-tab-earn',
+  },
+  {
+    title: 'Ledger',
+    body: 'Every Chip Movement, Your Chip Statement, And Every Buy-In And Cash-Out At Your Diamond Arena Seats, With Whether Each One Reconciles With Your Wallet.',
+    target: '#wallet-tab-history',
+  },
+];
 
 /** One list, module scope, used by both the tablist and its keyboard handler. */
 const WALLET_TABS: WalletTab[] = ['overview', 'send', 'receive', 'earn', 'history'];
@@ -679,6 +719,8 @@ function PlayerWalletAccount({
       loadBalances(user.id, { force: true });
       loadDiamonds(user.id, { force: true });
       void loadWalletSummary();
+      // A new day may have begun while the tab was away: ask what is claimed.
+      if (activeTab === 'earn') void loadProgress();
     }
   });
 
@@ -1120,14 +1162,19 @@ function PlayerWalletAccount({
   };
 
   // ═══════════════════ EARN ═══════════════════
+  /* A read that left before a claim landed, or before a newer read, answers
+     with the older day; only the latest may set the button. */
+  const progressSeqRef = useRef(0);
   const loadProgress = useCallback(async () => {
     if (!user?.id) return;
+    const seq = ++progressSeqRef.current;
+    const latest = () => ownsAccount() && progressSeqRef.current === seq;
     try {
       const data = await storeFetch<RewardsProgress & { success: boolean }>(
         '/api/rewards/progress',
         { expectedUserId: user.id }
       );
-      if (ownsAccount()) {
+      if (latest()) {
         setProgress({
           earnedToday: Number(data.earnedToday) || 0,
           dailyCap: Number(data.dailyCap) || 0,
@@ -1141,15 +1188,17 @@ function PlayerWalletAccount({
           partial: Boolean(data.partial),
         });
         /* The route knows whether today is claimed; the button should not
-           wait for a click to find out. `true` only - `null` (could not tell)
-           leaves the button live, because refusing a claim on a read failure
+           wait for a click to find out. Both answers count: `false` is a new
+           day, and a button that only ever learned `true` stayed on "Claimed
+           Today" past midnight until the page was reopened. `null` (could not
+           tell) changes nothing, because refusing a claim on a read failure
            would cost a real player a real payout. */
-        if (data.loginClaimedToday === true) setClaimedToday(true);
+        if (typeof data.loginClaimedToday === 'boolean') setClaimedToday(data.loginClaimedToday);
         setProgressError(false);
       }
     } catch (err) {
       reportError(err, 'PlayerWalletPage.loadProgress');
-      if (ownsAccount()) setProgressError(true);
+      if (latest()) setProgressError(true);
     }
   }, [user?.id, isMounted]);
 
@@ -1168,8 +1217,10 @@ function PlayerWalletAccount({
   );
 
   useEffect(() => {
-    if (activeTab === 'earn' && progress === null && !progressError) void loadProgress();
-  }, [activeTab, progress, progressError, loadProgress]);
+    // Read on every opening of the pane, not once per visit to the wallet: the
+    // day can turn between two looks at it.
+    if (activeTab === 'earn') void loadProgress();
+  }, [activeTab, loadProgress]);
 
   useEffect(() => {
     if (activeTab === 'earn' && lifetime === undefined) void loadLifetime();
@@ -1205,6 +1256,7 @@ function PlayerWalletAccount({
         expectedUserId: user.id,
       });
       if (!ownsAccount()) return;
+      progressSeqRef.current += 1;
       if (data.claimed) {
         toast.success(
           `+${fmtNum(data.awarded ?? data.diamondsAwarded ?? 0)} Diamonds Claimed${data.streak && data.streak > 1 ? ` (${data.streak}-Day Streak)` : ''}`
@@ -1308,6 +1360,7 @@ function PlayerWalletAccount({
         area="cashier"
         title="Wallet"
         summary="Your Chip Balance, Where It Sits, And Every Transfer In Or Out."
+        steps={WALLET_TOUR}
       />
       <CashierWorkspace
         compact
@@ -1470,7 +1523,7 @@ function PlayerWalletAccount({
           {activeTab === 'overview' && (
             <div className="wallet-rows arena-case arena-ops-case">
               <PromoChipRulesLink club={linkClubId ?? currentClubId} />
-              <PromoPlayThroughProgress clubId={currentClubId} />
+              <PromoPlayThroughProgress clubId={currentClubId} autoRefresh />
               <DiamondPlate
                 diamonds={diamonds}
                 summary={walletSummary}
@@ -1501,9 +1554,7 @@ function PlayerWalletAccount({
                 <h3 id="send-diamonds-title" className="vault-panel__title arena-section-title">
                   Send Diamonds To A Friend
                 </h3>
-                <p className="vault-panel__sub">
-                  Diamonds Move Instantly To Any Accepted Friend. Gifts Cannot Be Reversed.
-                </p>
+                <p className="vault-panel__sub">Gifts Cannot Be Reversed.</p>
                 <div className="vault-form">
                   <label className="vault-field">
                     <span className="vault-field__label">Recipient</span>
@@ -1599,10 +1650,6 @@ function PlayerWalletAccount({
                 >
                   Manage Club Chips
                 </h3>
-                <p className="vault-panel__sub">
-                  Chips Belong To Their Club. Open The Club Cashier To View Your Balance And
-                  Available Transfers.
-                </p>
                 <button
                   type="button"
                   className="vault-btn primary"
@@ -1626,10 +1673,6 @@ function PlayerWalletAccount({
                 <h3 id="sent-title" className="vault-panel__title arena-section-title">
                   Diamonds You Have Sent
                 </h3>
-                <p className="vault-panel__sub">
-                  Every Gift You Have Sent, Newest First. A Refund Appears Here Too, Because A
-                  Returned Gift Is Part Of The Same Story.
-                </p>
                 {sent === null && <div className="vault-empty">Loading Your Sends...</div>}
                 {sent !== null && sentError && sent.length === 0 && (
                   <div className="vault-empty" role="alert">
@@ -1705,10 +1748,6 @@ function PlayerWalletAccount({
                 <h3 id="receive-title" className="vault-panel__title arena-section-title">
                   Receive Diamonds And Chips
                 </h3>
-                <p className="vault-panel__sub">
-                  Friends Send Diamonds From Their Wallet. Chips Arrive From Your Club Cashier Or
-                  Agent.
-                </p>
                 <dl className="receive-ids">
                   <div className="receive-ids__row arena-ledger-row">
                     <dt>Player Number</dt>
@@ -1764,9 +1803,6 @@ function PlayerWalletAccount({
                 <h3 id="incoming-title" className="vault-panel__title arena-section-title">
                   Diamonds Received
                 </h3>
-                <p className="vault-panel__sub">
-                  Every Credit That Landed In Your Diamond Ledger, Newest First.
-                </p>
                 {incoming === null && <div className="vault-empty">Loading Your Ledger...</div>}
                 {/* The FIRST read failed, so there is nothing to show. */}
                 {incoming !== null && incomingError && incoming.length === 0 && (
@@ -1841,15 +1877,13 @@ function PlayerWalletAccount({
                   <h3 id="daily-title" className="vault-panel__title arena-section-title">
                     Daily Login Reward
                   </h3>
-                  <p className="vault-panel__sub">
-                    Claim Once A Day. The Payout Climbs With Your Streak, Up To 25 Diamonds.
-                    {progress && progress.nextLoginReward > 0 && !claimedToday
-                      ? ` Your Next Claim Pays ${fmtNum(progress.nextLoginReward)}.`
-                      : ''}
-                    {progress && claimedToday && progress.nextLoginReward > 0
-                      ? ` Tomorrow Pays ${fmtNum(progress.nextLoginReward)}.`
-                      : ''}
-                  </p>
+                  {progress && progress.nextLoginReward > 0 && (
+                    <p className="vault-panel__sub">
+                      {claimedToday
+                        ? `Tomorrow Pays ${fmtNum(progress.nextLoginReward)}.`
+                        : `Your Next Claim Pays ${fmtNum(progress.nextLoginReward)}.`}
+                    </p>
+                  )}
                   {progress?.partial && (
                     <p className="vault-panel__sub" role="status">
                       Some Of These Figures Could Not Be Read Just Now And May Be Low. The Claim
@@ -1948,9 +1982,6 @@ function PlayerWalletAccount({
                 <h3 id="lifetime-title" className="vault-panel__title arena-section-title">
                   Lifetime Diamonds
                 </h3>
-                <p className="vault-panel__sub">
-                  From Your Diamond Ledger. Earned Is Every Credit; Spent Is Every Debit.
-                </p>
                 <dl className="earn-stats">
                   <div className="earn-stat arena-meter">
                     <dt>Earned</dt>
@@ -2001,10 +2032,6 @@ function PlayerWalletAccount({
                 <h3 id="flow-title" className="vault-panel__title arena-section-title">
                   Where Your Diamonds Go
                 </h3>
-                <p className="vault-panel__sub">
-                  Every Diamond You Spent, By What It Bought. Every Diamond You Earned, By Where It
-                  Came From. Summed From Your Whole Ledger.
-                </p>
                 <DiamondFlowPanel userId={user?.id} />
               </section>
 
@@ -2106,10 +2133,6 @@ function PlayerWalletAccount({
                 <h3 id="arena-statement-title" className="vault-panel__title arena-section-title">
                   Diamond Arena Statement
                 </h3>
-                <p className="vault-panel__sub">
-                  Every Buy-In And Cash-Out At Your Diamond Arena Seats, And Whether Each One
-                  Reconciles With Your Wallet.
-                </p>
                 <DiamondArenaStatement userId={user.id} />
               </section>
             </div>

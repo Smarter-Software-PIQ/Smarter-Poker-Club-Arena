@@ -31,6 +31,32 @@
 # its own new body. Without INSTALLED, or with an unreadable one, every file is
 # judged as before.
 #
+# A COLUMN CHANGE RE-CHECKS THE PL/pgSQL THAT READS THE TABLE (2026-12-22,
+# player-to-player diamond gifts refused from 2026-12-05 to 2026-12-15).
+# 20261110023653 widened diamond_transactions.amount to bigint by swapping the
+# column (ADD wheel_amount64 bigint, DROP amount, RENAME wheel_amount64 TO
+# amount). It defined no function that reads the journal, so nothing here
+# judged fn_enforce_anti_farming_caps(), the BEFORE INSERT trigger that passes
+# ABS(NEW.amount) to fn_check_anti_farming_gift_cap(uuid, uuid, integer). After
+# the swap that call asked for (uuid, uuid, bigint), which does not exist, and
+# every gift rolled back with 42883 until 20261214213812. So a changed file
+# whose ALTER TABLE t adds, drops, renames or retypes a column (or renames t)
+# also puts these bodies on trial:
+#   - every PL/pgSQL trigger function attached to t, checked AS t's trigger
+#     (NEW and OLD typed by t, not by whichever table it is attached to first);
+#   - every other PL/pgSQL function whose body names t.
+# Those bodies were already in production, so a finding they already had is
+# not this pull request's: run once with BASELINE_OUT=<file> BEFORE the queue
+# installs (the same changed files name the same tables), then again with
+# BASELINE=<file> after it. A finding in the baseline is printed as
+# pre-existing; a new one is an ERROR. Without a readable BASELINE every
+# finding on those bodies is an ERROR (an unreadable baseline is not an empty
+# one). An ALTER TABLE built at run time (EXECUTE format(...)) is not parsed.
+#
+#   BASELINE_OUT    optional: write the findings on the altered tables' functions
+#                   to this file and exit 0 (judges nothing; run before installing)
+#   BASELINE        optional: the file BASELINE_OUT wrote, read after installing
+#
 # Exit 0: no errors. Exit 1: at least one function has an error (named).
 # A function plpgsql_check cannot judge (a trigger function with no trigger, an
 # event-trigger function) is reported UNCHECKED by name; it is not a pass and
@@ -41,6 +67,7 @@ read -r -a PSQL <<<"$REHEARSAL_PSQL"
 say() { echo "$*" >&2; echo "$*" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
 
 names=()
+tables=()
 already=()
 while IFS= read -r path; do
   [ -n "$path" ] || continue
@@ -51,7 +78,9 @@ while IFS= read -r path; do
     already+=("$path")
     continue
   fi
-  while IFS= read -r q; do names+=("$q"); done < <(
+  while IFS= read -r q; do
+    case "$q" in TABLE:*) tables+=("${q#TABLE:}") ;; *) names+=("$q") ;; esac
+  done < <(
     python3 - "$f" <<'PY'
 import re, sys
 
@@ -152,22 +181,155 @@ if re.search(r'\bexecute\b', code, re.IGNORECASE):
 
 for item in sorted(found):
     print(item)
+
+# Tables whose columns this file adds, drops, renames or retypes, or that it
+# renames (2026-12-22). One ALTER TABLE statement runs to the next semicolon.
+alter_re = re.compile(
+    r'\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?'
+    r'(?:("?)([a-z_][a-z0-9_]*)\1\s*\.\s*)?("?)([a-z_][a-z0-9_]*)\3',
+    re.IGNORECASE,
+)
+# Any action that changes which columns the table has, their names or types.
+not_a_column = r'(?!(?:constraint|default|not|identity|expression|trigger|index|primary|unique|foreign|check|exclude)\b)'
+type_re = re.compile(
+    r'\balter\s+(?:column\s+)?"?[a-z_][a-z0-9_]*"?\s+(?:set\s+data\s+)?type\b'
+    r'|\bdrop\s+(?:column\s+)?(?:if\s+exists\s+)?' + not_a_column + r'"?[a-z_]'
+    r'|\badd\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?' + not_a_column + r'"?[a-z_][a-z0-9_]*"?\s+[a-z_]'
+    r'|\brename\s+(?:column\s+)?(?:"?[a-z_][a-z0-9_]*"?\s+)?to\b',
+    re.IGNORECASE,
+)
+tables = set()
+for m in alter_re.finditer(code):
+    end = code.find(';', m.end())
+    stmt = code[m.end(): end if end >= 0 else len(code)]
+    if type_re.search(stmt):
+        tables.add(f"{(m.group(2) or 'public').lower()}.{m.group(4).lower()}")
+for item in sorted(tables):
+    print('TABLE:' + item)
 PY
   )
 done < "$CHANGED"
+
+tables_list=""
+if [ "${#tables[@]}" -gt 0 ]; then
+  tables_list=$(printf '%s\n' "${tables[@]}" | sort -u | paste -sd, -)
+fi
+list=""
+if [ "${#names[@]}" -gt 0 ]; then
+  list=$(printf '%s\n' "${names[@]}" | sort -u | paste -sd, -)
+fi
+
+# The functions that read a table whose columns a changed file alters. Prints
+# fn<TAB>table<TAB>verdict<TAB>key<TAB>detail; key leaves out the line number, so
+# a baseline taken before the install matches the same finding after it.
+check_tables() {
+  "${PSQL[@]}" -X -q -At -F $'\t' -v ON_ERROR_STOP=1 -v tables="$tables_list" -v skip="$list" <<'SQL'
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'plpgsql_check') THEN
+    CREATE EXTENSION plpgsql_check;
+  END IF;
+END $$;
+-- THE MIGRATION HISTORY A BODY READS EXISTS HERE TOO (2026-11-21, incident
+-- bb04ee5f). The throwaway copy is production's application schema only, so
+-- supabase_migrations (owned by the platform, not dumped) is absent and every
+-- body that reads its own prerequisite from schema_migrations - each hand
+-- source-correction proof does - was refused 42P01 for a relation production
+-- has. Give the copy the same relation, empty and with production's columns,
+-- only when it is missing; nothing else is created and nothing is judged
+-- against its rows.
+CREATE SCHEMA IF NOT EXISTS supabase_migrations;
+CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
+  version text PRIMARY KEY, statements text[], name text,
+  created_by text, idempotency_key text, rollback text[]
+);
+CREATE OR REPLACE FUNCTION pg_temp.ca_check_tables(p_tables text, p_skip text)
+RETURNS TABLE(fn text, rel text, verdict text, key text, detail text) LANGUAGE plpgsql AS $f$
+DECLARE t text; v_rel regclass; r record; c record; v_ns text; v_name text;
+BEGIN
+  SELECT n.nspname INTO v_ns FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+   WHERE e.extname = 'plpgsql_check';
+  FOREACH t IN ARRAY string_to_array(p_tables, ',') LOOP
+    v_rel := to_regclass(t);
+    IF v_rel IS NULL THEN
+      fn := t; rel := t; verdict := 'UNCHECKED'; key := ''; detail := 'no such table in the copy'; RETURN NEXT; CONTINUE;
+    END IF;
+    FOR r IN
+      -- Its own triggers, judged as triggers of THIS table.
+      SELECT DISTINCT p.oid, p.oid::regprocedure::text AS sig, v_rel::oid AS relid
+        FROM pg_trigger tg JOIN pg_proc p ON p.oid = tg.tgfoid
+        JOIN pg_language l ON l.oid = p.prolang
+       WHERE tg.tgrelid = v_rel AND NOT tg.tgisinternal AND l.lanname = 'plpgsql'
+      UNION
+      -- Every other PL/pgSQL body that names the table.
+      SELECT p.oid, p.oid::regprocedure::text, 0::oid
+        FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE l.lanname = 'plpgsql'
+         AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype)
+         AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+         AND n.nspname !~ '^pg_'
+         AND p.prosrc ~* ('\m' || split_part(t, '.', 2) || '\M')
+       ORDER BY 2
+    LOOP
+      -- A body this pull request defines is judged in full by ca_check_named.
+      SELECT n.nspname || '.' || p.proname INTO v_name FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.oid = r.oid;
+      CONTINUE WHEN v_name = ANY (string_to_array(coalesce(p_skip, ''), ','));
+      BEGIN
+        FOR c IN EXECUTE format(
+          $q$SELECT sqlstate, message, lineno, coalesce(query, '') AS q
+               FROM %I.plpgsql_check_function_tb($1, $2, fatal_errors => false,
+                    other_warnings => false, performance_warnings => false,
+                    extra_warnings => false, security_warnings => false)
+              WHERE level = 'error'$q$, v_ns)
+          USING r.oid::regprocedure, r.relid::regclass
+        LOOP
+          fn := r.sig; rel := t; verdict := 'ERROR';
+          key := r.sig || '|' || t || '|' || coalesce(c.sqlstate, '') || '|' || c.message;
+          detail := format('line %s %s: %s %s', coalesce(c.lineno::text, '?'), coalesce(c.sqlstate, ''),
+                           c.message, left(regexp_replace(c.q, '\s+', ' ', 'g'), 200));
+          RETURN NEXT;
+        END LOOP;
+      EXCEPTION WHEN OTHERS THEN
+        fn := r.sig; rel := t; verdict := 'UNCHECKED'; key := ''; detail := SQLERRM; RETURN NEXT;
+        CONTINUE;
+      END;
+      fn := r.sig; rel := t; verdict := 'CHECKED'; key := ''; detail := ''; RETURN NEXT;
+    END LOOP;
+  END LOOP;
+END $f$;
+SELECT fn, rel, verdict, key, detail FROM pg_temp.ca_check_tables(:'tables', :'skip');
+SQL
+}
+
+if [ -n "${BASELINE_OUT:-}" ]; then
+  : > "$BASELINE_OUT"
+  say "### plpgsql_check baseline before the install"
+  if [ -z "$tables_list" ]; then
+    say "- no column changes in the changed migrations; empty baseline"
+    exit 0
+  fi
+  base=$(check_tables)
+  while IFS=$'\t' read -r fn rel verdict key detail; do
+    if [ "$verdict" = ERROR ]; then printf '%s\n' "$key" >> "$BASELINE_OUT"; fi
+  done <<<"$base"
+  say "- tables: ${tables_list//,/, }; $(grep -c . "$BASELINE_OUT" || true) finding(s) already there before the install"
+  exit 0
+fi
 
 say "### plpgsql_check on the functions this pull request defines"
 for r in ${already[@]+"${already[@]}"}; do
   say "- INSTALLED \`$r\`: production already holds this version, so the file is never applied again and defines nothing new; not judged here"
 done
-if [ "${#names[@]}" -eq 0 ]; then
-  say "- no function definitions in the changed migrations"
+if [ -z "$list" ] && [ -z "$tables_list" ]; then
+  say "- no function definitions and no column changes in the changed migrations"
   exit 0
 fi
-list=$(printf '%s\n' "${names[@]}" | sort -u | paste -sd, -)
-say "- functions: ${list//,/, }"
 
-out=$("${PSQL[@]}" -X -q -At -F $'\t' -v ON_ERROR_STOP=1 -v names="$list" <<'SQL'
+errors=0
+if [ -n "$list" ]; then
+  say "- functions: ${list//,/, }"
+  out=$("${PSQL[@]}" -X -q -At -F $'\t' -v ON_ERROR_STOP=1 -v names="$list" <<'SQL'
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'plpgsql_check') THEN
     CREATE EXTENSION plpgsql_check;
@@ -244,17 +406,45 @@ END $f$;
 SELECT fn, verdict, detail FROM pg_temp.ca_check_named(:'names');
 SQL
 )
+  while IFS=$'\t' read -r fn verdict detail; do
+    [ -n "$fn" ] || continue
+    case "$verdict" in
+      ERROR) errors=$((errors + 1)); say "- **ERROR** \`$fn\`: $detail" ;;
+      WARNING) say "- warning \`$fn\`: $detail" ;;
+      UNCHECKED) say "- UNCHECKED \`$fn\`: $detail" ;;
+      CHECKED) ;;
+    esac
+  done <<<"$out"
+  checked=$(grep -c $'\tCHECKED\t' <<<"$out" || true)
+  say "- $checked function(s) checked, $errors error(s)"
+fi
 
-errors=0
-while IFS=$'\t' read -r fn verdict detail; do
-  [ -n "$fn" ] || continue
-  case "$verdict" in
-    ERROR) errors=$((errors + 1)); say "- **ERROR** \`$fn\`: $detail" ;;
-    WARNING) say "- warning \`$fn\`: $detail" ;;
-    UNCHECKED) say "- UNCHECKED \`$fn\`: $detail" ;;
-    CHECKED) ;;
-  esac
-done <<<"$out"
-checked=$(grep -c $'\tCHECKED\t' <<<"$out" || true)
-say "- $checked function(s) checked, $errors error(s)"
+if [ -n "$tables_list" ]; then
+  say "### plpgsql_check on the functions that read a table whose columns change"
+  say "- tables: ${tables_list//,/, }"
+  baseline_ok=false
+  if [ -n "${BASELINE:-}" ] && [ -r "$BASELINE" ]; then
+    baseline_ok=true
+  else
+    say "- no readable baseline: every finding on these functions counts as new"
+  fi
+  touched=$(check_tables)
+  new=0
+  while IFS=$'\t' read -r fn rel verdict key detail; do
+    [ -n "$fn" ] || continue
+    case "$verdict" in
+      ERROR)
+        if $baseline_ok && grep -qxF -- "$key" "$BASELINE"; then
+          say "- pre-existing \`$fn\` on \`$rel\`: $detail"
+        else
+          new=$((new + 1)); errors=$((errors + 1))
+          say "- **ERROR** \`$fn\` on \`$rel\`: $detail (new since this pull request changed the table; fix the call or add a cast here)"
+        fi ;;
+      UNCHECKED) say "- UNCHECKED \`$fn\` on \`$rel\`: $detail" ;;
+      CHECKED) ;;
+    esac
+  done <<<"$touched"
+  rechecked=$(grep -c $'\tCHECKED\t' <<<"$touched" || true)
+  say "- $rechecked function(s) re-checked, $new new error(s)"
+fi
 [ "$errors" -eq 0 ]

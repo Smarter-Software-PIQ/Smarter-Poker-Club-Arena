@@ -164,7 +164,7 @@ describe('support authority follows the original grant club', () => {
     expect(screen.getByRole('button', { name: 'Unlock Promo With Reason' })).toBeTruthy();
     expect(screen.queryByRole('progressbar')).toBeNull();
     expect(screen.queryByText(/Withdrawable Balance/)).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Promo Play Through' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Promo Chips' })).toBeNull();
   });
   it('honors authoritative lack of an overridable original gift even when aggregate promo is visible', () => {
     mock.summary.override_available = false;
@@ -233,13 +233,13 @@ describe('owner wallet cashout recap', () => {
     expect(screen.getByText('Available Cash Out Balance').nextSibling?.textContent).toBe(
       '0.00 Chips'
     );
-    expect(screen.getByText('Potential Cash Out After Play Through').nextSibling?.textContent).toBe(
+    expect(screen.getByText('Cash Out After All Fees Are Paid').nextSibling?.textContent).toBe(
       '122.00 Chips'
     );
     expect(screen.getByText('Minimum Cash Out').nextSibling?.textContent).toBe('50.00 Chips');
     expect(screen.getByText('Withdrawable Balance').nextSibling?.textContent).toBe('49.99 Chips');
-    expect(screen.getByText(/100.00 Of 200.00 In Fees/)).toBeTruthy();
-    expect(screen.getByText(/95.00 Of 100.00 In Fees/)).toBeTruthy();
+    expect(screen.getByText(/100.00 Of 200.00 Chips In Fees/)).toBeTruthy();
+    expect(screen.getByText(/95.00 Of 100.00 Chips In Fees/)).toBeTruthy();
   });
 
   it.each([50, 50.01])('shows %s chips as available once the minimum is met', (cashable) => {
@@ -248,7 +248,7 @@ describe('owner wallet cashout recap', () => {
     expect(screen.getByText('Available Cash Out Balance').nextSibling?.textContent).toBe(
       `${cashable.toFixed(2)} Chips`
     );
-    expect(screen.queryByText('Potential Cash Out After Play Through')).toBeNull();
+    expect(screen.queryByText('Cash Out After All Fees Are Paid')).toBeNull();
   });
 
   it('leaves the after-playthrough amount unavailable when expired principal is awaiting return', () => {
@@ -258,7 +258,7 @@ describe('owner wallet cashout recap', () => {
       integrity_available: true,
     });
     render(<MemberPromoPlayThrough {...props} showCashoutRecap />);
-    expect(screen.getByText('Potential Cash Out After Play Through').nextSibling?.textContent).toBe(
+    expect(screen.getByText('Cash Out After All Fees Are Paid').nextSibling?.textContent).toBe(
       'Unavailable'
     );
   });

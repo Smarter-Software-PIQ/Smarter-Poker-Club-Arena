@@ -47,6 +47,7 @@ import {
   STYLE_EVIDENCE_SEED_MAX_HANDS,
   styleEvidenceHandOfRow,
 } from '../services/HorseExploitHydrator.js';
+import { EVERY_HAND_REFERENCE_MAX_HANDS } from '../services/HorseEveryHandBoot.js';
 import { historyTimeMs } from './ReplayOpponentMemory.js';
 
 /** One hand of the floor as the grade's pull writes it (hand_history, public columns only; no hole cards). */
@@ -84,6 +85,9 @@ export interface StyleEvidenceArmNames {
   own: Readonly<Record<string, number>>;
   /** floor arms (the option on) */
   floor: readonly string[];
+  /** opponentMemoryCountsEveryHand's part B: arm name -> worker count; an own-tables arm whose Horse reference also
+   *  counts the hands with no person, live and from the newest ones at each boot (what the option's read adds up) */
+  everyHandReference?: Readonly<Record<string, number>>;
 }
 export const STYLE_EVIDENCE_ARMS_DEFAULT: StyleEvidenceArmNames = {
   own: { off: 4, off8: 8 },
@@ -143,6 +147,16 @@ export function addStyleEvidence(maps: HorseMindStyleMaps, delta: HorseMindStyle
   addSizes(maps.styleSizeShownLightning, delta.styleSizeShownLightning);
 }
 
+/** What one hand with no person adds to the reference when it counts as a hand with one does; nothing else of it. */
+function otherHandReference(h: FloorHand): HorseMindStyleMaps {
+  const as = HorseMind.createStyleMaps();
+  HorseStyleEvidenceFloor.learnInto(as, { ...h.hand, hasHuman: true });
+  const out = HorseMind.createStyleMaps();
+  out.styleHorseReference = as.styleHorseReference;
+  out.styleHorseReferenceLightning = as.styleHorseReferenceLightning;
+  return out;
+}
+
 function floorHandOf(row: FloorHandRow): FloorHand | null {
   const t = historyTimeMs(row.created_at);
   if (!row || typeof row.id !== 'string' || !Number.isFinite(t) || typeof row.tid !== 'string')
@@ -193,7 +207,10 @@ export class ReplayStyleEvidenceArms {
   private throughMs = -Infinity;
   private clock = 0;
   private build: string | null = null;
-  private readonly own = new Map<string, { workers: number; maps: HorseMindStyleMaps[] }>();
+  private readonly own = new Map<
+    string,
+    { workers: number; maps: HorseMindStyleMaps[]; everyHandReference: boolean }
+  >();
   private readonly floor = new HorseStyleEvidenceFloor(() => this.clock);
   /** one record that never restarts: only for the boot report (never read by a decision) */
   private readonly continuous = new HorseStyleEvidenceFloor(() => this.clock, {
@@ -222,12 +239,14 @@ export class ReplayStyleEvidenceArms {
     }
     this.skipped = rows.length - hands.length;
     this.hands = hands.sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    for (const [arm, workers] of Object.entries(arms.own)) {
+    const everyHand = arms.everyHandReference ?? {};
+    for (const [arm, workers] of [...Object.entries(arms.own), ...Object.entries(everyHand)]) {
       if (!Number.isSafeInteger(workers) || workers < 1)
         throw new Error(`ReplayStyleEvidenceArms: arm ${arm} needs a worker count`);
       this.own.set(arm, {
         workers,
         maps: Array.from({ length: workers }, () => HorseMind.createStyleMaps()),
+        everyHandReference: Object.hasOwn(everyHand, arm),
       });
     }
   }
@@ -290,6 +309,15 @@ export class ReplayStyleEvidenceArms {
     // every worker's boot read returns the same rows
     for (const arm of this.own.values())
       arm.maps = Array.from({ length: arm.workers }, () => structuredClone(rebuilt));
+    if ([...this.own.values()].some((arm) => arm.everyHandReference)) {
+      const others = HorseMind.createStyleMaps();
+      for (const h of earlier
+        .filter((x) => !x.hasHuman && x.t > at - WINDOW_MS)
+        .slice(-EVERY_HAND_REFERENCE_MAX_HANDS))
+        addStyleEvidence(others, otherHandReference(h));
+      for (const arm of this.own.values())
+        if (arm.everyHandReference) for (const maps of arm.maps) addStyleEvidence(maps, others);
+    }
     const newest = earlier.slice(-STYLE_EVIDENCE_SEED_MAX_HANDS);
     let floorHandsSeeded = 0;
     for (const h of newest)
@@ -341,8 +369,11 @@ export class ReplayStyleEvidenceArms {
       const at = lastActionMsOf(h.hand.actions) ?? h.t;
       this.floor.file(h.hand.handKey, at, delta, true);
       this.continuous.file(h.hand.handKey, at, delta, true);
-      for (const arm of this.own.values())
-        addStyleEvidence(arm.maps[horseDecisionShard(h.tid, arm.workers)]!, delta);
+      for (const arm of this.own.values()) {
+        const maps = arm.maps[horseDecisionShard(h.tid, arm.workers)]!;
+        addStyleEvidence(maps, delta);
+        if (arm.everyHandReference && !h.hasHuman) addStyleEvidence(maps, otherHandReference(h));
+      }
       n++;
     }
     this.learned += n;

@@ -11,6 +11,10 @@
  *      (HORSE_DECISION_RECORD_FIELD_PRESENCE is mapped over every key of the entry, so a new field must be classed);
  *   B  its verdicts: an "always" field at 0 is FAIL (11), under 99% WATCH (10), too few decisions 14, else PASS (0);
  *   C  its SQL is one read-only SELECT that returns counts only (no record, hand id or player leaves the database).
+ *   D  (inputs24, 2026-12-21) the same read counts the hands dealt with no record and, of those, the hands where a Horse
+ *      seat acted (not forced, not a return): "hands with a Horse decision and no record" is a record defect and is
+ *      at least WATCH (10). Dec 21 8:13-9:13 AM Chicago: 14 hands without a record, 0 with a Horse decision (heads-up
+ *      walks); a hand id is used only to join the two tables inside the database, never returned.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -23,7 +27,9 @@ import {
 type Field = { field: string; presence: string };
 // a plain .mjs ops script with no type declarations: loaded through a path the type checker does not follow
 const READBACK: string = '../../../scripts/ops/horse-decision-record-readback.mjs';
-const { buildSql, declaredFields, judge, RECORD_SOURCE } = (await import(READBACK)) as {
+const { buildSql, declaredFields, judge, RECORD_SOURCE, VAGUE_MAX_RATE, VAGUE_SQL } = (await import(
+  READBACK
+)) as {
   buildSql: (fields: Field[], sinceMs: number, untilMs: number) => string;
   declaredFields: (source: string) => Field[];
   judge: (
@@ -32,6 +38,8 @@ const { buildSql, declaredFields, judge, RECORD_SOURCE } = (await import(READBAC
     opts?: { min?: number }
   ) => { verdict: string; exit: number };
   RECORD_SOURCE: string;
+  VAGUE_MAX_RATE: number;
+  VAGUE_SQL: string;
 };
 
 const source = readFileSync(resolve(__dirname, '../../..', RECORD_SOURCE), 'utf8');
@@ -75,6 +83,57 @@ describe('the record-field read-back reads every declared field', () => {
     expect(judge(fields, { hands: 10, decisions: 80, fields: all(80) }).exit).toBe(14);
   });
 
+  it('D: hands with a Horse decision and no record are counted and are never PASS', () => {
+    const sql = buildSql(
+      fields,
+      Date.parse('2026-12-21T14:13:00Z'),
+      Date.parse('2026-12-21T15:13:00Z')
+    ) as string;
+    expect(sql).toContain("'unrecorded'");
+    expect(sql).toContain("'with_horse_decision'");
+    expect(sql).toContain(
+      'NOT EXISTS (SELECT 1 FROM public.ca_horse_decision_records r WHERE r.hand_id = h.id)'
+    );
+    expect(sql).toMatch(/p\.is_horse AND coalesce\(a->>'origin', ''\) <> 'forced'/);
+    const all = Object.fromEntries(fields.map((f) => [f.field, 50_000]));
+    const base = { hands: 3594, decisions: 50_000, fields: all };
+    // Dec 21 8:13-9:13 AM Chicago: 14 heads-up walks, no Horse decision among them: PASS
+    const walks = judge(fields, {
+      ...base,
+      unrecorded: { hands: 14, with_horse_decision: 0 },
+    }) as unknown as {
+      exit: number;
+      unrecorded: { hands: number; withHorseDecision: number } | null;
+    };
+    expect(walks.exit).toBe(0);
+    expect(walks.unrecorded).toEqual({ hands: 14, withHorseDecision: 0 });
+    const lost = judge(fields, { ...base, unrecorded: { hands: 15, with_horse_decision: 1 } }) as {
+      verdict: string;
+      exit: number;
+    };
+    expect(lost.exit).toBe(10);
+    expect(lost.verdict).toBe('WATCH');
+    // an older read without the count is not judged on it
+    expect(
+      (judge(fields, base) as unknown as { unrecorded: unknown; exit: number }).unrecorded
+    ).toBeNull();
+  });
+
+  it('E: a release whose records leave the deciding branch unnamed above the limit FAILS', () => {
+    expect(VAGUE_MAX_RATE).toBeLessThanOrEqual(0.02);
+    expect(buildSql(fields, 0, 1000)).toContain(`AND ${VAGUE_SQL}), 'fields'`);
+    // a node that runs many rules is not a name
+    expect(VAGUE_SQL).toContain("'node:wager_rules'");
+    expect(VAGUE_SQL).toContain("NOT x ? 'b' OR (x ? 'ba' AND NOT (x->>'a' = 'all_in'");
+    const all = Object.fromEntries(fields.map((f) => [f.field, 10_000]));
+    const at = (vague: number) =>
+      judge(fields, { hands: 900, decisions: 10_000, fields: all, vague });
+    // Dec 19-22 2026, before the codes: "reference" or the bare preflop range play on most decisions
+    expect([at(8000).verdict, at(8000).exit]).toEqual(['FAIL', 11]);
+    expect(at(201).exit).toBe(11);
+    expect(at(200).exit).toBe(0);
+  });
+
   it('C: one SELECT, counts only', () => {
     const sql = buildSql(
       fields,
@@ -84,7 +143,9 @@ describe('the record-field read-back reads every declared field', () => {
     expect(
       sql.startsWith('WITH r AS (SELECT decisions FROM public.ca_horse_decision_records')
     ).toBe(true);
-    expect(sql).not.toMatch(/\b(INSERT|UPDATE|DELETE|DROP|ALTER|hand_id|user_id)\b/i);
+    expect(sql).not.toMatch(/\b(INSERT|UPDATE|DELETE|DROP|ALTER|user_id)\b/i);
+    // a hand id only joins the record table to the hand table inside the database (D); it is never selected
+    expect(sql.replace(/r\.hand_id = h\.id/g, '')).not.toMatch(/\bhand_id\b/i);
     expect(sql).toMatch(/SELECT json_build_object\('hands'/);
   });
 });

@@ -36,14 +36,44 @@ type Node = {
   onMixed?: boolean;
 };
 
-function fixture(name: string, nodes: Node[], withFallback: boolean) {
+/** Ordinary river checks the live arm reproduces on every seed: the SELF-CHECK (inputs24, 2026-12-21) needs at least
+ *  30 live decisions in the option's cells before any verdict is JUDGED. `bad` makes the live Horse bet where every
+ *  seed checks (a replay that does not reproduce its own live arm). */
+const filler = (n: number, bad = false): Node[] =>
+  Array.from({ length: n }, (_, i) => ({
+    id: `f${i}`,
+    live: false,
+    acts: false,
+    recorded: bad ? 'raise' : 'check',
+    neither: 'check',
+    fallback: 'check',
+    on: 'check',
+  }));
+
+function fixture(
+  name: string,
+  given: Node[],
+  withFallback: boolean,
+  extra: Node[] = filler(40),
+  arm: string | null = 'per-horse'
+) {
+  const nodes = [...given, ...extra];
   const dir = join(work, name);
   mkdirSync(join(dir, 'replay/ext'), { recursive: true });
   mkdirSync(join(dir, 'replay/out'), { recursive: true });
   mkdirSync(join(dir, 'full'), { recursive: true });
   const ext: string[] = [];
   const full: string[] = [];
-  const rows: string[] = [JSON.stringify({ meta: { memory: 'on' } })];
+  const rows: string[] = [
+    JSON.stringify({
+      meta: {
+        memory: 'on',
+        ...(arm ? { memoryArm: arm } : {}),
+        handReceipts: 'live-writer',
+        handReceiptOptions: [OPTION],
+      },
+    }),
+  ];
   for (const s of nodes) {
     const live = s.recorded === 'raise' ? 'bet' : s.recorded;
     ext.push(
@@ -97,6 +127,12 @@ function fixture(name: string, nodes: Node[], withFallback: boolean) {
       on: {
         kinds: s.onMixed ? { [s.on]: 2, check: 1 } : { [s.on]: 3 },
         receipts: s.acts ? ['decide', RECEIPT] : ['decide'],
+        ...(s.acts
+          ? {
+              seeds: Array.from({ length: 3 }, () => ({ k: s.on })),
+              handReceipts: Array.from({ length: 3 }, () => [`${OPTION}:check>bet`]),
+            }
+          : {}),
       },
     };
     if (withFallback)
@@ -179,6 +215,21 @@ describe('the guard replay and a pre-empted option', () => {
     );
     expect(r.out).toMatch(/VERDICT: JUDGED/);
   });
+  it('a replay that does not reproduce its own live arm is NOT JUDGEABLE whatever its receipts say (SELF-CHECK)', () => {
+    const r = value(fixture('selfcheck', six, true, [...filler(20), ...filler(20, true)]));
+    expect(r.status).toBe(75);
+    const j = r.json();
+    expect(j.self_check.status).toBe('FAIL');
+    expect(j.self_check.failing).toEqual(['plo river']);
+    expect(j.verdict.status).toBe('NOT JUDGEABLE');
+    expect(r.out).toMatch(/SELF-CHECK FAIL: the live arm `on`/);
+    expect(r.out).toMatch(/changed UNKNOWN/);
+    // too few live decisions to check: never JUDGED
+    const few = value(fixture('few', six, true, []));
+    expect(few.status).toBe(75);
+    expect(few.json().verdict.status).toBe('NOT JUDGEABLE');
+    expect(few.json().self_check.status).toBe('TOO FEW');
+  });
   it('a two-arm run (no fallback) reads as before and prints no pair line', () => {
     const r = value(
       fixture(
@@ -253,5 +304,29 @@ describe('the guard replay and a pre-empted option', () => {
     }
     const py = spawnSync('python3', [PY, 'selftest'], { encoding: 'utf8' });
     expect(py.stdout).toContain('selftest ok');
+  });
+  it('a verdict names the opponent memory its replay decided from, and only the per-Horse memory is judged', () => {
+    const ok = value(fixture('mem-ok', six, true));
+    expect(ok.status).toBe(0);
+    expect(ok.json().memory_arm).toBe('per-horse');
+    expect(ok.out).toMatch(/MEMORY per-horse: /);
+    for (const [name, arm] of [
+      ['mem-pooled', 'pooled'],
+      ['mem-none', null],
+    ] as const) {
+      const r = value(fixture(name, six, true, filler(40), arm));
+      expect(r.status).toBe(75);
+      expect(r.json().memory_arm).toBe(arm ?? 'unrecorded');
+      expect(r.json().verdict.status).toBe('NOT JUDGEABLE');
+      expect(r.json().verdict.reason).toMatch(/memory arm/);
+      expect(r.out).toMatch(/changed UNKNOWN/);
+    }
+  });
+  it('the guard keeps a day of the cache only once the day is over', () => {
+    const sh = readFileSync(join(ROOT, 'scripts/ops/horse-option-guard-replay.sh'), 'utf8');
+    const writes = sh.split('\n').filter((l) => /cp \$(R\/hist\/\$f|g) \$CACHE\//.test(l));
+    expect(writes).toHaveLength(2);
+    for (const l of writes) expect(l).toContain('"$day" < "$TODAY"');
+    expect(sh).not.toMatch(/\$CACHE\/(hist|betread)\//); // folders written before the rule are never read
   });
 });

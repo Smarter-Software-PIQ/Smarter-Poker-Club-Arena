@@ -156,6 +156,7 @@ const PLAIN: Record<string, unknown> = {
   is_xmtt: false,
   union_id: null,
   blind_speed: 'standard',
+  free_buy: false,
 };
 
 /** Exactly the columns a source selected: one it did not select is absent, not null. */

@@ -17,3 +17,7 @@ See archive repairs/EMERG/MODE-READ.md (offline 5-week simulation, read built on
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (no server/scripts/audited-decision-replay.ts --row run is recorded; the offline simulation is in archive repairs/EMERG/MODE-READ.md and work emerg/mode-read/work)
+
+## Off Status
+
+- Off status: needs a test. A replay split by table and Lightning on fresh hands with a person. Only an offline simulation exists.

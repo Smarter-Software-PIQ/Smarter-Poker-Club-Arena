@@ -1,4 +1,5 @@
 import { subscribeRealtime } from '../lib/subscribeRealtime';
+import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import type { RealtimeChannel } from '@supabase/supabase-js';
@@ -232,12 +233,22 @@ class PostgresSyncHooksService {
     };
     window.addEventListener('online', recoverIfNeeded);
     window.addEventListener('focus', recoverIfNeeded);
+    window.addEventListener('pageshow', recoverIfNeeded);
+    window.addEventListener(NATIVE_RESUME_EVENT, recoverIfNeeded);
+    const conn =
+      typeof navigator !== 'undefined'
+        ? (navigator as unknown as { connection?: EventTarget | null }).connection
+        : null;
+    conn?.addEventListener?.('change', recoverIfNeeded);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibility);
     }
     this.cleanupWakeListeners = () => {
       window.removeEventListener('online', recoverIfNeeded);
       window.removeEventListener('focus', recoverIfNeeded);
+      window.removeEventListener('pageshow', recoverIfNeeded);
+      window.removeEventListener(NATIVE_RESUME_EVENT, recoverIfNeeded);
+      conn?.removeEventListener?.('change', recoverIfNeeded);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibility);
       }

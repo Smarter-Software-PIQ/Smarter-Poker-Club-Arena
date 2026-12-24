@@ -156,7 +156,7 @@ describe('a scheduled satellite nobody entered, as the lobby shows it', () => {
 
     // TournamentService (club tournament page and Quick Join).
     expect(read('src/services/TournamentService.ts')).toContain(
-      ".in('status', ['REGISTERING', 'RUNNING', 'BAGGED'])"
+      ".in('status', ['REGISTERING', 'LATE_REG', 'LATE_REGISTRATION', 'RUNNING', 'BAGGED'])"
     );
 
     // /tournaments: the default tab is Upcoming, whose reads are live-only and

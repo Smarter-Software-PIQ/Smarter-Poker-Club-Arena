@@ -29,6 +29,7 @@ import {
 } from 'react';
 import { isClubStaff, type ClubRole } from '../../types/clubRoles';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
+import { useReturnToPlace } from '../../hooks/useReturnToPlace';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
 import { useAuthUser } from '../../hooks/useAuthUser';
@@ -272,6 +273,7 @@ const CLUB_DASHBOARD_REFRESH_FLOOR_MS = 30_000;
 type MemberSortId = 'hands' | 'profit' | 'name' | 'joined' | 'last_active';
 
 export default function ClubDashboard() {
+  useReturnToPlace();
   const [searchParams, setSearchParams] = useSearchParams();
   const { clubId: routeClubId } = useParams<{ clubId?: string }>();
   const clubId = routeClubId || searchParams.get('club') || undefined;
@@ -378,6 +380,8 @@ export default function ClubDashboard() {
   useEffect(() => {
     const urlTab = searchParams.get('tab');
     if (urlTab && VALID_TABS.includes(urlTab as TabId) && urlTab !== activeTab) {
+      setMemberSearch('');
+      setMemberPage(0);
       setActiveTab(urlTab as TabId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -385,7 +389,13 @@ export default function ClubDashboard() {
 
   const switchTab = useCallback(
     (tab: TabId) => {
-      setActiveTab(tab);
+      setActiveTab((prev) => {
+        if (prev !== tab) {
+          setMemberSearch('');
+          setMemberPage(0);
+        }
+        return tab;
+      });
       const next = new URLSearchParams(searchParams);
       next.set('tab', tab);
       setSearchParams(next, { replace: true });
@@ -1419,9 +1429,19 @@ export default function ClubDashboard() {
             </div>
 
             <input
+              type="search"
+              autoComplete="off"
+              spellCheck={false}
               className="arena-ops-well"
               value={memberSearch}
               onChange={(e) => setMemberSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && memberSearch) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setMemberSearch('');
+                }
+              }}
               placeholder="Search Members By Name"
               aria-label="Search Members"
             />

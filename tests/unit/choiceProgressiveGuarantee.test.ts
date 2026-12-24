@@ -5,8 +5,8 @@ import {
   minePrizeV5,
   roadProbabilityV5,
   roadSurvivesV5,
-} from '../../src/utils/choiceProgressiveGuarantee';
-import { ROAD_LADDERS_V4, RANDOM_SPACE } from '../../src/utils/diamondChoiceMath';
+} from '../helpers/choiceLaw/choiceProgressiveGuarantee';
+import { ROAD_LADDERS_V4, RANDOM_SPACE } from '../helpers/choiceLaw/diamondChoiceMath';
 describe('Progressive choice guarantee', () => {
   it.each([25, 50, 75])(
     'six-mine physical odds and every stopping expectation agree at stake %s',

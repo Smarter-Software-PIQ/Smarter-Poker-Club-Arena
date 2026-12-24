@@ -7,7 +7,8 @@
  * Run from server/ (local files only; nothing is read from or written to a database):
  *   npx tsx scripts/audited-node-option-replay.ts --job <job.json> --switch <switch-rows.json> \
  *     --arms <arm>=<option>[+<option>][,<arm>=...] --out <replay.jsonl> [--seeds 1,7,42] [--shard <i>/<n>]
- *     [--history <dir of part*.jsonl.gz>] [--bounty-asof <bounty-events.json>]
+ *     [--history <dir of part*.jsonl.gz> (--observer-boots <engine-boots.json> | --pooled-memory)]
+ *     [--bounty-asof <bounty-events.json>] [--pricing-asof <pricing.json>] [--runtime-settings <settings.json>]
  *
  * job.json (scripts/hvh48-audit-nodes.py writes it): {set, hands: [{hand: <ExtractedHand of
  * engine/HorseComplaintReplay>, nodes: [{ord, seat, street, k}]}]}. switch-rows.json: the rows of
@@ -26,6 +27,10 @@
  *    sandbox; the decision reads it with mind on, observeMind off, intent captured, real seat ids. <dir> holds the
  *    pull's part*.jsonl.gz (hand_history public columns; no hole cards). Each line then carries `facing` (people /
  *    horses / mixed, with each live opponent's record size in hands) and `memory` (as-of time, hands learned).
+ *    WHICH MEMORY (2026-12-21, src/benchmark/ReplayMemoryArm.ts): each decision reads the deciding Horse's own observer
+ *    view, restarted at every engine boot (--observer-boots), as the live worker does. The one memory of every history
+ *    hand that this script used before is asked for by name (--pooled-memory; the only choice for hands dealt before
+ *    the engine recorded its boots, 2026-11-21). meta.memory.arm says which; the scorer's row copies it.
  *    It is not the original worker request.
  *  - The base arm is the switch rows given, as the live holder would apply them: a style-switch row goes to the
  *    style options, a registered option row to the option set, an off-only option that a row holds on is set off
@@ -35,6 +40,13 @@
  *    live decision read: recorded on the node from 2026-12-10, rebuilt as of the decision for older nodes with
  *    --bounty-asof (src/benchmark/ReplayBountyAsOf.ts). With neither, the node is REFUSED (line.refused
  *    'bounty_figures_missing'): replayed without them it would run as a regular event. Every line says which (bounty).
+ *  - Pricing figures (2026-12-24): the committed prize pool, the due add-on pricing pool and chips, and the final pool
+ *    per chip are not on a recorded node; an option that prices a knockout head reads them and stands aside without
+ *    them. With --pricing-asof (src/benchmark/ReplayPricingAsOf.ts: the event row and the purchases counted before the
+ *    decision, one record per hand) they are computed by the engine's own functions and installed on every arm, and a
+ *    bounty-event node the file has no record of is REFUSED (line.refused 'pricing_figures_missing'). Without the
+ *    flag such a node replays as before and its line says pricing 'missing': a head option is inert on it, and the
+ *    end line counts them. Every bounty-event line says which (pricing).
  */
 import { createWriteStream, readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -70,8 +82,29 @@ import {
 } from '../src/engine/HorseStyleSwitch.js';
 import { replayReceiptKeep } from '../src/benchmark/ReplayArmReceipts.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
+import { ReplayPricingAsOf, installReplayPricing } from '../src/benchmark/ReplayPricingAsOf.js';
 import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
-import { bountyOptsAt } from '../src/benchmark/MemoryOnRealNodeReplay.js';
+import { noteReadersOf, perSeedRows } from '../src/benchmark/ReplayPerSeed.js';
+import * as HorseLogicNotes from '../src/engine/HorseLogic.js';
+import {
+  bountyOptsAt,
+  engineBootInstantsOf,
+  replayRuntimeSettingOpts,
+} from '../src/benchmark/MemoryOnRealNodeReplay.js';
+import {
+  ReplayObserverMemory,
+  composeObserverDecisionView,
+} from '../src/benchmark/ReplayObserverMemory.js';
+import { replayMemoryArmFor, replayMemoryArmStatement } from '../src/benchmark/ReplayMemoryArm.js';
+import {
+  installReplayPushFoldCharts,
+  installReplaySolverStore,
+  replayPhaseModeOpts,
+  replayPushFoldChartsFor,
+  replaySolverStoreFor,
+} from '../src/benchmark/ReplayLiveDecisionInputs.js';
+import type { GtoChartRow } from '../src/engine/GtoCharts.js';
+import type { GtoPostflopRow } from '../src/engine/GtoPostflop.js';
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => {
@@ -100,12 +133,29 @@ const rows = JSON.parse(readFileSync(need('switch'), 'utf8')) as {
   state: string;
 }[];
 const seeds = (opt('seeds') ?? '1,7,42').split(',').map(Number);
+// --notes <getter>OfLastDecision[,<getter>...] (2026-12-24): an option's own note of a decision. It adds `perSeed` to
+// every arm: one row per seed {seed, action, amount, notes: {<getter>: <note>}}, the node re-decided on that seed alone
+// and the notes read right after it (src/benchmark/ReplayPerSeed.ts). A note is written nowhere else: beside the tally
+// it would be the last seed's note only, and a reader would join one seed's owner to three seeds' answers (the pair
+// bar of 2026-12-24). scripts/option-pair-bar.ts reads the rows.
+const noteNames = (opt('notes') ?? '').split(',').filter(Boolean);
+const readNotes = noteNames.length
+  ? noteReadersOf(HorseLogicNotes as unknown as Record<string, unknown>, noteNames)
+  : null;
 const [shard, shards] = (opt('shard') ?? '0/1').split('/').map(Number);
 
 // REPLAY-V2: opponent memory as of each decision, from the retained public history.
 const historyDir = opt('history');
 let memory: AsOfOpponentMemory | null = null;
 let historyHands = 0;
+let observer: ReplayObserverMemory | null = null;
+const observerBoots = opt('observer-boots');
+const memoryArm = replayMemoryArmFor({
+  history: historyDir !== undefined,
+  pooled: args.includes('--pooled-memory'),
+  boots: observerBoots !== undefined,
+});
+console.error(replayMemoryArmStatement(memoryArm));
 if (historyDir) {
   const hands: HistoryHand[] = [];
   for (const f of readdirSync(historyDir)
@@ -120,6 +170,10 @@ if (historyDir) {
     }
   historyHands = hands.length;
   memory = new AsOfOpponentMemory(hands);
+  if (memoryArm === 'per-horse')
+    observer = new ReplayObserverMemory(hands, {
+      boots: engineBootInstantsOf(JSON.parse(readFileSync(observerBoots!, 'utf8'))),
+    });
   console.error(`history: ${hands.length} hands loaded from ${historyDir}`);
 }
 
@@ -167,11 +221,55 @@ for (const o of receiptKeep.unattributed)
     `note: the ledger names no receipt for ${o}; its rows keep only the receipt families`
   );
 
+// --runtime-settings: the published engine runtime settings (the game an option is confined to), as the worker reads them
+const settingsFile = opt('runtime-settings');
+const settingOpts = replayRuntimeSettingOpts(
+  settingsFile ? (JSON.parse(readFileSync(settingsFile, 'utf8')) as Record<string, number>) : null
+);
+
+// --solver-store: the open-node store a live Hold'em decision with nothing to call reads (ReplayLiveDecisionInputs.ts); a
+// memory-on job with a Hold'em hand refuses to run without it unless --no-solver-store says so by name.
+const solverFile = opt('solver-store');
+const solverStore = replaySolverStoreFor({
+  given: solverFile !== undefined,
+  holdem: job.hands.some((x) => x.hand.variant === 'nlh'),
+  memoryOn: memory !== null,
+  without: args.includes('--no-solver-store'),
+});
+if (solverFile) {
+  const bytes = readFileSync(solverFile);
+  installReplaySolverStore(
+    JSON.parse(
+      (solverFile.endsWith('.gz') ? gunzipSync(bytes) : bytes).toString('utf8')
+    ) as GtoPostflopRow[]
+  );
+}
+console.error(`solver open-node store: ${solverStore}`);
+
+// --push-fold-charts: the no-ante charts a short Hold'em stack answers from before the flop; the same rule by name
+const chartsFile = opt('push-fold-charts');
+const pushFoldCharts = replayPushFoldChartsFor({
+  given: chartsFile !== undefined,
+  holdem: job.hands.some((x) => x.hand.variant === 'nlh'),
+  memoryOn: memory !== null,
+  without: args.includes('--no-push-fold-charts'),
+});
+if (chartsFile) {
+  const bytes = readFileSync(chartsFile);
+  installReplayPushFoldCharts(
+    JSON.parse(
+      (chartsFile.endsWith('.gz') ? gunzipSync(bytes) : bytes).toString('utf8')
+    ) as GtoChartRow[]
+  );
+}
+console.error(`push/fold charts: ${pushFoldCharts}`);
+
 const brainOpts = (set: Record<string, 'on' | 'off'>, horseId: string) => ({
   ...styleSwitchBrainOpts(
     styleSwitchDecisionOpts(style as unknown as StyleSwitchStates, horseId, false)
   ),
   ...optionSwitchDecisionOpts(optionSwitchStatesFrom(set)),
+  ...settingOpts,
 });
 
 /** The engine action word of an action kind at this node (a wager facing nothing is a bet). */
@@ -187,18 +285,26 @@ out.write(
       ),
       set: job.set,
       seeds,
+      ...(noteNames.length ? { notes: noteNames } : {}),
       style,
       shard: `${shard}/${shards}`,
       memory: memory
         ? {
             on: true,
+            arm: memoryArm,
             historyHands,
             rule: 'as of the decision action time; settled hands only; never the hand itself',
           }
-        : { on: false },
+        : { on: false, arm: memoryArm },
       // what bounty-event nodes ran with: recorded figures always; 'asof' = rebuilt for older nodes (--bounty-asof);
       // a bounty node with neither is refused (line.refused), never run as a regular event
       bounty: opt('bounty-asof') ? 'asof' : 'recorded-only',
+      // the pricing figures of bounty-event nodes: 'asof' = installed from --pricing-asof (a node it has no record of
+      // is refused); 'recorded-only' = only what a node itself carries, so a head priced on them is inert elsewhere
+      pricing: opt('pricing-asof') ? 'asof' : 'recorded-only',
+      runtimeSettings: settingsFile ? 'published' : 'compiled',
+      solverStore,
+      pushFoldCharts,
     },
   }) + '\n'
 );
@@ -227,6 +333,12 @@ const bountySource = opt('bounty-asof')
   ? new ReplayBountyAsOf(JSON.parse(readFileSync(opt('bounty-asof')!, 'utf8')))
   : null;
 let bountyRefused = 0;
+// --pricing-asof <file>: the pricing figures of bounty-event nodes as of each decision (ReplayPricingAsOf).
+const pricingSource = opt('pricing-asof')
+  ? new ReplayPricingAsOf(JSON.parse(readFileSync(opt('pricing-asof')!, 'utf8')))
+  : null;
+let pricingRefused = 0;
+let pricingMissing = 0;
 for (const { hand, n, node, t } of work) {
   {
     const line: Record<string, unknown> = {
@@ -258,9 +370,12 @@ for (const { hand, n, node, t } of work) {
       ? bountyOptsAt(bountySource, hand, node, t ?? decisionTimeMs(node))
       : {};
     let bountyState: string | null = null;
+    let pricingState: string | null = null;
     if (node?.publicNode) {
       try {
-        bountyState = stateAt(hand, node, bountyOpts).bounty;
+        const probe = stateAt(hand, node, bountyOpts);
+        bountyState = probe.bounty;
+        pricingState = installReplayPricing(probe, pricingSource, hand.handId);
       } catch {
         bountyState = null;
       }
@@ -273,18 +388,65 @@ for (const { hand, n, node, t } of work) {
       done++;
       continue;
     }
+    if (pricingState && pricingState !== 'not_bounty') line.pricing = pricingState;
+    if (pricingState === 'missing') {
+      if (pricingSource) {
+        line.refused = 'pricing_figures_missing';
+        pricingRefused++;
+        out.write(JSON.stringify(line) + '\n');
+        done++;
+        continue;
+      }
+      pricingMissing++;
+    }
     for (const [arm, set] of Object.entries(arms)) {
       try {
         if (!node?.publicNode) throw new Error('no recorded public snapshot at this node');
         if (memory && t === null)
           throw new Error('no recorded action time at this node (memory on)');
         const st0 = stateAt(hand, node, bountyOpts);
+        installReplayPricing(st0, pricingSource, hand.handId);
         const st = memory ? withSeatIds(st0, hand) : st0;
         const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
+        // the memory this arm reads: the deciding Horse's own view composed as the live worker composes it, or the one
+        // pooled memory when it was asked for by name
+        const reads = !memory
+          ? null
+          : !observer
+            ? memory
+            : {
+                sandbox: composeObserverDecisionView(
+                  observer.viewAt(
+                    node.userId ?? '',
+                    {
+                      variant: hand.variant,
+                      tournament: !!hand.tournamentId,
+                      dealt: hand.players.length,
+                      publicMemoryDomain: hand.publicMemoryDomain ?? null,
+                    },
+                    t!,
+                    hand.handId
+                  ).sandbox,
+                  memory.sandbox,
+                  {
+                    seatedIds: st.gs.players.map((p) => p.user_id),
+                    variant: hand.variant,
+                    dealt: hand.players.length,
+                    actionHistory: (st.gs as { actionHistory?: unknown }).actionHistory,
+                    players: st.gs.players,
+                    bigBlind: Number(st.pn.bigBlind),
+                  }
+                ),
+              };
+        // a memory-on arm decides in the phase modes the live worker admits; memory off keeps the brain's own defaults
+        const decideOpts = {
+          ...brainOpts(set, node.userId ?? ''),
+          ...(memory ? replayPhaseModeOpts(st.gs as unknown as Record<string, unknown>) : {}),
+        };
         const run = (s: readonly number[]) =>
-          memory
-            ? replayAtWithMemory(memory, st, prof, s, brainOpts(set, node.userId ?? ''))
-            : replayAt(st, prof, s, brainOpts(set, node.userId ?? ''));
+          reads
+            ? replayAtWithMemory(reads, st, prof, s, decideOpts)
+            : replayAt(st, prof, s, decideOpts);
         const r = run(seeds);
         const kinds = Object.entries(r.kinds).sort((a, b) => b[1]! - a[1]!);
         let kind = kinds[0][0];
@@ -299,6 +461,16 @@ for (const { hand, n, node, t } of work) {
           refusal: false,
           receipts: Object.keys(r.receipts).filter(receiptKeep.keep),
           kinds: r.kinds,
+          ...(readNotes
+            ? {
+                perSeed: perSeedRows(run, seeds, readNotes).map((row) => ({
+                  seed: row.seed,
+                  action: word(row.kind, st.pn.toCall),
+                  amount: row.amountBb,
+                  notes: row.notes,
+                })),
+              }
+            : {}),
         };
       } catch (e) {
         errors++;
@@ -319,8 +491,12 @@ for (const { hand, n, node, t } of work) {
 }
 out.end(() => {
   console.error(
-    `done: ${done} nodes, ${errors} arm errors, ${bountyRefused} refused (bounty figures missing), ${Math.round((Date.now() - started) / 1000)} s`
+    `done: ${done} nodes, ${errors} arm errors, ${bountyRefused} refused (bounty figures missing), ${pricingRefused} refused (pricing figures missing), ${Math.round((Date.now() - started) / 1000)} s`
   );
+  if (pricingMissing > 0)
+    console.error(
+      `NOTE: ${pricingMissing} bounty-event node(s) replayed WITHOUT pricing figures (committed pool, due add-on pool, final pool per chip): an option that prices a knockout head on them is inert on these nodes. Give --pricing-asof <file> (src/benchmark/ReplayPricingAsOf.ts)`
+    );
   // The engine modules loaded above hold the process open; release them now
   // that the output is flushed, or this script never exits (ReplayProcessEnd).
   void releaseReplayProcess();

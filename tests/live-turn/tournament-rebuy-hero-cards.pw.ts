@@ -278,9 +278,19 @@ class TournamentEngine {
     }
   }
 
-  publish(hand: number, hero: HeroState, heroStack = 5000): void {
+  publish(hand: number, hero: HeroState, heroStack = 5000, heroToAct = false): void {
     this.seq += 1;
     this.state = snapshot(hand, hero, heroStack);
+    if (heroToAct) {
+      const at = Date.now();
+      Object.assign(this.state, {
+        current_player: PLAYER,
+        action_context: `hand-${hand}:preflop:hero`,
+        turn_start_time_ms: at,
+        turn_duration_ms: 30_000,
+        turn_deadline_ms: at + 30_000,
+      });
+    }
     this.all({ type: 'SNAPSHOT', tableId: TABLE, seq: this.seq, state: this.state });
   }
 }
@@ -902,3 +912,83 @@ test('a bust whose rebuy window has closed opens no offer and shows no cards', a
     engine.dispose();
   }
 });
+
+/* Dan 2026-12-23 (reversing 2026-12-21): "REMOVE THE DELAY THAT EXISTS WHEN
+   THE CARDS ARE BEING 'DEALT', CARDS ARE WAITING TO SHOW UNTIL THE ANIMATION
+   IS COMPLETED, REMOVE THAT DELAY AND SHOW THEM RIGHT AWAY LIKE IT USED TO BE
+   PLEASE." Verify on a regular table in every arrival order that the hero's
+   cards appear immediately without waiting for the deal animation to finish,
+   while the ghostly deal flight still plays. */
+for (const order of ['start first', 'snapshot first', 'cards first'] as const) {
+  test(`the hero's hand appears right away without waiting for the deal to complete (${order})`, async ({
+    page,
+  }) => {
+    test.skip(EXPECT_DEFECT, 'a different defect');
+    const fx: Fixture = {
+      rebuys: 0,
+      seats: [heroSeatRow(5000)],
+      eligibilityReads: 0,
+      hold: null,
+      holeCards: [],
+    };
+    const engine = await openTable(page, fx);
+    try {
+      await expectHolding(page, /king/, /queen/);
+      await page.evaluate(() => {
+        const log: { deal: boolean; hand: string[]; act: boolean; ghost: number }[] = [];
+        (window as any).dealFrames = log;
+        const seen = (el: Element) =>
+          (el as HTMLElement).checkVisibility({ opacityProperty: true, visibilityProperty: true });
+        const sample = () => {
+          const flight = document.querySelector('.arena-fx-pitch canvas, .deal-animation__card');
+          log.push({
+            deal: !!document.querySelector('.deal-animation'),
+            hand: Array.from(document.querySelectorAll('img'))
+              .filter((i) => /ace|three|\b3\b/i.test(i.alt) && seen(i))
+              .map((i) => i.alt),
+            act: Array.from(document.querySelectorAll('.action-panel--active button')).some(seen),
+            ghost: flight ? Number(getComputedStyle(flight).opacity) : 0,
+          });
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
+
+      if (order === 'cards first') engine.deal(201, AFTER_REBUY);
+      if (order === 'snapshot first') engine.publish(201, 'playing');
+      engine.handStarted(201);
+      if (order !== 'snapshot first') engine.publish(201, 'playing');
+      if (order !== 'cards first') engine.deal(201, AFTER_REBUY);
+      await page.waitForTimeout(400);
+      engine.publish(201, 'playing', 5000, true);
+
+      await expectHolding(page, /ace/, /three|3/);
+      await expect(page.locator('.action-panel--active button:enabled').first()).toBeVisible();
+      const frames: { deal: boolean; hand: string[]; act: boolean; ghost: number }[] =
+        await page.evaluate(() => (window as any).dealFrames);
+      const first = frames.findIndex((f) => f.deal);
+      const last = frames.map((f) => f.deal).lastIndexOf(true);
+      expect(first, 'the deal was played').toBeGreaterThanOrEqual(0);
+      expect(last - first, 'for more than an instant').toBeGreaterThan(5);
+      const duringDeal = frames.slice(first, last + 1);
+      expect(
+        duringDeal.some((f) => f.hand.length === 2),
+        'hero cards are visible without waiting for the deal animation to finish'
+      ).toBe(true);
+      expect(Math.max(...duringDeal.map((f) => f.ghost)), 'dealt cards stay ghostly').toBeLessThan(
+        0.4
+      );
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            (window as any).dealFrames.some(
+              (f: { hand: string[]; act: boolean }) => f.hand.length === 2 && f.act
+            )
+          )
+        )
+        .toBe(true);
+    } finally {
+      engine.dispose();
+    }
+  });
+}

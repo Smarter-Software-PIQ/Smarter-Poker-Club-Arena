@@ -3,6 +3,8 @@
   "compilerOptions": {
     "declaration": false,
     "declarationMap": false,
+    "sourceMap": false,
+    "removeComments": true,
     "isolatedModules": true
   },
   "exclude": [
@@ -45,6 +47,7 @@
     "src/benchmark/JointPolicyLeague.ts",
     "src/benchmark/LeagueChangedNodeTable.ts",
     "src/benchmark/MemoryOnRealNodeReplay.ts",
+    "src/benchmark/ReplayLiveDecisionInputs.ts",
     "src/benchmark/NearNutRiverFixture.ts",
     "src/benchmark/OmahaAdversarialStress.ts",
     "src/benchmark/OmahaEvidence.ts",
@@ -60,9 +63,12 @@
     "src/benchmark/RemainingVariantReferenceSpots.ts",
     "src/benchmark/ReplayArmReceipts.ts",
     "src/benchmark/ReplayBountyAsOf.ts",
+    "src/benchmark/ReplayObserverMemory.ts",
+    "src/benchmark/ReplayMemoryArm.ts",
     "src/benchmark/ReplayOpponentMemory.ts",
     "src/benchmark/ReplayStyleEvidenceArms.ts",
     "src/benchmark/ReplayEntryReadFloor.ts",
+    "src/benchmark/ReplayOneOpponentMemory.ts",
     "src/benchmark/RiverBluffLiveReport.ts",
     "src/benchmark/RiverValueDefenseLeague.ts",
     "src/benchmark/StyleReadLeagueField.ts",

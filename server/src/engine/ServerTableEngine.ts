@@ -34,7 +34,8 @@ import {
   isFixedLimitCapped,
 } from './BettingStructure.js';
 import type { GameState, SeatedPlayer } from '../types.js';
-import { loadSeatedPlayers, loadSeatHoldIdentity } from '../services/supabase.js';
+import { supabase, loadSeatedPlayers, loadSeatHoldIdentity } from '../services/supabase.js';
+import { invalidatePloLightningPostHumanDemandCache } from '../services/ploLightningPostHumanDemandCache.js';
 import type { SeatArrival } from './SeatArrivalDisplay.js';
 import { noteCashSeatCommitted, noteLoneHumanSeated } from '../cluster/cashSeatCommittedSignal.js';
 import { anonymousSeatName } from './presentation/anonymousSeat.js';
@@ -302,10 +303,18 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
    */
   public getLiveRosterStacks(): ReadonlyArray<{ userId: string; stack: number }> | null {
     if (!this.tableInfo) return null;
-    return this.rosterNotReplacedByArrivals().map((p) => ({
+    const seats = this.rosterNotReplacedByArrivals().map((p) => ({
       userId: p.user_id,
       stack: this.shownSeatStack(p),
     }));
+    // A player moved here sits as a committed arrival until the next hand
+    // adopts the roster. Their chips are on this table from the move.
+    if (this.isTournamentTable()) {
+      for (const a of this.seatArrivals.live(Date.now())) {
+        if (a.kind === 'seated') seats.push({ userId: a.user_id, stack: a.stack ?? 0 });
+      }
+    }
+    return seats;
   }
 
   /**
@@ -962,6 +971,9 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
       const seatedRow = committed.find((p) => p.user_id === userId);
       const seatedNow = Boolean(seatedRow);
       if (seatedNow) {
+        if (!this.isTournamentTable()) {
+          invalidatePloLightningPostHumanDemandCache(supabase);
+        }
         this.wakeWaitingForPlayers();
       }
       /* A GAME THAT FILLS ASKS FOR ITS LINE WHEN IT FILLS (Dan 2026-11-22): a

@@ -1,0 +1,211 @@
+{
+  "version": "refit-2026-12-08T06:00:00.000Z-2026-12-22T06:00:00.000Z",
+  "note": "The recent crowd's folds to the first wager of a heads-up NLH cash river against what the live table expects of the same bets, by the bettor's position, then position and line; people only (an answer by a Horse is never counted), each person counted once; read = the mix-of-people test passed, rho = the ratio read (else the parent's). scripts/ops/holdem-people-river-fold-recent-fit.mjs.",
+  "source": {
+    "from": "2026-12-08 17:24:27.47973+00",
+    "to": "2026-12-22 05:52:51.169502+00",
+    "handsRead": 22433,
+    "answersUsed": 266,
+    "liveTable": "v1-2026-11-27-people-cash-river"
+  },
+  "rule": {
+    "minPeople": 10,
+    "maxShare": 0.3,
+    "priorPeople": 10,
+    "standardErrors": 1
+  },
+  "cells": {
+    "river|ip": {
+      "people": 42,
+      "answers": 118,
+      "topShare": 0.118644,
+      "actual": 0.486961,
+      "expected": 0.501505,
+      "diff": -0.014543,
+      "se": 0.051396,
+      "diffNoTop": -0.022772,
+      "seNoTop": 0.051986,
+      "read": false,
+      "rho": 1
+    },
+    "river|ip|agg": {
+      "people": 33,
+      "answers": 61,
+      "topShare": 0.114754,
+      "actual": 0.429509,
+      "expected": 0.472473,
+      "diff": -0.042964,
+      "se": 0.075836,
+      "diffNoTop": -0.058501,
+      "seNoTop": 0.076584,
+      "read": false,
+      "rho": 1
+    },
+    "river|ip|chk": {
+      "people": 24,
+      "answers": 48,
+      "topShare": 0.125,
+      "actual": 0.638889,
+      "expected": 0.552663,
+      "diff": 0.086226,
+      "se": 0.068657,
+      "diffNoTop": 0.08408,
+      "seNoTop": 0.071675,
+      "read": true,
+      "rho": 1.110131
+    },
+    "river|ip|vsAgg": {
+      "people": 9,
+      "answers": 9,
+      "topShare": 0.111111,
+      "actual": 0.333333,
+      "expected": 0.421969,
+      "diff": -0.088636,
+      "se": 0.155247,
+      "diffNoTop": -0.049901,
+      "seNoTop": 0.170466,
+      "read": false,
+      "rho": 1
+    },
+    "river|oop": {
+      "people": 45,
+      "answers": 148,
+      "topShare": 0.081081,
+      "actual": 0.392169,
+      "expected": 0.495597,
+      "diff": -0.103428,
+      "se": 0.052066,
+      "diffNoTop": -0.097947,
+      "seNoTop": 0.052967,
+      "read": true,
+      "rho": 0.829251
+    },
+    "river|oop|agg": {
+      "people": 38,
+      "answers": 92,
+      "topShare": 0.097826,
+      "actual": 0.464432,
+      "expected": 0.365199,
+      "diff": 0.099233,
+      "se": 0.062207,
+      "diffNoTop": 0.107288,
+      "seNoTop": 0.063374,
+      "read": true,
+      "rho": 1.007635
+    },
+    "river|oop|chk": {
+      "people": 31,
+      "answers": 52,
+      "topShare": 0.096154,
+      "actual": 0.223118,
+      "expected": 0.477694,
+      "diff": -0.254575,
+      "se": 0.065817,
+      "diffNoTop": -0.248763,
+      "seNoTop": 0.067783,
+      "read": true,
+      "rho": 0.495109
+    },
+    "river|oop|vsAgg": {
+      "people": 4,
+      "answers": 4,
+      "topShare": 0.25,
+      "actual": 0.5,
+      "expected": 0.413242,
+      "diff": 0.086758,
+      "se": 0.298714,
+      "diffNoTop": 0.257491,
+      "seNoTop": 0.346642,
+      "read": false,
+      "rho": 0.829251
+    }
+  },
+  "pools": [
+    {
+      "what": "size of the bet, share of the pot",
+      "unit": "fold share minus what the table expects, each person once",
+      "groups": [
+        {
+          "name": "<40",
+          "n": 40,
+          "people": 24,
+          "mean": -0.014854,
+          "se": 0.084336
+        },
+        {
+          "name": "40-70",
+          "n": 133,
+          "people": 44,
+          "mean": -0.047652,
+          "se": 0.052936
+        },
+        {
+          "name": "70-110",
+          "n": 86,
+          "people": 37,
+          "mean": -0.045783,
+          "se": 0.063523
+        },
+        {
+          "name": ">110",
+          "n": 7,
+          "people": 6,
+          "mean": 0.184108,
+          "se": 0.193736
+        }
+      ],
+      "chi2": 1.42,
+      "df": 3,
+      "p": 0.701,
+      "pooled": true
+    },
+    {
+      "what": "the bettor's position after a checked turn",
+      "unit": "fold share minus what the live table alone expects, each person once",
+      "groups": [
+        {
+          "name": "in position",
+          "n": 48,
+          "people": 24,
+          "mean": 0.086226,
+          "se": 0.068657
+        },
+        {
+          "name": "out of position",
+          "n": 52,
+          "people": 31,
+          "mean": -0.352936,
+          "se": 0.066053
+        }
+      ],
+      "chi2": 21.25,
+      "df": 1,
+      "p": 0,
+      "pooled": false
+    },
+    {
+      "what": "line of the bettor out of position",
+      "unit": "fold share minus what the live table alone expects, each person once",
+      "groups": [
+        {
+          "name": "bet the turn",
+          "n": 92,
+          "people": 38,
+          "mean": 0.024036,
+          "se": 0.062383
+        },
+        {
+          "name": "turn checked",
+          "n": 52,
+          "people": 31,
+          "mean": -0.352936,
+          "se": 0.066053
+        }
+      ],
+      "chi2": 17.22,
+      "df": 1,
+      "p": 0,
+      "pooled": false
+    }
+  ]
+}

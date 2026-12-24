@@ -3153,6 +3153,69 @@
         "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
       ],
       "liveVerdict": "Read 2026-12-17 10:20 PM Chicago: 2 rows of public.commander_cash_transactions carry a [MEMBER:<uuid>] tag; the backfill is idempotent (it skips tagged rows), so a replay would change nothing."
+    },
+    {
+      "version": "20261221122017",
+      "name": "home_game_confirmation_epoch",
+      "file": "supabase/migrations/20261221122017_home_game_confirmation_epoch.sql",
+      "md5": "af92ee615368afc9c58ced13eef4ccf5",
+      "appliedToProductionAt": "2026-12-21T12:20:17Z",
+      "recoveredOn": "2026-12-21",
+      "recoveredFrom": "World Hub protected main, supabase/migrations/20261221122017_home_game_confirmation_epoch.sql, byte for byte; md5 af92ee615368afc9c58ced13eef4ccf5 equals public.fn_ca_migration_text('20261221122017').md5 and md5(array_to_string(supabase_migrations.schema_migrations.statements, chr(10))) read from production 2026-12-22 02:40 UTC",
+      "issue": "Home Games (World Hub): installed through the Supabase management API migration endpoint from World Hub, whose main holds the file. Recorded here so this repository can describe the installed chain of smarter_private.hg_filter_alert: without it the pre-image check reads the 2026-12-17 post-image b7a4ba69 as current and refuses the next Home Games edit (pull request #13942). Nothing is replayed.",
+      "refusedBy": [
+        "a-migration-proves-its-functions-before-commit: smarter_private.hg_filter_alert is redefined without a conforming probe block",
+        "installed through the Supabase management API before any Club Arena pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-22 02:40 UTC (8:40 PM Chicago, Dec 21): production holds this version under this name with this md5. The body it installed for smarter_private.hg_filter_alert(public.notifications) was replaced 15 minutes later by 20261221123546, whose post-image b2af59b5230054171f3d42932785611f is what production returns now; anon and authenticated hold no EXECUTE on it (has_function_privilege false for both). The missing probe protects nothing after the fact: the function is live and its successor file probes it."
+    },
+    {
+      "version": "20261221122022",
+      "name": "home_game_health_window",
+      "file": "supabase/migrations/20261221122022_home_game_health_window.sql",
+      "md5": "607e368f5233a5594bb7e83c3c550ef7",
+      "appliedToProductionAt": "2026-12-21T12:20:22Z",
+      "recoveredOn": "2026-12-21",
+      "recoveredFrom": "World Hub protected main, supabase/migrations/20261221122022_home_game_health_window.sql, byte for byte; md5 607e368f5233a5594bb7e83c3c550ef7 equals public.fn_ca_migration_text('20261221122022').md5 and md5(array_to_string(supabase_migrations.schema_migrations.statements, chr(10))) read from production 2026-12-22 02:40 UTC",
+      "issue": "Home Games (World Hub): installed through the Supabase management API migration endpoint from World Hub, whose main holds the file. Recorded here so this repository can describe the installed chain of smarter_private.hg_filter_alert: without it the pre-image check reads the 2026-12-17 post-image b7a4ba69 as current and refuses the next Home Games edit (pull request #13942). Nothing is replayed.",
+      "refusedBy": [
+        "installed through the Supabase management API before any Club Arena pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-22 02:40 UTC (8:40 PM Chicago, Dec 21): production holds this version under this name with this md5. Recorded with its two neighbours so the three World Hub Home Games files of 2026-12-21 are described together; it does not define smarter_private.hg_filter_alert."
+    },
+    {
+      "version": "20261221123546",
+      "name": "home_game_alert_room_clock",
+      "file": "supabase/migrations/20261221123546_home_game_alert_room_clock.sql",
+      "md5": "ab89775ecd05ddb20d80c9c3d5fd3d70",
+      "appliedToProductionAt": "2026-12-21T12:35:46Z",
+      "recoveredOn": "2026-12-21",
+      "recoveredFrom": "World Hub protected main, supabase/migrations/20261221123546_home_game_alert_room_clock.sql, byte for byte; md5 ab89775ecd05ddb20d80c9c3d5fd3d70 equals public.fn_ca_migration_text('20261221123546').md5 and md5(array_to_string(supabase_migrations.schema_migrations.statements, chr(10))) read from production 2026-12-22 02:40 UTC",
+      "issue": "Home Games (World Hub): installed through the Supabase management API migration endpoint from World Hub, whose main holds the file. Recorded here so this repository can describe the installed chain of smarter_private.hg_filter_alert: without it the pre-image check reads the 2026-12-17 post-image b7a4ba69 as current and refuses the next Home Games edit (pull request #13942). Nothing is replayed.",
+      "refusedBy": [
+        "installed through the Supabase management API before any Club Arena pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-22 02:40 UTC (8:40 PM Chicago, Dec 21): production holds this version under this name with this md5. md5(pg_get_functiondef) is b2af59b5230054171f3d42932785611f for smarter_private.hg_filter_alert(public.notifications), 30bb52dd3a52512d4d5b8ef8b7433758 for smarter_private.hg_match_due() and 19eb0c663b5a165db056784a5a418fa7 for smarter_private.hg_match_eligible(uuid,uuid,text): exactly the three post-images the file declares. anon and authenticated hold no EXECUTE on hg_filter_alert."
+    },
+    {
+      "version": "20261224141724",
+      "name": "terms_revision_dec24_is_accepted",
+      "file": "supabase/migrations/20261224141724_terms_revision_dec24_is_accepted.sql",
+      "md5": "00b98e80a6faf9a93b766f3f40717247",
+      "appliedToProductionAt": "2026-12-24T14:17:24Z",
+      "recoveredOn": "2026-12-24",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261224141724 joined by newline, md5 00b98e80a6faf9a93b766f3f40717247, equal to the committed file bytes and to public.fn_ca_migration_text('20261224141724').md5",
+      "issue": "Players were locked out at the Club Arena terms: the published client asked for 2026-12-24-8dec828dc0465029 and the database refused it. This was applied directly to production at 8:17 AM Chicago and no repository carried it. The merged file for the same change, 20261224105002, was never sent (files ahead of it were refused); its function body is identical (prosrc md5 e890472ff9fa4b407674fd5f231265e8), so it is retired to supabase/retired-unapplied. Nothing is replayed.",
+      "refusedBy": [
+        "applied directly to production before any pull request; recorded so the applier never replays it"
+      ],
+      "postImages": [
+        {
+          "function": "public.fn_ca_accept_terms_revision(uuid,text)",
+          "md5": "4344d4b2bbec7c64f419faa8b37afeda"
+        }
+      ],
+      "liveVerdict": "Read 2026-12-24 8:26 AM Chicago: public.fn_ca_accept_terms_revision(uuid,text) has definition md5 4344d4b2bbec7c64f419faa8b37afeda, accepts 2026-12-24-8dec828dc0465029 as current and 2026-12-23-18f2aacce0a36ac0 as previous, is owned by postgres, and its ACL is postgres and service_role only. Players have been accepting the December 24 terms since 8:17 AM."
     }
   ]
 }

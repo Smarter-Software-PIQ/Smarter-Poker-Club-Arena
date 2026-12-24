@@ -26,7 +26,6 @@
     "fn_wheel_spin",
     "fn_wheel_history",
     "fn_wheel_set_config",
-    "fn_wheel_activate_segments",
     "fn_wheel_metrics"
   ]
 }

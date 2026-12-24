@@ -101,3 +101,13 @@ Speed (compiled build, `plo-lead7-01TLQer8/flop-pp/src/speedc.mjs`; the audited 
 
 - Replay: fixed 0; newlyWrong 0; changed 17; unchanged 2680; unjudged 17; set PLO-hand-audit-2026-11-20-to-24; scorer 5302af2ab3e; source placed verdict-only; arm pc vs off; replayed 2697 of 2697
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer 5302af2ab3e; source placed verdict-only; arm pc vs off; replayed 869 of 869
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: no opponent memory at all.
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 346 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 355 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 334 are the same, 12 disappear, 21 appear, 0 become another action.
+- Chips against people per changed decision, from the decision on: +4.1 +/- 4.8 bb (n 247) then, +4.2 +/- 4.7 bb (n 250) now; without the most frequent person +0.2 +/- 3.3 bb (n 64) then, +0.7 +/- 3.3 bb (n 68) now; against Horses +1.4 +/- 2.5 bb (n 105) now.
+- Against no opponent memory at all (Nov 28 to Dec 21): 317 changes without memory, 223 with what a live Horse holds, 201 the same.
+- Finding: **RESTATE**. Without memory it changed more: the numbers of the audited replay overstate how often it acts. The sign holds; the value is not distinguishable from zero.

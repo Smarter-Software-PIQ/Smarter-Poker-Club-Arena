@@ -90,3 +90,12 @@ Live in PLO5 since 2026-11-28 23:34Z (flush receipts to 2026-11-29 20:20Z): `oma
 - Replay: fixed 0; newlyWrong 0; changed 1; unchanged 868; unjudged 1; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer fb71286dad8; source placed verdict-only; arm O vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 2; unchanged 2695; unjudged 2; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm O vs off; replayed 2697 of 2697
 - Note (2026-11-28): arm O = omahaPeoplePriorCountsHiddenBets + omahaTurnFacingBetPriorIsLineSplit + omahaHiddenBetsArePricedAsGiveUps + this option on the live switch rows of 2026-11-28 07:24Z (omahaFlopPressureCapIsPriced on), opponent memory off; the arm without this option (S) gives the same two rows, so the audited sets hold no decision this option changes with memory off: the bar (fixed >= 2 x newly wrong) is met trivially and says nothing. The leak is memory-driven; the evidence is the memory-on real-node replay and the fixed-harness grades above.
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: one pooled memory of every people hand before the decision, whichever Horse decides (no live Horse holds it).
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 63 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 62 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 57 are the same, 6 disappear, 5 appear, 0 become another action.
+- Chips against people per changed decision, from the decision on: -2.3 +/- 1.1 bb (n 27) then, -2.3 +/- 1.1 bb (n 27) now; without the most frequent person -5.1 +/- 1.5 bb (n 11) then, -4.7 +/- 1.6 bb (n 11) now; against Horses -0.2 +/- 3.1 bb (n 35) now.
+- Finding: **STANDS**. The over-fold it answers came from the preflop band read out of the opponent's memory; the band, and the option's changes, are still there with the thin memory a live Horse holds. The changes are fold to call and read slightly negative in chips under both memories (WATCH, not a memory question).

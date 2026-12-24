@@ -1,4 +1,5 @@
 import OFFLINE_POKER_AVATAR from '../../assets/offline-poker-avatar.webp?inline';
+import { SEAT_AVATAR_PX, SEAT_AVATAR_PX_HERO } from './seatAvatarSize';
 import { TableEffect } from '../motion/TableEffect';
 import { SharedSeatObserver } from '../../lib/sharedSeatPresentation';
 import { TableAnimationClock } from './tableAnimationClock';
@@ -549,7 +550,9 @@ export interface SeatSlotProps {
    * new hand's deal is scheduled until its 700 ms button beat ends and the
    * deal begins. The seat's cards are hidden for that beat, so they arrive
    * with the deal instead of showing first and then blinking out when the
-   * deal restarts them from invisible. Only a Lightning room passes it.
+   * deal restarts them from invisible. A Lightning room passes it for every
+   * seat; since 2026-12-21 every table passes it for the hero until the deal
+   * has completed.
    */
   dealPending?: boolean;
   /**
@@ -709,9 +712,6 @@ function formatStackAsBB(stack: number, bigBlind: number): string {
  * re-exported here so the `table` barrel keeps the same public surface.
  */
 export { bustArtGain, BUST_ART_GAIN };
-
-const SEAT_AVATAR_PX = 84;
-const SEAT_AVATAR_PX_HERO = 112;
 
 /** Returns CSS class for stack depth color coding */
 function getStackDepthClass(stack: number, bigBlind: number): string {

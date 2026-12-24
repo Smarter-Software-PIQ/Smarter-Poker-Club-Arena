@@ -26,6 +26,13 @@ import { describe, expect, it } from 'vitest';
 // definition in supabase/migrations reads horse identity, a readiness
 // recognition naming that exact signature must exist at the same or a later
 // version. A definition that drops the horse read needs nothing.
+//
+// A PATCH IS A DEFINITION TOO (2026-12-24, row 463404). 20261223142320 (#14159)
+// put a horse read into fn_lightning_integrity_scan by editing its installed
+// text and running EXECUTE, with no CREATE FUNCTION to find, so this law passed
+// and readiness went false again. A DO block that takes a function's text by its
+// signature, runs EXECUTE and mentions horse identity now counts as a
+// definition that reads it.
 
 const root = resolve(__dirname, '../..');
 const dir = resolve(root, 'supabase/migrations');
@@ -52,6 +59,21 @@ function latestDefinitions(): Map<string, Definition> {
       if (end < 0) continue;
       const body = stripComments(sql.slice(start, end));
       latest.set(name, { file, readsHorse: HORSE.test(body) });
+    }
+    for (const [, , block] of sql.matchAll(/\bDO\s+(\$[A-Za-z_]*\$)([\s\S]*?)\1/gi)) {
+      // A block that only tests for a horse read (`~ 'is_horse'`) does not add one.
+      const code = stripComments(block)
+        .replace(/~\*?\s*'[^']*'/g, '')
+        .replace(/RAISE\s+EXCEPTION\s+'(?:[^']|'')*'/gi, '');
+      if (
+        !/pg_get_functiondef/i.test(code) ||
+        !/\bEXECUTE\s+(?!')\w/i.test(code) ||
+        !HORSE.test(code)
+      )
+        continue;
+      if (code.includes('fn_lightning_rollout_readiness')) continue;
+      for (const m of code.matchAll(/'public\.(fn_lightning_[a-z0-9_]+)\(/g))
+        latest.set(m[1], { file, readsHorse: true });
     }
     for (const m of sql.matchAll(
       /DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?public\.(fn_lightning_[a-z0-9_]+)/gi
@@ -82,6 +104,7 @@ describe('a horse-reading Lightning function is recognised by readiness (row 371
     const names = horseReaders.map(([name]) => name);
     expect(names).toContain('fn_lightning_auto_rebuy');
     expect(names).toContain('fn_lightning_horse_admit_paced');
+    expect(names, 'a function patched through EXECUTE').toContain('fn_lightning_integrity_scan');
   });
 
   it('every latest horse-reading definition has a readiness recognition at or after it', () => {

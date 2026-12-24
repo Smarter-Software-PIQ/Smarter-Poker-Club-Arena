@@ -1,3 +1,4 @@
+import { ADD_ON_BREAK_MS, addOnBreakMs } from '../../../server/src/tournament/addOnBreakLength';
 import { readTournamentStandings } from '../../services/readTournamentStandings';
 import { STANDINGS_TTL_CACHE_MS } from '../../services/tournamentStandingsCache';
 import { maintenanceClockFrozen } from '../../utils/maintenanceLevelClock';
@@ -772,9 +773,9 @@ function fmtChips(n: number): string {
  * there is no clock to show yet. As TournamentClock does, a stamped end still
  * in the future counts on its own.
  *
- * The add-on break is not a column: it is the final `addon_break_minutes`
- * (1 to 10, default 1) of the persisted add-on window, exactly the arithmetic
- * TournamentManagerBase.addOnBreakStartMs uses to schedule it.
+ * The add-on break is not a column: it is the end of the persisted add-on
+ * window, 60 or 90 seconds long (server addOnBreakLength.ts). A Free Buy's longer
+ * early offer is not a break.
  */
 type HudPause =
   | { kind: 'none' }
@@ -792,9 +793,9 @@ function hudPause(row: Tournament, nowMs: number): HudPause {
   if (
     addOnStarts !== null &&
     addOnEnds !== null &&
-    !(row.addon_from_start === true && addOnEnds - addOnStarts > 60_000) &&
+    !(row.addon_from_start === true && addOnEnds - addOnStarts > ADD_ON_BREAK_MS) &&
     nowMs < addOnEnds &&
-    nowMs >= Math.max(addOnStarts, addOnEnds - 60_000)
+    nowMs >= Math.max(addOnStarts, addOnEnds - addOnBreakMs(row))
   ) {
     return { kind: 'addon', endsAtMs: addOnEnds };
   }
@@ -2204,7 +2205,13 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   const shownPlayers =
     playersRemaining !== undefined
       ? playersRemaining
-      : (freshEngineHud?.playersRemaining ?? fieldNow?.remaining ?? undefined);
+      : /* PLAYERS LEFT IS THE RECORDED FIELD (2026-12-22). An engine build that
+           counts chairs loses every player a table break is moving, and near the
+           bubble that said "In The Money" with 134 in and 126 paid. Its number is
+           used only when the engine says it is the recorded field. */
+        ((freshEngineHud?.playersRecorded === true ? freshEngineHud.playersRemaining : undefined) ??
+        fieldNow?.remaining ??
+        undefined);
   const engineOrFieldAvg =
     freshEngineHud?.averageStack !== undefined
       ? Math.trunc(freshEngineHud.averageStack)

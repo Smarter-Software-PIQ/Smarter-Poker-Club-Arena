@@ -1,4 +1,41 @@
 {
+  "promoPlainWordsAudit20261222": {
+    "reason": "Owner request 2026-12-22 (docs/changelog/2026-12-22-promo-chip-rules-in-plain-words.md): the promo cashout refusal is reworded in plain language. The two tests change only the expected sentences for the fees still to pay (175.00 and 75.00, same figures). No amount, refusal code, retry, receipt or other financial assertion changed.",
+    "verification": "Each diff was read in full and both files pass on these bytes. Source identity only, not financial execution or production proof.",
+    "changes": [
+      {
+        "path": "tests/unit/CashoutRequestModal.test.tsx",
+        "previousSHA256": "4fb4bf2887dfea6aa387de9dea9af3d8f33cf79a1864ae0c8af42e46190c321d",
+        "currentSHA256": "2a6167a97bf26947ced88e03a7a3e12260e2f22cc38458846918051fd82473e7"
+      },
+      {
+        "path": "tests/unit/CashoutService.test.ts",
+        "previousSHA256": "c251a15742bdd4eedc0a0c34d02697710c960a8a7b5f5c97ea70e51bbb7f6232",
+        "currentSHA256": "1360c7235d5729f033c472167effb2c0daeaacca1df34d2b22de8420ac9bb99a"
+      }
+    ]
+  },
+  "cashierHardeningAudit20261222": {
+    "reason": "Review of additive test changes for the 2026-12-22 Cashier hardening. The weekly statements bus mock and the two query mocks gain methods the pages now call (subscribeDebounced, range). The cashout acknowledgment file gains two cases for the in-flight signal. No existing assertion, receipt, idempotency or escrow expectation is changed or removed.",
+    "verification": "Each diff was read in full. The three files pass in the pre-push run on these bytes. Source identity only, not financial execution or production proof.",
+    "changes": [
+      {
+        "path": "tests/cashier-weekly-statements.test.tsx",
+        "previousSHA256": "c387275458e342eaac86fe3395997fe3641d27cf1fccb5dd7f0998aec83f2217",
+        "currentSHA256": "44e0a3fe2e9942660c8f725e72d263121e41784c780b764c19ec1963690e3497"
+      },
+      {
+        "path": "tests/components/agent-dashboard-durable-transfers.test.tsx",
+        "previousSHA256": "ca3aba71ebd2d303863c9b9e0adbd165c7d967474e7dc9630e1e66ab3b881f69",
+        "currentSHA256": "8a1696165805e78f7cd94167ebdf3c0eedf902ede234c6e072db7e6ffe7644b6"
+      },
+      {
+        "path": "tests/components/cashout-own-event-acknowledgment.test.tsx",
+        "previousSHA256": "1755de4f15bd49984533911a5f87d028c6c6285e1488ffb208fed20b217ed98a",
+        "currentSHA256": "23de79e53bdba5f921d3491f6958cdf6f7fc724f28d4e386829d37af4de40ba7"
+      }
+    ]
+  },
   "cashierRefusalReceiptAudit20261220": {
     "reason": "Review of final send refusals. The dashboard test now separates read-only receipt lookup from payments. Deferred response, remount, malformed success, double click and original operation key assertions remain. It also checks a single receipt read of the same key.",
     "verification": "Both dashboard flows and canonical wallet paths passed in 30 focused cases.",
@@ -353,7 +390,7 @@
     "tests/unit/CreditRequestLegacyCaller.test.ts": "ef6f8458a54ce3b5e646d831c176f279456e8f59598616e20dbb3a9dbc7f2e7b",
     "tests/unit/CreditRequestService.test.ts": "47bc48d13b54901999a6a58b36a93edb79e4f2d057427a4a6d622ff009d7c0c3",
     "tests/components/agent-cashout-scope.test.tsx": "484ae14aa62097510dc63f5c65f837ce764c7bb20adc053e55d3db533d11755a",
-    "tests/unit/CashoutService.test.ts": "c251a15742bdd4eedc0a0c34d02697710c960a8a7b5f5c97ea70e51bbb7f6232",
+    "tests/unit/CashoutService.test.ts": "1360c7235d5729f033c472167effb2c0daeaacca1df34d2b22de8420ac9bb99a",
     "tests/config/roleScopedCashier.test.ts": "4c1261902ba3556b08f1857474fc0030cd4612cdb50c86120a5dbdb0b6aaf074",
     "tests/cashout-escrow-flow.test.ts": "82cf6befded61d5d6d1d4cc5163373983d14900e8c3679a1378c0f2924318eaf",
     "tests/fixtures/cashier-document-authority/captured-legacy-route-catalog.json": "edef6d6318f142277069de1fead9cbfe8ea732cc5d774987d8f4894bdc06807f",
@@ -363,8 +400,8 @@
     "tests/fixtures/cashier-document-authority/regression.sql": "77f954697140fd4cb0d04076da422a7a99ec70a47a20e938571bf4ceab565517",
     "tests/fixtures/cashier-document-authority/captured-manual-writers.json": "70645c393822b197621f4f8ff7313deb99578c33b21c76850fe9422ef5d4c484",
     "tests/helpers/cashoutV2Receipt.ts": "db760aae934fbae5c3b14c5e1bd5ca2011bf9a1dd7d0f294d90684e9ff18d20a",
-    "tests/components/agent-dashboard-durable-transfers.test.tsx": "ca3aba71ebd2d303863c9b9e0adbd165c7d967474e7dc9630e1e66ab3b881f69",
-    "tests/unit/CashoutRequestModal.test.tsx": "4fb4bf2887dfea6aa387de9dea9af3d8f33cf79a1864ae0c8af42e46190c321d",
+    "tests/components/agent-dashboard-durable-transfers.test.tsx": "8a1696165805e78f7cd94167ebdf3c0eedf902ede234c6e072db7e6ffe7644b6",
+    "tests/unit/CashoutRequestModal.test.tsx": "2a6167a97bf26947ced88e03a7a3e12260e2f22cc38458846918051fd82473e7",
     "tests/fixtures/cashier-document-authority/README.md": "fe65d50c5ed2aa2507e0ed8cc1149c4c9dbcc12d55cca1822352c4aa05ec8580",
     "tests/fixtures/cashier-document-authority/captured-cashier-catalog.json": "4037cbccb52b206a4f1a1b158b055cb7cc8819cd14241d0becb74127819328c2",
     "tests/unit/CashoutOperation.test.ts": "ae28da4c627e0ecf78a3d8308f0ce0316d8f34be31efa2d486f86abd989957ea",
@@ -374,7 +411,7 @@
     "tests/fixtures/correction-document-authority/captured-references.json": "60b794f91a5d726c9302856a220b193eae52fbd95dc1e15ad4b95b312b092479",
     "tests/fixtures/correction-document-authority/captured-union-party.json": "9bc97fef36c4e3e3ec2766cb3596764513bb20fd8bce78e5fa1ee87337bb86f7",
     "tests/fixtures/correction-document-authority/regression.sql": "f70b287534ee6024469629a18fd38cb4074f528e906808c5bf6ebdb1464091f1",
-    "tests/cashier-weekly-statements.test.tsx": "c387275458e342eaac86fe3395997fe3641d27cf1fccb5dd7f0998aec83f2217",
+    "tests/cashier-weekly-statements.test.tsx": "44e0a3fe2e9942660c8f725e72d263121e41784c780b764c19ec1963690e3497",
     "tests/helpers/clubWeeklyStatement.ts": "7061277bbc67933e1aba5bcd76ebd3cd4fec241ffe9545c39e0b0f10806b2d21",
     "tests/unit/ClubWeeklyAccountingReader.test.ts": "46ac23883e61d38e4b3a3b4289d35f0bad1a5153b1292500e98af305a49f7063",
     "tests/unit/FinancialExportService.test.ts": "a3870a8c151e21c7917687b6953dcd3d51cf82cc03071c655674111ad9556c16",
@@ -396,7 +433,7 @@
     "tests/helpers/accountingObservation.ts": "9dba06d97c2f9cce2356fa8c6800ff9a07e4618ea2028370a278b4820b6199f6",
     "tests/components/FinancialAlertsExport.test.tsx": "8863dfb7e552fdf23d4e8e00eefce37b16f3cfbf1eb1858f9db9274b1f987d80",
     "tests/components/cashier-cashout-generations.test.tsx": "59a5713cda117104b0a95c621acb9535fceac1edeb347392c8c301a8b168b9dc",
-    "tests/components/cashout-own-event-acknowledgment.test.tsx": "1755de4f15bd49984533911a5f87d028c6c6285e1488ffb208fed20b217ed98a",
+    "tests/components/cashout-own-event-acknowledgment.test.tsx": "23de79e53bdba5f921d3491f6958cdf6f7fc724f28d4e386829d37af4de40ba7",
     "tests/unit/FinancialAlertServiceRead.test.ts": "2e9f47a08edbc96afb48d026dbec4fdf55b12a07bcb1f8cbc924af3b13ff4934",
     "tests/unit/discardedErrorReadRatchet.test.ts": "d6b62da2db1582e52323f8c04b8a2f115667fdd39195c975d6441ee6846a8d61",
     "tests/fixtures/correction-writer-authority/README.md": "9ac3f0c9954e25e93d357df32611e4cc08dd40d6b7a81df68537481a27c1a4b2",

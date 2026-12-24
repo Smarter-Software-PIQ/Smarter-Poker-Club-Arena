@@ -12,6 +12,7 @@ import {
   type HorsePublicMemoryDomain,
 } from '../../engine/HorsePublicMemoryDomain.js';
 import { readExactHorseOpponentProfiles } from '../HorseExactOpponentMemory.js';
+import { invalidateExactHorseOpponentProfilesCache } from '../horseExactOpponentProfilesCache.js';
 import { publicHandStatsFrame } from '../../engine/presentation/publicHandStats.js';
 import {
   admitCompletedHandExactRead,
@@ -31,6 +32,7 @@ import { memoryVariant, type DurableOpponentProfile } from '../../engine/HorseOp
  */
 
 import { supabase } from './client.js';
+import { runInBackgroundDbLane } from './backgroundDatabaseBulkhead.js';
 import { bindToProcessRoot } from './dataActorContext.js';
 import { isOpponentMemoryBusyRefusal, reportError, reportThrottled } from '../errorReporter.js';
 import {
@@ -62,6 +64,7 @@ import {
 } from '../horseAcceptedRoster/acceptance.js';
 import type { ReturnedRosterTransport } from '../horseAcceptedRoster/contract.js';
 import { anonymousHandRoster } from '../../engine/presentation/anonymousSeat.js';
+import { peekTournamentBrainContext } from '../TournamentBrainContext.js';
 
 /**
  * A RETAINED HAND THE DOOR REFUSES FROM DURABLE STATE (2026-09-29).
@@ -273,7 +276,10 @@ export async function resumeRetainedHandSubmission(
     throw new Error('retained_hand_submission_receipt_unproven');
   // HVH2D-EXE-002: the one call whose transaction committed the retained
   // hand counts it; a later call answers financial_handoff false.
-  if (data.financial_handoff === true) countHandedOffHandMemoryDomain(data.submission_id);
+  if (data.financial_handoff === true) {
+    invalidateExactHorseOpponentProfilesCache();
+    countHandedOffHandMemoryDomain(data.submission_id);
+  }
   // Recovery has already settled the original request. Read its immutable
   // terminal once; do not repeat settlement or any opponent-memory learning.
   try {
@@ -505,6 +511,35 @@ export interface TournamentStackProof {
 export const HAND_COMMIT_RETRY_DELAYS_MS: readonly number[] = Object.freeze([
   200, 400, 800, 1_600, 3_000, 5_000, 5_000, 5_000, 5_000, 5_000, 5_000, 5_000,
 ]);
+
+/**
+ * How long a hand save the database CONFIRMED it rolled back keeps asking
+ * (2026-12-24). The envelope proves nothing was written, so each attempt is the
+ * same request run again, never a second write.
+ *
+ * Two waits (250 ms and 1 s) were not enough. On 2026-12-24 04:13 UTC a one-off
+ * script held a club row for seven seconds; saves in that club deadlocked on it
+ * three times inside four seconds, two tables were killed, and because an
+ * unproved hand can only be settled by a new tournament generation the whole
+ * 100 Chip Mystery Bounty stopped for about a minute.
+ *
+ * `fn_ca_writer_lock_sentinel` ends a session that blocks live play once it is
+ * 15 seconds old and looks every 5 seconds, so a save has to outlast 20 seconds.
+ * These waits alone are 20.25 seconds. Only this table waits; the event plays on.
+ */
+export const HAND_ROLLBACK_RETRY_DELAYS_MS: readonly number[] = Object.freeze([
+  250, 1_000, 2_000, 3_000, 4_000, 5_000, 5_000,
+]);
+
+/**
+ * Tables that lost to the same lock must not come back in step and lose
+ * together again: every wait after the first is stretched by up to half.
+ */
+export function handRollbackRetryDelayMs(retry: number): number | undefined {
+  const base = HAND_ROLLBACK_RETRY_DELAYS_MS[retry];
+  if (base === undefined || retry === 0) return base;
+  return base + Math.floor(Math.random() * (base / 2));
+}
 
 /**
  * A tournament hand is not committed until the same transaction proves that
@@ -1066,6 +1101,8 @@ export async function logHandHistory(params: {
           dealtStacksAtDeal:
             params.dealtStacksAtDeal ?? dealtStacksFromAtomicCommit(params.atomicCommit),
           allInRunoutWitness: params.allInRunoutWitness,
+          // The pots the hand row stores: the denominator of the all-in EV.
+          pots: params.pots ?? null,
           winners: params.winners,
           actions: params.actions,
           roster: params.roster!,
@@ -1181,6 +1218,22 @@ export async function logHandHistory(params: {
   }
   const inserted = await insertHandHistoryRow(row, bombUnits, params.atomicCommit);
   const handId = inserted.id;
+  if (inserted.settlementCommitted && publicMemoryDomainIsValid(params.publicMemoryDomain)) {
+    const committedActorIds = new Set<string>();
+    for (const action of acceptedActions) {
+      if (typeof action.userId === 'string' && action.userId.length > 0) {
+        committedActorIds.add(action.userId);
+      }
+    }
+    for (const player of params.players ?? []) {
+      if (typeof player?.userId === 'string' && player.userId.length > 0) {
+        committedActorIds.add(player.userId);
+      }
+    }
+    if (committedActorIds.size > 0) {
+      invalidateExactHorseOpponentProfilesCache(committedActorIds);
+    }
+  }
   // HVH2D-EXE-002: the row above omits public_memory_domain without a word
   // when the producer's value is not valid, and the exact-memory trigger then
   // skips the hand. Count the accepted hand once, here: every identical retry
@@ -1217,6 +1270,29 @@ export async function logHandHistory(params: {
     );
     // P14.2: private only. Absent (never undefined-valued) is the explicit unknown.
     const acceptedRosterField = acceptedActorRoster ? { acceptedActorRoster } : {};
+    const dealtHorseIds = (params.roster ?? [])
+      .filter(
+        (p) =>
+          p.isHorse === true &&
+          typeof p.userId === 'string' &&
+          p.userId.length > 0 &&
+          (!params.holeCardsAll ||
+            params.holeCardsAll.size === 0 ||
+            params.holeCardsAll.has(p.userId))
+      )
+      .map((p) => p.userId);
+    const dealtHorseFormat = !params.tournamentId
+      ? ('cash' as const)
+      : peekTournamentBrainContext(params.tournamentId)?.format;
+    const dealtHorsesObservationField =
+      dealtHorseIds.length > 0
+        ? {
+            dealtHorseIds,
+            ...(dealtHorseFormat ? { dealtHorseFormat } : {}),
+            dealtHorseCount:
+              params.holeCardsAll?.size ?? params.roster?.length ?? params.players?.length ?? 0,
+          }
+        : {};
     const variant = memoryVariant(params.gameVariant);
     const dealt = params.holeCardsAll?.size ?? params.roster?.length ?? params.players?.length ?? 0;
     // 2026-11-24 (incident 1e532243): never hold logHandHistory / postHandTasks /
@@ -1228,56 +1304,65 @@ export async function logHandHistory(params: {
         let durableOpponentProfiles: DurableOpponentProfile[] | undefined;
         // A failed read is named, so the worker can tell it from a read that found no saved row.
         let durableOpponentProfilesReadFailed = false;
-        if (variant && (await horseOpponentMemorySchema()) === 'installed') {
-          durableOpponentProfiles = [];
-          try {
-            const actors = [
-              ...new Set(
-                acceptedActions
-                  .map((a) => a.userId)
-                  .filter((id): id is string => typeof id === 'string' && id.length > 0)
-              ),
-            ];
-            if (actors.length)
-              durableOpponentProfiles = await (
-                params.publicMemoryDomain === undefined
-                  ? // Legacy completed-hand read: its own admission gate, never the decision gate (M1).
-                    (
-                      ids: string[],
-                      v: string,
-                      mode: 'cash' | 'tournament',
-                      size: 'hu' | 'short' | 'full'
-                    ) =>
-                      readHorseOpponentProfiles(
-                        ids,
-                        v,
-                        mode,
-                        size,
-                        undefined,
-                        admitCompletedHandExactRead
-                      )
-                  : (
-                      ids: string[],
-                      v: string,
-                      mode: 'cash' | 'tournament',
-                      size: 'hu' | 'short' | 'full'
-                    ) =>
-                      readExactHorseOpponentProfiles(ids, v, mode, size, params.publicMemoryDomain)
-              )(
-                actors,
-                variant,
-                params.tournamentId ? 'tournament' : 'cash',
-                dealt <= 2 ? 'hu' : dealt <= 5 ? 'short' : 'full'
-              );
-          } catch (error) {
-            durableOpponentProfilesReadFailed = true;
-            if (isOpponentMemoryBusyRefusal(error))
-              reportThrottled(
-                'HandHistory.durable_opponent_read',
-                'opponent memory unavailable: busy - completed-hand read refused at admission'
-              );
-            else reportError(error, 'HandHistory.durable_opponent_read');
-          }
+        if (variant) {
+          await runInBackgroundDbLane('horse_completed_hand_observation', async () => {
+            if ((await horseOpponentMemorySchema()) !== 'installed') return;
+            durableOpponentProfiles = [];
+            try {
+              const actors = [
+                ...new Set(
+                  acceptedActions
+                    .map((a) => a.userId)
+                    .filter((id): id is string => typeof id === 'string' && id.length > 0)
+                ),
+              ];
+              if (actors.length)
+                durableOpponentProfiles = await (
+                  params.publicMemoryDomain === undefined
+                    ? // Legacy completed-hand read: its own admission gate, never the decision gate (M1).
+                      (
+                        ids: string[],
+                        v: string,
+                        mode: 'cash' | 'tournament',
+                        size: 'hu' | 'short' | 'full'
+                      ) =>
+                        readHorseOpponentProfiles(
+                          ids,
+                          v,
+                          mode,
+                          size,
+                          undefined,
+                          admitCompletedHandExactRead
+                        )
+                    : (
+                        ids: string[],
+                        v: string,
+                        mode: 'cash' | 'tournament',
+                        size: 'hu' | 'short' | 'full'
+                      ) =>
+                        readExactHorseOpponentProfiles(
+                          ids,
+                          v,
+                          mode,
+                          size,
+                          params.publicMemoryDomain
+                        )
+                )(
+                  actors,
+                  variant,
+                  params.tournamentId ? 'tournament' : 'cash',
+                  dealt <= 2 ? 'hu' : dealt <= 5 ? 'short' : 'full'
+                );
+            } catch (error) {
+              durableOpponentProfilesReadFailed = true;
+              if (isOpponentMemoryBusyRefusal(error))
+                reportThrottled(
+                  'HandHistory.durable_opponent_read',
+                  'opponent memory unavailable: busy - completed-hand read refused at admission'
+                );
+              else reportError(error, 'HandHistory.durable_opponent_read');
+            }
+          });
         }
         const observation = getLiveHorseDecisionWorker().observeCompletedHand({
           ...(params.publicMemoryDomain !== undefined
@@ -1334,6 +1419,7 @@ export async function logHandHistory(params: {
           ),
           ...(capturedAcceptedTerminal?.observation ?? {}),
           ...acceptedRosterField,
+          ...dealtHorsesObservationField,
         });
         void observation.catch((error) =>
           reportError(error, 'HandHistory.horse_mind_observation_failed')
@@ -1356,21 +1442,35 @@ export async function logHandHistory(params: {
   // their legacy non-blocking writer until the protocol is fully retired.
   if (handId && factsInput) {
     if (!params.atomicCommit.acceptedPostCommitFacts?.stats_facts) {
-      void writeHandFacts({ ...factsInput, handId });
+      if (typeof bindToProcessRoot === 'function' && typeof runInBackgroundDbLane === 'function') {
+        void bindToProcessRoot(() =>
+          runInBackgroundDbLane('hand_facts', () => writeHandFacts({ ...factsInput, handId }))
+        )().catch(() => undefined);
+      } else {
+        void writeHandFacts({ ...factsInput, handId });
+      }
     }
     // (V16 deep-read observation moved ABOVE the handId gate — V28 audit.)
 
     // HORSE HAND REVIEW 2026-08-26 (Dan): every horse that won or lost 20bb+
     // in this hand gets a review row with leak tags — same exact in-memory
     // inputs as the fact write above, same fire-and-forget contract.
-    if (horseReviewInput)
-      void recordHorseHandReviews({
+    if (horseReviewInput) {
+      const reviewPayload = {
         ...horseReviewInput,
         handId,
         rollupsInAcceptedFacts: Boolean(
           params.atomicCommit.acceptedPostCommitFacts?.stats_facts?.horse_rollups
         ),
-      });
+      };
+      if (typeof bindToProcessRoot === 'function' && typeof runInBackgroundDbLane === 'function') {
+        void bindToProcessRoot(() =>
+          runInBackgroundDbLane('horse_hand_reviews', () => recordHorseHandReviews(reviewPayload))
+        )().catch(() => undefined);
+      } else {
+        void recordHorseHandReviews(reviewPayload);
+      }
+    }
   }
 
   // PER-HAND OPTION RECEIPTS (2026-11-25): one row per receipt, only for a committed hand a person was dealt
@@ -1574,7 +1674,6 @@ async function insertHandHistoryRow(
   });
   let lastError = 'no response';
   let rollbackRetries = 0;
-  const rollbackRetryDelays = [250, 1_000] as const;
   let submission:
     | { p_submission_id: string; p_instance_id: string; p_lease_generation: string }
     | undefined;
@@ -1727,7 +1826,7 @@ async function insertHandHistoryRow(
           String(result.hand_number) === String(payload.p_hand_number) &&
           typeof result.commit_hash === 'string' &&
           /^[0-9a-f]{64}$/.test(result.commit_hash);
-        const rollbackDelay = rollbackRetryDelays[rollbackRetries];
+        const rollbackDelay = handRollbackRetryDelayMs(rollbackRetries);
         if (
           rollback &&
           rollbackDelay !== undefined &&

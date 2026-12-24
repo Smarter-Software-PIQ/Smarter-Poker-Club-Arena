@@ -1,3 +1,4 @@
+import { detachPlain } from '../../lib/detachPlain.js';
 import {
   horseRequestAllowanceMetrics,
   type HorseRequestAllowanceMetrics,
@@ -34,6 +35,12 @@ import {
 } from './poolOwnPublicHistorySource.js';
 import { recordHorseError } from '../../services/HorseErrorLog.js';
 import { HorseObserverParticipantRegistry } from './observerParticipants.js';
+import {
+  horseObserverReadContextIsValid,
+  observerReadVariant,
+  type HorseObserverReadContext,
+  type ObserverVariant,
+} from '../HorseObserverReadContext.js';
 import { availableParallelism } from 'node:os';
 import {
   isHorseSolverStoreIdentity,
@@ -272,6 +279,21 @@ export function horseDecisionWorkerCount(input: {
     return Math.max(1, Math.min(explicitCapacity, raw));
   }
   return defaultCount;
+}
+
+/**
+ * THE JOURNAL SHARDS THAT ALREADY SETTLE THE WORKER COUNT (2026-12-23). The boot skips its walk over the journal
+ * archives (millions of segment files) when a cheap lower bound proves the walk cannot change the worker count. That
+ * proof asked the disk to admit MAX_HORSE_DECISION_WORKERS (8), which is the count only on a 16-thread host. On the
+ * 8-thread host serving since 2026-12-13 the count is 4 and the disk (33 GiB free) can never prove 8, so the walk came
+ * back in front of every boot: no decision worker existed for the first 12 to 19 s. Ask for the count this host will
+ * run: capacity at or above it cannot change the minimum, and an explicit HORSE_DECISION_WORKERS never reads it.
+ */
+export function sufficientJournalShards(
+  input: Omit<Parameters<typeof horseDecisionWorkerCount>[0], 'journalShards'>
+): number {
+  const unbounded = horseDecisionWorkerCount(input);
+  return horseDecisionWorkerCount({ ...input, journalShards: 1 }) === unbounded ? 1 : unbounded;
 }
 
 export { horseDecisionShard };
@@ -854,7 +876,7 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     } catch (error) {
       return Promise.reject(error);
     }
-    const original = structuredClone(snapshot);
+    const original = detachPlain(snapshot);
     const shardIndex = horseDecisionShard(original.fence, this.clients.length);
     return this.clients[shardIndex]!.decideFastDetached(
       original,
@@ -889,26 +911,129 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     return this.shard(snapshot.fence).decideDeep(snapshot, signal, options);
   }
 
+  private notifyCommittedOwnHistory(
+    observation: CompletedHandObservation,
+    dealtHorseIds: readonly string[] | undefined,
+    dealtHorseFormat: CompletedHandObservation['dealtHorseFormat'],
+    dealtHorseCount: number | undefined,
+    decidedContexts: readonly HorseObserverReadContext[]
+  ): void {
+    const source = this.ownHistorySource;
+    if (!source) return;
+    const notifiedIds = new Set<string>();
+    for (const context of decidedContexts) {
+      source.noteHandCommitted(context);
+      notifiedIds.add(context.observerId.trim().toLowerCase());
+    }
+    const candidateHorseIds = new Set<string>();
+    if (Array.isArray(dealtHorseIds)) {
+      for (const id of dealtHorseIds) {
+        if (typeof id === 'string') {
+          const normalizedId = id.trim().toLowerCase();
+          if (normalizedId.length > 0) candidateHorseIds.add(normalizedId);
+        }
+      }
+    }
+    const rosterActors = observation.acceptedActorRoster?.roster?.actors;
+    if (Array.isArray(rosterActors)) {
+      for (const actor of rosterActors) {
+        if (actor?.classification === 'horse' && typeof actor.userId === 'string') {
+          const normalizedId = actor.userId.trim().toLowerCase();
+          if (normalizedId.length > 0) {
+            candidateHorseIds.add(normalizedId);
+          }
+        }
+      }
+    }
+    if (candidateHorseIds.size === 0) return;
+
+    const exactVariant =
+      observerReadVariant(observation.riverCallContext?.variant) ??
+      decidedContexts[0]?.variant ??
+      (typeof observation.scope === 'string' && observation.scope.startsWith('sixplus:')
+        ? 'short_deck'
+        : null);
+    const variantsToNotify: readonly ObserverVariant[] = exactVariant
+      ? [exactVariant]
+      : typeof observation.scope === 'string' && observation.scope.startsWith('holdem:')
+        ? (['nlh', 'flh', 'pineapple'] as const)
+        : [];
+    const format =
+      dealtHorseFormat ??
+      decidedContexts[0]?.format ??
+      (observation.styleMemoryMode === 'cash' ? 'cash' : null);
+    const count =
+      (typeof dealtHorseCount === 'number' && Number.isInteger(dealtHorseCount)
+        ? dealtHorseCount
+        : null) ??
+      decidedContexts[0]?.dealtCount ??
+      (Array.isArray(rosterActors) && rosterActors.length >= 2 ? rosterActors.length : null) ??
+      (Array.isArray(observation.results) && observation.results.length >= 2
+        ? observation.results.length
+        : null);
+
+    for (const horseId of candidateHorseIds) {
+      if (notifiedIds.has(horseId)) continue;
+      if (
+        variantsToNotify.length > 0 &&
+        format &&
+        typeof count === 'number' &&
+        count >= 2 &&
+        count <= 10
+      ) {
+        let notifiedAny = false;
+        for (const variant of variantsToNotify) {
+          const synthesized: HorseObserverReadContext = {
+            version: 1,
+            observerId: horseId,
+            variant,
+            format,
+            dealtCount: count,
+          };
+          if (horseObserverReadContextIsValid(synthesized)) {
+            source.noteHandCommitted(synthesized);
+            notifiedAny = true;
+          }
+        }
+        if (notifiedAny) continue;
+      }
+      source.noteObserverHandCommitted(horseId);
+    }
+  }
+
   observeCompletedHand(
     observation: CompletedHandObservation,
     signal?: AbortSignal
   ): Promise<HorseDecisionWorkerAck> {
-    if (observation.terminalOnlySourceRelease !== undefined) {
-      const owner = horseDecisionShard(observation.fence, this.clients.length);
-      return this.clients[owner]!.observeCompletedHand(observation, signal);
+    const { dealtHorseIds, dealtHorseFormat, dealtHorseCount, ...workerObservation } = observation;
+    if (workerObservation.terminalOnlySourceRelease !== undefined) {
+      this.notifyCommittedOwnHistory(
+        workerObservation,
+        dealtHorseIds,
+        dealtHorseFormat,
+        dealtHorseCount,
+        []
+      );
+      const owner = horseDecisionShard(workerObservation.fence, this.clients.length);
+      return this.clients[owner]!.observeCompletedHand(workerObservation, signal);
     }
     // The owner journals the hand. Other shards receive public completion
     // only for the same original observer's already-existing private view;
     // the pool supplies admission from validated original FASTs.
     const original = {
-      ...observation,
-      observerParticipants: this.observerParticipants.take(observation),
+      ...workerObservation,
+      observerParticipants: this.observerParticipants.take(workerObservation),
     };
-    // determ21 + cross-shard coalescing: every Horse that decided in this committed hand has played past any
-    // shared own-history window read before it (live service cache counts/drops; pool-scoped cache invalidates).
-    if (this.ownHistorySource)
-      for (const context of original.observerParticipants.contexts)
-        this.ownHistorySource.noteHandCommitted(context);
+    // determ21 + cross-shard coalescing: every Horse dealt into this committed hand
+    // (including zero-turn walks / blind all-ins) has played past any shared own-history
+    // window read before it (live service cache counts/drops; pool-scoped cache counts/evicts).
+    this.notifyCommittedOwnHistory(
+      original,
+      dealtHorseIds,
+      dealtHorseFormat,
+      dealtHorseCount,
+      original.observerParticipants.contexts
+    );
     const owner = horseDecisionShard(original.fence, this.clients.length);
     const ack = this.clients[owner]!.observeCompletedHand(original, signal);
     if (this.clients.length > 1) {
@@ -919,7 +1044,7 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
       let mirrorMetrics: HorseRequestAllowanceMetrics | null = null;
       try {
         mirrorMetrics = horseRequestAllowanceMetrics(mirrorBase);
-        detachedMirror = structuredClone(mirrorBase);
+        detachedMirror = detachPlain(mirrorBase);
       } catch {
         // Validation/clone failure falls back to per-client mirrorCompletedHand
         // so mirror unavailability telemetry fires identically without touching ack.
@@ -1026,7 +1151,11 @@ export async function startLiveHorseDecisionWorker(
       // on (horseJournalShardCapacityMeasured, 2026-10-15).
       const journalCapacity = options.journalCapacity ?? {
         shards: await horseJournalShardCapacityMeasured(process.env, {
-          sufficientShards: MAX_HORSE_DECISION_WORKERS,
+          sufficientShards: sufficientJournalShards({
+            requested: options.workers ?? process.env[HORSE_DECISION_WORKERS_ENV],
+            cores: availableParallelism(),
+            canYield: decisionWorkersCanYield(),
+          }),
         }),
       };
       assertCurrent();

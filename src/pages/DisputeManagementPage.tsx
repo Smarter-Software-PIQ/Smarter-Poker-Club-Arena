@@ -477,7 +477,10 @@ export default function DisputeManagementPage() {
               aria-selected={activeTab === tab}
               aria-controls="dispute-case-panel"
               tabIndex={activeTab === tab ? 0 : -1}
-              onClick={() => setActiveTab(tab)}
+              onClick={() => {
+                if (tab !== activeTab) setSearchQuery('');
+                setActiveTab(tab);
+              }}
               onKeyDown={(event) => handleTabKeyDown(event, tab)}
             >
               {tab === 'under_review' ? 'Reviewing' : tab.charAt(0).toUpperCase() + tab.slice(1)}

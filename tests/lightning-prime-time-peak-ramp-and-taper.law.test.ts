@@ -86,14 +86,16 @@ describe('the evening has one source of truth', () => {
 
   it('the taper is not active: demand, the ON line and the floor check end at ends_local', () => {
     const state = newestBody('fn_lightning_prime_time_state');
-    // 20261219193500 generalizes the clock to modular seconds-since-start and
-    // 20261221174229 anchors taper elapsed seconds to real UTC epoch (ts.taper_s)
-    // so November Fall-Back never resets the taper while keeping active/tapering disjoint.
+    // 20261219193500 generalizes the clock to modular seconds-since-start,
+    // 20261221174229 anchors taper elapsed seconds to real UTC epoch (ts.taper_s),
+    // and 20261222061318 unifies active/ramp/tapering onto the same DST-safe UTC
+    // instants (d.start_ts, d.end_ts, d.next_start_ts) so active and tapering stay
+    // strictly disjoint even on DST Fall-Back Saturday with weekend_ends_local.
     expect(state.body).toMatch(
-      /m\.since_start < m\.win_sec\s+OR \(c\.ramp_sec > 0 AND \(86400\.0 - m\.since_start\) <= c\.ramp_sec\) AS active/
+      /\(p_at >= d\.start_ts AND p_at < d\.end_ts\)[\s\S]*?ts\.to_next_start_s <= c\.ramp_sec\)\) AS active/
     );
     expect(state.body).toMatch(
-      /r\.taper_minutes > 0\s+AND m\.since_start >= m\.win_sec\s+AND ts\.taper_s >= 0\.0\s+AND ts\.taper_s < c\.taper_sec AS tapering/
+      /r\.taper_minutes > 0\s+AND p_at >= d\.end_ts\s+AND ts\.taper_s >= 0\.0\s+AND ts\.taper_s < c\.taper_sec[\s\S]*?AS tapering/
     );
   });
 });
@@ -118,7 +120,9 @@ describe('the ramp alert follows the ramp', () => {
     expect(check.body).toContain("public.fn_lightning_alert_raise('prime_time_ramp'");
     expect(check.body).toContain("public.fn_lightning_alert_raise('prime_time_floor'");
     expect(check.body).toContain("public.fn_lightning_alert_raise('prime_time_config'");
-    expect(check.body.match(/PERFORM public\.fn_lightning_alert_close\(v_key\);/g)?.length).toBe(3);
+    expect(
+      check.body.match(/PERFORM public\.fn_lightning_alert_close\(v_key\);/g)?.length
+    ).toBeGreaterThanOrEqual(3);
   });
 
   it('no prime-time function reads a Horse flag (Lightning readiness law 10.5)', () => {

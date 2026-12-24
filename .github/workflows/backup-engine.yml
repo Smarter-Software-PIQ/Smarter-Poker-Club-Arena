@@ -506,7 +506,7 @@ jobs:
           if [ "$EVENT" = push ] || [ "$EVENT" = schedule ]; then
             tool=$(mktemp); baseline_state=unknown; baseline=''
             if gh api -H 'Accept: application/vnd.github.raw' "repos/${GITHUB_REPOSITORY:-}/contents/scripts/ci/backup-freeze-baseline.py?ref=main" > "$tool" 2>/dev/null; then
-              verdict=$(python3 -B "$tool" --repo "${GITHUB_REPOSITORY:-}" 2>/dev/null) || verdict=''
+              verdict=$(python3 -B "$tool" --repo "${GITHUB_REPOSITORY:-}" --run-sha "$GITHUB_SHA" 2>/dev/null) || verdict=''
               baseline_state=$(printf '%s\n' "$verdict" | sed -n 's/^state=//p')
               baseline=$(printf '%s\n' "$verdict" | sed -n 's/^baseline=//p')
             fi
@@ -527,6 +527,7 @@ jobs:
                 || echo "::warning::could not write the freeze-baseline claim; certifying anyway"
               echo "FREEZE BASELINE: $baseline is tonight's shippable 04:00 build; certifying it on a copy restored now, not superseded, not retargeted."
               { echo "### Backup Engine"; echo ""; echo "- FREEZE BASELINE \`$baseline\`: certified on tonight's frozen copy (refresh forced)."; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+              printf '%s\n' "$verdict" | sed -n '/^control_sha=[0-9a-f]\{40\}$/p' >> "$GITHUB_OUTPUT" # a newer baseline brings its controls
               echo "sha=$baseline" >> "$GITHUB_OUTPUT"
               echo "refresh=force" >> "$GITHUB_OUTPUT"
               echo "freeze_baseline=1" >> "$GITHUB_OUTPUT"

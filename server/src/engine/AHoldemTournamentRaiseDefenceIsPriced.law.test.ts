@@ -24,6 +24,8 @@
  * solved shares; the solved tables are exploitable by less than 0.05 big blinds per hand in every spot; at the
  * solved prior the Horse plays the table; the all-in call price reads the same jam range the Horse jams.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {

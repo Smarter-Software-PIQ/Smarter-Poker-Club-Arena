@@ -502,7 +502,8 @@ export function buildTournamentConfig(
     // count exactly as before, whatever Entry Rules held when the buy-in hit 0.
     maxRebuys: isFreeBuy ? freeBuyCap : isRebuy ? entryCap : undefined,
     maxReentries: isFreeBuy ? freeBuyCap : isReentry ? entryCap : undefined,
-    // Every add-on tournament pauses for the same final 60 seconds.
+    // Every add-on tournament pauses once when entry closes; the engine sets the length
+    // (60 or 90 seconds, server addOnBreakLength.ts).
     addonBreakMinutes: isMtt && (isFreeBuy || config.addOnMultiplier > 0) ? 1 : undefined,
     earlyBirdEnabled: isMtt ? (config.earlyBirdRegistration ?? false) : false,
     earlyBirdChips:

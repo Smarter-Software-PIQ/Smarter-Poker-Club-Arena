@@ -31,7 +31,9 @@ import { cashBuyInLabel } from '../lib/cashBuyIn';
  *     through the table's own buy-in confirmation.
  */
 import { freezeRefusalText, useEntryFreeze, withFreezeTime } from '../hooks/useEntryFreeze';
-import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner';
+import { showMaintenanceBreakDialog } from '../components/tournament/maintenanceBreakDialog';
+import { MaintenanceBreakBanner } from '../components/tournament/MaintenanceBreakBanner';
+import { classifyEntryRefusalCode, formatEntryRefusalCopy } from '../lib/entryRefusalCopy';
 import {
   useCallback,
   useEffect,
@@ -79,6 +81,7 @@ import {
 } from '../components/lightning/LightningMySessions';
 import LightningCashEntryCard from '../components/lightning/LightningCashEntryCard';
 import { useLightningPoolHealth } from '../components/lightning/useLightningSessionData';
+import { readTableFundingBalance } from '../services/TableFundingService';
 import { BuyInModal, type BuyInConfirmation } from '../components/table/BuyInModal';
 import {
   buyIntoLightning,
@@ -133,6 +136,8 @@ export default function LightningEntryPage() {
   const mounted = useRef(true);
   const routeGeneration = useRef(0);
   const activeJoin = useRef<{ generation: number } | null>(null);
+  const openLightningBuyInRef = useRef<() => Promise<void>>(async () => undefined);
+  const joinGameRef = useRef<() => Promise<void>>(async () => undefined);
   useLayoutEffect(() => {
     routeGeneration.current += 1;
     activeJoin.current = null;
@@ -250,10 +255,18 @@ export default function LightningEntryPage() {
       if (!ownsPage()) return;
       if (existing) {
         const meta = phase.kind === 'entry' ? phase.meta : null;
+        writeLightningPrefs({
+          lastClusterId: clusterId,
+          lastClusterName: meta?.name ?? null,
+          lastStakes:
+            meta && meta.smallBlind > 0 && meta.bigBlind > 0
+              ? `${Number(meta.smallBlind)}/${Number(meta.bigBlind)}`
+              : null,
+        });
         markLightningJoinRejoined(existing.poolSessionId);
         registerLightningPoolSession({ poolSessionId: existing.poolSessionId, clusterId, meta });
         markLightningRoomEntering(existing.poolSessionId);
-        navigate(lightningRoomPath(existing.poolSessionId, meta));
+        navigate(lightningRoomPath(existing.poolSessionId, meta), { replace: true });
         return;
       }
       const context = await readLightningBuyInContext(clusterId, userId);
@@ -280,10 +293,16 @@ export default function LightningEntryPage() {
            failure (2026-11-07, #9952). */
         reportError(err, 'LightningEntryPage.entry_frozen', { clusterId });
         toast.warning(frozen);
+        showMaintenanceBreakDialog({
+          tournamentName: 'Lightning',
+          onRetry: () => void openLightningBuyInRef.current(),
+        });
         return;
       }
       reportError(err, 'LightningEntryPage.buyin_context_failed', { clusterId });
-      toast.warning('We Could Not Open The Buy-In Right Now. Please Try Again.');
+      toast.warning(
+        formatEntryRefusalCopy(err, 'We Could Not Open The Buy-In Right Now. Please Try Again.')
+      );
     } finally {
       if (ownsPage()) {
         activeJoin.current = null;
@@ -291,11 +310,13 @@ export default function LightningEntryPage() {
       }
     }
   }, [clusterId, joining, toast, phase, navigate]);
+  openLightningBuyInRef.current = openLightningBuyIn;
 
   /** The amount is confirmed: hold a chair, buy it, open the room. */
   const confirmLightningBuyIn = useCallback(
     async (amount: number): Promise<BuyInConfirmation> => {
       if (!clusterId || !buyIn) return false;
+      const opGen = routeGeneration.current;
       // A Confirm after a refusal times a new attempt; the refused one keeps its report.
       confirmLightningJoin(clusterId);
       const result = await buyIntoLightning({
@@ -311,7 +332,7 @@ export default function LightningEntryPage() {
         markLightningJoin('seated');
         bindLightningJoinRoom(result.poolSessionId);
       } else endLightningJoin(result.kind === 'rejected' ? 'refused' : 'failed', result.code);
-      if (!mounted.current) return result.kind === 'seated';
+      if (!mounted.current || opGen !== routeGeneration.current) return result.kind === 'seated';
       if (result.kind === 'rejected')
         return { status: 'rejected', message: await withFreezeTime(result.message) };
       if (result.kind === 'seated') rememberLightningBuyIn(clusterId, amount);
@@ -377,7 +398,16 @@ export default function LightningEntryPage() {
           clusterId,
         }
       );
-      toast.warning(frozen ?? joinGameRefusalText(err));
+      const refusalText =
+        frozen ??
+        (classifyEntryRefusalCode(err) ? formatEntryRefusalCopy(err) : joinGameRefusalText(err));
+      toast.warning(refusalText);
+      if (frozen) {
+        showMaintenanceBreakDialog({
+          tournamentName: 'Lightning',
+          onRetry: () => void joinGameRef.current(),
+        });
+      }
     } finally {
       if (ownsPage()) {
         activeJoin.current = null;
@@ -385,6 +415,7 @@ export default function LightningEntryPage() {
       }
     }
   }, [clusterId, joining, navigate, toast]);
+  joinGameRef.current = joinGame;
 
   const join = useCallback(
     () => (joinsLightning ? openLightningBuyIn() : joinGame()),
@@ -400,6 +431,9 @@ export default function LightningEntryPage() {
     if (!clusterId || autoJoinDone.current === clusterId) return;
     if (new URLSearchParams(location.search).get('join') !== '1') return;
     if (phase.kind !== 'entry' || !joinsLightning) return;
+    // Wait until the player's active Lightning session list has settled so
+    // ?join=1 never auto-opens the buy-in while at the device table limit.
+    if (mine.rows === null) return;
     const meta = phase.meta;
     const open =
       meta?.enabled !== false &&
@@ -409,13 +443,28 @@ export default function LightningEntryPage() {
       withinLimit;
     autoJoinDone.current = clusterId;
     navigate(location.pathname, { replace: true });
-    if (open) void openLightningBuyIn();
+    if (!open) return;
+    /* The page can learn of a freeze before it acts on the tap. That is the same
+       refusal the door gives, with its time, never silence (2026-12-24). */
+    if (entryFreeze.freeze.frozen) {
+      toast.warning(entryFreeze.message);
+      showMaintenanceBreakDialog({
+        tournamentName: 'Lightning',
+        onRetry: () => void openLightningBuyInRef.current(),
+      });
+      return;
+    }
+    void openLightningBuyIn();
   }, [
     clusterId,
     location.search,
     location.pathname,
     phase,
     joinsLightning,
+    entryFreeze.freeze.frozen,
+    entryFreeze.message,
+    toast,
+    mine.rows,
     poolHealth,
     withinLimit,
     navigate,
@@ -587,6 +636,24 @@ export default function LightningEntryPage() {
           maxBuyIn={buyIn.maxBuyIn}
           defaultBuyIn={clusterId ? rememberedLightningBuyIn(clusterId, buyIn) : undefined}
           accountBalance={buyIn.balance}
+          cashoutRestriction={buyIn.cashoutRestriction}
+          cashoutRestrictionExpiresAt={buyIn.rejoinFloorExpiresAt}
+          onRetryBalance={() => {
+            const target = buyIn;
+            const gen = routeGeneration.current;
+            void readTableFundingBalance(target.userId, { tableId: target.tableId })
+              .then(({ balance }) => {
+                if (!mounted.current || gen !== routeGeneration.current) return;
+                setBuyIn((prev) =>
+                  prev && prev.tableId === target.tableId
+                    ? { ...prev, balance: balance ?? null }
+                    : prev
+                );
+              })
+              .catch((err: unknown) => {
+                reportError(err, 'LightningEntryPage.balance_retry_failed', { clusterId });
+              });
+          }}
           bigBlind={buyIn.bigBlind || meta?.bigBlind || 0}
         />
       ) : null}

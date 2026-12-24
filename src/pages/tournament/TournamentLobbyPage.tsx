@@ -133,6 +133,7 @@ interface Tournament extends TournamentEntryWindowRow {
   isRebuy: boolean;
   variant: string;
   tournamentType: string;
+  free_buy?: boolean | null;
   spinMultiplier: number | null;
   satellite_target_id?: string | null;
   satellite_target?: string | null;
@@ -429,6 +430,7 @@ function TournamentLobbyBoard() {
                     id,
                     name,
                     club_id, union_id, is_private,
+                    free_buy,
                     buy_in_amount,
                     buy_in_fee,
                     prize_pool,
@@ -793,6 +795,7 @@ function TournamentLobbyBoard() {
           guaranteedPrize: t.guaranteed_prize || 0,
           variant: t.variant || 'freezeout',
           tournamentType: t.tournament_type || '',
+          free_buy: t.free_buy ?? null,
           spinMultiplier: t.spin_multiplier ?? null,
           isBounty: t.is_bounty || t.bounty_amount > 0 || /bounty/i.test(t.name) || false,
           isPko: t.is_pko || /\bpko\b/i.test(t.name) || /progressive\s*k/i.test(t.name) || false,
@@ -881,6 +884,8 @@ function TournamentLobbyBoard() {
         // from the rounded total — see `buyInPrize` / `buyInFee` above.
         buy_in_amount: t.buyInPrize,
         buy_in_fee: t.buyInFee,
+        free_buy: t.free_buy ?? null,
+        tournament_type: t.tournamentType || null,
         bounty_amount: t.isBounty ? t.bountyAmount || 0 : 0,
         is_pko: !!t.isPko,
         is_mystery_bounty: !!t.isMysteryBounty,
@@ -1437,6 +1442,7 @@ function TournamentLobbyBoard() {
             type="button"
             aria-pressed={personal === 'browse' && statusFilter === status}
             onClick={() => {
+              if (personal !== 'browse' || statusFilter !== status) setSearchQuery('');
               setPersonal('browse');
               setStatusFilter(status);
             }}
@@ -1448,7 +1454,10 @@ function TournamentLobbyBoard() {
           <button
             type="button"
             aria-pressed={personal === 'next'}
-            onClick={() => setPersonal('next')}
+            onClick={() => {
+              if (personal !== 'next') setSearchQuery('');
+              setPersonal('next');
+            }}
           >
             My Games
           </button>
@@ -1495,7 +1504,10 @@ function TournamentLobbyBoard() {
                       ' ' +
                       (personal === key ? styles.smartFilterPillActive : '')
                     }
-                    onClick={() => setPersonal(key)}
+                    onClick={() => {
+                      if (personal !== key) setSearchQuery('');
+                      setPersonal(key);
+                    }}
                   >
                     {label}
                   </button>
@@ -1540,9 +1552,18 @@ function TournamentLobbyBoard() {
             <input
               id="tournament-lobby-search"
               type="search"
+              autoComplete="off"
+              spellCheck={false}
               placeholder="Search Tournaments..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && searchQuery) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSearchQuery('');
+                }
+              }}
               className={styles.searchInput}
             />
           </label>
@@ -1560,7 +1581,10 @@ function TournamentLobbyBoard() {
                   type="button"
                   aria-pressed={statusFilter === status}
                   className={styles.filter}
-                  onClick={() => setStatusFilter(status as TournamentStatus)}
+                  onClick={() => {
+                    if (statusFilter !== status) setSearchQuery('');
+                    setStatusFilter(status as TournamentStatus);
+                  }}
                 >
                   {status === 'all'
                     ? 'All'

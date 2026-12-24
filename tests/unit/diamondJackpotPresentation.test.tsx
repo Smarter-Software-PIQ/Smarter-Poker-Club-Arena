@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { afterEach, it, expect, vi } from 'vitest';
@@ -49,6 +50,52 @@ const snapshot = {
   ],
   hits: [],
 };
+it('moves focus with the jackpot tabs and opens the rules from the mast help', () => {
+  render(
+    <BBJInfoModal
+      isOpen
+      onClose={() => {}}
+      poolId="pool"
+      poolAmount={105}
+      asset="diamonds"
+      diamond={snapshot}
+      gameType="nlh"
+      bigBlind={20}
+    />
+  );
+  const winners = screen.getByRole('tab', { name: 'Winner' });
+  const basic = screen.getByRole('tab', { name: 'Basic' });
+  const qualifying = screen.getByRole('tab', { name: 'Qualifying Hands' });
+  winners.focus();
+  fireEvent.keyDown(winners, { key: 'ArrowRight' });
+  expect(basic).toHaveFocus();
+  expect(basic).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(basic, { key: 'ArrowRight' });
+  expect(qualifying).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: 'Mini', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'How The Bad Beat Jackpot Works' }));
+  expect(basic).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tabpanel')).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Mini', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  expect(screen.getByText(/5,000 Diamonds/)).toBeTruthy();
+  const help = screen.getByRole('button', { name: 'How The Bad Beat Jackpot Works' });
+  expect(help).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('dialog')).toHaveClass('is-help');
+  fireEvent.click(help);
+  expect(help).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('dialog')).not.toHaveClass('is-help');
+});
+
+it('keeps explanatory paragraphs behind the mast help', () => {
+  const css = readFileSync('src/components/bbj/BBJInfoModal.css', 'utf8');
+  expect(css).toMatch(
+    /\.bbjc:not\(\.is-help\)\s+\.bbj-modal__rules\s+:is\(\.bbj-basic__rules, \.bbj-basic__note, \.bbj-qh__intro, \.bbj-modal__fineprint\)\s*\{\s*display: none;/
+  );
+});
+
 it('whole-Diamond feed refuses unknown/malformed money instead of printing zero', () => {
   expect(parseDiamondJackpotSnapshot(snapshot).main_balance).toBe(105);
   expect(() => parseDiamondJackpotSnapshot({ ...snapshot, main_balance: '105' })).toThrow(

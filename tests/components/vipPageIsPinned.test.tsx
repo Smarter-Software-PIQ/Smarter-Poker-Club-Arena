@@ -20,8 +20,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { surfacePin } from '../helpers/surfacePin';
 
 const LIMITS = {
-  rabbitHunts: { used: 12, limit: 100 },
-  timeBankSeconds: { used: 40, limit: 120 },
+  rabbitHunts: { used: 12, limit: 500 },
+  timeBankSeconds: { used: 40, limit: 4000 },
   emojis: { used: 300, limit: 1200 },
   tags: { used: 7, limit: 1000 },
   throwables: { used: 499, limit: 500 },
@@ -49,20 +49,50 @@ vi.mock('../../src/hooks/useVipIntroEligibility', () => ({
       ? { priceLine: 'Your First Month Is 4.99', reasonLine: null }
       : { priceLine: null, reasonLine: null },
 }));
+vi.mock('../../src/services/featurePricingLoader', () => ({
+  isPurchasable: () => true,
+  loadFeaturePricing: () => Promise.resolve({}),
+}));
 vi.mock('../../src/services/VIPService', () => ({
   VIP_MONTHLY_ALLOWANCES: {
-    rabbitHunts: 100,
-    timeBankSeconds: 120,
+    rabbitHunts: 500,
+    timeBankSeconds: 4000,
+    timeBanks: 200,
     emojis: 1200,
     tags: 1000,
     throwables: 500,
   },
   FEATURE_PRICING: {
-    rabbit_hunt: { cost: 5, usageType: 'per_use', description: 'Reveal undealt cards' },
-    show_stack_bb: { cost: 5, usageType: 'per_session', description: 'Show stacks in big blinds' },
-    offline_protection: { cost: 250, usageType: 'per_session', description: 'Stay seated' },
-    theme_unlock: { cost: 50, usageType: 'one_time', description: 'Unlock a theme' },
-    club_creation: { cost: 0, usageType: 'one_time', description: 'Create a club' },
+    rabbit_hunt: {
+      cost: 5,
+      costWithoutVip: 5,
+      usageType: 'per_use',
+      description: 'Reveal undealt cards',
+    },
+    show_stack_bb: {
+      cost: 5,
+      costWithoutVip: 5,
+      usageType: 'per_session',
+      description: 'Show stacks in big blinds',
+    },
+    offline_protection: {
+      cost: 250,
+      costWithoutVip: 250,
+      usageType: 'per_session',
+      description: 'Stay seated',
+    },
+    theme_unlock: {
+      cost: 50,
+      costWithoutVip: 50,
+      usageType: 'one_time',
+      description: 'Unlock a theme',
+    },
+    club_creation: {
+      cost: 0,
+      costWithoutVip: 0,
+      usageType: 'one_time',
+      description: 'Create a club',
+    },
   },
   vipService: { checkVIPStatus: mocks.status, purchaseFeature: mocks.purchase },
   normalizeVIPPurchaseError: () => 'Purchase Failed',

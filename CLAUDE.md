@@ -731,6 +731,14 @@ player counted), the gate waits on that, and `GameServer.drainHands()` parks
 every table at a hand boundary on SIGTERM — so hands are protected on EVERY
 restart path, not just the deploy workflow that remembered to ask.
 
+**3. The monthly lifetime diamond grant: STOPPED FOR HORSES (owner ruling
+December 22, 2026).** Lifetime VIP members receive 2,000 diamonds a month. Dan
+ordered that grant stopped for horses only and kept for every other lifetime
+member. `grant_lifetime_vip_monthly_diamonds` reads `is_horse` for that one
+purpose. Nothing already granted is taken back, a horse keeps its lifetime VIP
+and every other benefit, and the combined activity cap of the same day applies
+to horses and people identically. This exception is not a precedent.
+
 ### Previously open, now closed
 
 Both items above were open questions when this section was first written.
@@ -971,6 +979,15 @@ pass; preserve other agents' changes and verify publication separately.
 Keep the pending run/revision, continue other authorized work and inspect the
 result afterward. The agent still owns protected merge and live verification.
 Do not use retired autopilot, a timer, watcher or repair loop to complete a release.
+
+**3b. ASK THE SHARED FEED, NOT GITHUB (2026-12-24).** Every agent signs in as
+the same GitHub account, and all of them share its 5,000 requests an hour. On
+December 24 loops reading the same few pull requests used it up, and nobody could
+push, merge or read a log. For "how are my pull requests" and "what is live", run
+`node scripts/gh-status.mjs` (`pr 14269 14270`, `--failing`, `--wait 10`). It
+reads GitHub once every three minutes for everybody and only when somebody asks.
+Never put `gh pr checks`, `gh pr view` or `gh run view` in a loop. Use
+`scripts/ci/pr-status.mjs <PR>` once, for the exact-head answer before a merge.
 
 **4. PRESERVE OWNED WORKTREES.** Commit and push assigned source through the
 normal route and retain necessary evidence. A historical pruning script is not

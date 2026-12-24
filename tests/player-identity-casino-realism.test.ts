@@ -80,7 +80,7 @@ describe('VIP is VIP or Lifetime VIP, nothing else', () => {
        2026-09-05: there is no Gold, and the three entries with nothing behind
        them (leaderboardBoost, themes, clubCreation) went with the ladder. */
     expect(PROFILE).toContain('VIP_MONTHLY_ALLOWANCES.rabbitHunts');
-    expect(PROFILE).toContain('VIP_MONTHLY_ALLOWANCES.timeBankSeconds');
+    expect(PROFILE).toContain('VIP_MONTHLY_ALLOWANCES.timeBanks');
     expect(PROFILE).toContain("user.vipStatus === 'lifetime'");
     expect(PROFILE).toContain("? 'Lifetime VIP Digital Benefits'");
     expect(PROFILE).toContain("? 'Digital Emoji Packs' : 'Emojis / Mo'");
@@ -146,7 +146,7 @@ describe('the public credential is the felt view of a player', () => {
 describe('settings round-trip and the account door', () => {
   it('reads the server copy back before it can overwrite it', () => {
     expect(SETTINGS).toContain('const ownerId = authUser.id');
-    expect(SETTINGS).toContain(".select('settings').eq('id', ownerId)");
+    expect(SETTINGS).toContain("ownProfile(ownerId).select('settings')");
     expect(SETTINGS).toContain(".select('tournament_reminders, friend_activity, club_updates')");
   });
 

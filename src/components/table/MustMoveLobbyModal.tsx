@@ -8,8 +8,8 @@
  * "THEY SHOULD BE ABLE TO DO THIS BY OPENING THE 'MUST MOVE LOBBY' WHERE THEY
  * SHOULD BE ABLE TO SEE ALL GAMES PLAYING AND THEN 'REQUEST A SEAT CHANGE'".
  *
- * Same 3/4 geometry as TournamentLobbyModal (its CSS is reused: a 75vw panel
- * on the right on desktop, a 75dvh sheet on a phone). Everything shown comes
+ * A 75vw panel on the right on desktop, a 75dvh sheet on a phone, laid out
+ * by MustMoveLobbyModal.css alone (2026-12-23). Everything shown comes
  * from ONE read, fn_cash_game_lobby, polled every five seconds while open -
  * the same cadence as the controller's tick, so the lobby is never more than
  * one tick behind the board.
@@ -30,14 +30,14 @@
  * figures rather than showing a lobby for a ghost; the seat-change note
  * yields to ANY pending move, whatever its reason, because the sentence
  * above it already says where the player is going; JOIN GAME no longer
- * borrows .tlm-close (metallic-popups.css painted it as steel close
+ * borrows the close class (metallic-popups.css painted it as steel close
  * hardware); and the panel is on the #SmarterCasinoRealism chassis
  * (MustMoveLobbyModal.css says what that is and what it is not yet).
  */
 
 import { withFreezeTime } from '../../hooks/useEntryFreeze';
 import { masterBus } from '../../core/MasterBus';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { cashQueueFeedback } from './cashQueueFeedback';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useUserStore } from '../../stores/useUserStore';
@@ -46,6 +46,7 @@ import {
   isMainOne,
   joinCashGame,
   joinGameRefusalText,
+  joinOrderRows,
   leaveCashGameWaitlist,
   lobbySeatStatusBadge,
   lobbyTableChips,
@@ -61,13 +62,16 @@ import {
   type LobbyTable,
 } from '../../services/cashGameLobby';
 import type { SeatOccupancyTarget } from '../../services/SeatLeaveIntent';
+import { isLightningMode } from '../../lightning/lightningLobby';
 import { formatChips } from '../../lib/utils';
 import { exactChips, formatPrizeAtUnit } from '../../utils/format';
 import { CASH_TEMPLATES, cashTemplateKey } from '../../config/cashGames';
 import { useToast } from '../common/Toast';
 import { lobbyKickErrorText, lobbyReadErrorText } from './mustMoveLobbyCopy';
 import { useCashGameLobby } from './useCashGameLobby';
-import './TournamentLobbyModal.css';
+import { useLobbyAvatars } from './useLobbyAvatars';
+import { getAvatarWithFallback, handleAvatarImageError } from '../../utils/avatarGenerator';
+import { formatTime } from '../../lib/date';
 import './MustMoveLobbyModal.css';
 
 export const MUST_MOVE_LOBBY_POLL_MS = 5000;
@@ -137,7 +141,7 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
     displayAsset === 'diamonds'
       ? formatPrizeAtUnit(Math.trunc(amount), 100)
       : exactChips(Math.trunc(amount));
-  const dialogRef = useFocusTrap<HTMLDivElement>(isOpen, '.tlm-close');
+  const dialogRef = useFocusTrap<HTMLDivElement>(isOpen, '.mml-close');
   const toast = useToast();
   const storeViewerId = useUserStore((state) => state.user?.id ?? null);
   const {
@@ -147,6 +151,25 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
     load,
     beginAction,
   } = useCashGameLobby(gameId, isOpen, MUST_MOVE_LOBBY_POLL_MS);
+  const playerIds = useMemo(
+    () => [
+      ...(lobby?.tables ?? []).flatMap((t) => t.seats.flatMap((s) => s.user_id ?? [])),
+      ...(lobby?.waitlist?.players ?? []).map((p) => p.user_id),
+    ],
+    [lobby]
+  );
+  const avatars = useLobbyAvatars(playerIds, isOpen, lobby);
+  const face = (userId: string, name: string) => (
+    <img
+      key={avatars.get(userId) ?? 'default'}
+      className="mml-avatar"
+      src={getAvatarWithFallback(avatars.get(userId), userId, name, 32)}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={handleAvatarImageError}
+    />
+  );
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const onCloseRef = useRef(onClose);
@@ -362,7 +385,15 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
      move, so this lobby shows no Must Move List, no place on it and no Must
      Move figure: none of them would ever move anyone. It is the game's lobby;
      the tables, the waiting list and the player's own seat change stay. */
-  const neverMoves = lightning || game?.never_moves_players === true;
+  /* THE GAME SAYS WHAT MODE IT IS IN, NOT THE SURFACE THAT OPENED THIS (Dan
+     2026-12-23). The `lightning` prop is true only inside a Lightning room; the
+     same live Lightning game opened from its table read as a Must Move game,
+     with a list that moves nobody and Request buttons the database refuses
+     (fn_cash_seat_change_request: any mode but must_move). The reply carries
+     the mode, so the reply decides. */
+  const clusterMode = lobby?.lightning?.cluster_mode ?? null;
+  const isLightningGame = lightning || isLightningMode(clusterMode);
+  const neverMoves = isLightningGame || game?.never_moves_players === true;
   const lobbyTitle = neverMoves ? 'Game Lobby' : 'Must Move Lobby';
   const styleLabel = game
     ? (CASH_TEMPLATES.find((t) => t.id === cashTemplateKey(String(game.template_name ?? '')))
@@ -381,7 +412,8 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
      live table (never 'opening'). Excluding both here prevents clicking
      Request from silently burning the player's one-per-stay seat_change_used_at. */
   const frontTableId = lobby?.front_table_id ?? null;
-  const showSeatChange = !lightning && seatChangeEnabled;
+  const showSeatChange =
+    !isLightningGame && seatChangeEnabled && (clusterMode === null || clusterMode === 'must_move');
   const meTable = myTableId ? (tableById.get(myTableId) ?? null) : null;
   const myRole = meTable?.role ?? me?.role ?? null;
   const myMainIndex = meTable?.main_index ?? me?.main_index ?? null;
@@ -399,28 +431,35 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
     t.id !== myTableId &&
     t.lifecycle === 'live' &&
     !isUpwardMainTarget(t);
+  /* A LIGHTNING GAME STILL KEEPS THE ORDER (Dan 2026-12-24). It has no Must
+     Move List, because nobody moves while it runs, and hiding that list used to
+     hide who joined first as well. The order outlives the mode, so it is shown. */
+  const joinOrder = isLightningGame
+    ? joinOrderRows(lobby?.tables, viewerId, lobby?.front_table_id ?? null)
+    : [];
+  const myJoinPosition = joinOrder.find((row) => row.me)?.position ?? null;
   const otherTablesExist = (lobby?.tables ?? []).some((t) => canRequestTo(t));
 
   return (
-    <div className="tlm-overlay mml-overlay" onClick={safeClose} role="presentation">
+    <div className="mml-overlay" onClick={safeClose} role="presentation">
       <div
         ref={dialogRef}
-        className="tlm-panel mml-panel"
+        className="mml-panel"
         role="dialog"
         aria-modal="true"
         aria-label={lobbyTitle}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="tlm-grab" aria-hidden="true">
+        <div className="mml-grab" aria-hidden="true">
           <span />
         </div>
 
-        <div className="tlm-header">
-          <span className="tlm-title">{lobbyTitle}</span>
+        <div className="mml-header">
+          <span className="mml-title">{lobbyTitle}</span>
           {/* JOIN GAME sits beside Close for anybody looking at this game
               without a chair in it - viewing a table, or opening the lobby
               from the game list. A seated player never sees it. */}
-          {/* NOT `tlm-close` (audit 2026-09-09, lane H). It borrowed that class
+          {/* NOT the close class (audit 2026-09-09, lane H). It borrowed that class
               for the geometry, and metallic-popups.css paints every
               `[class*='-close']` inside a dialog as steel close hardware with
               !important - so the one action in the header wore the dismissal's
@@ -439,7 +478,7 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
           )}
           <button
             type="button"
-            className="tlm-close"
+            className="mml-close"
             onClick={safeClose}
             disabled={busy}
             aria-label="Close"
@@ -448,7 +487,7 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
           </button>
         </div>
 
-        <div className="tlm-body mml-body">
+        <div className="mml-body">
           {readyLightningSessionId && onViewLightningGame && (
             <div className="mml-lightning-ready" role="status" data-testid="mml-lightning-ready">
               <span className="mml-lightning-ready-text">
@@ -510,7 +549,13 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
                     {me.seat_number ? `, Seat ${me.seat_number}` : ''}
                     {me.stack != null ? ` (${formatAmount(Number(me.stack))})` : ''}
                   </div>
-                  {neverMoves ? null : me.on_main_one ? (
+                  {neverMoves ? (
+                    myJoinPosition && (
+                      <div className="mml-me-note">
+                        You Are Number {myJoinPosition} In The Join Order.
+                      </div>
+                    )
+                  ) : me.on_main_one ? (
                     <div className="mml-me-note">You Are In The Main Game.</div>
                   ) : me.must_move_position ? (
                     <div className="mml-me-note">
@@ -574,7 +619,7 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
                 </section>
               )}
 
-              {!lightning &&
+              {!isLightningGame &&
                 !me?.seated &&
                 (me?.waitlist?.on_list || me?.waitlist?.reason === 'expired') && (
                   <section className="mml-me">
@@ -683,6 +728,7 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
                               className={`mml-seat${!occupied ? ' mml-seat--open' : ''}${mine ? ' mml-seat--me' : ''}${statusBadge || showKick ? ' mml-seat--with-actions' : ''}`}
                             >
                               <span className="mml-seat-n">{n}</span>
+                              {s?.user_id ? face(s.user_id, seatName) : <span aria-hidden="true" />}
                               <span className="mml-seat-name">{seatName}</span>
                               <span className="mml-seat-stack">
                                 {s?.user_id
@@ -757,6 +803,41 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
                 )}
               </section>
 
+              {/* ─── Who joined first: the order a regular game moves by ─── */}
+              {joinOrder.length > 0 && (
+                <section className="mml-list">
+                  <div className="mml-section-title">Join Order</div>
+                  <div className="mml-list-note">
+                    First To Join Is Number 1. If This Becomes A Regular Game, Players Move Up In
+                    This Order.
+                  </div>
+                  <ol className="mml-list-rows" aria-label="Players, In Join Order">
+                    {joinOrder.map((row) => (
+                      <li
+                        key={row.key}
+                        className={`mml-list-row${row.me ? ' mml-list-row--me' : ''}`}
+                        aria-current={row.me ? 'true' : undefined}
+                      >
+                        <span className="mml-list-pos">{row.position}</span>
+                        {face(row.key, row.name)}
+                        <span className="mml-list-name">
+                          {row.name}
+                          {row.me && <span className="mml-list-you">You</span>}
+                        </span>
+                        <span className="mml-list-table">
+                          {row.tableLabel}
+                          {row.joinedAt && (
+                            <time className="mml-list-time" dateTime={row.joinedAt}>
+                              {formatTime(row.joinedAt)}
+                            </time>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
+
               {/* ─── The waiting list: the names behind the count (2026-11-07) ─── */}
               {(lobby.waitlist?.players?.length ?? 0) > 0 && (
                 <section className="mml-list">
@@ -772,6 +853,7 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
                         aria-current={row.me ? 'true' : undefined}
                       >
                         <span className="mml-list-pos">{row.position}</span>
+                        {face(row.key, row.name)}
                         <span className="mml-list-name">
                           {row.name}
                           {row.me && <span className="mml-list-you">You</span>}
@@ -805,6 +887,7 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
                           aria-current={row.me ? 'true' : undefined}
                         >
                           <span className="mml-list-pos">{row.position}</span>
+                          {face(row.key, row.name)}
                           <span className="mml-list-name">
                             {row.name}
                             {row.me && <span className="mml-list-you">You</span>}

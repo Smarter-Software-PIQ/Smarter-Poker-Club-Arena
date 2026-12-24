@@ -1328,7 +1328,7 @@ for (const reason of FINISH_REFUSAL_REASONS) {
  */
 export const tournamentAddOnBreakUnservedTotal: Counter = alwaysOnRegistry.counter(
   'poker_tournament_addon_break_unserved_total',
-  'Horses selected for the add-on that the 60-second add-on break closed on before their purchase was made'
+  'Horses selected for the add-on that the add-on break closed on before their purchase was made'
 );
 tournamentAddOnBreakUnservedTotal.inc(0);
 
@@ -1653,6 +1653,11 @@ export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'sit_out_eviction',
   'nit_boundary',
   'dealing',
+  'deal_allocate',
+  'deal_retain_original',
+  'deal_retain_start',
+  'deal_time_bank_reads',
+  'deal_manifest',
   'waiting_for_players',
   'parked_for_pause',
   'tournament_move_pause',
@@ -1724,6 +1729,56 @@ export function refreshNextHandGapGauges(snapshot: {
     nextHandGapP50Ms.set(s?.p50Ms ?? -1, { mode });
     nextHandGapP95Ms.set(s?.p95Ms ?? -1, { mode });
     nextHandGapOverCount.set(s?.over ?? 0, { mode });
+  }
+}
+
+/**
+ * PER-STAGE NEXT-HAND CADENCE HISTOGRAM (2026-12-21).
+ *
+ * Exports bounded per-stage durations and an over-budget counter whenever a
+ * non-excluded dealt hand triggers a `[NextHandStart.cadence]` or 2s breach
+ * line, so Grafana surfaces exact stage regressions within minutes of cutover.
+ */
+export const NEXT_HAND_CADENCE_TRACKED_STAGES: ReadonlySet<string> = new Set([
+  'load_next_hand_inputs',
+  'deal_allocate',
+  'deal_manifest',
+  'deal_retain_original',
+  'deal_retain_start',
+  'deal_time_bank_reads',
+  'tournament_move_pause',
+  'recover_busted_horses',
+  'stand_up_busted_players',
+  'pending_addons',
+  'leave_pending',
+  'operator_floor_boundary',
+  'announce_seat_moves',
+  'await_post_hand_tasks',
+  'sit_out_eviction',
+  'allocate_hand_number',
+  'refresh_blinds',
+]);
+
+export const nextHandCadenceOverBudgetTotal: Counter = alwaysOnRegistry.counter(
+  'poker_next_hand_cadence_over_budget_total',
+  'Count of non-excluded dealt hands exceeding the 250 ms next-hand cadence budget, by mode=cash|tournament'
+);
+export const nextHandCadenceStageMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_next_hand_cadence_stage_ms',
+  'Per-stage duration (ms) for over-budget dealt hands, bounded by mode=cash|tournament and stage',
+  [25, 50, 100, 150, 250, 500, 1000, 2000, 5000]
+);
+
+export function observeNextHandCadenceBreach(sample: {
+  mode: NextHandGapMetricMode;
+  stages: Readonly<Record<string, number>>;
+}): void {
+  const mode = sample.mode;
+  nextHandCadenceOverBudgetTotal.inc(1, { mode });
+  for (const [stage, ms] of Object.entries(sample.stages)) {
+    if (!Number.isFinite(ms) || ms <= 0) continue;
+    const boundedStage = NEXT_HAND_CADENCE_TRACKED_STAGES.has(stage) ? stage : 'other';
+    nextHandCadenceStageMs.observe(ms, { mode, stage: boundedStage });
   }
 }
 

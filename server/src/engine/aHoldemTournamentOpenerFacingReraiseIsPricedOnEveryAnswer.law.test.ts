@@ -11,6 +11,8 @@
  *
  * Bars: reraise21/BARS.md (sha256 d10a5b62b664cc2e12dde98d9d3a989042b4cf9d035cf152e26e4c1b0a16c4de).
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';

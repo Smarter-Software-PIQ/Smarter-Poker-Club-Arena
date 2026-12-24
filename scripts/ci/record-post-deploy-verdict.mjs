@@ -104,6 +104,7 @@
  *       GATE_RESULT=... LANES=$'success|Lane A\nskipped|Lane B' \
  *       [UNOWED_LANES=$'Lane B'] [NON_VERDICT_LANES=$'Lane A'] \
  *       [FAILURE_DETAIL=$'Failed steps: ...\nFirst error: ...'] \
+ *       [ALERT_SEVERITY=critical] \
  *       [GH_TOKEN=... GITHUB_REPOSITORY=owner/repo] \
  *       node scripts/ci/record-post-deploy-verdict.mjs
  */
@@ -192,7 +193,7 @@ export function decide(verdict, previous, history = {}) {
     return {
       action: 'fire',
       exitCode: 0,
-      severity: gateFailed ? 'critical' : 'warning',
+      severity: gateFailed || verdict.critical === true ? 'critical' : 'warning',
       eventKey,
       // The episode row keeps its FIRST occurrence's payload, so the release
       // each later failure covered has to be recorded beside it, or a success
@@ -501,6 +502,8 @@ export function readVerdict(env) {
       ? { name: (env.GATE_NAME || '').trim() || 'gate', result: gateResult, shouldRun: (env.GATE_SHOULD_RUN || '').trim() }
       : null,
     lanes,
+    // Players are shut out: this lane pages like a failed gate does.
+    critical: (env.ALERT_SEVERITY || '').trim() === 'critical',
     detail: (env.FAILURE_DETAIL || '').split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 12),
   };
 }

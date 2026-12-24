@@ -78,3 +78,7 @@ Nothing to roll back (no switch row). If one were written: `off` via the `horse-
 ## Tests
 
 `server/src/engine/aPlo6FacingBetIsPricedAgainstTheLine.law.test.ts` (law, `docs/laws.d/server-src-engine-aPlo6FacingBetIsPricedAgainstTheLine.md`); per-hand receipt lane in `aLaneOptionNamesItsChangesPerHand.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. Its one grade failed eight bars (A1, C1, C2, D2, E, G1, G2 and H).

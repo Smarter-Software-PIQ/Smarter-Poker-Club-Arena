@@ -4,6 +4,10 @@
 
 Built 2026-12-21 by PLO lead-24 worker holdemfb24 (owner orders: no blanket rules, every threshold a price; "the stats need to be used against human players, not horses"; who a player is never selects a strategy). Successor candidate of the live `holdemRiverFacingBetPriorIsPeopleMeasured` (ON since 2026-11-29), whose table and code path are not edited. Root cause: `docs/horse-root-causes.d/measured-tables-go-stale.md` (section "The live Hold'em river facing-bet table measured a crowd that left").
 
+## Off Status
+
+- Off status: booked 2027-02-20. holdemfb24/RUN-GRADE.sh (bars holdemfb24/BARS.md, hashed before the code): not graded; its window opened 2026-12-24 00:00 Chicago and it needs 20 changed decisions with a person, about 2.5 a week, so an earlier run answers NOT READY and uses nothing up.
+
 ## The Defect It Answers
 
 The live option prices a Horse's NLH cash river call or fold facing a heads-up first bet on `HorseHoldemFacingBetPeoplePriorTables.json`: people's shown river first bets of 2026-10-22 .. 11-27. On hands of 2026-12-07 .. 12-21 (refit24 drift read, each player one unit) that table drifted in 55 of 111 judgeable cells (chance about 6). People's called cash river first bets: 0.64 not-top (55 bets, 23 people) against 0.38 stored (144 bets, 40 people; reproduced exactly). Bet-weighted, each person once: 0.56.
@@ -43,7 +47,7 @@ Shared lines touched: `HorseLogic.ts` imports `holdemFacingBetRecentOwnShares`; 
 
 ## Tests
 
-`server/src/engine/aHoldemRiverFacingBetPriorIsRecentPeopleMeasured.law.test.ts`: the table (each person once, declared window, no Horse bet); the reader (every failing cell refused and its parent read; own record with the live K; determinism, nothing drawn from fastRandom); the live option's nine recorded nodes (off identical for absent, false and truthy non-booleans; on a call or the fold with its receipt; with the live option also on the live path never fires; a tournament copy untouched; a bettor shown with air is called and with the nuts is not; a bet into two players not priced); the live method's text carries nothing of this option; cost on/off under 1.5 (measured 1.41).
+`server/src/engine/aHoldemRiverFacingBetPriorIsRecentPeopleMeasured.law.test.ts`: the table (each person once, declared window, no Horse bet); the reader (every failing cell refused and its parent read; own record with the live K; determinism, nothing drawn from fastRandom); the live option's nine recorded nodes (off identical for absent, false and truthy non-booleans; on a call or the fold with its receipt; with the live option also on the live path never fires; a tournament copy untouched; a bettor shown with air is called and with the nuts is not; a bet into two players not priced); the live method's text carries nothing of this option; cost on/off under 1.5, read only when both sides have settled, with a real-cost mutant that must fail it. Measured 1.50 to 1.61 on 2026-12-24 (three settled readings) before `holdemFacingBetRegionWins` sorted its 990 holdings without a comparator, 1.19 to 1.28 after; the live option reads the same function and gains the same time, and its answers are the same numbers (400 rivers against the first form, and the flag-off replay).
 
 ## Watch And Rollback
 

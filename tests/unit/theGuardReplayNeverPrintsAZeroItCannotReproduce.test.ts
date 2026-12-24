@@ -45,14 +45,39 @@ type Spec = {
 };
 
 /** One heads-up PLO4 river: a person (seat 1) checks, the Horse (seat 2) decides at ord 3. */
-function fixture(name: string, specs: Spec[], liveState = 'on') {
+function fixture(name: string, given: Spec[], liveState = 'on', writer = true) {
+  // 40 ordinary river checks every arm reproduces: the SELF-CHECK (inputs24, 2026-12-21) needs 30 live decisions in
+  // the option's cells before a verdict is JUDGED; these leave every count of the cases below unchanged.
+  const specs = [
+    ...given,
+    ...Array.from(
+      { length: 40 },
+      (_, i): Spec => ({
+        id: `q${i}`,
+        live: false,
+        replayActs: false,
+        recorded: 'check',
+        off: 'check',
+        on: 'check',
+      })
+    ),
+  ];
   const dir = join(work, name);
   mkdirSync(join(dir, 'replay/ext'), { recursive: true });
   mkdirSync(join(dir, 'replay/out'), { recursive: true });
   mkdirSync(join(dir, 'full'), { recursive: true });
   const ext: string[] = [];
   const full: string[] = [];
-  const rows: string[] = [JSON.stringify({ meta: { memory: 'on' } })];
+  const rows: string[] = [
+    JSON.stringify({
+      meta: {
+        memory: 'on',
+        memoryArm: 'per-horse',
+        handReceipts: 'live-writer',
+        handReceiptOptions: writer ? [OPTION] : [],
+      },
+    }),
+  ];
   for (const s of specs) {
     const live = s.recorded === 'raise' ? 'bet' : s.recorded;
     ext.push(
@@ -112,7 +137,18 @@ function fixture(name: string, specs: Spec[], liveState = 'on') {
         recorded: s.recorded,
         arms: {
           off: { kinds: { [s.off]: 3 }, receipts: ['decide'] },
-          on: { kinds: { [s.on]: 3 }, receipts: s.replayActs ? ['decide', RECEIPT] : ['decide'] },
+          on: {
+            kinds: { [s.on]: 3 },
+            receipts: s.replayActs ? ['decide', RECEIPT] : ['decide'],
+            ...(s.replayActs && writer
+              ? {
+                  seeds: Array.from({ length: 3 }, () => ({ k: s.on })),
+                  handReceipts: Array.from({ length: 3 }, () => [
+                    `${OPTION}:check>${s.on === 'raise' ? 'bet' : s.on}`,
+                  ]),
+                }
+              : {}),
+          },
         },
       })
     );
@@ -184,7 +220,7 @@ describe('the replay layer prints a count only for an option it reproduces', () 
       fixture('reproduced', [bluffed('h1'), bluffed('h2'), bluffed('h3'), quiet('h4'), quiet('h5')])
     );
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain('replay nodes 5, changed 3');
+    expect(r.out).toContain('replay nodes 45, changed 3');
     expect(r.out).toContain('RECONCILE REPRODUCED: live receipt hands 3');
     expect(r.out).not.toContain('UNKNOWN');
     expect(r.json().reconcile.status).toBe('REPRODUCED');
@@ -246,6 +282,26 @@ describe('the replay layer prints a count only for an option it reproduces', () 
     expect(r.status, r.err).toBe(0);
     expect(r.out).toContain('changed 0');
     expect(r.json().reconcile.status).toBe('REPRODUCED');
+  });
+
+  it('a rule that is read and changes nothing counts on neither side (checkgap24, 2026-12-22)', () => {
+    const readOnly = (id: string): Spec => ({ ...quiet(id), replayActs: true });
+    const r = value(
+      fixture('readonly', [bluffed('h1'), bluffed('h2'), ...['r1', 'r2', 'r3', 'r4'].map(readOnly)])
+    );
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain(
+      'replay hands with a change by the option 2 (rule read at 6 nodes), both 2'
+    );
+    expect(r.json().reconcile).toMatchObject({ status: 'REPRODUCED', disagree: 0, covered: 2 });
+  });
+
+  it('an option whose changes the live writer does not record is never reproduced by silence', () => {
+    const readOnly = (id: string): Spec => ({ ...quiet(id), replayActs: true });
+    const r = value(fixture('nowriter', [readOnly('r1'), quiet('q1')], 'on', false));
+    expect(r.status, r.err).toBe(75);
+    expect(r.out).toContain('keeps no per-hand receipt of its changes');
+    expect(r.out).toMatch(/vs people\s+changed UNKNOWN/);
   });
 
   it('an option that is not on live leaves no receipt to compare: said so, and its counts stand', () => {

@@ -50,3 +50,7 @@ One grade on build 43a0bc5c / 1452d2bd (merge of main, code-identical option), l
 ## What The Numbers Support On Out-Of-Position Calls
 
 PLO5, heads-up, out of position, equity at least 0.50 against his range, SPR under 8: calling a person's 3-bet beats folding in realised chips, and the audit price points the same way (75 audit-mistake 4-bets become calls and 19 folds become calls, all fixed). Multiway out-of-position calls realise above the anchor, but the audit prices the added ones at equity 0.20 to 0.35 as losing 2 to 6 bb (37 newly wrong). Price and result disagree there, so it is NOT PROVEN. In position, the measured 4-bet level turns 322 calls into 4-bets that the audit prices as losing (249 newly wrong). That in-position 4-bet extension is the part that fails.
+
+## Off Status
+
+- Off status: dead. Its one grade failed in both games: PLO5 on B3, B6 and B8 (147 fixed, 413 newly wrong), PLO4 on B3 and B5.

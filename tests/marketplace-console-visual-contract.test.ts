@@ -231,10 +231,11 @@ describe('Marketplace Console Visual Contract', () => {
     expect(page).toContain('refreshCatalogForPurchase={refreshCatalogForPurchase}');
     expect(diamonds).toContain('await refreshCatalogForPurchase()');
     expect(diamonds).toContain('currentPackage.priceUsd !== pkg.priceUsd');
-    expect(membership.match(/await refreshCatalogForPurchase\(\)/g)).toHaveLength(2);
+    // One purchase path since 2026-12-22: Card. VIP is never bought with Diamonds.
+    expect(membership.match(/await refreshCatalogForPurchase\(\)/g)).toHaveLength(1);
     expect(membership).toContain('currentPlan.priceDiamonds !== plan.priceDiamonds');
-    expect(membership).toContain('verifiedVipDiamondPurchaseReceipt(');
-    expect(membership).toContain('isVerifiedVipPurchasePrecommitRefusal(err, {');
+    expect(membership).not.toContain('verifiedVipDiamondPurchaseReceipt(');
+    expect(membership).not.toContain('purchase-vip-with-diamonds');
     expect(diamonds).toContain('readOrCreateMarketplacePurchaseIntent(');
     expect(store).toContain('item.card_checkout_available !== true');
     expect(page).toContain('purchaseHandledRef.current = returnIdentity');
@@ -357,7 +358,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(pageCss).not.toContain('border-left:');
     expect(pageCss).not.toContain(':hover');
     expect(pageCss).not.toMatch(/\.current-status|\.tier-badge|\.progress-bar/);
-    expect(page).toContain('{pricing.cost} Diamonds');
+    expect(page).toContain('{pricing.costWithoutVip} Diamonds');
     expect(page).toContain("purchasing === feature ? 'Processing' : 'Buy'");
 
     expect(topUp).toContain('images/marketplace/diamond-packages/diamond-package-atlas-v1.webp');

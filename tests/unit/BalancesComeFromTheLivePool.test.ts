@@ -27,13 +27,15 @@ const mockRpc = vi.fn();
 const tableReads: string[] = [];
 let clubMemberRows: any[] = [];
 let agentRow: any = null;
+let agentRows: any[] = [];
 
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     rpc: (...args: any[]) => mockRpc(...args),
     from: (table: string) => {
       tableReads.push(table);
-      const rowsFor = () => (table === 'club_members' ? clubMemberRows : []);
+      const rowsFor = () =>
+        table === 'club_members' ? clubMemberRows : table === 'agents' ? agentRows : [];
       const builder: any = {
         select: () => builder,
         eq: () => builder,
@@ -65,6 +67,22 @@ describe('getBalances reads the LIVE pools, never the frozen one', () => {
     mockRpc.mockReset();
     clubMemberRows = [];
     agentRow = null;
+    agentRows = [];
+  });
+
+  it('counts the promo chips an agent holds, which live on the agents row', async () => {
+    // Live on 2026-12-22: 25 agents held promo chips there and no membership
+    // held any, so every one of them read Promo 0 on the wallet page.
+    clubMemberRows = [{ chip_balance: 100, promo_balance: 0, locked_chips: 0 }];
+    agentRows = [
+      { agent_wallet_balance: 50, promo_wallet_balance: '25.25' },
+      { agent_wallet_balance: 5, promo_wallet_balance: 10 },
+    ];
+    const balances = await WalletService.getBalances('u1');
+    const of = (type: string) => balances.find((b) => b.walletType === type)!.balance;
+    expect(of('PROMO')).toBe(35.25);
+    expect(of('BUSINESS')).toBe(55);
+    expect(of('PLAYER')).toBe(100);
   });
 
   it('never touches the retired global wallet table', async () => {

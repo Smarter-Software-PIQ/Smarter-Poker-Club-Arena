@@ -9,6 +9,8 @@ const fixture = vi.hoisted(() => ({
   stageRpc: vi.fn(),
   realOverview: false,
   register: vi.fn(),
+  canRebuy: false,
+  processRebuy: vi.fn(),
   isRegistering: false,
   health: vi.fn(),
   getTournament: vi.fn(),
@@ -26,6 +28,9 @@ vi.mock('../../src/services/TournamentService', async (importOriginal) => {
     ...actual,
     tournamentService: {
       getTournament: fixture.getTournament,
+      canRebuy: async () => ({ allowed: fixture.canRebuy }),
+      quoteFromTournament: () => ({ totalCost: 11 }),
+      processRebuy: fixture.processRebuy,
       getCurrentLevelState: actual.tournamentService.getCurrentLevelState.bind(
         actual.tournamentService
       ),
@@ -284,6 +289,8 @@ beforeEach(() => {
   fixture.navigate.mockClear();
   fixture.register.mockReset();
   fixture.isRegistering = false;
+  fixture.canRebuy = false;
+  fixture.processRebuy.mockReset();
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
 });
 afterEach(() => {
@@ -621,7 +628,8 @@ describe('Tournament details snapshot recovery', () => {
         late_reg_levels: 10,
         started_at: new Date(now - 3_600_000).toISOString(),
         level_started_at: new Date(now - 228_000).toISOString(),
-        blind_structure: levels,
+        // Text, as the column stores it.
+        blind_structure: JSON.stringify(levels),
         blind_level_state: { index: 7, small_blind: 400, big_blind: 800, ante: 800 },
       });
       fixture.getTournament.mockResolvedValue(live);
@@ -651,6 +659,7 @@ describe('Tournament details snapshot recovery', () => {
       const details = open('Details');
       expect(details.getByRole('region', { name: 'Tournament Overview' })).toBeVisible();
       expect(details.getByText('Late Reg Ends In')).toBeVisible();
+      expect(document.querySelector('.dov-hero__time')?.textContent).toMatch(/^\d+:\d\d$/);
       expect(details.getByText('400 / 800')).toBeVisible();
       expect(details.getByText('4:12')).toBeVisible();
 
@@ -1132,5 +1141,59 @@ describe('authoritative hand-for-hand disclosure', () => {
     view.unmount();
     expect(fixture.tournamentEvents.get('a')?.size ?? 0).toBe(0);
     presentation('a', true);
+  });
+});
+
+describe('an entry made from the in-game lobby takes the player to the seat', () => {
+  const lobby = (onClose: () => void, isOpen = true) => (
+    <MemoryRouter initialEntries={['/table/old?tab=rewards&watch=1']}>
+      <TournamentLobbyModal isOpen={isOpen} tournamentId="a" onClose={onClose} />
+    </MemoryRouter>
+  );
+
+  it('a re-entry closes the lobby and opens the table it was seated at', async () => {
+    fixture.canRebuy = true;
+    fixture.processRebuy.mockResolvedValue({ success: true, tableId: 'table-new', newStack: 1000 });
+    fixture.getTournament.mockResolvedValue(tournament('a', { is_reentry: true }));
+    rows('tournament_players_public', {
+      data: [entry('a', { status: 'eliminated', table_id: null })],
+      error: null,
+    });
+    const onClose = vi.fn();
+    render(lobby(onClose));
+    await flush();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Re-Enter/ })[0]);
+    await flush();
+    expect(fixture.processRebuy).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(fixture.navigate.mock.calls.map((call) => call[0])).toEqual(['/table/table-new']);
+  });
+
+  it('a late registration closes the lobby once it is confirmed', async () => {
+    fixture.getTournament.mockResolvedValue(
+      tournament('a', {
+        format_contract: 'mtt-v1',
+        late_reg_levels: 8,
+        started_at: new Date().toISOString(),
+      })
+    );
+    const onClose = vi.fn();
+    render(lobby(onClose));
+    await flush();
+    fireEvent.click(screen.getAllByRole('button', { name: /Late Reg/ })[0]);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => fixture.register.mock.calls[0][1]());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a closed lobby stops reading, and never takes the tab of the table under it', async () => {
+    const view = render(lobby(() => {}));
+    await flush();
+    expect(screen.getByRole('tab', { name: 'Rewards' })).toHaveAttribute('aria-selected', 'false');
+    view.rerender(lobby(() => {}, false));
+    await flush();
+    fixture.getTournament.mockClear();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(120_000)));
+    expect(fixture.getTournament).not.toHaveBeenCalled();
   });
 });

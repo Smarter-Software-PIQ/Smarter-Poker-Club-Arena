@@ -1,5 +1,11 @@
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
-import { runOutsideBackgroundDbLane } from './backgroundDatabaseBulkhead.js';
+import {
+  currentBackgroundDbLaneSource,
+  isBackgroundDbContinuation,
+  runInBackgroundDbLane,
+  runOutsideBackgroundDbLane,
+  runWithBackgroundDbContinuation,
+} from './backgroundDatabaseBulkhead.js';
 
 /**
  * The server uses one service-role Supabase client.  The database still needs
@@ -30,7 +36,10 @@ interface TournamentManagerActorContext {
 }
 
 const tournamentManagerActor = new AsyncLocalStorage<TournamentManagerActorContext>();
+const serviceTournamentEventScope = new AsyncLocalStorage<string>();
+const cashCriticalDbScope = new AsyncLocalStorage<boolean>();
 const boundAuthority = Symbol('smarter.tournament-data-authority');
+const boundCashCriticalScope = Symbol('smarter.cash-critical-db-scope');
 
 /**
  * THE PROCESS'S OWN SCOPE (2026-09-11). Captured here, in the same module
@@ -72,9 +81,43 @@ export function bindToProcessRoot<Args extends unknown[], Result>(
 ): (...args: Args) => Result {
   return processRootScope.bind((...args: Args) =>
     tournamentManagerActor.run(undefined as unknown as TournamentManagerActorContext, () =>
-      runOutsideBackgroundDbLane(() => work(...args))
+      serviceTournamentEventScope.run(undefined as unknown as string, () =>
+        cashCriticalDbScope.run(false, () => runOutsideBackgroundDbLane(() => work(...args)))
+      )
     )
   ) as (...args: Args) => Result;
+}
+
+/**
+ * Bind `work` to the process root (clearing any tournament manager authority so
+ * requests execute as the service actor and bypass `EventDatabaseBulkhead`),
+ * while preserving an active `BackgroundDatabaseBulkhead` lane (and any active
+ * continuation bypass) if the caller invoked this helper from inside
+ * `runInBackgroundDbLane(...)`. Callers outside a background lane (e.g. live
+ * decision-path readers) stay outside `BackgroundDatabaseBulkhead`.
+ */
+export function bindToProcessRootPreservingBackgroundLane<Args extends unknown[], Result>(
+  work: (...args: Args) => Result
+): (...args: Args) => Result {
+  return ((...args: Args): Result => {
+    const activeSource = currentBackgroundDbLaneSource();
+    const wasContinuation = isBackgroundDbContinuation();
+    const runAtRoot = processRootScope.bind(() =>
+      tournamentManagerActor.run(undefined as unknown as TournamentManagerActorContext, () =>
+        serviceTournamentEventScope.run(undefined as unknown as string, () =>
+          cashCriticalDbScope.run(false, () => {
+            if (activeSource === null) {
+              return runOutsideBackgroundDbLane(() => work(...args));
+            }
+            return runInBackgroundDbLane(activeSource, () =>
+              wasContinuation ? runWithBackgroundDbContinuation(() => work(...args)) : work(...args)
+            );
+          })
+        )
+      )
+    );
+    return runAtRoot();
+  }) as (...args: Args) => Result;
 }
 
 type Materialized<Result> = Result extends PromiseLike<infer Value> ? Promise<Value> : Result;
@@ -163,16 +206,53 @@ export function bindTournamentDataAuthority<This, Args extends unknown[], Result
  * Future class methods are covered automatically because the binder walks the
  * complete prototype chain; a later attempt to exchange authority is refused.
  */
+function wrapPrototypeMethods<ObjectType extends object>(
+  target: ObjectType,
+  markSymbol: symbol,
+  markValue: unknown,
+  wrap: (fn: (this: ObjectType, ...args: unknown[]) => unknown) => unknown
+): ObjectType {
+  const methods = new Map<PropertyKey, PropertyDescriptor>();
+  let owner: object | null = target;
+  while (owner && owner !== Object.prototype) {
+    for (const key of Reflect.ownKeys(owner)) {
+      if (
+        key === 'constructor' ||
+        key === boundAuthority ||
+        key === boundCashCriticalScope ||
+        methods.has(key)
+      )
+        continue;
+      const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+      if (descriptor && typeof descriptor.value === 'function') methods.set(key, descriptor);
+    }
+    owner = Object.getPrototypeOf(owner);
+  }
+  for (const [key, descriptor] of methods) {
+    Object.defineProperty(target, key, {
+      configurable: true,
+      enumerable: descriptor.enumerable ?? false,
+      writable: true,
+      value: wrap(descriptor.value as (this: ObjectType, ...args: unknown[]) => unknown),
+    });
+  }
+  Object.defineProperty(target, markSymbol, {
+    configurable: false,
+    enumerable: false,
+    writable: false,
+    value: markValue,
+  });
+  return target;
+}
+
 export function bindTournamentDataAuthorityMethods<ObjectType extends object>(
   authority: TournamentDataAuthority,
   target: ObjectType
 ): ObjectType {
   const normalized = normalizeAuthority(authority);
-  const existing = (
-    target as ObjectType & {
-      [boundAuthority]?: TournamentManagerActorContext;
-    }
-  )[boundAuthority];
+  const existing = (target as ObjectType & { [boundAuthority]?: TournamentManagerActorContext })[
+    boundAuthority
+  ];
   if (existing) {
     if (
       existing.tournamentId !== normalized.tournamentId ||
@@ -182,34 +262,9 @@ export function bindTournamentDataAuthorityMethods<ObjectType extends object>(
     }
     return target;
   }
-
-  const methods = new Map<PropertyKey, PropertyDescriptor>();
-  let owner: object | null = target;
-  while (owner && owner !== Object.prototype) {
-    for (const key of Reflect.ownKeys(owner)) {
-      if (key === 'constructor' || key === boundAuthority || methods.has(key)) continue;
-      const descriptor = Object.getOwnPropertyDescriptor(owner, key);
-      if (descriptor && typeof descriptor.value === 'function') methods.set(key, descriptor);
-    }
-    owner = Object.getPrototypeOf(owner);
-  }
-
-  for (const [key, descriptor] of methods) {
-    const original = descriptor.value as (this: ObjectType, ...args: unknown[]) => unknown;
-    Object.defineProperty(target, key, {
-      configurable: true,
-      enumerable: descriptor.enumerable ?? false,
-      writable: true,
-      value: bindTournamentDataAuthority(normalized, original),
-    });
-  }
-  Object.defineProperty(target, boundAuthority, {
-    configurable: false,
-    enumerable: false,
-    writable: false,
-    value: normalized,
-  });
-  return target;
+  return wrapPrototypeMethods(target, boundAuthority, normalized, (fn) =>
+    bindTournamentDataAuthority(normalized, fn)
+  );
 }
 
 /**
@@ -246,11 +301,34 @@ export function stampOwnedDataActorHeaders(headers: Headers): Headers {
   return headers;
 }
 
+/**
+ * Scope a service-role tournament operation (such as `TournamentRecurringService`
+ * Horse registration) to an event's `EventDatabaseBulkhead` key without stamping
+ * `tournament-manager` lease headers on PostgREST requests.
+ */
+export function runWithServiceTournamentEventScope<Result>(
+  tournamentId: string,
+  work: () => Result
+): Materialized<Result> {
+  const trimmed = String(tournamentId ?? '').trim();
+  const normalized = UUID_PATTERN.test(trimmed) ? trimmed.toLowerCase() : trimmed;
+  if (!normalized) return invokeAndMaterialize(work);
+  const currentManager = tournamentManagerActor.getStore();
+  if (currentManager && currentManager.tournamentId === normalized) {
+    return invokeAndMaterialize(work);
+  }
+  return serviceTournamentEventScope.run(normalized, () => invokeAndMaterialize(work));
+}
+
 /** The event whose authority this async chain runs under, or null for
  * ordinary service work. Read once per request by the event database
  * bulkhead (eventDatabaseBulkhead.ts); allocates nothing. */
 export function currentTournamentIdOrNull(): string | null {
-  return tournamentManagerActor.getStore()?.tournamentId ?? null;
+  return (
+    tournamentManagerActor.getStore()?.tournamentId ??
+    serviceTournamentEventScope.getStore() ??
+    null
+  );
 }
 
 /** Test/diagnostic read only.  Mutation still requires the run/bind helpers. */
@@ -262,4 +340,30 @@ export function currentTournamentDataAuthority(): Readonly<TournamentDataAuthori
         leaseGeneration: current.leaseGeneration,
       })
     : null;
+}
+
+export function runWithCashCriticalDbScope<Result>(work: () => Result): Materialized<Result> {
+  return cashCriticalDbScope.getStore() === true
+    ? invokeAndMaterialize(work)
+    : cashCriticalDbScope.run(true, () => invokeAndMaterialize(work));
+}
+
+export function isCashCriticalDbScope(): boolean {
+  return cashCriticalDbScope.getStore() === true;
+}
+
+export function bindCashCriticalDbScope<This, Args extends unknown[], Result>(
+  work: (this: This, ...args: Args) => Result
+): (this: This, ...args: Args) => Materialized<Result> {
+  return function boundCashCriticalDbScope(this: This, ...args: Args): Materialized<Result> {
+    return runWithCashCriticalDbScope(() => work.apply(this, args));
+  };
+}
+
+export function bindCashCriticalDbScopeMethods<ObjectType extends object>(
+  target: ObjectType
+): ObjectType {
+  const annotated = target as any;
+  if (annotated[boundCashCriticalScope] || annotated[boundAuthority]) return target;
+  return wrapPrototypeMethods(target, boundCashCriticalScope, true, bindCashCriticalDbScope);
 }

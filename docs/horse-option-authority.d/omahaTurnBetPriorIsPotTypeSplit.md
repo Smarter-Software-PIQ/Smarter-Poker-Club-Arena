@@ -95,3 +95,7 @@ Reported, not a bar cell: the PLO5 heads-up pool over all flop lines -5.61 +/- 3
 - The audit's raise valuation (56 of 63 best = raise) is not taken: non-nut hands never raise the turn.
 - Two pair the audit put below .30 equity realises +92.9 +/- 38.6 per call (n 27, the audit's own sample). On the 11 audited heads-up two-pair folds the verdict's win probability (.236) agrees with the audit's equity (.234) against a .302 price. That realised value is not reproduced by any one-street price and is not built here.
 - Gaps left in the served path: #12116's record comparison (K4) with the option off, and B's multiway path, which reads a shown-only record against a hidden-counted reference.
+
+## Off Status
+
+- Off status: dead. Too few decisions to judge: 6 would-change decisions in 5.4 days of watch-only, 3 with a person. The PLO5 pass of 2026-12-02 does not make it switchable.

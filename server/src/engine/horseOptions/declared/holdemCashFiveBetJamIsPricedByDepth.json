@@ -1,0 +1,99 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemCashFiveBetJamIsPricedByDepth",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 cashtwo25: default off (read === true). No Limit Hold'em cash (table and Lightning), one board, preflop, 3 or more dealt in, not All-In-Or-Fold, no straddle, no bomb pot: heads-up against a 4-bet that is NOT all in, the 4-bettor's stored public record inside the measured players (20 straight hands or more, VPIP pulled toward the table size's starting guess under 0.42). Where the preflop bar says all in, the answer is the best of all in / call / fold in chips from the decision on: all in = fold share x pot + called share x (equity against the hands that continue x the final pot less fees - the all in), call = measured realization x equity against the whole 4-bet range x the pot after the call less fees - the call, fold = 0; the range is the measured 4-bet range at that depth with the Horse's cards removed. Aces and kings are never moved off the all in. Loose, thin or unknown 4-bettors, heads-up tables, a 4-bet that is all in, pots with a third player and every other decision pass through untouched. No identity, no random draw. Tournaments and every other game untouched. Off: identical.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_cash_five_bet_jam_priced_seen",
+        "consumer": "HorseLogic.holdemCashFiveBetJamAnswer (holdemCashFiveBetJamIsPricedByDepth)",
+        "note": "the node was priced and the answer handed to the preflop bar; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_five_bet_jam_loose_record_seen",
+        "consumer": "HorseLogic.holdemCashFiveBetJamAnswer (holdemCashFiveBetJamIsPricedByDepth)",
+        "note": "stood down: the 4-bettor's public record is at or over the loose line; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_five_bet_jam_thin_record_seen",
+        "consumer": "HorseLogic.holdemCashFiveBetJamAnswer (holdemCashFiveBetJamIsPricedByDepth)",
+        "note": "stood down: fewer than 20 straight hands of public record; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_five_bet_jam_premium_pair_seen",
+        "consumer": "HorseLogic.holdemCashFiveBetJamAnswer (holdemCashFiveBetJamIsPricedByDepth)",
+        "note": "stood down: aces and kings are never moved off the all in; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_five_bet_jam_unpriced_seen",
+        "consumer": "HorseLogic.holdemCashFiveBetJamAnswer (holdemCashFiveBetJamIsPricedByDepth)",
+        "note": "stood down: the fees or the price could not be read; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_five_bet_jam_unmeasured_seen",
+        "consumer": "HorseLogic.holdemCashFiveBetJamAnswer (holdemCashFiveBetJamIsPricedByDepth)",
+        "note": "stood down: a heads-up table, not measured; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_five_bet_jam_priced_call",
+        "consumer": "HorseLogic preflop range play (holdemCashFiveBetJamIsPricedByDepth)",
+        "note": "the depth price replaced the all in with a call",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_five_bet_jam_priced_fold",
+        "consumer": "HorseLogic preflop range play (holdemCashFiveBetJamIsPricedByDepth)",
+        "note": "the depth price replaced the all in with a fold",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_cash_five_bet_jam_priced_call", "holdem_cash_five_bet_jam_priced_fold"]
+  },
+  "costLaw": "engine/aHoldemCashFiveBetJamIsPricedByDepth.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_cash", "nlh_lightning"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "nlh_holdem_cash_five_bet_jam_is_priced_by_depth",
+      "variant": "nlh",
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "holdemCashFiveBetJamIsPricedByDepth": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemCashFiveBetJam.ts": "the default-off depth price of a 5-bet all in in NLH cash (cashtwo25, 2026-12-22, holdemCashFiveBetJamIsPricedByDepth): which node is its own, the public-record gate, all in / call / fold in chips on the measured 4-bet range",
+    "src/engine/HorseHoldemCashFourBetRanges.json": "the generated 4-bet ranges by depth, the answers to a 5-bet all in and the realization of calls of a 4-bet in NLH cash (scripts/ops/holdem-cash-four-bet-range-fit.mjs, the Horses' own play) the default-off holdemCashFiveBetJamIsPricedByDepth reads; read only through HorseHoldemCashFiveBetJam.ts"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemCashFourBetRanges.json": {
+      "options": ["holdemCashFiveBetJamIsPricedByDepth"],
+      "whose": "horses",
+      "measures": "the hand classes of 4-bets that are not all in, heads-up, by effective depth, in NLH cash (a Horse's own cards), the 4-bettor's answer to a 5-bet all in by class, and the chips calls of such a 4-bet realized against their raw equity",
+      "fitWindow": {
+        "from": "2026-12-04",
+        "to": "2026-12-22",
+        "recorded": "HorseHoldemCashFourBetRanges.json source.from / source.to"
+      },
+      "horseShare": 1,
+      "horseShareRecorded": "the fit counts a 4-bet only when the 4-bettor is a Horse (his own cards); a person's 4-bet is counted apart and never read",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"],
+      "fit": "holdem-cash-four-bet-ranges"
+    }
+  }
+}

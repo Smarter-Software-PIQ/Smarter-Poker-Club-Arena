@@ -59,3 +59,7 @@ Run 2026-12-13 4:00 PM Chicago from the build `982db08dd199`, once, with the lan
 ## Tests
 
 `server/src/engine/aHoldemTournamentAllInPriceCountsTheBounty.law.test.ts`: the head in chips for PKO, flat, mystery before and after activation, a free-buy PKO with no prize pool, not covering and unreadable figures; the example; multiway weighting with the pay-jump factor; the chart rule; the first-in jam price; registration; through `HorseLogic.decide`: the only change is a fold turned into a call or a jam in a covering spot, nothing changes without cover, in a regular event, a satellite, a mystery event before its bounty period or a cash game, the verdict is the same on every seed, the bundle option owns the term where it is on, cost.
+
+## Off Status
+
+- Off status: dead. Its one grade failed B4 (35 of 116 changed calls below the price); superseded by holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole.

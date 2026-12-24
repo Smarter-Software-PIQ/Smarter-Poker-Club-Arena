@@ -26,6 +26,7 @@
  */
 
 import { ENGINE_BETWEEN_HANDS_BUDGET_MS } from '../config/handCompletionSpec.js';
+import { observeNextHandCadenceBreach } from '../observability/engineInstruments.js';
 
 export const CASH_NEXT_HAND_LIMIT_MS = 2000;
 const WINDOW_MS = 60 * 60_000;
@@ -72,27 +73,57 @@ function stats(gaps: number[]): CashDealGapStats {
 
 export class CashDealGapRecorder {
   private samples: CashDealGapSample[] = [];
+  private mutationGen = 0;
+  private cachedSnapshot: {
+    gen: number;
+    nowMs: number;
+    secondBucket: number;
+    value: CashDealGapSnapshot;
+  } | null = null;
 
   record(sample: CashDealGapSample): void {
     if (!Number.isFinite(sample.gapMs) || sample.gapMs < 0) return;
     this.samples.push(sample);
     if (this.samples.length > MAX_SAMPLES)
       this.samples.splice(0, this.samples.length - MAX_SAMPLES);
+    this.mutationGen++;
+  }
+
+  private static cloneSnapshot(src: CashDealGapSnapshot): CashDealGapSnapshot {
+    const byTable: Record<string, CashDealGapStats> = {};
+    for (const [k, v] of Object.entries(src.byTable)) byTable[k] = { ...v };
+    return {
+      ...src,
+      byTable,
+      slowest: src.slowest.map((s) => ({ ...s })),
+    };
   }
 
   snapshot(now: number = Date.now()): CashDealGapSnapshot {
+    const secondBucket = Math.floor(now / 1000);
+    if (
+      this.cachedSnapshot !== null &&
+      this.cachedSnapshot.gen === this.mutationGen &&
+      now >= this.cachedSnapshot.nowMs &&
+      secondBucket === this.cachedSnapshot.secondBucket
+    ) {
+      return CashDealGapRecorder.cloneSnapshot(this.cachedSnapshot.value);
+    }
     const cutoff = now - WINDOW_MS;
     this.samples = this.samples.filter((s) => s.at >= cutoff);
     const perTable = new Map<string, number[]>();
-    for (const s of this.samples) {
-      const arr = perTable.get(s.tableId) ?? [];
-      arr.push(s.gapMs);
-      perTable.set(s.tableId, arr);
+    const allGaps = new Array<number>(this.samples.length);
+    for (let i = 0; i < this.samples.length; i++) {
+      const s = this.samples[i]!;
+      allGaps[i] = s.gapMs;
+      const arr = perTable.get(s.tableId);
+      if (arr) arr.push(s.gapMs);
+      else perTable.set(s.tableId, [s.gapMs]);
     }
     const byTable: Record<string, CashDealGapStats> = {};
     for (const [tableId, gaps] of perTable) byTable[tableId] = stats(gaps);
-    return {
-      ...stats(this.samples.map((s) => s.gapMs)),
+    const computed: CashDealGapSnapshot = {
+      ...stats(allGaps),
       limitMs: CASH_NEXT_HAND_LIMIT_MS,
       windowMs: WINDOW_MS,
       byTable,
@@ -102,6 +133,13 @@ export class CashDealGapRecorder {
         .slice(0, 10)
         .map((s) => ({ ...s })),
     };
+    this.cachedSnapshot = {
+      gen: this.mutationGen,
+      nowMs: now,
+      secondBucket,
+      value: computed,
+    };
+    return CashDealGapRecorder.cloneSnapshot(computed);
   }
 }
 
@@ -193,6 +231,17 @@ export class CashNextHandSpan {
   }
 
   /**
+   * Explicitly mark this span as excluded for a structural tournament hold
+   * (such as a post-rest Hand-for-Hand gate inside `runOriginalController`)
+   * even after `restEnded` was stamped.
+   */
+  exclude(reason: string): void {
+    if (reason && this.excluded === null) {
+      this.excluded = reason;
+    }
+  }
+
+  /**
    * Record an overlapping parallel-branch RPC duration (e.g. `load_seats`,
    * `refresh_rake`, `refresh_dealing_halt`, `leave_pending` inside
    * `prepareNextHand`). Accumulated across passes; never added to `stages`.
@@ -231,6 +280,34 @@ export class CashNextHandSpan {
       stages[name] = (stages[name] ?? 0) + (to - from);
     }
     return { gapMs: Math.round(end - this.startMono), stages };
+  }
+
+  /**
+   * Dominant non-excluded sub-stage recorded so far (e.g. `deal_retain_start`,
+   * `deal_allocate`, `load_next_hand_inputs`, `allocate_hand_number`) without
+   * mutating the span. Used by `awaitNextHandRest()` to stamp exact sub-stage
+   * attribution onto `hand_history.cadence.top_phase` instead of coarse `dealing`.
+   */
+  dominantStage(
+    exclude: ReadonlySet<string> = new Set([
+      'next_hand_rest',
+      'rebuy_pause',
+      'post_hand_hold',
+      'parked_for_pause',
+    ]),
+    now: number = monoNow()
+  ): { stage: string; ms: number } | null {
+    const { stages } = this.close(now);
+    let bestStage: string | null = null;
+    let bestMs = 0;
+    for (const [stage, duration] of Object.entries(stages)) {
+      if (exclude.has(stage)) continue;
+      if (duration > bestMs) {
+        bestMs = duration;
+        bestStage = stage;
+      }
+    }
+    return bestStage !== null && bestMs > 0 ? { stage: bestStage, ms: bestMs } : null;
   }
 }
 
@@ -432,6 +509,12 @@ export function reportCashNextHandBreach(
   try {
     const line = cashNextHandBreachLine(b);
     if (line === null) return;
+    if (b.outcome !== 'aborted' && !b.excluded) {
+      observeNextHandCadenceBreach({
+        mode: b.mode ?? 'cash',
+        stages: b.stages,
+      });
+    }
     const limit =
       budget ??
       (line.startsWith(CADENCE_TAG)

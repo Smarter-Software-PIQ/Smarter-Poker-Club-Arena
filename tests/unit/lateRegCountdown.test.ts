@@ -23,7 +23,9 @@ import {
  * Dan 2026-11-06: "FIX IT SO IT ALWAYS SHOWS THE COUNT DOWN", then "FULLY
  * BUILD, FIX AND ENHANCE ALL OF THESE". Fixtures are the production Nightly
  * 10K (66eb539e) as it was read on the night: mtt-v2, synchronized breaks on,
- * 10-minute levels, 9 entry levels, 90 late-reg minutes, rebuy and add-on.
+ * 10-minute levels, 9 entry levels, 90 late-reg minutes, rebuy and add-on. Its
+ * add-on break was the 60 seconds of that night, so its buy-in here is under
+ * the 35 chips that take 90 (owner 2026-12-22).
  */
 const tenLevels = JSON.stringify(
   Array.from({ length: 40 }, (_, i) => ({ level: i + 1, durationMinutes: 10 }))
@@ -34,7 +36,7 @@ const nightly = (over: Record<string, unknown> = {}) =>
     id: '66eb539e',
     name: 'Nightly 10K (NLH)',
     game_type: 'NLH',
-    buy_in_amount: 35,
+    buy_in_amount: 30,
     buy_in_fee: 0,
     guaranteed_prize: 10000,
     start_time: '2026-11-07T01:00:00+00:00',
@@ -61,6 +63,14 @@ const nightly = (over: Record<string, unknown> = {}) =>
     break_ends_at: null,
     ...over,
   }) as unknown as LobbyTournamentRow;
+
+it('a buy-in of 35 chips or more counts to a 90 second add-on break', () => {
+  const now = at('2026-11-07T01:40:00Z');
+  const end = (over: Record<string, unknown>) => lateRegCountdown(nightly(over), now)!.endMs;
+  const short = end({});
+  expect(end({ buy_in_amount: 31.5, buy_in_fee: 3.5 }) - short).toBe(30_000);
+  expect(end({ buy_in_amount: 34, buy_in_fee: 0.99 }) - short).toBe(0);
+});
 
 const entryOf = (raw: LobbyTournamentRow): LobbyEntry =>
   ({

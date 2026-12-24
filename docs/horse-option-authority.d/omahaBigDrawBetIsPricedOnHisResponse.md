@@ -14,3 +14,7 @@ PLO-OWNER lane REPLACEMENTS-5 (R4, 2026-11-21). Evidence NOT MET: the option sta
 ## Replay
 
 - Replay: NOT RUN (formal 8-cell 224k-hand learning-bench grade V331 PASS on 20261213/20261214; production live-hand audit replay pending)
+
+## Off Status
+
+- Off status: needs a test. Bet against check with a big draw on fresh PLO hands with a person. The 224,000-hand bench passed as no harm (+0.240 +/- 0.486); no real hand was read.

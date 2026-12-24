@@ -28,10 +28,11 @@ const MIGRATIONS = readdirSync(join(ROOT, 'supabase/migrations'))
     (f) =>
       f.includes('_club_invite_counts_name_their_scope_and_show_measured_figure') ||
       f.includes('_the_union_player_count_names_its_horses_and_club_levels_foll') ||
-      f.includes('_kings_club_labeled_display_totals')
+      f.includes('_kings_club_labeled_display_totals') ||
+      f.includes('_club_share_figures_and_terms_revision_dec23')
   )
   .sort();
-const MIGRATION = MIGRATIONS.length === 3 ? MIGRATIONS[0] : undefined;
+const MIGRATION = MIGRATIONS.length === 4 ? MIGRATIONS[0] : undefined;
 const bin = [
   process.env.PG_BIN,
   '/opt/homebrew/opt/postgresql@17/bin',
@@ -85,11 +86,12 @@ const SCHEMA = `
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 CREATE SCHEMA auth;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('test.uid', true), '')::uuid $$;
+CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.role', true), ''), (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role')) $$;
 CREATE TABLE public.unions (id uuid PRIMARY KEY, name text);
 CREATE TABLE public.clubs (id uuid PRIMARY KEY, club_id integer, slug text, name text, description text,
   logo_url text, avatar_url text, member_count integer, lifecycle_status text, asset text, union_id uuid);
 CREATE TABLE public.union_clubs (union_id uuid, club_id uuid);
-CREATE TABLE public.profiles (id uuid PRIMARY KEY, alias text, username text, player_number text, is_horse boolean);
+CREATE TABLE public.profiles (id uuid PRIMARY KEY, alias text, username text, player_number text, is_horse boolean, club_arena_tos_accepted_at timestamptz, club_arena_tos_revision text);
 CREATE TABLE public.club_members (club_id uuid, user_id uuid, status text, role text);
 CREATE TABLE public.tables (id uuid PRIMARY KEY, club_id uuid, union_id uuid, status text, tournament_id uuid, is_private boolean);
 CREATE TABLE public.table_seats (table_id uuid, user_id uuid, left_at timestamptz, is_away boolean);
@@ -271,13 +273,13 @@ afterAll(() => {
 const figures = (club: string) => json(`SELECT public.fn_club_share_figures('${club}')::text;`);
 
 describe('club invite figures name their scope', () => {
-  it('club members and union activity are separate figures, each named', () => {
+  it('club members and union activity are separate figures, each named without horse or configured jargon', () => {
     const f = figures(KINGS);
     expect(f.members).toBe(4);
-    expect(f.members_line).toBe('1,504 KINGS CLUB Member Display Total (+1,500 Configured)');
+    expect(f.members_line).toBe('1,504 Members In KINGS CLUB');
     expect(f.activity_scope).toBe('union');
     expect(f.activity_scope_name).toBe('Midway Union');
-    expect(f.activity_line).toBe('3 Players Across Midway Union Now · Includes Horses');
+    expect(f.activity_line).toBe('3 Players Across Midway Union Now');
   });
 
   it('counts unique players, not occupied seats, and skips away, departed and closed-table seats', () => {
@@ -290,7 +292,7 @@ describe('club invite figures name their scope', () => {
   });
 
   it('every union member club names its own union; a club with no union names itself', () => {
-    expect(figures(DSS).activity_line).toBe('3 Players Across Midway Union Now · Includes Horses');
+    expect(figures(DSS).activity_line).toBe('3 Players Across Midway Union Now');
     expect(figures(OTHER).activity_line).toBe('1 Player Across North Star Union Now');
     const solo = figures(SOLO);
     expect(solo.activity_scope).toBe('club');
@@ -300,13 +302,12 @@ describe('club invite figures name their scope', () => {
     expect(solo.members_line).toBe('1 Member In Solo Room');
   });
 
-  it('the union line names its Horses only when the count holds one, and keeps them in the count', () => {
+  it('the union line counts all seated players and never prints Includes Horses', () => {
     const f = figures(KINGS);
     expect(f.players_playing).toBe(3);
-    expect(f.horses_playing).toBe(2);
-    expect(f.activity_line).toBe('3 Players Across Midway Union Now · Includes Horses');
-    expect(figures(OTHER).horses_playing).toBe(0);
-    expect(figures(OTHER).activity_line).not.toMatch(/Horses/);
+    expect(f.horses_playing).toBeUndefined();
+    expect(f.activity_line).toBe('3 Players Across Midway Union Now');
+    expect(figures(OTHER).activity_line).not.toMatch(/Horses|Configured|Display Total/i);
     // The union read the card prints is the same count as the union card's own read.
     expect(
       psql(`SELECT (SELECT active_count FROM public.fn_batch_union_floor_players(ARRAY['${MIDWAY}'::uuid]))
@@ -318,12 +319,12 @@ describe('club invite figures name their scope', () => {
     ).toBe('false/true');
   });
 
-  it('a club with no union discloses Horses among its seated members', () => {
+  it('a club with no union never prints Includes Horses among its seated members', () => {
     const r =
       psql(`INSERT INTO public.club_members VALUES ('${SOLO}', '${u(110)}', 'active', 'member');
       INSERT INTO public.table_seats VALUES ('${u(904)}', '${u(110)}', NULL, false);`);
     expect(r.status, r.stderr).toBe(0);
-    expect(figures(SOLO).activity_line).toBe('2 Players In Solo Room Now · Includes Horses');
+    expect(figures(SOLO).activity_line).toBe('2 Players In Solo Room Now');
     psql(
       `DELETE FROM public.table_seats WHERE user_id = '${u(110)}'; DELETE FROM public.club_members WHERE user_id = '${u(110)}';`
     );
@@ -342,7 +343,7 @@ describe('club invite figures name their scope', () => {
   it("the union's own row counts distinct members across its clubs and its floor", () => {
     const f = figures(MIDWAY);
     expect(f.members_line).toBe('6 Members Across Midway Union');
-    expect(f.activity_line).toBe('3 Players Across Midway Union Now · Includes Horses');
+    expect(f.activity_line).toBe('3 Players Across Midway Union Now');
   });
 
   it('the retired shared configuration stays locked at zero', () => {
@@ -369,14 +370,14 @@ describe('club invite figures name their scope', () => {
     ).not.toBe(0);
   });
 
-  it('the landing page read and the copied-message read carry the same disclosed totals and separate union line as the card', () => {
+  it('the landing page read and the copied-message read carry simplified totals and separate union line', () => {
     const resolved = json(
       `SELECT (public.fn_club_invite_resolve('ZG9YGMZ', false)->'club')::text;`
     );
     expect(resolved.member_count).toBe(4);
     expect(resolved.players_playing).toBe(3);
-    expect(resolved.members_line).toBe('1,504 KINGS CLUB Member Display Total (+1,500 Configured)');
-    expect(resolved.activity_line).toBe('3 Players Across Midway Union Now · Includes Horses');
+    expect(resolved.members_line).toBe('1,504 Members In KINGS CLUB');
+    expect(resolved.activity_line).toBe('3 Players Across Midway Union Now');
     expect(resolved.activity_scope_name).toBe('Midway Union');
     const link = json(
       `SET test.uid = '${u(1)}'; SELECT (public.fn_club_invite_link('${KINGS}')->'figures')::text;`
@@ -388,9 +389,7 @@ describe('club invite figures name their scope', () => {
       member_addition: 1500,
       active_addition: 145,
     });
-    expect(resolved.club_active_display_line).toBe(
-      '146 KINGS CLUB Active Display Total (+145 Configured)'
-    );
+    expect(resolved.club_active_display_line).toBe('146 Active In KINGS CLUB');
     expect(link.club_active_display_line).toBe(resolved.club_active_display_line);
     expect(link.members_line).toBe(resolved.members_line);
     expect(link.activity_line).toBe(resolved.activity_line);
@@ -399,16 +398,24 @@ describe('club invite figures name their scope', () => {
     ).toBe('0');
   });
 
-  it('recomputes the display for measured zero club activity and measures the union independently', () => {
+  it('recomputes the display for measured zero club activity, omits (+0 Configured) on union source, and measures the union independently', () => {
     const during = json(`BEGIN;
       UPDATE public.table_seats SET is_away = true WHERE user_id = '${u(1)}';
       SELECT public.fn_club_share_figures('${KINGS}')::text;
       ROLLBACK;`);
-    expect(during.club_active_display_line).toBe(
-      '145 KINGS CLUB Active Display Total (+145 Configured)'
-    );
+    expect(during.club_active_display_line).toBe('145 Active In KINGS CLUB');
     expect(during.players_playing).toBe(2);
     expect(figures(KINGS).players_playing).toBe(3);
+
+    const unionSource = json(`BEGIN;
+      CREATE OR REPLACE FUNCTION public.fn_kings_club_display_totals()
+      RETURNS jsonb LANGUAGE sql STABLE AS $f$
+        SELECT jsonb_build_object('member_total', 1880, 'active_total', 173, 'member_addition', 1500, 'active_addition', 0, 'active_source', 'union');
+      $f$;
+      SELECT public.fn_club_share_figures('${KINGS}')::text;
+      ROLLBACK;`);
+    expect(unionSource.members_line).toBe('1,880 Members In KINGS CLUB');
+    expect(unionSource.club_active_display_line).toBeNull();
   });
 
   it('unavailable activity is omitted, never a zero or another metric', () => {
@@ -420,7 +427,7 @@ describe('club invite figures name their scope', () => {
     const f = figures(KINGS);
     expect(f.players_playing).toBeNull();
     expect(f.activity_line).toBeNull();
-    expect(f.members_line).toBe('1,504 KINGS CLUB Member Display Total (+1,500 Configured)');
+    expect(f.members_line).toBe('1,504 Members In KINGS CLUB');
     const resolved = json(
       `SELECT (public.fn_club_invite_resolve('ZG9YGMZ', false)->'club')::text;`
     );

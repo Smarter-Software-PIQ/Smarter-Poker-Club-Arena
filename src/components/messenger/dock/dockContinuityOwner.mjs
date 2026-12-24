@@ -6,10 +6,13 @@ import { beginSentDraft, settleSentDraft } from './sentDraft.mjs';
 
 // The "Conversation Sync Needs Attention" strip above a dock composer. Quiet:
 // an automatic save the server asked to wait for (it is sent again here, see
-// `request` below), and anything while the draft differs in another window,
-// which has its own strip with its own two buttons.
+// `request` below); anything while the draft differs in another window, which
+// has its own strip with its own two buttons; and a draft or reading position
+// that differs on another device, which Retry cannot settle (the next edit or
+// scroll does). World Hub's rule is the same: MSGR-DOCK-SYNC-QUIET-1.
 export const dockSyncNeedsAttention = (controller, conversationId) => !controller.state(conversationId).draft.conflict
-    && [...controller.errors.values()].some(item => !isDeferredSave(item));
+    && [...controller.errors.values()].some(item => !isDeferredSave(item)
+        && !(['draft', 'position'].includes(item.field) && controller.state(item.conversationId || conversationId)[item.field]?.conflict));
 
 // One account/workspace owner survives native panel minimize/restore. The
 // established controller then sees every newer edit before any delayed receipt.

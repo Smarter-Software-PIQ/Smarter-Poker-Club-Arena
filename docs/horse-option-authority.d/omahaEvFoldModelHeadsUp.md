@@ -51,3 +51,7 @@ server/src/engine/HorseMindOmahaEvFoldModelHeadsUp.test.ts: the cells and their 
 ## Evidence rows
 
 Evidence NOT MET: the declared evaluation has not run. The option stays OFF until it passes; a failed or INSUFFICIENT result keeps it OFF.
+
+## Off Status
+
+- Off status: dead. No value: evfold27 (2026-12-23) replayed 16,660 decisions, and the bets it stops did no worse than checking (+0.21 +/- 0.14 pot for betting). The live cell lost too (z -2.9).

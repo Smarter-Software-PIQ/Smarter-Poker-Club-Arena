@@ -53,6 +53,7 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
@@ -83,6 +84,10 @@ import { flattenRepeats } from '../lib/notificationRepeats';
 import {
   categoriseNotification,
   formatNotificationDisplayText,
+  isInAppClubArenaRoute,
+  isSameSmarterPokerHost,
+  resolveOperationalResolutionStatus,
+  stripClubArenaBasePrefix,
   type NotificationGlyph,
 } from '../lib/notificationDisplay';
 import '../components/ops/ArenaOps.css';
@@ -136,6 +141,8 @@ interface FeedNotification {
   /** Destination, resolved server-side by the one canonical resolver. */
   link?: string | null;
   action_url?: string | null;
+  /** Operational incident resolution state when attached by /api/notifications/feed or row.data. */
+  operational_resolution?: { status?: string | null } | null;
   /** A join notice's club, player and CURRENT membership state (feed-read). */
   joinNotice?: unknown;
   _cache_ts?: number;
@@ -260,12 +267,6 @@ function writeCache(userId: string | null, rows: FeedNotification[]): void {
 
 const isUnread = (n: FeedNotification) => !(n.read || n.is_read);
 
-/** In-app Club Arena destinations written without the /hub/club-arena web prefix. */
-const isInAppClubArenaRoute = (path: string): boolean =>
-  /^\/(table|lightning|tournaments?|clubs|wallet|settings|profile|bonuses|achievements|unions|waitlist|notifications)(\/|\?|#|$)/.test(
-    path
-  );
-
 /** The destination the server resolved, or null when there genuinely is none. */
 const destinationOf = (n: FeedNotification): string | null => {
   const explicit =
@@ -343,6 +344,8 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const [mutingTypeKey, setMutingTypeKey] = useState<string | null>(null);
   const [undoMute, setUndoMute] = useState<NotificationMuteTarget | null>(null);
   const [showMutedManager, setShowMutedManager] = useState(false);
+  const [showClearAll, setShowClearAll] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressScrollCleanupRef = useRef<(() => void) | null>(null);
   const touchOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -350,8 +353,10 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const muteBusyRef = useRef(false);
   const mutePrefsSeqRef = useRef(0);
   const mutedHydratedRef = useRef(false);
+  const mutedLoadingRef = useRef(false);
   const actionSheetTrapRef = useFocusTrap<HTMLDivElement>(Boolean(actionSheetNotif));
   const mutedManagerTrapRef = useFocusTrap<HTMLDivElement>(showMutedManager);
+  const clearAllTrapRef = useFocusTrap<HTMLDivElement>(showClearAll);
 
   useEffect(() => {
     if (!userId || typeof masterBus.subscribe !== 'function') return;
@@ -388,17 +393,18 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   }, [undoMute]);
 
   useEffect(() => {
-    if (!actionSheetNotif && !showMutedManager) return;
+    if (!actionSheetNotif && !showMutedManager && !showClearAll) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !muteBusyRef.current) {
         e.preventDefault();
         setActionSheetNotif(null);
         setShowMutedManager(false);
+        setShowClearAll(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [actionSheetNotif, showMutedManager]);
+  }, [actionSheetNotif, showMutedManager, showClearAll]);
 
   const openActionSheet = useCallback(
     (row: FeedNotification) => {
@@ -657,6 +663,47 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     };
   }, [userId, clearLongPress]);
 
+  // THE TURNED OFF LIST NEVER WAITS ON THE FEED (2026-12-22). The saved
+  // switches used to load only after a successful feed read, so a fresh page
+  // whose feed was slow or refused showed no "Turned Off" button at all, and a
+  // player could not see or turn back on a type they had shut off. The
+  // switches now load on their own when the page opens (one retry); the
+  // feed's hydration below remains as a further retry.
+  useEffect(() => {
+    const owner = ownerRef.current;
+    if (!userId || !owner?.active) return;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    const load = async (attempt: number) => {
+      if (mutedHydratedRef.current || !owner.active || ownerRef.current !== owner) return;
+      const seq = ++mutePrefsSeqRef.current;
+      mutedLoadingRef.current = true;
+      try {
+        const { data, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) return;
+        const session = data?.session;
+        if (!session?.access_token || session.user?.id !== userId) throw new Error('No Session');
+        const switches = await fetchNotificationSwitches(
+          session.access_token,
+          fetch,
+          owner.controller.signal
+        );
+        if (!owner.active || ownerRef.current !== owner || seq !== mutePrefsSeqRef.current) return;
+        mutedHydratedRef.current = true;
+        applySwitches(switches);
+      } catch {
+        if (attempt === 0 && owner.active && ownerRef.current === owner) {
+          retry = setTimeout(() => void load(1), 2000);
+        }
+      } finally {
+        mutedLoadingRef.current = false;
+      }
+    };
+    void load(0);
+    return () => {
+      if (retry) clearTimeout(retry);
+    };
+  }, [userId, applySwitches]);
+
   useEffect(() => {
     document.title = 'Notifications | Smarter Poker';
   }, []);
@@ -761,7 +808,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             owner.hasSnapshot = true;
             setError(null);
             setLoading(false);
-            if (!mutedHydratedRef.current) {
+            if (!mutedHydratedRef.current && !mutedLoadingRef.current) {
               const prefSeq = ++mutePrefsSeqRef.current;
               void fetchNotificationSwitches(session.access_token, fetch, owner.controller.signal)
                 .then((switches) => {
@@ -1079,6 +1126,89 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     [userId, applyRows, refresh]
   );
 
+  /**
+   * Clear every notification in the list, including older ones that are not
+   * loaded. One request, however many there are (Dan 2026-12-24: no limit on
+   * how many notifications a player can delete). Nothing newer than the top
+   * row is touched, so a signal that lands meanwhile is never lost unseen.
+   */
+  const clearAll = useCallback(async () => {
+    const owner = ownerRef.current;
+    if (!userId || !owner?.active || owner.mutations.has('clear-all')) return;
+    const cleared = rowsRef.current;
+    const through = cleared.reduce<string | null>((newest, row) => {
+      const at = row.created_at;
+      if (!at || !Number.isFinite(Date.parse(at))) return newest;
+      if (!newest) return at;
+      const gap = Date.parse(at) - Date.parse(newest);
+      return gap > 0 || (gap === 0 && at > newest) ? at : newest;
+    }, null);
+    if (!through) return;
+    owner.mutations.add('clear-all');
+    owner.pending = true;
+    setClearing(true);
+    setActionError(null);
+    try {
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const session = data?.session;
+      if (!session?.access_token || session.user.id !== userId) {
+        throw new Error('Clear All Could Not Verify Your Sign In.');
+      }
+      const send = async (url: string, method: string, body: Record<string, unknown>) => {
+        const res = await fetch(url, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify(body),
+        });
+        const payload = (await res.json().catch(() => null)) as {
+          success?: boolean;
+          done?: boolean;
+        } | null;
+        if (!res.ok || !payload?.success) throw new Error('Clear All Refused');
+        return payload;
+      };
+      // A very long list is answered in parts. Each part removed rows or the
+      // server would have refused, so this always ends.
+      while (
+        (await send('/api/notifications/delete', 'POST', { all: true, through })).done !== true
+      ) {
+        if (!owner.active || ownerRef.current !== owner) return;
+      }
+      // Page updates are shared rows: they are marked read, then hidden here.
+      if (cleared.some((row) => row.id.startsWith('poker-'))) {
+        await send('/api/poker/notifications', 'PUT', { mark_all: true });
+      }
+      if (!owner.active || ownerRef.current !== owner) return;
+      const gone = new Set(cleared.map((row) => row.id));
+      gone.forEach((id) => {
+        if (id.startsWith('poker-')) owner.dismissedSynthetic.add(id);
+      });
+      applyRows(rowsRef.current.filter((row) => !gone.has(row.id)));
+      setShowClearAll(false);
+      // Realtime cannot announce a delete (see handleDelete), so tell the bell
+      // and the other tabs directly.
+      masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true, userId });
+      gone.forEach((notificationId) =>
+        masterBus.emit('NOTIFICATION_DISMISSED', { notificationId, userId })
+      );
+    } catch (err) {
+      if (owner.active && ownerRef.current === owner) {
+        console.warn('[Notifications] clear all failed:', (err as Error)?.message || err);
+        setActionError('Not Everything Could Be Cleared. Please Try Again.');
+      }
+    } finally {
+      owner.mutations.delete('clear-all');
+      if (owner.active && ownerRef.current === owner) {
+        setClearing(false);
+        void refresh();
+      }
+    }
+  }, [userId, applyRows, refresh]);
+
   /* ── Tap ─────────────────────────────────────────────────────────────
    * No routing rules live here. `link` came from the server-side resolver;
    * all this decides is whether the destination is inside this SPA (a route
@@ -1102,7 +1232,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
       if (path.startsWith('http://') || path.startsWith('https://')) {
         try {
           const url = new URL(path);
-          if (url.hostname === window.location.hostname || url.hostname === 'smarter.poker') {
+          if (isSameSmarterPokerHost(url.hostname)) {
             path = url.pathname + url.search + url.hash;
           } else {
             openInBrowser(path);
@@ -1118,9 +1248,10 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         return;
       }
 
-      if (path.startsWith(CA_BASE)) {
-        // Strip the basename — react-router re-applies it.
-        navigate(path.slice(CA_BASE.length) || '/');
+      const strippedArenaPath = stripClubArenaBasePrefix(path);
+      if (strippedArenaPath !== null) {
+        // Strip the basename on an exact segment boundary — react-router re-applies it.
+        navigate(strippedArenaPath);
         return;
       }
       if (isInAppClubArenaRoute(path)) {
@@ -1204,6 +1335,18 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           {(unreadCount > 0 || headerNotificationCount > 0) && (
             <button type="button" className="ca-notif__markall" onClick={markAllAsRead}>
               Mark All Read
+            </button>
+          )}
+          {deliveredNotifications.length > 0 && (
+            <button
+              type="button"
+              data-testid="ca-notif-clear-all"
+              onClick={() => {
+                setActionError(null);
+                setShowClearAll(true);
+              }}
+            >
+              Clear All
             </button>
           )}
         </div>
@@ -1318,8 +1461,19 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             const clickable = !!destinationOf(n);
             const joinNotice = readJoinNotice(n.joinNotice);
             const { glyph, bg } = categorise(n.type, n.message, n.data);
-            const displayTitle = formatNotificationDisplayText(n.title, n.type, n.data);
-            const displayMessage = formatNotificationDisplayText(n.message, n.type, n.data);
+            const displayTitle = formatNotificationDisplayText(
+              n.title,
+              n.type,
+              n.data,
+              n.operational_resolution
+            );
+            const displayMessage = formatNotificationDisplayText(
+              n.message,
+              n.type,
+              n.data,
+              n.operational_resolution
+            );
+            const resolutionStatus = resolveOperationalResolutionStatus(n);
             const rowClass = [
               'ca-notif__row arena-ledger-row',
               unread ? 'ca-notif__row--unread' : '',
@@ -1453,6 +1607,14 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                       </div>
                       <div className="ca-notif__timeRow">
                         <span className="ca-notif__time">{timeAgo(n.created_at)}</span>
+                        {resolutionStatus && (
+                          <span
+                            className={`ca-notif__statusPill ca-notif__statusPill--${resolutionStatus}`}
+                            data-testid={`ca-notif-resolution-${resolutionStatus}`}
+                          >
+                            {resolutionStatus === 'resolved' ? 'Resolved' : 'Active'}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -1520,7 +1682,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           const isMuted = muteTarget ? mutedTypeKeys.has(muteTarget.key) : false;
           const busy = Boolean(muteTarget && mutingTypeKey === muteTarget.key);
           const deletingThis = deletingIds.has(actionSheetNotif.id);
-          return (
+          return renderAboveTheFooter(
             <div
               ref={actionSheetTrapRef}
               className="ca-notif__sheetBackdrop"
@@ -1539,7 +1701,8 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                     formatNotificationDisplayText(
                       actionSheetNotif.title,
                       actionSheetNotif.type,
-                      actionSheetNotif.data
+                      actionSheetNotif.data,
+                      actionSheetNotif.operational_resolution
                     ) ||
                     'Notification'}
                 </div>
@@ -1674,6 +1837,45 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             </div>
           );
         })()}
+      {showClearAll &&
+        renderAboveTheFooter(
+          <div
+            ref={clearAllTrapRef}
+            className="ca-notif__sheetBackdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Clear All Notifications"
+            aria-busy={clearing || undefined}
+            data-testid="ca-notif-clear-all-sheet"
+            onClick={() => setShowClearAll(false)}
+          >
+            <div className="ca-notif__sheet arena-case" onClick={(e) => e.stopPropagation()}>
+              <div className="ca-notif__sheetTitle">Clear All Notifications?</div>
+              {actionError && (
+                <div className="ca-notif__sheetError" role="alert">
+                  {actionError}
+                </div>
+              )}
+              <p className="ca-notif__clearText">
+                This Removes Every Notification, Read And Unread, Including Older Ones Not Shown
+                Yet. It Cannot Be Undone.
+              </p>
+              <div className="ca-notif__clearKeys arena-switch arena-ops-keys">
+                <button type="button" onClick={() => setShowClearAll(false)}>
+                  {clearing ? 'Close' : 'Keep Them'}
+                </button>
+                <button
+                  type="button"
+                  className="ca-notif__clearConfirm"
+                  disabled={clearing}
+                  onClick={() => void clearAll()}
+                >
+                  {clearing ? 'Clearing...' : 'Clear All'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       {showMutedManager &&
         (() => {
           const mutedTargets = listMutedNotificationTargets(mutedTypeKeys);
@@ -1681,7 +1883,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             (t) => !mutedTypeKeys.has(t.key)
           );
           const managerBusy = mutingTypeKey !== null;
-          return (
+          return renderAboveTheFooter(
             <div
               ref={mutedManagerTrapRef}
               className="ca-notif__sheetBackdrop"
@@ -1768,6 +1970,25 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           );
         })()}
     </div>
+  );
+}
+
+/**
+ * THE SHEETS PAINT ABOVE THE FOOTER (2026-12-22). Post-deploy run 51149069106:
+ * on the live page the Poker Arena bottom nav took the click meant for the
+ * Turned Off sheet's "Turn On" button. AppLayout's `.casinoStage` is
+ * `isolation: isolate` and lifts every page only to `z-index: 1`, so a fixed
+ * sheet rendered inside the page could never rise above the nav's 1000,
+ * whatever its own z-index said. Both sheets now render into <body> (the same
+ * cure as the first-run welcome modal), inside a layer that carries the page's
+ * classes so their styles still apply. Pinned by
+ * tests/unit/notificationSheetsClearTheFooter.test.ts.
+ */
+function renderAboveTheFooter(sheet: React.ReactElement) {
+  if (typeof document === 'undefined') return sheet;
+  return createPortal(
+    <div className="ca-notif ca-notif--layer arena-workspace">{sheet}</div>,
+    document.body
   );
 }
 

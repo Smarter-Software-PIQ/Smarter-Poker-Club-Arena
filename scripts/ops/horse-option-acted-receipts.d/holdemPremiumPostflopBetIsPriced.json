@@ -1,0 +1,16 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemPremiumPostflopBetIsPriced (do not edit by hand)",
+  "option": "holdemPremiumPostflopBetIsPriced",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_premium_postflop_bet_priced_check",
+      "holdem_premium_postflop_bet_priced_kept_seen",
+      "holdem_premium_postflop_bet_unpriced_check"
+    ],
+    "prefixes": [],
+    "unlessOn": ["holdemPremiumAggression"]
+  }
+}

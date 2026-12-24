@@ -9,12 +9,15 @@ import {
   STANDINGS_TTL_CACHE_MS,
   __resetTournamentStandingsCacheForTests,
   __setBreakEntryJitterForTests,
+  getStandingsCacheGeneration,
   hasWarmTournamentStandingsCache,
   invalidateTournamentStandingsCache,
+  isStandingsCacheGenerationCurrent,
   parseStandingsProjectionColumns,
   pickBreakEntryStandingsJitterMs,
   projectStandingsRowsForCaller,
   readReusableStandingsTtlCache,
+  registerStandingsInFlightInvalidator,
   standingsColumnsSatisfy,
   writeStandingsTtlCacheEntry,
 } from './tournamentStandingsCache';
@@ -72,6 +75,22 @@ interface InFlightStandingsEntry {
 const IN_FLIGHT_DEDUP_TTL_MS = 10_000;
 const inFlightStandings = new Map<string, InFlightStandingsEntry>();
 
+function unlinkInFlightStandings(tournamentId?: string): void {
+  if (!tournamentId) {
+    inFlightStandings.clear();
+    return;
+  }
+  for (const [key, entry] of inFlightStandings.entries()) {
+    if (entry.tournamentId === tournamentId) {
+      inFlightStandings.delete(key);
+    }
+  }
+}
+
+if (typeof registerStandingsInFlightInvalidator === 'function') {
+  registerStandingsInFlightInvalidator(unlinkInFlightStandings);
+}
+
 function findReusableInFlight(
   tournamentId: string,
   requestedCols: ReadonlySet<string>,
@@ -100,8 +119,24 @@ function findReusableInFlight(
 }
 
 let standingsBusWired = false;
+function hasActiveMasterBusListeners(eventName: string): boolean {
+  const busAny = masterBus as unknown as {
+    subscribers?: Map<string, Set<unknown>>;
+    listeners?: Map<string, Set<unknown>>;
+  };
+  const internal = busAny?.subscribers ?? busAny?.listeners;
+  if (!(internal instanceof Map)) return standingsBusWired;
+  return (internal.get(eventName)?.size ?? 0) > 0;
+}
+
 function ensureTournamentStandingsBusInvalidators(): void {
-  if (standingsBusWired) return;
+  if (
+    standingsBusWired &&
+    hasActiveMasterBusListeners('AUTH_STATE_CHANGED') &&
+    hasActiveMasterBusListeners('TOURNAMENT_REGISTERED')
+  ) {
+    return;
+  }
   if (typeof masterBus?.subscribe !== 'function') return;
   standingsBusWired = true;
   masterBus.subscribe('AUTH_STATE_CHANGED', () => {
@@ -111,6 +146,17 @@ function ensureTournamentStandingsBusInvalidators(): void {
     inFlightStandings.clear();
     invalidateTournamentStandingsCache();
   });
+  const onTournamentMutation = (event: { payload?: { tournamentId?: unknown } }) => {
+    const tid =
+      typeof event?.payload?.tournamentId === 'string' && event.payload.tournamentId.length > 0
+        ? event.payload.tournamentId
+        : undefined;
+    invalidateTournamentStandingsCache(tid);
+  };
+  masterBus.subscribe('TOURNAMENT_REGISTERED', onTournamentMutation);
+  masterBus.subscribe('TOURNAMENT_UNREGISTERED', onTournamentMutation);
+  masterBus.subscribe('TOURNAMENT_UPDATED', onTournamentMutation);
+  masterBus.subscribe('PLAYER_ELIMINATED', onTournamentMutation);
 }
 queueMicrotask(ensureTournamentStandingsBusInvalidators);
 
@@ -333,6 +379,7 @@ export async function readTournamentStandings(
   signal?: AbortSignal,
   options?: ReadTournamentStandingsOptions
 ): Promise<StandingsReadResult> {
+  ensureTournamentStandingsBusInvalidators();
   if (signal?.aborted) {
     return {
       data: null,
@@ -391,6 +438,7 @@ export async function readTournamentStandings(
   let entryKey = dedupKey;
   if (!entry) {
     const controller = new AbortController();
+    const generationAtStart = getStandingsCacheGeneration(tournamentId);
     const created: InFlightStandingsEntry = {
       tournamentId,
       activeOnly,
@@ -412,7 +460,10 @@ export async function readTournamentStandings(
         options
       )
         .then(({ result: res, singlePageSnapshot }) => {
-          if (isUnboundedDefaultPage) {
+          if (
+            isUnboundedDefaultPage &&
+            isStandingsCacheGenerationCurrent(tournamentId, generationAtStart)
+          ) {
             writeStandingsTtlCacheEntry(
               dedupKey,
               tournamentId,

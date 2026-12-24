@@ -368,6 +368,45 @@ describe('Stage-A tournament-manager Data API request fence', () => {
     );
   });
 
+  it('keeps the F06 lane raw exception fixed, actor-fenced and durable before acknowledgement', () => {
+    const lane = readFileSync(
+      join(process.cwd(), 'src', 'services', 'lightningLaneSession.ts'),
+      'utf8'
+    );
+    expect(lane).toContain("supabase.rpc('fn_engine_lightning_lane_session_url')");
+    expect(lane).toContain("export const F06_LANE_ROLE = 'engine_lightning_lane'");
+    expect(lane).toContain(
+      "decodeURIComponent(url.username).split('.')[0] !== LIGHTNING_LANE_ROLE"
+    );
+    expect(lane).toContain('ssl: enginePgSsl()');
+    expect(lane).toContain('export const F06_LANE_POOL_MAX = 8');
+    expect(lane).toContain('export const F06_LANE_ACQUIRE_MS = 50');
+    expect(lane).toContain('SET LOCAL synchronous_commit = on');
+    expect(lane).not.toContain('synchronous_commit = off');
+    expect(lane).toContain(
+      "'SELECT smarter_private.fn_engine_f06_lane($1::text,$2::jsonb,$3::jsonb) AS result'"
+    );
+    expect(lane).toContain('const authority = currentTournamentDataAuthority();');
+    expect(lane).toContain('Object.fromEntries(dataActorHeaders().entries())');
+    expect(lane.indexOf('headers = { ...actorHeaders() }')).toBeLessThan(
+      lane.indexOf('const acquisition = selected.connect()')
+    );
+    expect(lane).toContain('JSON.stringify(headers)');
+    expect(lane).toContain('notifyTournamentManagerFenced(authority)');
+    expect(lane).toContain("const commit = connection.query('COMMIT')");
+    expect(lane).toContain("if (done.command !== 'COMMIT') throw new Error('lane_not_committed')");
+    expect(lane.indexOf('const done = await commit;\n        if (done.command')).toBeLessThan(
+      lane.indexOf('return { data: result.rows[0]?.result')
+    );
+    expect(lane).toContain('pipeline: true');
+    expect(lane).toContain("code: 'F06_LANE_UNKNOWN'");
+    expect(lane).toMatch(/if \(!dispatched\)\s*\{\s*admissionRefused\+\+;\s*return null;\s*\}/);
+    expect(lane).toContain('client?.release(destroy)');
+    expect(lane).not.toMatch(
+      /export (?:async )?function (?:query|execute)|\.query\(args\.|\.query\(text/
+    );
+  });
+
   it('binds managers and every tournament child before either object is published', () => {
     const admissionStart = gameServer.indexOf('private async performTournamentManagerAdmission(');
     const managerConstruction = gameServer.indexOf(

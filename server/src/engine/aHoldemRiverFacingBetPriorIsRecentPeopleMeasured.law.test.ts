@@ -15,15 +15,19 @@
  *     touched; a bettor shown with air is called, a bettor shown with the nuts is not; a bet into two players is not
  *     priced. It never changes a decision that is not a fold.
  *  4. DETERMINISM: the same spot gives the same answer twice and draws nothing from fastRandom.
- *  5. COST: an applicable decision with the option on costs at most 1.5 times the same decision off.
+ *  5. COST: an applicable decision with the option on costs at most 1.5 times the same decision off, read only once both
+ *     sides have settled; a decision that reads the holdings four times more fails it. The standing of his holdings is
+ *     sorted without a comparator (land30, 2026-12-24: 1.5 -> 1.2 measured) and is the same number as before.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import recent from './HorseHoldemFacingBetPeoplePriorRecentTables.json' with { type: 'json' };
 import {
   HOLDEM_FACING_BET_OWN_PRIOR_BETS,
+  HOLDEM_FACING_BET_REGION_FROM,
   holdemFacingBetAnchor,
   holdemFacingBetOwnShares,
+  holdemFacingBetRegionWins,
 } from './HorseHoldemFacingBetPeoplePrior.js';
 import {
   HOLDEM_FACING_BET_RECENT_MIN_PEOPLE,
@@ -45,7 +49,15 @@ import {
   type ComplaintAction,
   type ExtractedHand,
 } from './HorseComplaintReplay.js';
-import { restoreFastRandom, saveFastRandom, fastRandom } from './HorseEval.js';
+import {
+  fastRandom,
+  holdemCardId,
+  packHoldemBoardBits,
+  restoreFastRandom,
+  saveFastRandom,
+  scoreHoldemPlus2Ids,
+} from './HorseEval.js';
+import type { Card } from '../types.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 
 const OPTION = 'holdemRiverFacingBetPriorIsRecentPeopleMeasured';
@@ -279,24 +291,102 @@ describe('real recorded nodes: off changes nothing; on, a call or the fold with 
   });
 });
 
+/** The exact standing of every holding as it was first written: an array sorted through a comparator. */
+function regionWinsByComparator(hero: readonly Card[], board: readonly Card[]) {
+  const ids = Uint8Array.from(board.map((c) => holdemCardId(c)));
+  const [h0, h1] = hero.map((c) => holdemCardId(c)) as [number, number];
+  const dead = new Set<number>([...ids, h0, h1]);
+  const bits = packHoldemBoardBits(ids, 5);
+  const mine = scoreHoldemPlus2Ids(bits, h0, h1, false);
+  const scores: number[] = [];
+  for (let a = 0; a < 52; a++)
+    for (let b = a + 1; b < 52; b++)
+      if (!dead.has(a) && !dead.has(b)) scores.push(scoreHoldemPlus2Ids(bits, a, b, false));
+  scores.sort((x, y) => x - y);
+  const n = scores.length;
+  const R = HOLDEM_FACING_BET_REGION_FROM.length;
+  const win = new Array<number>(R).fill(0);
+  const cnt = new Array<number>(R).fill(0);
+  for (let i = 0; i < n; ) {
+    let j = i;
+    while (j + 1 < n && scores[j + 1] === scores[i]) j++;
+    const p = (i + j) / 2 / (n - 1);
+    const at = HOLDEM_FACING_BET_REGION_FROM.findIndex((x) => p >= x);
+    const region = at < 0 ? R - 1 : at;
+    const v = scores[i] as number;
+    cnt[region] = (cnt[region] as number) + (j - i + 1);
+    win[region] = (win[region] as number) + (j - i + 1) * (mine > v ? 1 : mine === v ? 0.5 : 0);
+    i = j + 1;
+  }
+  return { wins: win.map((w, r) => (cnt[r] ? w / (cnt[r] as number) : 0)), holdings: n };
+}
+
 describe('LAW: the recent river price is cheap where it applies', () => {
-  it('an applicable decision with the option on costs at most 1.5 times the same decision off', () => {
-    const spots = FIX.nodes.map((n) => stateOf(n));
-    const costSeeds = [1, 7];
-    const cost = measureRelativeCost(
+  const spots = FIX.nodes.map((n) => stateOf(n));
+  const costSeeds = [1, 7];
+  // the true quotient is about 1.2 and the limit leaves room for a runner, not for a regression: both minima must have
+  // stopped improving (settle), else the reading is refused
+  const costOf = (more: () => void) =>
+    measureRelativeCost(
       () => {
         for (const st of spots) replayAt(st, prof, costSeeds, { ...PROD, [OPTION]: true });
+        more();
       },
       () => {
         for (const st of spots) replayAt(st, prof, costSeeds, PROD);
       },
-      { warmupRounds: 2, rounds: 9 }
+      { warmupRounds: 4, rounds: 15, settle: { maxBlocks: 20 } }
     );
-    const n = spots.length * costSeeds.length;
+  const n = spots.length * costSeeds.length;
+
+  it('an applicable decision with the option on costs at most 1.5 times the same decision off', () => {
+    const cost = costOf(() => {});
     console.info(
       `[holdem river facing bet on recent people] on ${(cost.subjectMs / n).toFixed(2)} ms, off ${(cost.referenceMs / n).toFixed(2)} ms ` +
-        `per decision over ${n} decisions, ratio ${cost.ratio.toFixed(2)} (limit ${RATIO_DECISION}, fastest of ${cost.rounds})`
+        `per decision over ${n} decisions, ratio ${cost.ratio.toFixed(2)} (limit ${RATIO_DECISION}, fastest of ${cost.rounds}, settled ${cost.settled})`
     );
+    expect(cost.settled).toBe(true);
     expect(cost.ratio).toBeLessThan(RATIO_DECISION);
   }, 300_000);
+
+  it('a real cost fails it: the same decisions with the standing of his holdings read four times more', () => {
+    const hands = spots.map((st) => ({
+      cards: st.hero.cards as Card[],
+      board: st.gs.communityCards as Card[],
+    }));
+    for (const h of hands) expect(holdemFacingBetRegionWins(h.cards, h.board)).not.toBeNull();
+    const cost = costOf(() => {
+      for (const h of hands)
+        for (let i = 0; i < 4 * costSeeds.length; i++) holdemFacingBetRegionWins(h.cards, h.board);
+    });
+    console.info(
+      `[holdem river facing bet on recent people] mutant ratio ${cost.ratio.toFixed(2)}`
+    );
+    expect(cost.settled).toBe(true);
+    expect(cost.ratio).toBeGreaterThan(RATIO_DECISION);
+  }, 300_000);
+
+  it('the faster standing of his holdings is the same number, on 400 rivers', () => {
+    const rng = saveFastRandom();
+    try {
+      restoreFastRandom(20261224);
+      const deck = [...'23456789TJQKA'].flatMap((rank) =>
+        ['hearts', 'diamonds', 'clubs', 'spades'].map((suit) => ({ rank, suit }) as unknown as Card)
+      );
+      for (let k = 0; k < 400; k++) {
+        const left = [...deck];
+        const dealt = Array.from(
+          { length: 7 },
+          () => left.splice(Math.floor(fastRandom() * left.length), 1)[0] as Card
+        );
+        const [hero, board] = [dealt.slice(0, 2), dealt.slice(2)];
+        const got = holdemFacingBetRegionWins(hero, board);
+        expect(got).not.toBeNull();
+        expect(got).toEqual(regionWinsByComparator(hero, board));
+        expect(got?.holdings).toBe(990);
+      }
+    } finally {
+      restoreFastRandom(rng);
+    }
+  });
 });

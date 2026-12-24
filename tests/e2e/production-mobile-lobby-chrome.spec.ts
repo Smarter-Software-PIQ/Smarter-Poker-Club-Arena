@@ -44,6 +44,7 @@ import {
 } from '@playwright/test';
 import { CASH_SPECTATOR_ACTION, CASH_TABLE_CARD_SELECTOR } from './support/cashTableCandidates';
 import { prepareCashLobbyActions } from './support/cashLobbyOverlays';
+import { settledClubAddress } from './support/settledRoute';
 import { observeCashierFailure } from './support/cashierFailureDiagnostics';
 import { diamondEntryRead, settleDiamondSpinsOffer } from './support/diamondInvitationOffer';
 import {
@@ -2493,7 +2494,7 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
       await expect(
         tabs.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true })
       ).toHaveAttribute('aria-selected', 'true');
-      const exactUrl = page.url();
+      const exactUrl = await settledClubAddress(page);
       await page.getByRole('button', { name: 'Filters And Sort', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'Game Filters', exact: true });
       const seats = dialog.getByRole('slider', { name: 'Minimum Seats', exact: true });

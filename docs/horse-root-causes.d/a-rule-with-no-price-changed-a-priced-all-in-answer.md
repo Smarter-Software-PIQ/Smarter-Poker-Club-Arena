@@ -1,0 +1,15 @@
+---
+group: Hold'em
+options: [holdemPricedAllInAnswerStandsOverUnpricedRules]
+guards: [aPricedAllInAnswerStandsOverUnpricedRules.law.test.ts]
+---
+
+### holdemPricedAllInAnswerStandsOverUnpricedRules (nlh28, 2026-12-24): a rule with no price changed an all-in answer a priced option had just given
+
+- Symptom: on the first night `holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole` was on (Dec 24), the decision records show the premium rule turning a call the all-in call price had priced into a fold (4 decisions, hands 465c4ecb, 16211765, 93c40000, a8316b53) or a raise (3), and the deep-shove rule turning a first-in all-in priced with the heads behind into a raise of 85% to 98% of the stack (4: 7193798f, dab95497, ef662d96, 12729d1f). The day before, with the all-in call price alone, the premium rule raised over a priced call 15 times.
+- Why and how: the wager rules run after the reference decision, in a fixed order. The premium rule (`holdemPremiumAggression`) and the deep-shove step (`tournamentShoveDiscipline`) each stand aside by name for the priced options that existed when they were written (`reshoveOwns`, `holdemRaiseDefenceOwns`, `openerReraiseOwns`, ...). The all-in call price and the knockout-head option were never added to those lists, so their answers were handed to both rules as if the brain had made them. The commit door runs the same two rules a second time on the fresh state.
+- Why it was not caught: each priced option's law proves what the option decides, on fixtures where no later rule fires; the grade replays the whole engine off and on, so an answer changed after the option is counted as "the option did not change this decision", not as an override. Nothing compared the option's own receipt with the action finally taken. The live watch did, on the first night.
+- Fix (behind the option, default OFF): the priced call or fold of an all-in, and the first-in all-in priced with the heads behind, stand where one of the two rules would change them, at the decision and at the commit door. No price is added.
+- Hardening: the law runs every hand class through `HorseLogic.decide` in a regular and a knockout event and holds, with the option on, that the action finally taken is the priced verdict wherever the option's receipt fires, that both live forms (fold and raise over a priced call) and the cover-only raise are met by its fixtures, and that the owner's floor still calls. The override census (`nlh28/src/ovr.py`: a decision whose option receipt names one action and whose final action is another) is the standing read for every other option.
+- Guard: the law above.
+- Gap (open): the same shape exists in Omaha cash (the same census, Dec 23: `omaha_own_bet_rules` over `omahaFlopFacingBetEquityIsPeoplePriced` 19 times, the nut-raise and draw rules over `omahaCheapCallEquityIsNodeKeyed` about 60 times) and in NLH cash preflop (`vpip_floor_call_down` over `cashDefenceTrimColdCalls`, 6 times; under the owner's preflop range hold). Those are not changed here.

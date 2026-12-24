@@ -31,11 +31,22 @@
 
 import type { IncomingMessage } from 'http';
 import { supabase } from '../services/supabase.js';
-import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
+import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
+import * as PlayerSessionAccess from '../services/PlayerSessionAccess.js';
+
+const callPlayerSessionVerdict = (userId: string, token: string) =>
+  PlayerSessionAccess.playerSessionVerdict(userId, token);
+function evictSessionVerdictCache(userId: string): void {
+  if ('invalidatePlayerSessionVerdictCache' in PlayerSessionAccess) {
+    PlayerSessionAccess.invalidatePlayerSessionVerdictCache(userId);
+  }
+}
 import { noteRefusedCredential, requestAddress } from '../security/decoyCredentials.js';
 import { failedTokenGuard } from './failedTokenGuard.js';
+import { computeJwtBoundedCacheExpiry } from '../transport/wsHelpers.js';
 
 const AUTH_CACHE_TTL_MS = 60_000; // 60s — tradeoff: faster response vs less-fresh revocation
+export const AUTH_CACHE_MAX_ENTRIES = 10_000;
 /**
  * How long a token this engine verified stays KNOWN after its cache entry ran out (2026-12-21). Known is not
  * trusted: the token is verified again exactly as before. It only means the failed-token guard
@@ -43,16 +54,86 @@ const AUTH_CACHE_TTL_MS = 60_000; // 60s — tradeoff: faster response vs less-f
  * address is sending made-up tokens.
  */
 const KNOWN_TOKEN_TTL_MS = 10 * 60_000;
-const authCache = new Map<string, { userId: string; expiresAt: number; knownUntil: number }>();
+interface HttpAuthCacheEntry {
+  userId: string;
+  normalizedUserId: string;
+  expiresAt: number;
+  knownUntil: number;
+}
+const authCache = new Map<string, HttpAuthCacheEntry>();
+const tokensByUserId = new Map<string, Set<string>>();
 // Coalesce concurrent verifications of the same token (single-flight).
 const inFlight = new Map<string, Promise<TokenCheck>>();
+
+function normalizeHttpAuthUserId(userId: string): string {
+  return userId.trim().toLowerCase();
+}
+
+function deleteHttpAuthToken(token: string): void {
+  const existing = authCache.get(token);
+  if (!existing) return;
+  authCache.delete(token);
+  const set = tokensByUserId.get(existing.normalizedUserId);
+  if (set) {
+    set.delete(token);
+    if (set.size === 0) tokensByUserId.delete(existing.normalizedUserId);
+  }
+}
+
+function setHttpAuthToken(token: string, entry: HttpAuthCacheEntry): void {
+  deleteHttpAuthToken(token);
+  authCache.set(token, entry);
+  if (entry.normalizedUserId.length > 0) {
+    let set = tokensByUserId.get(entry.normalizedUserId);
+    if (!set) {
+      set = new Set<string>();
+      tokensByUserId.set(entry.normalizedUserId, set);
+    }
+    set.add(token);
+  }
+}
+
+function boundAuthCacheBeforeInsert(now: number): void {
+  if (authCache.size < AUTH_CACHE_MAX_ENTRIES) return;
+  for (const [key, entry] of authCache) {
+    if (entry.knownUntil <= now) deleteHttpAuthToken(key);
+    if (authCache.size < AUTH_CACHE_MAX_ENTRIES) return;
+  }
+  while (authCache.size >= AUTH_CACHE_MAX_ENTRIES) {
+    const oldest = authCache.keys().next().value;
+    if (oldest === undefined) break;
+    deleteHttpAuthToken(oldest);
+  }
+}
+
+export function invalidateHttpAuthCacheForUser(userId: string): void {
+  if (typeof userId !== 'string') return;
+  const normalized = normalizeHttpAuthUserId(userId);
+  if (normalized.length === 0) return;
+  const tokens = tokensByUserId.get(normalized);
+  if (!tokens) return;
+  for (const token of Array.from(tokens)) {
+    authCache.delete(token);
+  }
+  tokensByUserId.delete(normalized);
+}
+
+export function clearHttpAuthCacheForTests(): void {
+  authCache.clear();
+  tokensByUserId.clear();
+  inFlight.clear();
+}
+
+export function getHttpAuthCacheSizeForTests(): number {
+  return authCache.size;
+}
 
 /** `refused`: GoTrue answered and said no. `unknown`: the check could not be made. */
 type TokenCheck = { userId: string } | 'refused' | 'unknown';
 
 async function verifyWithGoTrue(token: string): Promise<TokenCheck> {
   try {
-    const { data, error } = await supabase.auth.getUser(token);
+    const { data, error } = await bindToProcessRoot(() => supabase.auth.getUser(token))();
     if (error) {
       // A 5xx, a 429 or an error with no status is an outage, not a verdict on the token.
       const status = (error as { status?: unknown }).status;
@@ -62,11 +143,17 @@ async function verifyWithGoTrue(token: string): Promise<TokenCheck> {
     }
     if (!data?.user?.id) return 'refused';
     const at = Date.now();
-    authCache.set(token, {
-      userId: data.user.id,
-      expiresAt: at + AUTH_CACHE_TTL_MS,
-      knownUntil: at + KNOWN_TOKEN_TTL_MS,
-    });
+    deleteHttpAuthToken(token);
+    const expiresAt = computeJwtBoundedCacheExpiry(token, at, AUTH_CACHE_TTL_MS);
+    if (expiresAt !== null && expiresAt > at) {
+      boundAuthCacheBeforeInsert(at);
+      setHttpAuthToken(token, {
+        userId: data.user.id,
+        normalizedUserId: normalizeHttpAuthUserId(data.user.id),
+        expiresAt,
+        knownUntil: Math.max(expiresAt, at + KNOWN_TOKEN_TTL_MS),
+      });
+    }
     return { userId: data.user.id };
   } catch {
     return 'unknown';
@@ -86,7 +173,7 @@ export async function authenticateRequest(
   const cached = authCache.get(token);
   const now = Date.now();
   if (cached && cached.expiresAt > now) {
-    const verdict = await playerSessionVerdict(cached.userId, token);
+    const verdict = await callPlayerSessionVerdict(cached.userId, token);
     return verdict === 'alive' ? { userId: cached.userId } : null;
   }
 
@@ -96,7 +183,7 @@ export async function authenticateRequest(
   if (existing) {
     const identity = await existing;
     if (typeof identity === 'string') return null;
-    return (await playerSessionVerdict(identity.userId, token)) === 'alive' ? identity : null;
+    return (await callPlayerSessionVerdict(identity.userId, token)) === 'alive' ? identity : null;
   }
 
   // An address past its cap of refused tokens for this minute gets the refusal without the round trip,
@@ -117,7 +204,13 @@ export async function authenticateRequest(
   });
   inFlight.set(token, p);
   const check = await p;
-  if (check === 'refused') failedTokenGuard.noteRefusal(address);
+  if (check === 'refused') {
+    failedTokenGuard.noteRefusal(address);
+    if (cached?.userId) {
+      deleteHttpAuthToken(token);
+      evictSessionVerdictCache(cached.userId);
+    }
+  }
   const identity = typeof check === 'string' ? null : check;
   if (!identity) {
     // A refused bearer may be a planted decoy (security/decoyCredentials.ts):
@@ -129,7 +222,7 @@ export async function authenticateRequest(
     });
     return null;
   }
-  return (await playerSessionVerdict(identity.userId, token)) === 'alive' ? identity : null;
+  return (await callPlayerSessionVerdict(identity.userId, token)) === 'alive' ? identity : null;
 }
 
 // Periodic cleanup of the auth cache — keeps memory bounded under churn.
@@ -139,6 +232,6 @@ setInterval(() => {
   const now = Date.now();
   for (const [token, entry] of authCache) {
     // Kept past its trust (expiresAt) only as a known token; never served from here once expired.
-    if (entry.knownUntil <= now) authCache.delete(token);
+    if (entry.knownUntil <= now) deleteHttpAuthToken(token);
   }
 }, 30_000).unref();

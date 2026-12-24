@@ -33,10 +33,7 @@ export function PromoPlayThroughFigure({
   const active = hasActivePromoPlayThrough(summary);
   const percent = activePromoPercent(summary);
   return (
-    <section
-      className="promo-progress"
-      aria-label={active ? 'Promo Play Through' : 'Chip Restrictions'}
-    >
+    <section className="promo-progress" aria-label={active ? 'Promo Chips' : 'Chip Restrictions'}>
       {active && (
         <div
           className="promo-progress__ring"
@@ -84,38 +81,42 @@ function PromoPlayThroughDetails({
       {!compact && (
         <>
           <p>
-            Promo Principal Unlocks After 4× Its Original Amount In Fees. Promo Profits Unlock After
-            2×. The Same Fees Count Toward Both Requirements.
+            Pay Rake And Tournament Fees To Unlock Promo Chips. Pay 4x All Promo Chips Received In
+            Fees, Plus 2x Your Winnings, And They All Unlock Together. Promo-Only Players Who Have
+            Never Deposited Collect Approved Cashouts On The 15th Of Every Month.
           </p>
           <p>
-            Your Own Funds And Rakeback Remain Withdrawable. A Fully Lost Promo Balance Ends Its
-            Play Through; Later Credits Do Not Restart It.
+            If You Have Deposited, Your Own Chips Can Be Cashed Out Any Time. If You Lose All Of A
+            Promo, It Is Over. Adding Chips Later Does Not Restart It.
           </p>
         </>
       )}
       {active && (
         <>
-          <span className="sc-label sc-ink--blue">
-            {compact ? 'Promo Principal (4×)' : 'Promo Play Through'}
+          <span className="sc-label sc-ink--blue">Your Free Chips (4x In Fees)</span>
+          <span>
+            Paid {formatWalletChips(summary.fee_progress)} Of{' '}
+            {formatWalletChips(summary.fee_target)} Chips In Fees
           </span>
           <span>
-            {formatWalletChips(summary.fee_progress)} Of {formatWalletChips(summary.fee_target)} In
-            Fees
-          </span>
-          <span>
-            {formatWalletChips(summary.fee_remaining)} To Go · {formatWalletChips(summary.locked)}{' '}
-            Locked
+            {formatWalletChips(summary.fee_remaining)} Chips In Fees Left To Unlock{' '}
+            {formatWalletChips(summary.locked)} Free Chips
           </span>
         </>
       )}
       {hasActivePromoProfit(summary) && (
-        <span>
-          {compact ? 'Promo Profit (2×):' : 'Promo Profit Fee Progress:'}{' '}
-          {activePromoProfitPercent(summary)}% ·{' '}
-          {formatWalletChips(summary.profit_fee_progress ?? 0)} Of{' '}
-          {formatWalletChips(summary.profit_fee_target ?? 0)} In Fees ·{' '}
-          {formatWalletChips(summary.profit_fee_remaining ?? 0)} To Go
-        </span>
+        <>
+          <span className="sc-label sc-ink--blue">Your Winnings (Plus 2x In Fees)</span>
+          <span>
+            {activePromoProfitPercent(summary)}% · Paid{' '}
+            {formatWalletChips(summary.profit_fee_progress ?? 0)} Of{' '}
+            {formatWalletChips(summary.profit_fee_target ?? 0)} Chips In Fees
+          </span>
+          <span>
+            {formatWalletChips(summary.profit_fee_remaining ?? 0)} Chips In Fees Left To Unlock Your
+            Winnings
+          </span>
+        </>
       )}
       {!compact && hasPromoWithdrawalRestriction(summary) && (
         <span>Withdrawable Balance: {formatWalletChips(summary.cashable)}</span>
@@ -153,10 +154,7 @@ function PromoPlayThroughDetails({
         <span>Next Expiry: {new Date(summary.next_expiry_at).toLocaleDateString()}</span>
       )}
       <span className="promo-progress__freshness">{PROMO_FEE_FRESHNESS_NOTE}</span>
-      <PromoRulesInlineLink
-        label="View Promo Play-Through Rules"
-        className="promo-progress__rules-link"
-      />
+      <PromoRulesInlineLink label="How Promo Chips Work" className="promo-progress__rules-link" />
     </div>
   );
 }
@@ -267,32 +265,57 @@ function PlayerSourceReviewDetails({ clubId, userId }: { clubId: string; userId:
   );
 }
 
+function formatPromoFreshnessLabel(
+  computedAt: string | null | undefined,
+  refreshedLive: boolean | undefined
+): string {
+  if (refreshedLive) return 'Updated Just Now';
+  if (!computedAt) return 'Updated Just Now';
+  const parsedMs = Date.parse(computedAt);
+  if (!Number.isFinite(parsedMs)) return 'Updated Just Now';
+  const ageSec = Math.max(0, Math.floor((Date.now() - parsedMs) / 1000));
+  if (ageSec < 60) return 'Updated Just Now';
+  const ageMin = Math.floor(ageSec / 60);
+  if (ageMin < 60) return `Updated ${ageMin}m Ago`;
+  const ageHours = Math.floor(ageMin / 60);
+  return `Updated ${ageHours}h Ago`;
+}
+
 export function PromoPlayThroughProgress({
   clubId,
   cashoutRequested = false,
+  autoRefresh = false,
   onSummaryChange,
 }: {
   clubId: string | null | undefined;
   cashoutRequested?: boolean;
+  autoRefresh?: boolean;
   onSummaryChange?: (summary: PromoPlayThroughSummary | null) => void;
 }) {
   const { user } = useAuthUser();
   const { summary, requested, loading, error, reload } = usePromoPlayThrough(
     clubId,
     user?.id,
-    cashoutRequested
+    cashoutRequested,
+    autoRefresh
   );
   useEffect(() => {
     onSummaryChange?.(summary);
   }, [summary, onSummaryChange]);
   if (!clubId || !user?.id) return null;
-  if (!requested && !cashoutRequested)
+  if (!requested && !cashoutRequested && !autoRefresh)
     return (
       <button className="promo-progress__retry" type="button" onClick={() => void reload()}>
         Check Promo Progress
       </button>
     );
-  if (loading || !requested)
+  if (loading && !summary)
+    return (
+      <p className="sc-copy" role="status">
+        Reading Promo Progress...
+      </p>
+    );
+  if (!requested)
     return (
       <p className="sc-copy" role="status">
         Reading Promo Progress...
@@ -313,15 +336,32 @@ export function PromoPlayThroughProgress({
         </button>
       </p>
     );
-  if (cashoutRequested)
+  const freshnessLabel = formatPromoFreshnessLabel(summary.computed_at, summary.refreshed_live);
+  if (cashoutRequested) {
+    const hasDetails = hasPromoRestrictionDetails(summary);
+    const hasHold = hasSourceReviewHold(summary);
+    if (!hasDetails && !hasHold) return null;
     return (
       <div>
         <PromoPlayThroughFigure summary={summary} />
-        {hasSourceReviewHold(summary) && (
-          <PlayerSourceReviewDetails clubId={clubId} userId={user.id} />
-        )}
+        {hasHold && <PlayerSourceReviewDetails clubId={clubId} userId={user.id} />}
+        <div className="promo-progress__refresh-bar" data-testid="promo-live-refresh-bar">
+          <span className="promo-progress__updated" data-testid="promo-live-refresh-status">
+            {loading ? 'Refreshing...' : freshnessLabel}
+          </span>
+          <button
+            className="promo-progress__retry"
+            type="button"
+            disabled={loading}
+            aria-label="Refresh Promo Progress"
+            onClick={() => void reload()}
+          >
+            Refresh
+          </button>
+        </div>
       </div>
     );
+  }
   return (
     <div>
       {hasPromoRestrictionDetails(summary) ? (
@@ -332,9 +372,19 @@ export function PromoPlayThroughProgress({
       {hasSourceReviewHold(summary) && (
         <PlayerSourceReviewDetails clubId={clubId} userId={user.id} />
       )}
-      <button className="promo-progress__retry" type="button" onClick={() => void reload()}>
-        Refresh Promo Progress
-      </button>
+      <div className="promo-progress__refresh-bar" data-testid="promo-live-refresh-bar">
+        <span className="promo-progress__updated" data-testid="promo-live-refresh-status">
+          {loading ? 'Refreshing...' : freshnessLabel}
+        </span>
+        <button
+          className="promo-progress__retry"
+          type="button"
+          disabled={loading}
+          onClick={() => void reload()}
+        >
+          Refresh Promo Progress
+        </button>
+      </div>
     </div>
   );
 }

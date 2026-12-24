@@ -189,6 +189,7 @@ export default function FriendsPage() {
   }, [searchParams, setSearchParams]);
 
   const selectTab = (tab: FriendsTab) => {
+    if (tab !== activeTab) setSearchQuery('');
     const next = new URLSearchParams(searchParams);
     if (tab === 'friends') next.delete('tab');
     else next.set('tab', tab);
@@ -715,8 +716,17 @@ export default function FriendsPage() {
                   className="arena-ops-well"
                   id="friends-search"
                   type="search"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && searchQuery) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setSearchQuery('');
+                    }
+                  }}
                   placeholder="Search By Player Name"
                 />
                 {filteredFriends.length > 0 && (

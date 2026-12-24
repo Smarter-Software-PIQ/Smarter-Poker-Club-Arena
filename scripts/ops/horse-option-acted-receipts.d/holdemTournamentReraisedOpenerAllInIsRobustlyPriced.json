@@ -1,0 +1,20 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentReraisedOpenerAllInIsRobustlyPriced (do not edit by hand)",
+  "option": "holdemTournamentReraisedOpenerAllInIsRobustlyPriced",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_reraised_opener_robust_all_in",
+      "holdem_reraised_opener_robust_people_refused_seen",
+      "holdem_reraised_opener_robust_priced_seen",
+      "holdem_reraised_opener_robust_prize_zone_seen",
+      "holdem_reraised_opener_robust_stood_seen",
+      "holdem_reraised_opener_robust_strong_hand_seen",
+      "holdem_reraised_opener_robust_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

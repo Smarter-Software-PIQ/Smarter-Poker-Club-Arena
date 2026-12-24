@@ -506,6 +506,24 @@ const normalizePhoneTableLayoutAddition = (job: { steps: Array<Record<string, un
   job.steps.splice(start, 1);
 };
 
+const movedSeatGate = {
+  name: 'Moved seat never flashes gate',
+  if: "matrix.partition == 'general' && matrix.shard == 2",
+  env: { LIVE_TURN_DIST: 'dist' },
+  run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/moved-seat.pw.ts tests/live-turn/arriving-at-a-table.pw.ts --project=chromium',
+};
+
+const normalizeMovedSeatAddition = (job: { steps: Array<Record<string, unknown>> }) => {
+  const start = job.steps.findIndex((step) => step.name === movedSeatGate.name);
+  expect(job.steps.filter((step) => step.name === movedSeatGate.name)).toHaveLength(1);
+  expect(job.steps[start - 1]?.name).toBe(phoneTableLayoutGate.name);
+  expect(job.steps[start]).toStrictEqual(movedSeatGate);
+  expect(job.steps[start + 1]?.name).toBe('Stop the shared preview');
+  // Enforce the exact added browser gate (2026-12-22, a moved seat changes
+  // tables once), retaining every historical job hash.
+  job.steps.splice(start, 1);
+};
+
 const normalizeCashDecisionAddition = (job: { steps: Array<Record<string, unknown>> }) => {
   const start = job.steps.findIndex((step) => step.name === cashDecisionGate.name);
   expect(job.steps.filter((step) => step.name === cashDecisionGate.name)).toHaveLength(1);
@@ -1049,6 +1067,20 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
         run: 'node scripts/ci/check-sensitive-paths-reviewed.mjs',
       });
       steps.splice(at, 2);
+    }
+    {
+      // 2026-12-24: the browser jobs keep the Android SDK from 40 GiB free (it
+      // was 100, which a standard runner's 85 GiB never met). Pin that one
+      // number and its message, then normalize them away.
+      const reserve = normalized.jobs['css-beats-e2e'].steps.filter(
+        (step: { name?: string }) => step.name === 'Reserve disk for browser checks'
+      );
+      expect(reserve).toHaveLength(1);
+      expect(reserve[0].run.split('10#$FREE_KB >= 40 * 1024 * 1024')).toHaveLength(2);
+      expect(reserve[0].run.split('At least 40 GiB is free;')).toHaveLength(2);
+      reserve[0].run = reserve[0].run
+        .replace('10#$FREE_KB >= 40 * 1024 * 1024', '10#$FREE_KB >= 100 * 1024 * 1024')
+        .replace('At least 40 GiB is free;', 'At least 100 GiB is free;');
     }
     normalizeDomainRegistrationAddition(normalized.jobs.typecheck_compile);
     {
@@ -1600,6 +1632,28 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       expect(steps[index + 1].name).toBe('Money-trigger CI caller preserves independent authority');
       steps.splice(index, 1);
     }
+    // A change to the graded code of an option is named early (2026-12-24): one
+    // exact added step, pinned here and by tests/unit/gradedCodeTouch.test.ts.
+    // It recomputes the Graded-Code hash in the compile job and names the
+    // option, its switch state and the author's choices; the law it mirrors
+    // runs late in the client suite.
+    {
+      const gradedCodeStep = {
+        name: 'A change to the graded code of an option is named early',
+        env: {
+          CI_BASE_SHA:
+            '${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}',
+          CI_HEAD_SHA: '${{ github.sha }}',
+        },
+        run: 'node scripts/ci/graded-code-touch.mjs',
+      };
+      const steps = normalized.jobs.typecheck_compile.steps;
+      const index = steps.findIndex((s: { name: string }) => s.name === gradedCodeStep.name);
+      expect(steps.filter((s: { name: string }) => s.name === gradedCodeStep.name)).toHaveLength(1);
+      expect(steps[index]).toStrictEqual(gradedCodeStep);
+      expect(steps[index - 1].name).toBe('A docs change runs the tests that read it');
+      steps.splice(index, 1);
+    }
     // Pin the entire reviewed producer and transfer pair before reconstructing
     // the former browser shape. The historical job hash still protects every
     // original build command, browser assertion, timeout and step ordering.
@@ -1627,6 +1681,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       '5cafa0ce62a7e31478f2cbffb620b8d5760363388be02579f596e71852892ef1'
     );
     browserJob.steps.splice(install + 1, 1);
+    normalizeMovedSeatAddition(browserJob);
     normalizePhoneTableLayoutAddition(browserJob);
     normalizeTournamentRebuyHeroCardsAddition(browserJob);
     normalizeLightningHeroCardsAddition(browserJob);
@@ -1860,7 +1915,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // (tests/e2e/css/note-markers-fit-their-rows.spec.ts).
       // Repinned 2026-12-17: the three CSS Beat jobs also run on main's daily
       // run (tests/the-css-beat-runs-on-main-daily.law.test.ts).
-      'css-beats-e2e': '2b2577e34a61e68f22f57e09387d94e1b1bbfb5e7b264bfa4f1f0713e4b414d6',
+      'css-beats-e2e': '32fecf2c8b3d9b8ec14b42d9081ddb86a5027c4f3a994ef32bd0164e5830b0dd',
       'diamond-playfield-e2e': '4d1eeb6aebdceca8f411a52fa68c12aae92cedbeffc46a5beac0d5e46a32f5f8',
       'css-beats-gate': 'ded3b11970310b8ecfe70d649b4cf93cfcb07643477aeba682b7e8d790556d57',
       // 2026-11-19 (browser cache): build, live-e2e, css-beats-e2e and

@@ -127,6 +127,18 @@ if [ -n "$REFERENCE_ROWS" ]; then
   REHEARSAL_DB_PASSWORD="$REHEARSAL_DB_PASSWORD" python3 "$ROOT/scripts/ci/rehearsal_reference_rows.py" load "$REFERENCE_ROWS" "$NAME" >&2
 fi
 psql_db -qc "DELETE FROM cron.job" >/dev/null
+# The system catalogs carry planner statistics, as production's do (autovacuum
+# analyzes pg_proc there). A restore writes some 12,000 functions into pg_proc
+# with none, so a catalog read planned blind: on 2026-12-23 the settlement lane
+# doctrine (a walk over every function body) took 22 s on the fresh copy and
+# 0.66 s once pg_proc was analyzed, and the registration door was refused for
+# a statement timeout production would never hit.
+if ! psql_db -qc "DO \$a\$ DECLARE r record; BEGIN FOR r IN SELECT c.oid::regclass AS t FROM pg_catalog.pg_class c WHERE c.relnamespace = 'pg_catalog'::regnamespace AND c.relkind = 'r' LOOP EXECUTE format('ANALYZE %s', r.t); END LOOP; END \$a\$" > "$WORKDIR/analyze.log" 2>&1; then
+  log "the copy's system catalogs could not be analyzed: $(tail -3 "$WORKDIR/analyze.log")"
+  exit 1
+fi
+unanalyzed=$(psql_db -Atc "select count(*) from pg_catalog.pg_stat_sys_tables where schemaname = 'pg_catalog' and relname in ('pg_proc','pg_class','pg_attribute','pg_namespace','pg_depend') and last_analyze is null")
+[ "$unanalyzed" = 0 ] || { log "the copy's system catalogs are still unanalyzed ($unanalyzed)"; exit 1; }
 tables=$(psql_db -Atc "select count(*) from pg_tables where schemaname='public'")
 functions=$(psql_db -Atc "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where nspname='public'")
 log "restored: $tables public tables, $functions public functions"

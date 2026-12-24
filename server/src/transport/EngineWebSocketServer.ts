@@ -1,6 +1,14 @@
 import { AuthorizedPrivateSend } from './AuthorizedPrivateSend.js';
-import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
+import * as PlayerSessionAccess from '../services/PlayerSessionAccess.js';
 import { playerExperienceTelemetry } from '../observability/PlayerExperienceTelemetry.js';
+
+const playerSessionVerdict = (userId: string, token: string) =>
+  PlayerSessionAccess.playerSessionVerdict(userId, token);
+function evictSessionVerdictCache(userId: string): void {
+  if ('invalidatePlayerSessionVerdictCache' in PlayerSessionAccess) {
+    PlayerSessionAccess.invalidatePlayerSessionVerdictCache(userId);
+  }
+}
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * EngineWebSocketServer — native WebSocket transport for authoritative state
@@ -70,6 +78,9 @@ import {
   parseTableIdFromPath,
   extractBearerToken,
   verifySupabaseToken,
+  invalidateTokenCacheForUser,
+  invalidateCachedSupabaseToken,
+  clearTokenCache,
   authRejectionReason,
   tokenDenial,
   recordWsAuthRefusal,
@@ -86,6 +97,7 @@ import {
   type TokenVerdict,
   type TokenDenial,
 } from './wsHelpers.js';
+import { invalidateHttpAuthCacheForUser } from '../http/auth.js';
 import { EngineTelemetry } from '../engine/EngineTelemetry.js';
 import { noteRefusedCredential } from '../security/decoyCredentials.js';
 import {
@@ -98,7 +110,7 @@ export const SHUTDOWN_CLOSE_GRACE_MS = 3_000;
 
 // Re-export helpers so existing imports keep working. Tests pull them from
 // wsHelpers.js directly to avoid the Supabase-at-import-time side effect.
-export { parseTableIdFromPath, extractBearerToken };
+export { parseTableIdFromPath, extractBearerToken, invalidateTokenCacheForUser, clearTokenCache };
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -362,7 +374,12 @@ export interface EngineWebSocketServerOptions {
    * disconnect countdown instantly instead of waiting for the next HTTP
    * heartbeat.
    */
-  onConnect?: (tableId: string, userId: string, platform?: ClientDevicePlatform | null) => void;
+  onConnect?: (
+    tableId: string,
+    userId: string,
+    platform?: ClientDevicePlatform | null,
+    meta?: { clientIp?: string | null; deviceFingerprint?: string | null }
+  ) => void;
   onDisconnect?: (tableId: string, userId: string) => void;
   /**
    * PROOF OF LIFE FROM THE SOCKET (2026-10-05). A PONG or a RESYNC on an
@@ -473,52 +490,35 @@ const TABLE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
  */
 const TOKEN_CACHE_TTL_MS = 30_000;
 const TOKEN_CACHE_MAX = 20_000;
-const tokenCache = new Map<string, { userId: string; verifiedAt: number }>();
 
-export function invalidateTokenCacheForUser(userId: string): void {
-  for (const [token, entry] of Array.from(tokenCache.entries())) {
-    if (entry.userId === userId) tokenCache.delete(token);
-  }
-}
-
-function cacheToken(token: string, userId: string): void {
-  // Bounded: drop the oldest insertion when full. Map preserves insertion order,
-  // so the first key is the coldest. Without this a long-lived process with
-  // rotating tokens grows this map without limit.
-  if (tokenCache.size >= TOKEN_CACHE_MAX) {
-    const oldest = tokenCache.keys().next().value;
-    if (oldest !== undefined) tokenCache.delete(oldest);
-  }
-  tokenCache.set(token, { userId, verifiedAt: Date.now() });
-}
-
-async function defaultVerifyToken(token: string): Promise<TokenVerdict> {
+async function defaultVerifyToken(
+  token: string,
+  options?: { bypassCache?: boolean }
+): Promise<TokenVerdict> {
   if (!token) return { denied: 'invalid', code: 'missing' };
-  const hit = tokenCache.get(token);
-  if (hit && Date.now() - hit.verifiedAt < TOKEN_CACHE_TTL_MS) {
-    EngineTelemetry.recordCacheHit();
-    const session = await playerSessionVerdict(hit.userId, token);
-    return session === 'alive'
-      ? { userId: hit.userId }
-      : {
-          denied: session === 'revoked' ? 'invalid' : 'unavailable',
-          code: session === 'revoked' ? 'session_not_found' : 'session_check_unavailable',
-        };
-  }
-  EngineTelemetry.recordCacheMiss();
-  if (hit) tokenCache.delete(token);
-  // 2026-09-04: the verdict says WHY (see wsHelpers). Only successes are
-  // cached, as before - a 30s cache of "invalid" would lock a player out for
-  // 30s after they sign back in.
-  const verdict = await verifySupabaseToken(supabase.auth, token);
+  const verdict = await verifySupabaseToken(supabase.auth, token, {
+    bypassCache: options?.bypassCache,
+    ttlMs: TOKEN_CACHE_TTL_MS,
+    maxEntries: TOKEN_CACHE_MAX,
+    onCacheLookup: (hit) => {
+      if (hit) EngineTelemetry.recordCacheHit();
+      else EngineTelemetry.recordCacheMiss();
+    },
+    onInvalidatedPreviousUser: (previousUserId) => {
+      evictSessionVerdictCache(previousUserId);
+    },
+  });
   if (verdict.userId) {
     const session = await playerSessionVerdict(verdict.userId, token);
-    if (session !== 'alive')
+    if (session !== 'alive') {
+      if (session === 'revoked') {
+        invalidateCachedSupabaseToken(supabase.auth, token);
+      }
       return {
         denied: session === 'revoked' ? 'invalid' : 'unavailable',
         code: session === 'revoked' ? 'session_not_found' : 'session_check_unavailable',
       };
-    cacheToken(token, verdict.userId);
+    }
   }
   return verdict;
 }
@@ -664,6 +664,14 @@ export class EngineWebSocketServer {
       await this.revokePlayerSessions(userId, isCurrent);
     }
   }
+  /** Re-verify table access for every connected user after a club_members Realtime recovery. */
+  public revalidateTableAccess(isCurrent = () => true): void {
+    const users = new Set(Array.from(this.connections.values(), (connection) => connection.userId));
+    for (const userId of users) {
+      if (this.closing || !isCurrent()) return;
+      this.recheckUserTableAccess(userId);
+    }
+  }
   private async sessionCanReceive(conn: ConnectionState): Promise<boolean> {
     if (this.closing || this.connections.get(conn.ws) !== conn) return false;
     if (conn.sessionRead) return conn.sessionRead;
@@ -717,7 +725,8 @@ export class EngineWebSocketServer {
   private readonly onConnect?: (
     tableId: string,
     userId: string,
-    platform?: ClientDevicePlatform | null
+    platform?: ClientDevicePlatform | null,
+    meta?: { clientIp?: string | null; deviceFingerprint?: string | null }
   ) => void;
   private readonly onAlive?: (tableId: string, userId: string) => void;
   private readonly onLatency?: (tableId: string, userId: string, rttMs: number) => void;
@@ -1438,7 +1447,12 @@ export class EngineWebSocketServer {
       .then((allowed) => {
         if (!allowed || !this.connectionCanWrite(conn)) return;
         this.resyncPlayer(tableId, userId);
-        if (this.connectionCanWrite(conn)) this.notifyConnect(tableId, userId, conn.platform);
+        if (this.connectionCanWrite(conn)) {
+          this.notifyConnect(tableId, userId, conn.platform, {
+            clientIp: conn.clientIp,
+            deviceFingerprint: conn.deviceFingerprint ?? null,
+          });
+        }
       })
       .catch((error) => reportError(error, 'EngineWS.initial_private_replay', { tableId }));
   }
@@ -1497,9 +1511,12 @@ export class EngineWebSocketServer {
   private notifyConnect(
     tableId: string,
     userId: string,
-    platform: ClientDevicePlatform | null | undefined
+    platform: ClientDevicePlatform | null | undefined,
+    meta?: { clientIp?: string | null; deviceFingerprint?: string | null }
   ): void {
-    if (platform) this.onConnect?.(tableId, userId, platform);
+    const hasMeta = meta && (meta.clientIp || meta.deviceFingerprint);
+    if (hasMeta) this.onConnect?.(tableId, userId, platform ?? null, meta);
+    else if (platform) this.onConnect?.(tableId, userId, platform);
     else this.onConnect?.(tableId, userId);
   }
 
@@ -1844,7 +1861,12 @@ export class EngineWebSocketServer {
       try {
         this.resyncPlayer(tableId, conn.userId);
         // Presence belongs only to an adapter that survived the private replay.
-        if (isCurrent()) this.notifyConnect(tableId, conn.userId, framePlatform ?? conn.platform);
+        if (isCurrent()) {
+          this.notifyConnect(tableId, conn.userId, framePlatform ?? conn.platform, {
+            clientIp: conn.clientIp,
+            deviceFingerprint: conn.deviceFingerprint ?? null,
+          });
+        }
       } catch {
         /* engine wiring must never take down the transport */
       }
@@ -2245,8 +2267,17 @@ export class EngineWebSocketServer {
       now,
       connections: this.connections,
       path: (conn) => (conn.isMux ? 'multi' : 'table'),
-      verify: (token) => this.verifyToken(token),
+      verify: (token) =>
+        this.verifyToken === defaultVerifyToken
+          ? defaultVerifyToken(token, { bypassCache: true })
+          : this.verifyToken(token),
       close: (ws, code, reason) => {
+        const conn = this.connections.get(ws);
+        if (conn?.userId) {
+          invalidateTokenCacheForUser(conn.userId);
+          invalidateHttpAuthCacheForUser(conn.userId);
+          evictSessionVerdictCache(conn.userId);
+        }
         try {
           ws.close(code, reason);
         } catch {

@@ -389,7 +389,6 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "1,200",
             "400.00",
             "80",
-            "2× / 4× Examples",
             "1,200",
             "1,000",
             "80",
@@ -459,7 +458,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "article||Business Wallet: 40,000.50 Available, 0 Locked, 40,000.50 Total|||",
           "dl|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Promo Chip Rules 2× / 4× Examples Diamonds Seats, VIP, Perks And Gifts 1,200 Diamonds On Hand Sendable 1,000 In The Arena 80 Buy Diamonds Return To The Diamond Arena 200 Bought Recently Are Held Until The Refund Window Closes And Cannot Be Sent. Diamonds Buy Your Seat In The Diamond Arena And Spend On VIP, Table Perks, Throwables And Club Shop Items. Send To Friends From The Send Tab. Player Wallet Table Buy-Ins And Gameplay 1,234,567.89 Balance Available 1,234,167.89 Locked 400 Promo Wallet Bonuses And Rewards 25.25 Balance Available 25.25 Locked 0 Agent Wallet Commissions And Settlements 40,000.50 Balance Available 40,000.50 Locked 0",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Promo Chip Rules When Your Chips Unlock Diamonds Seats, VIP, Perks And Gifts 1,200 Diamonds On Hand Sendable 1,000 In The Arena 80 Buy Diamonds Return To The Diamond Arena 200 Bought Recently Are Held Until The Refund Window Closes And Cannot Be Sent. Diamonds Buy Your Seat In The Diamond Arena And Spend On VIP, Table Perks, Throwables And Club Shop Items. Send To Friends From The Send Tab. Player Wallet Table Buy-Ins And Gameplay 1,234,567.89 Balance Available 1,234,167.89 Locked 400 Promo Wallet Bonuses And Rewards 25.25 Balance Available 25.25 Locked 0 Agent Wallet Commissions And Settlements 40,000.50 Balance Available 40,000.50 Locked 0",
       }
     `);
   });
@@ -477,7 +476,6 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "0.00",
             "0.00",
             "0",
-            "2× / 4× Examples",
             "0",
             "0",
             "0",
@@ -542,7 +540,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "article||Business Wallet: 0 Available, 0 Locked, 0 Total|||",
           "dl|||||",
         ],
-        "text": "All Wallets Combined 0.00 Playable Now 0.00 Diamonds 0 Wallet Ledger Offline Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Promo Chip Rules 2× / 4× Examples Diamonds Seats, VIP, Perks And Gifts 0 Diamonds On Hand Sendable Unavailable In The Arena Unavailable Buy Diamonds Diamonds Buy Your Seat In The Diamond Arena And Spend On VIP, Table Perks, Throwables And Club Shop Items. Send To Friends From The Send Tab. Player Wallet Table Buy-Ins And Gameplay 0 Balance Available 0 Locked 0 Promo Wallet Bonuses And Rewards 0 Balance Available 0 Locked 0 Agent Wallet Commissions And Settlements 0 Balance Available 0 Locked 0",
+        "text": "All Wallets Combined 0.00 Playable Now 0.00 Diamonds 0 Wallet Ledger Offline Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Promo Chip Rules When Your Chips Unlock Diamonds Seats, VIP, Perks And Gifts 0 Diamonds On Hand Sendable Unavailable In The Arena Unavailable Buy Diamonds Diamonds Buy Your Seat In The Diamond Arena And Spend On VIP, Table Perks, Throwables And Club Shop Items. Send To Friends From The Send Tab. Player Wallet Table Buy-Ins And Gameplay 0 Balance Available 0 Locked 0 Promo Wallet Bonuses And Rewards 0 Balance Available 0 Locked 0 Agent Wallet Commissions And Settlements 0 Balance Available 0 Locked 0",
       }
     `);
   });
@@ -618,7 +616,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "time|||||",
           "time|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Diamonds Move Instantly To Any Accepted Friend. Gifts Cannot Be Reversed. Recipient Choose A Friend Player Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Manage Club Chips Chips Belong To Their Club. Open The Club Cashier To View Your Balance And Available Transfers. Open Club Cashier Diamonds You Have Sent Every Gift You Have Sent, Newest First. A Refund Appears Here Too, Because A Returned Gift Is Part Of The Same Story. Gift Sent Sent To Player - 1,000 Nov 21 Gift Refund Sent To Player + 40 Nov 18",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Choose A Friend Player Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Manage Club Chips Open Club Cashier Diamonds You Have Sent Gift Sent Sent To Player - 1,000 Nov 21 Gift Refund Sent To Player + 40 Nov 18",
       }
     `);
   });
@@ -692,7 +690,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Diamonds Move Instantly To Any Accepted Friend. Gifts Cannot Be Reversed. Recipient No Accepted Friends Yet Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Add Friends From The Friends Page To Send Them Diamonds. Manage Club Chips Chips Belong To Their Club. Open The Club Cashier To View Your Balance And Available Transfers. Open Club Cashier Diamonds You Have Sent Every Gift You Have Sent, Newest First. A Refund Appears Here Too, Because A Returned Gift Is Part Of The Same Story. You Have Not Sent Any Diamonds Yet. Pick A Friend Above.",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient No Accepted Friends Yet Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Add Friends From The Friends Page To Send Them Diamonds. Manage Club Chips Open Club Cashier Diamonds You Have Sent You Have Not Sent Any Diamonds Yet. Pick A Friend Above.",
       }
     `);
   });
@@ -769,7 +767,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "h3|||||",
           "div|alert||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Diamonds Move Instantly To Any Accepted Friend. Gifts Cannot Be Reversed. Recipient Could Not Load Friends Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Your Friend List Could Not Be Loaded. Retry Manage Club Chips Chips Belong To Their Club. Open The Club Cashier To View Your Balance And Available Transfers. Open Club Cashier Diamonds You Have Sent Every Gift You Have Sent, Newest First. A Refund Appears Here Too, Because A Returned Gift Is Part Of The Same Story. Could Not Load Your Sends. Retry",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Could Not Load Friends Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Your Friend List Could Not Be Loaded. Retry Manage Club Chips Open Club Cashier Diamonds You Have Sent Could Not Load Your Sends. Retry",
       }
     `);
   });
@@ -847,7 +845,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Diamonds Move Instantly To Any Accepted Friend. Gifts Cannot Be Reversed. Recipient Choose A Friend Player Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Sending... Manage Club Chips Chips Belong To Their Club. Open The Club Cashier To View Your Balance And Available Transfers. Open Club Cashier Diamonds You Have Sent Every Gift You Have Sent, Newest First. A Refund Appears Here Too, Because A Returned Gift Is Part Of The Same Story. Loading Your Sends...",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Choose A Friend Player Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Sending... Manage Club Chips Open Club Cashier Diamonds You Have Sent Loading Your Sends...",
       }
     `);
   });
@@ -925,7 +923,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "time|||||",
           "time|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Receive Diamonds And Chips Friends Send Diamonds From Their Wallet. Chips Arrive From Your Club Cashier Or Agent. Player Number #1042 Player ID 11111111-1111-4111-8111-111111111111 Copy Profile Link http://localhost:3000/hub/club-arena/profile/11111111-1111-4111-8111-111111111111 Copy Share Your Profile So Friends Can Add You, Then Send. Manage Friends Diamonds Received Every Credit That Landed In Your Diamond Ledger, Newest First. Gift Received Received From Player + 250 Nov 20 Daily Login Daily Login Day 4 + 15 Nov 19 Load Older Diamonds",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Receive Diamonds And Chips Player Number #1042 Player ID 11111111-1111-4111-8111-111111111111 Copy Profile Link http://localhost:3000/hub/club-arena/profile/11111111-1111-4111-8111-111111111111 Copy Share Your Profile So Friends Can Add You, Then Send. Manage Friends Diamonds Received Gift Received Received From Player + 250 Nov 20 Daily Login Daily Login Day 4 + 15 Nov 19 Load Older Diamonds",
       }
     `);
   });
@@ -1004,7 +1002,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "time|||||",
           "div|alert||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Receive Diamonds And Chips Friends Send Diamonds From Their Wallet. Chips Arrive From Your Club Cashier Or Agent. Player Number #1042 Player ID 11111111-1111-4111-8111-111111111111 Copy Profile Link http://localhost:3000/hub/club-arena/profile/11111111-1111-4111-8111-111111111111 Copy Share Your Profile So Friends Can Add You, Then Send. Manage Friends Diamonds Received Every Credit That Landed In Your Diamond Ledger, Newest First. Gift Received Received From Player + 250 Nov 20 Daily Login Daily Login Day 4 + 15 Nov 19 Could Not Load Older Diamonds. Retry",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Receive Diamonds And Chips Player Number #1042 Player ID 11111111-1111-4111-8111-111111111111 Copy Profile Link http://localhost:3000/hub/club-arena/profile/11111111-1111-4111-8111-111111111111 Copy Share Your Profile So Friends Can Add You, Then Send. Manage Friends Diamonds Received Gift Received Received From Player + 250 Nov 20 Daily Login Daily Login Day 4 + 15 Nov 19 Could Not Load Older Diamonds. Retry",
       }
     `);
   });
@@ -1075,7 +1073,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Receive Diamonds And Chips Friends Send Diamonds From Their Wallet. Chips Arrive From Your Club Cashier Or Agent. Player Number #1042 Player ID 11111111-1111-4111-8111-111111111111 Copy Profile Link http://localhost:3000/hub/club-arena/profile/11111111-1111-4111-8111-111111111111 Copy Share Your Profile So Friends Can Add You, Then Send. Manage Friends Diamonds Received Every Credit That Landed In Your Diamond Ledger, Newest First. No Diamonds Received Yet. Claim Your Daily Login From The Earn Tab.",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Receive Diamonds And Chips Player Number #1042 Player ID 11111111-1111-4111-8111-111111111111 Copy Profile Link http://localhost:3000/hub/club-arena/profile/11111111-1111-4111-8111-111111111111 Copy Share Your Profile So Friends Can Add You, Then Send. Manage Friends Diamonds Received No Diamonds Received Yet. Claim Your Daily Login From The Earn Tab.",
       }
     `);
   });
@@ -1091,7 +1089,6 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "1,200",
             "400.00",
             "80",
-            "Claim Once A Day. The Payout Climbs With Your Streak, Up To 25 Diamonds.",
             "Your Next Claim Pays 15.",
             "4 Days",
             "35 / 100",
@@ -1159,7 +1156,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Daily Login Reward Claim Once A Day. The Payout Climbs With Your Streak, Up To 25 Diamonds. Your Next Claim Pays 15. Streak 4 Days Earned Today 35 / 100 Multiplier 2x VIP Diamonds Land In Your Wallet Instantly. Claim Daily Diamonds Lifetime Diamonds From Your Diamond Ledger. Earned Is Every Credit; Spent Is Every Debit. Earned 9,876 Spent 8,676 On Hand 1,200 Where Your Diamonds Go Every Diamond You Spent, By What It Bought. Every Diamond You Earned, By Where It Came From. Summed From Your Whole Ledger. More Ways To Earn Rakeback Chips Back On Every Raked Hand You Play. Daily Challenges Complete Missions For Diamond Payouts. Bonuses Your Daily Club Arena Bonus And Club Promotions. Promotions Club Promos, Leaderboards And Prize Pools. Achievements Milestones, Badges, And Unlock Progress. VIP Status Membership And Included Benefits.",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Daily Login Reward Your Next Claim Pays 15. Streak 4 Days Earned Today 35 / 100 Multiplier 2x VIP Diamonds Land In Your Wallet Instantly. Claim Daily Diamonds Lifetime Diamonds Earned 9,876 Spent 8,676 On Hand 1,200 Where Your Diamonds Go More Ways To Earn Rakeback Chips Back On Every Raked Hand You Play. Daily Challenges Complete Missions For Diamond Payouts. Bonuses Your Daily Club Arena Bonus And Club Promotions. Promotions Club Promos, Leaderboards And Prize Pools. Achievements Milestones, Badges, And Unlock Progress. VIP Status Membership And Included Benefits.",
       }
     `);
   });
@@ -1177,7 +1174,6 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "1,200",
             "400.00",
             "80",
-            "Claim Once A Day. The Payout Climbs With Your Streak, Up To 25 Diamonds.",
             "1,200",
           ],
           "hooks": [
@@ -1241,7 +1237,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Daily Login Reward Claim Once A Day. The Payout Climbs With Your Streak, Up To 25 Diamonds. Streak Unavailable Earned Today Unavailable Multiplier Unavailable Reward Status Is Unavailable. Retry Claim Daily Diamonds Lifetime Diamonds From Your Diamond Ledger. Earned Is Every Credit; Spent Is Every Debit. Earned Unavailable Spent Unavailable On Hand 1,200 Your Lifetime Totals Could Not Be Read. Retry Where Your Diamonds Go Every Diamond You Spent, By What It Bought. Every Diamond You Earned, By Where It Came From. Summed From Your Whole Ledger. More Ways To Earn Rakeback Chips Back On Every Raked Hand You Play. Daily Challenges Complete Missions For Diamond Payouts. Bonuses Your Daily Club Arena Bonus And Club Promotions. Promotions Club Promos, Leaderboards And Prize Pools. Achievements Milestones, Badges, And Unlock Progress. VIP Status Membership And Included Benefits.",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Daily Login Reward Streak Unavailable Earned Today Unavailable Multiplier Unavailable Reward Status Is Unavailable. Retry Claim Daily Diamonds Lifetime Diamonds Earned Unavailable Spent Unavailable On Hand 1,200 Your Lifetime Totals Could Not Be Read. Retry Where Your Diamonds Go More Ways To Earn Rakeback Chips Back On Every Raked Hand You Play. Daily Challenges Complete Missions For Diamond Payouts. Bonuses Your Daily Club Arena Bonus And Club Promotions. Promotions Club Promos, Leaderboards And Prize Pools. Achievements Milestones, Badges, And Unlock Progress. VIP Status Membership And Included Benefits.",
       }
     `);
   });
@@ -1264,7 +1260,6 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "1,200",
             "400.00",
             "80",
-            "Claim Once A Day. The Payout Climbs With Your Streak, Up To 25 Diamonds.",
             "Your Next Claim Pays 15.",
             "4 Days",
             "35 / 100",
@@ -1330,7 +1325,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Daily Login Reward Claim Once A Day. The Payout Climbs With Your Streak, Up To 25 Diamonds. Your Next Claim Pays 15. Streak 4 Days Earned Today 35 / 100 Multiplier 2x VIP Diamonds Land In Your Wallet Instantly. Claiming... Lifetime Diamonds From Your Diamond Ledger. Earned Is Every Credit; Spent Is Every Debit. Earned Checking Spent Checking On Hand 1,200 Where Your Diamonds Go Every Diamond You Spent, By What It Bought. Every Diamond You Earned, By Where It Came From. Summed From Your Whole Ledger. More Ways To Earn Rakeback Chips Back On Every Raked Hand You Play. Daily Challenges Complete Missions For Diamond Payouts. Bonuses Your Daily Club Arena Bonus And Club Promotions. Promotions Club Promos, Leaderboards And Prize Pools. Achievements Milestones, Badges, And Unlock Progress. VIP Status Membership And Included Benefits.",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Daily Login Reward Your Next Claim Pays 15. Streak 4 Days Earned Today 35 / 100 Multiplier 2x VIP Diamonds Land In Your Wallet Instantly. Claiming... Lifetime Diamonds Earned Checking Spent Checking On Hand 1,200 Where Your Diamonds Go More Ways To Earn Rakeback Chips Back On Every Raked Hand You Play. Daily Challenges Complete Missions For Diamond Payouts. Bonuses Your Daily Club Arena Bonus And Club Promotions. Promotions Club Promos, Leaderboards And Prize Pools. Achievements Milestones, Badges, And Unlock Progress. VIP Status Membership And Included Benefits.",
       }
     `);
   });
@@ -1396,7 +1391,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Wallet Ledger Chip Statement Diamond Arena Statement Every Buy-In And Cash-Out At Your Diamond Arena Seats, And Whether Each One Reconciles With Your Wallet.",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Wallet Ledger Chip Statement Diamond Arena Statement",
       }
     `);
   });

@@ -1,0 +1,155 @@
+{
+  'rule_files': ['../../infra/monitoring/alert-rules.yml'],
+  'evaluation_interval': '1m',
+  'tests':
+    [
+      {
+        'name': 'The big event ends at the same hour as yesterday: silent',
+        'interval': '1m',
+        'input_series':
+          [
+            {
+              'series': 'poker_active_tables{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '150+0x199 50+0x1239 150+0x199 52+0x59',
+            },
+            {
+              'series': 'poker_maintenance_break_active{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '0+0x1700',
+            },
+          ],
+        'promql_expr_test':
+          [
+            {
+              'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
+              'eval_time': '1660m',
+              'exp_samples': [],
+            },
+            {
+              'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
+              'eval_time': '1690m',
+              'exp_samples': [],
+            },
+          ],
+      },
+      {
+        'name': "Yesterday's event ended half an hour later than today's: silent",
+        'interval': '1m',
+        'input_series':
+          [
+            {
+              'series': 'poker_active_tables{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '150+0x229 50+0x1209 150+0x199 52+0x59',
+            },
+            {
+              'series': 'poker_maintenance_break_active{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '0+0x1700',
+            },
+          ],
+        'promql_expr_test':
+          [
+            {
+              'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
+              'eval_time': '1660m',
+              'exp_samples': [],
+            },
+            {
+              'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
+              'eval_time': '1690m',
+              'exp_samples': [],
+            },
+          ],
+      },
+      {
+        'name': "A few empty minutes in yesterday's cutover do not silence today's collapse",
+        'interval': '1m',
+        'input_series':
+          [
+            {
+              'series': 'poker_active_tables{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '150+0x199 0+0x7 150+0x1431 5+0x59',
+            },
+            {
+              'series': 'poker_maintenance_break_active{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '0+0x1700',
+            },
+          ],
+        'promql_expr_test':
+          [
+            {
+              'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
+              'eval_time': '1660m',
+              'exp_samples': [{ 'labels': '{alertname="EngineTableCountAnomaly"}', 'value': 1 }],
+            },
+          ],
+      },
+      {
+        'name': 'Tables lost at an hour that was full yesterday: fires',
+        'interval': '1m',
+        'input_series':
+          [
+            {
+              'series': 'poker_active_tables{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '150+0x1639 30+0x59',
+            },
+            {
+              'series': 'poker_maintenance_break_active{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '0+0x1700',
+            },
+          ],
+        'promql_expr_test':
+          [
+            {
+              'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
+              'eval_time': '1660m',
+              'exp_samples': [{ 'labels': '{alertname="EngineTableCountAnomaly"}', 'value': 1 }],
+            },
+          ],
+      },
+      {
+        'name': 'The event ends on time and half of what should be left is gone too: fires',
+        'interval': '1m',
+        'input_series':
+          [
+            {
+              'series': 'poker_active_tables{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '150+0x199 50+0x1239 150+0x199 20+0x59',
+            },
+            {
+              'series': 'poker_maintenance_break_active{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '0+0x1700',
+            },
+          ],
+        'promql_expr_test':
+          [
+            {
+              'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
+              'eval_time': '1660m',
+              'exp_samples': [{ 'labels': '{alertname="EngineTableCountAnomaly"}', 'value': 1 }],
+            },
+          ],
+      },
+      {
+        'name': 'No count from yesterday silences nothing',
+        'interval': '1m',
+        'input_series':
+          [
+            {
+              'series': 'poker_active_tables{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '150+0x199 50+0x59',
+            },
+            {
+              'series': 'poker_maintenance_break_active{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '0+0x1700',
+            },
+          ],
+        'promql_expr_test':
+          [
+            {
+              'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
+              'eval_time': '220m',
+              'exp_samples': [{ 'labels': '{alertname="EngineTableCountAnomaly"}', 'value': 1 }],
+            },
+          ],
+      },
+    ],
+}

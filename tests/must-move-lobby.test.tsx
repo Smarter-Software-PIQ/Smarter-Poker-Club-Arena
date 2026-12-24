@@ -866,6 +866,45 @@ describe('a Classic game lobby never promises a move', () => {
     expect(screen.getByRole('button', { name: 'Request Any Table' })).toBeTruthy();
   });
 
+  /* Dan 2026-12-23: PLO4 0.50/1.00 was live in Lightning (cluster_mode
+     'lightning', 18 in the pool) and its lobby, opened from the table, still
+     promised a Must Move and offered seat changes the database refuses. */
+  it.each(['lightning', 'pending_off', 'draining'])(
+    'a game the server says is %s reads as one, whoever opened the lobby',
+    async (cluster_mode) => {
+      mocks.rpc.mockResolvedValue({
+        data: { ...lobby(), lightning: { cluster_mode } },
+        error: null,
+      });
+      render(<MustMoveLobbyModal isOpen gameId={GAME} currentTableId={FEEDER} onClose={vi.fn()} />);
+      await waitFor(() => expect(screen.getAllByText('Bravo').length).toBe(2));
+      expect(screen.getByRole('dialog', { name: 'Game Lobby' })).toBeTruthy();
+      expect(screen.queryByText(/Must Move/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Request/ })).toBeNull();
+      // Who is where, and with what, never depends on the mode.
+      expect(screen.getAllByText('Main One 6').length).toBe(2);
+      expect(screen.getByText('12.50')).toBeTruthy();
+    }
+  );
+
+  it('offers no seat change while the game is turning Lightning, and does in must_move', async () => {
+    for (const [cluster_mode, offered] of [
+      ['pending_on', false],
+      ['must_move', true],
+    ] as const) {
+      mocks.rpc.mockResolvedValue({
+        data: { ...lobby(), lightning: { cluster_mode } },
+        error: null,
+      });
+      const view = render(
+        <MustMoveLobbyModal isOpen gameId={GAME} currentTableId={FEEDER} onClose={vi.fn()} />
+      );
+      await waitFor(() => expect(screen.getByText('Must Move List')).toBeTruthy());
+      expect(Boolean(screen.queryByRole('button', { name: 'Request Any Table' }))).toBe(offered);
+      view.unmount();
+    }
+  });
+
   it('a game that does move players keeps its list', async () => {
     mocks.rpc.mockResolvedValue({
       data: { ...lobby(), game: { ...lobby().game, never_moves_players: false } },

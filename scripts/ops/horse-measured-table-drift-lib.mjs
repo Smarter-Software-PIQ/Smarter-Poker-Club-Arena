@@ -21,6 +21,7 @@ import {
   sizeOf as holdemSizeOf,
   pullSql as holdemPullSql,
 } from './holdem-people-river-fold-fit.mjs';
+import { recentAnswerOf } from './holdem-people-river-fold-recent-fit.mjs';
 import { turnAnswerOf } from './holdem-people-turn-fold-fit.mjs';
 import { multiwayRiverAnswers, multiwayRiverFoldSql } from './omaha-multiway-river-fold-fit.mjs';
 import { raiseAnswers } from './omaha-people-raise-fold-fit.mjs';
@@ -231,6 +232,31 @@ const ADAPTERS = {
       ].map((cell) => ({ cell, player: a.user, y: a.fold }));
     },
     storedOf: (t) => shareCells(t.cells, 'fold'),
+  },
+  'holdem-people-river-fold-recent': {
+    kind: 'nlh-actions',
+    cards: 'none',
+    table: 'src/engine/HorseHoldemPeopleRiverFoldRecentTables.json',
+    quantity:
+      "a person's fold share to the first wager of a heads-up NLH cash river by the bettor's position and line (the stored cell counts each person once)",
+    tolerance: 0.03,
+    needsHorses: false,
+    pullSql: (from, to) => holdemPullSql(from, to),
+    answersOf(h) {
+      const a = recentAnswerOf(h);
+      if (!a) return [];
+      return [`river|${a.position}`, `river|${a.position}|${a.line}`].map((cell) => ({
+        cell,
+        player: a.user,
+        y: a.fold,
+      }));
+    },
+    storedOf: (t) =>
+      Object.fromEntries(
+        Object.entries(t.cells ?? {})
+          .filter(([, c]) => typeof c.actual === 'number')
+          .map(([k, c]) => [k, { value: c.actual, n: c.answers }])
+      ),
   },
   'holdem-people-turn-fold': {
     kind: 'nlh-actions',

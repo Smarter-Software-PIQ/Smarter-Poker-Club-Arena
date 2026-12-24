@@ -176,6 +176,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       "holdemFlopTurnCallReadsTheBettorChangeAware (default OFF): flop and turn only, heads-up NLH cash, facing the street's first bet; returns the decision it was given unless the option is on, the decision is a fold or a call, the bettor has evidence of his own and his change-aware read makes the other answer better than against the average player at 0.6745 SE; never a raise (aHoldemFlopTurnCallReadsTheBettorChangeAware.law.test.ts)",
   },
   {
+    owner: 'holdemCashWeakPairTurnCall',
+    kind: 'postflop',
+    proof:
+      "holdemCashWeakPairTurnCallIsPriced (default OFF): the turn only, heads-up NLH cash, a weak pair facing the street's first bet or a raise of the Horse's own bet; returns the decision it was given unless the option is on, the decision is a call and the call prices at or under 0, then the fold (aHoldemCashWeakPairTurnCallIsPriced.law.test.ts)",
+  },
+  {
     owner: 'holdemTournamentBluffPriced',
     kind: 'postflop',
     proof:
