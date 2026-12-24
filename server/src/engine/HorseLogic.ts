@@ -436,6 +436,7 @@ import {
   omahaPeopleNonTop20Reference,
   omahaPeopleNonTop20 as omahaOwnRecordPeopleShareOf,
   omahaPeoplePriorShare,
+  omahaPeoplePriorTurnCallIsOpenToTwoStreets,
   omahaRiverOnlyPeoplePriorActs,
   type OmahaPeoplePriorShare,
 } from './HorseOmahaFacingBetPeoplePrior.js';
@@ -22334,6 +22335,13 @@ function omahaFacingBetEvRule(
       );
       if (ev.measured?.read) noteFire('omaha_facing_bet_value_share_measured');
       if (ev.measured?.ranged) noteFire('omaha_facing_bet_measured_range_priced');
+      // omahaPeoplePriorTurnCallIsPricedOverTwoStreets: per hand, whether the added turn call stood
+      if (ev.peopleTurnTwoStreet)
+        noteFire(
+          ev.peopleTurnTwoStreet.refused
+            ? 'omaha_people_prior_turn_call_two_street_refused'
+            : 'omaha_people_prior_turn_call_two_street_kept'
+        );
       if (ev.anchored?.riverOnly) {
         // omahaRiverFacingBetPriorIsPeopleMeasured: its own receipts (the parent is off and fires none)
         noteFire('omaha_river_only_people_prior_priced');
@@ -22646,6 +22654,9 @@ type OmahaFacingBetEvAnswer = {
   riverFreqRecency?: { changed: boolean; offCall: boolean };
   /** omahaDeepTurnRealizationIsDynamic: SPR + nut-redraw + river-aggression turn realization changed the verdict */
   deepTurnRealization?: { changed: boolean; offCall: boolean };
+  /** omahaPeoplePriorTurnCallIsPricedOverTwoStreets: a turn call the people share added was priced over two streets
+   *  (refused: the two-street price did not carry it and the fold before the share stood) */
+  peopleTurnTwoStreet?: { refused: boolean };
   /** omahaObservedManiacBetIsPricedOnHisOwnRecord: his own record changed the served verdict (offCall: the served one) */
   observedManiac?: { changed: true; offCall: boolean };
   /** omahaTurnCallAgainstAnAllInIsFinal: pricing the turn call as final (every other live player all in) changed the
@@ -22883,6 +22894,7 @@ let omahaFacingBetEvCountMemo: {
   checkedFlopRecord: boolean;
   /** omahaTurnBetPriorIsPotTypeSplit */
   turnPotSplit: boolean;
+  peopleTurnTwoStreet: boolean;
   /** omahaOwnRecordIsRecencyWeighted */
   recencyOwnRecord: boolean;
   /** omahaFacingBetOwnRecordPricesBothWays */
@@ -23308,6 +23320,13 @@ function omahaFacingBetEvCount(
     opts.omahaMultiwayFieldIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
+  // omahaPeoplePriorTurnCallIsPricedOverTwoStreets (default off): acts only on a turn call the people-measured share
+  // adds (its parent on; PLO4/PLO5 cash)
+  const peopleTurnTwoStreet =
+    opts.omahaPeoplePriorTurnCallIsPricedOverTwoStreets === true &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    !isTournamentMode(gs) &&
+    ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaMultiwayRiverBetPriorIsPeopleMeasured (default off): PLO4/PLO5 cash only.
   const riverMultiwayPeople =
     opts.omahaMultiwayRiverBetPriorIsPeopleMeasured === true &&
@@ -23362,6 +23381,7 @@ function omahaFacingBetEvCount(
     memo.giveUpIndifference === giveUpIndifference &&
     memo.checkedFlopRecord === checkedFlopRecord &&
     memo.turnPotSplit === turnPotSplit &&
+    memo.peopleTurnTwoStreet === peopleTurnTwoStreet &&
     memo.recordOwnCell === (opts.omahaRecordReadsItsOwnCell === true) &&
     memo.riverMuckedBets === riverMuckedBets &&
     memo.hiddenGiveUps === hiddenGiveUps &&
@@ -24126,7 +24146,9 @@ function omahaFacingBetEvCount(
             r: typeof read,
             withoutPeopleField = false,
             pairedTurnRealization?: number,
-            withoutDeepTurn = false
+            withoutDeepTurn = false,
+            /** omahaPeoplePriorTurnCallIsPricedOverTwoStreets: read the turn call's realization from the runout */
+            overTwoStreets = false
           ): ReturnType<typeof omahaFacingBetEvVerdict> =>
             omahaFacingBetEvVerdict(
               s,
@@ -24147,7 +24169,7 @@ function omahaFacingBetEvCount(
                 // PLO6 six-card guard: off where the live river fold rule is off.
                 plo6RiverNuts,
                 plo6RiverUnpaired,
-                ...(runoutRealization
+                ...(runoutRealization || overTwoStreets
                   ? {
                       runoutRealization: {
                         inPosition: actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []),
@@ -24182,6 +24204,27 @@ function omahaFacingBetEvCount(
           let riverFreqRecencyAnswer: { changed: boolean; offCall: boolean } | null = null;
           let deepTurnRealizationAnswer: { changed: boolean; offCall: boolean } | null = null;
           let verdict = verdictOf(spot, read);
+          // omahaPeoplePriorTurnCallIsPricedOverTwoStreets (default off): a heads-up turn call with chips behind that
+          // the people-measured share ADDS (the reads before that share fold) is kept only where the same share's
+          // verdict still calls with the call's realization read river by river from the hand's own exact counts
+          // (HorseOmahaRunoutRealization: can it call a river bet there?). Where it does not, the verdict before the
+          // share (the fold) stands. Call -> fold only; the river, a final call and every other read are untouched.
+          let peopleTurnTwoStreetAnswer: { refused: boolean } | null = null;
+          if (
+            peopleTurnTwoStreet &&
+            equilibriumAnchored !== null &&
+            omahaPeoplePriorTurnCallIsOpenToTwoStreets(spot) &&
+            verdict?.call === true
+          ) {
+            const before = verdictOf(spot, readBeforeAnchor);
+            if (before && !before.call) {
+              const twoStreet = verdictOf(spot, read, false, undefined, false, true);
+              if (twoStreet) {
+                peopleTurnTwoStreetAnswer = { refused: !twoStreet.call };
+                if (!twoStreet.call) verdict = before;
+              }
+            }
+          }
           // omahaTurnCallAgainstAnAllInIsFinal (telemetry only): the verdict on the same spot priced as not final, to
           // name the per-hand receipt when the final price changed the call; never alters the decision
           let allInFinalAnswer: { changed: boolean; offCall: boolean } | null = null;
@@ -24506,6 +24549,8 @@ function omahaFacingBetEvCount(
           if (answer && allInFinalAnswer) answer = { ...answer, allInFinal: allInFinalAnswer };
           if (answer && deepTurnRealizationAnswer)
             answer = { ...answer, deepTurnRealization: deepTurnRealizationAnswer };
+          if (answer && peopleTurnTwoStreetAnswer)
+            answer = { ...answer, peopleTurnTwoStreet: peopleTurnTwoStreetAnswer };
           if (answer && owfAnswer) answer = { ...answer, owf: owfAnswer };
         }
         return answer;
@@ -24776,6 +24821,7 @@ function omahaFacingBetEvCount(
     giveUpIndifference,
     checkedFlopRecord,
     turnPotSplit,
+    peopleTurnTwoStreet,
     recordOwnCell: opts.omahaRecordReadsItsOwnCell === true,
     riverMuckedBets,
     hiddenGiveUps,

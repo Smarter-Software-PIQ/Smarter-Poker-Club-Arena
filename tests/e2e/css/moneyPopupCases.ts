@@ -36,7 +36,8 @@ const ACTIONS: Record<string, string[]> = {
   'time-bank': ['Not Now', 'Buy'],
   'leave-table': ['Stay', 'Leave Table'],
   'hit-and-run': ['Leave', 'Stay And Play'],
-  'cash-out': ['Close Cashout Request', 'Check Or Request Cashout'],
+  // A page since 2026-12-24: the way back is in view, the rest scrolls with it.
+  'cash-out': ['Back To Cashier'],
   deposit: ['Done'],
   withdraw: ['Done'],
   'chip-mint': ['Cancel Chip Mint', 'Mint Chips'],
@@ -56,6 +57,11 @@ const ACTIONS: Record<string, string[]> = {
   'trade-cash-out-queue': ['Close'],
   'trade-send': ['Cancel', 'Send 25,000 Chips'],
   'cashier-confirm-send': ['Cancel', 'Confirm Send'],
+};
+
+/** On a page the action may start below the fold, but scrolling must reach it whole. */
+const REACHED_BY_SCROLLING: Record<string, string[]> = {
+  'cash-out': ['Check Or Request Cashout', 'Copy Support Summary'],
 };
 
 const ORIGIN = 'http://money-popups.fixture/';
@@ -132,9 +138,11 @@ export function registerMoneyPopupCases(): void {
         for (const [popup, actions] of Object.entries(ACTIONS)) {
           await page.evaluate((name) => (window as any).openMoneyPopup(name), popup);
           await settled(page);
-          for (const name of actions) {
+          const scrolledTo = REACHED_BY_SCROLLING[popup] ?? [];
+          for (const name of [...actions, ...scrolledTo]) {
             const action = page.getByRole('button', { name, exact: true }).last();
             try {
+              if (scrolledTo.includes(name)) await action.scrollIntoViewIfNeeded({ timeout: 1500 });
               await expect(action).toBeInViewport({ ratio: 0.99, timeout: 1500 });
               // What is under the button's middle and near its corners is the
               // button. Asked directly: a trial click also waits for frames, and

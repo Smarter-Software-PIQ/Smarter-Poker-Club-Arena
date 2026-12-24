@@ -17,8 +17,10 @@ import {
   CORRELATED_HOT_SUBQUERY_CHECKED_FROM,
   COST_CHECKED_FROM,
   STATEMENT_TIMEOUT_CHECKED_FROM,
+  clockLimitedInstallLoops,
   isCostChecked,
   migrationCostRisks,
+  perRowInstallCalls,
   unboundedInstallTimeFunctionCalls,
 } from '../../scripts/ci/migration-cost-shape.mjs';
 import { missingProbes } from '../../scripts/ci/migration-function-probes.mjs';
@@ -748,6 +750,78 @@ COMMIT;`,
       COMMIT;
     `;
     expect(migrationCostRisks('20261128170003_fn_body_only.sql', fnBodySql)).toEqual([]);
+  });
+
+  it(
+    'catches the exact merged bytes that held the migration queue on 2026-12-18 and 2026-12-24',
+    () => {
+      const horseStart = historicalMigration(
+        'eef591a6e26d9fcf2a9ed8d77f7a55f4dfa181d9',
+        '20261218170931_a_game_horses_start_seats_fifteen_at_once.sql'
+      );
+      expect(perRowInstallCalls(horseStart)).toEqual([
+        ['tables', 'public.fn_cash_horse_start_unpaced'],
+      ]);
+      expect(migrationCostRisks('20261225000000_replayed.sql', horseStart)).toEqual([
+        expect.stringContaining('once per row of public.tables at install time'),
+      ]);
+      // The merged bytes keep this loop; a copy under any other name is refused.
+      const [{ sql: mirrorRepair }] = migrationFiles([
+        '20261224043100_primetime_phase7_breaks_f06_lane_alert_twins_bounty_hold.sql',
+      ]);
+      expect(migrationCostRisks('20261225000000_replayed.sql', mirrorRepair)).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining('limits an install-time loop by the clock'),
+        ])
+      );
+    },
+    GIT_HISTORY_FETCH_TIMEOUT_MS
+  );
+
+  it('refuses a call per row of a million-row table, and allows every bounded form', () => {
+    const probe = (query: string) => `BEGIN;\nDO $probe$ BEGIN ${query}; END $probe$;\nCOMMIT;\n`;
+    const refused = [
+      'PERFORM 1 FROM public.tables t WHERE t.tournament_id IS NOT NULL AND public.fn_x(t.id) LIMIT 1',
+      'PERFORM 1 FROM public.tournaments x WHERE NOT public.fn_x(x.id)',
+      "PERFORM 1 FROM tournaments x WHERE x.status <> 'RUNNING' AND public.fn_x(x.id)",
+      'PERFORM 1 FROM public.chip_ledger AS l WHERE smarter_private.fn_x(l.id) IS NOT NULL',
+    ];
+    for (const query of refused) expect(perRowInstallCalls(probe(query)), query).toHaveLength(1);
+    const allowed = [
+      'PERFORM 1 FROM (SELECT x.id FROM public.tables x WHERE x.tournament_id IS NOT NULL LIMIT 20) t WHERE public.fn_x(t.id)',
+      'PERFORM 1 FROM public.tables t WHERE t.id = v_id AND public.fn_x(t.id)',
+      "PERFORM 1 FROM public.tournaments s WHERE upper(coalesce(s.status, '')) IN ('RUNNING') AND public.fn_x(s.id)",
+      'PERFORM 1 FROM public.table_seats s WHERE s.left_at IS NULL AND public.fn_x(s.table_id)',
+      'PERFORM 1 FROM public.profiles p WHERE public.fn_x(p.id)',
+    ];
+    for (const query of allowed) expect(perRowInstallCalls(probe(query)), query).toEqual([]);
+    // Defining such a query is not running it.
+    expect(
+      perRowInstallCalls(
+        `CREATE FUNCTION public.f() RETURNS void LANGUAGE sql AS $f$ ${refused[0].replace('PERFORM', 'SELECT')} $f$;`
+      )
+    ).toEqual([]);
+  });
+
+  it('refuses an install-time loop whose only limit is a clock read between passes', () => {
+    const block = (body: string) => `BEGIN;\nDO $r$ BEGIN ${body} END $r$;\nCOMMIT;\n`;
+    const refused = [
+      'WHILE n < 10 AND clock_timestamp() < deadline LOOP PERFORM public.fn_x(); END LOOP;',
+      'LOOP EXIT WHEN clock_timestamp() >= deadline; PERFORM public.fn_x(); END LOOP;',
+      'LOOP IF clock_timestamp() > deadline THEN EXIT; END IF; PERFORM public.fn_x(); END LOOP;',
+    ];
+    for (const body of refused) {
+      expect(clockLimitedInstallLoops(block(body)), body).toHaveLength(1);
+      expect(migrationCostRisks('20261225000000_loop.sql', block(body)), body).toEqual([
+        expect.stringContaining('the clock is read only between passes'),
+      ]);
+    }
+    expect(clockLimitedInstallLoops(block('FOR r IN SELECT 1 LOOP v := r; END LOOP;'))).toEqual([]);
+    expect(
+      clockLimitedInstallLoops(
+        `CREATE FUNCTION public.f() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN ${refused[0]} END $f$;`
+      )
+    ).toEqual([]);
   });
 
   it('judges only from the cut-over on, so merged history is not re-judged', () => {

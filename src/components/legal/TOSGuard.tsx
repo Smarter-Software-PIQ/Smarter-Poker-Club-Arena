@@ -45,10 +45,11 @@
  * before acceptance exists would simply stop every human from sitting down.
  */
 
-import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { supabase } from '../../lib/supabase';
+import { invalidateOwnProfileCache } from '../../lib/ownProfile';
 import { reportError } from '../../utils/errorReporter';
 import { useHoldPromptLane } from '../../lib/promptLane';
 import { uuid } from '../../utils/uuid';
@@ -86,6 +87,12 @@ export default function TOSGuard({ children }: TOSGuardProps) {
   const { user, isHydrating } = useAuthUser();
   const location = useLocation();
   const [state, setState] = useState<GateState>('checking');
+  /* The account whose acceptance the server confirmed on this page. A status
+     read can carry the row from BEFORE that write (the ownProfile cache, or a
+     request already on its way), and SlugEnforcer changes the address of a club
+     link right after the page opens, which re-reads. Such an answer put the
+     Terms screen back over a page the player had just opened (alert 371597). */
+  const confirmedForRef = useRef<string | null>(null);
 
   /* The terms hold the prompt lane (src/lib/promptLane.ts) while they are
      owed: still being looked up, or up and unanswered. The notifications
@@ -111,14 +118,15 @@ export default function TOSGuard({ children }: TOSGuardProps) {
     void import('../../services/ProfileService')
       .then(({ profileService }) => profileService.getTOSStatus(user.id))
       .then((status) => {
-        if (!cancelled) setState(status);
+        if (cancelled) return;
+        setState(confirmedForRef.current === user.id ? 'accepted' : status);
       })
       .catch((error) => {
         /* getTOSStatus already reports and returns 'unknown' rather than
            throwing; this is belt-and-braces so a future change to it cannot
            turn a failed read into an unhandled rejection that leaves the gate
            stuck on 'checking' forever. */
-        if (cancelled) return;
+        if (cancelled || confirmedForRef.current === user.id) return;
         reportError(error, 'TOSGuard.status_check_failed', { userId: user.id });
         setState('unknown');
       });
@@ -129,6 +137,7 @@ export default function TOSGuard({ children }: TOSGuardProps) {
     // without a reload.
   }, [user?.id, location.pathname]);
 
+  const userId = user?.id;
   const handleAccept = useCallback(async () => {
     const {
       data: { session },
@@ -178,8 +187,11 @@ export default function TOSGuard({ children }: TOSGuardProps) {
     ) {
       throw new Error('Could Not Confirm Acceptance Of The Current Terms. Please Try Again.');
     }
+    // Everyone else who reads this profile must see the acceptance too.
+    if (userId) invalidateOwnProfileCache(userId);
+    confirmedForRef.current = userId ?? null;
     setState('accepted');
-  }, []);
+  }, [userId]);
 
   /*
    * AUTHENTICATED BOOT HAS TWO SERVER-BACKED GATES, IN THIS ORDER.

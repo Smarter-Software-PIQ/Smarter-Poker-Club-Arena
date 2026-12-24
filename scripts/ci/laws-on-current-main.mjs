@@ -26,6 +26,17 @@
 //              main it would merge into NOW, and starts a new run where main
 //              has gained a law since and the pull request is otherwise ready.
 //
+// COMPANIONS (2026-12-24). Many pull requests wait for the same few minutes of
+// an install window and then merge within seconds of each other, faster than any
+// run can answer for each new main. So a run also merges the OTHER pull requests
+// that are ready to land and tests them all together. Its verdict names them
+// (after `#with=` in the status link, written only by `report`), and a commit on
+// main that is exactly one of them does not make the verdict stale. If the group
+// fails, the pull request is judged alone, as before, and a companion's merge
+// makes it stale like any other law. On 2026-12-24 #14212 merged 33 seconds
+// after #14199 and #14226 merged 12 minutes after #14228; each was green alone
+// and main was red for three hours.
+//
 // `merge` and `run` are the only modes that touch pull request code; they hold
 // no token. Statuses, and starting this same workflow again, are the only
 // writes. Every rule below is driven with a fake GitHub by
@@ -48,6 +59,11 @@ export const ACTIVE_HOURS = 24;
 export const IDLE_RENEW_HOURS = 6;
 /** A run that has said "Checking" for longer than this died without a report. */
 export const RUN_LOST_MINUTES = 60;
+
+/** How many open pull requests one push to main compares at the same time. */
+export const RECONCILED_AT_ONCE = 8;
+/** At most this many other ready pull requests are merged beside the one checked. */
+export const MAX_COMPANIONS = 12;
 
 /**
  * This status waits for an install window that is open for minutes. A verdict
@@ -127,6 +143,38 @@ export function finalStatus({ verdict, result = 'success', landedIn = null }) {
   };
 }
 
+const COMPANION = /^([1-9]\d{0,9})-([0-9a-f]{40})$/;
+
+/** The companions a status link names. Anything unreadable names none, so the verdict covers less. */
+export function readCompanions(url) {
+  const listed = /#with=([0-9a-f,-]+)$/.exec(url ?? '')?.[1];
+  if (!listed) return [];
+  const parts = listed.split(',').map((part) => COMPANION.exec(part));
+  if (parts.some((m) => !m)) return [];
+  return parts.map(([, number, head]) => ({ number: Number(number), head }));
+}
+
+const withCompanions = (url, companions) =>
+  url && companions?.length
+    ? `${url}#with=${companions.map((c) => `${c.number}-${c.head}`).join(',')}`
+    : url;
+
+/** A companion list from another job: the shape it may have, or none. */
+export function cleanCompanions(raw) {
+  let value = raw;
+  if (typeof raw === 'string')
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((c) => Number.isSafeInteger(c?.number) && c.number > 0 && SHA.test(c?.head ?? ''))
+    .slice(0, MAX_COMPANIONS)
+    .map(({ number, head }) => ({ number, head }));
+}
+
 /** What an earlier status claimed: the main it was reached on, and whether main was red itself. */
 export function readStatus(status) {
   if (!status) return null;
@@ -137,6 +185,7 @@ export function readStatus(status) {
     main: /with main ([0-9a-f]{12})/.exec(text)?.[1] ?? null,
     running: /^Checking /.test(text),
     mainWasRed: /already fail on main itself/.test(text),
+    companions: readCompanions(status.targetUrl),
   };
 }
 
@@ -216,7 +265,7 @@ const OPEN_PULLS = `query($owner:String!,$name:String!,$after:String){
       nodes{
         number isDraft updatedAt headRefOid isCrossRepository
         autoMergeRequest{enabledAt}
-        commits(last:1){nodes{commit{status{contexts{context state description createdAt}}}}}
+        commits(last:1){nodes{commit{status{contexts{context state description createdAt targetUrl}}}}}
       }
     }
   }
@@ -232,14 +281,14 @@ export function lawsStatus({
 }) {
   const repo = `repos/${repository}`;
 
-  const post = (sha, { state, description }) =>
+  const post = (sha, { state, description, companions }) =>
     api(`${repo}/statuses/${sha}`, {
       method: 'POST',
       body: {
         state,
         context: CONTEXT,
         description: fit(description, MAX),
-        ...(runUrl ? { target_url: runUrl } : {}),
+        ...(runUrl ? { target_url: withCompanions(runUrl, companions) } : {}),
       },
     });
 
@@ -271,6 +320,12 @@ export function lawsStatus({
 
   // Laws main gained or changed between two commits. A comparison GitHub does
   // not list in full, or that is not a plain advance, counts as "gained some".
+  const compared = new Map();
+  function compare(from, main) {
+    const key = `${from}...${main}`;
+    if (!compared.has(key)) compared.set(key, api(`${repo}/compare/${key}`));
+    return compared.get(key);
+  }
   const gained = new Map();
   function lawsGained(from, main) {
     if (!from) return Promise.resolve(['(unknown main)']);
@@ -279,7 +334,7 @@ export function lawsStatus({
     if (!gained.has(key))
       gained.set(
         key,
-        api(`${repo}/compare/${key}`).then((diff) => {
+        compare(from, main).then((diff) => {
           if (!Array.isArray(diff?.files) || diff.files.length >= 300) return ['(long comparison)'];
           if (diff.status !== 'ahead' && diff.status !== 'identical')
             return ['(main was rewritten)'];
@@ -295,7 +350,51 @@ export function lawsStatus({
     if (!status || (status.state !== 'success' && status.state !== 'failure')) return false;
     if (!status.main) return false;
     if (status.mainWasRed) return main.startsWith(status.main);
-    return (await lawsGained(status.main, main)).length === 0;
+    if ((await lawsGained(status.main, main)).length === 0) return true;
+    return onlyCompanionsBroughtLaws(status, main);
+  }
+
+  /** The squash commit that put exactly this head on main, or null. */
+  const landed = new Map();
+  function landedAs({ number, head }) {
+    const key = `${number}-${head}`;
+    if (!landed.has(key))
+      landed.set(
+        key,
+        api(`${repo}/pulls/${number}`).then((pull) =>
+          pull?.merged === true && pull.head?.sha === head ? pull.merge_commit_sha : null
+        )
+      );
+    return landed.get(key);
+  }
+
+  // Does one commit on main change a law? A list GitHub cuts off counts as yes.
+  const lawCommits = new Map();
+  function commitBearsLaw(sha) {
+    if (!lawCommits.has(sha))
+      lawCommits.set(
+        sha,
+        api(`${repo}/commits/${sha}`).then(
+          ({ files }) =>
+            !Array.isArray(files) ||
+            files.length >= 300 ||
+            files.some((f) => f.status !== 'removed' && isLawTest(f.filename))
+        )
+      );
+    return lawCommits.get(sha);
+  }
+
+  /** Every law main gained since the verdict came with a companion it was reached beside. */
+  async function onlyCompanionsBroughtLaws(status, main) {
+    if (status.state !== 'success' || !status.companions?.length) return false;
+    const diff = await compare(status.main, main);
+    if (diff?.status !== 'ahead' || !Array.isArray(diff.commits)) return false;
+    if (diff.commits.length !== diff.total_commits) return false;
+    const together = new Set((await Promise.all(status.companions.map(landedAs))).filter(Boolean));
+    if (!together.size) return false;
+    for (const { sha } of diff.commits)
+      if (!together.has(sha) && (await commitBearsLaw(sha))) return false;
+    return true;
   }
 
   let requiredChecks;
@@ -318,6 +417,33 @@ export function lawsStatus({
     }
     const { statuses } = await api(`${repo}/commits/${sha}/status?per_page=100`);
     return isReady({ required, checkRuns, statuses });
+  }
+
+  /**
+   * The other pull requests that could land beside this one: same repository,
+   * worked on or armed, not refused by this check, every other required check
+   * passed. An unreadable one is left out, which only makes the verdict narrower.
+   */
+  async function companionsOf(number) {
+    const candidates = (await openPulls())
+      .filter((p) => p.number !== Number(number) && !p.isDraft && !p.isCrossRepository)
+      .filter(
+        (p) =>
+          Boolean(p.autoMergeRequest) || now() - Date.parse(p.updatedAt) < ACTIVE_HOURS * 3600e3
+      )
+      .filter((p) => {
+        const contexts = p.commits?.nodes?.[0]?.commit?.status?.contexts ?? [];
+        const seen = readStatus(contexts.find((c) => c.context === CONTEXT));
+        return seen && seen.state !== 'failure';
+      })
+      .sort((a, b) => Boolean(b.autoMergeRequest) - Boolean(a.autoMergeRequest))
+      .slice(0, 4 * MAX_COMPANIONS);
+    const able = await Promise.all(candidates.map((p) => ready(p.headRefOid).catch(() => false)));
+    return candidates
+      .filter((_, i) => able[i])
+      .slice(0, MAX_COMPANIONS)
+      .map((p) => ({ number: p.number, head: p.headRefOid }))
+      .sort((a, b) => a.number - b.number);
   }
 
   /** One pull request event or hand run: may the verify job run, and on which head? */
@@ -344,24 +470,36 @@ export function lawsStatus({
       return none('draft');
     }
     await checking(sha, await currentMain());
-    return { run: true, number, head: sha };
+    const companions = await companionsOf(number).catch((error) => {
+      log(`PR #${number}: checked alone; the others could not be read (${error.message})`);
+      return [];
+    });
+    return { run: true, number, head: sha, companions };
   }
 
   /** End the status of one run, whatever ended the run. */
-  async function report({ number, head, result, verdict }) {
+  async function report({ number, head, result, verdict, companions = [] }) {
     const pull = await api(`${repo}/pulls/${number}`);
     if (pull.state !== 'open' || pull.head.sha !== head) {
       log(`PR #${number}: ${short(head)} is no longer its open head; nothing to report`);
       return;
     }
     const clean = result === 'cancelled' ? null : cleanVerdict(verdict);
+    // Only what `decide` offered can be claimed: the verdict comes from the job
+    // that ran pull request code.
+    const beside = cleanCompanions(companions).filter((c) =>
+      clean?.companions.some((d) => d.number === c.number && d.head === c.head)
+    );
     let landedIn = null;
     if (clean?.failing.length)
       landedIn = await landedCommit(clean.failing[0], clean.main).catch(() => null);
     const status = finalStatus({ verdict: clean, result, landedIn });
     if (clean) {
       const main = await currentMain();
-      const seen = readStatus({ ...status, createdAt: new Date(now()).toISOString() });
+      const seen = {
+        ...readStatus({ ...status, createdAt: new Date(now()).toISOString() }),
+        companions: beside,
+      };
       if (!(await covers(seen, main))) {
         // Main gained a law during the run. Each such renewal needs a new push
         // to main, so this cannot feed itself.
@@ -371,8 +509,10 @@ export function lawsStatus({
       }
     }
     log(`PR #${number}: ${status.state}: ${status.description}`);
+    if (status.state === 'success' && beside.length)
+      log(`Also passes beside ${beside.map((c) => `#${c.number}`).join(', ')}.`);
     for (const line of await explain(clean)) log(line);
-    await post(head, status);
+    await post(head, { ...status, companions: status.state === 'success' ? beside : [] });
   }
 
   /** The commit on main that last changed a law, from GitHub (not from the run). */
@@ -428,14 +568,17 @@ export function lawsStatus({
     const main = await currentMain();
     const pulls = (await openPulls()).filter((p) => !head || p.headRefOid === head);
     const count = { keep: 0, renew: 0, reopen: 0, unreadable: 0 };
-    for (const pull of pulls) {
+    // Several at a time, newest first: one by one, 403 open pull requests took
+    // 200 seconds on 2026-12-24, and the next push to main waits for this run.
+    const queue = [...pulls];
+    const bringOneUpToDate = async (pull) => {
       try {
         const contexts = pull.commits?.nodes?.[0]?.commit?.status?.contexts ?? [];
         const status = readStatus(contexts.find((c) => c.context === CONTEXT));
         if (pull.isCrossRepository) {
           if (status?.state !== 'failure') await post(pull.headRefOid, FORK);
           count.keep++;
-          continue;
+          return;
         }
         const facts = {
           status,
@@ -462,7 +605,12 @@ export function lawsStatus({
           `PR #${pull.number}: could not tell (${error.message}); the next push to main asks again`
         );
       }
-    }
+    };
+    await Promise.all(
+      Array.from({ length: RECONCILED_AT_ONCE }, async () => {
+        while (queue.length) await bringOneUpToDate(queue.shift());
+      })
+    );
     log(
       `main ${short(main)}: ${pulls.length} open pull requests; ${count.renew} started, ` +
         `${count.reopen} set back to pending, ${count.keep} left, ${count.unreadable} unreadable`
@@ -503,6 +651,7 @@ export function cleanVerdict(raw) {
     failing,
     mainFails: laws(value.mainFails),
     headFails: laws(value.headFails),
+    companions: cleanCompanions(value.companions),
   };
 }
 
@@ -545,8 +694,54 @@ export function fetchContents(commits, { run = git } = {}) {
   }
 }
 
-/** Merge the head into current main, in the working tree. */
-export function mergeWithMain(head) {
+/** Merge one commit into the working tree without asking the network. False is a conflict. */
+function mergeCommit(commit) {
+  const who = ['-c', 'user.name=laws-on-current-main', '-c', 'user.email=ci@invalid'];
+  const merge = spawnSync(
+    'git',
+    ['-c', 'core.hooksPath=/dev/null', ...who, 'merge', '--no-ff', '--no-edit', '--quiet', commit],
+    { encoding: 'utf8', env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } }
+  );
+  if (merge.status === 0) return true;
+  // Exit 1 is a conflict; anything else is git failing to answer.
+  if (merge.status !== 1) throw new Error(`git merge ended ${merge.status}: ${merge.stderr}`);
+  console.log(merge.stdout);
+  return false;
+}
+
+const PACKAGE_FILE = /^(?:server\/)?(?:package\.json|package-lock\.json|\.npmrc)$/;
+
+/**
+ * Merge the companions beside the pull request, one at a time. One that
+ * conflicts, changes packages (its laws may need them) or cannot be read is
+ * left out. `alone` is main with this pull request; `together` adds the rest.
+ */
+function mergeCompanions(main, companions) {
+  const alone = git(['rev-parse', 'HEAD']);
+  const kept = [];
+  const paths = [];
+  let before = alone;
+  for (const companion of companions) {
+    try {
+      git(['fetch', '--quiet', 'origin', companion.head]);
+      const base = git(['merge-base', main, companion.head]);
+      const side = changedPaths(git(['diff', '--name-status', '-M', base, companion.head]));
+      if (side.some((p) => PACKAGE_FILE.test(p))) continue;
+      fetchContents([before, companion.head, base]);
+      if (!mergeCommit(companion.head)) throw new Error('it conflicts here');
+      before = git(['rev-parse', 'HEAD']);
+      kept.push(companion);
+      paths.push(...side);
+    } catch (error) {
+      console.log(`checked without #${companion.number}: ${error.message}`);
+      git(['reset', '--quiet', '--hard', before]);
+    }
+  }
+  return { alone, together: before, companions: kept, paths };
+}
+
+/** Merge the head into current main, in the working tree, then its companions beside it. */
+export function mergeWithMain(head, companions = []) {
   git(['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main', head]);
   const main = git(['rev-parse', 'origin/main^{commit}']);
   const base = git(['merge-base', main, head]);
@@ -554,23 +749,17 @@ export function mergeWithMain(head) {
   const prSide = changedPaths(git(['diff', '--name-status', '-M', base, head]));
   git(['checkout', '--quiet', '--force', '--detach', main]);
   fetchContents([main, head, base]);
-  const who = ['-c', 'user.name=laws-on-current-main', '-c', 'user.email=ci@invalid'];
-  const merge = spawnSync(
-    'git',
-    ['-c', 'core.hooksPath=/dev/null', ...who, 'merge', '--no-ff', '--no-edit', '--quiet', head],
-    { encoding: 'utf8', env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } }
-  );
-  if (merge.status !== 0) {
-    // Exit 1 is a conflict; anything else is git failing to answer.
-    if (merge.status !== 1) throw new Error(`git merge ended ${merge.status}: ${merge.stderr}`);
-    console.log(merge.stdout);
-    return { main, conflict: true, laws: [], packagesAreMains: false };
-  }
+  if (!mergeCommit(head)) return { main, conflict: true, laws: [], packagesAreMains: false };
   const packages = ['package.json', 'package-lock.json', '.npmrc'];
+  // What the pull request must pass alone; `allLaws` adds its companions' laws.
+  const laws = lawsToRun({ mainSide, prSide, present: existsSync });
+  const { paths, ...group } = mergeCompanions(main, companions);
   return {
     main,
     conflict: false,
-    laws: lawsToRun({ mainSide, prSide, present: existsSync }),
+    laws,
+    allLaws: lawsToRun({ mainSide, prSide: [...prSide, ...paths], present: existsSync }),
+    ...group,
     packagesAreMains: !prSide.some((p) => packages.includes(p)),
   };
 }
@@ -648,6 +837,22 @@ export function judgeMerge({ main, head, laws, runLaws, checkout, existsAt }) {
   };
 }
 
+/**
+ * Judge the pull request beside its companions first. A group that passes is the
+ * verdict and names them. A group that fails does not say which one is at fault,
+ * so the pull request is then judged alone.
+ */
+export function judgeTogether({ alone, together, companions, laws, allLaws, ...rest }) {
+  if (companions.length) {
+    const group = judgeMerge({ ...rest, laws: allLaws });
+    if (!group.failing.length) return { ...group, companions };
+    const beside = companions.map((c) => `#${c.number}`).join(', ');
+    console.log(`${group.failing.join(', ')} fails beside ${beside}; judging this one alone`);
+    rest.checkout(alone);
+  }
+  return { ...judgeMerge({ ...rest, laws }), companions: [] };
+}
+
 // ── Command line ───────────────────────────────────────────────────────────
 
 const output = (values) => {
@@ -666,12 +871,14 @@ async function main(mode, env) {
     return OUTCOME.USAGE;
   }
   if (mode === 'merge') {
-    const merged = mergeWithMain(head);
-    const { conflict, laws, packagesAreMains } = merged;
+    const merged = mergeWithMain(head, cleanCompanions(env.COMPANIONS));
+    const { conflict, packagesAreMains, allLaws: laws = [] } = merged;
     console.log(`merged with main ${short(merged.main)}; ${laws.length} law(s) to run`);
     for (const law of laws) console.log(`  ${law}`);
+    if (merged.companions?.length)
+      console.log(`beside ${merged.companions.map((c) => `#${c.number}`).join(', ')}`);
     // A file, not an output: an old branch can name thousands of laws.
-    writeFileSync(env.LAWS_FILE, JSON.stringify(laws));
+    writeFileSync(env.LAWS_FILE, JSON.stringify(merged));
     output({
       main: merged.main,
       root: laws.some((p) => p.startsWith('tests/')),
@@ -685,10 +892,10 @@ async function main(mode, env) {
     return OUTCOME.DONE;
   }
   if (mode === 'run') {
-    const verdict = judgeMerge({
+    const verdict = judgeTogether({
+      ...JSON.parse(readFileSync(env.LAWS_FILE, 'utf8')),
       main: env.MAIN_SHA,
       head,
-      laws: JSON.parse(readFileSync(env.LAWS_FILE, 'utf8')),
       runLaws: failingLaws,
       checkout: (sha) => git(['checkout', '--quiet', '--force', '--detach', sha]),
       existsAt: (sha, path) => git(['ls-tree', '--name-only', sha, '--', path]) === path,
@@ -709,11 +916,22 @@ async function main(mode, env) {
   });
   if (mode === 'decide') {
     const answer = await status.decide({ number, head });
-    output({ run: answer.run, number: answer.number ?? '', head: answer.head ?? '' });
+    output({
+      run: answer.run,
+      number: answer.number ?? '',
+      head: answer.head ?? '',
+      companions: JSON.stringify(answer.companions ?? []),
+    });
     return OUTCOME.DONE;
   }
   if (mode === 'report') {
-    await status.report({ number, head, result: env.RESULT, verdict: env.VERDICT });
+    await status.report({
+      number,
+      head,
+      result: env.RESULT,
+      verdict: env.VERDICT,
+      companions: env.COMPANIONS,
+    });
     return OUTCOME.DONE;
   }
   if (mode === 'reconcile') {
