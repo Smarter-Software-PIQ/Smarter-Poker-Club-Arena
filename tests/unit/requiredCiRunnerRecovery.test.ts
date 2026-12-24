@@ -1632,6 +1632,28 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       expect(steps[index + 1].name).toBe('Money-trigger CI caller preserves independent authority');
       steps.splice(index, 1);
     }
+    // A change to the graded code of an option is named early (2026-12-24): one
+    // exact added step, pinned here and by tests/unit/gradedCodeTouch.test.ts.
+    // It recomputes the Graded-Code hash in the compile job and names the
+    // option, its switch state and the author's choices; the law it mirrors
+    // runs late in the client suite.
+    {
+      const gradedCodeStep = {
+        name: 'A change to the graded code of an option is named early',
+        env: {
+          CI_BASE_SHA:
+            '${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}',
+          CI_HEAD_SHA: '${{ github.sha }}',
+        },
+        run: 'node scripts/ci/graded-code-touch.mjs',
+      };
+      const steps = normalized.jobs.typecheck_compile.steps;
+      const index = steps.findIndex((s: { name: string }) => s.name === gradedCodeStep.name);
+      expect(steps.filter((s: { name: string }) => s.name === gradedCodeStep.name)).toHaveLength(1);
+      expect(steps[index]).toStrictEqual(gradedCodeStep);
+      expect(steps[index - 1].name).toBe('A docs change runs the tests that read it');
+      steps.splice(index, 1);
+    }
     // Pin the entire reviewed producer and transfer pair before reconstructing
     // the former browser shape. The historical job hash still protects every
     // original build command, browser assertion, timeout and step ordering.
