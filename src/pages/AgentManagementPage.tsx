@@ -64,6 +64,7 @@ import AgentCommissionDashboard from '@/components/agent/AgentCommissionDashboar
 import { useToast } from '@/components/common/Toast';
 import AgentAssignmentPanel from '@/components/agent/AgentAssignmentPanel';
 import { ReferralOwnerPanel } from '../components/social/ReferralOwnerPanel';
+import { getClubReferralOwnerOverview } from '../services/ClubReferralRakeService';
 import AgentCashoutPanel from '@/components/agent/AgentCashoutPanel';
 import { PlayerSearch } from '@/components/admin/PlayerSearch';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
@@ -224,6 +225,22 @@ export default function AgentManagementPage() {
   const [showCommissionModal, setShowCommissionModal] = useState(false);
   const [commissionAgentId, setCommissionAgentId] = useState<string | null>(null);
   const [showReferralAgentQueue, setShowReferralAgentQueue] = useState(false);
+  const [referralQueueWaiting, setReferralQueueWaiting] = useState(0);
+
+  // A waiting request opens the queue by itself: a push can be missed, this cannot.
+  useEffect(() => {
+    if (!clubId) return undefined;
+    let live = true;
+    void getClubReferralOwnerOverview(clubId).then((overview) => {
+      if (!live || !overview) return;
+      const waiting = overview.pendingRequests.length;
+      setReferralQueueWaiting(waiting);
+      if (waiting > 0) setShowReferralAgentQueue(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [clubId]);
   const [commissionAgentName, setCommissionAgentName] = useState<string>('');
   const [showPlayerInviteModal, setShowPlayerInviteModal] = useState(false);
   // The agent's USER id, not the agents-table primary key. It used to hold
@@ -1219,6 +1236,7 @@ export default function AgentManagementPage() {
                   {showReferralAgentQueue
                     ? 'Hide 40% Referral Agent Queue'
                     : '40% Referral Agent Queue & Monday Dry-Run'}
+                  {referralQueueWaiting > 0 && <small> {referralQueueWaiting} Waiting</small>}
                 </button>
               </div>
             )}

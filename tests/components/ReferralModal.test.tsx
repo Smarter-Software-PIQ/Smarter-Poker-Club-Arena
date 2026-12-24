@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import ReferralModal from '../../src/components/social/ReferralModal';
+import { ReferralOwnerPanel } from '../../src/components/social/ReferralOwnerPanel';
 import * as ClubReferralRakeService from '../../src/services/ClubReferralRakeService';
 
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
@@ -337,6 +338,8 @@ describe('Referral details', () => {
         },
       ],
       upcomingPayouts: [],
+      fourPlusPlayers: [],
+      promoSummary: null,
     });
     const reviewSpy = vi
       .spyOn(ClubReferralRakeService, 'reviewClubReferralAgentRequest')
@@ -358,6 +361,48 @@ describe('Referral details', () => {
     await waitFor(() =>
       expect(screen.getByText(/Approved 40% Agent! 5 Referred Players Attached\./i)).toBeTruthy()
     );
+  });
+
+  it('lists players with 4+ verified referrals, says who played, and promotes on the second tap', async () => {
+    vi.spyOn(ClubReferralRakeService, 'getClubReferralOwnerOverview').mockResolvedValue({
+      clubId: sampleSummary.clubId,
+      clubTreasury: 500,
+      upcomingMondayLiability: 0,
+      treasuryShortfall: 0,
+      unverifiedHeldTotal: 0,
+      totalPaidToDate: 0,
+      pendingRequests: [],
+      upcomingPayouts: [],
+      promoSummary: null,
+      fourPlusPlayers: [
+        {
+          userId: 'u-4',
+          playerName: 'NeverAsked',
+          total: 10,
+          verified: 6,
+          played: 2,
+          sharedDevice: 3,
+          sharedIp: 0,
+          hasPendingRequest: false,
+        },
+      ],
+    });
+    const promote = vi
+      .spyOn(ClubReferralRakeService, 'promoteReferrerToAgent')
+      .mockResolvedValue({ success: true, attachedPlayers: 10 });
+    render(<ReferralOwnerPanel clubId={sampleSummary.clubId} />);
+
+    await waitFor(() => expect(screen.getByText('NeverAsked')).toBeTruthy());
+    expect(screen.getByText('2 Of 10 Played').className).toContain('rfc__badge--warn');
+    expect(screen.getByText('3 Share A Device').className).toContain('rfc__badge--warn');
+    // The messenger reads recipientId. ?to= opened an empty inbox (2026-12-24).
+    expect(screen.getByRole('link', { name: 'Message' }).getAttribute('href')).toBe(
+      '/hub/messenger?recipientId=u-4'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Promote To 40% Agent' }));
+    expect(promote).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Tap Again To Confirm' }));
+    await waitFor(() => expect(promote).toHaveBeenCalledWith(sampleSummary.clubId, 'u-4'));
   });
 
   it('hides Add To Balance and Agent Goal for active club agents to prevent double-dipping', async () => {

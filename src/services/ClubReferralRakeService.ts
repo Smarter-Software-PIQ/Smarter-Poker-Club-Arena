@@ -152,6 +152,27 @@ export interface OwnerUpcomingPayoutRow {
   heldUnverified: number;
 }
 
+/** A player with 4+ verified referrals who is not an agent yet, asked or not. */
+export interface OwnerFourPlusPlayer {
+  userId: string;
+  playerName: string;
+  total: number;
+  verified: number;
+  /** Played a raked cash hand or sat down in a tournament. */
+  played: number;
+  sharedDevice: number;
+  sharedIp: number;
+  hasPendingRequest: boolean;
+}
+
+export interface OwnerSignupPromoSummary {
+  decemberSignups: number;
+  phoneVerified: number;
+  freeChipsPaid: number;
+  freeChipsOwed: number;
+  vipDollarSignups: number;
+}
+
 export interface ClubReferralOwnerOverview {
   clubId: string;
   clubTreasury: number;
@@ -160,6 +181,8 @@ export interface ClubReferralOwnerOverview {
   unverifiedHeldTotal: number;
   totalPaidToDate: number;
   pendingRequests: OwnerPendingAgentRequest[];
+  fourPlusPlayers: OwnerFourPlusPlayer[];
+  promoSummary: OwnerSignupPromoSummary | null;
   upcomingPayouts: OwnerUpcomingPayoutRow[];
 }
 
@@ -498,6 +521,11 @@ export async function getClubReferralOwnerOverview(
     const raw = data as Record<string, unknown>;
     const rawReqs = Array.isArray(raw.pending_requests) ? raw.pending_requests : [];
     const rawUpcoming = Array.isArray(raw.upcoming_payouts) ? raw.upcoming_payouts : [];
+    const rawFourPlus = Array.isArray(raw.four_plus_players) ? raw.four_plus_players : [];
+    const promo =
+      typeof raw.promo_summary === 'object' && raw.promo_summary !== null
+        ? (raw.promo_summary as Record<string, unknown>)
+        : null;
     return {
       clubId: String(raw.club_id ?? clubId),
       clubTreasury: toNumber(raw.club_treasury),
@@ -514,6 +542,23 @@ export async function getClubReferralOwnerOverview(
         status: String(r.status ?? 'pending'),
         createdAt: String(r.created_at ?? ''),
       })),
+      fourPlusPlayers: rawFourPlus.map((r: Record<string, unknown>) => ({
+        userId: String(r.user_id ?? ''),
+        playerName: String(r.username ?? 'Player'),
+        total: toNumber(r.total),
+        verified: toNumber(r.verified),
+        played: toNumber(r.played),
+        sharedDevice: toNumber(r.shared_device),
+        sharedIp: toNumber(r.shared_ip),
+        hasPendingRequest: r.has_pending_request === true,
+      })),
+      promoSummary: promo && {
+        decemberSignups: toNumber(promo.december_signups),
+        phoneVerified: toNumber(promo.phone_verified),
+        freeChipsPaid: toNumber(promo.free_chips_paid),
+        freeChipsOwed: toNumber(promo.free_chips_owed),
+        vipDollarSignups: toNumber(promo.vip_dollar_signups),
+      },
       upcomingPayouts: rawUpcoming.map((u: Record<string, unknown>) => ({
         referrerId: String(u.referrer_id ?? ''),
         referrerUsername: String(u.referrer_username ?? 'Player'),
@@ -526,6 +571,33 @@ export async function getClubReferralOwnerOverview(
   } catch (err) {
     reportError(err, 'ClubReferralRakeService.owner_overview_exception');
     return null;
+  }
+}
+
+/** The owner promotes a player from the 4+ list to a 40% Agent in one step. */
+export async function promoteReferrerToAgent(
+  clubId: string,
+  userId: string
+): Promise<{ success: boolean; attachedPlayers: number; error?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('fn_promote_referrer_to_agent', {
+      p_club_id: clubId,
+      p_user_id: userId,
+    });
+    if (error) throw error;
+    const raw = (data ?? {}) as Record<string, unknown>;
+    return {
+      success: raw.success === true,
+      attachedPlayers: toNumber(raw.attached_players),
+      error: typeof raw.error === 'string' ? raw.error : undefined,
+    };
+  } catch (err) {
+    reportError(err, 'ClubReferralRakeService.promote_referrer');
+    return {
+      success: false,
+      attachedPlayers: 0,
+      error: 'Could Not Promote That Player. Try Again.',
+    };
   }
 }
 
