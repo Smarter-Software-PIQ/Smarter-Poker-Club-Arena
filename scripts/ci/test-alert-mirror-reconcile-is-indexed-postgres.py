@@ -26,6 +26,11 @@ INSERT INTO operational_alert_events(id,source,event_key,alertname,status,payloa
   SELECT 100000+g,'filler','f'||g,'n'||g%50,'resolved',jsonb_build_object('text',repeat(md5(g::text),40)) FROM generate_series(1,40000) g;
 INSERT INTO operational_alert_events(id,source,event_key,alertname,status,payload)
   SELECT 200000+g,'drift-incidents-backfill',md5('i'||g*5)::uuid||':x','d','firing',jsonb_build_object('text',repeat(md5(g::text),40)) FROM generate_series(1,1500) g;
+-- Many open and many resolved rows of one name: the shape that made the twin step quadratic.
+INSERT INTO operational_alert_events(id,source,event_key,alertname,status,payload)
+  SELECT 300000+g,'busy','o'||g,'b','firing','{}' FROM generate_series(1,2000) g;
+INSERT INTO operational_alert_events(id,source,event_key,alertname,status,payload)
+  SELECT 400000+g,'busy','r'||g,'b','resolved',jsonb_build_object('text',repeat(md5(g::text),40)) FROM generate_series(1,6000) g;
 INSERT INTO operational_alert_events(id,source,event_key,alertname,status,payload) VALUES
  -- close (ids under 50)
  (1,'drift-incidents-backfill',md5('i1')::uuid||':created','d','firing','{}'),

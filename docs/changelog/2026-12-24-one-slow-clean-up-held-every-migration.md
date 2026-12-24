@@ -7,8 +7,8 @@ order, so four later files waited behind it, including the database half of the 
 (`20261224105002`). Players who had to accept those terms were refused the whole time.
 
 - The incident join looks each named incident up by primary key (9 ms on production rows, read-only).
-- The resolved-twin step had the same shape (6.3 s). It is now one equality join per way of naming an alert:
-  the same 234 rows in 2.5 s, none missing.
+- The resolved-twin step had the same shape (6.3 s). It now reads the resolutions that name an alert once, only
+  for sources and names that have one open: the same 234 rows in 0.09 s, none missing, without parallel workers.
 - The install no longer runs the clean-up. The hourly telemetry prune already does.
 
 The installed function would also have failed hourly, so this is the cause and not only the blockage.
