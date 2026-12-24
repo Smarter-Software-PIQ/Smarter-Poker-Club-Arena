@@ -73,7 +73,9 @@ import {
   FLEET_TASK_ID,
   activeThroughWindow,
   decide as watchDecide,
+  heldForItsOwnFault,
   lastClosedWindow,
+  mergedInWindow,
   windowVerdict,
 } from '../scripts/ci/merge-window-watch.mjs';
 
@@ -515,6 +517,82 @@ describe('a missed merge window is paged (2026-11-26)', () => {
     expect(watch).toContain('nodes{ number isDraft updatedAt commits(last:1)');
     expect(watch).toContain('.filter((n) => !n.isDraft && n.commit && MIGRATION_STATUS.test(');
     expect(watch).toContain('orderBy:{field:UPDATED_AT,direction:DESC}');
+  });
+
+  it('a window whose pull requests merged is held, whatever is left open (2026-12-24, alert 463656)', () => {
+    // 07:10-07:27 Chicago: #14230 and #14232 turned green and merged at 07:10.
+    // Every pull request still open had been held in the window for its own fault.
+    const w = { open: at('2026-12-24T13:10:00Z'), close: at('2026-12-24T13:27:00Z') };
+    const waits = (iso: string) =>
+      status('failure', 'Migrations merge 10-27 min after a cycle or 4:15-4:27 AM; next', iso);
+    const open = (number: number, updatedAt: string, why: string, iso: string) => ({
+      number,
+      isDraft: false,
+      updatedAt,
+      statuses: [
+        waits('2026-12-24T10:27:02Z'),
+        status('failure', why, iso),
+        waits('2026-12-24T13:27:02Z'),
+      ],
+    });
+    const leftOpen = [
+      open(
+        13969,
+        '2026-12-23T06:05:11Z',
+        'fn_ca_horse_option_trial_refused: 20261223065841 on main redefined it after this branch. Merge main, carry its body, push',
+        '2026-12-24T13:10:04Z'
+      ),
+      open(
+        14068,
+        '2026-12-23T04:00:33Z',
+        'Held, a law fails on the merge: Conflicts with main 23a65074d1b5; merge main into this branch, fix it and push',
+        '2026-12-24T13:10:05Z'
+      ),
+      open(
+        14028,
+        '2026-12-22T23:40:45Z',
+        "Migration 20261222000001's name matches #14000's 20261221000001 in 55 characters: reissue it",
+        '2026-12-24T13:15:00Z'
+      ),
+    ];
+    expect(leftOpen.every((c) => heldForItsOwnFault(w, c))).toBe(true);
+    expect(windowVerdict(w, leftOpen)).toBe('not-needed');
+
+    const merged = {
+      number: 14230,
+      isDraft: false,
+      updatedAt: '2026-12-24T13:10:20Z',
+      statuses: [
+        waits('2026-12-24T11:41:21Z'),
+        status('success', 'Install window open: merge before 7:27 AM CST', '2026-12-24T13:10:00Z'),
+      ],
+    };
+    expect(windowVerdict(w, [merged, ...leftOpen])).toBe('held');
+
+    // The same reason written OUTSIDE the window proves nothing: still missed.
+    const untouched = { ...leftOpen[0], statuses: [waits('2026-12-24T10:27:02Z')] };
+    expect(windowVerdict(w, [...leftOpen.slice(1), untouched])).toBe('missed');
+    // Nor does a keeper that could not work the window out.
+    const broken = open(
+      7,
+      '2026-12-23T06:05:11Z',
+      'Merge window could not be computed: x',
+      '2026-12-24T13:11:00Z'
+    );
+    expect(windowVerdict(w, [broken])).toBe('missed');
+
+    const node = (number: number, mergedAt: string, description: string) => ({
+      number,
+      mergedAt,
+      commit: { status: { context: { description } } },
+    });
+    expect(
+      mergedInWindow(w, [
+        node(1, '2026-12-24T13:10:19Z', 'Install window open: merge before 7:27 AM CST'),
+        node(2, '2026-12-24T13:12:00Z', 'No ordinary migration in this pull request'),
+        node(3, '2026-12-24T14:12:00Z', 'Install window open: merge before 7:27 AM CST'),
+      ]).map((n: { number: number }) => n.number)
+    ).toEqual([1]);
   });
 
   it('fires one fleet-addressed episode for a missed window and resolves it on the next held one', () => {

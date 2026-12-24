@@ -32,12 +32,16 @@ export const ALERT_NAME = 'MigrationMergeWindowNotOpened';
 export const SETTLE_MINUTES = 3;
 export const LOOKBACK_HOURS = 6;
 export const CANDIDATES = 3;
+export const READS = 12; // status histories read at most, to find CANDIDATES witnesses
 export const UNKNOWN = 3;
 export const CLOSED = ['verified_fixed', 'historical'];
 export const OPENER_JOB = 'OpenClaw cron ca-migration-merge-window-open (openclaw cron runs --id 471acb81-41ba-43cf-ab5c-5008874e1633)';
 const MINUTE = 60_000;
 const OPEN_TEXT = /^Install window open/;
 const MIGRATION_STATUS = /^(Install window open|Migrations merge|Release controls merge|Outage override)/;
+// What the keeper writes when it holds one pull request for that pull request's
+// own fault (failedLawHold, migrationIdentityHolds, unseen-function-bodies).
+const OWN_FAULT = /^(Held, a law fails on the merge|Migration (version )?\d{14}\b)|on main redefined it after this branch/;
 const isInactiveText = (s) => (s?.description || '') === INACTIVE_HELD;
 
 /**
@@ -66,6 +70,23 @@ export function activeThroughWindow(window, candidate) {
     .filter((s) => Date.parse(s.created_at) < window.open)
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
   return !isInactiveText(before) && !inside.some(isInactiveText);
+}
+
+/**
+ * A PULL REQUEST HELD FOR ITS OWN FAULT IS NOT A WITNESS (2026-12-24, alert
+ * 463656). Inside a window the keeper still holds one that conflicts with main,
+ * clashes with another migration or replaces a newer function body. It writes
+ * that reason inside the window, so the window was being kept. On 2026-12-24 the
+ * 07:10 Chicago window turned #14230 and #14232 green and both merged; the
+ * pull requests still open were held this way, and the window was called missed.
+ */
+export function heldForItsOwnFault(window, candidate) {
+  const inside = (candidate.statuses ?? []).filter((s) => {
+    const at = Date.parse(s.created_at);
+    return at >= window.open && at < window.close;
+  });
+  if (inside.some((s) => s.state === 'success' && OPEN_TEXT.test(s.description || ''))) return false;
+  return inside.some((s) => s.state === 'failure' && OWN_FAULT.test(s.description || ''));
 }
 
 /** The most recent window that closed at least SETTLE_MINUTES before nowMs, within LOOKBACK_HOURS: { open, close } or null. */
@@ -100,7 +121,9 @@ export function windowVerdict(window, candidates) {
   // (DRAFT_HELD) is not a MIGRATION_STATUS and is never sampled; this also
   // drops a draft still carrying an older "Migrations merge" text.
   // Only a pull request the keeper was due to open is a witness (activeThroughWindow).
-  const list = (Array.isArray(candidates) ? candidates : []).filter((c) => activeThroughWindow(window, c));
+  const list = (Array.isArray(candidates) ? candidates : []).filter(
+    (c) => activeThroughWindow(window, c) && !heldForItsOwnFault(window, c)
+  );
   if (list.length === 0) return 'not-needed';
   const eligible = list.filter((c) => c.statuses.some((s) => Date.parse(s.created_at) < window.open));
   if (eligible.length === 0) return 'could-not-tell';
@@ -154,26 +177,45 @@ const CANDIDATE_QUERY = `query($owner:String!,$name:String!){
   }
 }`;
 
+// A window is best proved by what merged in it, and a merged pull request is no
+// longer open (2026-12-24, alert 463656).
+const MERGED_QUERY = `query($owner:String!,$name:String!){
+  repository(owner:$owner,name:$name){
+    pullRequests(states:MERGED,first:100,baseRefName:"main",orderBy:{field:UPDATED_AT,direction:DESC}){
+      nodes{ number isDraft updatedAt mergedAt commits(last:1){nodes{commit{oid status{context(name:"${MERGE_WINDOW_CONTEXT}"){description}}}}} }
+    }
+  }
+}`;
+
+/** The merged pull requests worth reading for a window: merged inside it while it said open. */
+export function mergedInWindow(window, nodes) {
+  return nodes.filter((n) => {
+    const at = Date.parse(n.mergedAt ?? '');
+    return at >= window.open && at < window.close && n.commit && OPEN_TEXT.test(n.commit.status?.context?.description || '');
+  });
+}
+
 /**
  * Up to CANDIDATES database-change pull requests the keeper was due to open at
  * the window, with this context's status history. Most recently updated first
  * (2026-11-27): the least recently updated are the inactive backlog the keeper
  * never opens. Those last updated before the open (and active through it) come
- * first, since their head is known to predate it.
+ * first, since their head is known to predate it. Those that merged inside the
+ * window come before all of them, and an open one held for its own fault is
+ * read past, so it never takes a witness's place.
  */
 export function readCandidates(repo, window) {
   const [owner, name] = repo.split('/');
-  const nodes = JSON.parse(gh(['api', 'graphql', '-f', `query=${CANDIDATE_QUERY}`, '-F', `owner=${owner}`, '-F', `name=${name}`]))
-    .data.repository.pullRequests.nodes;
-  const ready = nodes
-    .map((n) => ({ number: n.number, isDraft: Boolean(n.isDraft), updatedAt: n.updatedAt, commit: n.commits.nodes[0]?.commit }))
-    .filter((n) => !n.isDraft && n.commit && MIGRATION_STATUS.test(n.commit.status?.context?.description || ''));
-  const settledBefore = (n) => Date.parse(n.updatedAt ?? '') < window.open;
-  const picks = [
-    ...ready.filter((n) => settledBefore(n) && activeThroughWindow(window, n)),
-    ...ready.filter((n) => !settledBefore(n)),
-  ].slice(0, CANDIDATES);
-  return picks.map((p) => {
+  const read = (query) =>
+    JSON.parse(gh(['api', 'graphql', '-f', `query=${query}`, '-F', `owner=${owner}`, '-F', `name=${name}`]))
+      .data.repository.pullRequests.nodes.map((n) => ({
+        number: n.number,
+        isDraft: Boolean(n.isDraft),
+        updatedAt: n.updatedAt,
+        mergedAt: n.mergedAt,
+        commit: n.commits.nodes[0]?.commit,
+      }));
+  const withStatuses = (p) => {
     const rows = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/commits/${p.commit.oid}/statuses?per_page=100`])).flat();
     return {
       number: p.number,
@@ -183,7 +225,23 @@ export function readCandidates(repo, window) {
         .filter((s) => s.context === MERGE_WINDOW_CONTEXT)
         .map((s) => ({ state: s.state, description: s.description, created_at: s.created_at })),
     };
-  });
+  };
+  const merged = mergedInWindow(window, read(MERGED_QUERY)).slice(0, CANDIDATES).map(withStatuses);
+  if (merged.length > 0 && windowVerdict(window, merged) === 'held') return merged;
+  const ready = read(CANDIDATE_QUERY)
+    .filter((n) => !n.isDraft && n.commit && MIGRATION_STATUS.test(n.commit.status?.context?.description || ''));
+  const settledBefore = (n) => Date.parse(n.updatedAt ?? '') < window.open;
+  const picks = [
+    ...ready.filter((n) => settledBefore(n) && activeThroughWindow(window, n)),
+    ...ready.filter((n) => !settledBefore(n)),
+  ].slice(0, READS);
+  const witnesses = [];
+  for (const p of picks) {
+    if (witnesses.length === CANDIDATES) break;
+    const c = withStatuses(p);
+    if (!heldForItsOwnFault(window, c)) witnesses.push(c);
+  }
+  return witnesses;
 }
 
 function currentVerdict(repo) {
