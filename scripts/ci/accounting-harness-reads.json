@@ -699,6 +699,7 @@
     "scripts/ci/test-owner-bank-refund.py",
     "scripts/ci/test-owner-deletion-intent.py",
     "scripts/ci/test-owner-terminal-retirement.py",
+    "scripts/ci/test-owners-earn-no-referral-rake.py",
     "scripts/ci/test-platform-admin-check.sh",
     "scripts/ci/test-player-command-history.py",
     "scripts/ci/test-player-fee-redemption.sh",
