@@ -28,6 +28,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import {
   CONTEXT,
@@ -610,7 +611,7 @@ describe('3b. the merge never asks GitHub for a file (2026-12-23)', () => {
       git(work, 'checkout', '-q', '--detach', base);
       const head = commit({ 'f.txt': file.theirs, 'new.txt': 'only the head has this\n' });
       git(work, 'push', '-q', 'origin', `${head}:refs/heads/pr`);
-      git(dir, 'clone', '-q', '--filter=blob:none', `file://${origin}`, clone);
+      git(dir, 'clone', '-q', '--filter=blob:none', pathToFileURL(origin).href, clone);
       const pack = join(dir, 'upload-pack');
       writeFileSync(
         pack,
