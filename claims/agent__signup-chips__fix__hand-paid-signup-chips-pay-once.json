@@ -1,0 +1,8 @@
+{
+  "branch": "agent/signup-chips/fix/hand-paid-signup-chips-pay-once",
+  "feature": "hand sent signup chips count once",
+  "holder": "signup-chips",
+  "claimedAt": "2026-12-24T20:50:35.475Z",
+  "renewedAt": "2026-12-24T20:50:35.475Z",
+  "expiresAt": "2026-12-25T00:50:35.475Z"
+}
