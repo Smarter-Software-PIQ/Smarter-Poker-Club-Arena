@@ -8,7 +8,7 @@
     "receipts": [
       {
         "key": "holdem_tournament_big_blind_call_share_replicated_changed",
-        "consumer": "HorseHoldemTournamentRaiseDefenceWiring bigBlindCallAnswer (holdemTournamentBigBlindCallShareIsReplicated)",
+        "consumer": "HorseHoldemTournamentBigBlindCallReplicated noteBigBlindCallShareReplicatedChange, called by HorseHoldemTournamentRaiseDefenceWiring bigBlindCallAnswer (holdemTournamentBigBlindCallShareIsReplicated)",
         "note": "the big-blind call price read without the hand-shape term gave another answer than the parent's price (a fold became a call or an all in, or the choice between call and all in moved); before = the parent's answer, after = this option's",
         "since": "Hold'em Strategy"
       }
@@ -114,6 +114,6 @@
     }
   ],
   "referenceDecisionSources": {
-    "src/engine/HorseHoldemTournamentBigBlindCallReplicated.ts": "the default-off big-blind call price read without the hand-shape term of the realised share (2026-12-24, holdemTournamentBigBlindCallShareIsReplicated): a copy of the parent's price with the share handed in, and the share made of the parts that repeat week to week; pure arithmetic, no clock, no random draw"
+    "src/engine/HorseHoldemTournamentBigBlindCallReplicated.ts": "the default-off big-blind call price read without the hand-shape term of the realised share (2026-12-24, holdemTournamentBigBlindCallShareIsReplicated): a copy of the parent's price with the share handed in, and the share made of the parts that repeat week to week; pure arithmetic, no clock, no random draw; it also writes the option's per-hand record where its answer differs from the parent's"
   }
 }

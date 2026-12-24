@@ -28,8 +28,11 @@
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import type { Phase6ReferenceObservation } from './HorsePhase6Attribution.js';
-import { noteDecisionRuleReceipt, noteFire } from './BrainTelemetry.js';
-import { priceBigBlindCallReplicated } from './HorseHoldemTournamentBigBlindCallReplicated.js';
+import { noteFire } from './BrainTelemetry.js';
+import {
+  noteBigBlindCallShareReplicatedChange,
+  priceBigBlindCallReplicated,
+} from './HorseHoldemTournamentBigBlindCallReplicated.js';
 import { exploitEnvelopeFor, type OpponentExploitRead } from './HorseOpponentExploit.js';
 import {
   HOLDEM_CLASSES,
@@ -599,16 +602,10 @@ function bigBlindCallAnswer(
       ? priceBigBlindCallReplicated(spot)
       : parent;
   if (shareReplicated && parent !== null && price !== null && price.action !== parent.action) {
-    const as = (a: 'fold' | 'call' | 'all_in') =>
-      a === 'call' ? { action: 'call', amount: toCall } : { action: a, amount: null };
     if (tele) {
       // Literal key: the ledger contract finds the receipt by its noteFire call.
       noteFire('holdem_tournament_big_blind_call_share_replicated_changed');
-      noteDecisionRuleReceipt(
-        'holdem_tournament_big_blind_call_share_replicated_changed',
-        as(parent.action),
-        as(price.action)
-      );
+      noteBigBlindCallShareReplicatedChange(parent.action, price.action, toCall);
     }
   }
   if (!price) {

@@ -17,6 +17,7 @@
  * the 0.7 lower share, the 0.25 bb margin and the all-in rule are the parent's. Pure arithmetic, no clock, no draw.
  */
 import type { Card } from '../types.js';
+import { noteDecisionRuleReceipt } from './BrainTelemetry.js';
 import { HOLDEM_CLASSES, STRENGTH_ORDER, holdemClassOf } from './HorseHoldemTournamentAllInCall.js';
 import { classVsClassEquity } from './HorseHoldemTournamentRaiseDefence.js';
 import { BIG_BLIND_CALL_SHARE } from './HorseHoldemTournamentBigBlindCall.data.js';
@@ -139,4 +140,23 @@ export function priceBigBlindCallWith(
 /** The option's price: the parent's, the share read without the hand-shape term. */
 export function priceBigBlindCallReplicated(s: BigBlindCallSpot): BigBlindCallVerdict | null {
   return priceBigBlindCallWith(s, (_cls, group, effBB) => bigBlindReplicatedShare(group, effBB));
+}
+
+/**
+ * The per-hand record of a decision this option changed: before = the parent's answer, after = this
+ * option's. Recorded here (the source this option's declaration names), called by the wiring only
+ * where the two answers differ.
+ */
+export function noteBigBlindCallShareReplicatedChange(
+  before: 'fold' | 'call' | 'all_in',
+  after: 'fold' | 'call' | 'all_in',
+  toCall: number
+): void {
+  const as = (a: 'fold' | 'call' | 'all_in') =>
+    a === 'call' ? { action: 'call', amount: toCall } : { action: a, amount: null };
+  noteDecisionRuleReceipt(
+    'holdem_tournament_big_blind_call_share_replicated_changed',
+    as(before),
+    as(after)
+  );
 }
