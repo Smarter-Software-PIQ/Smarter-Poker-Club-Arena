@@ -33,9 +33,9 @@
 -- every column but that one. No client reads it there (both repositories read,
 -- 2026-12-23). A column added later is not readable by a browser until granted.
 --
--- ALSO CLOSED: ca_own_hand_history_separated_by_club returned rows without
--- fn_ca_hand_for_viewer, so an anonymous table's hand carried the other seats'
--- real ids. It now reads the way ca_own_hand_history_by_club does.
+-- EVERY LIST: ca_own_hand_history_by_club and, since 20261224034941,
+-- ca_own_hand_history_separated_by_club read through fn_ca_hand_for_viewer, so
+-- changing that one function changes them all.
 --
 -- UNKNOWN IS NOT A WALL: only an explicit false locks.
 --
@@ -50,7 +50,6 @@
 --
 -- @replaces-md5: public.fn_ca_hand_for_viewer(hand_history)=5be877b3c42de4d613b890542fcab329
 -- @replaces-md5: public.fn_hand_clip_request(uuid,text)=9aaad6f454bed9ba0be33e798acc4e90
--- @replaces-md5: public.ca_own_hand_history_separated_by_club(uuid,uuid,integer,integer,text)=d460ee5aaad761050f9a3074a04849d0
 -- @live-proof: COALESCE(NOT has_column_privilege('authenticated', 'public.hand_history', 'actions', 'SELECT') AND NOT has_column_privilege('anon', 'public.hand_history', 'actions', 'SELECT') AND has_column_privilege('authenticated', 'public.hand_history', 'players', 'SELECT'), false)
 -- @live-proof: pg_get_viewdef('public.hand_history_for_viewer'::regclass) LIKE '%fn_ca_hand_receipt%'
 
@@ -65,9 +64,6 @@ BEGIN
   END IF;
   IF md5(pg_get_functiondef('public.fn_hand_clip_request(uuid,text)'::regprocedure)) <> '9aaad6f454bed9ba0be33e798acc4e90' THEN
     RAISE EXCEPTION 'pre-image moved: public.fn_hand_clip_request(uuid,text)';
-  END IF;
-  IF md5(pg_get_functiondef('public.ca_own_hand_history_separated_by_club(uuid,uuid,integer,integer,text)'::regprocedure)) <> 'd460ee5aaad761050f9a3074a04849d0' THEN
-    RAISE EXCEPTION 'pre-image moved: public.ca_own_hand_history_separated_by_club(uuid,uuid,integer,integer,text)';
   END IF;
 END $preimage$;
 
@@ -256,91 +252,11 @@ BEGIN
 END
 $function$;
 
-CREATE OR REPLACE FUNCTION public.ca_own_hand_history_separated_by_club(p_club_id uuid, p_table_id uuid DEFAULT NULL::uuid, p_limit integer DEFAULT 50, p_offset integer DEFAULT 0, p_game_mode text DEFAULT 'cash'::text)
- RETURNS TABLE(hand jsonb)
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'auth', 'pg_temp'
-AS $function$
-DECLARE v_user uuid := auth.uid();
-BEGIN
-  IF p_game_mode IS NULL OR p_game_mode NOT IN ('cash','tournament') THEN
-    RAISE EXCEPTION 'invalid stats game mode' USING ERRCODE='22023';
-  END IF;
-  IF v_user IS NULL THEN
-    RAISE EXCEPTION 'ca_own_hand_history_by_club requires authentication' USING ERRCODE='42501';
-  END IF;
-  IF p_club_id IS NULL THEN
-    RAISE EXCEPTION 'ca_own_hand_history_by_club requires a club' USING ERRCODE='22023';
-  END IF;
-  IF COALESCE((public.fn_poker_arena_context(p_club_id::text)->>'member')::boolean, false) IS NOT TRUE THEN
-    RAISE EXCEPTION 'not authorized for hand-history club' USING ERRCODE='42501';
-  END IF;
-
-  RETURN QUERY
-  SELECT jsonb_build_object(
-      'id',h.id,
-      'created_at',h.created_at,
-      'started_at',h.started_at,
-      'table_id',h.table_id,
-      'tournament_id',h.tournament_id,
-      'hand_number',h.hand_number,
-      'pot_size',h.pot_size,
-      'community_cards',h.community_cards,
-      'community_cards2',h.community_cards2,
-      'community_cards3',h.community_cards3,
-      'rit_boards',h.rit_boards,
-      'players',h.players,
-      'actions',h.actions,
-      'winners',h.winners,
-      'winners_by_board',h.winners_by_board,
-      'game_variant',h.game_variant,
-      'small_blind',h.small_blind,
-      'big_blind',h.big_blind,
-      'rake_amount',h.rake_amount,
-      'bbj_amount',h.bbj_amount,
-      'button_seat',h.button_seat,
-      -- This is the same participant-visible showdown-only field selected by
-      -- the prior query; private folded cards remain only in own fact rows.
-      'hole_cards',h.hole_cards,
-      'showdown',h.showdown,
-      'pots',h.pots,
-      'bomb_pot',h.bomb_pot,
-      'kill_pot',h.kill_pot
-    ) AS hand
-    -- 20261223152459: the page is chosen first, then each row is read through
-    -- fn_ca_hand_for_viewer, as ca_own_hand_history_by_club already does.
-    FROM (
-      SELECT v.*
-        FROM (
-          SELECT hh AS row, hh.hand_number
-            FROM public.hand_history hh
-           WHERE (hh.tournament_id IS NULL)=(p_game_mode='cash')
-             AND (p_table_id IS NULL OR hh.table_id=p_table_id)
-             AND EXISTS (
-               SELECT 1
-                 FROM public.ca_hand_facts f
-                WHERE f.hand_id=hh.id
-                  AND f.user_id=v_user
-                  AND f.club_id=p_club_id
-             )
-           ORDER BY hh.hand_number DESC
-           LIMIT LEAST(GREATEST(COALESCE(p_limit,50),1),200)
-          OFFSET LEAST(GREATEST(COALESCE(p_offset,0),0),1000000)
-        ) p
-        CROSS JOIN LATERAL public.fn_ca_hand_for_viewer(p.row) v
-    ) h
-   ORDER BY h.hand_number DESC;
-END
-$function$;
-
 -- The access these already have, restated: signed-in players and the service role.
 REVOKE ALL ON FUNCTION public.fn_ca_hand_for_viewer(public.hand_history) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_ca_hand_for_viewer(public.hand_history) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_hand_clip_request(uuid,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_hand_clip_request(uuid,text) TO authenticated, service_role;
-REVOKE ALL ON FUNCTION public.ca_own_hand_history_separated_by_club(uuid,uuid,integer,integer,text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.ca_own_hand_history_separated_by_club(uuid,uuid,integer,integer,text) TO authenticated, service_role;
 
 CREATE OR REPLACE VIEW public.hand_history_for_viewer
  WITH (security_barrier = true, security_invoker = false) AS

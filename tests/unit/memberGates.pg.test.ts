@@ -35,6 +35,7 @@ const migration = (version: string) => {
   return resolve(ROOT, 'supabase/migrations', name);
 };
 const NOTES = migration('20261223151946');
+const ANONYMOUS = migration('20261224034941');
 const HANDS = migration('20261223152459');
 const STATS = migration('20261223153114');
 
@@ -167,6 +168,7 @@ beforeAll(() => {
   );
   before.opportunities = as(FREE, `SELECT public.ca_player_cash_opportunity_stats('${FREE}')`);
   file(NOTES);
+  file(ANONYMOUS);
   file(HANDS);
   // The overview bodies read a dozen tables this fixture does not have, so the
   // install probe that calls them is left to the release gate, which runs it.
