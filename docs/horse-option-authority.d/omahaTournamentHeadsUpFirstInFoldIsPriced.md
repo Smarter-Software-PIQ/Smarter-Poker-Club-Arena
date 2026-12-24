@@ -42,3 +42,7 @@ Not graded. Known limits: after the first answer people are played by the engine
 ## Tests
 
 `server/src/engine/aHeadsUpOmahaSmallBlindFoldIsPriced.law.test.ts` (the price against an independent calculation, no jump of the fold share at 20 big blinds with its RED arm, scope, seed by seed, receipts, cost).
+
+## Off Status
+
+- Off status: booked 2027-01-04. spins27/RUN-GRADE.sh (grade O): one build, one grade, on person-seated hands dealt from 2026-12-24, not before this date.

@@ -32,3 +32,7 @@ Not graded. Known limits: against people the node is under one decision a day, s
 ## Tests
 
 `server/src/engine/aHeadsUpOpenShoveIsPricedOnTheMeasuredCaller.law.test.ts` (the price against an enumeration of 1,326 hands, every class at two depths, scope, receipts, cost).
+
+## Off Status
+
+- Off status: booked 2027-01-04. spins27/RUN-GRADE.sh (grade H): one build, one grade, on person-seated hands dealt from 2026-12-24, not before this date; the lane expects enough changed decisions nearer mid-January.
