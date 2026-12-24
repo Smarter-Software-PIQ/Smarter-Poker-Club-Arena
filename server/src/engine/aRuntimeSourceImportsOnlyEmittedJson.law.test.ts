@@ -94,6 +94,23 @@ function jsonSpecifiersOf(text: string): string[] {
 
 const posix = (path: string): string => path.split(sep).join('/');
 
+/** Static value imports and re-exports of a .json module that carry no `with { type: 'json' }` attribute. */
+function jsonImportsWithoutTheAttribute(text: string): string[] {
+  const sf = ts.createSourceFile('x.ts', text, ts.ScriptTarget.Latest, false);
+  const out: string[] = [];
+  for (const st of sf.statements) {
+    if (!ts.isImportDeclaration(st) && !ts.isExportDeclaration(st)) continue;
+    const spec = st.moduleSpecifier;
+    if (!spec || !ts.isStringLiteral(spec) || !/\.json$/i.test(spec.text)) continue;
+    if (ts.isImportDeclaration(st) ? st.importClause?.isTypeOnly : st.isTypeOnly) continue;
+    const typed = (st.attributes?.elements ?? []).some(
+      (e) => e.name.text === 'type' && ts.isStringLiteral(e.value) && e.value.text === 'json'
+    );
+    if (!typed) out.push(spec.text);
+  }
+  return out;
+}
+
 describe('LAW: a runtime engine source imports JSON only when the engine image compile emits it', () => {
   it('the detector sees every import form and ignores comments and strings', () => {
     const text = [
@@ -147,6 +164,31 @@ describe('LAW: a runtime engine source imports JSON only when the engine image c
     expect(
       emitted.filter((f) => !imported.has(f)),
       'tsconfig.emit.json emits a JSON file no runtime source imports: remove it from "files"'
+    ).toEqual([]);
+  });
+
+  it('every JSON module a runtime source imports carries the json import attribute Node requires', () => {
+    // The emit keeps the import statement as written, and Node refuses a JSON module imported without
+    // `with { type: 'json' }` (ERR_IMPORT_ATTRIBUTE_MISSING): the engine cannot load the file. tsc, vitest and tsx
+    // all accept the bare form, so only the hosted native smoke saw it (#14057, 2026-12-22).
+    expect(
+      jsonImportsWithoutTheAttribute(
+        [
+          "import a from './a.json' with { type: 'json' };",
+          "import b from './b.json';",
+          "import type C from './c.json';",
+          "export { default as d } from './d.json';",
+          "import e from './e.js';",
+        ].join('\n')
+      )
+    ).toEqual(['./b.json', './d.json']);
+    const bare: string[] = [];
+    for (const file of runtimeSources(srcRoot))
+      for (const spec of jsonImportsWithoutTheAttribute(readFileSync(file, 'utf8')))
+        bare.push(`${posix(relative(serverRoot, file))} <- ${spec}`);
+    expect(
+      bare.sort(),
+      "a runtime source imports a JSON module without `with { type: 'json' }`: Node cannot load the emitted file"
     ).toEqual([]);
   });
 

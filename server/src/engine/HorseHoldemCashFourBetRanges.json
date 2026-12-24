@@ -1,0 +1,96 @@
+{
+  "version": "four-bet-ranges-cash-dec4-dec21-2026-v1",
+  "note": "NLH cash, preflop, heads-up against a 4-bet that is not all in (three full raises, every other player folded, 3 or more dealt in, no straddle, one board, no bomb pot). fourBet: the 4-bettor's hand class by effective depth band (a Horse's own cards; each 4-bet once). answer: what he did facing a 5-bet all in (continued = called or put the rest in). call: the calls of the 4-bet by a Horse, realization = chips won from the decision on / (preflop equity against his actual cards x the pot after the call), all-ins at equity. jam: the Horses' 5-bet all-ins by band (reported, not read). people: 4-bets by a person at the node (counted, never read: a person's cards are not pulled). rule: the public-record line the option reads. scripts/ops/holdem-cash-four-bet-range-fit.mjs.",
+  "source": {
+    "from": "2026-12-04T06:00:05.073264+00:00",
+    "to": "2026-12-22T05:59:57.61277+00:00",
+    "handsRead": 36838,
+    "handsRefused": 162,
+    "fourBets": 2613,
+    "jamsAnswered": 305
+  },
+  "rule": {
+    "looseVpip": 0.42,
+    "priorHands": 16,
+    "startingVpip": {
+      "full": 0.2238,
+      "short": 0.3633
+    },
+    "minHands": 20,
+    "minDealt": 3,
+    "shrinkBets": 20
+  },
+  "depth": {
+    "bands": [
+      [0, 100],
+      [100, 175],
+      [175, 275],
+      [275, null]
+    ],
+    "centre": [71.2, 143.5, 203.6, 343.5],
+    "fourBets": [287, 846, 1293, 187]
+  },
+  "fourBet": {
+    "AA": [39, 134, 227, 58],
+    "AKo": [110, 284, 394, 19],
+    "AKs": [37, 100, 166, 27],
+    "KK": [51, 176, 258, 63],
+    "QQ": [50, 152, 248, 20]
+  },
+  "answer": {
+    "AA": {
+      "n": 46,
+      "continued": 46
+    },
+    "AKo": {
+      "n": 89,
+      "continued": 89
+    },
+    "AKs": {
+      "n": 35,
+      "continued": 35
+    },
+    "KK": {
+      "n": 57,
+      "continued": 57
+    },
+    "QQ": {
+      "n": 78,
+      "continued": 78
+    }
+  },
+  "call": {
+    "n": 380,
+    "won": 2921.11,
+    "priced": 11108.11,
+    "realization": 0.263,
+    "se": 0.1566
+  },
+  "jam": [
+    {
+      "n": 32,
+      "value": 26.16,
+      "se": 5.84
+    },
+    {
+      "n": 81,
+      "value": 53.38,
+      "se": 8.25
+    },
+    {
+      "n": 168,
+      "value": 81.49,
+      "se": 7.77
+    },
+    {
+      "n": 20,
+      "value": -31.07,
+      "se": 49.45
+    }
+  ],
+  "people": {
+    "fourBets": 13,
+    "answered": 2,
+    "continued": 2
+  }
+}

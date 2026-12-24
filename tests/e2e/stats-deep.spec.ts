@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Request } from '@playwright/test';
+import { FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS } from './helpers/financial-readonly-guard';
 import { mountStatsPaneBeforeDebounce } from './support/statsClock';
 import { recordNonVerdict } from './support/nonVerdict';
 import { expectStatsPanelLayout, expectStatsTabLabelsFit } from './support/statsPanelLayout';
@@ -124,6 +125,7 @@ test.describe('Player Stats production experience', () => {
     const reads: Array<{ limit: number; search: string | null }> = [];
     const warmupReads: Array<{ limit: number; search: string | null }> = [];
     const blockedWrites: string[] = [];
+    const shellReads = new Set<string>(FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS);
     const pendingRest = new Set<Request>();
     const started = (request: Request) => {
       if (new URL(request.url()).pathname.includes('/rest/v1/')) pendingRest.add(request);
@@ -217,9 +219,15 @@ test.describe('Player Stats production experience', () => {
             top_earner: null,
           },
         });
-      } else if (armed && !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+      } else if (
+        armed &&
+        !['GET', 'HEAD', 'OPTIONS'].includes(request.method()) &&
+        !shellReads.has(new URL(request.url()).pathname)
+      ) {
         // During the bounded component interaction, no unknown RPC or REST
         // mutation may escape to the production database. Never log payloads.
+        // The header re-reads the profile and balance on its own clock; those
+        // reviewed reads are POSTs only because they are RPCs (2026-12-24).
         blockedWrites.push(rpc || request.method());
         await route.abort('blockedbyclient');
       } else {

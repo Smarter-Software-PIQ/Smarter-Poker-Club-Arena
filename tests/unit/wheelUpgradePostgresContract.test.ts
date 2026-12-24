@@ -5,7 +5,8 @@ import fixture from '../fixtures/diamond-spins/wheel-v3-postgres-receipts.json';
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/supabase', () => ({ supabase: { rpc } }));
 import service, { type WheelSpinResult } from '../../src/services/DiamondWheelService';
-import { hmacSha256Hex, verifyWheelReceiptFairness } from '../../src/utils/wheelFairness';
+import { hmacSha256Hex } from '../../src/utils/wheelFairness';
+import { verifyReceiptAgainstTheLaw as verifyWheelReceiptFairness } from '../helpers/wheelDraw/receiptFairness';
 import { assertWheelReceipt } from '../../src/utils/wheelPendingSpin';
 
 type RecordEntry = { kind: string; stake: number; value: WheelSpinResult };
