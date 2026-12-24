@@ -21,7 +21,6 @@
 --
 -- @replaces-md5: public.fn_sp_digest_attention(date,jsonb)=c6959ed204cd1310cc5a029a8a8db0f1
 -- @live-proof: position('THE_ERROR_RULE_ASKS_PER_PERSON_20261224' in pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure)) > 0
--- @probe-for: public.fn_sp_digest_attention(date,jsonb)
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
@@ -108,6 +107,7 @@ SELECT 150, '%', 'DailyDigest.error_new_fault', '%', 'client_health', 'warning',
        'fn_sp_digest_attention: one named client error newly reaches many people (20261224221525)'
  WHERE NOT EXISTS (SELECT 1 FROM smarter_private.reliability_alert_classes WHERE alertname_pattern = 'DailyDigest.error_new_fault');
 
+-- @probe-for: public.fn_sp_digest_attention
 DO $probe$
 DECLARE v_res jsonb;
 BEGIN

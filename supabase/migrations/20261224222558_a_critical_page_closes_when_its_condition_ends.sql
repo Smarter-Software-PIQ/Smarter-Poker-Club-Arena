@@ -19,7 +19,6 @@
 --
 -- @replaces-md5: public.fn_sp_critical_scan()=62c3860707b2293cea9a06182b84ddbb
 -- @live-proof: position('A PAGE CLOSES WHEN ITS CONDITION ENDS (20261224)' in pg_get_functiondef('public.fn_sp_critical_scan()'::regprocedure)) > 0
--- @probe-exempt: public.fn_sp_critical_scan() raises pages and is run every five minutes by the pager; its one added statement was run read-only over production's open rows.
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
@@ -80,6 +79,24 @@ BEGIN
   v_resolved := v_resolved + v_vip_resolved;
 $n$);
 END $edit$;
+
+-- @probe-for: public.fn_sp_critical_scan
+DO $probe$
+DECLARE v_res jsonb;
+BEGIN
+  -- The real scan, undone below: nothing it raises or closes here is kept.
+  BEGIN
+    v_res := public.fn_sp_critical_scan();
+    IF jsonb_typeof(v_res -> 'pending') IS DISTINCT FROM 'array' OR (v_res ->> 'resolved') IS NULL THEN
+      RAISE EXCEPTION 'page-closes-20261224: the scan returned %', v_res;
+    END IF;
+    RAISE EXCEPTION 'probe-unwind';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'probe-unwind' THEN
+      RAISE;
+    END IF;
+  END;
+END $probe$;
 
 DO $post$
 DECLARE r record;
