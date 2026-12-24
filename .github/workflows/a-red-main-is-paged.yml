@@ -88,6 +88,7 @@ jobs:
     needs: laws
     if: >-
       always()
+      && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
       && ((github.event_name == 'push' && needs.laws.result == 'success')
       || (github.event_name == 'workflow_run'
       && github.event.workflow_run.path == '.github/workflows/ci.yml'
