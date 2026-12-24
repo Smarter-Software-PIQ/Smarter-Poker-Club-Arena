@@ -86,3 +86,7 @@ PLO4/PLO5 cash, 5,395 raised first wagers; records as of the pull.
 - Any receipt of the option outside PLO4/PLO5 cash heads-up flop/turn, any raise, whole-stack call or call to fold change,
   any change against a raiser whose record is not above the population rate: roll back.
 - `node scripts/ops/horse-option-switch.mjs set omahaSmallBetRaiseReplyReadsRaiseRate off --rollback --reason <text> --authority <ref> --changed-by <actor>`. Off is the base brain.
+
+## Off Status
+
+- Off status: dead. Retired unread 2026-12-23 for a fault in how its grade valued shown cards. Its successor is pull request #14125.

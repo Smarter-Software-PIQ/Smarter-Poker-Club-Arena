@@ -66,3 +66,7 @@ Before the grade only seen-data work (hands dealt up to 2026-12-21), recorded ab
 ## Tests
 
 `server/src/engine/aHoldemTournamentColdCallPricesThePlayersBehind.law.test.ts`: see `docs/laws.d/server-src-engine-aHoldemTournamentColdCallPricesThePlayersBehind.md`. `tests/unit/coldCallBehindDrift.test.ts` holds the drift check. `server/src/engine/aHoldemTournamentAllInCallPairHasOneOwnerPerSeed.law.test.ts` holds the pair with the prize price one seed at a time.
+
+## Off Status
+
+- Off status: booked 2026-12-26. Its first grade (coldcall24, 2026-12-24) was Evidence NOT MET on bar B11 alone, a fault of the grader's reading (#14224); one last grade of the unchanged build on unseen hands from 2026-12-25 (lead ruling of 2026-12-24).

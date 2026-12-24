@@ -112,3 +112,7 @@ Unlike the heads-up option (which bleeds -10.5 ± 3.7 to an always-caller with n
 ## Replay
 
 - Replay: NOT RUN (the committed scorer has no adapter for the daily NLH cash audit decisions.csv; the lane harness replay.mts with score.py is recorded in Grades)
+
+## Off Status
+
+- Off status: needs a test. Bet against check on fresh multiway NLH hands with a person. League about +1.7 +/- 0.4 bb/100; real hands 3 fixed, 3 newly wrong.

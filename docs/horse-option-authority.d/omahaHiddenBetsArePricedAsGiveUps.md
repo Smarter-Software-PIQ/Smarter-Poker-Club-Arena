@@ -106,3 +106,7 @@ Over-call bar (corrected, three parts) on this build, E alone: (i) no heads-up t
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer 5302af2ab3e; source placed verdict-only; arm GU vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 1; unchanged 2696; unjudged 1; set PLO-hand-audit-2026-11-20-to-24; scorer 5302af2ab3e; source placed verdict-only; arm GU vs off; replayed 2697 of 2697
 - Note (2026-11-27): arm GU = omahaPeoplePriorCountsHiddenBets + omahaTurnFacingBetPriorIsLineSplit + this option, opponent memory off; the arm without this option (AB) gives the same two rows, so the audited sets hold no decision this option changes: the bar (fixed >= 2 x newly wrong) is met trivially and says nothing. The evidence is the real-node replay and the fixed-harness grades above.
+
+## Off Status
+
+- Off status: dead. Its watch-only trial ended 2026-12-02: 62 changes in 12,298 re-decisions, 1 of them with a person, and one re-decision took 127 ms against a 50 ms bar.

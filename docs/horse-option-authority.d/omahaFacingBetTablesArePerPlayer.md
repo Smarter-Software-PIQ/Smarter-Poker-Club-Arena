@@ -35,3 +35,7 @@ Graded once, 2026-12-09 00:31-01:14Z, on head 4625ffbac929 against the pre-regis
 | DIR-c only facing decisions change             | PASS 276 / 276                                                | PASS                                                           |
 
 What failed: the direction. The per-player call-side tables make the Horses call MORE against everyone other than the top player, not less. They are not "the tables without him": each person is shrunk toward his family parent, which raises the non-value share in cells the pooled table had low (facing a raise: turn heads-up .223 to .291, river heads-up .266 to .308; small bets), while the one cell the owner's example names (river heads-up big bet, .261 pooled) moves only to .218. Against everyone else: flop heads-up big bets fold to call 28 (audit 22 fixed, 0 newly wrong); river fold to call 16 against call to fold 2, 8 of them facing a raise (audit 1 fixed, 12 newly wrong); turn multiway big bets call to fold 11 (the intended direction). Sample: valued changed decisions against everyone else are n 2 (PLO4) and n 9 (PLO5), as the bars predicted before the build.
+
+## Off Status
+
+- Off status: dead. Its one grade (2026-12-09) was NOT MET in both games.

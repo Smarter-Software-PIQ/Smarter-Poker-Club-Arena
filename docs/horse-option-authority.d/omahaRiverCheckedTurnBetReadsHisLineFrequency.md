@@ -70,3 +70,7 @@ ON is not recommended from this evidence: it changes nothing against people toda
 ## Rollback
 
 Switch off on any change that is not fold -> call, any change outside a heads-up single-raised or limped river bet after a checked turn, any error, breaker trip or decision over 50 ms, or realised chips of the added calls against people below 0 by more than 2 SE after 30 calls.
+
+## Off Status
+
+- Off status: dead. Inert against every person: 0 changes of 274 real nodes; no live record clears its two bars.

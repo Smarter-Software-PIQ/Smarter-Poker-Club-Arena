@@ -14,13 +14,33 @@
  */
 
 /** The Terms of Service page and the acceptance modal that summarises them. */
-export const TERMS_LAST_UPDATED = 'December 24, 2026';
+export const TERMS_LAST_UPDATED = 'December 23, 2026';
 
 /** Exact rendered Terms revision acknowledged by the canonical acceptance endpoint. */
-export const TERMS_REVISION = '2026-12-24-8dec828dc0465029';
+export const TERMS_REVISION = '2026-12-23-18f2aacce0a36ac0';
+
+const REVISION_FORM = /^(\d{4}-\d{2}-\d{2})-[0-9a-f]{16}$/;
+
+/**
+ * Whether an acceptance on file still opens the door: the revision this client
+ * shows, or one dated later.
+ *
+ * 2026-12-24: the December 24 terms were published, accepted by players, then
+ * rolled back. Matching only the exact revision would have asked those players
+ * for the older terms, which the database rightly refuses to put over a newer
+ * acceptance, so they could never have got in. Agreeing to newer terms is never
+ * a reason to be locked out by an older client.
+ */
+export function coversPublishedTerms(accepted: string | null | undefined): boolean {
+  if (!accepted) return false;
+  if (accepted === TERMS_REVISION) return true;
+  const held = REVISION_FORM.exec(accepted)?.[1];
+  const shown = REVISION_FORM.exec(TERMS_REVISION)?.[1];
+  return Boolean(held && shown && held > shown);
+}
 
 /** The Privacy Policy page. */
 export const PRIVACY_LAST_UPDATED = 'December 3, 2026';
 
 /** The Promotion Rules page (/legal/promotions). */
-export const PROMOTIONS_LAST_UPDATED = 'December 24, 2026';
+export const PROMOTIONS_LAST_UPDATED = 'December 22, 2026';

@@ -74,3 +74,7 @@ Graded 2026-11-26 (server/scripts/oop-reraise-range/league.ts, live options, hea
 ## Replay
 
 - Replay: NOT RUN (the audited-decision scorer was not run; the generated-state replay above, server/scripts/oop-reraise-range/replay.ts, is the only grade)
+
+## Off Status
+
+- Off status: needs a test. A grade of 3-bet against call out of position on fresh NLH cash hands with a person. Only generated states and league probes exist.
