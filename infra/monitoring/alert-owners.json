@@ -1011,16 +1011,6 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "client_errors"
     },
-    "PlayersCouldNotEnterTournament": {
-      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
-      "sourcePaths": [
-        "src/lib/entryCardWatch.ts",
-        "src/components/tournament/signUpDialog.tsx",
-        "infra/monitoring/alert-rules.yml"
-      ],
-      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
-      "incidentClass": "client_errors"
-    },
     "PlayersRefusedDuringFreeze": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [

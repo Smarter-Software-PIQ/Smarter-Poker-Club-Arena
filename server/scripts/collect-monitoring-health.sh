@@ -724,52 +724,6 @@ PY
 RENDERED="$RENDERED
 $CLIENT_RENDERED"
 
-# ── Players who could not enter a tournament (2026-12-24) ────────────────
-# src/lib/entryCardWatch.ts reports a Sign Up card whose Confirm button is out
-# of view, and a card closed and reopened within seconds. Neither is a failure,
-# so neither reaches ClientErrorSpike. Distinct players behind each code in the
-# last 10 minutes, for PlayersCouldNotEnterTournament. NOT fail closed, like the
-# client error half: a failed read drops these series and sets
-# poker_entry_card_collect_ok to 0, never the gauges above.
-ENTRY_SINCE=$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc)-d.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ"))')
-ENTRY_BODY=$(curl -sS --max-time "$TIMEOUT_SEC" \
-  "$SUPABASE_URL/rest/v1/client_error_events?select=user_id,code&code=in.(ENTRY_CONFIRM_HIDDEN,ENTRY_CARD_REOPENED)&automated=is.false&received_at=gte.$ENTRY_SINCE&limit=1000" \
-  -H "apikey: $SERVICE_KEY" \
-  -H "Authorization: Bearer $SERVICE_KEY" \
-  -H 'Accept: application/json' 2>&1) || ENTRY_BODY=''
-ENTRY_RENDERED=$(python3 - "$ENTRY_BODY" <<'PY'
-import json, sys
-
-GAUGES = [
-    ("poker_entry_confirm_hidden_users_10m", "ENTRY_CONFIRM_HIDDEN",
-     "Distinct players whose tournament entry card was open with Confirm out of view in the last 10 minutes."),
-    ("poker_entry_card_reopened_users_10m", "ENTRY_CARD_REOPENED",
-     "Distinct players who closed and reopened the same event's entry card within 15 seconds, in the last 10 minutes."),
-]
-lines = []
-collected = 1
-try:
-    rows = json.loads(sys.argv[1])
-    if not isinstance(rows, list):
-        raise ValueError(f"expected rows, got {str(rows)[:200]}")
-    for metric, code, help_text in GAUGES:
-        users = len({row["user_id"] for row in rows if row["code"] == code})
-        lines += [f"# HELP {metric} {help_text}", f"# TYPE {metric} gauge", f"{metric} {users}"]
-except Exception as exc:
-    sys.stderr.write(f"collect-monitoring-health: entry card gauges skipped: {exc}\n")
-    lines = []
-    collected = 0
-lines += [
-    "# HELP poker_entry_card_collect_ok 1 when the entry card gauges were read this run, else 0.",
-    "# TYPE poker_entry_card_collect_ok gauge",
-    f"poker_entry_card_collect_ok {collected}",
-]
-print("\n".join(lines))
-PY
-) || ENTRY_RENDERED='poker_entry_card_collect_ok 0'
-RENDERED="$RENDERED
-$ENTRY_RENDERED"
-
 # ── Repeatedly failing pg_cron jobs (2026-11-07) ─────────────────────────
 # pg_cron job 117 failed every run for hours while the fleet gauge above only
 # said "N failures in the last hour". public.fn_cron_failing_jobs() names each
