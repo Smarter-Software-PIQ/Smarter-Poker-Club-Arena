@@ -744,6 +744,14 @@ BEGIN
 END;
 $function$;
 
+-- The money guard refuses a function that writes balances until it is named here.
+INSERT INTO public.ca_money_rpc_registry (proname, status, notes)
+SELECT 'fn_ca_promo_expire_inactive_profits', 'approved',
+       'Returns one idle Promo-Only player''s locked winnings from the player wallet to the original promo fund: service_role only, one journal leg, custody and balance in one transaction'
+ WHERE NOT EXISTS (
+   SELECT 1 FROM public.ca_money_rpc_registry g WHERE g.proname = 'fn_ca_promo_expire_inactive_profits'
+ );
+
 -- 9. Locked Promo-Only winnings left idle for 30 days go back to the fund that
 --    gave the promo (#9). The chips and the lock move together through one
 --    journal leg. Clearing the lock alone would make the winnings cashable.

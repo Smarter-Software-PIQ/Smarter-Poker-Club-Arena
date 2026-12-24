@@ -105,6 +105,14 @@ describe('promo cashout rules', () => {
       expect(expiry).toContain(fund);
   });
 
+  it('the balance-writing expiry is registered before it is created', () => {
+    const registered = RULES.indexOf("SELECT 'fn_ca_promo_expire_inactive_profits', 'approved'");
+    expect(registered).toBeGreaterThan(-1);
+    expect(registered).toBeLessThan(
+      RULES.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_promo_expire_inactive_profits(')
+    );
+  });
+
   it('idle days count from the day the rule went live, never before', () => {
     expect(body(RULES, 'fn_ca_promo_expire_inactive_profits')).toContain(
       'clock_timestamp() < v_from + make_interval(days => v_days)'

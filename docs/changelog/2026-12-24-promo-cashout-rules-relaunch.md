@@ -12,4 +12,6 @@ What broke, and what stops it now:
 - **Referral rakeback of a few cents counted as a deposit.** It no longer does.
 - **It altered a table hands read as they save.** Policy has its own table.
 
+Proof: `scripts/dev/rehearsals/20261224142022_promo_only_cashout_rules.verify.sql` acts every rule out through the real cashout door, on a scratch PostgreSQL 17 restored from production's schema.
+
 The client and Terms follow in a separate pull request, after both files are read back on production.

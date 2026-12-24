@@ -1,9 +1,12 @@
--- Acts out the promo cashout rules on the schema-only copy, then undoes it all.
+-- Acts out the promo cashout rules on a scratch restore of the schema-only copy
+-- (a plain local PostgreSQL 17), then undoes it all. Production and the hosted
+-- copy refuse its fixtures on purpose: fn_ca_refuse_replica_money_write.
 DO $verify$
 DECLARE
   owner uuid := gen_random_uuid(); agent uuid := gen_random_uuid();
   newbie uuid := gen_random_uuid(); idle uuid := gen_random_uuid(); payer uuid := gen_random_uuid();
   club uuid := gen_random_uuid(); un uuid := gen_random_uuid(); u uuid;
+  t_low uuid := gen_random_uuid(); t_high uuid := gen_random_uuid(); s_pay uuid := gen_random_uuid(); s_idle uuid := gen_random_uuid();
   g_new uuid := gen_random_uuid(); g_idle uuid := gen_random_uuid(); g_pay uuid := gen_random_uuid();
   v jsonb; before_total numeric; after_total numeric; n integer; msg text; hint text; stage text := 'fixtures';
 BEGIN
@@ -15,6 +18,12 @@ BEGIN
     VALUES (u, 'v' || left(replace(u::text, '-', ''), 12),
             CASE WHEN u = newbie THEN now() - interval '2 days' ELSE now() - interval '90 days' END);
   END LOOP;
+  INSERT INTO public.ca_chip_store_coverage (store, treatment, counted_by, notes)
+  SELECT x, 'counted', 'verify', 'verify'
+    FROM unnest(ARRAY['player_wallet', 'agent_wallet', 'escrow', 'union_wallet', 'promo_wallet']) x
+  ON CONFLICT DO NOTHING;
+  INSERT INTO public.ca_emergency_stops (path) VALUES ('cashout') ON CONFLICT DO NOTHING;
+  INSERT INTO auth.sessions (id, user_id) VALUES (s_pay, payer), (s_idle, idle);
   INSERT INTO public.unions (id, name, owner_id, slug) VALUES (un, 'Verify', owner, 'verify-' || un);
   INSERT INTO public.union_wallets (union_id, promo_wallet) VALUES (un, 1000);
   INSERT INTO public.clubs (id, name, owner_id) VALUES (club, 'Verify', owner);
@@ -42,6 +51,8 @@ BEGIN
   INSERT INTO public.chip_ledger (from_type, from_entity_id, to_type, to_entity_id, amount, category, club_id, status, created_at)
   VALUES ('agent_wallet', agent, 'player_wallet', payer, 100, 'agent_send', club, 'posted', now() - interval '20 days'),
          ('club_treasury', club, 'player_wallet', newbie, 0.05, 'treasury_transfer', club, 'posted', now() - interval '1 day');
+  INSERT INTO public.tables (id, club_id, name, small_blind, big_blind, status, game_type)
+  VALUES (t_low, club, 'low', 0.25, 0.50, 'closed', 'cash'), (t_high, club, 'high', 1, 2, 'closed', 'cash');
   SET LOCAL session_replication_role = origin;
 
   stage := 'who is promo-only';
@@ -80,15 +91,20 @@ BEGIN
   IF public.fn_ca_promo_profit_locked_at(club, newbie, 'player_wallet', newbie) <> 100
   THEN RAISE EXCEPTION 'VERIFY FAILED locked winnings read as cashable'; END IF;
 
-  stage := 'a depositor cashes out his own chips';
-  INSERT INTO public.chip_ledger (performed_by, from_type, from_entity_id, to_type, to_entity_id, amount, category, club_id, status)
-  VALUES (payer, 'player_wallet', payer, 'escrow', gen_random_uuid(), 100, 'escrow_hold', club, 'posted');
+  stage := 'a depositor cashes out his own chips through the real door';
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', payer, 'role', 'authenticated', 'session_id', s_pay)::text, true);
+  PERFORM set_config('request.jwt.claim.sub', payer::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  PERFORM public.fn_cashier_cashout_transition('hold', club, NULL, 100, payer, gen_random_uuid());
   SET CONSTRAINTS ALL IMMEDIATE;
   SET CONSTRAINTS ALL DEFERRED;
-  stage := 'a promo-only player cashes out nothing';
+  IF NOT EXISTS (SELECT 1 FROM public.cashout_requests WHERE player_id = payer AND status = 'pending' AND amount = 100)
+  THEN RAISE EXCEPTION 'VERIFY FAILED the depositor has no pending cashout'; END IF;
+  stage := 'a promo-only player cashes out nothing through the real door';
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', idle, 'role', 'authenticated', 'session_id', s_idle)::text, true);
+  PERFORM set_config('request.jwt.claim.sub', idle::text, true);
   BEGIN
-    INSERT INTO public.chip_ledger (performed_by, from_type, from_entity_id, to_type, to_entity_id, amount, category, club_id, status)
-    VALUES (newbie, 'player_wallet', newbie, 'escrow', gen_random_uuid(), 50, 'escrow_hold', club, 'posted');
+    PERFORM public.fn_cashier_cashout_transition('hold', club, NULL, 50, idle, gen_random_uuid());
     SET CONSTRAINTS ALL IMMEDIATE;
     RAISE EXCEPTION 'VERIFY FAILED a promo-only player cashed out before paying the fees';
   EXCEPTION WHEN raise_exception THEN
@@ -96,6 +112,20 @@ BEGIN
     IF hint <> 'promo_play_through_locked' THEN RAISE EXCEPTION '%', msg; END IF;
   END;
   SET CONSTRAINTS ALL DEFERRED;
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+
+  stage := 'stake cap';
+  PERFORM public.fn_ca_promo_assert_stake_cap(club, newbie, t_low);
+  PERFORM public.fn_ca_promo_assert_stake_cap(club, payer, t_high);
+  BEGIN
+    PERFORM public.fn_ca_promo_assert_stake_cap(club, newbie, t_high);
+    RAISE EXCEPTION 'VERIFY FAILED a locked promo-only player sat above 0.25/0.50';
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT, hint = PG_EXCEPTION_HINT;
+    IF hint <> 'promo_only_stake_cap' THEN RAISE EXCEPTION '%', msg; END IF;
+  END;
 
   stage := 'heater alert';
   UPDATE public.ca_promo_only_policy SET profit_inactivity_counts_from = now() WHERE id;
@@ -127,7 +157,7 @@ BEGIN
   v := public.fn_ca_promo_expire_inactive_profits(1);
   IF v ->> 'reason' IS DISTINCT FROM 'nobody_idle' THEN RAISE EXCEPTION 'VERIFY FAILED expiry ran twice or hit an active player %', v; END IF;
 
-  RAISE EXCEPTION 'VERIFY PASSED age, cap, approval, lock, heater and expiry';
+  RAISE EXCEPTION 'VERIFY PASSED age, cap, approval, lock, stakes, heater and expiry';
 EXCEPTION WHEN OTHERS THEN
   GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
   IF msg LIKE 'VERIFY %' THEN RAISE; END IF;
