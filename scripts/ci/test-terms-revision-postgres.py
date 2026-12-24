@@ -18,6 +18,8 @@ MIGRATION = ROOT/'supabase/migrations/20261116195541_club_arena_terms_acceptance
 REVISION = '2026-11-16-87a8e57589a09136'
 OVERLAP = ROOT/'supabase/migrations/20261223111445_a_terms_change_never_locks_players_out.sql'
 NEXT = '2026-12-23-18f2aacce0a36ac0'
+DEC24 = ROOT/'supabase/migrations/20261224105002_the_database_accepts_the_dec_24_terms_revision.sql'
+LATEST = '2026-12-24-8dec828dc0465029'
 A = 'aaaaaaaa-1111-2222-3333-444444444444'
 B = 'bbbbbbbb-1111-2222-3333-444444444444'
 parser = argparse.ArgumentParser(description=__doc__)
@@ -129,6 +131,24 @@ INSERT INTO public.profiles VALUES('{A}','2026-11-16T19:00:00Z','First'),('{B}',
     check('the newer acceptance is still recorded', one(f"SELECT club_arena_tos_revision FROM public.profiles WHERE id='{A}'"), NEXT)
     unknown = query(rpc(revision='old-terms'), check=False)
     check('an unknown revision is still refused', unknown.returncode != 0 and '22023' in unknown.stderr, True)
+    # 2026-12-24: the words changed again at 4:15 AM Central and the database still
+    # accepted only the Dec 23 and Nov 16 revisions, so nobody could accept.
+    latest_source = DEC24.read_text()
+    query(latest_source)
+    latest_proof = next(line.split('-- @live-proof: ',1)[1] for line in latest_source.splitlines() if line.startswith('-- @live-proof: '))
+    check('the Dec 24 contract and private RPC privileges hold', one('SELECT '+latest_proof), 't')
+    query(f"UPDATE public.profiles SET club_arena_tos_revision='{REVISION}' WHERE id='{B}'")
+    check('a Nov 16 holder accepts the Dec 24 terms', json.loads(one(rpc(user=B, revision=LATEST)))['termsRevision'], LATEST)
+    check('a Dec 23 holder accepts the Dec 24 terms', json.loads(one(rpc(revision=LATEST)))['termsRevision'], LATEST)
+    query(f"UPDATE public.profiles SET club_arena_tos_revision=NULL,club_arena_tos_accepted_at=NULL WHERE id='{B}'")
+    check('a player who never accepted accepts the Dec 24 terms', json.loads(one(rpc(user=B, revision=LATEST)))['termsRevision'], LATEST)
+    query(f"UPDATE public.profiles SET club_arena_tos_revision='{REVISION}' WHERE id='{B}'")
+    check('a client one revision behind is still accepted', json.loads(one(rpc(user=B, revision=NEXT)))['termsRevision'], NEXT)
+    behind = query(rpc(user=B), check=False)
+    check('the Nov 16 revision is no longer accepted', behind.returncode != 0 and '22023' in behind.stderr, True)
+    stale = query(rpc(revision=NEXT), check=False)
+    check('a Dec 23 tab cannot replace a Dec 24 acceptance', stale.returncode != 0 and '22023' in stale.stderr, True)
+    check('the Dec 24 acceptance is still recorded', one(f"SELECT club_arena_tos_revision FROM public.profiles WHERE id='{A}'"), LATEST)
     completed = True
 finally:
     (args.output/'RESULTS.json').write_text(json.dumps({'status': 'passed' if completed else 'failed', 'production_mutations': False, 'checks': results}, indent=2)+'\n')
