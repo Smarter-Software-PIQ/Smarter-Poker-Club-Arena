@@ -226,7 +226,14 @@ try:
     kept=psql('postgres',always).stdout
     psql('postgres',f"BEGIN;{guards('DISABLE')}SELECT h.club('A',{A_N},{A_T},3000000);SELECT h.club('B',{B_N},{B_T},3000000);SELECT h.open();{guards('ENABLE')}{kept}COMMIT;")
     psql('postgres','CREATE DATABASE oneshot TEMPLATE postgres;')
+    psql('postgres','''CREATE SCHEMA IF NOT EXISTS smarter_private;
+      CREATE TABLE IF NOT EXISTS smarter_private.reliability_alert_classes (priority int, source_pattern text,
+        alertname_pattern text, severity_pattern text, incident_class text, default_severity text,
+        escalate_immediately boolean, is_incident boolean, note text);''')
     psql('postgres',OURS.read_text())
+    psql('postgres','''DO $$ BEGIN IF (SELECT count(*) FROM smarter_private.reliability_alert_classes
+        WHERE source_pattern='horse-top-up' AND incident_class='horse_fleet_throughput')<>1
+      THEN RAISE EXCEPTION 'the top-up alert has no class'; END IF; END $$;''')
     psql('postgres','CREATE DATABASE ready TEMPLATE postgres;')
     case('BEFORE: the one-shot moved 2,355,159.70 chips inside one hour',one_shot_before,'oneshot')
     case('the 2026-12-23 top-up in batches: same horses, same amounts, once, never over 900,000 an hour',burst_in_batches)

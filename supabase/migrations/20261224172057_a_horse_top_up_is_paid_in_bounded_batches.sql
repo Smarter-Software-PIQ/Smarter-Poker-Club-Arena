@@ -290,6 +290,16 @@ GRANT EXECUTE ON FUNCTION public.fn_seed_horses_to_floor(uuid, numeric) TO servi
 REVOKE ALL ON FUNCTION public.fn_horse_top_up_tick() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_horse_top_up_tick() TO service_role;
 
+-- The alert this job can raise has a class, never the 'unclassified' fallback.
+INSERT INTO smarter_private.reliability_alert_classes
+  (priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
+   default_severity, escalate_immediately, is_incident, note)
+SELECT 100, 'horse-top-up', '%', '%', 'horse_fleet_throughput', 'warning', false, true,
+       'fn_horse_top_up_batch: a top-up closed after 24 hours with horses still owed (20261224172057)'
+ WHERE NOT EXISTS (
+   SELECT 1 FROM smarter_private.reliability_alert_classes
+    WHERE source_pattern = 'horse-top-up' AND alertname_pattern = '%' AND severity_pattern = '%');
+
 SELECT cron.schedule('ca-horse-top-up-batches', '3-59/5 * * * *',
   $cron$SET statement_timeout = '15s'; SET lock_timeout = '3s'; SELECT (public.fn_horse_top_up_tick())::text;$cron$);
 
