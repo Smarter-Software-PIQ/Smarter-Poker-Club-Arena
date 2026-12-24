@@ -1,0 +1,3 @@
+# server/src/engine/aTurnCallThePeopleShareAddsIsPricedOverTwoStreets.law.test.ts
+
+With `omahaPeoplePriorTurnCallIsPricedOverTwoStreets` on (default OFF), a heads-up PLO4/PLO5 cash turn call with chips behind that the people-measured share adds (the reads before the share fold) is priced once more with the realization read from the hand's own per-river counts: it stands where that price still calls and returns to the fold before the share where it does not, and says which per hand. Call to fold only; calls the earlier reads make, folds, raises, the river, final calls, tournaments and every decision with the parent off are untouched; identity and the seed never enter; off changes nothing.
