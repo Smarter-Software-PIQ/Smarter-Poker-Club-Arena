@@ -34,6 +34,7 @@ import { checkClubReferralUnverified } from '../../services/ClubReferralRakeServ
 import PromoArt from './PromoArt';
 import PromoCampaignCard from './PromoCampaignCard';
 import PromoEngine from './PromoEngine';
+import { DepositRequestsPanel, PromoResultsPanel, RecentPayouts } from './PromoHostPanels';
 import PromoDepositSetup from './PromoDepositSetup';
 import {
   campaignIsReady,
@@ -133,6 +134,8 @@ export default function ClubPromotions({
   const [engineUnread, setEngineUnread] = useState(false);
   const [showBBJInfo, setShowBBJInfo] = useState(false);
   const [hostUnread, setHostUnread] = useState(false);
+  const [asksUnread, setAsksUnread] = useState(false);
+  const [resultsUnread, setResultsUnread] = useState(false);
   /* THE OWNER'S TOOLS HAVE THEIR OWN SIDE (Dan, 2026-12-24). They sat in the
      middle and at the foot of a player's page. The server decides who has any. */
   const [allowed, setAllowed] = useState({ host: false, engine: false, referral: false });
@@ -507,6 +510,7 @@ export default function ClubPromotions({
           onAllowed={allow.host}
           onSaved={() => void reload()}
         />
+        <DepositRequestsPanel clubId={clubId} round={round} onRead={setAsksUnread} />
         <PromoEngine
           clubId={clubId}
           round={round}
@@ -514,6 +518,7 @@ export default function ClubPromotions({
           onAllowed={allow.engine}
           onSaved={() => void reload()}
         />
+        <PromoResultsPanel clubId={clubId} round={round} onRead={setResultsUnread} />
         <ReferralOwnerControls
           round={round}
           onRead={setOwnerUnread}
@@ -648,7 +653,12 @@ export default function ClubPromotions({
               )}
             </div>
             {showNow && referral && <ReferralProgress referral={referral} />}
-            {(data?.partial || ownerUnread || engineUnread || hostUnread) && (
+            {(data?.partial ||
+              ownerUnread ||
+              engineUnread ||
+              hostUnread ||
+              asksUnread ||
+              resultsUnread) && (
               <div className="club-offers-retry">
                 Some Offers Could Not Be Checked
                 <button type="button" onClick={() => void reload()}>
@@ -658,6 +668,7 @@ export default function ClubPromotions({
             )}
           </section>
         )}
+        {showNow && <RecentPayouts clubId={clubId} round={round} />}
         {view === 'micro' && (
           <section
             className="arena-case arena-ops-case club-offers-list"
