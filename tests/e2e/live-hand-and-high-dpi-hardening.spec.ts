@@ -199,8 +199,8 @@ test.describe('Live-Hand, Top-Banner Slot & Windows High-DPI Hardening', () => {
             </div>
             <div class="seat-top-plate">Seat 1</div>
             <div class="watermark-wrap">
-              <div class="table-brand__line">CLUB ARENA</div>
-              <div class="table-brand__line table-brand__line--rules">Verbose Rules Hidden On Desktop Stage</div>
+              <div class="table-brand__line table-brand__line--level">Action NLH 1/2 + BB Ante</div>
+              <div class="table-brand__line table-brand__line--identity">Club Arena</div>
             </div>
             <div class="seat-hero-plate">Hero</div>
           </div>
@@ -209,17 +209,18 @@ test.describe('Live-Hand, Top-Banner Slot & Windows High-DPI Hardening', () => {
         const bannerRect = await page.locator('.desktop-fit-hint').boundingBox();
         const topSeatRect = await page.locator('.seat-top-plate').boundingBox();
         const heroSeatRect = await page.locator('.seat-hero-plate').boundingBox();
-        const rulesDisplay = await page
-          .locator('.table-brand__line--rules')
-          .evaluate((el) => getComputedStyle(el).display);
+        const watermarkRect = await page.locator('.watermark-wrap').boundingBox();
 
         expect(bannerRect).not.toBeNull();
         expect(topSeatRect).not.toBeNull();
         expect(heroSeatRect).not.toBeNull();
+        expect(watermarkRect).not.toBeNull();
         // Top banner never collides with top seat plate.
         expect(bannerRect!.y + bannerRect!.height).toBeLessThanOrEqual(topSeatRect!.y);
-        // Verbose rules watermark line is hidden on desktop stage.
-        expect(rulesDisplay).toBe('none');
+        // The felt watermark, drawn with the real caption styles, clears both plates.
+        expect(watermarkRect!.height).toBeGreaterThan(0);
+        expect(watermarkRect!.y).toBeGreaterThanOrEqual(topSeatRect!.y + topSeatRect!.height);
+        expect(watermarkRect!.y + watermarkRect!.height).toBeLessThanOrEqual(heroSeatRect!.y);
         // Hero plate stays strictly inside the viewport height.
         expect(heroSeatRect!.y + heroSeatRect!.height).toBeLessThanOrEqual(profile.height);
       } finally {

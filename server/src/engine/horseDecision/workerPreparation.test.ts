@@ -13,6 +13,13 @@ vi.mock('../../services/HorseMindHydrator.js', () => ({ hydrateHorseMind: vi.fn(
 vi.mock('../../services/HorseExploitHydrator.js', () => ({
   hydrateHorseExploitReads: vi.fn(async () => ({ hands: 0, rows: 0 })),
 }));
+// opponentMemoryCountsEveryHand: the boot reader of the hands with no person dealt in is a service of this startup like
+// the others here; it is loaded only while the option is on, and this file's startups never switch it on.
+vi.mock('../../services/HorseEveryHandBoot.js', () => ({
+  loadEveryHandMemory: vi.fn(async () => {
+    throw new Error('the every-hand boot reader must not run in a startup with the option off');
+  }),
+}));
 vi.mock('../../services/BrainTelemetryFlush.js', () => ({
   startBrainTelemetryFlush: vi.fn(),
   stopBrainTelemetryFlush: vi.fn(async () => {}),

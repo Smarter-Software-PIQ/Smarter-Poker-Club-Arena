@@ -1,0 +1,89 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemRiverBluffFoldIsPricedByPosition",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-24 worker rivbluff24 2026-12-22: the live holdemRiverBluffIsPricedOnPeople price (NLH cash table and Lightning, one board, heads-up river, nothing to call, the brain's check) with his fold also moved by what the people of the last 14 days did against that price, by the Horse's position, then position and line (HorseHoldemPeopleRiverFoldRecentTables.json; each person counted once; a cell read only with 10 people, nobody over 0.30 of its answers, beyond one standard error with and without its most frequent person, else its parent, else the live average). A hand that beats no holding he can have (it plays the board) bluffs only when the price of making a tie fold gains. Acts only while the live option is on; two-sided (it can stop a bet or add one); the turn, tournaments and every other game untouched. Default off (read === true).",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_river_bluff_by_position_changed",
+        "consumer": "HorseLogic.holdemOpeningPriced (holdemRiverBluffFoldIsPricedByPosition)",
+        "note": "default-off holdemRiverBluffFoldIsPricedByPosition: the river bluff differs from the live price (a bet became a check, a check a bet, or the size moved)",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_bluff_by_position_tie_check",
+        "consumer": "HorseLogic.holdemOpeningPriced (holdemRiverBluffFoldIsPricedByPosition)",
+        "note": "default-off holdemRiverBluffFoldIsPricedByPosition: a bluff by a hand that beats no holding he can have was checked: making a tie fold did not pay",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_river_bluff_by_position_changed"]
+  },
+  "costLaw": "engine/aHoldemRiverBluffFoldIsPricedByPosition.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_cash", "nlh_lightning"],
+    "streets": ["river"]
+  },
+  "actedReceipts": {
+    "prefixes": ["holdem_river_bluff_by_position_"]
+  },
+  "league": [
+    {
+      "name": "nlh_holdem_river_bluff_fold_is_priced_by_position",
+      "variant": "nlh",
+      "pairs": 6000,
+      "a": {
+        "holdemRiverBluffIsPricedOnPeople": true,
+        "holdemRiverBluffFoldIsPricedByPosition": true
+      },
+      "b": {
+        "holdemRiverBluffIsPricedOnPeople": true
+      }
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemPeopleRiverFoldRecent.ts": "the default-off recent-crowd river fold ratio by position (PLO lead-24 rivbluff24, 2026-12-22, holdemRiverBluffFoldIsPricedByPosition): moves the live people multiplier only where a cell passes the mix-of-people test; pure, no clock, no random draw; off it is never called",
+    "src/engine/HorseHoldemPeopleRiverFoldRecentTables.json": "the rolling 14-day people table behind HorseHoldemPeopleRiverFoldRecent.ts (scripts/ops/holdem-people-river-fold-recent-fit.mjs, run by scripts/ops/horse-measured-table-refit.mjs --table holdem-people-river-fold-recent)"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemPeopleRiverFoldRecentTables.json": {
+      "options": ["holdemRiverBluffFoldIsPricedByPosition"],
+      "whose": "people-answering",
+      "measures": "people's first answers to the first wager of a heads-up NLH cash river against what the live people table expects of the same bets, by the bettor's position, then position and line; each person counted once (public actions only)",
+      "fitWindow": {
+        "from": "2026-12-08",
+        "to": "2026-12-22",
+        "recorded": "the table's source.from / source.to; declared in the option's bars before the fit (2026-12-08 06:00Z .. 2026-12-22 06:00Z); a rolling 14 days"
+      },
+      "horseShare": 0,
+      "horseShareRecorded": "an answer by a Horse is never counted (recentAnswerOf); the bettors answered are mostly Horses",
+      "playChangedBy": ["^holdemRiverBluff", "^holdemRiverChop", "^holdemOpening"],
+      "fit": "holdem-people-river-fold-recent",
+      "drift": "holdem-people-river-fold-recent"
+    }
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "bluffAt": [
+        1,
+        "holdemRiverBluffFoldIsPricedByPosition per-hand receipt counterfactual: the live price at the same node, only to name what it would have done; the decision is already set and it draws nothing"
+      ]
+    },
+    "methods": {
+      "legal.get": [
+        1,
+        "holdemRiverBluffFoldIsPricedByPosition per-hand receipt counterfactual: reads the already legalized live bet to name it; decides nothing"
+      ]
+    },
+    "assigns": {
+      "HorseDecision": [
+        1,
+        "holdemRiverBluffFoldIsPricedByPosition per-hand receipt counterfactual: the live option's action, built only for the receipt; never returned"
+      ]
+    }
+  }
+}
