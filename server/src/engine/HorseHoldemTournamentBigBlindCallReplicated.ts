@@ -11,8 +11,15 @@
  * against blind (+0.026) and 12 bb or less (+0.008) repeat and are kept). The fit kept a week's spread between shapes
  * as if it were a property of the shape.
  *
- * WHAT. The same price with the share read WITHOUT the hand-shape term: base + blind against blind + 12 bb or less,
- * from the parent's own table (no new table, no new fit). The parent's module and table are not edited: this file holds
+ * SECOND DESIGN (lead ruling Dec 24, bars nlh28/BARS-SHAPE-2.md). The first design dropped all twelve shape terms; its
+ * rehearsal showed 50 of its 52 added calls were ace-high offsuit, the one shape whose term read negative in every
+ * period looked at (Dec 4-10 -0.103; Dec 16-22 -0.050; both weeks pooled -0.081 +/- 0.040). The A-off term is KEPT,
+ * fixed at the pooled -0.081 (BIG_BLIND_CALL_A_OFF_SHAPE_TERM). Keeping it was chosen AFTER looking at the hands of
+ * Dec 4 to Dec 23: one shape picked out of twelve, so only hands from Dec 25 on are evidence for this option.
+ *
+ * WHAT. The same price with the share read without the hand-shape term for eleven shapes and with -0.081 for ace-high
+ * offsuit: base + blind against blind + 12 bb or less (+ the A-off term), the first three from the parent's own table
+ * (no new table, no new fit). The parent's module and table are not edited: this file holds
  * a copy of its price with the share handed in, and the law holds the copy to the original. Ranges, the opener's fold,
  * the 0.7 lower share, the 0.25 bb margin and the all-in rule are the parent's. Pure arithmetic, no clock, no draw.
  */
@@ -26,6 +33,7 @@ import {
   BIG_BLIND_CALL_JAM_MAX_EFF_BB,
   BIG_BLIND_CALL_LOWER_SHARE,
   BIG_BLIND_CALL_MARGIN_BB,
+  bigBlindHandShape,
   bigBlindOpenRange,
   bigBlindOpenerFold,
   type BigBlindCallSpot,
@@ -36,13 +44,27 @@ import {
 export const BIG_BLIND_CALL_SHARE_REPLICATED_OPTION =
   'holdemTournamentBigBlindCallShareIsReplicated' as const;
 
-/** The realised share without the hand-shape term: the parts of the parent's share that repeat week to week. */
-export function bigBlindReplicatedShare(group: BigBlindOpenerGroup, effBB: number): number {
+/**
+ * The one hand-shape term kept: ace-high offsuit, the pooled read of Dec 4-10 and Dec 16-22 (38,270 played calls of
+ * 1,000 Horses; raw -0.08138 +/- 0.0396). A fixed constant: never refitted for this option's grade.
+ */
+export const BIG_BLIND_CALL_A_OFF_SHAPE_TERM = -0.081;
+
+/**
+ * The realised share this option reads: the parent's base, blind against blind and 12 bb or less; no hand-shape term
+ * except ace-high offsuit (BIG_BLIND_CALL_A_OFF_SHAPE_TERM).
+ */
+export function bigBlindReplicatedShare(
+  cls: string,
+  group: BigBlindOpenerGroup,
+  effBB: number
+): number {
   const s = BIG_BLIND_CALL_SHARE;
   return (
     s.base +
     s.blindOpener[group === 'sb' ? 1 : 0] +
-    s.short[effBB <= BIG_BLIND_CALL_JAM_MAX_EFF_BB ? 1 : 0]
+    s.short[effBB <= BIG_BLIND_CALL_JAM_MAX_EFF_BB ? 1 : 0] +
+    (bigBlindHandShape(cls) === 'A-off' ? BIG_BLIND_CALL_A_OFF_SHAPE_TERM : 0)
   );
 }
 
@@ -137,9 +159,9 @@ export function priceBigBlindCallWith(
   return f !== null && Number.isFinite(f) && f > 1 ? answer(f) : chips;
 }
 
-/** The option's price: the parent's, the share read without the hand-shape term. */
+/** The option's price: the parent's, the share read with no hand-shape term but ace-high offsuit's. */
 export function priceBigBlindCallReplicated(s: BigBlindCallSpot): BigBlindCallVerdict | null {
-  return priceBigBlindCallWith(s, (_cls, group, effBB) => bigBlindReplicatedShare(group, effBB));
+  return priceBigBlindCallWith(s, bigBlindReplicatedShare);
 }
 
 /**

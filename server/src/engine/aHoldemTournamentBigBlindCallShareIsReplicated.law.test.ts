@@ -7,7 +7,8 @@
  * Why (lane lead-25 worker nlh28, 2026-12-24; root cause docs/horse-root-causes.d/
  * the-big-blind-call-share-kept-one-weeks-hand-shape-noise.md): the parent's hand-shape terms were fitted on one week
  * and do not repeat on the next (small pairs priced 1.0 +/- 0.24 bb high on Dec 16-22; across Dec 4-10 and Dec 16-22
- * the covariance of the twelve shape terms is -0.0013). The option reads the share without them.
+ * the covariance of the twelve shape terms is -0.0013). The option reads the share without them, except ace-high offsuit,
+ * kept at a fixed -0.081 (the one shape negative in every period looked at; a selection made after looking at Dec 4-23).
  */
 // The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
 // @reads-docs: docs/horse-option-switch-state.json
@@ -31,6 +32,7 @@ import {
 } from './HorseHoldemTournamentBigBlindCall.js';
 import { BIG_BLIND_CALL_SHARE } from './HorseHoldemTournamentBigBlindCall.data.js';
 import {
+  BIG_BLIND_CALL_A_OFF_SHAPE_TERM,
   BIG_BLIND_CALL_SHARE_REPLICATED_OPTION,
   bigBlindReplicatedShare,
   priceBigBlindCallReplicated,
@@ -99,16 +101,23 @@ describe('the price', () => {
       expect(priceBigBlindCallWith(s, bigBlindRealisedShare)).toEqual(priceBigBlindCall(s));
   });
 
-  it("the share it reads is the parent's without the hand-shape term, and nothing else", () => {
+  it("the share it reads is the parent's without the hand-shape term, except ace-high offsuit held at the fixed -0.081, and nothing else", () => {
+    expect(BIG_BLIND_CALL_A_OFF_SHAPE_TERM).toBe(-0.081);
+    let aOff = 0;
     for (const cls of HOLDEM_CLASSES)
       for (const group of GROUPS)
         for (const eff of [7, 12, 12.01, 25]) {
-          const term = BIG_BLIND_CALL_SHARE.shape[bigBlindHandShape(cls)];
-          expect(bigBlindReplicatedShare(group, eff)).toBeCloseTo(
-            bigBlindRealisedShare(cls, group, eff) - term,
+          const shape = bigBlindHandShape(cls);
+          const term = BIG_BLIND_CALL_SHARE.shape[shape];
+          const kept = shape === 'A-off' ? BIG_BLIND_CALL_A_OFF_SHAPE_TERM : 0;
+          if (shape === 'A-off') aOff++;
+          expect(bigBlindReplicatedShare(cls, group, eff)).toBeCloseTo(
+            bigBlindRealisedShare(cls, group, eff) - term + kept,
             12
           );
         }
+    // ace-high offsuit is 12 classes (AKo .. A2o)
+    expect(aOff).toBe(12 * GROUPS.length * 4);
     for (const s of GRID) {
       const a = priceBigBlindCall(s);
       const b = priceBigBlindCallReplicated(s);
@@ -125,9 +134,23 @@ describe('the price', () => {
   });
 
   it('ONE WAY: it never folds a hand the parent calls or moves in (the parts kept stand above the lower share in every cell), and it changes some answer', () => {
-    for (const group of GROUPS)
-      for (const eff of [5, 12, 13, 25])
-        expect(bigBlindReplicatedShare(group, eff)).toBeGreaterThan(BIG_BLIND_CALL_LOWER_SHARE);
+    // eleven shapes stand above the lower share without their term; ace-high offsuit stands at or above the parent's own
+    // share for it (the kept -0.081 is not below the parent's term), so the lower of (share, 0.7) never falls
+    expect(BIG_BLIND_CALL_A_OFF_SHAPE_TERM).toBeGreaterThanOrEqual(
+      BIG_BLIND_CALL_SHARE.shape['A-off']
+    );
+    for (const cls of HOLDEM_CLASSES)
+      for (const group of GROUPS)
+        for (const eff of [5, 12, 13, 25]) {
+          if (bigBlindHandShape(cls) === 'A-off')
+            expect(bigBlindReplicatedShare(cls, group, eff)).toBeGreaterThanOrEqual(
+              bigBlindRealisedShare(cls, group, eff)
+            );
+          else
+            expect(bigBlindReplicatedShare(cls, group, eff)).toBeGreaterThan(
+              BIG_BLIND_CALL_LOWER_SHARE
+            );
+        }
     let added = 0;
     for (const s of GRID) {
       const a = priceBigBlindCall(s);
