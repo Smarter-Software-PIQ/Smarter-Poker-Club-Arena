@@ -24,7 +24,12 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { SPIN_REVEAL, spinRevealTotalMs } from '../../src/config/spinSpec';
+import {
+  SPIN_REVEAL,
+  spinPostRevealMs,
+  spinRevealToDealMs,
+  spinRevealTotalMs,
+} from '../../src/config/spinSpec';
 import { sliceMethod, sliceEnclosingBlock } from '../helpers/sourceWindow';
 
 const strip = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
@@ -108,7 +113,12 @@ describe('the ENGINE names the moment and holds the deal', () => {
        and the hold can only ever be longer than the stamped one. */
     expect(BASE).toMatch(/holdDealingUntil\(effectiveHold\)/);
     expect(BASE).toMatch(/const effectiveHold = Math\.max\(holdUntil,/);
-    expect(BASE).toMatch(/spinRevealTotalMs\(\)/);
+    // 2026-12-22: the manager no longer sums the wheel itself (that sum was
+    // measured from the wrong anchor and drew the button after the deal). The
+    // stamped hold is the whole sequence, and the whole sequence is the reveal
+    // plus the post-reveal beats.
+    expect(BASE).toMatch(/this\.spinHoldUntil = anchor \+ spinRevealToDealMs\(\)/);
+    expect(spinRevealToDealMs()).toBe(spinRevealTotalMs() + spinPostRevealMs());
   });
 
   it('the hold is checked BEFORE dealing, not after (pauseAfterHand cannot protect the first deal)', () => {

@@ -102,7 +102,6 @@ import { TableBalancer } from '../engine/TableBalancer.js';
 import {
   SPIN_REVEAL,
   spinRevealToDealMs,
-  spinRevealTotalMs,
   spinPostRevealMs,
   SPIN_SEATS as SPEC_SPIN_SEATS,
   spinRakeRate,
@@ -152,6 +151,7 @@ import { parsePayoutStructure } from './payoutStructure.js';
 import { readTournamentPrizePool } from './tournamentPrizeContract.js';
 import { readPlayedMttLaunchProof } from './playedMttLaunchRecovery.js';
 import { secureRandomInt } from '../engine/CryptoRandom.js';
+import { spinPostRevealSchedule } from './spinPostRevealSchedule.js';
 import {
   DEFAULT_TOP_BOUNTY_PERCENT,
   resolveMysteryBountyProfile,
@@ -10053,7 +10053,7 @@ export abstract class TournamentManagerBase {
             reportError(err, 'Tournament.' + this.tournamentId.slice(0, 8) + '.spin_reveal_emit');
           }
         }
-        this.scheduleSpinPostReveal(tournament, revealAt);
+        this.scheduleSpinPostReveal(tournament, spinFirstDealHoldUntil);
         console.log(
           `[Tournament:${this.tournamentId.slice(0, 8)}] Spin reveal broadcast - ${revealMultiplier}x, holding the deal until ${new Date(holdUntil).toISOString()} (${Math.max(0, holdUntil - Date.now())}ms from now, ${this.spinRevealLagMs}ms behind the third payment)`
         );
@@ -12897,13 +12897,21 @@ export abstract class TournamentManagerBase {
    *   +CHIP_DROP   ->  spin_button  the button is drawn, at random
    *   +BUTTON_DRAW ->  the hold expires and the engine deals
    *
+   * BOTH BEATS ARE MEASURED BACK FROM THE DEAL (2026-12-22). `dealAt` is the
+   * instant the engines are held to. The beats used to be measured forward
+   * from `revealAt + spinRevealTotalMs()`; on the stamped-anchor path
+   * `revealAt` is the anchor plus the lead-in and the hold already contains
+   * the lead-in, so the draw fired 1.1 s AFTER the hold released, hand one was
+   * dealt on the lowest seat and the late draw moved the button on hand two
+   * (16 of 252 three-seat Spin starts with a person, Dec 15-22). See
+   * spinPostRevealSchedule.ts and its law.
+   *
    * The timers are fire-and-forget but every one of them re-checks that the
    * tournament is still live, because a cancelled or completed game must not
    * receive stale presentation events seconds later.
    */
-  private scheduleSpinPostReveal(tournament: any, revealAt: number): void {
-    const chipsAt = revealAt + spinRevealTotalMs();
-    const buttonAt = chipsAt + SPIN_REVEAL.CHIP_DROP_MS;
+  private scheduleSpinPostReveal(tournament: any, dealAt: number): void {
+    const { chipsAt, buttonAt } = spinPostRevealSchedule(dealAt);
     const stillLive = () => this.isRunning() && this.tableEngines.size > 0;
     /**
      * D3: the same instant start() holds dealing until. Beats 1 and 2 are part
@@ -12912,7 +12920,7 @@ export abstract class TournamentManagerBase {
      * sequence rather than discovering it in a state diff. After this instant
      * the felt itself tells the story and the hub drops both.
      */
-    const replayUntil = revealAt + spinRevealToDealMs();
+    const replayUntil = dealAt;
 
     const later = (whenMs: number, fn: () => Promise<void>) => {
       const delay = Math.max(0, whenMs - Date.now());
@@ -12973,7 +12981,18 @@ export abstract class TournamentManagerBase {
            * players are horses — it belongs on the same generator as the deck.
            */
           const seat = seats[secureRandomInt(seats.length)];
-          engine.setFirstButtonSeat(seat);
+          if (engine.setFirstButtonSeat(seat) === false) {
+            // The table has already dealt a hand: a first button cannot be
+            // drawn after it. Nothing is stored, persisted or announced; the
+            // felt already shows the button the first hand really had.
+            reportError(
+              new Error(
+                `Spin first button drawn after the first deal on table ${tableId.slice(0, 8)}`
+              ),
+              'Tournament.' + this.tournamentId.slice(0, 8) + '.spin_button_drawn_after_first_deal'
+            );
+            continue;
+          }
           /**
            * PERSISTED, BECAUSE A RESTART MUST NOT UNDO THE DRAW (2026-08-27).
            *

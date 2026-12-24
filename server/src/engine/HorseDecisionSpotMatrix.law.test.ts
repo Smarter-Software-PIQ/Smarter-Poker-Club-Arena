@@ -82,8 +82,9 @@
  *     all_in, and all_in there is the call;
  *   - on a capped fixed-limit street the menu is fold, call and all_in, and
  *     all_in executes as the call, leaving the rest of the stack behind;
- *   - heads-up against a shorter stack that is all-in, the menu still offers
- *     raise and all_in to the deep stack, although nobody is left to answer.
+ *   - heads-up against a shorter stack that is all-in, the menu is fold and
+ *     call: nobody is left to answer a raise (fixed limit 2026-11-15, every
+ *     structure 2026-12-22, ARaiseNobodyCanAnswerIsTheCall.law.test.ts).
  *
  * Upgrade 07 is required, exactly once, on every tournament decision. The
  * former known gap (last describe block: the pot-limit and fixed-limit
@@ -704,13 +705,13 @@ async function runSpot(
       'fixture: not first to act'
     );
   } else if (spec.kind === 'facing') {
-    // 2026-11-15: a fixed-limit menu no longer offers a raise when every other
-    // live player is all in, because nobody is left to answer it
-    // (AFixedLimitMenuOffersWhatItExecutes.law.test.ts). The deep Horse facing
+    // A menu does not offer a raise when every other live player is all in,
+    // because nobody is left to answer it (fixed limit since 2026-11-15,
+    // AFixedLimitMenuOffersWhatItExecutes.law.test.ts; every structure since
+    // 2026-12-22, ARaiseNobodyCanAnswerIsTheCall.law.test.ts). The deep Horse facing
     // the short shove on fixed limit is offered fold and call (and the all_in
     // button, which wagers to the ceiling and has its excess returned).
-    const nobodyCanAnswer =
-      structure === 'fixed_limit' && others.length > 0 && others.every((p) => p.is_all_in);
+    const nobodyCanAnswer = others.length > 0 && others.every((p) => p.is_all_in);
     owe(
       toCall > 0 &&
         (nobodyCanAnswer

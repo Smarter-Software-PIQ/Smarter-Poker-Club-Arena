@@ -25,6 +25,10 @@ import './maintenanceBreakDialog.css';
 export interface MaintenanceBreakDialogOptions {
   /** Tournament name shown in the console eyebrow when known. */
   tournamentName?: string | null;
+  /** Invoked when the player taps the primary CTA after the break ends. */
+  onRetry?: () => void | Promise<void>;
+  /** Optional custom Title Case label for the post-break primary CTA. */
+  retryLabel?: string;
 }
 
 interface ActiveDialog {
@@ -99,6 +103,8 @@ export function MaintenanceBreakDialogHost() {
     <MaintenanceBreakDialogBody
       id={active.id}
       tournamentName={active.opts.tournamentName}
+      onRetry={active.opts.onRetry}
+      retryLabel={active.opts.retryLabel}
       cardRef={cardRef}
       onClose={close}
     />
@@ -108,16 +114,21 @@ export function MaintenanceBreakDialogHost() {
 function MaintenanceBreakDialogBody({
   id,
   tournamentName,
+  onRetry,
+  retryLabel,
   cardRef,
   onClose,
 }: {
   id: number;
   tournamentName?: string | null;
+  onRetry?: () => void | Promise<void>;
+  retryLabel?: string;
   cardRef: React.RefObject<HTMLDivElement | null>;
   onClose: () => void;
 }) {
   const { freeze, secondsLeft } = useEntryFreeze();
-  const isOpenNow = !freeze.frozen;
+  const countdownReachedZero = freeze.frozen && freeze.endsAtMs !== null && secondsLeft === null;
+  const isOpenNow = !freeze.frozen || countdownReachedZero;
   const hasTimer = freeze.frozen && secondsLeft !== null;
   const clock = hasTimer ? formatClock(secondsLeft) : null;
 
@@ -128,10 +139,21 @@ function MaintenanceBreakDialogBody({
       : 'We Are On A Short Maintenance Break';
 
   const copy = isOpenNow
-    ? 'Registration Is Open Now. Close This Notice To Enter.'
+    ? onRetry
+      ? 'Registration Is Open Now. Tap Below To Enter.'
+      : 'Registration Is Open Now. Close This Notice To Enter.'
     : hasTimer
       ? 'Your Chips And Seats Are Safe. You Can Register Again When The Timer Ends.'
       : 'Your Chips And Seats Are Safe. Registration Will Reopen Shortly.';
+
+  const primaryLabel = isOpenNow ? retryLabel || 'Break Over, Enter Now' : 'Got It';
+
+  const handlePrimaryClick = () => {
+    onClose();
+    if (isOpenNow && onRetry) {
+      void onRetry();
+    }
+  };
 
   return (
     <div
@@ -140,7 +162,7 @@ function MaintenanceBreakDialogBody({
       onClick={onClose}
     >
       <div
-        className="maint-break-dialog-modal"
+        className={`maint-break-dialog-modal${isOpenNow ? ' maint-break-dialog-modal--ready' : ''}`}
         ref={cardRef}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
@@ -159,9 +181,9 @@ function MaintenanceBreakDialogBody({
           pillInk={isOpenNow ? 'blue' : 'gold'}
           plates={{
             primary: {
-              label: isOpenNow ? 'Register Now' : 'Got It',
+              label: primaryLabel,
               ink: 'white',
-              onClick: onClose,
+              onClick: handlePrimaryClick,
             },
           }}
         >

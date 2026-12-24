@@ -57,6 +57,7 @@ import {
   corpusDigest,
   playCorpus,
 } from './HorseOmahaTournamentPressureCorpus.test-support.js';
+import { dealWithTheMenuBeforeNobodyCanAnswer } from './menuBeforeNobodyCanAnswer.test-support.js';
 
 const BUBBLE = [40, 25, 18, 10, 7];
 
@@ -103,6 +104,9 @@ function spot(
     ...extra,
   };
 }
+
+// The recorded spots were dealt before a raise nobody can answer left the menu (2026-12-22): held out here only.
+dealWithTheMenuBeforeNobodyCanAnswer();
 
 describe('V53 pot-limit risk and price arithmetic', () => {
   it('refuses a missing local opponent identity instead of duplicating its stack', () => {
