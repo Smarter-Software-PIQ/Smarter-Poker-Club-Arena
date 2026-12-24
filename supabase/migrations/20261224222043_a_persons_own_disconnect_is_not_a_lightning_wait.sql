@@ -105,6 +105,16 @@ BEGIN
 END
 $edit$;
 
+-- What this leaves installed, for the next migration that pins it.
+DO $post$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_cash_lightning_experience_rollup(integer)'::regprocedure))
+       IS DISTINCT FROM 'c5f0509e4499a9b2c172e04072f03af5' THEN
+    RAISE EXCEPTION 'lightning_wait_postimage_changed' USING ERRCODE = '55000';
+  END IF;
+END
+$post$;
+
 -- Both functions run once before COMMIT, and are undone.
 -- @probe-for: public.fn_cash_lightning_excused_ms
 DO $probe$
