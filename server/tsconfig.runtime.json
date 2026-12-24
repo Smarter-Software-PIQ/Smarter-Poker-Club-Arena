@@ -3,6 +3,8 @@
   "compilerOptions": {
     "declaration": false,
     "declarationMap": false,
+    "sourceMap": false,
+    "removeComments": true,
     "isolatedModules": true
   },
   "exclude": [

@@ -67,11 +67,25 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
   onPlayDiamonds,
 }) => {
   const dialogRef = useFocusTrap(isOpen, '#rebuy-modal-title');
+  const submittingRef = React.useRef(false);
+  const [optimisticSubmitting, setOptimisticSubmitting] = React.useState(false);
+  const prevProcessingRef = React.useRef(isProcessing);
+  React.useEffect(() => {
+    if (!isOpen) {
+      submittingRef.current = false;
+      setOptimisticSubmitting(false);
+    } else if (prevProcessingRef.current && !isProcessing) {
+      submittingRef.current = false;
+      setOptimisticSubmitting(false);
+    }
+    prevProcessingRef.current = isProcessing;
+  }, [isOpen, isProcessing]);
+  const effectiveProcessing = isProcessing || optimisticSubmitting;
   const dismiss = () => {
-    if (isProcessing || purchaseUnconfirmed) return;
+    if (effectiveProcessing || submittingRef.current || purchaseUnconfirmed) return;
     onClose();
   };
-  useDialogEscape(isOpen, dismiss, false, isProcessing || purchaseUnconfirmed);
+  useDialogEscape(isOpen, dismiss, false, effectiveProcessing || purchaseUnconfirmed);
   if (!isOpen) return null;
 
   // The advertised total is whole, but its prize/fee split is cent-accurate.
@@ -85,7 +99,7 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
   const canAfford =
     fundingUnit !== null && (balanceUnknown || (walletBalance as number) >= totalCost);
   const canConfirm = purchaseUnconfirmed || canAfford;
-  const primaryLabel = isProcessing
+  const primaryLabel = effectiveProcessing
     ? 'Working'
     : purchaseUnconfirmed
       ? 'Retry Confirmation'
@@ -102,7 +116,7 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="rebuy-modal-title"
-        aria-busy={isProcessing || undefined}
+        aria-busy={effectiveProcessing || undefined}
       >
         <PurchaseConsole
           title="Rebuy Available"
@@ -112,7 +126,7 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
             <>
               <strong>
                 <PurchaseText>
-                  {isProcessing
+                  {effectiveProcessing
                     ? 'Working'
                     : purchaseUnconfirmed
                       ? 'Pending'
@@ -155,20 +169,41 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
           secondary={{
             label: 'Decline',
             onClick: dismiss,
-            disabled: isProcessing || purchaseUnconfirmed,
+            disabled: effectiveProcessing || purchaseUnconfirmed,
             'aria-label': 'Decline Rebuy',
           }}
           primary={{
             label: primaryLabel,
             onClick: () => {
-              if (!canConfirm || isProcessing) return;
+              if (!canConfirm || effectiveProcessing || submittingRef.current) return;
+              submittingRef.current = true;
+              setOptimisticSubmitting(true);
               soundService.playBuyInConfirm();
-              onConfirm();
+              try {
+                const res = onConfirm() as unknown;
+                if (res && typeof (res as Promise<unknown>).finally === 'function') {
+                  void (res as Promise<unknown>).finally(() => {
+                    submittingRef.current = false;
+                    setOptimisticSubmitting(false);
+                  });
+                } else if (!isProcessing) {
+                  queueMicrotask(() => {
+                    if (!prevProcessingRef.current) {
+                      submittingRef.current = false;
+                      setOptimisticSubmitting(false);
+                    }
+                  });
+                }
+              } catch (err) {
+                submittingRef.current = false;
+                setOptimisticSubmitting(false);
+                throw err;
+              }
             },
-            disabled: !canConfirm || isProcessing,
+            disabled: !canConfirm || effectiveProcessing,
           }}
           onClose={dismiss}
-          closeDisabled={isProcessing || purchaseUnconfirmed}
+          closeDisabled={effectiveProcessing || purchaseUnconfirmed}
           messages={
             <>
               {errorMessage && <p role="alert">{formatEntryRefusalCopy(errorMessage)}</p>}
@@ -184,7 +219,7 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
               {!canAfford && arenaAsset === 'chips' && onPlayDiamonds && (
                 <DiamondsToChipsButton
                   clubId={diamondGamesClubId}
-                  enabled={isOpen && !isProcessing}
+                  enabled={isOpen && !effectiveProcessing}
                   size="compact"
                   onGo={onPlayDiamonds}
                 />
