@@ -74,7 +74,8 @@ import {
 import type { HorsePublicMemoryDomain } from '../HorsePublicMemoryDomain.js';
 
 const TABLE: HorsePublicMemoryDomain = { version: 1, speed: 'table', ante: 'none' };
-const NOW = Date.now();
+/** the boot: a fixed time (tests/server-test-determinism) */
+const NOW = Date.UTC(2026, 11, 23, 18);
 const MINUTE = 60_000;
 const VARIANT_KEY = 'nlh|cash|short';
 const CARDS = {
