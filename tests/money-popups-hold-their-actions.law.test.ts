@@ -146,7 +146,8 @@ describe('money popups hold their actions', () => {
   });
 
   it.each([
-    ['src/components/wallet/CashoutRequestModal.tsx', 'cashout-modal', 1],
+    // Request Cashout left this list on 2026-12-24: it is a page now, held by
+    // tests/request-cashout-is-a-page.law.test.ts.
     ['src/components/wallet/DepositWithdrawModal.tsx', 'modal', 1],
     ['src/components/wallet/ChipMintModal.tsx', 'cmm-panel', 1],
     ['src/components/wallet/DisputeSubmitModal.tsx', 'modal', 1],
