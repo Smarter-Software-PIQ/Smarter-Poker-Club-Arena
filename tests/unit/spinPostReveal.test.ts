@@ -37,6 +37,7 @@ const read = (p: string) => readFileSync(resolve(__dirname, '../../', p), 'utf8'
 const MANAGER = strip(read('server/src/tournament/TournamentManagerBase.ts'));
 const DEALING = strip(read('server/src/engine/ServerTableEngineDealing.ts'));
 const ENGINE = strip(read('server/src/engine/ServerTableEngineBase.ts'));
+const SCHEDULE = strip(read('server/src/tournament/spinPostRevealSchedule.ts'));
 
 describe('the hold covers the whole sequence, not just the wheel', () => {
   it('deal time is the reveal PLUS the chip drop and the button draw', () => {
@@ -123,12 +124,15 @@ describe('the wheel never owns stack state', () => {
 
 describe('the three beats, in order, each announced', () => {
   it('chips land when the reveal ends', () => {
-    expect(MANAGER).toMatch(/const chipsAt = revealAt \+ spinRevealTotalMs\(\)/);
+    // 2026-12-22: both beats are measured back from the deal instant
+    // (spinPostRevealSchedule); the forward sum drew the button after the hold.
+    expect(MANAGER).toMatch(/const \{ chipsAt, buttonAt \} = spinPostRevealSchedule\(dealAt\)/);
+    expect(SCHEDULE).toMatch(/chipsAt: dealAtMs - spinPostRevealMs\(\)/);
     expect(MANAGER).toMatch(/type: 'spin_chips'/);
   });
 
   it('the button is drawn one chip-drop later', () => {
-    expect(MANAGER).toMatch(/const buttonAt = chipsAt \+ SPIN_REVEAL\.CHIP_DROP_MS/);
+    expect(SCHEDULE).toMatch(/buttonAt: dealAtMs - SPIN_REVEAL\.BUTTON_DRAW_MS/);
     expect(MANAGER).toMatch(/type: 'spin_button'/);
   });
 

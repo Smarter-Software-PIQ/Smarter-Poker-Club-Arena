@@ -738,48 +738,6 @@ const DiamondGamesService = {
     };
   },
 
-  /** The drop: idempotent on the commit, so a lost response replays the same ball. */
-  async plinkoDrop(
-    clubId: string,
-    commitId: string,
-    clientSeed: string,
-    tableVersion: number,
-    betDiamonds: number
-  ): Promise<PlinkoDrop> {
-    const { data, error } = await supabase.rpc('fn_plinko_drop', {
-      p_club_id: clubId,
-      p_commit_id: commitId,
-      p_client_seed: clientSeed,
-      p_table_version: tableVersion,
-      p_bet_diamonds: betDiamonds,
-    });
-    if (error) throw error;
-    const drop = normaliseDrop(rec(data));
-    if (drop.ok) safeInvalidateOwnProfile();
-    return drop;
-  },
-
-  /** Start a round: the bet is taken, the crash point sealed, the payout reserved. */
-  async crashStart(
-    clubId: string,
-    commitId: string,
-    clientSeed: string,
-    betDiamonds: number,
-    autoCashoutCents: number | null
-  ): Promise<CrashRound> {
-    const { data, error } = await supabase.rpc('fn_crash_start', {
-      p_club_id: clubId,
-      p_commit_id: commitId,
-      p_client_seed: clientSeed,
-      p_bet_diamonds: betDiamonds,
-      p_auto_cashout_cents: autoCashoutCents,
-    });
-    if (error) throw error;
-    const round = normaliseCrash(rec(data));
-    if (round.ok) safeInvalidateOwnProfile();
-    return round;
-  },
-
   /**
    * A tick reads server state. New manual cash-outs bind the displayed hundredth;
    * the server still owns crash, cap, automatic targets and wallet settlement.

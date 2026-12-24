@@ -4,8 +4,11 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-16T11:45:00Z
-# active: 208
+# active: 207
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
+# 2026-12-23: 208 -> 207. lightning-prime-time-live-alert-5m retired by migration
+# 20261223173500: Lightning pools are internal and are never announced to players
+# (Dan, 2026-12-23).
 # 2026-12-23: 207 -> 208. diamond-spins-unplayed-games-24h (2-59/10 * * * *) scheduled by
 # migration 20261223021500. It is the owner's rule itself (Dan, 2026-12-22: an unplayed
 # Diamond Spins game ends by itself after 24 hours), not compensation for another path.
@@ -473,7 +476,6 @@ lightning-experience-rollup-5m	3-58/5 * * * *
 lightning-morning-digest-daily	18 14 * * *
 lightning-orphan-session-reap-15m	4,19,34,49 * * * *
 lightning-prime-time-check-5m	0-55/5 * * * *
-lightning-prime-time-live-alert-5m	*/5 14-17,21-23 * * *
 managed-game-schedules-minute	* * * * *
 monthly-club-pnl	15 * 1-7 * *
 pgrst-reload-watchdog	6,21,36,51 * * * *
@@ -515,7 +517,7 @@ spin_chip_conservation_hourly	49 * * * *
 spin_fairness_check_hourly	44 * * * *
 spin_unpaid_check	27 * * * *
 tournament_rake_settlement_check_hourly	11 * * * *
-tourney_money_conservation_deep_daily	25 3 * * *
+tourney_money_conservation_deep_daily	26 11 * * *
 tourney_money_conservation_hourly	12 * * * *
 tourney_payout_sweep_detect_daily	11 6 * * *
 training_leaderboard_refresh_every_5m	7-57/10 * * * *

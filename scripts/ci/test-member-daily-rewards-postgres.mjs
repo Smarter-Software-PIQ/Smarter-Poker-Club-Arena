@@ -736,3 +736,7 @@ try {
 }
 // The combined activity cap (20261223065439) installs on top of the terms, in its own scratch database.
 await import('./test-diamond-activity-cap-postgres.mjs');
+// Streak protection (20261223120522) installs on top of both, in its own scratch database.
+await import('./test-streak-protection-postgres.mjs');
+// The report that judges these payments reads the same terms, in its own scratch database.
+await import('./test-reward-report-reads-the-terms-postgres.mjs');

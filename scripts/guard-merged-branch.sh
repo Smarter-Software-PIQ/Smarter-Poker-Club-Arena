@@ -250,12 +250,20 @@ try {
     echo "[merged-branch guard] BLOCKED: GitHub did not identify the trusted destination repository." >&2
     exit 1
   fi
-  SLUG="$RESOLVED"
-  HEAD_OWNER="${SLUG%%/*}"
+  HEAD_OWNER="${RESOLVED%%/*}"
 
-  RESP="$(GH_PAGER=cat gh api -X GET "repos/$SLUG/pulls" \
-    -f "head=$HEAD_OWNER:$BRANCH" -f state=all -F per_page=100 \
-    2>/dev/null || true)"
+  # A cloud session attached under the old owner name is refused the current one,
+  # although both are this repository (its immutable ID was just checked). So a
+  # refused read is asked once more under the name this remote was given; only
+  # the head filter needs the current owner. Refused twice still blocks.
+  RESP=""
+  for READ_SLUG in "$RESOLVED" "$SLUG"; do
+    if RESP="$(GH_PAGER=cat gh api -X GET "repos/$READ_SLUG/pulls" \
+      -f "head=$HEAD_OWNER:$BRANCH" -f state=all -F per_page=100 2>/dev/null)"; then
+      break
+    fi
+    RESP=""
+  done
 
   if [[ -z "$RESP" ]]; then
     echo "[merged-branch guard] BLOCKED: GitHub CLI did not provide an authenticated verdict for '$BRANCH'." >&2

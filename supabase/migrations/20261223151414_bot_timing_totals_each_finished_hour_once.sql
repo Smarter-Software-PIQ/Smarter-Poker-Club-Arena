@@ -275,6 +275,19 @@ GRANT EXECUTE ON FUNCTION public.detect_bot_timing_v2(timestamptz, timestamptz, 
 
 ALTER FUNCTION public.detect_bot_timing_v1(timestamptz, timestamptz, integer) VOLATILE;
 
+DO $postimage$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.detect_bot_timing_v2(timestamp with time zone,timestamp with time zone,integer)', '71259bcf0b43098e6b33b4405de176df')
+  ) AS installed(signature, pin) LOOP
+    IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pin THEN
+      RAISE EXCEPTION 'bot_timing_post_image_mismatch: % is %',
+        r.signature, md5(pg_get_functiondef(r.signature::regprocedure)) USING ERRCODE = '55000';
+    END IF;
+  END LOOP;
+END $postimage$;
+
 -- Every body executes against real hand_history rows before COMMIT and unwinds cleanly.
 -- @probe-for: public.detect_bot_timing_v2
 -- @probe-for: smarter_private.fn_bot_timing_read

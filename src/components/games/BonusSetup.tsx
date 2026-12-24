@@ -1,3 +1,4 @@
+import { ceilingLabel } from '../../utils/sealedGame';
 import { useRef, useState } from 'react';
 import {
   plinkoAllocations,
@@ -15,9 +16,12 @@ import styles from './BonusSetup.module.css';
 /** The sentence a player reads before Start: what the game pays whatever happens. */
 export function guaranteeCopy(
   game: DiamondBonusGame,
-  guarantee: Pick<BonusGuarantee, 'guarantee' | 'minimumPayoutChips'>
+  guarantee: Pick<BonusGuarantee, 'guarantee' | 'minimumPayoutChips' | 'sealed'>
 ): string | null {
   const chips = `${gameChips(guarantee.minimumPayoutChips)} Chips`;
+  // Wheel contract 7: the ceiling is this game's own, sealed when it was won.
+  if (guarantee.sealed)
+    return `Pays At Least ${chips}, Up To ${ceilingLabel(guarantee.sealed.ceilingCents)} Your Entry.`;
   if (guarantee.guarantee === 'super') {
     const ending = {
       plinko: 'Even If Every Drop Lands Low',

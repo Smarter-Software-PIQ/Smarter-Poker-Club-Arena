@@ -177,6 +177,7 @@ function countAwardGroups(
 }
 import { collectNitEvictions } from '../services/supabase/nitGame.js';
 import { pinEngineRuntimeSettings } from './runtimeSettings/index.js';
+import { unpackRuntimeSettings } from './runtimeSettings/packed.js';
 
 /** One pre-allocation's settled outcome: a number, an F06 failure, or nothing. */
 type PreparedHandNumberOutcome =
@@ -2107,7 +2108,20 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    */
   protected async waitOneDealHoldSlice(): Promise<void> {
     this.setLoopPhase('spin_reveal_hold');
+    const sliceStartMs = Date.now();
     await this.sleep(Math.max(0, Math.min(this.dealHoldUntilMs - Date.now(), 1000)));
+    const waitedSliceMs = Math.max(0, Date.now() - sliceStartMs);
+    if (
+      waitedSliceMs > 0 &&
+      (this.handsDealtThisSession > 0 ||
+        this.handCount > 0 ||
+        this.activeTournamentRuleHoldKind !== null)
+    ) {
+      this.recordObservedRuleHold(
+        this.activeTournamentRuleHoldKind ?? this.resolveCurrentRuleHoldKind(),
+        waitedSliceMs
+      );
+    }
     if (!this.lifecycleCanMutate()) return;
     this.markProgress();
   }
@@ -4419,6 +4433,21 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         `table:${this.tableId}`,
         String(handNumber)
       );
+      if (this.pendingRuleHoldMs > 0 && this.pendingRuleHoldKind !== null) {
+        if (this.pendingPriorHandCadence === null && handNumber > 1) {
+          this.pendingPriorHandCadence = {
+            hold_ms: 0,
+            rest_ms: 1500,
+            rebuy_pause_ms: 0,
+            rule_hold_kind: this.pendingRuleHoldKind,
+            rule_hold_ms: Math.round(this.pendingRuleHoldMs),
+          };
+          this.currentHandCadence = this.pendingPriorHandCadence;
+        } else if (this.pendingPriorHandCadence !== null) {
+          this.pendingPriorHandCadence.rule_hold_kind = this.pendingRuleHoldKind;
+          this.pendingPriorHandCadence.rule_hold_ms = Math.round(this.pendingRuleHoldMs);
+        }
+      }
       this.currentHandHoleCards.clear();
       this.currentHandWentToFlop = false;
       this.currentHandPotSize = 0;
@@ -4596,7 +4625,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // A DRAWN first button (Spins) wins over the default, once, and only if
       // that seat is still occupied. Everything after hand one rotates normally.
       const drawnButton = this.forcedFirstButtonSeat;
-      const drawnIsSeated = drawnButton !== null && sortedSeats.includes(drawnButton);
+      // A drawn button is a FIRST button: it never beats a rotation that
+      // already has one (a late Spin draw moved hand two, 2026-12-22).
+      const drawnIsSeated =
+        drawnButton !== null && prevButtonSeat <= 0 && sortedSeats.includes(drawnButton);
       /**
        * THE FIRST BUTTON AT A TWO-HANDED TABLE IS DRAWN (2026-08-31, Phase 2.1).
        *
@@ -5864,6 +5896,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         } else if (this.running) {
           this.killForRestart('retained_original_start_unproven');
         }
+      } else if (!handStarted && this.running && unstartedCause === 'prepared_original_refused') {
+        // Another write of this table is still out, so the refused hand cannot
+        // be released here, and nothing later would: a table that kept it is
+        // never between hands again. A successor generation rebuilds it now
+        // instead of the pause reaper ten minutes later (alert 463456).
+        this.killForRestart('retained_original_start_unproven');
       }
       // A reserved number abandoned before start is not a completed boundary.
       // Keep parked banks bound to the last real hand, including every pause
@@ -6041,7 +6079,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     for (const [key, value] of Object.entries(fields)) {
       if (!key.startsWith('currentHand') || !Object.prototype.hasOwnProperty.call(self, key))
         throw new Error('Original Hand Capture Field Is Invalid');
-      self[key] = structuredClone(value);
+      self[key] =
+        key === 'currentHandRuntimeSettings'
+          ? unpackRuntimeSettings(value)
+          : structuredClone(value);
     }
     this.handCount = Number(original.original.hand_number);
     const controller = HandController.fromRecoveryState(
@@ -6795,6 +6836,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                   }
                 : {}),
               wrapBatchDispatch: (run) => this.withHoleCardBatchScope(run),
+              midHandCoalesceMs: 18,
+              shouldCoalesceMidHand: () =>
+                Array.isArray(this.seatedPlayers) &&
+                this.seatedPlayers.some((p) => p.is_horse === true),
             }
           );
         };
@@ -6812,6 +6857,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             attempt.started = true;
             this.handsDealtThisSession++;
             this.pendingPriorHandCadence = null;
+            this.clearConsumedRuleHold();
             this.weeklyPayoutStartedController = controllerForHand;
             this.retainedPreparedOriginalController = null;
             this.endParkedBetweenHands();

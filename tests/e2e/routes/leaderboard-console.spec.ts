@@ -5,6 +5,7 @@ import {
   waitForLeaderboardEntryMotion,
 } from '../support/leaderboardMotion';
 import { HeldRouteLifecycle } from '../support/heldRouteLifecycle';
+import { leaderboardMetricLabel } from '../../../src/utils/leaderboardMetrics';
 
 // Read-only production coverage. The post-deploy workflow already runs routes/.
 // Never publish a program or invoke settlement against a real account here.
@@ -142,7 +143,9 @@ for (const width of [375, 393, 430, 1440]) {
     });
     const firstReadyMs = Date.now() - started;
     // The normal page heading is visible before reading the loading timeline.
-    await expect(board.getByRole('heading', { name: 'Leaderboards', level: 1 })).toBeVisible();
+    await expect(
+      board.getByRole('heading', { name: 'Club Arena Leaderboard', level: 1 })
+    ).toBeVisible();
     const firstLoad = await page.evaluate(() => {
       const navigation = performance.getEntriesByType('navigation')[0] as
         | PerformanceNavigationTiming
@@ -207,7 +210,9 @@ for (const width of [375, 393, 430, 1440]) {
     expect(firstLoad.leaderboardChunks.map(([name]) => name).join(' ')).toMatch(/LeaderboardPage-/);
     await expect(board.locator('.sc')).toHaveCount(0);
     await expect(board.locator('.club-page-section')).toHaveCount(1);
-    await expect(board.getByRole('heading', { name: 'Leaderboards', level: 1 })).toBeAttached();
+    await expect(
+      board.getByRole('heading', { name: 'Club Arena Leaderboard', level: 1 })
+    ).toBeAttached();
     // Scope is a saved player preference. The two-view keyboard contract
     // belongs to My Clubs; Global intentionally exposes only Rankings.
     // Make this a real preference transition even during saved-state hydration.
@@ -347,7 +352,10 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
   // Bind each document to the metric named by this cache key. A published
   // club prize plan may legitimately default the board to another metric.
   const selectProfit = async () => {
-    const profit = board.getByRole('button', { name: 'Profit', exact: true });
+    const profit = board.getByRole('button', {
+      name: leaderboardMetricLabel('profit'),
+      exact: true,
+    });
     await profit.click();
     await expect(profit).toHaveAttribute('aria-pressed', 'true');
   };
