@@ -18,6 +18,8 @@ MIGRATION = ROOT/'supabase/migrations/20261116195541_club_arena_terms_acceptance
 REVISION = '2026-11-16-87a8e57589a09136'
 OVERLAP = ROOT/'supabase/migrations/20261223111445_a_terms_change_never_locks_players_out.sql'
 NEXT = '2026-12-23-18f2aacce0a36ac0'
+DECEMBER_24 = ROOT/'supabase/migrations/20261224103524_the_terms_the_next_client_sends_are_accepted_before_it_ships.sql'
+LATEST = '2026-12-24-8dec828dc0465029'
 A = 'aaaaaaaa-1111-2222-3333-444444444444'
 B = 'bbbbbbbb-1111-2222-3333-444444444444'
 parser = argparse.ArgumentParser(description=__doc__)
@@ -129,6 +131,15 @@ INSERT INTO public.profiles VALUES('{A}','2026-11-16T19:00:00Z','First'),('{B}',
     check('the newer acceptance is still recorded', one(f"SELECT club_arena_tos_revision FROM public.profiles WHERE id='{A}'"), NEXT)
     unknown = query(rpc(revision='old-terms'), check=False)
     check('an unknown revision is still refused', unknown.returncode != 0 and '22023' in unknown.stderr, True)
+    # 2026-12-24: the same change again, one revision later.
+    query(f"UPDATE public.profiles SET club_arena_tos_revision=NULL WHERE id='{A}'")
+    early = query(rpc(revision=LATEST), check=False)
+    check('before the change the next client would be refused', early.returncode != 0 and '22023' in early.stderr, True)
+    query(DECEMBER_24.read_text())
+    check('the published client is still accepted', json.loads(one(rpc(revision=NEXT)))['termsRevision'], NEXT)
+    check('the next client is accepted before it ships', json.loads(one(rpc(revision=LATEST)))['termsRevision'], LATEST)
+    stale = query(rpc(revision=NEXT), check=False)
+    check('a tab on the published client cannot replace the newer acceptance', stale.returncode != 0 and '22023' in stale.stderr, True)
     completed = True
 finally:
     (args.output/'RESULTS.json').write_text(json.dumps({'status': 'passed' if completed else 'failed', 'production_mutations': False, 'checks': results}, indent=2)+'\n')
