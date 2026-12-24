@@ -38,3 +38,7 @@ Flag-off: see the pull request (scripts/ops/horse-flag-off-check.sh origin/main 
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer fb71286dad8; source placed verdict-only; arm P vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 1; unchanged 2696; unjudged 1; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm P vs off; replayed 2697 of 2697
 - Note (2026-12-01): arm P is this option alone on the live switch rows of 2026-12-01 05:3xZ (seeds 1, 7, 42; plo-lead7-01TLQer8/l12-value/aud/rows.rf.txt); resized 1 and 3 raises the verdict-only scorer does not judge. The rows say almost nothing: the option moves prices that the owner rules then bound. In the memory-on real-node replay of the people-present facing-wager decisions of Nov 24 to Dec 1 it changes 3 of 2,903 (PLO5 flop: call to raise 2 on tables, all-in to pot raise 1 on Lightning), judged by realised results only (n too small).
+
+## Off Status
+
+- Off status: dead. Its price and the realised result of the same raises disagree, and it changes 3 decisions facing a person in 7 days.

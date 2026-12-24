@@ -33,3 +33,7 @@ Measured before the build, not a grade: the plain sum predicts people's next act
 ## Grade
 
 Replay for prediction and chips (`horse-memory-replay.ts --entry-floor <floor hands>`: an arm with the option on reads it through the live worker's own function), one live boot for the invariant and cost. Bars O1 to O6 of BARS-ONE.md.
+
+## Off Status
+
+- Off status: booked 2026-12-26. membug25/job/RUN-GRADE.sh.

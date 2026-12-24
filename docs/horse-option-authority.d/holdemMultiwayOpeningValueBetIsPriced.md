@@ -99,3 +99,7 @@ The heads-up value option failed its league grade because the opposing Horse rai
 ## Replay
 
 - Replay: NOT RUN (the committed scorer has no adapter for the daily NLH cash audit decisions.csv; the lane harness replay.mts with score.py is recorded in Grades)
+
+## Off Status
+
+- Off status: dead. Its real-hand replay broke more than it fixed (0 fixed, 4 newly wrong), and the league showed no gain.

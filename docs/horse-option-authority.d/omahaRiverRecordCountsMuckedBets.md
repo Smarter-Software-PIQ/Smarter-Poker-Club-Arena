@@ -47,3 +47,7 @@ Cost law (anOmahaRiverRecordMuckedBetsIsFast): on / off ratio 0.98 with telemetr
 - **No effect in production today.** HandController's reveal rules table the final round's last aggressor first and every hand whose last river decision was a call, so a called river bet cannot be mucked. The bluffer this option beats exists only in the grading harness. The option makes the river record right if the show rule ever changes, and it removes a false leak from the grade; it does not change a single decision against a real player today. Switching it on is safe and is not a fix that players will feel.
 - For the same reason the value-only bettor, the people-calibrated responder, the real-node replay and the audited replay cannot diverge: none of those opponents ever mucks a called river bet. The value-only probe (PLO4, seed 211, 8,000 deals) read 0.00 with 0 divergent deals; the remaining probe cards are recorded in the lane's BUILD.md.
 - What remains exposed on the river is the price itself, not the record: against a stranger the Horses fold 52-53% of rivers to a 0.8-pot bet against a 44% break-even (+4.9 +/- 2.7 bb per river bet in PLO4, +6.4 +/- 2.7 in PLO5), because people's measured river bets are value-heavy. Over a whole three-street line that does not pay (see above), and the record closes it inside about 20 lines.
+
+## Off Status
+
+- Off status: dead. No effect in production: the engine tables every called river bettor, so the record it reads is empty for every real player.

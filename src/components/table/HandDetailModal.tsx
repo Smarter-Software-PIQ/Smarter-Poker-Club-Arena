@@ -1415,7 +1415,7 @@ export function HandDetailModal({
             <button
               type="button"
               aria-label="Share Hand"
-              disabled={!onShare}
+              disabled={!onShare || hand.replay.logLocked === true}
               onClick={() => onShare?.(hand)}
             >
               Share
@@ -1424,7 +1424,7 @@ export function HandDetailModal({
               type="button"
               aria-label="Video Replay"
               title="Video Replay"
-              disabled={!onReplay}
+              disabled={!onReplay || hand.replay.logLocked === true}
               onClick={() => onReplay?.(hand)}
             >
               Replay

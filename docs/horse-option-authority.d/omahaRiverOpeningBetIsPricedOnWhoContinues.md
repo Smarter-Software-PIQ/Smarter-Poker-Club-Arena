@@ -57,3 +57,7 @@ No hand category, no fixed frequency, no random draw, no account, name or person
 - Refit: `node scripts/ops/horse-measured-table-refit.mjs --table omaha-river-who-continues --window <the newest two weeks>`; a refit that moves a priced decision ships as the refit rules say (`docs/ops/horse-measured-table-refits.md`). Once this option is on it removes bets it measures: read the gaps in the root-cause record before a refit.
 - Any option receipt outside PLO4/PLO5/PLO6 cash heads-up river, any decision other than a bet into a check, any error or decision over 50 ms: roll back.
 - Rollback: `node scripts/ops/horse-option-switch.mjs set omahaRiverOpeningBetIsPricedOnWhoContinues off` returns the live decisions exactly.
+
+## Off Status
+
+- Off status: booked 2026-12-25. omahabluff25/RUN-GRADE.sh.

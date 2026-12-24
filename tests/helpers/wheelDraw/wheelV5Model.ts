@@ -1,4 +1,4 @@
-import type { WheelPreviousOutcome } from '../services/DiamondWheelService';
+import type { WheelPreviousOutcome } from '../../../src/services/DiamondWheelService';
 import { WHEEL_V4_GAME_BY_ORD, WHEEL_V4_GAME_ORDS } from './wheelV4Model';
 
 /** Contract 5: an earned game occurs with probability 1/4 on each paid spin.

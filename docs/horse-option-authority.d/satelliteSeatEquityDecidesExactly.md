@@ -65,3 +65,7 @@ The lane replay above (12,168 re-dealt satellite decisions and 323 control decis
 ## Tests
 
 `server/src/engine/aSatelliteSeatEquityDecidesExactly.law.test.ts`, `server/src/engine/aSatelliteSeatEquityDecidesExactlyIsFast.law.test.ts`, `server/src/engine/aSatelliteSeatEquityDecidesOnce.law.test.ts`, `server/src/engine/aSatelliteSeatEquityDecidesBeforeChips.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. On the independent audited set it fixed 9 and made 14 newly wrong.
