@@ -15,6 +15,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { sliceBetween } from './helpers/sourceWindow';
 import {
   CLUB_DATA_CLUB_ROLES,
   CLUB_DATA_DOWNLINE_ROLES,
@@ -109,8 +110,8 @@ describe('every door says the same thing', () => {
     expect(getRequiredClubOperationAccess('/clubs/kings-club/data')).toBeNull();
     expect(getRequiredClubOperationAccess('/clubs/kings-club/data/advanced')).toBe('control');
     const app = read('src/App.tsx');
-    const route = app.slice(app.indexOf('path="clubs/:clubId/data"'));
-    expect(route.slice(0, 600)).toContain('<ClubDataGuard>');
+    const route = sliceBetween(app, 'path="clubs/:clubId/data"', '<Route');
+    expect(route).toContain('<ClubDataGuard>');
   });
 
   it('asks the database again instead of trusting a session-long memory', () => {
