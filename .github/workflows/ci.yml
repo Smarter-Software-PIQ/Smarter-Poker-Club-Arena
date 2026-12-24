@@ -5422,15 +5422,18 @@ jobs:
       - name: Reserve disk for browser checks
         # This browser-only job does not invoke the separate Android build.
         # The paid VM had 369 GiB free while measuring/removing this unused
-        # 12 GiB SDK cost 98 seconds. Skip that work only with >=100 GiB proven
+        # 12 GiB SDK cost 98 seconds. Skip that work only with >=40 GiB proven
         # free; smaller or unparseable capacity keeps the existing cleanup.
+        # It was 100 GiB until 2026-12-24. The standard hosted runner starts
+        # with 85 GiB free, so the skip never applied after the paid VM was
+        # retired and all 20 browser jobs paid a median 81 s each.
         # A failed capacity command remains a visible failure.
         run: |
           set -euo pipefail
           df -h /
           FREE_KB=$(df -Pk / | awk 'NR == 2 { print $4 }')
-          if [[ "$FREE_KB" =~ ^[0-9]+$ ]] && (( 10#$FREE_KB >= 100 * 1024 * 1024 )); then
-            echo 'At least 100 GiB is free; browser checks need no SDK cleanup.'
+          if [[ "$FREE_KB" =~ ^[0-9]+$ ]] && (( 10#$FREE_KB >= 40 * 1024 * 1024 )); then
+            echo 'At least 40 GiB is free; browser checks need no SDK cleanup.'
           else
             if [ -d /usr/local/lib/android/sdk ]; then
               sudo rm -rf -- /usr/local/lib/android/sdk

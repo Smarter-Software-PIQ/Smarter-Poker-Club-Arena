@@ -1068,6 +1068,20 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       });
       steps.splice(at, 2);
     }
+    {
+      // 2026-12-24: the browser jobs keep the Android SDK from 40 GiB free (it
+      // was 100, which a standard runner's 85 GiB never met). Pin that one
+      // number and its message, then normalize them away.
+      const reserve = normalized.jobs['css-beats-e2e'].steps.filter(
+        (step: { name?: string }) => step.name === 'Reserve disk for browser checks'
+      );
+      expect(reserve).toHaveLength(1);
+      expect(reserve[0].run.split('10#$FREE_KB >= 40 * 1024 * 1024')).toHaveLength(2);
+      expect(reserve[0].run.split('At least 40 GiB is free;')).toHaveLength(2);
+      reserve[0].run = reserve[0].run
+        .replace('10#$FREE_KB >= 40 * 1024 * 1024', '10#$FREE_KB >= 100 * 1024 * 1024')
+        .replace('At least 40 GiB is free;', 'At least 100 GiB is free;');
+    }
     normalizeDomainRegistrationAddition(normalized.jobs.typecheck_compile);
     {
       const compilerSteps = normalized.jobs.typecheck_compile.steps.filter(

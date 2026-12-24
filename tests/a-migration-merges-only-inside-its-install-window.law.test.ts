@@ -21,6 +21,8 @@
  *  4. (2026-11-27) A one-shot sweep never opens a window: whatever writes
  *     "window open" also closes it, the close is confirmed by a read taken
  *     after it, one pass is bounded, and a draft is never opened.
+ *  5. (2026-12-24) A pull request event holds a runner only when the clock can
+ *     change that pull request's verdict.
  */
 import { spawnSync } from 'node:child_process';
 import {
@@ -50,6 +52,7 @@ import {
   mergeWindowOpen,
   mergeWindowVerdict,
   nextMergeWindow,
+  nothingToOpen,
   ordinaryMigrations,
   outageOverride,
   PREFETCH_LEAD_MS,
@@ -1367,5 +1370,69 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
   it('names the zone in force: CST in winter, CDT in daylight time', () => {
     expect(chicagoTime(at('2026-11-26T19:27:00Z'))).toBe('1:27 PM CST');
     expect(chicagoTime(at('2026-07-01T18:27:00Z'))).toBe('1:27 PM CDT');
+  });
+});
+
+describe('a run with nothing to open holds no runner (2026-12-24)', () => {
+  // 64 of 96 held pull request runs had no migration or were drafts, and 19 of
+  // about 190 running jobs were waiting this way while 483 jobs queued.
+  const OPENS = at('2026-11-26T19:10:00Z');
+  const CLOSES = at('2026-11-26T19:27:00Z');
+  const START = OPENS - 20 * 60_000;
+  const SRC = { path: 'src/a.ts', changeType: 'MODIFIED' };
+  const one = (over: Record<string, unknown> = {}) => ({
+    pr: { number: 7, isDraft: false },
+    files: [SRC] as unknown[] | null,
+    error: null as unknown,
+    bodyHold: null as string | null,
+    ...over,
+  });
+  async function held(read: (pass: number) => unknown[], number: number | null = 7) {
+    let clock = START;
+    let passes = 0;
+    const kept = await keep({
+      repo: 'o/r',
+      number,
+      cadence: C,
+      now: () => clock,
+      sleep: async (ms: number) => {
+        clock += ms;
+      },
+      log: () => {},
+      read: () => read((passes += 1)),
+      write: (prepared: unknown[]) => prepared.map(() => ({ writeFailed: false })),
+    } as unknown as Parameters<typeof keep>[0]);
+    return { kept, passes, minutes: (clock - START) / 60_000, clock };
+  }
+
+  it('a pull request with no migration or release control is written once and let go', async () => {
+    expect(await held(() => [one()])).toMatchObject({ kept: true, passes: 1, minutes: 0 });
+  });
+
+  it('a draft is let go only after a second read; one marked ready in between is held', async () => {
+    const draft = one({ pr: { number: 7, isDraft: true }, files: [mig(ORDINARY)] });
+    const gone = await held(() => [draft]);
+    expect(gone).toMatchObject({ kept: true, passes: 2 });
+    expect(gone.minutes).toBeLessThanOrEqual(2);
+    const ready = one({ files: [mig(ORDINARY)] });
+    expect((await held((pass) => [pass === 1 ? draft : ready])).clock).toBeGreaterThanOrEqual(
+      CLOSES
+    );
+  });
+
+  it('whatever the clock, a law or main can still change is held to the close', async () => {
+    for (const p of [
+      one({ files: [mig(ORDINARY)] }),
+      one({ files: [{ path: '.github/workflows/backup-engine.yml', changeType: 'MODIFIED' }] }),
+      one({ files: null, error: new Error('HTTP 502') }),
+      one({ bodyHold: 'main changed this function' }),
+    ])
+      expect((await held(() => [p])).clock).toBeGreaterThanOrEqual(CLOSES);
+    // Any migration, whatever its verdict now, keeps the hold.
+    expect(nothingToOpen(one({ files: [mig(WINDOWED)] }), { confirmed: true })).toBe(false);
+  });
+
+  it('the keeper of every pull request is never let go early', async () => {
+    expect((await held(() => [one()], null)).clock).toBeGreaterThanOrEqual(CLOSES);
   });
 });
