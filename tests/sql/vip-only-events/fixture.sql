@@ -61,3 +61,5 @@ BEGIN
   EXECUTE d;
   RETURN jsonb_build_object('ok', true);
 END $f$;
+CREATE FUNCTION public.fn_ca_settlement_lane_doctrine() RETURNS jsonb LANGUAGE sql AS $$
+  SELECT '{"ok": true}'::jsonb $$;

@@ -157,6 +157,16 @@ BEGIN
   PERFORM smarter_private.heads_up_rematch_rederive();
 END $rederive$;
 
+-- A re-derived copy can gain or lose a lane call with its source, so the
+-- settlement lane doctrine must still hold before this commits.
+DO $doctrine$
+DECLARE v_doc jsonb := public.fn_ca_settlement_lane_doctrine();
+BEGIN
+  IF COALESCE((v_doc->>'ok')::boolean, false) IS NOT TRUE THEN
+    RAISE EXCEPTION 'the settlement lane doctrine reports %', v_doc->'violations' USING ERRCODE = '55000';
+  END IF;
+END $doctrine$;
+
 INSERT INTO public.tournament_schedules
   (id, union_id, club_id, name, description, active, days_of_week, start_times_utc, time_zone, config)
 VALUES (
