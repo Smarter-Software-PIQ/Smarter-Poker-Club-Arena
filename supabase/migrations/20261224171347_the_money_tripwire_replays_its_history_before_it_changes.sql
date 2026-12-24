@@ -211,6 +211,10 @@ BEGIN
   IF (v_res ->> 'moments')::integer < 1 THEN
     RAISE EXCEPTION 'the replay read no moment: %', v_res;
   END IF;
+  v_res := public.fn_ca_money_tripwire_replay(NULL, 1, 1);
+  IF v_res::text ~ '[0-9a-f]{8}-[0-9a-f]{4}-' THEN
+    RAISE EXCEPTION 'the replay names an account: %', v_res;
+  END IF;
   v_res := public.fn_ca_emergency_money_freeze_evidence();
   IF coalesce((v_res ->> 'ok')::boolean, false) IS NOT TRUE THEN
     RAISE EXCEPTION 'freeze evidence probe failed: %', v_res;

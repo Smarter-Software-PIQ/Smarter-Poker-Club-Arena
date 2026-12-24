@@ -26,7 +26,7 @@ const limit = (body: string, name: string) =>
   Number(new RegExp(`${name}\\s+constant \\w+ := (\\d+);`).exec(body)?.[1]);
 
 describe('a horse top-up is paid in bounded batches', () => {
-  const batch = newest('smarter_private.fn_horse_top_up_batch');
+  const batch = newest('public.fn_horse_top_up_batch');
   const request = newest('public.fn_seed_horses_to_floor');
 
   it('keeps a batch small and an hour under the tripwire alert line', () => {
@@ -36,7 +36,7 @@ describe('a horse top-up is paid in bounded batches', () => {
   });
 
   it('the request itself moves no chip: only the batch does', () => {
-    expect(request).toContain('smarter_private.fn_horse_top_up_batch(v_run)');
+    expect(request).toContain('public.fn_horse_top_up_batch(v_run)');
     expect(request).not.toMatch(/UPDATE public\.(club_members|clubs)|INSERT INTO public\.chip_/);
   });
 

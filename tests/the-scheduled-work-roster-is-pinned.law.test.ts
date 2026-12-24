@@ -190,7 +190,9 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // 20261223021500 (owner rule: an unplayed Diamond Spins game ends by itself after 24 hours).
 // 2026-12-23: 208 -> 207 active: lightning-prime-time-live-alert-5m, retired by migration
 // 20261223173500 (Lightning pools are internal and are never announced to players, Dan 2026-12-23).
-const ACTIVE_JOBS = 207;
+// 2026-12-24: 207 -> 208 active: ca-horse-top-up-batches, scheduled by migration
+// 20261224172057 (a Horse top-up is paid in bounded batches), listed in the roster header and body.
+const ACTIVE_JOBS = 208;
 const RETAINED_INACTIVE = 2;
 const TOTAL_JOBS = ACTIVE_JOBS + RETAINED_INACTIVE;
 
@@ -234,8 +236,8 @@ describe('the scheduled-work roster is pinned', () => {
     expect(Number(headerValue('retained-inactive'))).toBe(RETAINED_INACTIVE);
   });
 
-  it('209 total is 207 active plus the two rows cron.job keeps inactive', () => {
-    expect(TOTAL_JOBS).toBe(209);
+  it('210 total is 208 active plus the two rows cron.job keeps inactive', () => {
+    expect(TOTAL_JOBS).toBe(210);
     // The two bust sweeps 20260910073355 restored disabled are both of them
     // again: union-weekly-rakeback-close was the third until 20261003101805
     // re-armed jobid 272, and it is now an ACTIVE row of the body instead.

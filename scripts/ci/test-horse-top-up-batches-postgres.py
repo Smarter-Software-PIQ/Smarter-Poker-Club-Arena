@@ -201,7 +201,7 @@ def refuses(db):
     refused(db,seed('A',0),'floor must be positive'); refused(db,"SELECT * FROM public.fn_seed_horses_to_floor(h.u('nowhere'),1);",'not found')
     one(db,"SELECT h.send('A','B',h.bank('A')-1000);")
     refused(db,seed('A'),'mint first'); eq(one(db,"SELECT count(*) FROM smarter_private.horse_top_up_runs;"),0,'a request the bank cannot cover plans nothing')
-    eq(one(db,"SELECT bool_or(has_function_privilege(r,f,'EXECUTE')) FROM unnest(ARRAY['anon','authenticated']) r,unnest(ARRAY['public.fn_horse_top_up_tick()','public.fn_seed_horses_to_floor(uuid,numeric)','smarter_private.fn_horse_top_up_batch(uuid)']) f;"),'f','no browser role can ask')
+    eq(one(db,"SELECT bool_or(has_function_privilege(r,f,'EXECUTE')) FROM unnest(ARRAY['anon','authenticated']) r,unnest(ARRAY['public.fn_horse_top_up_tick()','public.fn_seed_horses_to_floor(uuid,numeric)','public.fn_horse_top_up_batch(uuid)']) f;"),'f','no browser role can ask')
 
 try:
     cmd([A.pg_bin/'initdb','-D',DATA,'-U','postgres','-A','trust','--no-locale','-E','UTF8'])

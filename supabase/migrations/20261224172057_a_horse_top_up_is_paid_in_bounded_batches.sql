@@ -73,7 +73,7 @@ COMMENT ON TABLE smarter_private.horse_top_up_runs IS
 COMMENT ON TABLE smarter_private.horse_top_up_items IS
   'What one top-up run owes each horse. The amount never changes; a horse is paid at most once per run.';
 
-CREATE OR REPLACE FUNCTION smarter_private.fn_horse_top_up_batch(p_run_id uuid)
+CREATE OR REPLACE FUNCTION public.fn_horse_top_up_batch(p_run_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -113,7 +113,7 @@ BEGIN
   ELSE
     -- The club row, then the wallets in one order: the order the one-shot
     -- version took them in (2026-10-15), so the two halves read one snapshot.
-    SELECT coalesce(chip_treasury, 0) INTO v_before FROM public.clubs WHERE id = v_run.club_id FOR UPDATE;
+    SELECT coalesce(chip_treasury, 0) INTO v_before FROM public.clubs WHERE id = v_run.club_id FOR NO KEY UPDATE;
     SELECT coalesce(sum(amount), 0) INTO v_hour FROM smarter_private.horse_top_up_items
      WHERE status = 'paid' AND settled_at > clock_timestamp() - interval '60 minutes';
     -- A horse no longer in the club is owed nothing by it.
@@ -143,7 +143,7 @@ BEGIN
 
   IF v_ids IS NOT NULL THEN
     PERFORM 1 FROM public.club_members cm WHERE cm.club_id = v_run.club_id AND cm.user_id = ANY (v_ids)
-      ORDER BY cm.user_id FOR UPDATE;
+      ORDER BY cm.user_id FOR NO KEY UPDATE;
 
     INSERT INTO public.chip_transactions
         (club_id, from_user_id, to_user_id, amount, transaction_type, notes, balance_after)
@@ -210,7 +210,7 @@ BEGIN
 
     -- ONE SNAPSHOT (2026-10-15): the club, then every horse wallet this call
     -- reads, locked before the first read.
-    PERFORM 1 FROM public.clubs WHERE id = p_club_id FOR UPDATE;
+    PERFORM 1 FROM public.clubs WHERE id = p_club_id FOR NO KEY UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'club % not found', p_club_id;
     END IF;
@@ -220,7 +220,7 @@ BEGIN
         PERFORM 1 FROM public.club_members cm JOIN public.profiles p ON p.id = cm.user_id
          WHERE cm.club_id = p_club_id AND p.is_horse
          ORDER BY cm.user_id
-           FOR UPDATE OF cm;
+           FOR NO KEY UPDATE OF cm;
         SELECT coalesce(chip_treasury, 0) INTO v_bank FROM public.clubs WHERE id = p_club_id;
         SELECT count(*), coalesce(sum(p_floor - cm.chip_balance), 0) INTO v_count, v_needed
           FROM public.club_members cm JOIN public.profiles p ON p.id = cm.user_id
@@ -243,7 +243,7 @@ BEGIN
            AND coalesce(cm.membership_lifecycle_status, 'active') = 'active';
     END IF;
 
-    v_batch := smarter_private.fn_horse_top_up_batch(v_run);
+    v_batch := public.fn_horse_top_up_batch(v_run);
     RAISE NOTICE 'horse top-up run %: %', v_run, v_batch;
     -- What THIS call moved. The rest of the run is paid every five minutes.
     RETURN QUERY SELECT (v_batch ->> 'horses')::integer, (v_batch ->> 'chips')::numeric,
@@ -266,14 +266,15 @@ BEGIN
   END IF;
   -- One paid batch per run. A club that is waiting does not hold up the next.
   FOR v_run IN SELECT id FROM smarter_private.horse_top_up_runs WHERE status = 'open' ORDER BY requested_at, id LOOP
-    v_batch := smarter_private.fn_horse_top_up_batch(v_run) || jsonb_build_object('run_id', v_run);
+    v_batch := public.fn_horse_top_up_batch(v_run) || jsonb_build_object('run_id', v_run);
     EXIT WHEN (v_batch ->> 'horses')::integer > 0;
   END LOOP;
   RETURN v_batch;
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION smarter_private.fn_horse_top_up_batch(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_horse_top_up_batch(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_horse_top_up_batch(uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_seed_horses_to_floor(uuid, numeric) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_seed_horses_to_floor(uuid, numeric) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_horse_top_up_tick() FROM PUBLIC, anon, authenticated;
@@ -284,7 +285,7 @@ SELECT cron.schedule('ca-horse-top-up-batches', '3-59/5 * * * *',
 
 -- @probe-for: public.fn_seed_horses_to_floor
 -- @probe-for: public.fn_horse_top_up_tick
--- @probe-for: smarter_private.fn_horse_top_up_batch
+-- @probe-for: public.fn_horse_top_up_batch
 DO $probe$
 DECLARE
   v_res jsonb;
@@ -294,7 +295,7 @@ BEGIN
   IF v_res ->> 'state' <> 'nothing_owed' THEN
     RAISE EXCEPTION 'horse top-up tick probe: %', v_res;
   END IF;
-  v_res := smarter_private.fn_horse_top_up_batch(gen_random_uuid());
+  v_res := public.fn_horse_top_up_batch(gen_random_uuid());
   IF v_res ->> 'state' <> 'unknown_run' THEN
     RAISE EXCEPTION 'horse top-up batch probe: %', v_res;
   END IF;
