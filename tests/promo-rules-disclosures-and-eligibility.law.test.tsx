@@ -185,8 +185,13 @@ describe('published promo rules copy and /legal/promotions disclosures', () => {
     }
     // Owner request, December 22, 2026: players found the 2x/4x wording confusing.
     for (const copy of [FREEROLL_PROMO_DISCLOSURE, FREE_BUY_ADDON_PROMO_DISCLOSURE]) {
-      expect(copy).toContain('Pay 4 Times The Amount In Fees To Cash Them Out');
-      expect(copy).toContain('2 Times To Cash Out What You Win With Them');
+      expect(copy).toContain(
+        'Pay 4 Times All Free Chips Received In Fees Before Cashing Out Any Chips'
+      );
+      expect(copy).toContain('Plus 2 Times Your Winnings In Fees To Cash Out Profit');
+      expect(copy).toContain(
+        'Promo-Only Players Collect Approved Cashouts On The 15th Of Every Month.'
+      );
       expect(copy).not.toMatch(/[24]x|Principal|Play-Through/);
     }
   });

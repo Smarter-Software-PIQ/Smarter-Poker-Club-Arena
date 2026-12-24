@@ -1,3 +1,5 @@
+BEGIN;
+
 -- Owner direction (2026-12-23 / 2026-12-24):
 -- Stricter Promo Play-Through Rules (4x on ALL promo chips received + 2x fee on profit beyond that):
 --   1. Qualifying fees must reach 4x ALL promo chips received in the active pool before
@@ -549,3 +551,93 @@ UPDATE public.ca_promo_profit_gates w
    AND NOT EXISTS (
      SELECT 1 FROM public.ca_promo_profit_overrides o WHERE o.grant_id = g.id
    );
+
+-- 9. Lock down SECURITY DEFINER helper functions to service_role only (invoked by
+--    authorized RPCs and triggers, never directly by anon/authenticated callers).
+REVOKE ALL ON FUNCTION public.fn_ca_promo_fee_state_signature(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_fee_state_signature(uuid, uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.fn_ca_promo_shared_fee_state_live(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_shared_fee_state_live(uuid, uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.fn_ca_promo_play_through_state(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_play_through_state(uuid, uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.fn_ca_promo_profit_locked_at(uuid, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_profit_locked_at(uuid, uuid, text, uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.fn_ca_promo_profit_settle(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_profit_settle(uuid, uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.fn_ca_promo_profit_summary(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_profit_summary(uuid, uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.fn_ca_promo_profit_guard_exit(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_profit_guard_exit(uuid) TO service_role;
+
+-- 10. Pre-commit execution probes (rolled back via subtransaction sentinel).
+-- @probe-for: public.fn_ca_promo_shared_fee_state_live
+DO $probe$
+BEGIN
+  PERFORM * FROM public.fn_ca_promo_shared_fee_state_live(
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    '00000000-0000-0000-0000-000000000000'::uuid
+  );
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_promo_profit_locked_at
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_profit_locked_at(
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    'player_wallet',
+    '00000000-0000-0000-0000-000000000000'::uuid
+  );
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_promo_profit_settle
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_profit_settle(
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    '00000000-0000-0000-0000-000000000000'::uuid
+  );
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_promo_profit_summary
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_profit_summary(
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    '00000000-0000-0000-0000-000000000000'::uuid
+  );
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_promo_profit_guard_exit
+DO $probe$
+DECLARE
+  v_ledger_id uuid;
+BEGIN
+  SELECT id INTO v_ledger_id FROM public.chip_ledger LIMIT 1;
+  IF v_ledger_id IS NOT NULL THEN
+    PERFORM public.fn_ca_promo_profit_guard_exit(v_ledger_id);
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+COMMIT;

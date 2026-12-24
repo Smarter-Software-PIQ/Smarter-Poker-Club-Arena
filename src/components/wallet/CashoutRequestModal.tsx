@@ -840,6 +840,8 @@ function CashoutRequestContent({
                 )}
               {hasPromoLocked && (
                 <p className="sc-copy sc-copy--center cro-note">
+                  Promo-Only Players Who Have Never Deposited Collect Approved Cashouts On The 15th
+                  Of Every Month.{' '}
                   <PromoRulesInlineLink label="How Promo Chips Work" className="cro-promo-link" />
                 </p>
               )}

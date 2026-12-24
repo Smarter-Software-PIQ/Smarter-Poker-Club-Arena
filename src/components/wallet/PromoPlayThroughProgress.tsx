@@ -84,6 +84,8 @@ function PromoPlayThroughDetails({
             Pay Rake And Tournament Fees To Unlock Promo Chips. Pay Four Times All Promo Chips
             Received In Fees Before Cashing Out Any Promo Chips Or Winnings. Beyond That Threshold,
             Every Two Chips In Additional Fees Unlocks One Chip Of Promo Winnings To Cash Out.
+            Promo-Only Players Who Have Never Deposited Collect Approved Cashouts On The 15th Of
+            Every Month.
           </p>
           <p>
             Your Own Chips And Rakeback Can Always Be Cashed Out. If You Lose All Of A Promo, It Is
