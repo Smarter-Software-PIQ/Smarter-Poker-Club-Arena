@@ -39,3 +39,7 @@ A new evaluation with a positive cell and no harm cell, then the `OPTION_SWITCH_
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-21 no replay of this option on real audited decisions is recorded; the option is off-only as measured harm in the league, and no audited fixed-limit-versus-people decision set is named in the repository)
+
+## Off Status
+
+- Off status: dead. Measured harm or a failed evaluation, locked off-only: measured harm in the league: scripted flh maniac field -24.68 bb/100 (SE 5.45, z -4.53.

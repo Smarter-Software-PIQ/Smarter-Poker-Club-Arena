@@ -77,3 +77,7 @@ Clearing the row also returns the engine to the source default (OFF).
 
 1. A statistically significant positive paired EV measurement on the engaged station / over-folder cells (the only populations where `postflopBluffMod` engages after the 2026-11-08 neutrality fix; best prior post-repair cell was `nlh cash stations 2-max` at `+0.52 +/- 0.38 bb/100`).
 2. Non-inert audited replay reach (`>= 20 changed`, `fixed >= 2 x newlyWrong`, `>= 8 fixed`), including `HVH48-A` PLO4 cash, on an audit slice containing humans with credibly engaged postflop fold-to-bet or river-call reads.
+
+## Off Status
+
+- Off status: dead. Inert: 0 changes in 10,178 replayed decisions and 41 of 54 league cards.

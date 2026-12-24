@@ -41,3 +41,7 @@ Receipts a day with people (replay): flop c-bet bet 1.38 / check 13.1; pure bluf
 ## Root cause
 
 `docs/horse-root-causes.d/holdem-bluff-roll-is-priced-on-people.md`.
+
+## Off Status
+
+- Off status: dead. Its one grade failed V4, V7 and V9b: it bets the turn more often still, above people's rate.

@@ -39,3 +39,7 @@ Machine-read (README.md, "The Replay row").
 ## Rollback
 
 If enabled, run `horse-option-switch.mjs set huLimpDefendsToPrice off --rollback` (`fn_ca_horse_option_switch_set('huLimpDefendsToPrice', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: owner hold. Owner preflop range hold: changes a preflop range: held until the owner lifts it by name.

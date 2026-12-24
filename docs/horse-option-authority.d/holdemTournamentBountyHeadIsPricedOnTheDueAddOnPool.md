@@ -60,3 +60,7 @@ Before the grade. Bars (`bounty3/BARS.md`): B0 flag-off 0 differences; B1 arithm
 ## Tests
 
 `server/src/engine/aHoldemTournamentBountyHeadIsPricedOnTheDueAddOnPool.law.test.ts` (36 tests): the head in chips against an independent hand calculation; the due add-ons and the pricing pool; the Midway free-buy fee mirror and the pricing quote; #13367's committed-pool cases; registration; through `HorseLogic.decide`: a lone jam changes only fold to call, a re-jam call is priced on the measured range and every change is named, a first-in lone jam never reads the re-jam range, nothing changes without cover, in a regular event, a satellite, a mystery event before its bounty period or a cash game, the verdict is the same on every seed, the bundle option owns the term where it is on, the predecessor `holdemTournamentAllInPriceCountsTheBounty` (#13363, merged OFF) owns the head where it is on (this option stands down; never both), and so does `holdemTournamentBountyHeadIsPricedOnTheCommittedPool` (#13367, merged OFF), cost at most 1.5x.
+
+## Off Status
+
+- Off status: dead. Its one grade (2026-12-18) failed B4 and B7b; superseded by holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole.
