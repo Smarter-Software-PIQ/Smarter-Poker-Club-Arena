@@ -1629,6 +1629,8 @@ import {
 } from './HorseHoldemTournamentColdCallBehind.js';
 import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
 import { measuredRejamRangePrecomputed } from './HorseHoldemTournamentRejamRangePrecomputed.js';
+import { withBubbleFromPayout } from './TournamentBubbleFromPayout.js';
+import { openerRejamWidth } from './HorseHoldemTournamentOpenerRejamRate.js';
 import { hashSeed } from './equity/SeededRandom.js';
 import {
   callLargeRiverBoatWager,
@@ -27296,6 +27298,14 @@ const REJAM_NOTE_NONE: { read: boolean; own: boolean; unmeasured: boolean } = Ob
   unmeasured: false,
 });
 let holdemRejamMeasuredNote: { read: boolean; own: boolean; unmeasured: boolean } = REJAM_NOTE_NONE;
+/** What the last preflop all-in call price read under holdemTournamentOpenerCallsAReJamOnItsMeasuredRate (default OFF):
+ *  whether the width of a re-jam over the Horse's own open came from the measured rate, and whether the re-jammer's own
+ *  record scaled it. Receipts only; nothing decides from it. */
+const OPENER_REJAM_NOTE_NONE: { read: boolean; own: boolean } = Object.freeze({
+  read: false,
+  own: false,
+});
+let holdemOpenerRejamRateNote: { read: boolean; own: boolean } = OPENER_REJAM_NOTE_NONE;
 /** holdemTournamentRejamCallReadsPrecomputedRange: what the decision's own price read (the re-jammer's range and the
  * priced scenarios), kept for the receipt's option-off look so that look runs no second Monte Carlo. Receipts only. */
 interface HoldemRejamLeanStash {
@@ -27441,6 +27451,7 @@ function priceHoldemTournamentPreflopAllInCall(
   opts = holdemExactHeadOwns(opts);
   holdemRejamMeasuredNote = REJAM_NOTE_NONE;
   if (!receiptLook) holdemRejamLeanStash = null;
+  holdemOpenerRejamRateNote = OPENER_REJAM_NOTE_NONE;
   const built = holdemPreflopAllInCallScenarios(
     player,
     gs,
@@ -28046,9 +28057,51 @@ function holdemPreflopAllInCallScenarios(
     };
     return found ? found.range : null;
   };
+  // holdemTournamentOpenerCallsAReJamOnItsMeasuredRate (default OFF): the width of THIS re-jam where the node is the
+  // measured one (the Horse's own first-in raise, not all in; one all-in re-raise; nobody else in the hand or to act; no
+  // call anywhere before), else null. The own record is read as the measured re-jam range reads it.
+  const openerRejamWidthHere = (p: SeatPlayer): number | null => {
+    const mine = roles.get(player.seat);
+    if (!mine || mine.kind !== 'raise' || mine.raiseIndex !== 1) return null;
+    if (p.is_all_in !== true || live.length !== 1 || inPot.length !== 1 || behind.length !== 0)
+      return null;
+    if (gs.allInOrFold === true) return null;
+    if (history.some((a) => a.action === 'call' || a.action === 'check')) return null;
+    let own: number | null = null;
+    if (opts.mind !== false) {
+      try {
+        own = rejamOwnScale(HorseMind.opponentRead(p.user_id), gs.gameVariant);
+      } catch {
+        own = null;
+      }
+    }
+    const found = openerRejamWidth({
+      format: gs.format,
+      dealt,
+      effectiveBB: Math.min(heroTotal, totalOf(p)) / bb,
+      engineWidth: rejamWidth(depthOf(p)),
+      ownScale: own,
+    });
+    if (found === null) return null;
+    holdemOpenerRejamRateNote = { read: true, own: found.scale !== 1 };
+    return found.width;
+  };
   const roleRange = (role: PreflopRole | undefined, p: SeatPlayer): HoldemClassRange => {
     const depth = depthOf(p);
     if (!role) return holdemTopRange(CALLER_WIDTH_CAP);
+    // holdemTournamentOpenerCallsAReJamOnItsMeasuredRate (default OFF; HorseHoldemTournamentOpenerRejamRate.ts): the
+    // Horse made the first raise after folds, this one opponent moved all in over it and nobody else is in the hand.
+    // His width is the measured all-in re-raise rate of the format, the players dealt and the depth (one error toward
+    // the engine's width; inside its error: nothing), scaled by his own re-raise record. It answers before the pick
+    // below only at that node and only where it has a width; everywhere else the pick is untouched.
+    if (
+      opts.holdemTournamentOpenerCallsAReJamOnItsMeasuredRate === true &&
+      role.kind === 'rejam' &&
+      role.raiseIndex === 2
+    ) {
+      const measuredWidth = openerRejamWidthHere(p);
+      if (measuredWidth !== null) return holdemTopRange(measuredWidth);
+    }
     switch (role.kind) {
       case 'open_jam':
         return holdemOpenJamRange(
@@ -29435,6 +29488,45 @@ function holdemAllInCallReference(
         }
       }
     }
+    // holdemTournamentOpenerCallsAReJamOnItsMeasuredRate (default OFF): receipts only. Where the measured rate gave the
+    // width, the price is taken once more as it is with the option off (one range in the pot: from the fixed class
+    // equity table, no second Monte Carlo), and a verdict the option changed is named per hand. Nothing decides from it.
+    const openerRejamNote = holdemOpenerRejamRateNote;
+    if (tele && openerRejamNote.read) {
+      noteFire('holdem_tournament_opener_rejam_rate_seen');
+      if (openerRejamNote.own) noteFire('holdem_tournament_opener_rejam_rate_own_record_seen');
+      const keptRejamNote = holdemRejamMeasuredNote;
+      const offPrice = priceHoldemTournamentPreflopAllInCall(
+        player,
+        gs,
+        vi,
+        { ...opts, holdemTournamentOpenerCallsAReJamOnItsMeasuredRate: false },
+        undefined,
+        true
+      );
+      holdemRejamMeasuredNote = keptRejamNote;
+      holdemOpenerRejamRateNote = openerRejamNote;
+      const offVerdict =
+        offPrice !== null && offPrice !== 'unpriced' ? offPrice.price.verdict : shape;
+      if (offVerdict !== pricedCall.price.verdict) {
+        const calls = holdemPricedCall(player, gs, decision.thinkTime).action;
+        if (pricedCall.price.verdict === 'call') {
+          noteFire('holdem_tournament_opener_rejam_rate_call');
+          noteDecisionRuleReceipt(
+            'holdem_tournament_opener_rejam_rate_call',
+            { action: 'fold' },
+            { action: calls }
+          );
+        } else {
+          noteFire('holdem_tournament_opener_rejam_rate_fold');
+          noteDecisionRuleReceipt(
+            'holdem_tournament_opener_rejam_rate_fold',
+            { action: calls },
+            { action: 'fold' }
+          );
+        }
+      }
+    }
     if (
       phase6Ref &&
       (phase6Ref.route === 'chart_open_jam' ||
@@ -29847,6 +29939,35 @@ export class HorseLogic {
           noteDecisionRuleReceipt('satellite_current_pool_context_decided', null, onCurrentPool);
         }
         return onCurrentPool;
+      }
+    }
+    // tournamentBubbleNeedsAPrizeBelowFirst (default OFF; TournamentBubbleFromPayout.ts): the whole decision reads the
+    // near-bubble flag the event's payout really has. One paid place, or two players left, has no bubble: the flag the
+    // context computed for it (true on every heads-up hand of a one-prize event) is false for every reader inside this
+    // decision. An outer frame with its own answer name; entered once (the rewritten state no longer qualifies).
+    if (opts.tournamentBubbleNeedsAPrizeBelowFirst === true) {
+      const onRealBubble = withBubbleFromPayout(gameState);
+      if (onRealBubble !== gameState) {
+        if (telemetryOn(opts)) noteFire('tournament_bubble_from_payout_seen');
+        const decidedWithoutBubble = HorseLogic.decide(
+          player,
+          onRealBubble,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        );
+        if (telemetryOn(opts)) {
+          noteFire('tournament_bubble_from_payout_decided');
+          noteDecisionRuleReceipt(
+            'tournament_bubble_from_payout_decided',
+            null,
+            decidedWithoutBubble
+          );
+        }
+        return decidedWithoutBubble;
       }
     }
     // satelliteShortStackAllInIsPricedOnSeatProbability (default OFF; lead-24 satshort24): the outermost frame of a

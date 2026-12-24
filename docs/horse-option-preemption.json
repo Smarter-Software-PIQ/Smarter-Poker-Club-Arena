@@ -37,11 +37,13 @@
         {
           "receipts": [
             "holdem_tournament_rejam_precomputed_call",
-            "holdem_tournament_rejam_measured_call"
+            "holdem_tournament_rejam_measured_call",
+            "holdem_tournament_opener_rejam_rate_call"
           ],
           "options": [
             "holdemTournamentRejamCallReadsPrecomputedRange",
-            "holdemTournamentRejamCallReadsMeasuredRange"
+            "holdemTournamentRejamCallReadsMeasuredRange",
+            "holdemTournamentOpenerCallsAReJamOnItsMeasuredRate"
           ]
         }
       ]
@@ -53,11 +55,13 @@
         {
           "receipts": [
             "holdem_tournament_rejam_precomputed_fold",
-            "holdem_tournament_rejam_measured_fold"
+            "holdem_tournament_rejam_measured_fold",
+            "holdem_tournament_opener_rejam_rate_fold"
           ],
           "options": [
             "holdemTournamentRejamCallReadsPrecomputedRange",
-            "holdemTournamentRejamCallReadsMeasuredRange"
+            "holdemTournamentRejamCallReadsMeasuredRange",
+            "holdemTournamentOpenerCallsAReJamOnItsMeasuredRate"
           ]
         }
       ]
@@ -464,17 +468,19 @@
     },
     "server/src/engine/HorseLogic.ts#holdem_tournament_rejam_precomputed_call@holdem_tournament_rejam_precomputed_call": {
       "order": [
+        "holdemTournamentOpenerCallsAReJamOnItsMeasuredRate",
         "holdemTournamentRejamCallReadsPrecomputedRange",
         "holdemTournamentRejamCallReadsMeasuredRange"
       ],
-      "why": "holdemAllInCallReference: one price, two range sources; the precomputed range is read when its option is on (rejamPre), else the measured range: precomputed first, measured only when precomputed is off."
+      "why": "holdemAllInCallReference: one price, three range sources for a re-jam. The opener's measured rate answers first, before the pick point, only at its own node (the Horse's own first-in raise, one all in over it, nobody else) and only where it has a width; else the precomputed range is read when its option is on (rejamPre), else the measured range: precomputed first, measured only when precomputed is off."
     },
     "server/src/engine/HorseLogic.ts#holdem_tournament_rejam_precomputed_fold@holdem_tournament_rejam_precomputed_fold": {
       "order": [
+        "holdemTournamentOpenerCallsAReJamOnItsMeasuredRate",
         "holdemTournamentRejamCallReadsPrecomputedRange",
         "holdemTournamentRejamCallReadsMeasuredRange"
       ],
-      "why": "holdemAllInCallReference: one price, two range sources; the precomputed range is read when its option is on (rejamPre), else the measured range: precomputed first, measured only when precomputed is off."
+      "why": "holdemAllInCallReference: one price, three range sources for a re-jam. The opener's measured rate answers first, before the pick point, only at its own node (the Horse's own first-in raise, one all in over it, nobody else) and only where it has a width; else the precomputed range is read when its option is on (rejamPre), else the measured range: precomputed first, measured only when precomputed is off."
     },
     "server/src/engine/HorseLogic.ts#horse_postflop_value_priced_per_caller_decided@horse_postflop_value_priced_per_caller_decided": {
       "order": [
