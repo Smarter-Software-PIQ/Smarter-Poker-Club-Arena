@@ -575,3 +575,7 @@ DIAMOND_HISTORICAL_ROUNDS="$diamond/historical-rounds-20261223.json" \
   "${diamond_psql[@]}" -f "$root/tests/sql/diamond-spins-historical-rounds.sql"
 release_reads true:7
 bash "$root/scripts/dev/test-diamond-spins-pool-race.sh" "$fixture/socket" 55487 diamond_games_probe 8 400
+# An older Mines or Donkey Cross round says what the server checked (2026-12-24).
+"${diamond_psql[@]}" -f "$root/supabase/migrations/20261224210457_diamond_spins_older_rounds_say_what_the_server_checked.sql"
+DIAMOND_HISTORICAL_ROUNDS="$diamond/historical-rounds-20261223.json" \
+  "${diamond_psql[@]}" -f "$root/tests/sql/diamond-spins-older-rounds-checked.sql"

@@ -319,10 +319,41 @@ describe('a later change to any payout input must re-prove this law', () => {
     }
   });
 
+  /**
+   * A later migration that CALLS a payout input to check a finished round against it
+   * and changes nothing (2026-12-24: the page may not hold these sums, so the server
+   * says whether an older round matched them). It may declare no input and write no row.
+   */
+  const REVIEWED_CHECKS = [
+    '20261224210457_diamond_spins_older_rounds_say_what_the_server_checked.sql',
+  ];
+  const changesAnInput = (sql: string) => {
+    const statements = sql.replace(/--[^\n]*/g, '');
+    const declared = [...statements.matchAll(/\bFUNCTION\s+(?:public\.)?(\w+)\s*\([^;]*?\bAS\b/gi)]
+      .map((m) => m[1])
+      .filter((name) => INPUTS.some((re) => re.test(name)));
+    const writes = /\b(INSERT\s+INTO|UPDATE\s+public|DELETE\s+FROM|ALTER\s+TABLE|DROP\s+)/i;
+    return declared.length > 0 || writes.test(statements);
+  };
+  it('a reviewed check calls a payout input and changes none', () => {
+    for (const file of REVIEWED_CHECKS)
+      expect(changesAnInput(readFileSync(join(MIGRATIONS, file), 'utf8')), file).toBe(false);
+    // Each way it could change one is seen.
+    expect(
+      changesAnInput(
+        'CREATE OR REPLACE FUNCTION public.fn_choice_prizes_v8(a text) RETURNS int AS $$ $$;'
+      )
+    ).toBe(true);
+    expect(changesAnInput('UPDATE public.diamond_wheel_release SET contract_version=7;')).toBe(
+      true
+    );
+    expect(changesAnInput('DROP FUNCTION public.fn_choice_prizes_v8(text);')).toBe(true);
+  });
+
   it(`no migration after ${PROVEN_THROUGH} touches a payout input`, () => {
     const later = readdirSync(MIGRATIONS)
       .filter((f) => f.endsWith('.sql') && f > PROVEN_THROUGH)
-      .filter((f) => !(f in REVIEWED_DROPS))
+      .filter((f) => !(f in REVIEWED_DROPS) && !REVIEWED_CHECKS.includes(f))
       // Contract 7's own proof, at every pool full, is the last block of this law.
       .filter((f) => !f.endsWith(CONTRACT_SEVEN))
       // Its switch deals that proved contract; the last block holds it to the one row change.
