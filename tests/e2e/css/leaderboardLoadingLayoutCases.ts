@@ -1,6 +1,29 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { build } from 'esbuild';
 import { resolve } from 'node:path';
+
+/**
+ * Let a held read answer. The page paints its loading line before the effect
+ * that asks for the data has run (WebKit shows the gap), so wait for the ask.
+ */
+async function release(page: Page, name: 'releaseMemberships' | 'releaseRankings') {
+  await page.waitForFunction((key) => typeof (window as any)[key] === 'function', name);
+  await page.evaluate((key) => (window as any)[key](), name);
+}
+
+/** Where the controls under the board stand, read until they stop moving. */
+async function settledControls(page: Page): Promise<number[]> {
+  return page.evaluate(async () => {
+    const tops: number[] = [];
+    for (let reading = 0; reading < 60; reading += 1) {
+      const deck = document.querySelector('.lb-secondary-deck')!;
+      tops.push(Math.round(deck.getBoundingClientRect().top + window.scrollY));
+      if (tops.length >= 5 && new Set(tops.slice(-5)).size === 1) return tops;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error(`the controls never settled: ${tops.join(', ')}`);
+  });
+}
 
 export function registerLeaderboardLoadingLayoutCases() {
   test.describe('leaderboard loading layout', () => {
@@ -93,7 +116,7 @@ export function registerLeaderboardLoadingLayoutCases() {
           body: await page.screenshot(),
           contentType: 'image/png',
         });
-        await page.evaluate(() => (window as any).releaseMemberships());
+        await release(page, 'releaseMemberships');
         await expect(page.getByRole('combobox', { name: 'Club' })).toBeVisible();
         await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
         const after = await positions();
@@ -145,10 +168,10 @@ export function registerLeaderboardLoadingLayoutCases() {
         await page.addScriptTag({ content: script });
         await expect(page.getByText('Loading Your Clubs...', { exact: true })).toBeVisible();
         await page.waitForTimeout(250);
-        await page.evaluate(() => (window as any).releaseMemberships());
+        await release(page, 'releaseMemberships');
         await expect(page.getByText('Loading Rankings...', { exact: true })).toBeVisible();
         await page.waitForTimeout(250);
-        await page.evaluate(() => (window as any).releaseRankings());
+        await release(page, 'releaseRankings');
         await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
         await expect(page.locator('.leaderboard-entry').first()).toBeVisible();
         await page.waitForTimeout(500);
@@ -194,7 +217,7 @@ export function registerLeaderboardLoadingLayoutCases() {
         });
         await page.addScriptTag({ content: script });
         await expect(page.getByText('Loading Your Clubs...', { exact: true })).toBeVisible();
-        await page.evaluate(() => (window as any).releaseMemberships());
+        await release(page, 'releaseMemberships');
         const rankings = page.getByRole('tab', { name: 'Rankings' });
         const tournaments = page.getByRole('tab', { name: 'Tournament Stats' });
         await expect(page.locator('.leaderboard-entry').first()).toBeVisible();
@@ -203,11 +226,13 @@ export function registerLeaderboardLoadingLayoutCases() {
           [rankings, '.leaderboard-entry'],
           [tournaments, '.tournament-stats-entry'],
         ] as const) {
-          await tab.click({ timeout: 5000 });
+          await settledControls(page);
+          await tab.click();
           await expect(tab).toHaveAttribute('aria-selected', 'true');
           await expect(page.locator(row).first()).toBeVisible();
+          await settledControls(page);
           await tab.scrollIntoViewIfNeeded();
-          await page.waitForTimeout(400);
+          await settledControls(page);
           const overrun = await page.evaluate((selector) => {
             const rows = [...document.querySelectorAll(selector)];
             const last = Math.max(...rows.map((el) => el.getBoundingClientRect().bottom));
