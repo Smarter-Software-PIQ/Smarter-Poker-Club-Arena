@@ -136,8 +136,23 @@ export function registerMoneyPopupCases(): void {
             const action = page.getByRole('button', { name, exact: true }).last();
             try {
               await expect(action).toBeInViewport({ ratio: 0.99, timeout: 1500 });
-              // A trial click also fails on a covered button. Never a real one.
-              if (await action.isEnabled()) await action.click({ trial: true, timeout: 2000 });
+              // What is under the button's middle and near its corners is the
+              // button. Asked directly: a trial click also waits for frames, and
+              // WebKit on a busy runner timed that out on buttons in plain view.
+              const covered = await action.evaluate((el) => {
+                const r = el.getBoundingClientRect();
+                return [0.5, 0.15, 0.85]
+                  .flatMap((x) =>
+                    [0.5, 0.3, 0.7].map((y) => [r.left + r.width * x, r.top + r.height * y])
+                  )
+                  .map(([x, y]) => document.elementFromPoint(x, y))
+                  .filter(
+                    (hit) =>
+                      !hit || !(el.contains(hit) || (hit.contains(el) && hit.matches('button')))
+                  )
+                  .map((hit) => (hit ? hit.tagName + '.' + hit.className : 'nothing'))[0];
+              });
+              if (covered) throw new Error(`covered by ${covered}`);
             } catch (error) {
               failures.push(`${popup}: "${name}" ${String(error).split('\n')[0]}`);
             }
