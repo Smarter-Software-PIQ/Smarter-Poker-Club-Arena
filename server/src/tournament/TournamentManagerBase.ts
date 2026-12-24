@@ -1146,7 +1146,7 @@ export abstract class TournamentManagerBase {
   } | null = null;
 
   protected noteRuleHoldStarted(kind: HandRuleHoldKind, atMs = Date.now()): void {
-    this.activeRuleHoldStartedAtMs[kind] ??= atMs;
+    (this.activeRuleHoldStartedAtMs ??= {})[kind] ??= atMs;
   }
 
   protected noteRuleHoldCompleted(
@@ -1154,10 +1154,9 @@ export abstract class TournamentManagerBase {
     endedAtMs = Date.now(),
     fallbackDurationMs = 1_000
   ): { kind: HandRuleHoldKind; startedAtMs: number; endedAtMs: number } {
-    const startedAtMs =
-      this.activeRuleHoldStartedAtMs[kind] ??
-      Math.max(0, endedAtMs - Math.max(1, fallbackDurationMs));
-    delete this.activeRuleHoldStartedAtMs[kind];
+    const activeMap = (this.activeRuleHoldStartedAtMs ??= {});
+    const startedAtMs = activeMap[kind] ?? Math.max(0, endedAtMs - Math.max(1, fallbackDurationMs));
+    delete activeMap[kind];
     const completed = {
       kind,
       startedAtMs: Math.min(startedAtMs, endedAtMs),
@@ -1170,7 +1169,7 @@ export abstract class TournamentManagerBase {
   public async invalidateAndRefreshOperatorFloor(
     alreadyRefreshed?: Set<ServerTableEngine>
   ): Promise<PromiseSettledResult<void>[]> {
-    const engines = [...this.tableEngines.values()];
+    const engines = [...(this.tableEngines?.values() ?? [])];
     const toRefresh: ServerTableEngine[] = [];
     for (const engine of engines) {
       engine.invalidateOperatorFloorCache?.();
@@ -1199,7 +1198,7 @@ export abstract class TournamentManagerBase {
     const now = Date.now();
     if (now - completed.endedAtMs >= RULE_HOLD_MAX_MS) return;
     const elapsedMs = Math.max(1, now - completed.startedAtMs);
-    for (const engine of this.tableEngines.values()) {
+    for (const engine of this.tableEngines?.values() ?? []) {
       if (
         engine.hasTablePriorCommittedHand?.() === true &&
         (engine.getHandsDealtThisSession?.() ?? 0) === 0
@@ -1228,6 +1227,13 @@ export abstract class TournamentManagerBase {
     return rpcFn?.mock === undefined;
   }
 
+  protected canWarmTournamentTimeBankCache(): boolean {
+    if (this.forceBatchTournamentRpcsForTest) return true;
+    const rpcFn = supabase.rpc as unknown as { mock?: unknown };
+    const fromFn = supabase.from as unknown as { mock?: unknown };
+    return rpcFn?.mock === undefined && fromFn?.mock === undefined;
+  }
+
   protected useBatchHorseAddOns(): boolean {
     return false;
   }
@@ -1237,17 +1243,18 @@ export abstract class TournamentManagerBase {
   }
 
   private async allocatePooledF06HandNumberAbove(floor: bigint): Promise<bigint | null> {
+    const pool = (this.f06HandNumberPool ??= []);
     // smarter_private.f06_allocate_number_above(p_floor) returns n >= p_floor (inclusive),
     // so pass GREATEST(1_000_000, floor + 1) to match fn_f06_allocate_hand_number.
     const minCandidate = floor + 1n < 1_000_000n ? 1_000_000n : floor + 1n;
     const discardBelowMinCandidate = () => {
-      while (this.f06HandNumberPool.length > 0 && this.f06HandNumberPool[0]! < minCandidate) {
-        this.f06HandNumberPool.shift();
+      while (pool.length > 0 && pool[0]! < minCandidate) {
+        pool.shift();
       }
     };
     discardBelowMinCandidate();
-    if (this.f06HandNumberPool.length > 0) {
-      return this.f06HandNumberPool.shift()!;
+    if (pool.length > 0) {
+      return pool.shift()!;
     }
     if (this.f06HandNumberPoolInFlight) {
       await this.f06HandNumberPoolInFlight;
@@ -8559,7 +8566,7 @@ export abstract class TournamentManagerBase {
         if (!allowed()) return false;
         const result = (seat ?? {}) as { ok?: boolean; reason?: string };
         if (!seatError && result.ok === true) {
-          if (this.canUseBatchTournamentRpcs()) {
+          if (this.canWarmTournamentTimeBankCache?.()) {
             void warmTournamentTimeBankEntrants(
               this.tournamentId,
               [userId],
@@ -10335,7 +10342,7 @@ export abstract class TournamentManagerBase {
             }
           : null
       );
-      if (this.canUseBatchTournamentRpcs()) {
+      if (this.canWarmTournamentTimeBankCache?.()) {
         void warmTournamentTimeBankEntrants(
           this.tournamentId,
           undefined,
@@ -10850,14 +10857,6 @@ export abstract class TournamentManagerBase {
             }
           : null
       );
-      if (this.canUseBatchTournamentRpcs()) {
-        void warmTournamentTimeBankEntrants(
-          this.tournamentId,
-          undefined,
-          () => this.running && this.lifecycleIsCurrent(lifecycle)
-        ).catch(() => {});
-      }
-
       /**
        * Dan 2026-08-19: TOURNAMENTS RUN. THEY DO NOT CANCEL.
        *
@@ -10984,6 +10983,13 @@ export abstract class TournamentManagerBase {
       // (including rebuild/adoption starts) has reached a settled state.
       await this.drainTableEngineStartJobs();
       this.assertLifecycleCurrent(lifecycle);
+      if ((this.tableEngines?.size ?? 0) > 0 && this.canWarmTournamentTimeBankCache?.()) {
+        void warmTournamentTimeBankEntrants(
+          this.tournamentId,
+          undefined,
+          () => this.running && this.lifecycleIsCurrent(lifecycle)
+        ).catch(() => {});
+      }
 
       // Restore blind level
       this.currentLevel = tournament.current_level || 0;
