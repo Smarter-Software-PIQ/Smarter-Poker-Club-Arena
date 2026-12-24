@@ -556,9 +556,35 @@ def contains(baseline, serving, compare_status):
     return None
 
 
+def bind_to_run(verdict, run_sha, compare_doc):
+    """A due baseline ahead of the run that asks brings its own controls (2026-12-23).
+
+    Run 51264981249 claimed 310d0fb5, merged two minutes after its own commit,
+    kept github.sha as release controls and was refused by its own certify step
+    48 minutes later. The controls move to the baseline
+    (select-daily-engine.py admits that for push and schedule runs). One that may
+    change backup-engine.yml is `newer`: unclaimed, left for its own run. An
+    unreadable comparison leaves the verdict as it was (CLAUDE.md 10.86).
+    """
+    baseline = verdict.get('baseline')
+    if verdict.get('state') != 'due' or not run_sha or baseline == run_sha:
+        return verdict
+    try:
+        doc = compare_doc(run_sha, baseline)
+        if doc['status'] != 'ahead':
+            return verdict
+        names = [row['filename'] for row in doc['files']]
+    except Exception:  # noqa: BLE001 - unreadable: exactly as before
+        return verdict
+    if len(names) >= 300 or '.github/workflows/backup-engine.yml' in names:
+        return {**verdict, 'state': 'newer', 'why': 'newer than this run and may change backup-engine.yml'}
+    return {**verdict, 'control_sha': baseline}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--repo', required=True)
+    ap.add_argument('--run-sha', default='', help='commit of the run that would claim the baseline')
     ap.add_argument('--now', help='ISO UTC instant (tests)')
     a = ap.parse_args()
     now = datetime.fromisoformat(a.now.replace('Z', '+00:00')) if a.now else datetime.now(ZoneInfo('UTC'))
@@ -665,6 +691,7 @@ def main():
             control_selectable=control_selectable,
             served_contains=served_contains,
         )
+        verdict = bind_to_run(verdict, a.run_sha, lambda base, head: json.loads(gh(f'repos/{a.repo}/compare/{base}...{head}')))
     except Exception as error:  # noqa: BLE001 - every unreadable answer is unknown
         verdict = {'state': 'unknown', 'why': str(error)[:200]}
     for k, v in verdict.items():

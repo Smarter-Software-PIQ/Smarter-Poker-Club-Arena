@@ -462,8 +462,11 @@ it('lists Earn Diamonds offers as Micro Tasks and counts them on the page summar
     </MemoryRouter>
   );
   const section = await screen.findByRole('region', { name: 'Micro Tasks' });
+  // The section is drawn before its offers arrive, so wait for the cards.
+  await waitFor(() =>
+    expect(section.querySelectorAll('.micro-task-card').length).toBeGreaterThanOrEqual(2)
+  );
   const cards = Array.from(section.querySelectorAll('.micro-task-card'));
-  expect(cards.length).toBeGreaterThanOrEqual(2);
   expect(cards[0].textContent).toContain('Smarter.Poker Player Survey');
   expect(cards[0].textContent).toContain('1,000 Diamonds');
   expect(cards[0].textContent).toContain('Surveys');

@@ -1142,6 +1142,44 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     notReproduced:
       'straddle (the row of a straddling hand inside the band) is measured by a replay of the built code (the lane\u2019s defend-v2 straddle.py), not by this fit; the refit carries cells and record only',
   },
+  'holdem-tournament-opener-rejam-rate': {
+    table: 'src/engine/HorseHoldemTournamentOpenerRejamRate.data.ts',
+    kind: 'nlh-short-handed-rejam',
+    unit: 'person',
+    generator: 'server/scripts/holdem-tournament-opener-rejam-rate-fit/fit.py',
+    originalWindow: {
+      from: '2026-11-01T05:00:00Z',
+      to: '2026-12-23T06:00:00Z',
+      how: "the window the table was pulled on (Nov 1 00:00 to Dec 22 end, Chicago; lane spinsfix26 LOG); the table's window field holds the same two instants and its source field the first and last hand read",
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-tournament-opener-rejam-rate-fit/fit.py',
+          '--pages',
+          ctx.pages,
+          '--from',
+          ctx.from,
+          '--to',
+          ctx.to,
+          '--out',
+          join(ctx.work, 'out.data.ts'),
+        ],
+      },
+    ],
+    output: 'out.data.ts',
+    cells: (m) =>
+      Object.fromEntries(
+        Object.entries(m.OPENER_REJAM_RATE_DATA?.cells ?? {}).map(([k, c]) => [
+          `cells:${k}`,
+          { value: c.rate, n: c.n },
+        ])
+      ),
+    recent: (ctx, refit, cells) =>
+      byPersonInTable(cells, refit.OPENER_REJAM_RATE_DATA, (t) => t.se),
+  },
   'holdem-cash-preflop-jam-ranges': {
     table: 'src/engine/HorseHoldemCashPreflopJamRanges.json',
     kind: 'nlh-cash-preflop',

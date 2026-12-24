@@ -68,6 +68,12 @@
         "since": "2026-12-22"
       },
       {
+        "key": "opponent_memory_every_hand_told_again",
+        "consumer": "horseDecision/workerRuntime.ts completed-hand learner (opponentMemoryCountsEveryHand)",
+        "note": "a hand the boot layer of the bet record held was told to the worker again: the live record learned it and the layer gave it up, so it counts once (opponentMemoryCountsEveryHand)",
+        "since": "2026-12-24"
+      },
+      {
         "key": "opponent_memory_every_hand_boot_failed",
         "consumer": "horseDecision/workerRuntime.ts liveEveryHandMemoryArming (opponentMemoryCountsEveryHand)",
         "note": "the load threw: the worker reads what it reads with the option off (opponentMemoryCountsEveryHand)",
