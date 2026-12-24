@@ -38,6 +38,13 @@ export interface RelativeCost {
   ratio: number;
   /** How many timed rounds each side ran. */
   rounds: number;
+  /** How many blocks of rounds were timed (1 unless `settle` was asked for). */
+  blocks: number;
+  /**
+   * With `settle`: whether both minima had stopped improving when the measurement ended. False at the cap: the
+   * caller must FAIL then (the quotient of unsettled minima is not a result). Without `settle`: always false.
+   */
+  settled: boolean;
 }
 
 export interface RelativeCostOptions {
@@ -47,6 +54,25 @@ export interface RelativeCostOptions {
   rounds?: number;
   /** The clock, in milliseconds. Injected by this file's own test only. */
   now?: () => number;
+  /**
+   * MEASURE UNTIL BOTH MINIMA HAVE STOPPED IMPROVING (2026-12-24).
+   *
+   * WHY. The fastest of N rounds is the code's own cost only once a round has run undisturbed. On 2026-12-24 a law
+   * with a 1.10 limit and a true quotient of 1.00 (0.98 to 1.03 in 12 runs alone) failed the merge check of two
+   * unrelated pull requests at 1.1017: its 41 rounds read the reference at 21.7 ms and the subject at 23.9 ms, and
+   * the next test of the same file, seconds later, read the same reference at 15.9 ms. The whole first block had run
+   * beside other files and half-compiled code, so NEITHER minimum was a floor yet, and the quotient of two unsettled
+   * minima is a reading of the runner. A tight limit cannot be held on one block.
+   *
+   * WHAT IT DOES. After the first block of `rounds`, further blocks of `rounds` are timed, the minima carried over,
+   * until a whole block improves neither minimum by more than `tolerance` (default 1%), or `maxBlocks` (default 8)
+   * have run, or `maxMs` (default 60 s) of clock have passed at the end of a block. THE STOP RULE READS EACH SIDE'S
+   * OWN MINIMUM ONLY, never the quotient and never a limit: it cannot keep going until a test passes. It drops no
+   * round. A minimum can only fall towards its floor, and a real regression raises the subject's floor in every
+   * round of every block, so the quotient still moves by the size of the regression. At a cap without settling the
+   * result says `settled: false` and the caller fails. Off by default: every other caller measures as before.
+   */
+  settle?: boolean | { maxBlocks?: number; tolerance?: number; maxMs?: number };
 }
 
 /**
@@ -70,20 +96,53 @@ export function measureRelativeCost(
     reference();
     subject();
   }
+  const settle = options.settle === true ? {} : options.settle || null;
+  const maxBlocks = settle ? (settle.maxBlocks ?? 8) : 1;
+  const tolerance = settle?.tolerance ?? 0.01;
+  const maxMs = settle?.maxMs ?? 60_000;
+  if (settle && (!Number.isInteger(maxBlocks) || maxBlocks < 2))
+    throw new Error(`measureRelativeCost needs at least 2 blocks to settle, got ${maxBlocks}`);
+  if (!(tolerance >= 0 && tolerance < 0.5))
+    throw new Error(
+      `measureRelativeCost: the settle tolerance is a fraction under 0.5, got ${tolerance}`
+    );
   let subjectMs = Number.POSITIVE_INFINITY;
   let referenceMs = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < rounds; i++) {
-    const r0 = now();
-    reference();
-    const r1 = now();
-    subject();
-    const r2 = now();
-    if (r1 - r0 < referenceMs) referenceMs = r1 - r0;
-    if (r2 - r1 < subjectMs) subjectMs = r2 - r1;
+  let blocks = 0;
+  let settled = false;
+  // read only when settling: a caller's injected clock sees exactly the reads it saw before
+  const startedAt = settle ? now() : 0;
+  while (blocks < maxBlocks && !settled) {
+    const subjectBefore = subjectMs;
+    const referenceBefore = referenceMs;
+    for (let i = 0; i < rounds; i++) {
+      const r0 = now();
+      reference();
+      const r1 = now();
+      subject();
+      const r2 = now();
+      if (r1 - r0 < referenceMs) referenceMs = r1 - r0;
+      if (r2 - r1 < subjectMs) subjectMs = r2 - r1;
+    }
+    blocks++;
+    // settled: a whole block (never the first) found neither side measurably faster than the blocks before it
+    settled =
+      settle !== null &&
+      blocks > 1 &&
+      subjectMs >= subjectBefore * (1 - tolerance) &&
+      referenceMs >= referenceBefore * (1 - tolerance);
+    if (settle && now() - startedAt >= maxMs) break;
   }
   if (!(referenceMs > 0))
     throw new Error(
       'measureRelativeCost: the reference finished inside the clock resolution; give it more work'
     );
-  return { subjectMs, referenceMs, ratio: subjectMs / referenceMs, rounds };
+  return {
+    subjectMs,
+    referenceMs,
+    ratio: subjectMs / referenceMs,
+    rounds: rounds * blocks,
+    blocks,
+    settled,
+  };
 }

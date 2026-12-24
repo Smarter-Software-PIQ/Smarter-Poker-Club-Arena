@@ -1,16 +1,45 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { liftFunction } from './helpers/liftFunction';
 import { migrationCorpus } from './helpers/migrationCorpus';
 
 describe('Promo cash-hand investment never double-subtracts returned_uncalled', () => {
-  it('HandController decrements totalInvested by uncalled before emitting contributions', () => {
-    const controller = readFileSync('server/src/engine/HandController.ts', 'utf8');
-    expect(controller).toContain(
-      'top.p.totalInvested = Math.round(((top.p.totalInvested ?? 0) - uncalled) * 100) / 100;'
+  /* THE REAL REFUND RUNS (2026-12-24). This looked for two lines of source, which
+     a refund that ran twice, or credited the wrong seat, still contained. */
+  it('the engine reports only what was matched, and returns the rest exactly once', () => {
+    const player = (seat: number, stack: number, bet: number): Record<string, unknown> => ({
+      seat,
+      user_id: `user-${seat}`,
+      stack,
+      bet,
+      totalInvested: bet,
+    });
+    const events: unknown[] = [];
+    const hand = {
+      state: { pot: 140, players: [player(1, 0, 100), player(2, 60, 40)] },
+      emit: (event: unknown) => events.push(event),
+    };
+    const refund = liftFunction<() => number>(
+      'server/src/engine/HandController.ts',
+      'returnUncalledBet',
+      {}
     );
-    expect(controller).toContain(
-      'top.p.returnedUncalled = Math.round(((top.p.returnedUncalled ?? 0) + uncalled) * 100) / 100;'
-    );
+
+    expect(refund.call(hand)).toBe(60);
+    expect(hand.state.players[0]).toMatchObject({
+      stack: 60,
+      totalInvested: 40,
+      returnedUncalled: 60,
+      bet: 40,
+    });
+    expect(hand.state.players[1]).toMatchObject({ stack: 60, totalInvested: 40 });
+    expect(hand.state.pot).toBe(80);
+    expect(events).toHaveLength(1);
+
+    // It runs on the fast-fold path and again at completion: the second is free.
+    expect(refund.call(hand)).toBe(0);
+    expect(hand.state.players[0]).toMatchObject({ stack: 60, returnedUncalled: 60 });
+    expect(hand.state.pot).toBe(80);
   });
 
   it('the 20261223023638 migration removes the second returned_uncalled subtraction and guards zero-contribution wins', () => {

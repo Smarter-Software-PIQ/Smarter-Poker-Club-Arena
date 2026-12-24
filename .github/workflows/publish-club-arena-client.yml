@@ -30,6 +30,7 @@ jobs:
       actions: read
     outputs:
       published: ${{ steps.proof.outputs.published }}
+      superseded: ${{ steps.newer.outputs.superseded }}
     steps:
       - name: Checkout the exact selected protected client source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -43,6 +44,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/ci/publisher-client-singleflight.mjs
+            /scripts/ci/publish-superseded-by-newer.mjs
             /scripts/ci/production-e2e-provenance.mjs
             /scripts/ci/publisher-verdict-receipt.mjs
             /scripts/ci/publisher-job-identity.mjs
@@ -65,13 +67,25 @@ jobs:
           path: client-inputs.json
           if-no-files-found: error
           retention-days: 7
+      # 2026-12-24: every publication ships the whole of main, so a waiting one
+      # that a newer PROVEN one already carries ends here, before its sixteen
+      # test runners and its build. A newer one that is still testing, or that
+      # failed, never ends this one. An unreadable answer means carry on.
+      - name: Is a newer proven publication already carrying this commit
+        id: newer
+        if: steps.proof.outputs.published != 'true' && inputs.component == 'client' && inputs.publish != 'false'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/publish-superseded-by-newer.mjs "${{ inputs.target_sha }}"
 
   client-tests:
     needs: admit
     # Runs unless this exact TREE already passed the same suite on the pull
     # request head. See "Has this exact tree already passed" above - it compares
     # tree hashes, not merge lineage, and fails closed.
-    if: needs.admit.outputs.published != 'true' && inputs.component == 'client' && inputs.tests_proven != 'true'
+    if: needs.admit.outputs.published != 'true' && needs.admit.outputs.superseded != 'true' && inputs.component == 'client' && inputs.tests_proven != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -121,13 +135,17 @@ jobs:
 
   build-and-store:
     needs: admit
-    if: needs.admit.outputs.published != 'true' && inputs.publish != 'false'
+    if: needs.admit.outputs.published != 'true' && needs.admit.outputs.superseded != 'true' && inputs.publish != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       # read is enough now: this job uploads an artifact instead of pushing a
       # branch, so it no longer writes to the repository at all.
       contents: read
+      # Read only: is a newer publication already proven (its last step below).
+      actions: read
+    outputs:
+      superseded: ${{ steps.newer.outputs.superseded }}
     env:
       HUSKY: '0'
 
@@ -387,6 +405,24 @@ jobs:
           echo "dist uploaded as artifact \`club-arena-dist-${{ inputs.target_sha }}\`" >> $GITHUB_STEP_SUMMARY
           echo "Proceeding to publish to the origin..." >> $GITHUB_STEP_SUMMARY
 
+      # The last look before the production lock. GitHub keeps one pending job
+      # there, so an older run that arrives late would cancel a newer run
+      # already waiting. Ending here cancels nothing.
+      - name: Is a newer proven publication already carrying this commit
+        id: newer
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/publish-superseded-by-newer.mjs "${{ inputs.target_sha }}"
+
+      # scripts/ci/publish-superseded-by-newer.mjs and the Post-Deploy E2E
+      # publication gate read this step's name as the proof of a stand-down.
+      - name: End early because a newer proven publication carries this commit
+        if: steps.newer.outputs.superseded == 'true'
+        run: |
+          echo "Superseded: publication ${{ steps.newer.outputs.by_run }} is proven and ships ${{ steps.newer.outputs.by_sha }}, which contains ${{ inputs.target_sha }}." | tee -a "$GITHUB_STEP_SUMMARY"
+
   publication-floor:
     name: Validate The Selected Client Publication Source
     if: inputs.component == 'client'
@@ -417,6 +453,8 @@ jobs:
       needs.admit.result == 'success' &&
       needs.publication-floor.result == 'success' &&
       needs.admit.outputs.published != 'true' &&
+      needs.admit.outputs.superseded != 'true' &&
+      needs.build-and-store.outputs.superseded != 'true' &&
       inputs.component == 'client' &&
       (needs.client-tests.result == 'success' ||
        (needs.client-tests.result == 'skipped' && inputs.tests_proven == 'true')) &&

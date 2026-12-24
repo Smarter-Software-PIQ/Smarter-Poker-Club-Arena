@@ -209,6 +209,20 @@ describe('XMTTPage prints the same figures, words, data hooks and controls', () 
     await expect(pin(container)).toMatchFileSnapshot(pinFile('ready'));
   });
 
+  it('an event the database calls REGISTERING can be registered for', async () => {
+    // The fixtures said 'registering'; the database only ever writes capitals,
+    // and every upcoming event offered a dead plate instead of Register.
+    state.rows = [{ ...SAMPLE_ROWS[0], status: 'REGISTERING' }];
+    renderPage();
+    await settle();
+    const plate = screen.getByRole('button', { name: 'Register' });
+    expect(plate).toBeEnabled();
+    fireEvent.click(plate);
+    await settle();
+    expect(state.register).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Reg Open')).toBeInTheDocument();
+  });
+
   it('selected tournament detail with registered players', async () => {
     const { container } = renderPage();
     await settle();

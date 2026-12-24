@@ -5,6 +5,14 @@
  * engine's own decide, on against off (src/testing/relativeCost.ts). Telemetry off: at most 1.10 times. Telemetry on, a
  * decision that took such a hand is made again with the option off for its per-hand receipt: at most 3 times. The load
  * itself never runs on a decision (HorseEveryHandBoot).
+ *
+ * MEASURED UNTIL IT HAS SETTLED (2026-12-24, worker fix28). The true quotient with telemetry off is 1.00 (0.98 to 1.03 in
+ * 12 runs alone). On a shared runner one block of 41 rounds read it as 1.1017 against 1.10 and failed the merge check of
+ * two unrelated pull requests: the off arm read 21.7 ms there and 15.9 ms in the next test of this file, so neither
+ * minimum was a floor. The measurement now goes on, block by block, until neither minimum improves (relativeCost.ts
+ * `settle`: the stop rule reads each minimum, never the quotient), and a measurement that has not settled at its cap
+ * FAILS with both minima. The limits are unchanged, and the last test proves the law still fails a real cost: the same
+ * decisions with about a fifth more real work on the option's side read above 1.10 every time.
  */
 import { readFileSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -113,21 +121,59 @@ describe('LAW: opponentMemoryCountsEveryHand is cheap on a decision', () => {
         ...(on ? { opponentMemoryCountsEveryHand: true } : {}),
       });
   };
+  /** The quotient, measured until both minima have settled; not settled at the cap is a failure, never a pass. */
+  const settledCost = (name: string, subject: () => void, reference: () => void): number => {
+    const cost = measureRelativeCost(subject, reference, {
+      warmupRounds: 5,
+      rounds: 41,
+      // a block may improve a minimum by up to 2% and still count as settled (at 7 ms, 1% is the clock's own jitter:
+      // 1 run in 10 alone went to the eighth block); the cap is 12 blocks, 492 rounds a side
+      settle: { tolerance: 0.02, maxBlocks: 12 },
+    });
+    console.info(
+      `[every-hand memory, ${name}] on ${cost.subjectMs.toFixed(2)} ms, off ${cost.referenceMs.toFixed(2)} ms, ratio ${cost.ratio.toFixed(3)}, ${cost.blocks} blocks`
+    );
+    expect(
+      cost.settled,
+      `not settled after ${cost.blocks} blocks of 41 rounds (the cap): the minima were still falling (on ${cost.subjectMs.toFixed(2)} ms, off ${cost.referenceMs.toFixed(2)} ms), so their quotient ${cost.ratio.toFixed(3)} is a reading of the machine, not of the code. Not a pass: run the file again alone.`
+    ).toBe(true);
+    return cost.ratio;
+  };
   for (const [telemetry, limit] of [
     [false, 1.1],
     [true, 3],
   ] as const)
     it(`telemetry ${telemetry ? 'on' : 'off'}: on costs at most ${limit} times off`, () => {
-      const cost = measureRelativeCost(
+      const ratio = settledCost(
+        `telemetry ${telemetry ? 'on' : 'off'}`,
         () => run(true, telemetry),
-        () => run(false, telemetry),
-        // 9 rounds read a true 1.00 as 0.93 to 1.06 on a busy machine (and failed once among 182 files): 41 rounds'
-        // fastest is the code's own cost. The limits are unchanged.
-        { warmupRounds: 3, rounds: 41 }
+        () => run(false, telemetry)
       );
-      console.info(
-        `[every-hand memory, telemetry ${telemetry ? 'on' : 'off'}] on ${cost.subjectMs.toFixed(2)} ms, off ${cost.referenceMs.toFixed(2)} ms, ratio ${cost.ratio.toFixed(3)}`
-      );
-      expect(cost.ratio).toBeLessThan(limit);
+      expect(ratio).toBeLessThan(limit);
     }, 300_000);
+
+  it('the measurement fails a real cost: a fifth more real work on the option\u2019s side reads above 1.1', () => {
+    // the same decisions with the option on, and then a fifth of them again: real work of the measured kind
+    const extra = nodes.slice(0, Math.ceil(nodes.length / 5));
+    const again = () => {
+      for (const { st } of extra)
+        replayAt(st, prof, [1, 7, 42], {
+          ...FIX.productionOpts,
+          holdemRiverFacingBetPriorIsPeopleMeasured: true,
+          mind: true,
+          observeMind: false,
+          telemetry: false,
+          opponentMemoryCountsEveryHand: true,
+        });
+    };
+    const ratio = settledCost(
+      'a fifth more work',
+      () => {
+        run(true, false);
+        again();
+      },
+      () => run(false, false)
+    );
+    expect(ratio).toBeGreaterThan(1.1);
+  }, 300_000);
 });

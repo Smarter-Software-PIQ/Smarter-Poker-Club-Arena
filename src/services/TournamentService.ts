@@ -280,6 +280,11 @@ function registerRefusal(reason: string | undefined): Error {
   return Object.assign(new Error(registerReasonText(reason)), { reason });
 }
 
+/** fn_enforce_booking_game_cap RAISEs this; the registration rolled back. */
+function isFourTableLimitError(error: unknown): boolean {
+  return /FOUR TABLE LIMIT/.test(String((error as { message?: unknown } | null)?.message ?? ''));
+}
+
 function unregisterReasonText(reason: string | undefined): string {
   return UNREGISTER_REASON_TEXT[reason ?? ''] ?? `Could not unregister (${reason ?? 'unknown'})`;
 }
@@ -1963,7 +1968,8 @@ class TournamentService {
         rpcCall.error &&
         !isPlatformFrozenError(rpcCall.error) &&
         !freeBuyTicketRefusalReason(rpcCall.error) &&
-        !isPrivateGameSeatHeldError(rpcCall.error)
+        !isPrivateGameSeatHeldError(rpcCall.error) &&
+        !isFourTableLimitError(rpcCall.error)
       )
         rpcCall = await withTournamentRegistrationReadBoundary((signal) =>
           invokeAdmission(requestId, signal)
@@ -1991,6 +1997,8 @@ class TournamentService {
       // The entry guard refused a seat held for an invited friend: say so.
       if (isPrivateGameSeatHeldError(rpcError))
         throw new Error(privateGameRefusalText('private_game_seat_held'));
+      // The four game cap raises (fn_enforce_booking_game_cap); it is an answer.
+      if (isFourTableLimitError(rpcError)) throw registerRefusal('table_limit_reached');
       if (rpcError) {
         reportError(rpcError, 'TournamentService.registration_result_unconfirmed', {
           tournamentId,
