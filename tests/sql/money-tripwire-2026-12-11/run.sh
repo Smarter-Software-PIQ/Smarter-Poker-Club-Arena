@@ -13,8 +13,8 @@
 #   3. runs cases.sql BEFORE the tripwire migration (on a copy) and AFTER it;
 #   4. prints the plans and timings of one run over a full 24-hour window.
 # The tripwire is installed as production runs it: 20261211213707, then
-# 20261223203638, then 20261223231017. cases-horse-funding.sql runs before and
-# after the last one.
+# 20261223203638, 20261223231017, then 20261224035139. cases-horse-funding.sql
+# runs on 20261223203638 alone and again after the last one.
 #
 # SEED=0 skips the eight days of traffic and part 4 (about ten seconds in all).
 # CI runs that; the traffic only feeds the NORMAL cases and the timings.
@@ -33,6 +33,7 @@ MIG="$ROOT/supabase/migrations"
 OURS="$MIG/20261211213707_a_money_drain_trips_the_wire_while_it_happens.sql"
 EXCLUDES="$MIG/20261223203638_money_tripwire_excludes_horse_funding_from_platform_outflow.sql"
 ALERTS="$MIG/20261223231017_horse_funding_raises_an_alert_and_never_freezes.sql"
+REGISTRY="$MIG/20261224035139_money_tripwire_category_registry_horse_velocity_and_top5.sql"
 SEED=${SEED:-1}
 FREEZE_NAME=20261211141935_an_owner_can_freeze_every_chip_and_seat_movement_on_demand.sql
 WORK=$(mktemp -d /tmp/money-tripwire-proof.XXXXXX); chmod 755 "$WORK"
@@ -101,6 +102,8 @@ echo "installed: $(basename "$EXCLUDES")"
 "${P[@]}" -d dexcludes -v phase=before -f "$HERE/cases-horse-funding.sql" >/dev/null
 "${P[@]}" -d d -f "$ALERTS"
 echo "installed: $(basename "$ALERTS")"
+"${P[@]}" -d d -f "$REGISTRY"
+echo "installed: $(basename "$REGISTRY")"
 "${P[@]}" -d d -Atc "SELECT jobname || ' ' || schedule FROM cron.job"
 s0=$(date +%s); "${P[@]}" -d d -v phase=after -f "$HERE/cases.sql" -f "$HERE/cases-horse-funding.sql" >/dev/null; echo "after cases ran in $(( $(date +%s) - s0 ))s"
 

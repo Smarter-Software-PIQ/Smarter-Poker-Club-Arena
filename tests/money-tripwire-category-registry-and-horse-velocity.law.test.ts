@@ -7,9 +7,12 @@ import { describe, expect, it } from 'vitest';
  *
  * Hardens `public.fn_ca_money_tripwire(timestamptz, boolean)` after the
  * 2026-12-23 horse_funding freeze incident:
- *   1. Excludes `platform_outflow` categories through the data-driven registry
- *      table `smarter_private.ca_money_tripwire_excluded_categories` (seeded
- *      with `horse_funding`, service_role-only SELECT).
+ *   1. Exempts `platform_outflow` categories from the FREEZE through the
+ *      data-driven registry table
+ *      `smarter_private.ca_money_tripwire_excluded_categories` (seeded with
+ *      `horse_funding`, service_role-only SELECT), on the club_treasury to
+ *      player_wallet route alone. They still count for the ALERT
+ *      (20261223231017).
  *   2. Persists `top_categories` (top 5 `{category, total}` ordered DESC) along
  *      with `top_category` / `top_category_total` inside `platform_outflow`
  *      evidence JSONB and keeps `top category %s: %s chips` in both alert
@@ -38,7 +41,7 @@ describe('money tripwire category registry, top_categories, and alert-only horse
     expect(sql).toMatch(/SET LOCAL statement_timeout = '10s';/);
     expect(sql).toMatch(/^-- @live-proof: .+horse_funding_velocity.+top_categories.+/m);
     expect(sql).toMatch(
-      /^-- @replaces-md5: public\.fn_ca_money_tripwire\(timestamptz, boolean\)=c3dcbe20868cdb100615721b38253604$/m
+      /^-- @replaces-md5: public\.fn_ca_money_tripwire\(timestamptz, boolean\)=889d68e7a2f636e1a50711c7ef6f4dee$/m
     );
     expect(sql).toMatch(/^-- @probe-for: public\.fn_ca_money_tripwire$/m);
     expect(sql).toContain("RAISE EXCEPTION 'probe-unwind';");
@@ -70,13 +73,14 @@ describe('money tripwire category registry, top_categories, and alert-only horse
     );
   });
 
-  it('excludes registered categories across platform_outflow sum, top_categories, and by_route', () => {
+  it('reads the registry on the club bank route in the platform_outflow sum, top_categories, and by_route', () => {
     const cleanBody = code(body);
     const registryChecks =
       cleanBody.match(
-        /NOT EXISTS\s*\(\s*SELECT 1\s+FROM smarter_private\.ca_money_tripwire_excluded_categories ex\s+WHERE ex\.category = coalesce\(l\.category, ''\)\s*\)/g
+        /l\.from_type = 'club_treasury' AND l\.to_type = 'player_wallet'\s+AND EXISTS \(SELECT 1 FROM smarter_private\.ca_money_tripwire_excluded_categories ex\s+WHERE ex\.category = coalesce\(l\.category, ''\)\)/g
       ) ?? [];
     expect(registryChecks.length).toBe(3);
+    expect(cleanBody).toContain('IF v_all_sum > v_warn THEN');
   });
 
   it('persists top_categories (LIMIT 5), top_category, top_category_total, and keeps top category text in summary and reason', () => {
