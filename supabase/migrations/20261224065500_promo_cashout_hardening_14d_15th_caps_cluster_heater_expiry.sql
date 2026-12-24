@@ -1,5 +1,7 @@
 BEGIN;
+SET LOCAL lock_timeout = '5s';
 
+-- @live-proof: SELECT public.fn_ca_is_promo_only_player('00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid) IS NOT NULL;
 -- Owner direction (2026-12-24):
 -- Full Promo-Cashout Hardening Suite (Items #2-#9):
 --   #2: 14-day minimum account age from signup before any promo cashout request.

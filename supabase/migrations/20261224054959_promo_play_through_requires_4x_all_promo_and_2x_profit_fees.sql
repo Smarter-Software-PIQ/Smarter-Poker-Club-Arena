@@ -1,5 +1,7 @@
 BEGIN;
+SET LOCAL lock_timeout = '5s';
 
+-- @live-proof: SELECT public.fn_ca_promo_fee_state_signature('00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid) IS NOT NULL;
 -- Owner direction (2026-12-23 / 2026-12-24):
 -- Stricter Promo Play-Through Rules (4x on ALL promo chips received + 2x fee on profit beyond that):
 --   1. Qualifying fees must reach 4x ALL promo chips received in the active pool before
