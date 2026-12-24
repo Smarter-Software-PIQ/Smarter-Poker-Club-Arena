@@ -10,6 +10,7 @@
  * how many really played. Red is a reason to look, never a verdict.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   getClubReferralOwnerOverview,
   promoteReferrerToAgent,
@@ -93,10 +94,12 @@ function readingsOf(p: Referrer): ArenaReading[] {
 
 interface Props {
   clubId: string;
+  /** Who already is an Agent here. Their role and rate stay as the player page set them. */
+  agentUserIds?: string[];
   onApproved?: () => void;
 }
 
-export function AgentReferralCases({ clubId, onApproved }: Props) {
+export function AgentReferralCases({ clubId, agentUserIds = [], onApproved }: Props) {
   const [overview, setOverview] = useState<ClubReferralOwnerOverview | null>(null);
   const [portraits, setPortraits] = useState<Map<string, string>>(new Map());
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -127,6 +130,8 @@ export function AgentReferralCases({ clubId, onApproved }: Props) {
     };
   }, [load]);
 
+  const isAgent = (player: Referrer) => agentUserIds.includes(player.userId);
+
   const act = async (player: Referrer, approve: boolean) => {
     if (busy || !club) return;
     const key = `${approve ? 'approve' : 'decline'}:${player.userId}`;
@@ -148,7 +153,9 @@ export function AgentReferralCases({ clubId, onApproved }: Props) {
     setResult({
       ok: true,
       text: approve
-        ? `${player.name} Is Now A 40% Agent With ${res.attachedPlayers ?? 0} Players.`
+        ? isAgent(player)
+          ? `${res.attachedPlayers ?? 0} Players Moved Under ${player.name}. Their Percentage Did Not Change.`
+          : `${player.name} Is Now A 40% Agent With ${res.attachedPlayers ?? 0} Players.`
         : `${player.name}'s Request Was Declined.`,
     });
     if (approve) onApproved?.();
@@ -225,7 +232,11 @@ export function AgentReferralCases({ clubId, onApproved }: Props) {
                     <span className="agent-ref__name">
                       <strong>{p.name}</strong>
                       <small data-asked={p.requestId !== null}>
-                        {p.requestId ? 'Asked To Be A 40% Agent' : 'Has Not Asked Yet'}
+                        {isAgent(p)
+                          ? 'Already An Agent, Players Not Moved Yet'
+                          : p.requestId
+                            ? 'Asked To Be A 40% Agent'
+                            : 'Has Not Asked Yet'}
                       </small>
                     </span>
                   </div>
@@ -240,10 +251,14 @@ export function AgentReferralCases({ clubId, onApproved }: Props) {
                         ? 'Working'
                         : confirming === `approve:${p.userId}`
                           ? 'Tap Again To Confirm'
-                          : p.requestId
-                            ? 'Approve 40% Agent'
-                            : 'Make 40% Agent'}
+                          : isAgent(p)
+                            ? 'Move Their Players'
+                            : p.requestId
+                              ? 'Approve 40% Agent'
+                              : 'Make 40% Agent'}
                     </button>
+                    {/* Any role, any percentage, rakeback and credit: the player page. */}
+                    <Link to={`/clubs/${clubId}/members/${p.userId}`}>Role And Percentage</Link>
                     {/* World Hub's messenger opens a conversation from recipientId, and only that. */}
                     <a href={`/hub/messenger?recipientId=${encodeURIComponent(p.userId)}`}>
                       Message

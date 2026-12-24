@@ -1213,6 +1213,7 @@ export default function AgentManagementPage() {
         {activeTab === 'agents' && clubId && (
           <AgentReferralCases
             clubId={clubId}
+            agentUserIds={agents.map((a) => a.userId)}
             onApproved={() => masterBus.emit('CLUB_UPDATED', { clubId })}
           />
         )}
@@ -1291,15 +1292,15 @@ export default function AgentManagementPage() {
                       </div>
                       {/* Three balances used to sit beside one glyph and two
                           empty spans, so two of the three had no name. */}
-                      <div className="arena-meter" data-tone="attention">
+                      <div className="arena-meter" data-tone="live">
                         <dt className={styles.walletLabel}>Agent</dt>
                         <dd>{formatMoney(agent.businessBalance)}</dd>
                       </div>
-                      <div className="arena-meter" data-tone="attention">
+                      <div className="arena-meter" data-tone="live">
                         <dt className={styles.walletLabel}>Player</dt>
                         <dd>{formatMoney(agent.playerBalance)}</dd>
                       </div>
-                      <div className="arena-meter" data-tone="attention">
+                      <div className="arena-meter" data-tone="live">
                         <dt className={styles.walletLabel}>Promo</dt>
                         <dd>{formatMoney(agent.promoBalance)}</dd>
                       </div>
@@ -1426,7 +1427,7 @@ export default function AgentManagementPage() {
                             ten seconds. */}
                           <span
                             className={styles.countdown}
-                            data-tone={tx.seconds_left <= 10 ? 'danger' : 'attention'}
+                            data-tone={tx.seconds_left <= 10 ? 'danger' : 'live'}
                           >
                             {mins}:{String(secs).padStart(2, '0')} Left
                           </span>
@@ -1607,7 +1608,7 @@ export default function AgentManagementPage() {
                           </span>
                         </span>
                         <dl className="arena-ops-readings">
-                          <div className="arena-meter" data-tone="attention">
+                          <div className="arena-meter" data-tone="live">
                             <dt>Owed</dt>
                             <dd>{fmtChips(row.owed)}</dd>
                           </div>

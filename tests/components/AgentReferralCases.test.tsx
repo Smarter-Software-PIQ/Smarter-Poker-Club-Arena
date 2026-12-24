@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentReferralCases } from '../../src/components/agent/AgentReferralCases';
 import * as Referrals from '../../src/services/ClubReferralRakeService';
@@ -58,6 +59,13 @@ const overview: Referrals.ClubReferralOwnerOverview = {
   upcomingPayouts: [],
 };
 
+const show = (agentUserIds: string[] = []) =>
+  render(
+    <MemoryRouter>
+      <AgentReferralCases clubId={CLUB} agentUserIds={agentUserIds} />
+    </MemoryRouter>
+  );
+
 beforeEach(() => {
   vi.spyOn(avatarService, 'getUserAvatars').mockResolvedValue(new Map());
 });
@@ -69,7 +77,7 @@ afterEach(() => {
 describe('AgentReferralCases', () => {
   it("puts the player who asked first, with today's count and not the count when they asked", async () => {
     vi.spyOn(Referrals, 'getClubReferralOwnerOverview').mockResolvedValue(overview);
-    render(<AgentReferralCases clubId={CLUB} />);
+    show();
     await waitFor(() => expect(screen.getByText('Asked')).toBeTruthy());
     expect(screen.getAllByRole('listitem')[0].textContent).toContain('Asked');
     expect(screen.getByText('1 Waiting On You')).toBeTruthy();
@@ -89,7 +97,7 @@ describe('AgentReferralCases', () => {
     const review = vi
       .spyOn(Referrals, 'reviewClubReferralAgentRequest')
       .mockResolvedValue({ success: false, error: 'Refused Here' });
-    render(<AgentReferralCases clubId={CLUB} />);
+    show();
     fireEvent.click(await screen.findByRole('button', { name: 'Make 40% Agent' }));
     expect(promote).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Tap Again To Confirm' }));
@@ -101,9 +109,29 @@ describe('AgentReferralCases', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Refused Here');
   });
 
+  it('opens the player page for any role or percentage, and leaves an agent their own', async () => {
+    vi.spyOn(Referrals, 'getClubReferralOwnerOverview').mockResolvedValue(overview);
+    vi.spyOn(Referrals, 'reviewClubReferralAgentRequest').mockResolvedValue({
+      success: true,
+      attachedPlayers: 46,
+    });
+    show(['u-asked']);
+    const doors = await screen.findAllByRole('link', { name: 'Role And Percentage' });
+    expect(doors.map((d) => d.getAttribute('href'))).toEqual([
+      `/clubs/${CLUB}/members/u-asked`,
+      `/clubs/${CLUB}/members/u-quiet`,
+    ]);
+    expect(screen.queryByRole('button', { name: 'Approve 40% Agent' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Move Their Players' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tap Again To Confirm' }));
+    expect(
+      await screen.findByText('46 Players Moved Under Asked. Their Percentage Did Not Change.')
+    ).toBeTruthy();
+  });
+
   it('says a failed read failed, and tries again', async () => {
     const read = vi.spyOn(Referrals, 'getClubReferralOwnerOverview').mockResolvedValue(null);
-    render(<AgentReferralCases clubId={CLUB} />);
+    show();
     fireEvent.click(await screen.findByRole('button', { name: 'Try Again' }));
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   });
