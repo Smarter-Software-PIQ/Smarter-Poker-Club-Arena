@@ -279,6 +279,7 @@ import { tableHudControl } from '../components/table/tableHudControl';
 import { ClusterWaitlistCallToAction } from '../components/table/ClusterWaitlistCallToAction';
 import type { CardPresentationMode } from '../presentation/cardPresentation';
 import { viewerMaySqueeze } from '../presentation/cardPresentation/squeezeEligibility';
+import { useSqueezeSession } from '../hooks/useSqueezeSession';
 import { useHeldValue } from '../hooks/useHeldValue';
 import { useVIPStatus } from '../hooks/useVIP';
 import { CommunityCards } from '../components/table/CommunityCards';
@@ -12100,6 +12101,8 @@ function LiveTablePage({
    * There is no other rung - docs/laws.d/vip-is-not-a-ladder.md.
    */
   const { isVIP: viewerIsVip, known: viewerVipKnown } = useVIPStatus();
+  /* Without VIP it can be bought for the session (2026-12-24). */
+  const squeezeSession = useSqueezeSession(userId, viewerVipKnown && !viewerIsVip);
   /**
    * "ALL IN" MEANS IN THE RUN-OUT, NOT ONLY OUT OF CHIPS (audit 2026-09-05).
    * The engine's ALL_IN_RUNOUT carries `getActivePlayers()` - every live
@@ -12117,7 +12120,7 @@ function LiveTablePage({
       allInEquities.some((e) => (e.userId ? e.userId === userId : e.seat === tableState.heroSeat)));
   const heroSqueezeEligible = viewerMaySqueeze({
     heroAllIn: heroInRunout,
-    isVip: viewerIsVip,
+    isVip: viewerIsVip || squeezeSession,
     settingOn: v8Settings.all_in_squeeze,
     runItMultiple: ritRunsThisHand > 1 || (ritResult?.boards?.length ?? 0) > 1,
     /* Dan 2026-09-05: "THIS ISN'T ALLOWED ON BOMB POTS". bombPotActive is the

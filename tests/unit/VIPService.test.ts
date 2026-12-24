@@ -100,9 +100,9 @@ describe('VIPService', () => {
   // ─────────────────────────────────────────────────────────────────────────
 
   describe('FEATURE_PRICING', () => {
-    it('should have pricing for all 8 features', () => {
+    it('should have pricing for all 9 features', () => {
       const features = Object.keys(FEATURE_PRICING);
-      expect(features.length).toBe(8);
+      expect(features.length).toBe(9);
     });
 
     it('should have valid usage types', () => {
