@@ -1,19 +1,15 @@
 import type { KeyboardEvent, MouseEvent } from 'react';
-import { promoBannerUrl } from '../../lib/promoArt';
+import { promoBannerUrl, showFallbackArt } from '../../lib/promoArt';
 import {
   isFastCreditOffer,
   microTaskImageSrcSet,
+  microTaskTimeLine,
   type EarnOffer,
   type MicroTaskViewMode,
 } from '../../lib/earnDiamondsFeed';
 import './ClubPromotions.css';
 
 export { microTaskImageSrcSet };
-
-function minutesLine(offer: EarnOffer): string {
-  const minutes = Math.max(1, Math.round(offer.estimatedMinutes));
-  return `${offer.categoryLabel} · ${minutes} Min`;
-}
 
 function StarIcon({ filled = true }: { filled?: boolean }) {
   return (
@@ -90,8 +86,8 @@ export default function MicroTaskCard({
   const image = offer.image || promoBannerUrl('fallback');
   const srcSet = microTaskImageSrcSet(image);
   const milestoneCount = offer.milestones.length;
-  const ratingText = offer.rating.toFixed(1);
-  const ratingCount = Math.max(7, Math.floor(offer.ratingCount || 7));
+  const rating = offer.rating === null ? null : offer.rating.toFixed(1);
+  const ratingWords = `Rated ${rating} Out Of 5 From ${offer.ratingCount} Player ${offer.ratingCount === 1 ? 'Rating' : 'Ratings'}`;
   const fastCredit = isFastCreditOffer(offer);
 
   const handleCardKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -127,21 +123,20 @@ export default function MicroTaskCard({
           height={112}
           loading="lazy"
           decoding="async"
+          onError={showFallbackArt}
         />
         <span className="micro-task-compact-row__body">
           <span className="micro-task-compact-row__title">{offer.title}</span>
           <span className="micro-task-compact-row__meta">
-            <span
-              className="micro-task-card__rating-inline"
-              role="img"
-              aria-label={`Rated ${ratingText} Out Of 5 From ${ratingCount} Player Ratings`}
-            >
-              <StarIcon />
-              <span>
-                {ratingText} ({ratingCount})
+            {rating && (
+              <span className="micro-task-card__rating-inline" role="img" aria-label={ratingWords}>
+                <StarIcon />
+                <span>
+                  {rating} ({offer.ratingCount})
+                </span>
               </span>
-            </span>
-            <span>· {minutesLine(offer)}</span>
+            )}
+            <span>{microTaskTimeLine(offer)}</span>
             {fastCredit && (
               <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
                 Fast Credit
@@ -206,6 +201,7 @@ export default function MicroTaskCard({
           height={800}
           loading="lazy"
           decoding="async"
+          onError={showFallbackArt}
         />
         <button
           type="button"
@@ -218,15 +214,13 @@ export default function MicroTaskCard({
         >
           <BookmarkIcon saved={saved} />
         </button>
-        <span
-          className="micro-task-card__rating"
-          role="img"
-          aria-label={`Rated ${ratingText} Out Of 5 From ${ratingCount} Player Ratings`}
-        >
-          <StarIcon />
-          <b>{ratingText}</b>
-          <small>({ratingCount})</small>
-        </span>
+        {rating && (
+          <span className="micro-task-card__rating" role="img" aria-label={ratingWords}>
+            <StarIcon />
+            <b>{rating}</b>
+            <small>({offer.ratingCount})</small>
+          </span>
+        )}
         <span className="micro-task-card__hero-overlay">
           <span className="micro-task-card__title">{offer.title}</span>
         </span>
@@ -236,7 +230,7 @@ export default function MicroTaskCard({
         <span className="micro-task-card__desc">{offer.description}</span>
         <span className="micro-task-card__footer">
           <span className="micro-task-card__meta">
-            <span>{minutesLine(offer)}</span>
+            <span>{microTaskTimeLine(offer)}</span>
             {offer.payoutDiamonds > 0 && (
               <b className="micro-task-card__diamonds">
                 {offer.payoutDiamonds.toLocaleString('en-US')} Diamonds

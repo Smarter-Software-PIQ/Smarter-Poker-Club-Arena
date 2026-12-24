@@ -611,6 +611,29 @@ function CashoutRequestContent({
         : 0
     : 0;
   const hasPromoLocked = Number.isFinite(promoLocked) && promoLocked > 0;
+  const promoFeesRemaining = promoSummary
+    ? Math.max(
+        Number.isFinite(promoSummary.fee_remaining) ? promoSummary.fee_remaining : 0,
+        Number.isFinite(promoSummary.profit_fee_remaining ?? 0)
+          ? (promoSummary.profit_fee_remaining ?? 0)
+          : 0
+      )
+    : 0;
+  const promoIncomplete =
+    hasPromoLocked ||
+    (promoSummary !== null && (promoSummary.open_grants ?? 0) > 0 && promoFeesRemaining > 0);
+  // Only a player who never deposited is blocked outright. A depositor may cash
+  // out his own chips while the promo part stays locked; the server holds both.
+  const promoBlocksCashout = promoIncomplete && timeline?.isPromoOnly === true;
+  const promoCapRemaining = timeline?.promoOnlyRemainingCap ?? null;
+  const accountAgeEligibleMs = timeline?.accountAgeEligibleAt
+    ? Date.parse(timeline.accountAgeEligibleAt)
+    : Number.NaN;
+  const accountAgeBlocked =
+    Number.isFinite(accountAgeEligibleMs) && accountAgeEligibleMs > Date.now();
+  const accountAgeUnlockLabel = accountAgeBlocked
+    ? new Date(accountAgeEligibleMs).toLocaleDateString()
+    : null;
   const availableCashable =
     promoSummary &&
     typeof promoSummary.cashable === 'number' &&
@@ -645,6 +668,7 @@ function CashoutRequestContent({
     let cap = chipCents(availableCashable);
     if (maxPerRequest !== null) cap = Math.min(cap, chipCents(maxPerRequest));
     if (dailyRemaining !== null) cap = Math.min(cap, dailyRemaining);
+    if (promoCapRemaining !== null) cap = Math.min(cap, chipCents(promoCapRemaining));
     return cap > 0 ? chipCents(cap) : 0;
   })();
   const maxFillBelowMin =
@@ -652,7 +676,12 @@ function CashoutRequestContent({
     maxCashableFill !== null &&
     maxCashableFill < effectiveMinCashout;
   const canFillMaxCashable =
-    !isSubmitting && maxCashableFill !== null && maxCashableFill > 0 && !maxFillBelowMin;
+    !isSubmitting &&
+    !promoBlocksCashout &&
+    !accountAgeBlocked &&
+    maxCashableFill !== null &&
+    maxCashableFill > 0 &&
+    !maxFillBelowMin;
   const maxCashableTooltip =
     maxCashableFill === null || maxCashableFill <= 0
       ? 'No Cashable Chips Available To Fill'
@@ -715,7 +744,11 @@ function CashoutRequestContent({
       ? `Minimum Cash Out Is ${formatWalletChips(effectiveMinCashout)} Chips.`
       : null;
   const combinedError = error || requests.error || cancellations.error || requestFormError;
-  const canRequest = !isSubmitting && !!requests.get('request', 'cashout_request');
+  const canRequest =
+    !isSubmitting &&
+    !promoBlocksCashout &&
+    !accountAgeBlocked &&
+    !!requests.get('request', 'cashout_request');
 
   return (
     <div
@@ -725,7 +758,11 @@ function CashoutRequestContent({
       aria-modal="true"
       aria-labelledby="cashout-modal-title"
     >
-      <div className="cashout-modal ac-popup" ref={modalRef} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="cashout-modal ac-popup sc-held"
+        ref={modalRef}
+        onClick={(e) => e.stopPropagation()}
+      >
         <SpadeConsole
           onClose={isBusy ? undefined : onClose}
           as="div"
@@ -840,6 +877,8 @@ function CashoutRequestContent({
                 )}
               {hasPromoLocked && (
                 <p className="sc-copy sc-copy--center cro-note">
+                  {timeline?.isPromoOnly === true &&
+                    'Promo-Only Players Who Have Never Deposited Collect Approved Cashouts On The 15th Of Every Month. '}
                   <PromoRulesInlineLink label="How Promo Chips Work" className="cro-promo-link" />
                 </p>
               )}
@@ -928,22 +967,40 @@ function CashoutRequestContent({
               <li className="cro-checklist__item" data-testid="checklist-promo">
                 <span
                   className={`cro-checklist__badge ${
-                    hasPromoLocked
-                      ? balanceMeetsMin
-                        ? 'sc-ink--blue'
-                        : 'sc-ink--red'
-                      : 'sc-ink--green'
+                    promoBlocksCashout ? 'sc-ink--red' : 'sc-ink--green'
                   }`}
                 >
-                  {hasPromoLocked ? (balanceMeetsMin ? 'Active' : 'Blocked') : 'Pass'}
+                  {promoBlocksCashout ? 'Blocked' : 'Pass'}
                 </span>
                 <span className="cro-checklist__text">
-                  {hasPromoLocked && promoSummary
-                    ? `${formatWalletChips(promoLocked)} Promo Locked (${formatWalletChips(promoSummary.fee_remaining)} Fees Remaining)`
-                    : 'No Active Promo Lock'}{' '}
+                  {promoBlocksCashout
+                    ? `Cashouts Locked Until 100% Met (${formatWalletChips(promoFeesRemaining)} Fees Remaining)`
+                    : promoIncomplete
+                      ? `${formatWalletChips(promoLocked)} Promo Chips Stay Locked. Your Own Chips Can Be Cashed Out`
+                      : 'No Active Promo Lock'}{' '}
                   <PromoRulesInlineLink label="Promo Rules" className="cro-promo-link" />
                 </span>
               </li>
+              {accountAgeBlocked && accountAgeUnlockLabel && (
+                <li className="cro-checklist__item" data-testid="checklist-account-age">
+                  <span className="cro-checklist__badge sc-ink--red">Blocked</span>
+                  <span className="cro-checklist__text">
+                    14-Day Minimum From Signup Required (Eligible {accountAgeUnlockLabel})
+                  </span>
+                </li>
+              )}
+              {promoCapRemaining !== null && (
+                <li className="cro-checklist__item" data-testid="checklist-promo-cap">
+                  <span
+                    className={`cro-checklist__badge ${promoCapRemaining > 0 ? 'sc-ink--green' : 'sc-ink--red'}`}
+                  >
+                    {promoCapRemaining > 0 ? 'Pass' : 'Blocked'}
+                  </span>
+                  <span className="cro-checklist__text">
+                    {`${formatWalletChips(promoCapRemaining)} Chips Left Of The 10x Promo Limit`}
+                  </span>
+                </li>
+              )}
               <li className="cro-checklist__item" data-testid="checklist-rakeback">
                 <span
                   className={`cro-checklist__badge ${hasPendingRakeback ? 'sc-ink--blue' : 'sc-ink--green'}`}

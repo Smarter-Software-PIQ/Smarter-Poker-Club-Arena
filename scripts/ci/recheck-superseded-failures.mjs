@@ -58,6 +58,12 @@ const RESTORED_PATHS = [
   'scripts/ci/await-engine-gameplay.mjs',
   'scripts/ci/platform-freeze-window.mjs',
 ];
+/**
+ * The re-run writes its pictures here. Playwright empties its output directory
+ * when it starts, so sharing one with the first run deleted the only evidence of
+ * the failure being re-checked (run 51561183494 kept no picture of it).
+ */
+export const RECHECK_OUTPUT = 'test-results/superseded-recheck';
 /** Every variable a production spec reads as the client release it must find live. */
 export const CLIENT_RELEASE_ENV = ['LIVE_SHA', 'DOWNLINE_JOURNEY_SHA', 'EXPECTED_CLIENT_SHA'];
 
@@ -257,7 +263,7 @@ function main() {
     selectInputs(release);
     const run = spawnSync(
       'npx',
-      ['playwright', 'test', ...files, ...flags, '--grep', grep, '--retries=0', ...(requireTest ? [] : ['--pass-with-no-tests'])],
+      ['playwright', 'test', ...files, ...flags, '--grep', grep, '--retries=0', `--output=${RECHECK_OUTPUT}`, ...(requireTest ? [] : ['--pass-with-no-tests'])],
       {
         stdio: 'inherit',
         env: { ...recheckEnv(process.env, release), PLAYWRIGHT_JSON_OUTPUT_NAME: output },

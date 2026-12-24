@@ -242,6 +242,9 @@ describe('the per-game read of a Horse`s opponent memory', () => {
     const thin = judge(DEC23, { maxThin: 0.1 });
     expect(thin).toMatchObject({ verdict: 'ACT', exit: 11 });
     expect(check(thin, 'nlh tournament', 'G6')).toBe('ACT');
+    // a game with no lifetime profile cannot be thin against a platform count it does not store: KNOWN GAP, never 0%
+    expect(check(thin, 'plo6 cash', 'G6')).toBe('KNOWN GAP');
+    expect(check(judge(DEC23), 'plo6 cash', 'G6')).toBe('KNOWN GAP');
     expect(check(judge(DEC23, { maxThin: 0.7 }), 'nlh tournament', 'G6')).toBe('PASS');
     // a game under --min decisions is TOO FEW and never changes the verdict, even holding nothing
     const few = judge(withRow(['plo6', true], { empty_read: 263, held_p50: 0 }));
@@ -274,6 +277,7 @@ describe('the per-game read of a Horse`s opponent memory', () => {
     });
     expect(text).toContain('| plo6 cash | 5049 | 8 / 18 / 37 | 0.73% PASS |');
     expect(text).toContain('100.00% KNOWN GAP');
+    expect(text).toContain('100.00% KNOWN GAP | not measurable KNOWN GAP |');
     expect(text).toContain('60.11% REPORTED');
     expect(text).toContain('| plo6 tournament | 263 | | | | | | | | TOO FEW |');
     expect(text.endsWith('VERDICT=PASS')).toBe(true);

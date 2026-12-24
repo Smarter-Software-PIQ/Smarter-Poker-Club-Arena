@@ -369,6 +369,17 @@ describe('achievement reads and page-owned notification invalidation', () => {
     expect((await achievementService.getUserAchievements('owner-b'))[0].progress).toBe(41);
   });
 
+  it('keeps the badges on screen when a later refresh fails', async () => {
+    render(<AchievementsPage />);
+    await settle();
+    h.response = () => ({ data: null, error: new Error('refused') });
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(count('training_user_achievements')).toBe(2);
+    expect(h.toast.error).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('Getting Started').textContent).toBe('10:false');
+  });
+
   it('keeps a hidden unlock pending until an authoritative visible read', async () => {
     render(<AchievementsPage />);
     await settle();

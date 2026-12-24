@@ -18,6 +18,10 @@ import {
   alertOwnerLane,
   declaredAlerts,
   declaredIncidentClass,
+  declaredClaims,
+  declaredTakeovers,
+  claimsTouched,
+  goesFirst,
 } from './ownership-check.mjs';
 
 const map = loadOwnershipMap();
@@ -250,4 +254,97 @@ test('a PR fixing an alert another lane owns is warned and named the owner', () 
   const unowned = evaluate({ map, files: [], functions: [], body: 'Lane: table-engine\nIncident class: made_up' });
   assert.ok(unowned.findings.some((f) => f.kind === 'unowned-incident-class'));
   assert.equal(unowned.locked, false);
+});
+
+// AREA CLAIMS (2026-12-24): the second of two open pull requests on the same
+// money, terms, registration or shared database function fails, naming the first.
+const MIGRATION = 'supabase/migrations/20261224120000_entry.sql';
+const entry = (over = {}) =>
+  evaluate({
+    map,
+    files: [{ path: MIGRATION }],
+    functions: ['fn_register_for_tournament'],
+    body: 'Lane: tournaments\nClaim: registration',
+    number: 200,
+    ...over,
+  });
+const rival = (over = {}) => ({
+  number: 100,
+  title: 'first',
+  functions: ['fn_register_for_tournament'],
+  migrations: ['supabase/migrations/20261224110000_other.sql'],
+  claims: [],
+  takesOver: [],
+  active: true,
+  ...over,
+});
+
+test('two open PRs replacing one function: the second fails and names the first, the first passes', () => {
+  const second = entry({ otherPrs: [rival()] });
+  assert.equal(second.blocked, true);
+  const found = second.findings.find((f) => f.kind === 'open-pr-function-second');
+  assert.match(found.message, /`fn_register_for_tournament` is already being replaced by open pull request #100 \(first\), which goes first/);
+  assert.match(found.message, /rebase, start from its body and push/);
+  assert.match(renderComment({ result: second, headSha: 'a' }), /\*\*GOES SECOND\*\*/);
+
+  const first = entry({ number: 100, otherPrs: [rival({ number: 200 })] });
+  assert.equal(first.blocked, false);
+  assert.ok(first.findings.some((f) => f.kind === 'open-pr-function' && f.level === 'warn'));
+  // Gone from the open list (merged or closed): nothing left to wait for.
+  assert.equal(entry({ otherPrs: [] }).blocked, false);
+});
+
+test('exactly one of a pair is ever refused, whatever either of them declares', () => {
+  const a = (takesOver) => ({ number: 100, takesOver });
+  const b = (takesOver) => ({ number: 200, takesOver });
+  for (const ta of [[], [200]])
+    for (const tb of [[], [100]])
+      assert.notEqual(goesFirst(a(ta), b(tb)), goesFirst(b(tb), a(ta)), JSON.stringify([ta, tb]));
+  assert.equal(goesFirst(b([100]), a([])), false, 'the later one took over, so the earlier waits');
+  const taken = entry({ body: 'Claim: registration\nTakes over: #100', otherPrs: [rival()] });
+  assert.equal(taken.blocked, false);
+});
+
+test('an abandoned, stacked or local comparison warns and never refuses', () => {
+  assert.equal(entry({ otherPrs: [rival({ active: false })] }).blocked, false);
+  assert.equal(entry({ otherPrs: [rival({ migrations: [MIGRATION] })] }).blocked, false, 'built on top of it');
+  assert.equal(entry({ number: null, otherPrs: [rival()] }).blocked, false);
+});
+
+test('a claimed area refuses the next pull request, even on a different function or file', () => {
+  const holder = rival({ functions: ['fn_seat_late_registrant'], claims: ['registration'] });
+  const r = entry({ otherPrs: [holder] });
+  assert.equal(r.blocked, true);
+  assert.match(r.findings.find((f) => f.kind === 'claimed-area').message, /`registration` area is claimed by open pull request #100/);
+  const terms = evaluate({
+    map,
+    files: [{ path: 'src/components/legal/legalDates.ts' }],
+    functions: [],
+    body: 'Lane: club-arena-client',
+    number: 200,
+    otherPrs: [rival({ functions: [], claims: ['terms'] })],
+  });
+  assert.equal(terms.blocked, true);
+  // An unrelated change is not held by it.
+  const elsewhere = evaluate({ map, files: [{ path: 'src/a.tsx' }], functions: [], body: '', number: 200, otherPrs: [holder] });
+  assert.equal(elsewhere.blocked, false);
+});
+
+test('changing a claimed area without the line is told to claim it; an unknown claim is named', () => {
+  assert.ok(entry({ body: '' }).findings.some((f) => f.kind === 'unclaimed-area' && /Claim: registration/.test(f.message)));
+  assert.ok(!entry().findings.some((f) => f.kind === 'unclaimed-area'));
+  assert.ok(entry({ body: 'Claim: moneys' }).findings.some((f) => f.kind === 'unknown-claim'));
+  assert.deepEqual(claimsTouched(map, [], ['fn_agent_wallet_send']), ['money']);
+  assert.deepEqual(claimsTouched(map, [], ['FN_CA_ACCEPT_TERMS_REVISION']), ['terms']);
+  assert.deepEqual(declaredClaims('**Claim:** `money`, terms\nProclaim: x'), ['money', 'terms']);
+  assert.deepEqual(declaredClaims('Claims: registration'), ['registration']);
+  assert.deepEqual(declaredTakeovers('Takes over: #12 and #13'), [12, 13]);
+  assert.deepEqual(declaredTakeovers('This takes over nothing #9'), []);
+});
+
+test('a claim that covers nothing or gives no reason is refused', () => {
+  const bad = (claims) => () => validateOwnershipMap({ lanes: {}, areas: [], claims });
+  assert.throws(bad({ x: { paths: [], functions: ['a'] } }), /must say why/);
+  assert.throws(bad({ x: { why: 'w', paths: [], functions: [] } }), /covers nothing/);
+  assert.throws(bad({ x: { why: 'w' } }), /needs paths and functions/);
 });

@@ -83,6 +83,7 @@ import { WalletService } from '../../services/WalletService';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { formatBuyIn, money, moneyExact, totalBuyIn } from '../../utils/buyIn';
 import { reportError } from '../../utils/errorReporter';
+import { loadSignUpArtwork, readySignUpArtwork } from './signUpArtwork';
 import { freeBuyTicketCardValue, type FreeBuyTicketBook } from '../../utils/freeBuyTickets';
 import { formatPrizeAtUnit, moneyWordAtUnit } from '../../utils/format';
 import { CHIP_UNIT_CENTS, DIAMOND_UNIT_CENTS } from '../../../server/src/tournament/tournamentUnit';
@@ -91,16 +92,9 @@ import {
   isFreerollTournamentLike,
 } from '../../lib/freerollPromoDisclosure';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
-// Do not pull the artwork catalogue into the initial app bundle. If the lazy
-// import fails, the exact tournament name still identifies the purchase.
-const MttArtwork = lazy(() =>
-  import('@/components/tournament/MttArtwork')
-    .then(({ MttArtwork }) => ({ default: MttArtwork }))
-    .catch((error) => {
-      reportError(error, 'SignUpHost.artwork');
-      return { default: () => <></> };
-    })
-);
+// Never import the artwork catalogue into the initial app bundle. If it cannot
+// load, the exact tournament name still identifies the purchase.
+const LateArtwork = lazy(loadSignUpArtwork);
 const DiamondsToChipsButton = lazy(() => import('../games/DiamondsToChipsButton'));
 
 export interface SignUpDialogOptions {
@@ -538,13 +532,49 @@ function SignUpDialogCard({
     };
   }, []);
 
+  // Decided once per card: swapping it mid-card would remount the picture.
+  const [Artwork] = useState(() => readySignUpArtwork() ?? LateArtwork);
+
   const isMaintenanceFrozen = entryFreeze.frozen;
   const o = current.opts;
   const id = current.id;
+  const { tournamentId, userId, isLateRegistration } = o;
   const balance = wallet?.id === id ? wallet.balance : null;
   const cost = totalBuyIn(o.buyInAmount, o.buyInFee ?? 0, o);
   const startLabel = o.startsWhenFull ? 'When Full' : formatStart(o.startTime);
   const short = !usesTournamentTicket && balance !== null && balance < cost;
+  /* A CARD NOBODY CAN ANSWER LEAVES A RECORD (2026-12-24). The hidden Confirm
+     raised no error, so it was known only because a player said so. A break or
+     an empty wallet explains why someone closes and comes back; neither is a
+     fault. */
+  const explainedRef = useRef(false);
+  explainedRef.current = isMaintenanceFrozen || short;
+  const confirmedIdRef = useRef(0);
+  useEffect(() => {
+    const entry = { tournamentId, userId, late: isLateRegistration === true };
+    const card = cardRef.current;
+    const openedAt = Date.now();
+    let closed = false;
+    let stopWatching: (() => void) | undefined;
+    // Loaded with the card, not with the app. A watch that cannot load must not
+    // cost the player the card.
+    const watching = import('../../lib/entryCardWatch').then(
+      (watch) => {
+        watch.noteEntryCardOpened(entry, openedAt);
+        if (card && !closed) stopWatching = watch.watchEntryConfirm(card, entry);
+        return watch;
+      },
+      () => null
+    );
+    // Cancel, the X, Escape, the browser's Back: every way out passes here.
+    return () => {
+      closed = true;
+      stopWatching?.();
+      if (confirmedIdRef.current === id || explainedRef.current) return;
+      const closedAt = Date.now();
+      void watching.then((watch) => watch?.noteEntryCardClosed(entry, closedAt));
+    };
+  }, [id, tournamentId, userId, isLateRegistration, cardRef]);
   const artworkRow = o.artworkTournament as
     | { free_buy?: boolean | null; tournament_type?: string | null }
     | undefined;
@@ -617,14 +647,17 @@ function SignUpDialogCard({
               label: isMaintenanceFrozen ? (entryFreeze.label ?? 'Opening Shortly') : 'Confirm',
               ink: 'white' as const,
               className: 'btn-confirm',
-              onClick: () => settle(id, true),
+              onClick: () => {
+                confirmedIdRef.current = id;
+                settle(id, true);
+              },
               disabled: short || missingCurrency || isMaintenanceFrozen,
             },
           }}
         >
           {o.artworkTournament && !o.startsWhenFull && (
             <Suspense fallback={null}>
-              <MttArtwork tournament={o.artworkTournament} variant="signup" />
+              <Artwork tournament={o.artworkTournament} variant="signup" />
             </Suspense>
           )}
           <div className="signup-row">

@@ -162,7 +162,7 @@ function MaintenanceBreakDialogBody({
       onClick={onClose}
     >
       <div
-        className={`maint-break-dialog-modal${isOpenNow ? ' maint-break-dialog-modal--ready' : ''}`}
+        className={`maint-break-dialog-modal sc-held${isOpenNow ? ' maint-break-dialog-modal--ready' : ''}`}
         ref={cardRef}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}

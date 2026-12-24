@@ -21,8 +21,8 @@
  *  1. Every crash figure the lobby prints is computed from the server's own
  *     rules (the odds from fn_diamond_bonus_minimum's mirror, the cap from the
  *     bets the server quotes), never typed and never taken from the ceiling.
- *  2. The crash verifier takes the round's bet and minimum as required inputs,
- *     and every caller passes both.
+ *  2. The draw law takes the round's bet and minimum as required inputs. It is kept
+ *     with the proofs (tests/helpers/crashDraw.ts); no page works a point out.
  *  3. A live crash round and a game ticket are sealed in the database
  *     (migration 20260922173914, the Donkey Cross lock one table over), the
  *     settlement columns fn_crash_decide writes are the only ones that may
@@ -45,7 +45,8 @@ const code = (p: string) =>
     .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
 
 const LOBBY = 'src/pages/DiamondGamesPage.tsx';
-const FAIRNESS = 'src/utils/diamondGamesFairness.ts';
+/** The draw law, with its proofs. The browser has not carried it since 2026-12-24. */
+const FAIRNESS = 'tests/helpers/crashDraw.ts';
 const SERVICE = 'src/services/DiamondGamesService.ts';
 const LOCK =
   'supabase/migrations/20260922173914_a_live_crash_round_is_sealed_like_every_other_round.sql';
@@ -82,9 +83,7 @@ describe('the crash odds are the odds the server plays', () => {
   it('the lobby prints no odds at all: they are internal (owner ruling 2026-12-22)', () => {
     // "you don't need to show the odds of the game. thats internal use only."
     // The lobby used to compute and print the instant-crash chance and the
-    // average crash for both award kinds. The functions stay in
-    // diamondGamesFairness for the verifier and the operator pages; the
-    // player's lobby no longer calls them or prints what they return.
+    // average crash for both award kinds. The functions live with the proofs now.
     const src = code(LOBBY);
     expect(src).not.toMatch(
       /awardInstantCrashChances|oneInRangeLabel|awardAverageCrash|averageRangeLabel|crashPointFloorCents/
@@ -127,8 +126,8 @@ describe('the crash odds are the odds the server plays', () => {
   it('the crash verifier is given the round, not a default', () => {
     const src = read(FAIRNESS);
     const input = src.slice(
-      src.indexOf('export interface CrashFairnessInput'),
-      src.indexOf('export interface CrashFairnessVerdict')
+      src.indexOf('export interface CrashLawInput'),
+      src.indexOf('export interface CrashLawVerdict')
     );
     expect(input).toMatch(/\n {2}betChips: number;/);
     expect(input).toMatch(/\n {2}minimumPayoutChips: number;/);
@@ -136,32 +135,21 @@ describe('the crash odds are the odds the server plays', () => {
     expect(input).not.toMatch(/minimumPayoutChips\?:/);
     const point = src.slice(
       src.indexOf('export function crashPointCentsFromRoll'),
-      src.indexOf('export function crashMultiplierCents')
+      src.indexOf('const FLIGHT_BANDS')
     );
     expect(point).not.toMatch(/betChips\s*=/);
     expect(point).not.toMatch(/minimumPayoutChips\s*=/);
     expect(point).toContain('A Crash Round Is Checked With Its Bet And Its Minimum');
-    // Every caller hands it both.
+    // No page works a crash point out: the browser holds no odds, so it is handed none
+    // of the terms, and checks the seed, the roll and the payment.
     const pages = readdirSync(join(ROOT, 'src/pages'), { withFileTypes: true })
       .filter((e) => e.isFile() && /\.tsx?$/.test(e.name))
       .map((e) => `src/pages/${e.name}`);
     for (const file of pages) {
       const caller = read(file);
-      if (!caller.includes('verifyCrashRound(') && !caller.includes('crashPointCentsFromRoll('))
-        continue;
-      for (const call of caller.matchAll(/verifyCrashRound\(\{([\s\S]*?)\}\)/g)) {
-        expect(call[1], file).toContain('betChips');
-        expect(call[1], file).toContain('minimumPayoutChips');
-        // CONTRACT 4 (2026-09-23): the crash point is floored at 1.10x, and a
-        // verifier that assumes 1.00x disagrees with the sealed point on about
-        // half of all real rolls. CONTRACT 5 (2026-10-12) moves the floor to
-        // 1.25x and the return to 0.95. The round says which contract it was
-        // sealed under, so every caller hands that over too.
-        expect(call[1], file).toContain('payoutVersion');
-      }
-      for (const call of caller.matchAll(/crashPointCentsFromRoll\(((?:[^()]|\([^()]*\))*)\)/g))
-        // The bet, the minimum, and the contract floor when the caller knows it.
-        expect(call[1].split(',').length, `${file}: ${call[0]}`).toBeGreaterThanOrEqual(3);
+      expect(caller, file).not.toMatch(/crashPointCents(FromRoll|ForContract|V7)/);
+      for (const call of caller.matchAll(/verifyCrashRound\(\{([\s\S]*?)\}\)/g))
+        expect(call[1], file).not.toMatch(/betChips|minimumPayoutChips|guaranteeChips/);
     }
   });
 

@@ -1,0 +1,52 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemPremiumPostflopBetIsPriced",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-24 lane lead-25 worker nlh28: default off (read === true). No Limit Hold'em cash (table and Lightning), one board, flop, turn or river, nothing to call. The premium rule (wager_rules holdem_premium_aggression, 'QQ+ and AK never passive') turns the decision's check into a bet of 1/2 or 2/3 pot, or all in when that bet is most of the stack, with an overpair QQ+, a set or better made with QQ+, or AK with top pair or better; it has no price (the audit of the new players' hands, newaudit-nlhcash: hand 56c8c151, a 152 bb river all-in over a priced check, lost). With the option on that wager stands only where the engine's own price of that wager is above its price of the check on the same decision: two players live, the heads-up opening price (HorseHoldemOpeningIsPriced.holdemOpeningPrice at the rule's size: his fold from his own record shrunk to the equilibrium anchor, his range from his public line, EV(bet) = f P + (1 - f)(r eqCall (P + B + B') - B), EV(check) = r eqAll P); three or more on the turn or river, the multiway opening price (holdemMultiwayOpeningPrice). Not above the check, or no price (the rule's wager is all in: the opening price is not a price of who calls a whole stack; three or more on the flop, an all-in or empty opponent, an unreadable range): the decision's check stands, and the commit door does not make the unpriced wager on it either. It never turns a bet the decision made itself into a check, never adds a bet, never changes a size; preflop, tournaments and every other rule pass through. The deciding Horse's own cards and public state only; no identity, no draw from the shared random stream. Off: identical.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_premium_postflop_bet_priced_check",
+        "consumer": "HorseLogic holdemPremiumAggression (holdemPremiumPostflopBetIsPriced)",
+        "note": "the premium rule's postflop wager priced at or below the check: the decision's check stands; before = the rule's wager, after = the check",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_premium_postflop_bet_unpriced_check",
+        "consumer": "HorseLogic holdemPremiumAggression (holdemPremiumPostflopBetIsPriced)",
+        "note": "the premium rule's postflop wager has no price (the wager is all in, three or more players on the flop, an all-in or empty opponent, an unreadable range): the decision's check stands; before = the rule's wager, after = the check",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_premium_postflop_bet_priced_kept_seen",
+        "consumer": "HorseLogic holdemPremiumAggression (holdemPremiumPostflopBetIsPriced)",
+        "note": "the premium rule's postflop wager priced above the check and stands; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_premium_postflop_bet_priced_check",
+      "holdem_premium_postflop_bet_unpriced_check"
+    ]
+  },
+  "costLaw": "engine/aHoldemPremiumPostflopBetIsPriced.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_cash", "nlh_lightning"],
+    "streets": ["flop", "turn", "river"]
+  },
+  "league": [
+    {
+      "name": "nlh_holdem_premium_postflop_bet_is_priced",
+      "variant": "nlh",
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "holdemPremiumPostflopBetIsPriced": true
+      },
+      "b": {}
+    }
+  ]
+}

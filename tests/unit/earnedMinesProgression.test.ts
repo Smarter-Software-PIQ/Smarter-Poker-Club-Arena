@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import receipts from '../fixtures/diamond-spins/earned-mines-v9-postgres.json';
 import { parseChoiceRound } from '../../src/services/DiamondChoiceService';
-import { verifyChoiceRoundDetailed } from '../../src/utils/diamondChoiceMath';
-import { minePrizeV5 } from '../../src/utils/choiceProgressiveGuarantee';
+import { verifyChoiceRoundDetailed } from '../helpers/choiceLaw/diamondChoiceMath';
+import { minePrizeV5 } from '../helpers/choiceLaw/choiceProgressiveGuarantee';
 
 const prize = (stake: number, picks: number, floor: number, wheelFloor: number) => {
   const p = minePrizeV5(stake, 6, picks, floor, wheelFloor);

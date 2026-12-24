@@ -71,21 +71,23 @@ import {
   minePrizeV4,
   roadLadder,
   roadSurvives,
-} from '../src/utils/diamondChoiceMath';
+} from './helpers/choiceLaw/diamondChoiceMath';
 import {
   CRASH_CAP_CENTS,
   CRASH_PAYOUT_VERSION,
-  crashAverageMultiplier,
   crashCashoutFloorCents,
+  crashPointFloorCents,
+} from '../src/utils/diamondGamesFairness';
+import {
+  crashAverageMultiplier,
   crashPointCentsForContract,
   crashPointCentsFromRoll,
-  crashPointFloorCents,
   crashReturnPpm,
   crashRollsReaching,
   crashAverageLabel,
   CRASH_RETURN_PPM_MAX,
   CRASH_RETURN_PPM_MIN,
-} from '../src/utils/diamondGamesFairness';
+} from './helpers/crashDraw';
 import {
   ROAD_COIN_MAX_STREETS,
   ROAD_COIN_TOP_MULTIPLE,
@@ -95,8 +97,8 @@ import {
   roadCoinEnd,
   roadCoinPrizeFifths,
   roadCoinStopValue,
-} from '../src/utils/roadCoin';
-import { choiceNextOdds } from '../src/utils/choiceProgressiveGuarantee';
+} from './helpers/choiceLaw/roadCoin';
+import { choiceNextOdds } from './helpers/choiceLaw/choiceProgressiveGuarantee';
 
 const DIR = resolve(__dirname, '..', 'supabase/migrations');
 const files = readdirSync(DIR);

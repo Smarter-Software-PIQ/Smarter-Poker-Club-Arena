@@ -12,6 +12,9 @@ const read = decisionOpponentKnowledge(opponentUserId, 'omaha.cash.threeBet', { 
 
 - `prior`: the population rate of the statistic for this game, format and stake.
 - `own`: `[chances, hits]` from the deciding Horse's own view, optional; used only where it holds more than the platform.
+- `platform`: `[chances, hits]` of the platform's shared row of THIS game and format, optional. The lifetime profile is
+  kept per card family (Hold'em mixes cash and tournaments; no PLO6), so a consumer whose statistic must come from this
+  game and format hands in that row: it is then the lifetime tier in place of the packet's, and `lifetimeLayer` is `row`.
 - `p` is the estimate, `se` its standard error: price with `p`, and widen a threshold by `se` instead of a hand-count step.
 - A consumer is a default-OFF option. It declares itself in `server/src/engine/opponentKnowledge/consumers.d/<option>.json`
   and may not call a thin `HorseMind` accessor of the same statistic kind (law).
@@ -43,7 +46,12 @@ mucked. `read.lifetimeLayer` says raw, blended or none.
 - `or`: `[seat, hands]` the deciding Horse's own memory held.
 - route trail `src:kn:<stat>:<tier>`: a shared read the decision used and the tier that carried it.
 
-## 4. Follow-ups (store work, no decision change)
+## 4. Consumers
+
+- `holdemThinViewBandReadsThePlatformRecord` (default OFF, 2026-12-24): the Hold'em band read of an own row under 8
+  hands (`opponentKnowledge/thinViewBandRead.ts`; VPIP and raise rate from the row of this game and format).
+
+## 5. Follow-ups (store work, no decision change)
 
 Cash and tournament apart in the Hold'em lifetime profile; a PLO6 family; the packet on every decision; the session
 layer for every declared statistic; river opportunities by position line and first bets by five size kinds.

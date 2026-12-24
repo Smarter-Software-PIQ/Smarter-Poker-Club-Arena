@@ -23,10 +23,10 @@ export const BONUS_PAYOUT_VERSION = 4;
  * stake and what the player actually PAID, spin entry plus the Double Diamonds
  * add-on, at the bridge rate: without the add-on that is the entry, unchanged
  * (25 chips on a 2,500 spin); with it, 50 chips on 2,500 + 2,500, two thirds of
- * the 7,500 stake. Whole cents rounded UP, never in the house's favour, and
- * never at or above 0.80 of the stake: the clamp a cent under 0.80B never binds
- * for any reachable stake (the law test walks every one), but a floor that
- * reached the edge would be a game with no edge, so it is refused here too.
+ * the 7,500 stake. Whole cents rounded UP, never in the house's favour. The server
+ * also caps it below what the game returns. Only a one-cent stake meets that cap (the
+ * law tests walk every stake a game can be dealt), and the figure is internal, so the
+ * page states that one case and not the cap.
  * Mirrors public.fn_diamond_bonus_floor(p_bet, p_boost, p_paid_diamonds, p_rate). */
 export function diamondBonusFloor(
   betChips: number,
@@ -44,11 +44,12 @@ export function diamondBonusFloor(
     diamondsPerChip <= 0
   )
     throw new Error('The Bonus Entry Could Not Be Verified');
+  // A one-cent stake has no smaller whole cent to keep: the server's floor there is zero.
+  if (cents === 1) return 0;
   const half = Math.ceil(cents / 2);
   const paid = Math.ceil((paidDiamonds * 100) / diamondsPerChip);
   const floorCents = boost === 2 ? Math.max(half, paid) : half;
-  const edge = Math.ceil(cents * 0.8) - 1;
-  return Math.min(floorCents, edge) / 100;
+  return floorCents / 100;
 }
 
 /** The two tables the stake kind chose before 2026-09-21: Diamond (5) for an
@@ -61,7 +62,7 @@ export function plinkoTableVersion(boost: 1 | 2 = 1): number {
 }
 
 /** Every Plinko table a receipt may name, slot for slot as installed. Sixteen
- * rows: slot k lands with probability C(16,k)/65536.
+ * rows of pegs, seventeen slots.
  *   4 Super:        20x, 20x, 15x, 7.5x, 1.75x, then 0.64x .. 0.52x. Lowest 0.52x.
  *   5 Diamond:      20x on three slots each side, 12x, 5x, then 0.60x .. 0.08x.
  *                   CLOSED 2026-09-21: no stake has a floor a 0.08x slot can carry.
@@ -69,8 +70,7 @@ export function plinkoTableVersion(boost: 1 | 2 = 1): number {
  *   6 Super Double: 20x on the two outer slots each side, 10x, 1.7x, then
  *                   0.80x, 0.75x, 0.75x, 0.73x, 0.72x. Lowest 0.72x, above the two
  *                   thirds a Super player with the add-on paid.
- * 7 Diamond: every slot pays at least 1x; the binomial gross mean is 1.059448.
- * Historical boards 4, 5 and 6 averaged 0.80. All top out at 20x. The server's table
+ * 7 Diamond: every slot pays at least 1x. All top out at 20x. The server's table
  * is the authority; this mirror lets a page paint the board before its quote
  * arrives and lets the test page play the same game offline. */
 export const PLINKO_TABLES: Record<number, { name: string; multipliersCents: number[] }> = {
