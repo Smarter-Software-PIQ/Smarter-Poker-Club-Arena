@@ -10,7 +10,7 @@
  * WebKit. This law stops the next one: it reads the syntax tree and each file's
  * own stylesheets, so a comment or a string cannot satisfy it.
  */
-import { globSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import postcss from 'postcss';
 import ts from 'typescript';
@@ -129,9 +129,10 @@ const offenders = (path: string, source: string, css: string) => {
 };
 
 describe('money popups hold their actions', () => {
-  const files = globSync('src/**/*.tsx', { cwd: root }).filter((path) =>
-    read(path).includes('<SpadeConsole')
-  );
+  const files = readdirSync(resolve(root, 'src'), { recursive: true, encoding: 'utf8' })
+    .filter((path) => path.endsWith('.tsx'))
+    .map((path) => `src/${path}`)
+    .filter((path) => read(path).includes('<SpadeConsole'));
 
   it('no console with buttons sits in a box that scrolls them away', () => {
     expect(files.length).toBeGreaterThan(30);
