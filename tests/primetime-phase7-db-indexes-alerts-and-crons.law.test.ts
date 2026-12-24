@@ -395,6 +395,24 @@ describe('Prime-Time Phase 7 closed-break credit, direct-Postgres F06 lane, aler
     expect(MIG2_SQL).not.toContain('verified_fixed');
     expect(twinBlock).toContain("'root_cause_verified', false");
     expect(reconcileBlock).toContain("'root_cause_verified', false");
-    expect(MIG2_SQL).toContain("interval '4500 milliseconds'");
+  });
+
+  // 2026-12-24 13:15Z: the clean-up ran inside the install, compared id::text, and
+  // was cancelled at 8 s twice. Every newer migration waited behind it.
+  it('never runs the mirror clean-up inside the install, and finds each incident by its primary key', () => {
+    const reconcileBlock = extractFunctionBlock(
+      MIG2_SQL,
+      'CREATE OR REPLACE FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors('
+    );
+    const code = MIG2_SQL.replace(/--[^\n]*/g, '');
+    expect(code).not.toMatch(
+      /(?:PERFORM|SELECT|:=)\s*smarter_private\.reconcile_stale_operational_alert_mirrors\(/
+    );
+    expect(reconcileBlock).not.toMatch(/\b(?:fa|di)\.id::text/);
+    expect(reconcileBlock).toMatch(/fa\.id = CASE WHEN/);
+    expect(reconcileBlock).toMatch(/di\.id = CASE WHEN/);
+    expect(MIG1_SQL).toContain(
+      'PERFORM smarter_private.reconcile_stale_operational_alert_mirrors(500);'
+    );
   });
 });

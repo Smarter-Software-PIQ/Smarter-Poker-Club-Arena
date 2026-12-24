@@ -1152,6 +1152,58 @@ try:
     check('migration 20261224043100 is idempotent',
           all(run('SELECT ' + p7p) == 't' for p7p in phase7_proofs))
 
+    # 9-. The mirror clean-up reads its incidents by primary key and never runs
+    #     inside the install. The first version compared id::text, ran in the
+    #     install, and was cancelled at 8 s twice on 2026-12-24.
+    run("""
+      CREATE TABLE IF NOT EXISTS public.ca_drift_incidents(
+        id uuid PRIMARY KEY, status text, resolved_at timestamptz, closure_basis text);
+    """)
+    inc = {k: str(uuid.uuid4()) for k in ('done', 'open', 'aged')}
+    fin = {k: str(uuid.uuid4()) for k in ('done', 'open')}
+    run(f"""
+      INSERT INTO ca_drift_incidents VALUES
+        ('{inc['done']}', 'resolved', now(), 'fixed'), ('{inc['open']}', 'open', NULL, NULL),
+        ('{inc['aged']}', 'resolved', now(), 'aged_out_unverified');
+      INSERT INTO financial_alerts(id, severity, source, message, resolved) VALUES
+        ('{fin['done']}', 'warning', 'mirror-proof', 'm', true), ('{fin['open']}', 'warning', 'mirror-proof', 'm', false);
+    """)
+    mirrors = [  # key, source, event_key, payload, resolves
+        ('fin-done', 'financial-alerts-backfill', fin['done'] + ':1', {}, True),
+        ('fin-open', 'financial-alerts-backfill', fin['open'] + ':1', {}, False),
+        ('fin-not-an-id', 'financial-alerts-updates', 'not-a-uuid:1', {}, False),
+        ('drift-by-key', 'drift-incidents-backfill', inc['done'] + ':1', {}, True),
+        ('drift-by-payload', 'drift-incidents-updates', 'k2', {'incident_id': inc['done']}, True),
+        ('drift-by-original', 'drift-incident-events-backfill', 'k3',
+         {'original_event': {'incident_id': inc['done']}}, True),
+        ('owner-by-notification', 'owner-operational-notifications', 'k4',
+         {'original_notification': {'data': {'incident_id': inc['done']}}}, True),
+        ('notification-id-counts-for-owner-rows-only', 'drift-incidents-updates', 'k5',
+         {'original_notification': {'data': {'incident_id': inc['done']}}}, False),
+        ('drift-open', 'drift-incidents-backfill', inc['open'] + ':1', {}, False),
+        ('drift-aged-out', 'drift-incidents-backfill', inc['aged'] + ':1', {}, False),
+        ('drift-not-an-id', 'drift-incidents-backfill', 'x:1', {'incident_id': 'nope'}, False),
+    ]
+    run('SET session_replication_role = replica;' + ''.join(
+        "INSERT INTO operational_alert_events(source, event_key, alertname, status, severity, payload) VALUES "
+        f"('{src}', '{key}', 'mirror-proof-{name}', 'firing', 'warning', '{json.dumps(body)}');"
+        for name, src, key, body, _ in mirrors))
+
+    def mirror_states():
+        return json.loads(run("SELECT coalesce(json_object_agg(alertname, status), '{}') "
+                              "FROM operational_alert_events WHERE alertname LIKE 'mirror-proof-%'"))
+    run(PHASE7_MIGRATION.read_text())
+    installed = mirror_states()
+    check('the install closes no alert mirror itself',
+          len(installed) == len(mirrors) and set(installed.values()) == {'firing'}, installed)
+    run('SELECT smarter_private.reconcile_stale_operational_alert_mirrors(500)')
+    reconciled = mirror_states()
+    for name, _, _, _, resolves in mirrors:
+        check(f'mirror clean-up: {name} ' + ('is closed' if resolves else 'stays firing'),
+              reconciled.get('mirror-proof-' + name) == ('resolved' if resolves else 'firing'), reconciled)
+    run("DELETE FROM operational_alert_events WHERE alertname LIKE 'mirror-proof-%';"
+        "DELETE FROM financial_alerts WHERE source = 'mirror-proof'")
+
     # 9a. mystery_bounty_hold <= 15,000 ms parity:
     #     12,000 ms hold credits full 12,000 ms (0 ms unintended, excluded from raw felt_latency spikes),
     #     while 25,000 ms hold is capped at 15,000 ms (+10,000 ms unintended delay caught over 250 ms budget).
