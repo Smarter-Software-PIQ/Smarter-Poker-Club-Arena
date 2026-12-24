@@ -205,10 +205,89 @@ const rakeSnapshot = {
   generated_at: now,
 };
 export const rpcFixtures: Record<string, unknown> = {
+  /* Promotions: the owner's view of the first deposit bonus and its tools. */
+  fn_club_promo_ready: {
+    verify_phone: false,
+    verify_email: false,
+    welcome_spin: true,
+    bonus_spin: false,
+    bankroll_challenge: true,
+    referral: {
+      offered: true,
+      amount: 10,
+      play_through: 4,
+      monthly_limit: 20,
+      paid_this_month: 2,
+      claim: null,
+      friends: [],
+    },
+    campaigns: [
+      {
+        id: 'dep',
+        kind: 'deposit_match',
+        title: 'First Deposit Bonus',
+        blurb: '25% More Chips On Your First Deposit',
+        banner: 'first-deposit',
+        icon: 'first-deposit',
+        cadence: 'once',
+        match_percent: 25,
+        max_bonus: 250,
+        play_through: 4,
+        state: 'blocked',
+        reason: 'staff',
+      },
+    ],
+    failed: [],
+  },
+  fn_club_promo_deposit_host: {
+    allowed: true,
+    scope: 'club',
+    title: 'First Deposit Bonus',
+    match_percent: 25,
+    ceiling: 250,
+    enabled: true,
+    phone: '+13125550199',
+    max_bonus: 250,
+    club_on: true,
+  },
+  fn_club_promo_engine: {
+    allowed: true,
+    funds: { union: 101498, club: 0 },
+    campaigns: [],
+    reviews: [],
+    saved: [],
+  },
+  fn_ca_promo_referral_owner: {
+    allowed: true,
+    enabled: true,
+    amount: 10,
+    weekly_budget: 1000,
+    inviter_monthly_limit: 20,
+    wallet: 101498,
+    paid_this_week: 370,
+    referrals_paid: 37,
+    chips_paid: 370,
+    offers: [
+      { offer: 'page', players: 163, taps: 538 },
+      { offer: 'welcome_spin', players: 47, taps: 47 },
+    ],
+  },
+  fn_bankroll_challenge_my_status: {
+    signed_in: true,
+    enrolled: true,
+    status: 'active',
+    wallet_balance: 184.5,
+    on_table: 40,
+    target_amount: 1000,
+  },
+  fn_bbj_pool_for_club: [{ pool_id: 'pool-1', main_balance: 12755.25 }],
+  fn_user_rank_period: [{ found: true, rank: 12, total: 1840, value: 52.4 }],
   /* The player's own profile (Profile page, batch P5). */
   get_my_full_profile: [
     {
       id: ownerId,
+      club_arena_tos_accepted_at: '2026-11-20T00:00:00Z',
+      club_arena_tos_revision: '2099-01-01-0000000000000000',
       username: 'KingDan',
       alias: 'KingDan',
       display_name: 'Dan',
@@ -843,7 +922,8 @@ export const fixtures = {
         username: 'KingDan',
         arena_avatar_url: '/avatars/table/free_samurai@2x.webp',
         club_arena_tos_accepted_at: '2026-11-20T00:00:00Z',
-        club_arena_tos_revision: '2026-11-16-87a8e57589a09136',
+        // Dated ahead, so new terms never cover the page being photographed.
+        club_arena_tos_revision: '2099-01-01-0000000000000000',
       },
       /* Connections' players (Friends page, batch P5) and Credit Admin agent
          names (batch O2), after the owner: a single-row read takes the first row. */

@@ -25,6 +25,16 @@ export const PROMO_BANNERS = [
 ] as const;
 export type PromoBanner = (typeof PROMO_BANNERS)[number];
 
+/** Paintings for the page's own doors. Not in PROMO_BANNERS: the server names
+ *  the banners an operator may pick for a promo, and these are not among them. */
+export type PromoDoorBanner =
+  | 'club-trivia'
+  | 'daily-challenges'
+  | 'bankroll-challenge'
+  | 'achievements'
+  | 'leaderboards'
+  | 'micro-tasks';
+
 export const PROMO_ICONS = [
   'first-deposit',
   'daily-bonus',
@@ -43,7 +53,7 @@ export type PromoEmblem = (typeof PROMO_EMBLEMS)[number];
 const VERSION = 'v1';
 const file = (name: string) => mediaUrl(`assets/promotions/${name}-${VERSION}.webp`);
 
-export const promoBannerUrl = (key: PromoBanner) =>
+export const promoBannerUrl = (key: PromoBanner | PromoDoorBanner) =>
   file(key === 'header' ? 'promo-header-hero' : `promo-banner-${key}`);
 export const promoIconUrl = (key: PromoIcon) => file(`promo-icon-${key}`);
 export const promoEmblemUrl = (key: PromoEmblem) => file(`promo-emblem-${key}`);
