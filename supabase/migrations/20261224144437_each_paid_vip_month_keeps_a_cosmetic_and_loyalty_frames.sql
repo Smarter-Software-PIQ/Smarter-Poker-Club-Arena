@@ -88,6 +88,7 @@ CREATE TABLE public.vip_member_cosmetic_grants (
 );
 CREATE UNIQUE INDEX vip_member_cosmetic_grants_once_an_invoice
   ON public.vip_member_cosmetic_grants (stripe_invoice_id) WHERE kind = 'monthly';
+CREATE INDEX vip_member_cosmetic_grants_token ON public.vip_member_cosmetic_grants (unlock_token);
 ALTER TABLE public.vip_member_cosmetic_grants ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.vip_member_cosmetic_grants FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.vip_member_cosmetic_grants TO service_role;
