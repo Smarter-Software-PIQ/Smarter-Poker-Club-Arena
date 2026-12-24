@@ -28,6 +28,11 @@ ca_machine_memory_mb() {
     sysctl -n hw.memsize 2>/dev/null | awk '{ print int($1 / 1048576) }'
   fi
 }
+ca_exceeds_machine() {
+  local machine
+  machine=$(ca_machine_memory_mb)
+  printf '%s' "$machine" | grep -qE '^[1-9][0-9]{3,}$' && [ "$1" -ge "$machine" ]
+}
 ca_tsc_heap_mb() {
   local machine
   machine=$(ca_machine_memory_mb)
@@ -44,7 +49,8 @@ ca_tsc_node_options() {
   local cur="${NODE_OPTIONS:-}" have want
   want=$(ca_tsc_heap_mb)
   have=$(printf '%s' "$cur" | sed -n 's/.*--max-old-space-size=\([0-9][0-9]*\).*/\1/p')
-  if [ -n "$have" ] && [ "$have" -ge "$want" ]; then
+  # A preset larger than the whole machine is not a larger heap: the cloud image exports 8192 on 8023 MB.
+  if [ -n "$have" ] && [ "$have" -ge "$want" ] && ! ca_exceeds_machine "$have"; then
     printf '%s' "$cur"
     return 0
   fi

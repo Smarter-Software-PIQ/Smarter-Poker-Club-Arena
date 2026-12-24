@@ -98,6 +98,10 @@ describe('the pre-push type checks carry their own heap', () => {
         `--max-old-space-size=${pinnedHeapMb()}`
       );
     expect(nodeOptionsFor('--max-old-space-size=7000', '8023')).toBe('--max-old-space-size=7000');
+    // The cloud image exports 8192 on this machine; more than all of it is not kept.
+    expect(nodeOptionsFor('--use-openssl-ca --max-old-space-size=8192', '8023')).toBe(
+      `--use-openssl-ca --max-old-space-size=${small}`
+    );
   });
 
   it('4. the pinned heap is at or above the measured server peak, with headroom', () => {
