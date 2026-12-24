@@ -3846,13 +3846,9 @@ export abstract class ServerTableEngineBase {
     }
     // The refusal answered the save: its statement rolled back, so no save is
     // still unconfirmed. Left set, this mark reads as a write in flight and
-    // dealHand's finally skips the release (alert 463456, 2026-12-24).
+    // dealHand's finally skips the release (alerts 463456 and 463541, 2026-12-24).
     this.preparedOriginalRetentionUnconfirmed = false;
     this.retainedPreparedOriginalController = controller;
-    // The refusal answers the save: it rolled back, so no write is unconfirmed.
-    // Left raised, this flag reads as a mutation in flight, dealHand skips the
-    // release, and the table parks on the dead hand (2026-12-24, alert 463541).
-    this.preparedOriginalRetentionUnconfirmed = false;
     return true;
   }
 
