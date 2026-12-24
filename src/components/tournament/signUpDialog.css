@@ -115,6 +115,47 @@
   }
 }
 
+/* ── CONFIRM IS NEVER SCROLLED AWAY (2026-12-24) ──────────────────────────
+   A player opened Late Register and "gave popup w no option to enter"; the
+   second try had the button. The whole card scrolled inside this box. Focus
+   scrolled Confirm into view on open, then the artwork arrived late and pushed
+   the plates below the box: 0% of Confirm was visible at 1366x625, 1536x730
+   and 1280x600. The second open had the artwork cached, so nothing moved.
+
+   The head and the foot now hold still and only the rows between them scroll,
+   so no late content can move the plates out of reach. On a short screen the
+   console also narrows, because its head and foot scale with its width. */
+.signup-modal:has(> .signup-console) {
+  display: flex;
+  flex-direction: column;
+  max-width: min(456px, max(300px, 72vh));
+  max-width: min(456px, max(300px, 72dvh));
+  overflow: visible;
+}
+
+.signup-modal > .signup-console {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.signup-console > .sc__head,
+.signup-console > .sc__foot {
+  flex: none;
+}
+
+.signup-console > .sc__body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #45adff #0a0b0d;
+}
+
+.signup-console > .sc__body > * {
+  flex-shrink: 0;
+}
+
 /* ── The money, as rows on the glass ─────────────────────────────────────── */
 
 /* THE ROW. `gap` is what puts the space after every colon - see the header.
