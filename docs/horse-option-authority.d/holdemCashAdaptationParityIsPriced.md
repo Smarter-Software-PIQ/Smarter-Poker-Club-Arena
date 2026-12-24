@@ -71,3 +71,7 @@ Verdict: cash NOT MET (C2, C3, C7, C10 fail); tournament: does not act. Not read
 ## Tests
 
 `server/src/engine/aHoldemCashBurlsParityIsPriced.law.test.ts`, `server/src/engine/aHoldemCashBurlsParityIsFast.law.test.ts`, `server/src/engine/SecondLookIsNotLive.test.ts`, `server/src/engine/everyHorseDecisionRollIsDeclared.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. Its one grade failed C2, C3, C7 and C10.

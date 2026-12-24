@@ -84,6 +84,7 @@ describe('Rabbit Hunt human decision safety', () => {
     await act(async () => {
       resolveFirst({
         isVIP: true,
+        entitled: true,
         status: 'lifetime',
         monthlyLimits: { rabbitHunts: { used: 100, limit: 100 } },
       });
@@ -95,6 +96,7 @@ describe('Rabbit Hunt human decision safety', () => {
     await act(async () => {
       resolveSecond({
         isVIP: true,
+        entitled: true,
         status: 'vip',
         monthlyLimits: { rabbitHunts: { used: 98, limit: 100 } },
       });
@@ -108,6 +110,7 @@ describe('Rabbit Hunt human decision safety', () => {
   it('keeps Lifetime VIP entitlement accessible without a painted Unlimited badge', async () => {
     vi.mocked(vipService.checkVIPStatus).mockResolvedValueOnce({
       isVIP: true,
+      entitled: true,
       status: 'lifetime',
       expiresAt: null,
       monthlyLimits: { rabbitHunts: { used: 100, limit: 100 } },
@@ -132,6 +135,7 @@ describe('Rabbit Hunt human decision safety', () => {
   it('keeps the ordinary VIP monthly countdown', async () => {
     vi.mocked(vipService.checkVIPStatus).mockResolvedValueOnce({
       isVIP: true,
+      entitled: true,
       status: 'vip',
       expiresAt: new Date('2027-01-01T00:00:00.000Z'),
       monthlyLimits: { rabbitHunts: { used: 99, limit: 100 } },
@@ -259,6 +263,7 @@ it('an older entitlement lookup cannot restore a VIP use consumed on another sur
   await act(async () => {
     finish({
       isVIP: true,
+      entitled: true,
       status: 'vip',
       monthlyLimits: { rabbitHunts: { used: 99, limit: 100 } },
     });

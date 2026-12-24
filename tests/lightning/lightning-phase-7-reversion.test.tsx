@@ -386,7 +386,7 @@ describe('4. the lobby card through LIGHTNING -> PENDING_OFF -> MUST_MOVE', () =
 
   it('each step says what the Cluster is, and offers the door it really has', () => {
     expect(card('lightning')).toEqual({
-      words: ['LIGHTNING LIVE ACTIVE'],
+      words: ['LIGHTNING LIVE'],
       door: 'Join Lightning',
       disabled: false,
     });

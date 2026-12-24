@@ -1678,8 +1678,9 @@ export function cashEntry(t: LobbyTableRow, waiting: number | null = 0): LobbyEn
                     ? {
                         key: 'lightning_live',
                         label: 'LIGHTNING LIVE',
-                        detail: lightningStatus,
-                        tip: 'One Pool, One Stream Of Hands. Fold And Your Next Hand Is Dealt At Once.',
+                        /* No pool status here: pools are internal (Dan 2026-12-23). */
+                        detail: undefined,
+                        tip: 'Fold And Your Next Hand Is Dealt At Once.',
                       }
                     : /* EVERY GAME IS A MUST-MOVE GAME (Dan 2026-11-07), Classic
                        included: it only never converts to Lightning. */

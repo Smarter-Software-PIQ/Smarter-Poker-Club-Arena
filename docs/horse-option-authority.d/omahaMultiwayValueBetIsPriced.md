@@ -31,3 +31,7 @@ Offline replay of the root-cause report's PLO4/PLO5 cash state set (`plo-overfol
 
 - Replay: fixed 0; newlyWrong 6; changed 13; unchanged 3750; unjudged 7; set HVH48 B PLO4/PLO5 cash (memory off); scorer 5302af2ab3e; source placed verdict-only; arm m3 vs off; replayed 3763 of 3884
 - Note (2026-11-24, v2): arm m3 is this option alone (harness scripts/audited-node-option-replay.ts, seeds 1,7,42, memory off). Verdict-only scores any bet that replaces an audited-OK check as newly wrong, so it cannot show this option fixing anything; the bar is the real-card grade. Real-card grade, shown cards only (`plo-pricing/realgrade/cards-shown.json`: hole cards of players the showdown lists as not mucked; `fold-prior.json`: heads-up responses in public actions of Nov 11 to Nov 13): of the 13, one has every opponent shown, -2.3 bb. Real multiway nodes with every opponent shown (`plo-pricing/m3/states.ndjson`, 2,601 nodes, Nov 18 to Nov 24): 108 bets, 99 better / 9 worse than the check, +6.35 +/- 0.94 bb a decision (no later betting, a weak opponent folds at the measured rate, otherwise calls). v1 on the same nodes: 398 bets, +1.31 +/- 1.61. League m3 cards (6,000 pairs, seed 20261124): plo4 6-max -0.63 +/- 1.56, 9-max +0.47 +/- 1.51; plo5 6-max -0.63 +/- 1.86, 9-max -0.65 +/- 1.73.
+
+## Off Status
+
+- Off status: needs a test. Its cost has to come down first (slowest multiway decisions 2.04 to 2.08 times, bar 2), then bet against check on fresh multiway PLO hands with a person.

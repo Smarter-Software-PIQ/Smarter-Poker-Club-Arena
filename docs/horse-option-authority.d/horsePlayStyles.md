@@ -127,3 +127,7 @@ Machine-read (README.md, "The Replay row"); a run row is written by the scorer a
 ## Rollback
 
 If enabled, set `horsePlayStyles` to `off` via the `horse-option-switch` CLI (`fn_ca_horse_option_switch_set('horsePlayStyles', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: dead. Its league showed neither new style better than the current one; there is nothing to switch on.

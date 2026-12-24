@@ -106,8 +106,9 @@ export function TableSettingsPanel({
   onClose,
 }: TableSettingsPanelProps) {
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
-  const { isVIP, isLoading: vipLoading } = useVIPStatus();
-  const vipIntro = useVipIntroEligibility(!isVIP && !vipLoading);
+  const { isVIP, known: vipKnown, refresh: recheckVip } = useVIPStatus();
+  const vipLoading = !vipKnown;
+  const vipIntro = useVipIntroEligibility(!isVIP && vipKnown);
   /* THE AUTO RUN ALLOWANCE, LIVE (2026-11-02): how many reveals are left, read
      from fn_rabbit_hunt_charge_preview, so Auto Run never spends by surprise. */
   const [rabbitAllowance, setRabbitAllowance] = useState<string | null>(null);
@@ -179,7 +180,11 @@ export function TableSettingsPanel({
                 onToggle(meta.key);
                 return;
               }
-              if (vipLoading) return;
+              if (!vipKnown) {
+                // Nobody could say yet: neither a switch nor a sale. Ask again.
+                recheckVip();
+                return;
+              }
               if (!isVIP) {
                 announceVipRequired(vipIntro.priceLine);
                 return;

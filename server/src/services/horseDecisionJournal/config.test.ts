@@ -466,6 +466,22 @@ describe('the journal disk bounds the shards a default may add', () => {
     expect(vi.mocked(execFile)).toHaveBeenCalledTimes(1);
   });
 
+  it('the engine host of 2026-12-23 (four archives, 33 GiB free, four workers) boots without the walk', async () => {
+    const dir = directory();
+    for (const name of ['archive', 'archive-shard-1', 'archive-shard-2', 'archive-shard-3'])
+      mkdirSync(join(dir, name));
+    const env = { HORSE_DECISION_JOURNAL_DIR: dir };
+    const host = { ...statfsSync(dir), bsize: 4096, bavail: (33 * GiB) / 4096 };
+    vi.mocked(execFile).mockClear();
+    vi.mocked(statfsSync).mockReturnValueOnce(host);
+    expect(await horseJournalShardCapacityMeasured(env, { sufficientShards: 4 })).toBe(4);
+    expect(vi.mocked(execFile)).not.toHaveBeenCalled();
+    // What the boot asked until then: eight can never be proved there, so it walked.
+    vi.mocked(statfsSync).mockReturnValueOnce(host).mockReturnValueOnce(host);
+    await horseJournalShardCapacityMeasured(env, { sufficientShards: 8 });
+    expect(vi.mocked(execFile)).toHaveBeenCalledTimes(1);
+  });
+
   it('prices empty archives as the most growth they can claim, so the bound never exceeds the measurement', () => {
     const shard = horseJournalShardDiskBytes(HORSE_JOURNAL_ARCHIVE_BYTES);
     const additional = horseJournalShardDiskBytes(HORSE_JOURNAL_ADDITIONAL_ARCHIVE_BYTES);

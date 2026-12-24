@@ -50,3 +50,7 @@ It changed 70 of 189 under-the-line decisions (all stops; of the 52 graded, 46 j
 ## Tests
 
 `server/src/engine/aSatelliteSeatEquityReachesEveryStack.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. Its one grade failed the speed bar and the must-gamble bar. It is also under the owner's preflop range hold.

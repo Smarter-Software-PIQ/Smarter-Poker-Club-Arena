@@ -52,3 +52,7 @@ Where the verdict calls with that q, the Horse calls the amount to call; otherwi
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer a65e649867c; source placed verdict-only; arm A vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 5; unchanged 2692; unjudged 5; set PLO-hand-audit-2026-11-20-to-24; scorer a65e649867c; source placed verdict-only; arm A vs off; replayed 2697 of 2697
 - Note (2026-12-01): the audited sets hold almost no heads-up flop/turn decision facing a raise of the Horse's own wager, so the rows say little; the evidence is the two real-node replays above.
+
+## Off Status
+
+- Off status: dead. Its one grade failed the over-call bar A4(i) in both games.

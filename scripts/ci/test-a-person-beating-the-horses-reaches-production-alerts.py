@@ -19,6 +19,8 @@ public.hand_history, public.ca_hand_facts, public.profiles and public.lightning_
   * Horse-only hands, tournaments, bomb pots and hands older than 60 days are not read;
   * a repeat run bumps the same row; a run that finds no window above +2 SE resolves it;
     the next episode raises a new row;
+  * a repeat run inside a LATER episode bumps that episode's row too (20261223051045): the
+    body before it opened a new row on every run, which this proof first reproduces;
   * a dry run writes nothing; the run table keeps every run.
 """
 import json
@@ -44,6 +46,10 @@ PLANNED = MIGRATIONS / '20261122094628_the_horse_exposure_hands_are_planned_for_
 # The watch as production runs it from 20261127043816: step 3 (the leak breakdown) reads one hand at a time.
 # The dry run below is answered by both definitions and must be identical; every later case runs against it.
 BOUNDED = MIGRATIONS / '20261127043816_three_monitors_read_their_windows_by_index_instead_of_per_ro.sql'
+# The watch as production runs it from 2026-12-21: the edits after BOUNDED, in order. The last one is under test.
+MATERIALIZED = MIGRATIONS / '20261215144500_optimize_horse_exploit_events_and_exposure_watch.sql'
+ONE_ROW = MIGRATIONS / '20261223051045_horse_exposure_warning_keeps_one_row_per_episode.sql'
+WATCH = 'public.fn_ca_horse_exposure_watch(timestamp with time zone, boolean)'
 PREIMAGES = json.loads((ROOT / 'scripts/ci/fixtures/engine-cutover-preimages.json').read_text())
 FLEET = '01a09b86-5ba8-7290-8657-1041f13dd3ca'
 
@@ -98,6 +104,7 @@ CREATE FUNCTION smarter_private.reliability_classify(p_source text, p_alertname 
    ORDER BY c.priority, c.id LIMIT 1 $f$;
 CREATE TABLE public.lightning_hand (hand_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), hand_history_id uuid, hand_number integer);
 CREATE UNIQUE INDEX lightning_hand_one_per_hand_number ON public.lightning_hand USING btree (hand_number) WHERE (hand_number IS NOT NULL);
+CREATE TABLE public.lightning_hand_player (hand_id uuid, player_id uuid, PRIMARY KEY (hand_id, player_id));
 """
 
 STAGES = ('preflop', 'flop', 'turn', 'river')
@@ -215,6 +222,7 @@ def main():
                 for i, (uid, horse, net, ev, ai, s, fs) in enumerate(seats)))
             if ltg:
                 pending.append(f"INSERT INTO public.lightning_hand (hand_history_id, hand_number) VALUES ('{hid}', {hn})")
+                pending.append(f"INSERT INTO public.lightning_hand_player VALUES ('{hid}', '{person}')")
             hands.append((hid, t, game, seats, not (horse_only or tournament or bomb), ltg, es))
             return hid
 
@@ -314,6 +322,21 @@ def main():
         assert alerts() == 0 and sql('SELECT count(*) FROM smarter_private.ca_horse_exposure_runs') == '0'
         ok('the one-hand-at-a-time breakdown (20261127043816) answers the dry run exactly as the original; every case below runs against it')
 
+        # The later edits, each from its own migration, up to the body production runs today.
+        materialized = MATERIALIZED.read_text()
+        start = materialized.index('DO $patch_exposure$')
+        stop = '$patch_exposure$;'
+        for step in (f"ALTER FUNCTION {WATCH} SET statement_timeout = '150s';",
+                     materialized[start:materialized.index(stop, start) + len(stop)],
+                     f"ALTER FUNCTION {WATCH} SET work_mem = '64MB';", f"ALTER FUNCTION {WATCH} SET work_mem = '128MB';"):
+            rs = psql([], step + '\n')
+            assert rs.returncode == 0, rs.stderr
+        one_row = ONE_ROW.read_text()
+        watch_md5 = f"SELECT md5(pg_get_functiondef('{WATCH}'::regprocedure))"
+        assert sql(watch_md5) == re.search(r"^  c_pre constant text := '([0-9a-f]{32})'", one_row, re.M).group(1)
+        assert json.loads(sql(f"SELECT public.fn_ca_horse_exposure_watch('{at}', true)")) == r
+        ok('the edits after it rebuild the body production ran on 2026-12-23, and it answers the dry run the same')
+
         f = flagged[persons['winner']]
         want = windows(persons['winner'])
         got = {w['hands']: w for w in f['windows']}
@@ -365,7 +388,42 @@ def main():
         assert r['raised'] == 1 and alerts('firing') == 1 and alerts() == 2, r
         ok('the next episode raises a new row under a new key')
 
-        assert sql('SELECT count(*) FROM smarter_private.ca_horse_exposure_runs') == '4'
+        # RED: the second episode, seen again by the body before 20261223051045.
+        r = json.loads(sql(f"SELECT public.fn_ca_horse_exposure_watch('{ts(4560)}')"))
+        assert r['raised'] == 0 and alerts('firing') == 2 and alerts() == 3, r
+        ok('RED before: a repeat run inside the second episode opened another row for the same episode')
+
+        r1 = psql(['-f', str(ONE_ROW)])
+        assert r1.returncode == 0, r1.stderr
+        one_row_proof = re.search(r'^-- @live-proof: (.+)$', one_row, re.M).group(1)
+        assert sql(f'SELECT {one_row_proof}') == 't', 'the live proof of 20261223051045 must hold after install'
+        assert psql(['-f', str(ONE_ROW)]).returncode != 0, 'a replay of 20261223051045 must fail closed'
+        assert alerts('firing') == 2 and alerts() == 3, 'the migration writes no alert row'
+        ok('20261223051045 installs over the exact production body, writes no row, and a replay fails closed')
+
+        firing = "SELECT string_agg(delivery_count::text, ',' ORDER BY id) FROM public.operational_alert_events WHERE source = 'horse-exposure-watch' AND status = 'firing'"
+        before = sql(firing)
+        assert before == '1,1', before
+        for minute in (4620, 4680, 4740):
+            r = json.loads(sql(f"SELECT public.fn_ca_horse_exposure_watch('{ts(minute)}')"))
+            assert r['raised'] == 0 and alerts() == 3, r
+        assert sql(firing) == '4,1', sql(firing)
+        ok('GREEN after: three more runs bump the oldest open row of the episode and open none')
+
+        for i in range(700):
+            add_hand(ts(4800 + i), persons['winner'], rnd.gauss(-20, 30))
+        flush()
+        r = json.loads(sql(f"SELECT public.fn_ca_horse_exposure_watch('{ts(5600)}')"))
+        assert r['resolved'] == 2 and alerts('firing') == 0 and alerts() == 3, r
+        for i in range(700):
+            add_hand(ts(5700 + i), persons['winner'], rnd.gauss(30, 30))
+        flush()
+        for minute, raised in ((6500, 1), (6560, 0)):
+            r = json.loads(sql(f"SELECT public.fn_ca_horse_exposure_watch('{ts(minute)}')"))
+            assert r['raised'] == raised and alerts('firing') == 1 and alerts() == 4, r
+        ok('the episode resolves whole, and the third episode opens exactly one row')
+
+        assert sql('SELECT count(*) FROM smarter_private.ca_horse_exposure_runs') == '11'
         assert sql('SELECT count(*) FROM public.notifications_sent') == '0'
         ok('every run is kept, and nothing ever paged')
 

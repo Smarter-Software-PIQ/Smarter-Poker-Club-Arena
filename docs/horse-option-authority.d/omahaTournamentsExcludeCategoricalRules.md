@@ -37,3 +37,7 @@ League cards declared, not run: `plo4_mtt_6max_omaha_tournaments_exclude_categor
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: needs a test. A prize-money replay of PLO tournament hands with a person. Never evaluated.

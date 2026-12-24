@@ -69,3 +69,7 @@ Reading. Against Horse bettors the option does what it was built for and it is n
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2245; unjudged 0; set PLO-hand-audit-2026-11-20-to-24 plo5 (AsOf memory, node-mixed seeds); scorer 6f27c1c445e; source placed verdict-only; arm on vs off; replayed 2245 of 2245
 
 The four rows read 0 changed: the audited node replay builds its opponent memory from public history but no bet record (no shown-bet cells and no every-hand layer), so every cell is empty there and the option cannot act. The rows are recorded as the repository scores them; they prove nothing about the option beyond "no change without a record". Its grade is the memory-on real-node replay in the Grade table.
+
+## Off Status
+
+- Off status: dead. Its one grade failed B2b, B2c, B3b, B4 and B5; its 13 added calls against people lost 28.8 bb each.

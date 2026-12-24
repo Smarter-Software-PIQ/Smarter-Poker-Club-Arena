@@ -70,7 +70,7 @@ import BonusCompletion from '../components/games/BonusCompletion';
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { useIsMounted } from '../hooks/useIsMounted';
@@ -112,6 +112,8 @@ import {
 import { compactChips, formatWalletChips, formatWalletDiamonds } from '../utils/format';
 import { crossedMilestone } from '../utils/crashMilestones';
 import SealedPrize from '../components/games/SealedPrize';
+import SealedGame, { type SealedEntry } from '../components/games/SealedGame';
+import { useSealedEntry } from '../hooks/useSealedEntry';
 import { sealedChipPrize } from '../utils/sealedChipPrize';
 import { autoRunVerdict, cycleRunSize, type AutoRun } from '../utils/autoRun';
 import { resolveClubUUID } from '../utils/clubIdResolver';
@@ -202,9 +204,29 @@ const BUY_DIAMONDS = '/marketplace?tab=diamonds';
 export default function DiamondCrashPage() {
   const { user } = useAuthUser();
   const { clubId } = useParams();
-  return <DiamondCrashGame key={`${user?.id ?? ''}:${clubId ?? ''}`} />;
+  const { search } = useLocation();
+  const scope = `${user?.id ?? ''}:${clubId ?? ''}`;
+  // A game won under wheel contract 7 is drawn and paid when it starts and plays
+  // itself out on its own page; every earlier flight is flown below, unchanged.
+  const visit = `${scope}:${new URLSearchParams(search).get('wheelAward') ?? ''}`;
+  const [sealed, setSealed] = useState<{ visit: string; uuid: string; entry: SealedEntry } | null>(
+    null
+  );
+  if (clubId && sealed?.visit === visit)
+    return (
+      <SealedGame
+        key={visit}
+        clubId={clubId}
+        clubUuid={sealed.uuid}
+        game="crash"
+        entry={sealed.entry}
+      />
+    );
+  return (
+    <DiamondCrashGame key={scope} onSealed={(uuid, entry) => setSealed({ visit, uuid, entry })} />
+  );
 }
-function DiamondCrashGame() {
+function DiamondCrashGame({ onSealed }: { onSealed: (uuid: string, entry: SealedEntry) => void }) {
   const { clubId: routeClubId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuthUser();
@@ -259,6 +281,7 @@ function DiamondCrashGame() {
   const owed = useRef<BonusStart | null>(null);
   const [autoCents, setAutoCents] = useState<number>(0);
   const [round, setRound] = useState<CrashRound | null>(null);
+  useSealedEntry(clubUuid, earned, round, onSealed);
   const [revealedRoundId, setRevealedRoundId] = useState<string | null>(null);
   const [phase, setPhase] = useState<CrashPhase>('idle');
   const [startedAtLocal, setStartedAtLocal] = useState<number | null>(null);

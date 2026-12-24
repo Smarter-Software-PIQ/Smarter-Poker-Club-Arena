@@ -44,6 +44,7 @@ import { ThemeSettingsModal } from '../table/ThemeSettingsModal';
 import { getClubLevel, ClubLevelInfo } from '../../utils/clubLevels';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { reportError } from '../../utils/errorReporter';
+import { resolveVipStatus } from '../../utils/vipStatus';
 import { leaveForHub } from '../../lib/openExternal';
 import { mayLeaveCurrentPage } from '../../lib/navigationGuard';
 import { AUTH_STORAGE_KEY, SPA_AUTH_BREADCRUMB } from '../../lib/authUtils';
@@ -856,7 +857,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     if (useReal !== null) setUseRealName(useReal === 'true');
 
     if (user?.id) {
-      const menuProfileCols = `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, tier, role, phone_verified`;
+      const menuProfileCols = `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, vip_tier, vip_expires_at, role, phone_verified`;
       (async () =>
         (typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
           ? await ownProfileMod.readCachedOrInFlightOwnProfile<any>(user.id, menuProfileCols)
@@ -864,7 +865,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         (await supabase
           .from('profiles')
           .select(
-            `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, tier, role, phone_verified`
+            `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, vip_tier, vip_expires_at, role, phone_verified`
           )
           .eq('id', user.id)
           .maybeSingle()))().then(({ data, error }) => {
@@ -910,7 +911,8 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
                the gates are, and they are what the audio engine consults. */
           /* `profiles.show_stack_bb` is NOT read here any more — see the note
                where the second query used to be. */
-          setIsVIP(data.is_vip || data.tier === 'vip' || false);
+          // Membership, for the badge and the member avatars. `tier` was never VIP.
+          setIsVIP(resolveVipStatus(data) !== 'none');
           /* Dan 2026-12-03: every player who has not verified their phone
                number yet (including VIP / null rows) must see the top-of-menu
                Verify Your Phone Number link right under their profile card. */
@@ -1332,7 +1334,6 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         isOpen
         onClose={() => setShowThemeSettings(false)}
         userId={user?.id || ''}
-        isVip={isVIP}
         checkoutReturnResult={tableStudioCheckoutResult(location.search)}
       />
     ) : null;
@@ -2182,7 +2183,6 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         isOpen={showThemeSettings}
         onClose={() => setShowThemeSettings(false)}
         userId={user?.id || ''}
-        isVip={isVIP}
         checkoutReturnResult={tableStudioCheckoutResult(location.search)}
       />
     </>

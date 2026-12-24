@@ -326,6 +326,7 @@ export interface SeatedPlayer {
     is_vip?: boolean | null;
     vip_tier?: string | null;
     vip_expires_at?: string | null;
+    entitled_until_ms?: number;
   };
   user_id: string;
   username: string;

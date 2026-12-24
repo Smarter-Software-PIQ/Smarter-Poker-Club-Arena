@@ -77,3 +77,7 @@ Why B8 failed (read from the grade's replay output, `G.replay.jsonl`): hand `828
 ## Tests
 
 `server/src/engine/aHoldemTournamentOpenerFacingReraiseIsPriced.law.test.ts`: the EVs equal an independent calculation to 1e-9 big blinds and the class-range equities an independent 169 x 169 table within 0.02; the tables' shape; the margin and the two-way choice; registration; off is off (absent equals false); only fold, call or all in on the node, never a non-all-in raise; a blind facing an open and cash hands untouched; no random draw (seeds and Math.random); cost at most 1.5x.
+
+## Off Status
+
+- Off status: dead. Its one grade failed B8; superseded by holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer.

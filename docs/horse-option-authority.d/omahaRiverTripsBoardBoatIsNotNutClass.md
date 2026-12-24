@@ -26,3 +26,7 @@ Every Horse river raise (or raising all-in) with a full house, PLO4/PLO5 cash No
 ## Replay
 
 - Replay: NOT RUN (no audited decision is in its spot: the PLO hand audits of 2026-11-20..24 and 2026-11-25 hold no Horse river raise with a full house on a trips board; graded on the 731 real river full-house raises above instead)
+
+## Off Status
+
+- Off status: needs a test. Raise against call on river full houses on a trips board. The 34 changes to 2026-11-26 were worth +1,693 bb over every opponent, but in the four weeks since only 8 Horse river raises on such boards were in hands with a person, so a grade against people needs many months.

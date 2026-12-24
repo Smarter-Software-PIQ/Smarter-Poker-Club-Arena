@@ -52,3 +52,7 @@ One grade of engine commit f701af1b3aa (the head's later commits move the barrel
 - Replay: fixed 11; newlyWrong 46; changed 159; unchanged 3121; unjudged 99; set HVH48-A; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 3280 of 3280
 - Replay: fixed 2; newlyWrong 42; changed 112; unchanged 3651; unjudged 68; set HVH48-B; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 3763 of 3884
 - Replay: fixed 8; newlyWrong 36; changed 167; unchanged 2567; unjudged 117; set HVH48-D; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 2734 of 3891
+
+## Off Status
+
+- Off status: dead. Its one grade was NOT MET in every game; superseded by horsePostflopIsPricedNeverRolled.

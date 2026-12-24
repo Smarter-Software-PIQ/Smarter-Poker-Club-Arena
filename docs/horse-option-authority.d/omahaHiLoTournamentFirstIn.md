@@ -235,3 +235,7 @@ How the row is produced (run from `server/`; `W` is the work directory holding t
 ## Rollback
 
 If enabled, run `horse-option-switch.mjs set omahaHiLoTournamentFirstIn off --rollback` (`fn_ca_horse_option_switch_set('omahaHiLoTournamentFirstIn', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: needs a test. Real heads-up PLO8 tournament hands with a person, fold and first-in priced on prize money. The league supported it on two seeds, but no judged decision was fixed (0 fixed, 0 newly wrong, 248 unjudged).

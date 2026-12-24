@@ -47,3 +47,7 @@ This option is ON live since 2026-11-16T02:55Z (option-switch row, Hand Analysis
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. Its leave-one-out card read off better in PLO4 (+1.84 bb/100, z 2.47) and PLO5 (+1.63, z 2.39); a categorical rule.

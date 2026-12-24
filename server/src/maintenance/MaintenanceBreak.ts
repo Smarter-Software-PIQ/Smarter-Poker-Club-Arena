@@ -706,6 +706,17 @@ export class MaintenanceBreak {
   static readonly RESTORE_RETRY_MS = 1500;
 
   /**
+   * How long the boot-time ownership claim keeps asking for the maintenance
+   * writer lane (2026-12-24). The claim takes that lane exclusively and waits
+   * at most 250 ms for it, so any longer shared entry refuses it. The
+   * announcement and countdown saves already retry that refusal; the claim
+   * asked once, and at 07:01:39Z one refusal ended a new engine's boot and
+   * rolled the whole cutover back. Attempts are RESTORE_RETRY_MS apart and
+   * none starts past this budget; then the refusal is thrown as before.
+   */
+  static readonly CLAIM_RETRY_BUDGET_MS = 20 * 1000;
+
+  /**
    * The longest freeze `fn_thaw_platform` will accept. Its own guard reads
    * `p_frozen_seconds > 900 -> implausible_frozen_seconds`, on the reasoning
    * that shifting every deadline on the platform by a wrong number is strictly
@@ -721,11 +732,42 @@ export class MaintenanceBreak {
    * hide a committed save. Recover that ambiguity with one exact read-back:
    * only the requested new token plus byte-for-byte unchanged semantic state
    * proves this process owns the row. Anything else fails closed.
+   *
+   * A lock timeout or lost connection is asked again inside
+   * CLAIM_RETRY_BUDGET_MS. Every attempt offers the SAME new token, so an
+   * attempt that committed unseen is found by the next one's read-back, and
+   * the compare-and-set can never take a row another process now owns.
    */
   private async claimPersistedState(
-    saved: PersistedMaintenanceBreak
+    saved: PersistedMaintenanceBreak,
+    generation: number
   ): Promise<PersistedMaintenanceBreak | null> {
     const newOwnershipToken = randomUUID();
+    const deadline = this.now() + MaintenanceBreak.CLAIM_RETRY_BUDGET_MS;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.claimPersistedStateOnce(saved, newOwnershipToken);
+      } catch (error) {
+        if (!this.lifecycleIsCurrent(generation)) return null;
+        const rest = MaintenanceBreak.RESTORE_RETRY_MS;
+        if (!MaintenanceBreak.isRetryablePersistenceError(error) || this.now() + rest > deadline) {
+          throw error;
+        }
+        console.warn(
+          `[MaintenanceBreak] the ownership claim failed (attempt ${attempt}); retrying in ${
+            rest / 1000
+          }s: ${(error as Error)?.message ?? error}`
+        );
+        await new Promise<void>((resolve) => this.setTimer(resolve, rest));
+        if (!this.lifecycleIsCurrent(generation)) return null;
+      }
+    }
+  }
+
+  private async claimPersistedStateOnce(
+    saved: PersistedMaintenanceBreak,
+    newOwnershipToken: string
+  ): Promise<PersistedMaintenanceBreak | null> {
     const expected = { ...saved, ownershipToken: newOwnershipToken };
     let claimError: unknown = null;
 
@@ -976,8 +1018,9 @@ export class MaintenanceBreak {
        under the database's exclusive maintenance boundary before parking or
        broadcasting anything. Every later save/clear is a CAS on this token,
        so the retiring process cannot erase or overwrite the adopted break. */
-    const claimed = await this.claimPersistedState(saved);
+    const claimed = await this.claimPersistedState(saved, generation);
     if (!claimed) {
+      if (!this.lifecycleIsCurrent(generation)) return;
       throw new Error('maintenance_break_ownership_changed_before_adoption');
     }
     saved = claimed;

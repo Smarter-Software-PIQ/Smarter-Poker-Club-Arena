@@ -1,8 +1,38 @@
 import { expect, test } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { lobbyTabLabel, selectLobbyGameTypeTab } from './support/lobbyGameTabs';
+import {
+  awaitPlatformThaw,
+  describeThaw,
+  PLATFORM_FREEZE_WORST_CASE_MS,
+} from '../../scripts/ci/platform-freeze-window.mjs';
 
 const certificationEnabled = process.env.E2E_NEW_CLUB_CERT === '1';
+
+/**
+ * A new club's opening grant writes chip_transactions, which the database
+ * refuses while a scheduled engine break is on. On 2026-12-22 and 23 three runs
+ * pressed Create Club inside a break and reported "create RPC returned 500",
+ * although nothing was wrong. Wait for the break to end, then press once.
+ */
+async function waitOutAScheduledBreak(): Promise<void> {
+  const admin = createClient(
+    process.env.SUPABASE_URL || '',
+    process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    { auth: { persistSession: false, autoRefreshToken: false } }
+  );
+  const thaw = await awaitPlatformThaw({
+    isFrozen: async () => {
+      const { data, error } = await admin.rpc('fn_platform_frozen');
+      if (error) throw new Error(error.message || 'fn_platform_frozen could not be read');
+      return data === true;
+    },
+    budgetMs: PLATFORM_FREEZE_WORST_CASE_MS,
+  });
+  if (thaw.outcome !== 'thawed')
+    throw new Error(`Create Club was not pressed: ${describeThaw(thaw)}`);
+}
+
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 test.describe('Production Create A Club Certificate', () => {
@@ -14,7 +44,7 @@ test.describe('Production Create A Club Certificate', () => {
   test('a brand-new player creates and opens a real standalone club', async ({
     page,
   }, testInfo) => {
-    test.setTimeout(240_000);
+    test.setTimeout(240_000 + PLATFORM_FREEZE_WORST_CASE_MS);
     await page.setViewportSize({ width: 393, height: 852 });
     const stamp = `${Date.now()}`.slice(-9);
     const clubName = `Crest Cert ${stamp}`;
@@ -82,6 +112,8 @@ test.describe('Production Create A Club Certificate', () => {
     // at the Club Arena mobile acceptance width.
     await page.screenshot({ path: 'test-results/create-club-ready-mobile.png', fullPage: true });
 
+    await waitOutAScheduledBreak();
+    await expect(submit).toBeEnabled();
     const createResponse = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&

@@ -48,3 +48,7 @@ What failed, and what the two instruments say about the same decisions. The audi
 Out-of-sample (2026-12-08 7:34 PM to 2026-12-10 12:00 AM Chicago, the parent off live, reported and not a bar). On the 24-hour re-measure's own replay job (6,359 decisions): 0 of 5,836 non-river decisions differ in any seed; against the most frequent person the river fold rate goes 26 of 38 to 20 of 38 (the parent: 19 of 38); the option makes the parent's decision at 37 of those 38. Hand 66675616 (a full house folded needing 28%) becomes a call. Hand 7338e547 (two pair folded needing 8.5%) stays a fold: the bettor had raised the flop, so the gate is closed there; that exclusion is a line rule, not a price, and it keeps one of the two clear mistakes. No changed decision in this window has a real outcome (the live Horses folded), and the audit reads 1 fixed / 3 newly wrong on the 4 changes the grade replay finds.
 
 Not proven: any chip result against people other than the most frequent one (3 valued decisions); that the positive realised result survives that person's value-heavy days at a larger sample (n 15 on Dec 4 to 8); which of the audit and the realised chips is right about river calls of people's bets. The option also acts on Horse-versus-Horse tables, which the replay does not hold.
+
+## Off Status
+
+- Off status: dead. Its one grade (2026-12-10) was NOT MET in both games: the audited replay failed.

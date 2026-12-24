@@ -303,7 +303,7 @@ export async function buyIntoLightning(
         return {
           kind: 'rejected',
           message:
-            'You Already Have An Active Seat In This Lightning Pool On Another Tab Or Device.',
+            'You Already Have An Active Seat In This Lightning Game On Another Tab Or Device.',
           code: 'ALREADY_SEATED_ELSEWHERE',
         };
       }

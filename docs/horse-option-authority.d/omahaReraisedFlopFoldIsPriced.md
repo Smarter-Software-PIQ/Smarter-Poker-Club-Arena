@@ -111,3 +111,7 @@ The two repository audit sets are uninformative for this option (memory off, the
 ## Tests
 
 `server/src/engine/anOmahaReraisedFlopFoldIsPriced.law.test.ts` (54 real re-raised flop decisions, PLO4 and PLO5, tables and Lightning, fast and second look; an always-off gate fails 3 of its 7 tests), `server/src/engine/anOmahaReraisedFlopFoldPriceIsFast.law.test.ts` (cost on against off, limit 3: 2.36 telemetry off, 2.47 on). Flag-off: 0 differences in 28,000 decisions (`scripts/ops/horse-flag-off-check.sh --set full`, 16 groups incl. Lightning PLO4/PLO5). Root cause and guard: `docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md`, section omahaReraisedFlopFoldIsPriced.
+
+## Off Status
+
+- Off status: dead. Versions 1 and 2 both failed their grades, heads-up and multiway; its successor omahaReraisedFlopFoldIsRealisedPrice failed too.
