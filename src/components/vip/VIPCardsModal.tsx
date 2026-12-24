@@ -63,6 +63,13 @@ const FEATURES = [
     vipFree: true,
     lifetimeValue: 'Included',
   },
+  /* Included for VIP; sold by the session without it. */
+  {
+    key: 'all_in_squeeze',
+    label: 'All In Squeeze',
+    vipFree: true,
+    lifetimeValue: 'Included',
+  },
   /* Every player has these three. They are not a VIP perk and nothing sells them. */
   {
     key: 'show_stack_bb',
