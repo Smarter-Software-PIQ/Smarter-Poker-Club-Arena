@@ -149,7 +149,7 @@ describe('the All In Squeeze switch without VIP', () => {
     await act(async () => void fireEvent.click(squeezeRow()));
     expect(onToggle).not.toHaveBeenCalled();
     expect(h.toasts).toEqual([
-      'You Need A VIP Card To Use The All In Squeeze. Visit The VIP Page To Get One. Or Buy It There For 10 Diamonds A Session.',
+      'The All In Squeeze Needs A VIP Card, Or 10 Diamonds A Session On The VIP Page.',
     ]);
   });
 

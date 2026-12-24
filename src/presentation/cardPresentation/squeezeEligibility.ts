@@ -79,7 +79,9 @@ export function boardMaySqueeze(
 export const ALL_IN_SQUEEZE_VIP_REQUIRED_MESSAGE =
   'You Need A VIP Card To Use The All In Squeeze. Visit The VIP Page To Get One.';
 
-/** The other way in, at the server's own price. Nothing when there is no price to print. */
-export function squeezeSessionOffer(diamonds: number): string {
-  return diamonds > 0 ? ` Or Buy It There For ${diamonds} Diamonds A Session.` : '';
+/** Both ways in, short enough for the toast, or null when there is no price to print. */
+export function squeezeSessionOffer(diamonds: number): string | null {
+  return diamonds > 0
+    ? `The All In Squeeze Needs A VIP Card, Or ${diamonds} Diamonds A Session On The VIP Page.`
+    : null;
 }

@@ -77,11 +77,14 @@ export function effectiveSettingValue(
  * hamburger inline) say it without needing a Toast provider in scope. The
  * Toast layer applies the house Title Case transform (popupStyle.ts).
  */
-export function announceVipRequired(priceLine: string | null = null, offer = ''): void {
+export function announceVipRequired(
+  priceLine: string | null = null,
+  offer: string | null = null
+): void {
   masterBus.emit('SHOW_TOAST', {
     severity: 'info',
     // The first-month price rides along only when the server has answered.
-    message: withVipUpgradePrice(ALL_IN_SQUEEZE_VIP_REQUIRED_MESSAGE, priceLine) + offer,
+    message: offer ?? withVipUpgradePrice(ALL_IN_SQUEEZE_VIP_REQUIRED_MESSAGE, priceLine),
     source: 'TableSettingsPanel',
   });
 }
@@ -204,7 +207,7 @@ export function TableSettingsPanel({
                     vipIntro.priceLine,
                     isPurchasable(SQUEEZE_FEATURE)
                       ? squeezeSessionOffer(prices[SQUEEZE_FEATURE].costWithoutVip)
-                      : ''
+                      : null
                   )
                 );
                 return;
