@@ -16,7 +16,8 @@
       "opponent_memory_every_hand_changed",
       "opponent_memory_every_hand_not_ready_seen",
       "opponent_memory_every_hand_reference_read",
-      "opponent_memory_every_hand_store_replaced"
+      "opponent_memory_every_hand_store_replaced",
+      "opponent_memory_every_hand_told_again"
     ],
     "prefixes": [
       "opponent_memory_every_hand_bets_read",

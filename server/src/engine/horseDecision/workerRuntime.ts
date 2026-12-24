@@ -18,7 +18,11 @@ import {
   omahaBetReadLongBuilder,
   type OmahaBetReadLifetimeGame,
 } from '../HorseOmahaBetRead.js';
-import { holdemBetReadLearn, holdemBetReadLongBuilder } from '../HorseHoldemBetRead.js';
+import {
+  holdemBetReadEveryHandGivenUp,
+  holdemBetReadLearn,
+  holdemBetReadLongBuilder,
+} from '../HorseHoldemBetRead.js';
 import {
   opponentRecordWindowOf,
   ownRecordRowOf,
@@ -934,6 +938,9 @@ function observeCompletedHandInMind(request: ObserveCompletedHandRequest): void 
     const t = (a as { timestamp?: unknown })?.timestamp;
     if (typeof t === 'number' && Number.isFinite(t) && t > holdemHandAtMs) holdemHandAtMs = t;
   }
+  // opponentMemoryCountsEveryHand: a hand its boot layer held that is told to this worker again leaves the layer
+  // (HorseHoldemBetRead "ONE IDENTITY OF A LEARNED HAND"); counted, so the floor shows how often it happens.
+  const everyHandGivenUp0 = holdemBetReadEveryHandGivenUp();
   holdemBetReadLearn(
     {
       handKey: request.handKey,
@@ -959,6 +966,8 @@ function observeCompletedHandInMind(request: ObserveCompletedHandRequest): void 
         }
       : undefined
   );
+  if (holdemBetReadEveryHandGivenUp() !== everyHandGivenUp0)
+    noteFire('opponent_memory_every_hand_told_again');
 }
 
 /**

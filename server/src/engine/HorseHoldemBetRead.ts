@@ -1204,10 +1204,21 @@ export function holdemBetReadDropLong(): void {
  * the other hands of the same window (services/HorseEveryHandBoot.ts), learned by this learner's own increments at
  * weight 1. A cash read inside holdemBetReadWithEveryHand adds it, cell by cell, to what it reads today; outside, the
  * layer is never read. A hand the recent store holds is never learned twice. It belongs to the store it was built for.
+ *
+ * ONE IDENTITY OF A LEARNED HAND (2026-12-24, worker fix28; aHandTheBootLayerHoldsIsCountedOnceWhenToldAgain). A hand
+ * is its hand key, and the recent store and this layer never hold the same key. The builder always asked the recent
+ * store; the live learner never asked the layer, so a hand of before the boot that a worker is told again after it
+ * (the hands that complete around a boot are) was learned by the recent store while the layer held it: counted twice
+ * by every read with the option on. The recent store is the one that must not change: it learns as it does with no
+ * layer, so the option off reads today's record on every worker, armed or not. So the LAYER gives the hand up, whole,
+ * the moment the recent store learns it (holdemBetReadLearn), and at commit for a hand learned while it was built. It
+ * gives up what it added for that hand (kept per hand in `added`), not what the second telling of it would add.
  */
 interface EveryHandLayer {
   baseRows: Map<string, Row>;
   store: StoreState;
+  /** what each hand of the layer added (a hand that added nothing has no entry) */
+  added: Map<string, HoldemBetReadHandIncrements>;
   window: { sinceMs: number; throughMs: number; hands: number };
 }
 let everyHandLayer: EveryHandLayer | null = null;
@@ -1228,6 +1239,7 @@ export function holdemBetReadEveryHandBuilder(window: { sinceMs: number; through
     freqRows: new Map(),
     handsSeen: new Set(),
   };
+  const addedByHand = new Map<string, HoldemBetReadHandIncrements>();
   return {
     add(list) {
       let added = 0;
@@ -1242,7 +1254,12 @@ export function holdemBetReadEveryHandBuilder(window: { sinceMs: number; through
           if (!h || h.mode !== 'cash' || !h.handKey || baseSeen.has(h.handKey)) continue;
           const atMs = holdemBetReadHandTimeMs(h);
           if (!(atMs > window.sinceMs && atMs <= window.throughMs)) continue;
-          if (holdemBetReadLearn(h)) added++;
+          if (
+            holdemBetReadLearn(h, undefined, (incs) => {
+              if (holdemBetReadIncrementsAddSomething(incs)) addedByHand.set(h.handKey, incs);
+            })
+          )
+            added++;
         }
       } finally {
         rows = before.rows;
@@ -1256,11 +1273,16 @@ export function holdemBetReadEveryHandBuilder(window: { sinceMs: number; through
       // the store was replaced while building (a reset): the layer belongs to no store
       if (rows !== baseRows) return null;
       staged.fastRows.clear();
-      everyHandLayer = {
+      const layer: EveryHandLayer = {
         baseRows,
         store: staged,
+        added: addedByHand,
         window: Object.freeze({ ...window, hands: staged.handsSeen.size }),
       };
+      // a hand the recent store learned while the pages were read (the build shares the thread with live hands)
+      for (const key of [...staged.handsSeen])
+        if (baseSeen.has(key)) everyHandLayerGiveUp(layer, key);
+      everyHandLayer = layer;
       return staged.handsSeen.size;
     },
   };
@@ -1291,6 +1313,69 @@ export function holdemBetReadDropEveryHand(): void {
   everyHandLayer = null;
   everyHandActive = false;
 }
+/** Whether a hand's increments write any cell at all. */
+function holdemBetReadIncrementsAddSomething(incs: HoldemBetReadHandIncrements): boolean {
+  return Boolean(
+    incs.river ||
+    incs.turn ||
+    incs.barrel ||
+    incs.turnLine ||
+    (incs.raises && incs.raises.length > 0) ||
+    (incs.freqs && incs.freqs.length > 0)
+  );
+}
+let everyHandGivenUp = 0;
+/** Hands the layer gave up to the recent store since the process started (a receipt and the law read it). */
+export function holdemBetReadEveryHandGivenUp(): number {
+  return everyHandGivenUp;
+}
+/**
+ * The recent store has learned `handKey`: the layer no longer holds it. Takes out exactly what the layer added for it
+ * (the learner's own arithmetic at weight -1 into the layer's store); a row left with nothing is removed, so a player
+ * with no hand left in the layer is not read from it. Never throws; a key the layer does not hold costs one lookup.
+ */
+function everyHandLayerGiveUp(layer: EveryHandLayer, handKey: string): void {
+  if (!layer.store.handsSeen.delete(handKey)) return;
+  everyHandGivenUp++;
+  layer.window = Object.freeze({ ...layer.window, hands: layer.store.handsSeen.size });
+  const incs = layer.added.get(handKey);
+  if (!incs) return;
+  layer.added.delete(handKey);
+  const before: StoreState = { rows, fastRows, freqRows, handsSeen };
+  rows = layer.store.rows;
+  fastRows = layer.store.fastRows;
+  freqRows = layer.store.freqRows;
+  handsSeen = layer.store.handsSeen;
+  try {
+    holdemBetReadApply(incs, -1);
+    const users = new Set<string>();
+    for (const part of [incs.river, incs.turn, incs.barrel, incs.turnLine])
+      if (part) users.add(part.userId.toLowerCase());
+    for (const x of incs.raises ?? []) users.add(x.userId.toLowerCase());
+    for (const f of incs.freqs ?? []) users.add(f.userId.toLowerCase());
+    for (const map of [rows, freqRows])
+      for (const uid of users) {
+        const row = map.get(uid);
+        if (!row) continue;
+        let any = false;
+        for (let i = 0; i < row.length; i++) {
+          // a sum of the same terms less one of them: what is left of a cell that held only this hand is rounding
+          if (Math.abs(row[i] as number) < EVERY_HAND_CELL_EPSILON) row[i] = 0;
+          else any = true;
+        }
+        if (!any) map.delete(uid);
+      }
+  } catch {
+    /* memory only: a hand that cannot be taken out never fails the live learner */
+  } finally {
+    rows = before.rows;
+    fastRows = before.fastRows;
+    freqRows = before.freqRows;
+    handsSeen = before.handsSeen;
+  }
+}
+/** Below this a layer cell is rounding of a hand taken out again (the smallest thing a hand adds is far above it). */
+const EVERY_HAND_CELL_EPSILON = 1e-9;
 /** `a` plus the active every-hand layer's row of `k` (or `a` itself: nothing active, or no such row). */
 function withEveryHandRow(
   a: Row | undefined,
@@ -1594,7 +1679,9 @@ function applyRecencyToCell(
 export function holdemBetReadLearn(
   hand: HoldemBetReadHand,
   /** OPPONENT RECORD LONG WINDOW: told the hand's increments once learned (cash durable record's writer only) */
-  sink?: (incs: HoldemBetReadHandIncrements) => void
+  sink?: (incs: HoldemBetReadHandIncrements) => void,
+  /** told everything the hand added, once learned (the every-hand layer's builder keeps it per hand) */
+  learned?: (incs: HoldemBetReadHandIncrements) => void
 ): boolean {
   try {
     if (String(hand.variant ?? '').toLowerCase() !== 'nlh') return false;
@@ -1614,6 +1701,16 @@ export function holdemBetReadLearn(
       freqs: holdemBetReadFreqIncrementsOf(hand),
     };
     holdemBetReadApply(incs, 1, holdemBetReadHandTimeMs(hand), mode);
+    if (learned)
+      try {
+        learned(incs);
+      } catch {
+        /* a listener never unlearns the hand */
+      }
+    // ONE IDENTITY OF A LEARNED HAND: the installed recent store has this hand now, so its every-hand layer gives it
+    // up (never while that layer's own builder is the one learning: its store is not the layer's base then).
+    if (mode === 'cash' && everyHandLayer !== null && everyHandLayer.baseRows === rows)
+      everyHandLayerGiveUp(everyHandLayer, hand.handKey);
     // Persist ONLY cash increments to the durable cash long-window store (never contaminate cash with tournament).
     if (mode === 'cash' && sink)
       try {
