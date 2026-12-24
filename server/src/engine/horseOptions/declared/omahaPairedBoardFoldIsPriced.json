@@ -1,0 +1,172 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaPairedBoardFoldIsPriced",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-24 worker pairedfold25 2026-12-22 (owner 2026-10-25: no stack-off on a paired board without a full house; owner 2026-11-15: that rule rewritten, no blanket rules, folds and calls depend on the hand, the player and the pot size to value). PLO4/PLO5/PLO6, cash and tournaments, one board, high only, every street but the PLO6 river; default off (read === true). Where the paired-board fold (ploPairedBoardMustFold) is about to fold a call, raise or all-in, the call is priced first: the exact share of unseen two-card holdings that beat the Horse's hand (blockers counted), the measured all-in equity of that share against the actual cards of the bettors of the cell, the call price with the tournament survival premium, and a measured charge when chips stay behind. Priced: the fold stands aside and the call it was given stands (a raise still folds, in every game). Not priced: the fold runs as before, with the receipt of its cell. It never turns a call into a fold, never touches a full house or better, and never acts on the PLO6 river or outside Omaha.",
+    "since": "2026-12-22",
+    "receipts": [
+      {
+        "key": "omaha_paired_board_fold_priced_stood_aside",
+        "consumer": "HorseLogic.pairedBoardFold (HorseOmahaPairedBoardFoldPrice, omahaPairedBoardFoldIsPriced)",
+        "note": "default-off omahaPairedBoardFoldIsPriced: the paired-board fold stood aside: the call is priced (equity less 2 errors less the charge at or above the price) and the final action is not a fold",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "omaha_paired_board_fold_priced_no_cell_stood_aside",
+        "consumer": "HorseLogic.pairedBoardFold (HorseOmahaPairedBoardFoldPrice, omahaPairedBoardFoldIsPriced)",
+        "note": "default-off omahaPairedBoardFoldIsPriced: the paired-board fold stood aside for trips or better where the table holds no cell at all (no priced fold is possible) and the final action is not a fold",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "omaha_paired_board_fold_priced_vetoed_after_standing_aside",
+        "consumer": "HorseLogic.pairedBoardFold (HorseOmahaPairedBoardFoldPrice, omahaPairedBoardFoldIsPriced)",
+        "note": "default-off omahaPairedBoardFoldIsPriced: the paired-board fold stood aside for the price and a later rule still folded the decision",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "omaha_paired_board_fold_priced_fold",
+        "consumer": "HorseLogic.pairedBoardFold (HorseOmahaPairedBoardFoldPrice, omahaPairedBoardFoldIsPriced)",
+        "note": "default-off omahaPairedBoardFoldIsPriced: the paired-board fold ran with its price: equity less 2 errors less the charge is under the price in a cell of 30 decisions and 10 bettors",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "omaha_paired_board_fold_priced_thin_cell_fold",
+        "consumer": "HorseLogic.pairedBoardFold (HorseOmahaPairedBoardFoldPrice, omahaPairedBoardFoldIsPriced)",
+        "note": "default-off omahaPairedBoardFoldIsPriced: the paired-board fold ran below the table: the cell for this spot is thin or absent (no call is priced on it)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "omaha_paired_board_fold_priced_plo6_chips_behind_fold",
+        "consumer": "HorseLogic.pairedBoardFold (HorseOmahaPairedBoardFoldPrice, omahaPairedBoardFoldIsPriced)",
+        "note": "default-off omahaPairedBoardFoldIsPriced: the paired-board fold ran in PLO6 with chips behind after the call: no such PLO6 call is on record, so its realization is not measured",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "omaha_paired_board_fold_priced_raise_folded",
+        "consumer": "HorseLogic.pairedBoardFold (HorseOmahaPairedBoardFoldPrice, omahaPairedBoardFoldIsPriced)",
+        "note": "default-off omahaPairedBoardFoldIsPriced: the paired-board fold ran on a raise whose call is priced: the option never lets a raise stand (the fold, then the rules after it, decide as before)",
+        "since": "2026-12-22"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_paired_board_fold_priced_changed"]
+  },
+  "omahaGameScope": true,
+  "omahaBasis": {
+    "kind": "priced",
+    "range": "the measured all-in equity, against the actual cards of the bettors of the cell, of hands beaten by the same share of unseen two-card holdings: game group (PLO4/5, PLO6 on its own rows) x cash or tournament x street x first bet or raise x bet size x heads-up or multiway; every bettor unlabelled; a cell prices a call only with 30 decisions and 10 bettors (HorseOmahaPairedBoardFoldPriceTables.json)",
+    "equity": "the exact share of unseen two-card holdings that beat the Horse's hand on this board (its own cards and known dead cards removed: blockers to the full houses count) selects the cell; the cell's mean equity less 2 errors (clustered by bettor)",
+    "realization": "a call that ends the betting is not charged; a PLO4/5 call with chips behind on the flop or turn is charged the measured shortfall of such calls against their all-in equity (plus one error); PLO6 with chips behind is not priced as a call (no such call on record)",
+    "price": "call / (pot + call), the uncallable part of an all-in left out, plus the tournament survival premium x sqrt(stack share of the call); the fold stands aside when equity - 2 errors - charge >= price"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_paired_board_fold_priced_stood_aside": {
+      "kind": "priced",
+      "range": "the measured all-in equity, against the actual cards of the bettors of the cell, of hands beaten by the same share of unseen two-card holdings: game group (PLO4/5, PLO6 on its own rows) x cash or tournament x street x first bet or raise x bet size x heads-up or multiway; every bettor unlabelled; a cell prices a call only with 30 decisions and 10 bettors (HorseOmahaPairedBoardFoldPriceTables.json)",
+      "equity": "the exact share of unseen two-card holdings that beat the Horse's hand on this board (its own cards and known dead cards removed: blockers to the full houses count) selects the cell; the cell's mean equity less 2 errors (clustered by bettor)",
+      "realization": "a call that ends the betting is not charged; a PLO4/5 call with chips behind on the flop or turn is charged the measured shortfall of such calls against their all-in equity (plus one error); PLO6 with chips behind is not priced as a call (no such call on record)",
+      "price": "call / (pot + call), the uncallable part of an all-in left out, plus the tournament survival premium x sqrt(stack share of the call); the fold stands aside when equity - 2 errors - charge >= price"
+    },
+    "omaha_paired_board_fold_priced_no_cell_stood_aside": {
+      "kind": "priced",
+      "range": "the measured all-in equity, against the actual cards of the bettors of the cell, of hands beaten by the same share of unseen two-card holdings: game group (PLO4/5, PLO6 on its own rows) x cash or tournament x street x first bet or raise x bet size x heads-up or multiway; every bettor unlabelled; a cell prices a call only with 30 decisions and 10 bettors (HorseOmahaPairedBoardFoldPriceTables.json)",
+      "equity": "the exact share of unseen two-card holdings that beat the Horse's hand on this board (its own cards and known dead cards removed: blockers to the full houses count) selects the cell; the cell's mean equity less 2 errors (clustered by bettor)",
+      "realization": "a call that ends the betting is not charged; a PLO4/5 call with chips behind on the flop or turn is charged the measured shortfall of such calls against their all-in equity (plus one error); PLO6 with chips behind is not priced as a call (no such call on record)",
+      "price": "call / (pot + call), the uncallable part of an all-in left out, plus the tournament survival premium x sqrt(stack share of the call); the fold stands aside when equity - 2 errors - charge >= price"
+    },
+    "omaha_paired_board_fold_priced_vetoed_after_standing_aside": {
+      "kind": "priced",
+      "range": "the measured all-in equity, against the actual cards of the bettors of the cell, of hands beaten by the same share of unseen two-card holdings: game group (PLO4/5, PLO6 on its own rows) x cash or tournament x street x first bet or raise x bet size x heads-up or multiway; every bettor unlabelled; a cell prices a call only with 30 decisions and 10 bettors (HorseOmahaPairedBoardFoldPriceTables.json)",
+      "equity": "the exact share of unseen two-card holdings that beat the Horse's hand on this board (its own cards and known dead cards removed: blockers to the full houses count) selects the cell; the cell's mean equity less 2 errors (clustered by bettor)",
+      "realization": "a call that ends the betting is not charged; a PLO4/5 call with chips behind on the flop or turn is charged the measured shortfall of such calls against their all-in equity (plus one error); PLO6 with chips behind is not priced as a call (no such call on record)",
+      "price": "call / (pot + call), the uncallable part of an all-in left out, plus the tournament survival premium x sqrt(stack share of the call); the fold stands aside when equity - 2 errors - charge >= price"
+    },
+    "omaha_paired_board_fold_priced_fold": {
+      "kind": "priced",
+      "range": "the measured all-in equity, against the actual cards of the bettors of the cell, of hands beaten by the same share of unseen two-card holdings: game group (PLO4/5, PLO6 on its own rows) x cash or tournament x street x first bet or raise x bet size x heads-up or multiway; every bettor unlabelled; a cell prices a call only with 30 decisions and 10 bettors (HorseOmahaPairedBoardFoldPriceTables.json)",
+      "equity": "the exact share of unseen two-card holdings that beat the Horse's hand on this board (its own cards and known dead cards removed: blockers to the full houses count) selects the cell; the cell's mean equity less 2 errors (clustered by bettor)",
+      "realization": "a call that ends the betting is not charged; a PLO4/5 call with chips behind on the flop or turn is charged the measured shortfall of such calls against their all-in equity (plus one error); PLO6 with chips behind is not priced as a call (no such call on record)",
+      "price": "call / (pot + call), the uncallable part of an all-in left out, plus the tournament survival premium x sqrt(stack share of the call); the fold stands aside when equity - 2 errors - charge >= price"
+    },
+    "omaha_paired_board_fold_priced_thin_cell_fold": {
+      "kind": "priced",
+      "range": "the measured all-in equity, against the actual cards of the bettors of the cell, of hands beaten by the same share of unseen two-card holdings: game group (PLO4/5, PLO6 on its own rows) x cash or tournament x street x first bet or raise x bet size x heads-up or multiway; every bettor unlabelled; a cell prices a call only with 30 decisions and 10 bettors (HorseOmahaPairedBoardFoldPriceTables.json)",
+      "equity": "the exact share of unseen two-card holdings that beat the Horse's hand on this board (its own cards and known dead cards removed: blockers to the full houses count) selects the cell; the cell's mean equity less 2 errors (clustered by bettor)",
+      "realization": "a call that ends the betting is not charged; a PLO4/5 call with chips behind on the flop or turn is charged the measured shortfall of such calls against their all-in equity (plus one error); PLO6 with chips behind is not priced as a call (no such call on record)",
+      "price": "call / (pot + call), the uncallable part of an all-in left out, plus the tournament survival premium x sqrt(stack share of the call); the fold stands aside when equity - 2 errors - charge >= price"
+    },
+    "omaha_paired_board_fold_priced_plo6_chips_behind_fold": {
+      "kind": "priced",
+      "range": "the measured all-in equity, against the actual cards of the bettors of the cell, of hands beaten by the same share of unseen two-card holdings: game group (PLO4/5, PLO6 on its own rows) x cash or tournament x street x first bet or raise x bet size x heads-up or multiway; every bettor unlabelled; a cell prices a call only with 30 decisions and 10 bettors (HorseOmahaPairedBoardFoldPriceTables.json)",
+      "equity": "the exact share of unseen two-card holdings that beat the Horse's hand on this board (its own cards and known dead cards removed: blockers to the full houses count) selects the cell; the cell's mean equity less 2 errors (clustered by bettor)",
+      "realization": "a call that ends the betting is not charged; a PLO4/5 call with chips behind on the flop or turn is charged the measured shortfall of such calls against their all-in equity (plus one error); PLO6 with chips behind is not priced as a call (no such call on record)",
+      "price": "call / (pot + call), the uncallable part of an all-in left out, plus the tournament survival premium x sqrt(stack share of the call); the fold stands aside when equity - 2 errors - charge >= price"
+    },
+    "omaha_paired_board_fold_priced_raise_folded": {
+      "kind": "priced",
+      "range": "the measured all-in equity, against the actual cards of the bettors of the cell, of hands beaten by the same share of unseen two-card holdings: game group (PLO4/5, PLO6 on its own rows) x cash or tournament x street x first bet or raise x bet size x heads-up or multiway; every bettor unlabelled; a cell prices a call only with 30 decisions and 10 bettors (HorseOmahaPairedBoardFoldPriceTables.json)",
+      "equity": "the exact share of unseen two-card holdings that beat the Horse's hand on this board (its own cards and known dead cards removed: blockers to the full houses count) selects the cell; the cell's mean equity less 2 errors (clustered by bettor)",
+      "realization": "a call that ends the betting is not charged; a PLO4/5 call with chips behind on the flop or turn is charged the measured shortfall of such calls against their all-in equity (plus one error); PLO6 with chips behind is not priced as a call (no such call on record)",
+      "price": "call / (pot + call), the uncallable part of an all-in left out, plus the tournament survival premium x sqrt(stack share of the call); the fold stands aside when equity - 2 errors - charge >= price"
+    }
+  },
+  "omahaClass": {
+    "cls": "priced",
+    "note": "the PLO4/PLO5/PLO6 paired-board fold priced before it runs: exact beaten share of holdings x measured equity of the cell x price x chips behind (default OFF)"
+  },
+  "costLaw": "engine/aPairedBoardFoldIsPriced.law.test.ts",
+  "shadowStage": {
+    "games": [4, 5],
+    "streets": ["flop", "turn", "river"],
+    "companions": []
+  },
+  "actedReceipts": {
+    "prefixes": [
+      "omaha_paired_board_fold_priced_stood_aside",
+      "omaha_paired_board_fold_priced_no_cell_stood_aside"
+    ]
+  },
+  "league": [
+    {
+      "name": "{variant}_omaha_paired_board_fold_is_priced",
+      "variants": ["plo4", "plo5", "plo6"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "omahaPairedBoardFoldIsPriced": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaPairedBoardFoldPrice.ts": "the default-off paired-board fold price (PLO lead-24 pairedfold25, 2026-12-22, omahaPairedBoardFoldIsPriced): whether the PLO4/5/6 paired-board fold stands aside, from the exact beaten share, the measured cell equity, the price and the chips behind",
+    "src/engine/HorseOmahaPairedBoardFoldPriceTables.json": "the measured table behind HorseOmahaPairedBoardFoldPrice.ts (Horse bettors with every card known, Nov 22 - Dec 22 2026; scripts/ops/omaha-paired-board-fold-price-fit.py)"
+  },
+  "measuredTables": {
+    "src/engine/HorseOmahaPairedBoardFoldPriceTables.json": {
+      "options": ["omahaPairedBoardFoldIsPriced"],
+      "whose": "horses",
+      "measures": "the all-in equity, against the actual cards of the bettors, of Horse hands facing a committing wager on a paired board below a full house, by the share of unseen two-card holdings that beat the hand, game group (PLO4/5, PLO6), cash or tournament, street, first bet or raise, bet size and heads-up or multiway; every live opponent a Horse (every card known), the bettor unlabelled; and the realised shortfall of committing calls with chips behind",
+      "fitWindow": {
+        "from": "2026-11-22",
+        "to": "2026-12-21",
+        "recorded": "scripts/ops/horse-measured-table-fits.mjs fit omaha-paired-board-fold-price originalWindow (2026-11-22T06:00Z .. 2026-12-22T06:00Z; Horse-only hands exist from 2026-12-04)"
+      },
+      "generatedOn": "2026-12-22",
+      "horseShare": 1,
+      "horseShareRecorded": "the fit keeps a decision only when every live opponent is a Horse account (scripts/ops/omaha-paired-board-fold-price-fit.mjs decisionsOf)",
+      "playChangedBy": ["^(omaha|plo)"],
+      "fit": "omaha-paired-board-fold-price"
+    }
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "omahaProposeReceipt": [
+        1,
+        "omahaPairedBoardFoldIsPriced's stood-aside receipt: proposed in pairedBoardFold and fired only when the final action is not a fold (its vetoed receipt otherwise); telemetry only, it decides nothing"
+      ]
+    }
+  }
+}
