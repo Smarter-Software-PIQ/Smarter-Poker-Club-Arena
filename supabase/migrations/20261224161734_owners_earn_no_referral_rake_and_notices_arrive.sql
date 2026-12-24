@@ -1520,12 +1520,17 @@ END $postimage$;
 DO $verify$
 DECLARE n constant uuid := '00000000-0000-4000-8000-00000000dead';
 BEGIN
+  BEGIN
   IF (smarter_private.settle_one_club_referrer_rake(n, n, 'manual_claim', NULL) ->> 'code') IS DISTINCT FROM 'club_not_found'
      OR smarter_private.notify_upline_verification_status(n, n, n, 'phone_unverified', 'x') IS DISTINCT FROM false
      OR COALESCE((public.fn_club_referral_rake_summary(NULL) ->> 'success')::boolean, true)
      OR COALESCE((public.fn_club_referral_owner_overview(NULL) ->> 'success')::boolean, true) THEN
     RAISE EXCEPTION 'verify: an unknown club was given an answer';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+  END;
 END $verify$;
 
 COMMIT;
