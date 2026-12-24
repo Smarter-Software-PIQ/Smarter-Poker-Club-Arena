@@ -266,10 +266,22 @@ BEGIN
      OR NOT has_function_privilege('service_role', 'public.fn_vip_funnel_report()', 'EXECUTE') THEN
     RAISE EXCEPTION 'post-apply assertion failed: fn_vip_funnel_report must be service_role only';
   END IF;
-  IF jsonb_typeof(public.fn_vip_funnel_report() -> 'weeks') IS DISTINCT FROM 'array' THEN
-    RAISE EXCEPTION 'post-apply assertion failed: fn_vip_funnel_report returned no weeks';
-  END IF;
 END $post$;
+
+-- @probe-for: public.fn_vip_funnel_report
+DO $probe$
+DECLARE
+  v_report jsonb;
+BEGIN
+  v_report := public.fn_vip_funnel_report();
+  IF jsonb_typeof(v_report -> 'weeks') IS DISTINCT FROM 'array'
+     OR jsonb_typeof(v_report -> 'total') IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'post-apply assertion failed: fn_vip_funnel_report returned no weeks or no total';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;
 
