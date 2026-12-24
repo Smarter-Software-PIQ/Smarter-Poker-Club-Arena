@@ -47,3 +47,15 @@ SELECT t.batch('2027-01-13 12:00:00+00', 'club_treasury', 'club_bank_send', 700,
 SELECT t.expect('FUNDING a real drain beside a larger top-up freezes, and the freeze names the drain',
   t.outflow('2027-01-13 12:20:00+00'), 'freeze/2100000/club_bank_send/2700000/1');
 SELECT public.fn_ca_emergency_money_freeze_clear('horse funding case finished') WHERE public.fn_ca_emergency_money_freeze_active();
+
+-- 20261224035139: the same alert carries the top categories, and a very large
+-- top-up raises its own alert, still without a freeze.
+SELECT t.batch('2027-01-16 12:00:00+00', 'club_treasury', 'horse_funding', 1000, 5200);
+SELECT t.expect('FUNDING 5.2 million of top-ups alerts and does not freeze',
+  t.outflow('2027-01-16 12:20:00+00'), 'alert/5200000/horse_funding/5200000/0');
+SELECT t.expect('FUNDING that top-up also raises the velocity alert, at the alert tier',
+  (SELECT tier || '/' || observed::bigint FROM smarter_private.ca_money_tripwire_incidents
+    WHERE signal = 'horse_funding_velocity' AND last_seen_at = '2027-01-16 12:20:00+00'), 'alert/5200000');
+SELECT t.expect('FUNDING the outflow alert carries its top categories',
+  (SELECT evidence -> 'top_categories' -> 0 ->> 'category' FROM smarter_private.ca_money_tripwire_incidents
+    WHERE signal = 'platform_outflow' AND last_seen_at = '2027-01-16 12:20:00+00'), 'horse_funding');
