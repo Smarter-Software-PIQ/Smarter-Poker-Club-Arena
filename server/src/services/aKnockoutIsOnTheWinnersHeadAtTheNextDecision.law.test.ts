@@ -322,10 +322,10 @@ describe('where the store lives and who says the unit', () => {
     const manager = read('../tournament/TournamentManagerBase.ts');
     const writes = [...manager.matchAll(/^\s*this\.tournamentClub = [^\n]*\n([^\n]*)\n/gm)];
     expect(writes.length).toBeGreaterThanOrEqual(3);
-    for (const w of writes) expect(w[1].trim(), w[0]).toBe('this.publishTournamentUnit();');
-    expect(manager).toMatch(
-      /private publishTournamentUnit\(\): void \{\s*noteTournamentEventUnit\(this\.tournamentId, this\.tournamentUnit\(\)\);\s*\}/
-    );
+    for (const w of writes)
+      expect(w[1].trim(), w[0]).toBe(
+        'noteTournamentEventUnit(this.tournamentId, this.tournamentUnit());'
+      );
   });
 });
 

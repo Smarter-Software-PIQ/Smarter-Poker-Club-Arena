@@ -6196,6 +6196,12 @@ export abstract class TournamentManagerBase {
    * tournament from starting; the database ladder, not this cache, is the
    * authority on what is paid (`fn_settle_tournament_places` stamps
    * `tournament_players.prize` from its own unit-aware ladder).
+   *
+   * EVERY WRITE OF `tournamentClub` HERE SAYS THE UNIT IT NOW GIVES (2026-12-24) to the one other TypeScript reader
+   * of this event's unit: the heads a decision reads after a settled knockout (TournamentSettledKnockoutHeads.ts,
+   * default-off horseKnockoutHeadIsCurrentNextHand), which splits a head by the ledger's rule and must floor to the
+   * ledger's unit. A failed read is passed on as null: that reader then uses the named admission, never an older
+   * read. Memory only, never money; it cannot throw.
    */
   protected async readTournamentClub(
     clubId: unknown,
@@ -6207,7 +6213,7 @@ export abstract class TournamentManagerBase {
     if (!current()) return;
     if (clubId == null) {
       this.tournamentClub = null;
-      this.publishTournamentUnit();
+      noteTournamentEventUnit(this.tournamentId, this.tournamentUnit());
       return;
     }
     try {
@@ -6219,24 +6225,13 @@ export abstract class TournamentManagerBase {
       if (error) throw error;
       if (!current()) return;
       this.tournamentClub = (data as TournamentUnitClubRow | null) ?? null;
-      this.publishTournamentUnit();
+      noteTournamentEventUnit(this.tournamentId, this.tournamentUnit());
     } catch (err) {
       if (!current()) return;
       this.tournamentClub = undefined;
-      this.publishTournamentUnit();
+      noteTournamentEventUnit(this.tournamentId, this.tournamentUnit());
       reportError(err, 'TournamentManagerBase.readTournamentClub');
     }
-  }
-
-  /**
-   * Every write of `tournamentClub` says the unit it now gives to the one other TypeScript reader of this event's
-   * unit: the heads a decision reads after a settled knockout (TournamentSettledKnockoutHeads.ts, default-off
-   * horseKnockoutHeadIsCurrentNextHand), which splits a head by the ledger's rule and must floor to the ledger's
-   * unit. Null (the read failed) is passed on as null: that reader then uses the named admission, never an older
-   * read. Memory only, never money; it cannot throw.
-   */
-  private publishTournamentUnit(): void {
-    noteTournamentEventUnit(this.tournamentId, this.tournamentUnit());
   }
 
   /**
