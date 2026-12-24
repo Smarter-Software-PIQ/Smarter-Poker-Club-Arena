@@ -41,6 +41,8 @@ export function minesReadouts(input: {
   payoutChips?: number;
   /** A sealed game: the player picks nothing, so the board names its top prize instead. */
   playOut?: boolean;
+  /** The least a sealed game pays, in chips. */
+  floorChips?: number | null;
 }) {
   const { phase, picks, prizes, betChips, payoutChips, playOut } = input;
   const reached = picks > 0 ? (prizes[picks - 1] ?? betChips) : betChips;
@@ -48,13 +50,24 @@ export function minesReadouts(input: {
     phase === 'lost' ? (payoutChips ?? 0) : phase === 'cashed' ? (payoutChips ?? reached) : reached;
   const multiplier = betChips > 0 ? value / betChips : 0;
   const next = prizes[picks];
+  // A SEALED GAME IS WORTH ITS GUARANTEE BEFORE A GEM OPENS, never zero (2026-12-24). It
+  // cannot lose the stake, so it states the prize itself rather than a profit from 1.00x.
+  if (playOut) {
+    const waiting = picks === 0 && phase !== 'cashed';
+    const chips = waiting ? (input.floorChips ?? betChips * 1.5) : value;
+    return {
+      totalLabel: `${waiting ? 'Pays At Least' : 'Prize'} (${(betChips > 0 ? chips / betChips : 0).toFixed(2)}x)`,
+      totalProfit: `${gameChips(chips)} Chips`,
+      nextLabel: 'Top Prize',
+      nextProfit: `${gameChips(prizes[prizes.length - 1])} Chips`,
+    };
+  }
   return {
     totalLabel: `Total Profit (${multiplier.toFixed(2)}x)`,
     totalProfit: signedChips(value - betChips),
-    nextLabel: playOut ? 'Top Prize' : 'Profit On Next Tile',
-    nextProfit: playOut
-      ? `${gameChips(prizes[prizes.length - 1])} Chips`
-      : phase === 'lost'
+    nextLabel: 'Profit On Next Tile',
+    nextProfit:
+      phase === 'lost'
         ? 'Round Over'
         : phase === 'cashed'
           ? 'Win Booked'
@@ -94,8 +107,11 @@ export default function MinesGrid({
   betChips,
   payoutChips,
   playOut = false,
+  floorChips = null,
 }: {
   playOut?: boolean;
+  /** The least a sealed game pays, in chips. */
+  floorChips?: number | null;
   pendingMine?: number | null;
   picked: number[];
   mines: number[] | null;
@@ -148,7 +164,15 @@ export default function MinesGrid({
   const speed = getAnimationSpeed();
   const readouts =
     prizes && betChips !== undefined && betChips > 0
-      ? minesReadouts({ phase, picks: picked.length, prizes, betChips, payoutChips, playOut })
+      ? minesReadouts({
+          phase,
+          picks: picked.length,
+          prizes,
+          betChips,
+          payoutChips,
+          playOut,
+          floorChips,
+        })
       : null;
   const origin = picked[picked.length - 1] ?? 12;
   // Tiles a round in play can reach stay in the tab order even while they

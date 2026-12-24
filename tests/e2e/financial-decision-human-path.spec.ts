@@ -207,7 +207,7 @@ test('Escape uses the final decline path once, then Rabbit Hunt announces price 
   await expect(page.getByTestId('decline-count')).toHaveText('1');
   await expect(page.getByRole('dialog', { name: 'All-In Insurance' })).toHaveCount(0);
 
-  const rabbit = page.getByRole('button', { name: 'Rabbit Hunt, 5 Diamonds' });
+  const rabbit = page.getByRole('button', { name: 'Rabbit Hunt, 10 Diamonds' });
   await expect(rabbit).toBeVisible();
   const rabbitBox = await rabbit.boundingBox();
   expect(rabbitBox).not.toBeNull();

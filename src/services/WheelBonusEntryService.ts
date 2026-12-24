@@ -148,13 +148,14 @@ export function parseBonusGuarantee(
             bonus: { base_diamonds: award.base_diamonds },
           }),
         }) ||
-        g.crash_return_ppm !==
-          crashReturnPpm(
-            betChips,
-            floor,
-            version,
-            earnedWheelMinimum({ ...g, bonus: { base_diamonds: award.base_diamonds } })
-          ))) ||
+        (g.crash_return_ppm != null &&
+          g.crash_return_ppm !==
+            crashReturnPpm(
+              betChips,
+              floor,
+              version,
+              earnedWheelMinimum({ ...g, bonus: { base_diamonds: award.base_diamonds } })
+            )))) ||
     (sealedWithFloor &&
       game === 'crash' &&
       g.cashout_floor_cents !== undefined &&
@@ -163,7 +164,7 @@ export function parseBonusGuarantee(
     // average); it is the mirror's, from the same stake and floor, or refused.
     (game === 'crash' &&
       version === 5 &&
-      g.crash_return_ppm !== undefined &&
+      g.crash_return_ppm != null &&
       g.crash_return_ppm !== crashReturnPpm(betChips, floor, version))
   )
     throw new Error('The Award Guarantee Could Not Be Quoted');

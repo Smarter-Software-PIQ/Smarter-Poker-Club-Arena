@@ -6,7 +6,7 @@ import stateReceipt from '../fixtures/diamond-wheel-v2-state.json';
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/supabase', () => ({ supabase: { rpc } }));
 import service from '../../src/services/DiamondWheelService';
-import { verifyWheelReceiptFairness } from '../../src/utils/wheelFairness';
+import { verifyReceiptAgainstTheLaw as verifyWheelReceiptFairness } from '../helpers/wheelDraw/receiptFairness';
 import { assertWheelReceipt } from '../../src/utils/wheelPendingSpin';
 import { assertWheelAward } from '../../src/utils/wheelAward';
 beforeEach(() => rpc.mockReset());
