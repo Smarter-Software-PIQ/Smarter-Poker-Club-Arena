@@ -22,14 +22,18 @@ const HOOK = readFileSync(resolve(ROOT, '.husky/pre-push'), 'utf8');
 const HELPER = resolve(ROOT, 'scripts/ci/pre-push-tsc-heap.sh');
 const MEASURED_SERVER_PEAK_MB = Math.ceil(5_922_767 / 1024);
 
-function nodeOptionsFor(callerNodeOptions: string | undefined): string {
+function nodeOptionsFor(callerNodeOptions: string | undefined, machineMb = '96000'): string {
   const env = { ...process.env };
   if (callerNodeOptions === undefined) delete env.NODE_OPTIONS;
   else env.NODE_OPTIONS = callerNodeOptions;
-  const out = spawnSync('bash', ['-c', `. "${HELPER}"; ca_tsc_node_options`], {
-    env,
-    encoding: 'utf8',
-  });
+  const out = spawnSync(
+    'bash',
+    ['-c', `. "${HELPER}"; ca_machine_memory_mb() { echo "${machineMb}"; }; ca_tsc_node_options`],
+    {
+      env,
+      encoding: 'utf8',
+    }
+  );
   expect(out.status, out.stderr).toBe(0);
   return out.stdout;
 }
@@ -81,6 +85,19 @@ describe('the pre-push type checks carry their own heap', () => {
     );
     expect(probe.status, probe.stderr).toBe(0);
     expect(Number(probe.stdout) / 1048576).toBeGreaterThanOrEqual(mb);
+  });
+
+  it('3b. never more than the machine has: an 8 GB container gets a heap the server check fits in', () => {
+    // 2026-12-24: 10240 MB on 8023 MB, and the kernel killed a compiler that had found no error.
+    const small = Number(/=(\d+)$/.exec(nodeOptionsFor(undefined, '8023'))![1]);
+    expect(small).toBeGreaterThanOrEqual(MEASURED_SERVER_PEAK_MB);
+    expect(small).toBeLessThan(8023 * 0.85);
+    // Room for the pinned size, or no readable answer: the pinned size.
+    for (const machine of ['16000', '96000', '', 'unknown', '0'])
+      expect(nodeOptionsFor(undefined, machine), machine).toBe(
+        `--max-old-space-size=${pinnedHeapMb()}`
+      );
+    expect(nodeOptionsFor('--max-old-space-size=7000', '8023')).toBe('--max-old-space-size=7000');
   });
 
   it('4. the pinned heap is at or above the measured server peak, with headroom', () => {
