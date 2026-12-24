@@ -266,7 +266,7 @@ function RabbitHuntReplayBlock({
   onRabbitHunt,
   onRabbitHuntReceipt,
   userId,
-  isVIP = false,
+  isVIP,
   tableId,
 }: {
   hand: HandRecord;
@@ -378,7 +378,9 @@ function RabbitHuntReplayBlock({
                 : replayStatus.status === 'expired'
                   ? 'Expired After 24 Hours'
                   : null;
-  const vipNoteInsteadOfButton = !isVIP && !withinFeltWindow && !settled && !statusNote;
+  // Undefined: nobody could say yet. The note is a sale, so it waits; the engine
+  // refuses the reveal, uncharged, if the answer turns out to be no.
+  const vipNoteInsteadOfButton = isVIP === false && !withinFeltWindow && !settled && !statusNote;
   // The first-month price beside the VIP note; no server answer, no price.
   const vipIntro = useVipIntroEligibility(vipNoteInsteadOfButton && !hidden);
   const showsButton = !settled && !statusNote && !vipNoteInsteadOfButton;

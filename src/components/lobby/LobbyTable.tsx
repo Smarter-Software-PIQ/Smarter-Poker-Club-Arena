@@ -436,12 +436,20 @@ function TournamentFormatIcon({ entry }: { entry: LobbyEntry }) {
       ? 'Rebuy + Add On Tournament'
       : TOURNAMENT_ICON_LABELS[kind];
   const badgeFiles: Partial<Record<TournamentFormatIcon, string>> = {
-    bounty: 'bounty-steel-target-v1.webp',
-    pko: 'progressive-ko-v1.webp',
-    mystery: 'mystery-chest-cobalt-v1.webp',
-    turbo: 'turbo-wordmark-v1.webp',
+    bounty: 'game-card-icons/bounty-steel-target-v1.webp',
+    pko: 'game-card-icons/progressive-ko-v1.webp',
+    mystery: 'game-card-icons/mystery-chest-cobalt-v1.webp',
+    freeroll: 'assets/club-buttons/lobby/chrome-arena-emblems-v2/freeroll-opt-v1.webp',
+    turbo: 'game-card-icons/turbo-wordmark-v1.webp',
+  };
+  const badgeCaptions: Partial<Record<TournamentFormatIcon, string>> = {
+    bounty: 'Bounty',
+    pko: 'Progressive Knockout',
+    mystery: 'Mystery Bounty',
+    freeroll: 'Free Buy Event',
   };
   const badge = spin ? undefined : badgeFiles[kind];
+  const caption = badge ? badgeCaptions[kind] : undefined;
   const chip = spin || (entry.kind === 'sng' && !badge && !rebuy);
   return (
     <span
@@ -455,12 +463,8 @@ function TournamentFormatIcon({ entry }: { entry: LobbyEntry }) {
     >
       {badge ? (
         <>
-          <img
-            className="lt-format-badge"
-            src={`${import.meta.env.BASE_URL}game-card-icons/${badge}`}
-            alt=""
-          />
-          {kind === 'bounty' && <span className="lt-format-caption">Bounty</span>}
+          <img className="lt-format-badge" src={`${import.meta.env.BASE_URL}${badge}`} alt="" />
+          {caption && <span className="lt-format-caption">{caption}</span>}
         </>
       ) : rebuy ? (
         <>
@@ -2033,9 +2037,9 @@ const COL_ACTIONS: ColumnDef = {
             className={`lt-act ${registered ? 'lt-act--done' : 'lt-act--primary'}`}
             data-act={registered ? 'view' : 'register'}
             onClick={run}
-            aria-label={`${registered ? 'Registered For' : 'Register For'} ${e.name}`}
+            aria-label={`${registered ? 'Registered For' : e.status === 'late_reg' ? 'Late Register For' : 'Register For'} ${e.name}`}
           >
-            {registered ? 'Registered' : 'Register'}
+            {registered ? 'Registered' : e.status === 'late_reg' ? 'Late Register' : 'Register'}
           </button>
         )}
         {closedToEntry && ctx.onViewTable && (

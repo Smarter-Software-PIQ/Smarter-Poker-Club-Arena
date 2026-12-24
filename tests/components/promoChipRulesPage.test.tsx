@@ -18,8 +18,9 @@ describe('Promo Chip Rules', () => {
     expect(guide.seo.index).toBe(true);
     doc.innerHTML = guide.html;
     expect(doc.querySelector('h1')).toHaveTextContent('Promo Chip Rules');
-    expect(doc.querySelector('.promo-targets')).toHaveTextContent('25 × 2 = 50');
-    expect(doc.querySelector('.promo-targets')).toHaveTextContent('25 × 4 = 100');
+    expect(doc.querySelector('.promo-steps')).toHaveTextContent('Pay 50 In Fees');
+    expect(doc.querySelector('.promo-steps')).toHaveTextContent('Pay 100 In Fees');
+    expect(doc.textContent).not.toMatch(/[24]×|Principal|Qualifying/);
     expect(doc.querySelector('a[href$="/legal/tos#promo-play-through"]')).toBeTruthy();
   });
   it('uses the original award for both targets and carries the first fees forward', () => {
@@ -37,14 +38,15 @@ describe('Promo Chip Rules', () => {
     ]) {
       fireEvent.click(screen.getByRole('button', { name: award + ' Chips' }));
       expect(screen.getByRole('button', { pressed: true })).toHaveTextContent(award + ' Chips');
-      expect(screen.getByText('Promo Profits').parentElement).toHaveTextContent(
-        profit + ' In Fees'
+      const steps = screen.getByRole('list');
+      expect(steps).toHaveTextContent('Your ' + award + ' Free Chips Are Ready To Play.');
+      expect(screen.getByText('Pay ' + profit + ' In Fees').parentElement).toHaveTextContent(
+        'Cash Out Anything You Won With Them.'
       );
-      expect(screen.getByText('Original Chips').parentElement).toHaveTextContent(
-        principal + ' In Fees'
+      expect(screen.getByText('Pay ' + principal + ' In Fees').parentElement).toHaveTextContent(
+        'Cash Out The ' + award + ' Free Chips Too.'
       );
       expect(screen.getByText('Only ' + profit + ' More')).toBeInTheDocument();
-      expect(screen.getByRole('list')).toHaveTextContent('At ' + principal + ' In Fees');
     }
     expect(screen.getByRole('link', { name: 'Open Wallet' })).toHaveAttribute('href', '/wallet');
   });

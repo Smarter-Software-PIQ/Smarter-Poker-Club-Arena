@@ -35,7 +35,6 @@
 
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { STORAGE_KEYS } from '../../lib/storage';
 import { SpadeConsole } from '../console/SpadeConsole';
 import styles from './ClubArenaWelcomeModal.module.css';
 
@@ -168,38 +167,4 @@ export default function ClubArenaWelcomeModal({ isOpen, onAccept }: ClubArenaWel
     </div>,
     document.body
   );
-}
-
-/**
- * Hook to manage first-time Club Arena entry
- */
-export function useClubArenaWelcome() {
-  const [showWelcome, setShowWelcome] = useState(false);
-  const [isReady, setIsReady] = useState(false);
-
-  useEffect(() => {
-    // Check if user has already accepted
-    const hasAccepted = localStorage.getItem(STORAGE_KEYS.WELCOME_ACCEPTED) === 'true';
-    if (!hasAccepted) {
-      setShowWelcome(true);
-    }
-    setIsReady(true);
-  }, []);
-
-  const acceptWelcome = () => {
-    localStorage.setItem(STORAGE_KEYS.WELCOME_ACCEPTED, 'true');
-    setShowWelcome(false);
-  };
-
-  const resetWelcome = () => {
-    localStorage.removeItem(STORAGE_KEYS.WELCOME_ACCEPTED);
-    setShowWelcome(true);
-  };
-
-  return {
-    showWelcome,
-    isReady,
-    acceptWelcome,
-    resetWelcome,
-  };
 }

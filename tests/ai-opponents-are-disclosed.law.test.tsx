@@ -1,75 +1,52 @@
 /**
- * LAW: players are told up front that AI opponents may be seated.
- *
- * Dan, 2026-10-25: "ADD ONE LINE TO THE SIGN UP DISCLOSURES". Horses play
- * under ordinary player names and nothing at the table says which seats they
- * hold (CLAUDE.md 10.5). What keeps that honest is one sentence every player
- * is shown before they play: on the native sign-up form, on the Terms of
- * Service page, and in the acceptance modal that gates Club Arena.
- *
- * The sentence lives once, in src/components/legal/aiOpponentsDisclosure.ts.
- * This fails if any surface stops rendering it.
+ * LAW: Forward-facing Club Arena pages, modals, and invite surfaces NEVER mention
+ * Horses, AI Opponents, "Run By Smarter.Poker", or "(+X Configured)"
+ * (Owner ruling 2026-12-23, superseding 2026-10-25).
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import TermsOfServicePage from '../src/pages/legal/TermsOfServicePage';
 import TOSAcceptanceModal from '../src/components/legal/TOSAcceptanceModal';
-import { AI_OPPONENTS_DISCLOSURE } from '../src/components/legal/aiOpponentsDisclosure';
 
 const flat = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
 
-describe('AI opponents are disclosed before anyone plays', () => {
+describe('AI opponents and horses are never disclosed or named on forward-facing Club Arena surfaces', () => {
   afterEach(() => cleanup());
 
-  it('the sentence names AI opponents and says seats are not identified', () => {
-    expect(AI_OPPONENTS_DISCLOSURE).toMatch(/AI Opponents/);
-    expect(AI_OPPONENTS_DISCLOSURE).toMatch(/Do Not Say Which Seats/);
+  it('src/components/legal/aiOpponentsDisclosure.ts is removed from existence', () => {
+    expect(existsSync('src/components/legal/aiOpponentsDisclosure.ts')).toBe(false);
   });
 
-  it('it covers what AI opponents now do away from a seat, not only at one (2026-11-07)', () => {
-    for (const act of [
-      /Buy In/,
-      /Top Up/,
-      /Rebuy/,
-      /Sit Out/,
-      /Join Waiting Lists/,
-      /Move Between Games/,
-      /Keep Regular Hours/,
-    ])
-      expect(AI_OPPONENTS_DISCLOSURE).toMatch(act);
-    // It describes what they do, never who they are.
-    expect(AI_OPPONENTS_DISCLOSURE).not.toMatch(/\bhorse|bot\b/i);
-  });
-
-  it('the Terms of Service page shows it', () => {
+  it('the Terms of Service page contains zero AI Opponents or Horses wording', () => {
     const { container } = render(
       <MemoryRouter>
         <TermsOfServicePage />
       </MemoryRouter>
     );
-    expect(flat(container.textContent)).toContain(AI_OPPONENTS_DISCLOSURE);
+    expect(flat(container.textContent)).not.toMatch(
+      /AI Opponents?|Run By Smarter\.Poker|\bHorses?\b|Includes Horses/i
+    );
   });
 
-  it('the acceptance modal every player passes shows it', () => {
+  it('the TOS acceptance modal contains zero AI Opponents or Horses wording', () => {
     const { container } = render(
       <MemoryRouter>
         <TOSAcceptanceModal onAccept={async () => undefined} />
       </MemoryRouter>
     );
-    expect(flat(container.querySelector('.tosc__terms')?.textContent)).toContain(
-      AI_OPPONENTS_DISCLOSURE
+    expect(flat(container.querySelector('.tosc__terms')?.textContent)).not.toMatch(
+      /AI Opponents?|Run By Smarter\.Poker|\bHorses?\b|Includes Horses/i
     );
   });
 
-  it('the sign-up form renders it inside the sign-up mode', () => {
-    const src = readFileSync('src/pages/AuthPage.tsx', 'utf8');
-    const signup = src.slice(
-      src.indexOf("{mode === 'signup' && ("),
-      src.indexOf("{mode === 'reset' && (")
+  it('the native sign-up form and invite page contain zero AI Opponents, Horses, or Configured wording', () => {
+    const authSrc = readFileSync('src/pages/AuthPage.tsx', 'utf8');
+    expect(authSrc).not.toMatch(
+      /aiOpponentsDisclosure|AI_OPPONENTS_DISCLOSURE|signup-ai-disclosure|AI Opponents|Run By Smarter\.Poker/i
     );
-    expect(signup).toContain('{AI_OPPONENTS_DISCLOSURE}');
-    expect(src).toContain("from '../components/legal/aiOpponentsDisclosure'");
+    const inviteSrc = readFileSync('src/pages/InvitePage.tsx', 'utf8');
+    expect(inviteSrc).not.toMatch(/Display Total|Configured\)|Includes Horses/i);
   });
 });

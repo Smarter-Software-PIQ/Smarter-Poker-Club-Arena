@@ -255,7 +255,7 @@ export function RabbitHunt({
         }
         setEntitlementStateUserId(entitlementUser);
         setAnsweredFor(entitlementUser);
-        setIsVIP(!!status?.isVIP);
+        setIsVIP(!!status?.entitled);
         const lifetime = status?.status === 'lifetime';
         setIsLifetime(lifetime);
         if (lifetime) {
@@ -269,7 +269,7 @@ export function RabbitHunt({
           });
           return;
         }
-        if (!status?.isVIP) {
+        if (!status?.entitled) {
           setVipRemaining(null);
           rememberRabbitEntitlement(entitlementUser as string, {
             isVIP: false,

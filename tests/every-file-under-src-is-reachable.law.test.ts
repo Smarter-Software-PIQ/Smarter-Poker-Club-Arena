@@ -117,10 +117,6 @@ const RETAINED: Record<string, string> = {
   'src/components/emoji/EmojiPicker.css': 'read by path: scripts/ci/check-no-emoji.mjs',
   'src/components/emoji/EmojiPicker.tsx':
     'read by path: scripts/ci/check-no-emoji.mjs tests/no-emoji-gate.test.ts',
-  'src/components/gamification/LuckyDrawWheel.css':
-    'dead wheel; on the Math.random allowlist of a-player-is-never-shown-an-invented-number, delete both together',
-  'src/components/gamification/LuckyDrawWheel.tsx':
-    'dead wheel; on the Math.random allowlist of a-player-is-never-shown-an-invented-number, delete both together',
   'src/components/moderation/ReportPlayerModal.css': 'imported only by another retained file',
   'src/components/moderation/ReportPlayerModal.tsx':
     'read by path: scripts/ci/check-nav-title-case.mjs scripts/ci/check-title-case.mjs',

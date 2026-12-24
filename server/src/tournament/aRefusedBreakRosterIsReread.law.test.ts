@@ -264,7 +264,13 @@ describe('a break preparation that does nothing says why', () => {
     [
       'source_roster_empty',
       (m: any) => {
-        const query: any = { select: () => query, eq: () => query, is: async () => ok([]) };
+        // Seats and registrations are read together since 2026-12-22.
+        const query: any = {
+          select: () => query,
+          eq: () => query,
+          is: async () => ok([]),
+          in: async () => ok([]),
+        };
         vi.spyOn(supabase, 'from').mockReturnValue(query);
       },
     ],

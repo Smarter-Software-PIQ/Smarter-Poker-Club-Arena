@@ -149,7 +149,7 @@ export function MaintenanceBreakBanner() {
             &bull;
           </span>
           <span className="maintenance-banner__text">
-            Tables Are Open Now. Seats And Lightning Pools Are Live.
+            Tables Are Open Now. Seats And Lightning Games Are Live.
           </span>
           <button
             type="button"

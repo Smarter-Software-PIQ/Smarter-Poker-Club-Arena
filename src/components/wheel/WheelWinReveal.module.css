@@ -105,15 +105,15 @@
   background: conic-gradient(
     from 0deg,
     transparent,
-    #ffd76a66,
+    #a0e6ff66,
     transparent 14%,
-    #ffb22e66,
+    #45adff66,
     transparent 29%,
-    #ffd76a66,
+    #a0e6ff66,
     transparent 50%,
-    #ffb22e66,
+    #45adff66,
     transparent 71%,
-    #ffd76a66,
+    #a0e6ff66,
     transparent
   );
   animation-duration: calc(6s * var(--animation-speed, 1));

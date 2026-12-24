@@ -61,14 +61,11 @@ export function findWave4SqlRegressionViolations(sql: string): string[] {
   const cleaned = stripComments(sql);
   const hits: string[] = [];
 
-  if (/CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?ca_club_tables\b/i.test(cleaned)) {
-    const fnStart = cleaned.search(
-      /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?ca_club_tables\b/i
-    );
-    const bodyStart = cleaned.indexOf('$function$', fnStart);
-    const bodyEnd = cleaned.indexOf('$function$', bodyStart + 10);
-    const header = fnStart >= 0 && bodyStart > fnStart ? cleaned.slice(fnStart, bodyStart) : '';
-    const body = bodyEnd > bodyStart ? cleaned.slice(bodyStart, bodyEnd) : '';
+  const fnRe =
+    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?ca_club_tables\s*\(([\s\S]*?)AS\s+(\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$)([\s\S]*?)\2/gi;
+  for (const m of cleaned.matchAll(fnRe)) {
+    const header = m[1];
+    const body = m[3];
 
     if (!/\bSET\s+work_mem\b/i.test(header)) {
       hits.push(

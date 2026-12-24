@@ -23,6 +23,11 @@ const PHASE4_MIG_PATH = resolve(
   'supabase/migrations/20261222081500_alert_twin_daily_window_and_notif_link_parity.sql'
 );
 const PHASE4_MIG = readFileSync(PHASE4_MIG_PATH, 'utf8');
+const PHASE5_MIG_PATH = resolve(
+  ROOT,
+  'supabase/migrations/20261223044500_engine_alert_twins_owner_notif_parity_and_cron_balance.sql'
+);
+const PHASE5_MIG = readFileSync(PHASE5_MIG_PATH, 'utf8');
 const ROSTER = readFileSync(resolve(ROOT, 'docs/attestation/cron-roster.tsv'), 'utf8');
 
 // Exact 10 sources handled by World Hub's `OWNER_PAGE_ALERT_SOURCES` in
@@ -250,5 +255,67 @@ describe('Phase 2 database optimization, cron stagger, and alert attribution law
     expect(PHASE4_MIG).toContain(
       "VALUES (p_user_id, p_type, p_title, p_message, p_link, p_link, COALESCE(p_data, '{}'::jsonb));"
     );
+  });
+
+  it('Phase 5 (DB-P5-1..3): closes engine-alerts episode/fingerprint twins across distinct bigserial event_keys, writes owner-real-alert data.action_url & alert_source, and balances odd-minute 2m/5m pg_cron pileups', () => {
+    expect(PHASE5_MIG.match(/^BEGIN;$/gm)).toHaveLength(1);
+    expect(PHASE5_MIG.match(/^COMMIT;$/gm)).toHaveLength(1);
+    expect(PHASE5_MIG.trim().endsWith('COMMIT;')).toBe(true);
+    expect(PHASE5_MIG).toContain("SET LOCAL lock_timeout = '3s';");
+    expect(PHASE5_MIG).toContain("SET LOCAL statement_timeout = '8s';");
+    expect(PHASE5_MIG).not.toContain('\u2014');
+    expect(PHASE5_MIG).not.toContain('\u2013');
+    expect(PHASE5_MIG.match(/^-- @live-proof: \(/gm)?.length ?? 0).toBe(5);
+
+    // Fail-before proof against Phase 4 migration 20261222081500 (which omitted engine-alerts-* from twin triggers):
+    expect(PHASE4_MIG).not.toContain("'engine-alerts-backfill'");
+    expect(PHASE4_MIG).not.toContain('engine_alert_episode_id');
+
+    // DB-P5-1: Both triggers & functions classify and close engine-alerts-backfill / engine-alerts-updates twins
+    expect(PHASE5_MIG).toContain(
+      "ELSIF NEW.source IN ('engine-alerts-backfill', 'engine-alerts-updates') THEN"
+    );
+    expect(PHASE5_MIG).toContain('engine_alert_episode_id');
+    expect(PHASE5_MIG).toContain('engine_alert_resolution_receipt_of_captured_firing');
+    expect(PHASE5_MIG).toContain('CREATE OR REPLACE TRIGGER a0_operational_alert_mirror_classify');
+    expect(PHASE5_MIG).toContain(
+      'CREATE OR REPLACE TRIGGER b_operational_alert_resolved_twin_closes_firing'
+    );
+    expect(PHASE5_MIG).toContain('DO $backfill_engine_alert_twins$');
+
+    // DB-P5-2: fn_ca_a_real_alert_reaches_the_owner populates data.action_url & data.alert_source while preserving all historical pins
+    expect(PHASE5_MIG).toContain("'action_url', v_action_url");
+    expect(PHASE5_MIG).toContain("'alert_source', NEW.source");
+    for (const pinned of [
+      'Merged Migration Not Installed',
+      '4 AM Engine Update At Risk',
+      "WHEN 'hand_delay' THEN 'Unintended Delay Between Hands'",
+      "'context'->>'attribution'",
+      'c_flap_cooldown',
+      'pages_in_24h',
+      "original_notification'->>'message'",
+      'OWNER ALERT SUMMARY NEVER TRUNCATES MID-WORD (20261215024000)',
+      "WHEN 'domain_renewal' THEN 'Domain Renewal Due'",
+      "WHEN 'hetzner_blocked' THEN 'Hetzner Blocked Our Servers'",
+      "WHEN 'all_in_showdown' THEN 'All-In Showdown'",
+      "NULLIF(btrim(NEW.payload->>'table_id'), '')",
+      "NULLIF(btrim(NEW.payload->>'tournament_id'), '')",
+    ]) {
+      expect(PHASE5_MIG).toContain(pinned);
+    }
+
+    // DB-P5-3: Rebalances 3 two-minute and 3 five-minute (1-56/5) jobs off the overloaded odd-minute pileup
+    const balancedSchedules: Array<[string, string]> = [
+      ['sp_prune_hand_state_snapshots_2m', '0-58/2 * * * *'],
+      ['daily-missions-outbox-minute-s3', '0-58/2 * * * *'],
+      ['reliability-controller-runbooks', '0-58/2 * * * *'],
+      ['ca-hand-fact-projection-receipts-retention', '2-57/5 * * * *'],
+      ['ca-union-treasury-log-5m', '3-58/5 * * * *'],
+      ['lightning-prime-time-check-5m', '0-55/5 * * * *'],
+    ];
+    for (const [jobName, sched] of balancedSchedules) {
+      expect(PHASE5_MIG).toContain(`('${jobName}', '${sched}')`);
+      expect(ROSTER).toContain(`${jobName}\t${sched}`);
+    }
   });
 });

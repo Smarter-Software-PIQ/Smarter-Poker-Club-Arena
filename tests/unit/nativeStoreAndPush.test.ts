@@ -130,22 +130,14 @@ describe('a notification tap is routed like a deep link', () => {
 });
 
 describe('the store sheet asks for the same product the web would have sent Stripe', () => {
-  it('maps plans and packages, and refuses lifetime (not a store product)', async () => {
+  it('maps packages, and refuses every VIP term (VIP is not a store product)', async () => {
     const { nativePurchaseRequestFor } =
       await import('../../src/pages/marketplace/marketplaceShared');
-    expect(nativePurchaseRequestFor('subscription', [{ plan: 'vip-monthly' }])).toEqual({
-      kind: 'vip',
-      tier: 'monthly',
-    });
-    expect(nativePurchaseRequestFor('subscription', [{ plan: 'vip-yearly' }])).toEqual({
-      kind: 'vip',
-      tier: 'yearly',
-    });
-    expect(nativePurchaseRequestFor('subscription', [{ plan: 'vip-annual' }])).toEqual({
-      kind: 'vip',
-      tier: 'yearly',
-    });
-    expect(nativePurchaseRequestFor('subscription', [{ plan: 'vip-lifetime' }])).toBeNull();
+    // 2026-12-22: the store's VIP products were priced at $9.99 / $99.99,
+    // against the $1 then $20 ruling, and were removed (20261223045248).
+    for (const plan of ['vip-monthly', 'vip-yearly', 'vip-annual', 'vip-lifetime']) {
+      expect(nativePurchaseRequestFor('subscription', [{ plan }])).toBeNull();
+    }
     expect(nativePurchaseRequestFor('diamonds', [{ packageId: 'starter' }])).toEqual({
       kind: 'diamonds',
       packageKey: 'starter',
@@ -215,14 +207,16 @@ describe('wiring that only a phone can exercise', () => {
     // store SDK (docs/changelog/2026-09-29-the-web-build-carries-no-app-code.md).
     expect(src).toMatch(/IS_NATIVE_BUILD\s*\?\s*import\('\.\.\/\.\.\/lib\/native\/purchases'\)/);
     expect(purchases).toContain('PRODUCT_CATEGORY.NON_SUBSCRIPTION');
-    expect(purchases).toContain('PRODUCT_CATEGORY.SUBSCRIPTION');
+    // VIP is not a store product (2026-12-22); only the consumable is asked for.
+    expect(purchases).not.toContain('PRODUCT_CATEGORY.SUBSCRIPTION');
+    expect(purchases).toContain('vip_is_not_a_store_product');
   });
 
   it('the membership tab has Restore Purchases and store subscription management, native only', () => {
     const src = read('src/pages/marketplace/MembershipTab.tsx');
     expect(src).toContain('Restore Purchases');
     expect(src).toContain('restoreNativePurchases(userId)');
-    expect(src).toContain('openNativeSubscriptionManagement()');
+    expect(src).toContain('openNativeSubscriptionManagement(userId)');
     expect(src).toContain("checkoutProviderReadyForCurrentPlatform('subscription')");
     expect(src).toContain('disabled={busy !== null || !cardPaymentAvailable}');
     // the web keeps its link

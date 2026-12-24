@@ -1,3 +1,4 @@
+import { detachPlain } from '../../lib/detachPlain.js';
 import { horseSavedProfilePresence } from '../../services/HorseSavedProfilePresence.js';
 import { noteOmahaMathCoreSwitchDelivered } from '../omahaMathCore/OmahaMathCoreSwitchState.js';
 import { noteOwnPublicHistoryAsOfReadSwitchDelivered } from './ownPublicHistoryAsOfReadSwitch.js';
@@ -961,13 +962,7 @@ export class LiveHorseDecisionWorkerClient {
     } catch (error) {
       return Promise.reject(error);
     }
-    return this.decideFastInternal(
-      structuredClone(snapshot),
-      signal,
-      options,
-      false,
-      snapshotMetrics
-    );
+    return this.decideFastInternal(detachPlain(snapshot), signal, options, false, snapshotMetrics);
   }
 
   /**
@@ -1595,7 +1590,7 @@ export class LiveHorseDecisionWorkerClient {
       this.requestRetention.reserve(request, prevalidatedMetrics);
       reserved = true;
       // The allowance owns detached data; later caller mutation cannot enlarge it.
-      if (!alreadyDetached) request = structuredClone(request);
+      if (!alreadyDetached) request = detachPlain(request);
     } catch (error) {
       if (reserved) this.requestRetention.release(request.requestId);
       return Promise.reject(markHorseDecisionRejection(error, 'enqueue_failed'));

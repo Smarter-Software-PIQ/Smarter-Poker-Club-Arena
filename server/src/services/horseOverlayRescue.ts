@@ -1,4 +1,5 @@
 import { ADDON_BREAK_MS } from './FreeBuy.js';
+import { addOnBreakMs } from '../tournament/addOnBreakLength.js';
 import { mttLevelWindowMs } from './mttHorseArrivalPlan.js';
 
 export interface OverlayRescueClock {
@@ -15,6 +16,8 @@ export interface OverlayRescueClock {
   addon_from_start?: boolean | null;
   addon_period_started_at?: string | null;
   addon_period_ends_at?: string | null;
+  buy_in_amount?: number | string | null;
+  buy_in_fee?: number | string | null;
 }
 
 /** Owner 2026-11-13: horses jump in within the last twenty minutes (was ten). */
@@ -60,7 +63,7 @@ export function horseOverlayRescueDue(
     deadlines.push(total - elapsedLevels - elapsed);
   }
 
-  const closingMinute = addOn ? ADDON_BREAK_MS : 0;
+  const closingMinute = addOn ? addOnBreakMs(t) : 0;
   return deadlines.length > 0 && Math.min(...deadlines) + closingMinute <= rescueWindowMs;
 }
 

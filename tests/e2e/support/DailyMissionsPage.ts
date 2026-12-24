@@ -6,6 +6,7 @@ import {
   type Response,
 } from '@playwright/test';
 
+import { assertStillSignedIn } from './completeCustomizationSignIn';
 import { ensureAcceptedTerms } from './ensureAcceptedTerms';
 import { ensurePlayableProfile } from './ensurePlayableProfile';
 import type { TemporaryCustomizationAccount } from './temporaryCustomizationAccount';
@@ -132,31 +133,7 @@ export class DailyMissionsPage {
       }
     }
 
-    if (page.url().includes('/auth')) {
-      const appBasePath = new URL(baseURL).pathname;
-      if (!new URL(page.url()).pathname.startsWith(appBasePath)) {
-        // Vite's base-path guard exposes a helpful link when an application
-        // redirect targets /auth directly during local-bundle certification.
-        // Follow the same auth route under the configured Club Arena base.
-        const authURL = new URL('auth', baseURL);
-        authURL.searchParams.set('redirect', appBasePath);
-        await page.goto(authURL.toString(), {
-          waitUntil: 'domcontentloaded',
-          timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT,
-        });
-      }
-      const email = page.locator('input[type="email"]').first();
-      const password = page.locator('input[type="password"]').first();
-      await expect(email).toBeVisible({ timeout: 30_000 });
-      await email.fill(account.email);
-      await password.fill(account.password);
-      const titled = page.locator('button[type="submit"][title="Sign In"]').first();
-      const submit = (await titled.count())
-        ? titled
-        : page.locator('form button[type="submit"], button[type="submit"]').first();
-      await submit.click();
-      await page.waitForURL((url) => !url.pathname.includes('/auth'), { timeout: 45_000 });
-    }
+    assertStillSignedIn(page, account.id);
 
     await evaluateThroughNavigation(page, () =>
       localStorage.setItem('club_arena_welcome_accepted', 'true')

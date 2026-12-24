@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import { assertWheelReceipt } from '../utils/wheelPendingSpin';
 import { parseWheelSpinReceipt, type WheelSpinResult } from './DiamondWheelService';
 
@@ -171,6 +172,9 @@ export const WheelBatchService = {
       JSON.stringify(batch.tickets) !== JSON.stringify(prepared.tickets)
     )
       throw new Error('The Run Does Not Match Its Published Seals');
+    if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+      ownProfileMod.invalidateOwnProfileCache(p.userId);
+    }
     return batch;
   },
   async read(runId: string, userId: string, clubId: string) {

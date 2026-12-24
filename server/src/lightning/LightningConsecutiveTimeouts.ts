@@ -173,6 +173,20 @@ export class LightningConsecutiveTimeouts {
     this.sessions.delete(poolSessionId);
   }
 
+  /**
+   * Reset a player's consecutive-timeout streak when they explicitly sit back in
+   * ("I'm Back" via `POST /sitout` with `sitOut: false`), so the tracker does not
+   * stay permanently latched `satOut = true` across a sit-back-in without an action.
+   */
+  resetPlayer(clusterId: string | null | undefined, playerId: string): void {
+    if (!playerId) return;
+    for (const [key, state] of this.sessions) {
+      if (state.playerId !== playerId) continue;
+      if (clusterId && state.clusterId !== clusterId) continue;
+      this.sessions.delete(key);
+    }
+  }
+
   /** Clear all tracked sessions for a cluster (e.g. switch-off or restart). */
   resetCluster(clusterId: string): void {
     for (const [key, state] of this.sessions) {

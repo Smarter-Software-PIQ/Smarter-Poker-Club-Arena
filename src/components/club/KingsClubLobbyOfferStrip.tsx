@@ -16,6 +16,27 @@ import styles from './KingsClubLobbyOfferStrip.module.css';
 export const KINGS_CLUB_UUID = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 export const KINGS_CLUB_NUMBER = 25450;
 const DISMISS_KEY = 'ca_kc_lobby_offer_strip_dismissed';
+const DENIAL_DISMISS_PREFIX = 'sp_kc_dup_denied_dismissed_v1';
+const DUPLICATE_DENIAL_REASONS = new Set(['duplicate_device', 'duplicate_identity']);
+
+function denialDismissStorageKey(userId?: string | null): string {
+  return userId ? `${DENIAL_DISMISS_PREFIX}:${userId}` : DENIAL_DISMISS_PREFIX;
+}
+
+function isDuplicateDenial(
+  offer?: { status?: string; holdReason?: string | null; reason?: string | null } | null
+): boolean {
+  if (!offer) return false;
+  const st = String(offer.status || '').toLowerCase();
+  const reason = String(offer.holdReason || offer.reason || '').toLowerCase();
+  return st === 'declined' && DUPLICATE_DENIAL_REASONS.has(reason);
+}
+
+function isIssuedAdOffer(adOffer?: { success?: boolean; status?: string } | null): boolean {
+  if (!adOffer) return false;
+  const st = String(adOffer.status || '').toLowerCase();
+  return adOffer.success === true && (st === 'auto_issued' || st === 'already_issued');
+}
 
 /** World Hub `/api/*` routes are same-origin on smarter.poker (not on static CDN `ca-static.*`). */
 function isWorldHubApiAvailable(): boolean {
@@ -32,10 +53,12 @@ interface OfferStatusResponse {
   needsAlias?: boolean;
   needsClubJoin?: boolean;
   autoUnlocked?: boolean;
+  deniedDuplicateAccount?: boolean;
   playUrl?: string;
   adOffer?: {
     offerType?: 'chips25' | 'ticket35';
     status?: string;
+    reason?: string | null;
   } | null;
   offer?: {
     offerType: 'chips25' | 'ticket35';
@@ -58,8 +81,10 @@ interface UnlockedPayload {
   ok: boolean;
   playUrl?: string;
   adOffer?: {
+    success?: boolean;
     offerType?: 'chips25' | 'ticket35';
     status?: string;
+    reason?: string | null;
   };
   nextTournament35?: {
     name?: string;
@@ -93,6 +118,9 @@ export default function KingsClubLobbyOfferStrip({
   const [errMsg, setErrMsg] = useState('');
   const [okMsg, setOkMsg] = useState('');
   const [unlocked, setUnlocked] = useState<UnlockedPayload | null>(null);
+  const [deniedModal, setDeniedModal] = useState<{ offerType: string; reason: string } | null>(
+    null
+  );
 
   useEffect(() => {
     try {
@@ -119,13 +147,7 @@ export default function KingsClubLobbyOfferStrip({
   }, []);
 
   useEffect(() => {
-    if (
-      !isKingsClub ||
-      !userId ||
-      dismissed ||
-      typeof fetch !== 'function' ||
-      !isWorldHubApiAvailable()
-    ) {
+    if (!isKingsClub || !userId || typeof fetch !== 'function' || !isWorldHubApiAvailable()) {
       return undefined;
     }
     let cancelled = false;
@@ -141,6 +163,24 @@ export default function KingsClubLobbyOfferStrip({
         if (!res.ok || cancelled) return;
         const json = (await res.json().catch(() => null)) as OfferStatusResponse | null;
         if (!json?.ok || !json.offer || cancelled) return;
+        if (json.deniedDuplicateAccount || isDuplicateDenial(json.offer)) {
+          const storageKey = denialDismissStorageKey(userId);
+          let alreadyDismissed = false;
+          try {
+            alreadyDismissed = localStorage.getItem(storageKey) === '1';
+          } catch {
+            /* storage unavailable */
+          }
+          if (!alreadyDismissed) {
+            setStatusData(json);
+            setDeniedModal({
+              offerType: json.offer.offerType || 'chips25',
+              reason: json.offer.holdReason || 'duplicate_device',
+            });
+          }
+          return;
+        }
+        if (dismissed) return;
         if (json.autoUnlocked && json.adOffer?.status === 'auto_issued') {
           setStatusData(json);
           setUnlocked({
@@ -211,13 +251,25 @@ export default function KingsClubLobbyOfferStrip({
         if (!res.ok || !data.ok) {
           throw new Error(data.error || 'Could Not Verify Code');
         }
-        setUnlocked(data);
-        setOkMsg(
-          data.adOffer?.offerType === 'ticket35'
-            ? 'Unlocked! Your 35 Free Tournament Ticket Is In Your KINGS CLUB Cashier.'
-            : 'Unlocked! Your 25 Free Bankroll Builder Chips Are In Your KINGS CLUB Wallet.'
-        );
-        masterBus.emit('BALANCE_UPDATED', { source: 'kings_club_ad_offer', userId });
+        if (isDuplicateDenial(data.adOffer)) {
+          setDeniedModal({
+            offerType: data.adOffer?.offerType || statusData?.offer?.offerType || 'chips25',
+            reason: data.adOffer?.reason || 'duplicate_device',
+          });
+          return;
+        }
+        if (isIssuedAdOffer(data.adOffer)) {
+          setUnlocked(data);
+          setOkMsg(
+            data.adOffer?.offerType === 'ticket35'
+              ? 'Unlocked! Your 35 Free Tournament Ticket Is In Your KINGS CLUB Cashier.'
+              : 'Unlocked! Your 25 Free Bankroll Builder Chips Are In Your KINGS CLUB Wallet.'
+          );
+          masterBus.emit('BALANCE_UPDATED', { source: 'kings_club_ad_offer', userId });
+        } else {
+          setStatusData((prev) => (prev ? { ...prev, emailVerified: true } : prev));
+          setOkMsg('Email Verified! Finish Any Remaining Step Above To Release Your Reward.');
+        }
       } catch (err: unknown) {
         setErrMsg(err instanceof Error ? err.message : 'Could Not Verify Code');
       } finally {
@@ -278,6 +330,44 @@ export default function KingsClubLobbyOfferStrip({
     },
     [busy, cooldown, newEmail, getBearerToken]
   );
+
+  const handleDismissDenial = useCallback(() => {
+    setDeniedModal(null);
+    setDismissed(true);
+    try {
+      localStorage.setItem(denialDismissStorageKey(userId), '1');
+    } catch {
+      /* ignore */
+    }
+  }, [userId]);
+
+  if (deniedModal) {
+    return (
+      <div
+        className={styles.modalBackdrop}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ca-kc-dup-denied-title"
+        data-testid="ca-kc-dup-denied-popup"
+      >
+        <div className={styles.modalCard}>
+          <h2 id="ca-kc-dup-denied-title" className={styles.modalTitle}>
+            Not Eligible For Free Chips
+          </h2>
+          <p className={styles.modalBody}>
+            You Already Have Another Account On This Device And Are Not Eligible For Free Chips.
+          </p>
+          <p className={styles.modalSub}>
+            A Copy Of This Notice Has Also Been Sent To Your Club Messenger Thread With Dan
+            (KingFish).
+          </p>
+          <button type="button" onClick={handleDismissDenial} className={styles.modalBtn}>
+            OK, Got It
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!isKingsClub || !userId || dismissed || !statusData?.offer) return null;
 

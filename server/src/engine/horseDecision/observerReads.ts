@@ -7,6 +7,12 @@ import {
 } from './styleEvidenceFloor.js';
 import { liveEntryReadFloor, type HorseEntryReadFloor } from './entryReadFloor.js';
 import {
+  layOneMemory,
+  liveOneOpponentMemory,
+  type HorseOneOpponentMemory,
+} from './oneOpponentMemory.js';
+import { markOneMemoryRead, takeOneMemoryRead } from './oneOpponentMemoryReceipt.js';
+import {
   markEntryFloorRead,
   takeEntryFloorRead,
   type EntryFloorRead,
@@ -82,7 +88,8 @@ export interface HorseObserverReadReceipt {
     | 'unknown_hand'
     | 'cutoff_unavailable'
     | 'capacity_reset'
-    | 'history_unavailable';
+    | 'history_unavailable'
+    | 'cutoff_carried';
   readonly context: HorseObserverReadContext | null;
   readonly cutoffMs: number;
   readonly learnedThroughMs: number;
@@ -92,8 +99,27 @@ export interface HorseObserverReadReceipt {
   readonly historyHands?: number;
   readonly historyCapped?: boolean;
 }
+/**
+ * WHICH VIEW A DECISION READ (2026-12-22, PLO lead-24 worker membug25). RECORD ONLY: the decision record's `om`.
+ * A Horse's memory of an opponent is the observer view its decision ran in, and nothing in the stored record said
+ * which view that was or why it was empty, so a hand count that fell inside one boot could not be told from a new
+ * view (docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md). Built from values run() already
+ * holds, after the view is chosen; nothing reads it to decide.
+ *   v: the view's serial on this worker since the boot (0 = no resident view: the decision ran on an empty one)
+ *   d: the read receipt's disposition
+ *   n: the view's dealt count (0 when there is no context)
+ *   h: the own public history window loaded into the view, in hands (-1 = none loaded, -2 = still pending)
+ */
+export interface HorseObserverViewNote {
+  readonly v: number;
+  readonly d: HorseObserverReadReceipt['disposition'] | 'one_memory';
+  readonly n: number;
+  readonly h: number;
+}
 type Entry = {
   readonly context: HorseObserverReadContext;
+  /** RECORD ONLY: this view's serial on this worker since the boot (HorseObserverViewNote.v). */
+  serial?: number;
   state: HorseMindSandbox;
   observedAt: number;
   /** Last time this horse actually decided through this entry (run), ms. */
@@ -135,8 +161,13 @@ export class HorseObserverReads {
       boundary: { observedAt: number };
       receipt: HorseObserverReadReceipt;
       historyAckDigest: string | null;
+      note: HorseObserverViewNote;
+      /** horseHoldsOneMemoryOfAnOpponent: hands held on each seated opponent, every condition (the record's `or`) */
+      held: ReadonlyMap<string, number> | null;
     }
   >();
+  /** RECORD ONLY: the serial the next new view gets (HorseObserverViewNote.v); never read to decide. */
+  private viewSerial = 0;
   /**
    * OBSERVER MEMORY IS BOUNDED BY USE, NOT BY ARRIVAL (2026-11-05).
    *
@@ -209,6 +240,19 @@ export class HorseObserverReads {
   useEntryReadFloor(floor: HorseEntryReadFloor): this {
     this.entryReadFloor = floor;
     return this;
+  }
+  /** horseHoldsOneMemoryOfAnOpponent: the worker's one-memory store (the process's own unless a test hands another). */
+  private oneMemory: HorseOneOpponentMemory = liveOneOpponentMemory;
+  useOneMemory(memory: HorseOneOpponentMemory): this {
+    this.oneMemory = memory;
+    return this;
+  }
+  private oneMemoryUnavailable = false;
+  /** Whether reading the last decision's one memory failed (the runtime's counter). Cleared by the take. */
+  takeOneMemoryUnavailable(): boolean {
+    const u = this.oneMemoryUnavailable;
+    this.oneMemoryUnavailable = false;
+    return u;
   }
   private entryReadFloorUnavailable = false;
   /** Whether building the last decision's entry-read floor windows failed (the runtime's counter). Cleared by the take. */
@@ -608,6 +652,7 @@ export class HorseObserverReads {
       state.winnerReads = this.winnerBankFor(context).state;
       entry = {
         context: Object.freeze({ ...context }),
+        serial: ++this.viewSerial,
         state,
         observedAt: 0,
         lastRunAtMs: at,
@@ -645,15 +690,22 @@ export class HorseObserverReads {
       context && anchor.status === 'anchored'
         ? this.entry(context)
         : { context: null, state: HorseMind.createSandbox(), observedAt: 0 };
-    if ('observedAt' in entry && entry.observedAt > request.decisionTimeMs)
+    // horseHoldsOneMemoryOfAnOpponent (default off): a hand the worker learned after this snapshot no longer empties the
+    // Horse's view. The view is carried forward; only his own plans, which may be later than the snapshot, are hidden.
+    const oneMemoryOn = carriedOpts?.horseHoldsOneMemoryOfAnOpponent === true;
+    const late = entry.observedAt > request.decisionTimeMs;
+    const carried = late && oneMemoryOn && entry.context !== null;
+    if (late && !carried)
       entry = { context: null, state: HorseMind.createSandbox(), observedAt: 0 };
     let disposition: HorseObserverReadReceipt['disposition'] = !context
       ? 'unknown_context'
       : anchor.status !== 'anchored'
         ? 'unknown_hand'
-        : entry.context
-          ? 'independent'
-          : 'cutoff_unavailable';
+        : carried
+          ? 'cutoff_carried'
+          : entry.context
+            ? 'independent'
+            : 'cutoff_unavailable';
     const historyEntry = entry.context ? (entry as Entry) : null;
     const winnerBank = entry.context
       ? this.sharedWinnerBanks.get(HorseObserverReads.winnerBankKey(entry.context))
@@ -662,6 +714,8 @@ export class HorseObserverReads {
     // while losing the dedupe keys that made those counters meaningful.
     if (HorseObserverReads.overCapacity(entry)) {
       HorseObserverReads.capacityReset(entry, winnerBank);
+      // RECORD ONLY: an emptied view is a new view to the decision record (HorseObserverViewNote.v).
+      if (historyEntry) historyEntry.serial = ++this.viewSerial;
       disposition = 'capacity_reset';
     }
     if (historyEntry) {
@@ -1000,7 +1054,7 @@ export class HorseObserverReads {
     const styleFloorState = lay(
       styleFloorMaps ? { ...executionState, styleMaps: styleFloorMaps } : executionState
     );
-    const runState =
+    let runState =
       historyEntry?.historyPhase === 'pending'
         ? (() => {
             const temporary = structuredClone(executionState);
@@ -1009,6 +1063,37 @@ export class HorseObserverReads {
             return lay(styleFloorMaps ? { ...temporary, styleMaps: styleFloorMaps } : temporary);
           })()
         : styleFloorState;
+    // horseHoldsOneMemoryOfAnOpponent (default off; oneOpponentMemory.ts): the decision reads what the Horse holds of
+    // each seated opponent over all his hands with him, laid over the state it would have read. Off, nothing below
+    // runs. Memory only: no await, no database read, no timer. While a seed started after READY is running nothing is
+    // laid (the decision reads today's view) and the receipt says so.
+    let held: Map<string, number> | null = null;
+    takeOneMemoryRead();
+    if (carried)
+      runState = {
+        ...runState,
+        plans: new Map(),
+        raisePlans: new Map(),
+        outlooks: new Map(),
+        planFingerprints: new Map(),
+      };
+    if (oneMemoryOn && context) {
+      try {
+        if (this.oneMemory.seeding) markOneMemoryRead({ seeding: true });
+        else {
+          const seated = (Array.isArray(request.gameState.players) ? request.gameState.players : [])
+            .map((p) => p.user_id)
+            .filter((id): id is string => typeof id === 'string');
+          const reads = this.oneMemory.read(request.player.user_id, seated, context.variant);
+          runState = layOneMemory(runState, seated, this.scope(context), reads);
+          held = new Map([...reads].map(([id, r]) => [id, r.held]));
+          markOneMemoryRead({ seeding: false });
+        }
+      } catch {
+        held = null;
+        this.oneMemoryUnavailable = true;
+      }
+    }
     this.requests.set(request, {
       state: styleFloorState,
       shadowState: runState,
@@ -1036,6 +1121,22 @@ export class HorseObserverReads {
           : {}),
       }),
       historyAckDigest: historyEntry?.historyAckDigest ?? null,
+      note: Object.freeze(
+        held
+          ? {
+              v: this.oneMemory.viewSerial(context!.variant),
+              d: 'one_memory' as const,
+              n: context!.dealtCount,
+              h: -1,
+            }
+          : {
+              v: historyEntry?.serial ?? 0,
+              d: pooled && disposition === 'independent' ? 'pooled_public' : disposition,
+              n: entry.context?.dealtCount ?? 0,
+              h: history ? history.hands : historyEntry?.historyPhase === 'pending' ? -2 : -1,
+            }
+      ),
+      held,
     });
     if (entry.context && anchor.status === 'anchored') {
       const key = horseHandAnchorKey(anchor);
@@ -1074,6 +1175,25 @@ export class HorseObserverReads {
   }
   receipt(request: FastHorseDecisionRequest): HorseObserverReadReceipt | null {
     return this.requests.get(request)?.receipt ?? null;
+  }
+  /**
+   * horseHoldsOneMemoryOfAnOpponent, RECORD ONLY: [seat, hands held] of each live opponent over every condition, for
+   * the decision record's `or`. Null when the decision did not read the one memory (the caller reads its view).
+   */
+  heldRecords(request: FastHorseDecisionRequest): Array<[number, number]> | null {
+    const held = this.requests.get(request)?.held;
+    if (!held) return null;
+    const out: Array<[number, number]> = [];
+    for (const p of request.gameState.players) {
+      if (p.user_id === request.player.user_id || p.is_folded === true) continue;
+      if (p.is_sitting_out === true || typeof p.seat !== 'number') continue;
+      out.push([p.seat, held.get(p.user_id) ?? 0]);
+    }
+    return out;
+  }
+  /** RECORD ONLY: which view run(request, ...) read (the decision record's `om`); null when run() did not execute. */
+  viewNote(request: FastHorseDecisionRequest): HorseObserverViewNote | null {
+    return this.requests.get(request)?.note ?? null;
   }
   historyAcknowledgement(request: FastHorseDecisionRequest): string | null {
     return this.requests.get(request)?.historyAckDigest ?? null;
@@ -1213,6 +1333,7 @@ export class HorseObserverReads {
       if (HorseObserverReads.overCapacity(entry)) {
         const wb = this.sharedWinnerBanks.get(HorseObserverReads.winnerBankKey(entry.context));
         HorseObserverReads.capacityReset(entry, wb);
+        entry.serial = ++this.viewSerial; // record only (HorseObserverViewNote.v)
       }
     }
     this.unlinkFromHands(idleEvicted);

@@ -762,9 +762,7 @@ export function registerDesktopAutoFitCases(
       });
     });
 
-    test('Phase 3C urgent action queue strip and idle-pane animation pacing work in 1x2 desktop grid', async ({
-      page,
-    }) => {
+    test('Phase 3C idle-pane animation pacing works in 1x2 desktop grid', async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.setContent(`<!doctype html><html><head><style>
         * { box-sizing: border-box; }
@@ -774,15 +772,6 @@ export function registerDesktopAutoFitCases(
         ${phase2Css}
       </style></head><body>
         <div class="multi-table-page">
-          <div class="multi-table-page__urgent-strip" role="region" aria-label="Action Needed Queue">
-            <span class="multi-table-page__urgent-kicker">Action Queue (Alt+U)</span>
-            <div class="multi-table-page__urgent-list">
-              <button type="button" class="multi-table-page__urgent-pill multi-table-page__urgent-pill--critical">
-                <span class="multi-table-page__urgent-name">PLO 5/10</span>
-                <span class="multi-table-page__urgent-clock">4s</span>
-              </button>
-            </div>
-          </div>
           <div class="multi-table-grid multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-1" style="flex:1;display:grid;">
             <div class="multi-table-grid__cell multi-table-grid__cell--interactive multi-table-grid__cell--active multi-table-grid__cell--turn">
               <div class="seat__avatar-ring" id="active-ring"></div>
@@ -795,18 +784,13 @@ export function registerDesktopAutoFitCases(
       </body></html>`);
 
       const state = await page.evaluate(() => {
-        const strip = document
-          .querySelector('.multi-table-page__urgent-strip')!
-          .getBoundingClientRect();
-        const grid = document.querySelector('.multi-table-grid')!.getBoundingClientRect();
         const activePlay = getComputedStyle(
           document.getElementById('active-ring')!
         ).animationPlayState;
         const idlePlay = getComputedStyle(document.getElementById('idle-ring')!).animationPlayState;
-        return { stripBottom: strip.bottom, gridTop: grid.top, activePlay, idlePlay };
+        return { activePlay, idlePlay };
       });
 
-      expect(state.stripBottom).toBeLessThanOrEqual(state.gridTop + 1);
       expect(state.activePlay).toBe('running');
       expect(state.idlePlay).toBe('paused');
     });

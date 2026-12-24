@@ -9,6 +9,7 @@
  * than to undefined.
  */
 import {
+  DEFAULT_TABLE_SKIN_ID,
   TABLE_SKINS,
   TABLE_BACKGROUNDS,
   TABLE_SKIN_IDS,
@@ -66,7 +67,7 @@ export const THEME_PRESET_CATALOG: readonly ThemePresetDefinition[] = [
     name: 'House Classic',
     thumbnail: 'linear-gradient(135deg, #1a1a2e, #16213e)',
     tier: 'free',
-    table_id: 'classic_green',
+    table_id: DEFAULT_TABLE_SKIN_ID,
     button_id: 'classic-white',
     background_id: 'midnight',
     cards_id: 'classic_red',
@@ -204,9 +205,9 @@ function skinAsset(tid: string): string | undefined {
   return aliased ? TABLE_SKINS[aliased] : undefined;
 }
 
-/** Resolve a stored table/theme id to a skin asset; default stays green. */
+/** Resolve a stored table/theme id to a skin asset; the house table when unknown. */
 export function resolveSkin(tid: string): string {
-  return skinAsset(tid) || TABLE_SKINS.classic_green;
+  return skinAsset(tid) || TABLE_SKINS[DEFAULT_TABLE_SKIN_ID];
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -245,6 +246,11 @@ const FELT_META: Record<string, Omit<TableFeltDesign, 'id'>> = {
     name: 'Neon City',
     tier: 'vip',
     thumbnail: 'linear-gradient(135deg, #2b2b33 40%, #d446b8 75%, #2ad4d4)',
+  },
+  classic_black: {
+    name: 'Classic Black',
+    tier: 'standard',
+    thumbnail: 'linear-gradient(135deg, #2b2b2d, #0b0b0d 70%, #aeb8c4)',
   },
   classic_green: {
     name: 'Classic Green',
@@ -311,6 +317,7 @@ const FELT_META: Record<string, Omit<TableFeltDesign, 'id'>> = {
 /** Display order for the felt pickers. Ids not listed follow, so a newly
  *  added skin appears on its own rather than waiting for someone to notice. */
 const FELT_ORDER = [
+  'classic_black',
   'neon_city',
   'classic_green',
   'carbon_red',
@@ -326,7 +333,7 @@ const FELT_ORDER = [
   'carbon_ion',
 ];
 
-const FELT_FALLBACK_GRADIENT = 'linear-gradient(135deg, #0f9d63, #0a3d24)';
+const FELT_FALLBACK_GRADIENT = 'linear-gradient(135deg, #2b2b2d, #0b0b0d)';
 
 export const TABLE_FELT_CATALOG: readonly TableFeltDesign[] = [
   ...FELT_ORDER.filter((id) => TABLE_SKIN_IDS.includes(id)),
@@ -342,7 +349,7 @@ export const TABLE_FELT_CATALOG: readonly TableFeltDesign[] = [
 export function feltDesign(tid: string | undefined | null): TableFeltDesign {
   const match = TABLE_FELT_CATALOG.find((f) => f.id === tid);
   if (match) return match;
-  return TABLE_FELT_CATALOG.find((f) => f.id === 'classic_green') ?? TABLE_FELT_CATALOG[0];
+  return TABLE_FELT_CATALOG.find((f) => f.id === DEFAULT_TABLE_SKIN_ID) ?? TABLE_FELT_CATALOG[0];
 }
 
 /**
@@ -358,7 +365,7 @@ export function feltDesign(tid: string | undefined | null): TableFeltDesign {
  * future alias automatically.
  */
 export function normalizeFeltId(tid: string | undefined | null): string {
-  const fallback = 'classic_green'; // what resolveSkin actually paints on a miss
+  const fallback = DEFAULT_TABLE_SKIN_ID; // what resolveSkin actually paints on a miss
   if (!tid) return fallback;
   if (TABLE_FELT_CATALOG.some((f) => f.id === tid)) return tid;
   // skinAsset, not TABLE_SKINS, so a theme-preset id highlights the tile it

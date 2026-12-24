@@ -1,5 +1,4 @@
 import { setOwnTurnActive } from '../lib/actionLane';
-import { openNamedWindow } from '../lib/openExternal';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
 import { seatPaint, type SeatPaint, type SeatPaintEvent } from '../lib/sharedSeatPresentation';
@@ -363,7 +362,8 @@ import {
 import { askToSignInAgain, isDeadSessionRefusal } from '../lib/deadSessionRefusal';
 import { useTableWebSocket } from '../services/TableWebSocket';
 import { supabase, getAuthUser } from '../lib/supabase';
-import { ownProfile } from '../lib/ownProfile';
+import * as ownProfileMod from '../lib/ownProfile';
+const { ownProfile } = ownProfileMod;
 import { playableLevelSeconds } from '../utils/tournamentPlayableClock';
 import { parseBlindStructure } from '../utils/parseBlindStructure';
 import {
@@ -389,6 +389,8 @@ import {
   type EnginePublicPlayer,
 } from '../utils/mapEngineSnapshot';
 import { resolveHandForHandState, selectBoundaryHoldBanner } from '../utils/boundaryHoldBanner';
+import { heroHasLiveHandForBreakPopup } from '../utils/liveHandBreakGuard';
+import { useHoldPromptLane } from '../lib/promptLane';
 import { useTournamentAddOnBreak } from '../hooks/useTournamentAddOnBreak';
 import {
   foldRevealed,
@@ -569,7 +571,14 @@ import { useTableSound } from '../hooks/useTableSound';
 import { useTableSession } from '../hooks/useTableSession';
 import { useLeaveTableNextHand } from '../hooks/useLeaveTableNextHand';
 import { tableService } from '../services/TableService';
-import { peekWarmSeats, warmSeatsPromise, warmTable, type WarmSeat } from '../services/tableWarmup';
+import {
+  peekWarmSeats,
+  peekWarmTableState,
+  warmSeatsPromise,
+  warmTable,
+  type WarmSeat,
+} from '../services/tableWarmup';
+import { carryTableScene, knownTableScene, rememberTableScene } from '../lib/tableSceneMemory';
 import { WalletService } from '../services/WalletService';
 import ActionPanel from '../components/table/ActionPanel';
 import { potSizedRaiseTo } from '../components/table/ActionPanel';
@@ -598,9 +607,8 @@ import LightningStartTicker from '../components/table/LightningStartTicker';
 import LightningJoining from '../components/table/LightningJoining';
 import LightningEndedNotice from '../components/table/LightningEndedNotice';
 import { LightningInPoolHud } from '../components/lightning/LightningInPoolHud';
-import { useLightningMySessions } from '../components/lightning/LightningMySessions';
-import { lightningMultiTableLimit } from '../lightning/lightningCapabilities';
-import { lightningDeviceNow } from '../lightning/lightningDeviceReport';
+import { markLightningRoom } from '../lightning/lightningDeviceReport';
+import { engineSocketMux } from '../services/EngineSocketMux';
 import { lightningReturnPath, useLightningReversion } from '../lightning/lightningReversion';
 import { lightningSessionEndText, useLightningSessionEnd } from '../lightning/lightningReconnect';
 import {
@@ -1407,6 +1415,7 @@ import {
   seatLayoutFor,
   seatRingSize,
   createEmptySeats,
+  fitSeats,
   rotateSeatsForHero,
   seatPixelMap,
 } from '../lib/tableSeatGeometry';
@@ -1754,6 +1763,13 @@ interface TablePageProps {
   focusViaDirectClick?: boolean;
   /** Tournament ID already known by MultiTablePage so the bottom dock never collapses on table move. */
   initialTournamentId?: string;
+  /**
+   * The seat has left this table for another one and this felt is only on
+   * screen until the new one is ready (2026-12-22, MultiTablePage
+   * `leavingFelt`). It stops listening to the engine, so what the player last
+   * saw here stays exactly as it was until the new table replaces it.
+   */
+  departing?: boolean;
 }
 
 /* MastheadLevelClock removed 2026-08-30: the round-end countdown left the
@@ -1771,6 +1787,11 @@ interface TablePageProps {
  * one line, instead of being an absence.
  */
 const ASK_TO_SHOW_ON_UNCONTESTED_WIN = false;
+
+/** The longest the loading cover waits to hear who is seated (see seatsKnown). */
+const SEATS_MAX_COVER_MS = 3_000;
+/** The longest the loading cover may sit over a player's own running turn. */
+const OWN_TURN_MAX_COVER_MS = 1_000;
 
 /**
  * "384000.00/768000.00" IS NOT A BLIND LEVEL (2026-08-24).
@@ -1988,6 +2009,24 @@ function warmSeatToPlayer(seat: WarmSeat, heroUserId: string): SeatPlayer {
 }
 
 /**
+ * A MISSING ANSWER NEVER UN-NAMES A PLAYER (2026-12-22). The database rebuilds
+ * read names separately from seats. When that read failed or came back short,
+ * every player it did not mention became "Player" with no portrait, even one
+ * whose name and face were already on the felt. Those are kept.
+ */
+export function restoredFace(
+  profile: ({ avatar_url?: string | null } & Parameters<typeof playerDisplayName>[0]) | undefined,
+  drawn: readonly (Pick<SeatPlayer, 'id' | 'name' | 'avatar'> | null)[],
+  userId: string
+): { name: string; avatar: string } {
+  const known = profile ? null : drawn.find((p) => p?.id === userId);
+  return {
+    name: known?.name || playerDisplayName(profile),
+    avatar: profile?.avatar_url || known?.avatar || '',
+  };
+}
+
+/**
  * Build the felt's players array from warmed rows, sized to the widest seat
  * they occupy (never to a guessed default - the seat-drop bug this file fixes
  * in four other places). Returns null when nothing was warmed.
@@ -2071,6 +2110,7 @@ function LiveTablePage({
   onToggleTableMute,
   focusViaDirectClick = false,
   initialTournamentId,
+  departing = false,
 }: TablePageProps = {}) {
   const followingPlayerRef = useRef(followingPlayer);
   followingPlayerRef.current = followingPlayer;
@@ -2916,11 +2956,18 @@ function LiveTablePage({
       heroProfileUserIdRef.current = user.id;
       if (isMounted.current) setUserId(user.id);
       try {
-        const { data: profile, error: profileErr } = await supabase
-          .from('profiles')
-          .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
-          .eq('id', user.id)
-          .maybeSingle();
+        const heroCols = `${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`;
+        const cachedHero =
+          typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+            ? await ownProfileMod.readCachedOrInFlightOwnProfile<any>(user.id, heroCols)
+            : null;
+        const { data: profile, error: profileErr } =
+          cachedHero ??
+          (await supabase
+            .from('profiles')
+            .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
+            .eq('id', user.id)
+            .maybeSingle());
         /* ROUND 9 (2026-08-29): a FAILED read used to fall through as an
            empty profile - the hero became 'Player' AND persistIdentity below
            overwrote the first-paint cache with nulls, so the failure
@@ -3065,7 +3112,7 @@ function LiveTablePage({
     sendRenderAck: sendEngineRenderAck,
     reconnectNow: reconnectEngineNow,
   } = useEngineTableState(tableId || undefined, {
-    enabled: USE_ENGINE_WS,
+    enabled: USE_ENGINE_WS && !departing,
     /* The break's end, from the database, handed to the reconnect ladder so it
        waits out a restart it may never have been told about over a socket. */
     scheduledRestartUntil: maintenanceBreak.active ? maintenanceBreak.breakEndsAtMs : null,
@@ -3205,6 +3252,9 @@ function LiveTablePage({
   // the modal's onFold callback so we don't race two submitActions.
 
   // State - initialize with empty data (no demo data!)
+  /* The first paint came from the engine's own state, so the slower seat rows
+     must not repaint it with older stacks. */
+  const firstPaintIsLiveRef = useRef(false);
   const [tableState, setTableState] = useState<TableState>(() => {
     /**
      * IDENTITY GUARD (Dan 2026-08-28, "shows a DIFFERENT table for a split
@@ -3221,8 +3271,19 @@ function LiveTablePage({
      */
     const rawInit = location.state?.initialTableState;
     const init = rawInit && (!rawInit.tableId || rawInit.tableId === tableId) ? rawInit : undefined;
-    const maxP = init?.maxPlayers || 6;
-    let b = '?/?';
+    /* THE FIRST PAINT KNOWS WHAT IS ALREADY KNOWN (2026-12-22, TheRake). A
+       moved seat's destination was prepared before this page mounted
+       (services/seatMoveHandover), and a table opened from the lobby may have
+       been warmed. Its engine state, row and event facts are in memory, so
+       the felt starts whole instead of filling in over five repaints. */
+    const scene = knownTableScene(tableId);
+    const warmState = peekWarmTableState(tableId);
+    const live = warmState
+      ? mapEngineSnapshot(warmState, cachedAuthUserId() ?? '', scene?.maxPlayers ?? 0)
+      : null;
+    firstPaintIsLiveRef.current = !!live?.players.some(Boolean);
+    const maxP = live?.maxSeats || init?.maxPlayers || scene?.maxPlayers || 6;
+    let b = scene?.blinds ?? '?/?';
     if (init?.buyInAmount) {
       b = `${init.buyInAmount}/${init.buyInFee || 0}`;
     }
@@ -3232,7 +3293,9 @@ function LiveTablePage({
        every player and avatar on it - no empty ring, no "Player" monograms,
        no waiting for the socket. Nothing fresh -> the empty ring exactly as
        before; the prefetch and the engine snapshot still follow either way. */
-    const warmed = warmSeatsToPlayers(peekWarmSeats(tableId), cachedAuthUserId() ?? '', maxP);
+    const warmed = live?.players.some(Boolean)
+      ? (live.players as unknown as (SeatPlayer | null)[])
+      : warmSeatsToPlayers(peekWarmSeats(tableId), cachedAuthUserId() ?? '', maxP);
     const warmedHeroIdx = warmed ? warmed.findIndex((p) => p?.isHero) : -1;
     const initialHeroSeat = warmedHeroIdx >= 0 ? warmedHeroIdx + 1 : 0;
     const seededTournamentId =
@@ -3245,24 +3308,29 @@ function LiveTablePage({
     }
     return {
       tableId: tableId || '',
-      tableName: init?.tableName || 'Loading...',
-      gameType: init?.gameType || '',
+      tableName: init?.tableName || scene?.tableName || 'Loading...',
+      gameType: init?.gameType || scene?.gameType || '',
+      ...(scene?.arenaAsset !== undefined
+        ? { arenaAsset: scene.arenaAsset as TableState['arenaAsset'], arenaId: scene.arenaId }
+        : {}),
+      clubName: scene?.clubName,
+      unionName: scene?.unionName,
       blinds: b,
       minBuyIn: init?.minBuyIn || 0,
       maxBuyIn: init?.maxBuyIn || 0,
       maxPlayers: warmed ? Math.max(maxP, warmed.length) : maxP,
-      pot: 0,
+      pot: live?.pot ?? 0,
       sidePots: [],
-      communityCards: [],
-      communityCards2: [],
-      communityCards3: [],
+      communityCards: (live?.communityCards ?? []) as Card[],
+      communityCards2: (live?.communityCards2 ?? []) as Card[],
+      communityCards3: (live?.communityCards3 ?? []) as Card[],
       bombPotIn: null,
       bombPotNextAt: null,
       bombPotWaitingFor: null,
       killHand: null,
       killNext: null,
-      ante: 0,
-      anteMode: null,
+      ante: live?.ante ?? 0,
+      anteMode: live?.anteMode ?? null,
       gameStyle: null,
       clusterId: null,
       dealingHaltedReason: null,
@@ -3270,21 +3338,24 @@ function LiveTablePage({
       handVariant: null,
       boardStage: 'preflop',
       engineStage: 'preflop',
-      dealerSeat: 0,
+      dealerSeat: live?.dealerSeat ?? 0,
       currentPlayerSeat: 0,
       heroSeat: initialHeroSeat,
       players: warmed ?? createEmptySeats(maxP),
       jackpotAmount: 0,
       isHandInProgress: false,
-      positions: Array(maxP).fill(null),
-      lastActions: Array(maxP).fill(null),
-      lastBetAmounts: Array(maxP).fill(0),
+      positions: (live?.positions ?? Array(maxP).fill(null)) as PositionBadge[],
+      lastActions: (live?.lastActions ?? Array(maxP).fill(null)) as LastAction[],
+      lastBetAmounts: live?.lastBetAmounts ?? Array(maxP).fill(0),
+      ...(live && live.handNumber > 0
+        ? { handNumber: live.handNumber, handBlinds: live.handBlinds }
+        : {}),
       // A re-mount must not paint a tournament table as a cash table before
       // its row loads (Dan 2026-11-02, jam_degen on the felt). See tableKindMemory.
       isTournament: knownTableIsTournament(tableId) ?? false,
       ...(seededTournamentId ? { tournamentId: seededTournamentId } : {}),
       bountyMap: {},
-      isBountyTournament: false,
+      isBountyTournament: scene?.isBountyTournament ?? false,
     };
   });
 
@@ -3372,6 +3443,20 @@ function LiveTablePage({
   // Seat-exit state precedes every snapshot, prefetch and removal consumer.
   const leftSeatPendingRef = useRef(false);
 
+  /* WHO IS SEATED IS PART OF "EVERYTHING AT ONCE" (Dan 2026-10-15; 2026-12-22).
+     The loading cover waited for the pictures alone, so a table whose art was
+     already in memory was uncovered empty and its players popped in after. It
+     also waits for the first word on the seats: the engine's, or the seat
+     read's - including "nobody", and including a read that gave up. Bounded,
+     so a silent network never hides a table. */
+  const [seatsAnswered, setSeatsAnswered] = useState(() => tableState.players.some(Boolean));
+  const seatsKnown = seatsAnswered || !!engineSnapshot || !!lightningRoom;
+  useEffect(() => {
+    if (seatsKnown) return;
+    const id = window.setTimeout(() => setSeatsAnswered(true), SEATS_MAX_COVER_MS);
+    return () => window.clearTimeout(id);
+  }, [seatsKnown]);
+
   // REST fetch for initial seats while WS connects (3-5s speedup)
   //
   /* ── A FAILED PREFETCH USED TO MEAN AN EMPTY TABLE (2026-08-26) ──────────
@@ -3393,7 +3478,8 @@ function LiveTablePage({
      whose socket connects normally must never be shown an error about a
      redundant prefetch. Silence toward the player, loud toward us. */
   useEffect(() => {
-    if (!tableId || engineSnapshot || lightningRoomRef.current) return;
+    if (!tableId || engineSnapshot || lightningRoomRef.current || firstPaintIsLiveRef.current)
+      return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -3464,6 +3550,7 @@ function LiveTablePage({
         .then((seats) => {
           if (!active || engineSnapshot) return;
           applySeats(seats);
+          setSeatsAnswered(true);
         })
         .catch((err) => {
           if (!active || engineSnapshot) return;
@@ -3472,6 +3559,7 @@ function LiveTablePage({
             timer = setTimeout(() => active && attempt(n + 1), 400 * n);
             return;
           }
+          setSeatsAnswered(true);
           reportError(err, 'TablePage.seat_prefetch_failed', {
             tableId,
             attempts: PREFETCH_ATTEMPTS,
@@ -7158,19 +7246,25 @@ function LiveTablePage({
   //    line Level #, Blinds, and the clock. 3rd line hand number.") ──
   // Which tournament family this table belongs to — drives the format word on
   // masthead line 1. null = cash table, which keeps its own layout.
-  const [tournamentFormat, setTournamentFormat] = useState<'spin' | 'sng' | 'mtt' | null>(null);
+  const [tournamentFormat, setTournamentFormat] = useState<'spin' | 'sng' | 'mtt' | null>(
+    () => knownTableScene(tableId)?.tournamentFormat ?? null
+  );
   const addOnBreakNotice = useTournamentAddOnBreak(
     tableState.isTournament ? (tableState.tournamentId ?? null) : null
   );
   /* Dan 2026-10-04: what this tournament costs to enter (buy-in plus fee), for
      the tab pill - "MTT AND BUY IN AMOUNT UNDER IT FOR QUICK REFERENCE".
      undefined until the tournament row has been read. */
-  const [tournamentBuyInTotal, setTournamentBuyInTotal] = useState<number | undefined>(undefined);
+  const [tournamentBuyInTotal, setTournamentBuyInTotal] = useState<number | undefined>(
+    () => knownTableScene(tableId)?.tournamentBuyInTotal
+  );
   /* Dan 2026-10-21: the felt masthead's second line under the club and union
      is the tournament's NAME and BUY-IN ("UNDER KINGS CLUB - MIDWAY UNION IT
      SHOULD SAY THE TOURNAMENT NAME AND BUY IN, NOT JUST NLH POKER
      TOURNAMENT"). '' until the tournament row has been read. */
-  const [tournamentEventName, setTournamentEventName] = useState('');
+  const [tournamentEventName, setTournamentEventName] = useState(
+    () => knownTableScene(tableId)?.tournamentEventName ?? ''
+  );
   const tournamentEventNameRef = useRef('');
   tournamentEventNameRef.current = tournamentEventName;
   /* Dan 2026-11-05: the line under the event name says what KIND of event it
@@ -7182,7 +7276,45 @@ function LiveTablePage({
       error: 'This is an All In or Fold tournament. You can only press All In or Fold.',
     });
   }, []);
-  const [tournamentTypeLine, setTournamentTypeLine] = useState<string | null>(null);
+  const [tournamentTypeLine, setTournamentTypeLine] = useState<string | null>(
+    () => knownTableScene(tableId)?.tournamentTypeLine ?? null
+  );
+  /* What this felt knows of its game, kept for the table the seat moves to
+     next (lib/tableSceneMemory). */
+  useEffect(() => {
+    if (!tableId || departing || lightningRoomRef.current) return;
+    if (tableState.tableId !== tableId || !tableState.arenaId) return;
+    rememberTableScene(tableId, {
+      tournamentId: tableState.tournamentId,
+      clusterId: tableState.clusterId ?? undefined,
+      gameType: tableState.gameType,
+      arenaAsset: tableState.arenaAsset,
+      arenaId: tableState.arenaId,
+      clubName: tableState.clubName,
+      unionName: tableState.unionName,
+      isBountyTournament: tableState.isBountyTournament,
+      tournamentFormat,
+      tournamentBuyInTotal,
+      tournamentEventName,
+      tournamentTypeLine,
+    });
+  }, [
+    tableId,
+    departing,
+    tableState.tableId,
+    tableState.tournamentId,
+    tableState.clusterId,
+    tableState.gameType,
+    tableState.arenaAsset,
+    tableState.arenaId,
+    tableState.clubName,
+    tableState.unionName,
+    tableState.isBountyTournament,
+    tournamentFormat,
+    tournamentBuyInTotal,
+    tournamentEventName,
+    tournamentTypeLine,
+  ]);
   const headsUpAnnouncedRef = useRef<Set<string>>(new Set());
   const finalTableAnnouncedRef = useRef<Set<string>>(new Set());
   const [spinHeadsUpNote, setSpinHeadsUpNote] = useState(false);
@@ -8108,7 +8240,19 @@ function LiveTablePage({
             .eq('user_id', userId)
             .maybeSingle(),
           supabase.from('clubs').select('union_id').eq('id', clubId).maybeSingle(),
-          supabase.from('profiles').select('is_admin').eq('id', userId).maybeSingle(),
+          (async () => {
+            const cachedOwn =
+              typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+                ? await ownProfileMod.readCachedOrInFlightOwnProfile<{ is_admin?: boolean | null }>(
+                    userId,
+                    'is_admin'
+                  )
+                : null;
+            return (
+              cachedOwn ??
+              (await supabase.from('profiles').select('is_admin').eq('id', userId).maybeSingle())
+            );
+          })(),
         ]);
         if (cancelled) return;
         if (membershipErr) reportError(membershipErr, 'TablePage.observerChat.membership');
@@ -8826,8 +8970,6 @@ function LiveTablePage({
     const hero = tableState.players[tableState.heroSeat - 1];
     if (!hero || !tableState.isHandInProgress || hero.status === 'folded') return '';
     if (heroHandIsOver || breakHidesCards) return '';
-    // The tab must not show a hand the felt is still dealing (Dan 2026-12-21).
-    if (dealInFlight) return '';
     return (hero.holeCards ?? [])
       .filter((c): c is NonNullable<typeof c> => c != null)
       .map((c) => `${c.rank}${c.suit}`)
@@ -8838,7 +8980,6 @@ function LiveTablePage({
     tableState.isHandInProgress,
     heroHandIsOver,
     breakHidesCards,
-    dealInFlight,
   ]);
   /* One verdict for everything a seat draws about the hand that is over. */
   const feltShowsNoHand = tableHandIsOver || breakHidesCards;
@@ -8849,6 +8990,30 @@ function LiveTablePage({
     heroHandIsOver,
     breakHidesCards
   );
+  // Hold the global prompt lane (push, consent, daily bonus, tutorial) while
+  // the hero has live cards in an ongoing hand so nothing non-essential pops up
+  // until the hero folds or the hand completes (Dan 2026-12-23).
+  const heroSeatForPromptGate =
+    tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1] : null;
+  const heroHasLiveHand = heroHasLiveHandForBreakPopup({
+    isHandInProgress: tableState.isHandInProgress,
+    heroHandIsOver,
+    heroStatus: heroSeatForPromptGate?.status,
+    heroCardCount: heroSeatForPromptGate?.holeCards?.length ?? 0,
+  });
+  useHoldPromptLane('live-hand', isActive && heroHasLiveHand);
+
+  // On Windows scaled laptops (125%/150% OS scale), auto-dismiss the one-time
+  // Auto-Fit hint pill after 6 seconds so it never sits indefinitely over the
+  // top seats' avatars.
+  const autoDismissZoomHint = desktopFit.dismissZoomHint;
+  const showOsScaleZoomHint =
+    isActive && desktopFit.zoomHint.showHint && desktopFit.zoomHint.reason === 'os_display_scale';
+  useEffect(() => {
+    if (!showOsScaleZoomHint) return undefined;
+    const t = setTimeout(() => autoDismissZoomHint(), 6000);
+    return () => clearTimeout(t);
+  }, [showOsScaleZoomHint, autoDismissZoomHint]);
   const heroLastRebuyLevel =
     tableState.isTournament &&
     tableState.heroSeat > 0 &&
@@ -9301,22 +9466,38 @@ function LiveTablePage({
     Number(engineSnapshot.turn_start_time_ms) > 0 &&
     Number(engineSnapshot.turn_deadline_ms) > serverNow()
   );
+  /* EVERY GAME'S OWN TURN COMES OUT FROM UNDER THE COVER (2026-12-22). Only
+     Lightning did this, so a cash or tournament player who refreshed, or was
+     moved, into their own turn could watch "Loading Table" for up to twelve
+     seconds of their own clock. The art still gets its chance to arrive with
+     everything else (Dan 2026-10-15); the clock is what bounds it here. */
+  const ownTurnLive = Boolean(
+    engineSnapshot &&
+    userId &&
+    userId !== 'guest' &&
+    engineSnapshot.current_player === userId &&
+    Number(engineSnapshot.turn_start_time_ms) > 0
+  );
+  const [ownTurnUnderCover, setOwnTurnUnderCover] = useState(false);
   useEffect(() => {
-    /* Lightning only. Its engine starts the first clock after its deal budget,
-       so if the authoritative turn has arrived, local motion yields at once.
-       A Classic engine starts that clock while the cards are still flying, so
-       yielding there showed the first player to act their hand mid-deal. Dan
-       2026-12-21: the hero's cards appear only after the deal is completed.
-       Classic cards and controls therefore arrive together when the flight
-       lands, or at beginDealHold's ceiling. */
-    if (dealInFlight && liveLightningDecision) {
-      if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
-      if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
-      setDealAnimationKey(0);
+    if (!ownTurnLive || ownTurnUnderCover) return;
+    const id = window.setTimeout(() => setOwnTurnUnderCover(true), OWN_TURN_MAX_COVER_MS);
+    return () => window.clearTimeout(id);
+  }, [ownTurnLive, ownTurnUnderCover]);
+  useEffect(() => {
+    // Dan 2026-12-23: hero cards show immediately without waiting for the deal
+    // animation to finish. Yield local deal hold as soon as the authoritative
+    // turn arrives with cards (Lightning still respects its arrival clock).
+    if (dealInFlight && heroCanDecideWithCards && (!lightningRoom || liveLightningDecision)) {
+      if (lightningRoom) {
+        if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+        if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
+        setDealAnimationKey(0);
+      }
       endDealHold();
       settleHeroDealSoundRef.current?.(heldHeroDealSoundRef.current);
     }
-  }, [liveLightningDecision, dealInFlight, endDealHold]);
+  }, [lightningRoom, liveLightningDecision, heroCanDecideWithCards, dealInFlight, endDealHold]);
   /**
    * The bell and the buzz follow the SAME boolean. The TURN_CHANGE handler
    * rings on the discrete event (which lands before the snapshot, so the
@@ -11846,10 +12027,11 @@ function LiveTablePage({
    * felt. Everyone for whom this is false sees the ordinary reveal on the
    * ordinary rhythm, which is exactly what they saw yesterday.
    *
-   * The VIP check is src/utils/vipStatus.ts through useVIPStatus (VIP or
-   * Lifetime VIP; there is no other rung - docs/laws.d/vip-is-not-a-ladder.md).
+   * The VIP check is the server's own answer through useVIPStatus
+   * (services/vipEntitlement): VIP, Lifetime, the free first week or a pass.
+   * There is no other rung - docs/laws.d/vip-is-not-a-ladder.md.
    */
-  const { isVIP: viewerIsVip } = useVIPStatus();
+  const { isVIP: viewerIsVip, known: viewerVipKnown } = useVIPStatus();
   /**
    * "ALL IN" MEANS IN THE RUN-OUT, NOT ONLY OUT OF CHIPS (audit 2026-09-05).
    * The engine's ALL_IN_RUNOUT carries `getActivePlayers()` - every live
@@ -12037,7 +12219,7 @@ function LiveTablePage({
     themeReady,
     themeScope,
     deckReady,
-    liveLightningDecision
+    liveLightningDecision || ownTurnUnderCover
   );
 
   /**
@@ -17390,9 +17572,16 @@ function LiveTablePage({
     if (heroProfileUserIdRef.current === userId) return;
     heroProfileUserIdRef.current = userId;
     let alive = true;
-    void Promise.resolve(
-      supabase.from('profiles').select(PLAYER_NAME_COLUMNS).eq('id', userId).maybeSingle()
-    )
+    void (async () => {
+      const cachedOwn =
+        typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+          ? await ownProfileMod.readCachedOrInFlightOwnProfile<any>(userId, PLAYER_NAME_COLUMNS)
+          : null;
+      return (
+        cachedOwn ??
+        (await supabase.from('profiles').select(PLAYER_NAME_COLUMNS).eq('id', userId).maybeSingle())
+      );
+    })()
       .then(({ data, error }) => {
         if (!alive || heroProfileUserIdRef.current !== userId) return;
         if (error) {
@@ -17538,6 +17727,7 @@ function LiveTablePage({
     let isMounted = true;
     let durableCompletionRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let bountyMapPollTimer: ReturnType<typeof setInterval> | null = null;
+    let bountyMapVisibilityHandler: (() => void) | null = null;
     let breakPgChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
     let breakPgChanKey: string | null = null;
     let durableCompletionRetryCycle = 0;
@@ -17697,6 +17887,8 @@ function LiveTablePage({
             const room = await findMyLightningRoom(tableId);
             if (!isMounted) return;
             if (room) {
+              markLightningRoom(tableId);
+              engineSocketMux.reannounceLightningPlatform(tableId);
               setTableLoadFailure(null);
               return;
             }
@@ -17812,7 +18004,14 @@ function LiveTablePage({
                     : table.small_blind != null && table.big_blind != null
                       ? formatBlindPair(table.small_blind, table.big_blind)
                       : '?/?',
-            maxPlayers: engineOwnsRoster ? prev.maxPlayers : table.max_players || 6,
+            /* THE ROW SIZES THE RING; IT NEVER EMPTIES A CHAIR (2026-12-22).
+               Until the engine answered, this commit replaced every seat with
+               an empty one - including the players the warm-up or the seat
+               prefetch had just painted. A table opened or moved to while the
+               row landed between the two showed full, empty, full. */
+            maxPlayers: engineOwnsRoster
+              ? prev.maxPlayers
+              : fitSeats(prev.players, table.max_players || 6, null).length,
             dealingHaltedReason: table.dealing_halted_reason ?? null,
             /* THE VPIP FLOOR (Dan 2026-09-05): only a nit-game table has one;
              a floor of 0 is no floor. Same columns fn_nit_evictions judges by. */
@@ -17820,14 +18019,18 @@ function LiveTablePage({
               table.nit_game === true && Number(table.maintain_percent_min) > 0
                 ? Number(table.maintain_percent_min)
                 : null,
-            players: engineOwnsRoster ? prev.players : createEmptySeats(table.max_players || 6),
-            positions: engineOwnsRoster ? prev.positions : Array(table.max_players || 6).fill(null),
+            players: engineOwnsRoster
+              ? prev.players
+              : fitSeats(prev.players, table.max_players || 6, null),
+            positions: engineOwnsRoster
+              ? prev.positions
+              : fitSeats(prev.positions, table.max_players || 6, null),
             lastActions: engineOwnsRoster
               ? prev.lastActions
-              : Array(table.max_players || 6).fill(null),
+              : fitSeats(prev.lastActions, table.max_players || 6, null),
             lastBetAmounts: engineOwnsRoster
               ? prev.lastBetAmounts
-              : Array(table.max_players || 6).fill(0),
+              : fitSeats(prev.lastBetAmounts, table.max_players || 6, 0),
           };
         });
 
@@ -18648,7 +18851,13 @@ function LiveTablePage({
                being priced against. One bounded read on a slow cadence keeps
                every badge true; a failed read keeps the map the table has. */
             const refreshBountyMap = async (attempt = 0): Promise<void> => {
-              if (!isMounted || document.hidden) return;
+              if (
+                !isMounted ||
+                document.hidden ||
+                (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+              ) {
+                return;
+              }
               const gen = bountyMapGenRef.current;
               const seatedIds = getSeatedBountyUserIds();
               let bountyQuery = supabase
@@ -18684,12 +18893,27 @@ function LiveTablePage({
                head shows on the next snapshot rather than up to 30s later. */
             bountyMapRefreshRef.current = refreshBountyMap;
             if (bountyMapPollTimer) clearInterval(bountyMapPollTimer);
+            if (bountyMapVisibilityHandler && typeof document !== 'undefined') {
+              document.removeEventListener('visibilitychange', bountyMapVisibilityHandler);
+            }
             bountyMapPollTimer = setInterval(() => {
               // Every seat carries the engine's head: its own reads keep them
               // true, so this poll would only repeat them.
               if (!seatsNeedLedgerHeadsRef.current) return;
               void refreshBountyMap();
             }, BOUNTY_HEAD_POLL_MS);
+            bountyMapVisibilityHandler = () => {
+              if (
+                typeof document !== 'undefined' &&
+                document.visibilityState === 'visible' &&
+                seatsNeedLedgerHeadsRef.current
+              ) {
+                void refreshBountyMap();
+              }
+            };
+            if (typeof document !== 'undefined') {
+              document.addEventListener('visibilitychange', bountyMapVisibilityHandler);
+            }
           } else if (tournData?.spin_multiplier) {
             setTableState((prev) => ({
               ...prev,
@@ -19578,7 +19802,7 @@ function LiveTablePage({
                 }));
                 if (data.payload?.active) {
                   setAnnouncement({ type: 'hand_for_hand', data: data.payload });
-                  toast?.info?.('Hand-for-hand play activated - bubble approaching');
+                  toast?.info?.('Hand-For-Hand Play Activated. Bubble Approaching.');
                 }
               } else if (data?.type === 'final_table') {
                 // DEAD-WIRING FIX 2026-08-15: the server has always broadcast
@@ -20653,8 +20877,7 @@ function LiveTablePage({
 
                 updatedPlayers[seatIdx] = {
                   id: seat.user_id,
-                  name: playerDisplayName(profile),
-                  avatar: profile?.avatar_url || '',
+                  ...restoredFace(profile, prev.players, seat.user_id),
                   ...standInStack({ rowStack: seat.stack }),
                   status:
                     seat.is_sitting_out && !heroFreshJoin
@@ -20775,6 +20998,10 @@ function LiveTablePage({
       if (bountyMapPollTimer) {
         clearInterval(bountyMapPollTimer);
         bountyMapPollTimer = null;
+      }
+      if (bountyMapVisibilityHandler && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', bountyMapVisibilityHandler);
+        bountyMapVisibilityHandler = null;
       }
       if (rebalanceJitterTimerRef.current) {
         clearTimeout(rebalanceJitterTimerRef.current);
@@ -27817,10 +28044,24 @@ function LiveTablePage({
       navigate(`/table/${liveId}`, { replace: true });
     };
 
-    const id = window.setInterval(() => void check(), 20_000);
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void check();
+    }, 20_000);
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void check();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
     return () => {
       cancelled = true;
       window.clearInterval(id);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, [
     followingPlayer,
@@ -28069,8 +28310,7 @@ function LiveTablePage({
           const isHero = seat.user_id === userId;
           rebuilt[idx] = {
             id: seat.user_id,
-            name: playerDisplayName(profile),
-            avatar: profile?.avatar_url || '',
+            ...restoredFace(profile, prev.players, seat.user_id),
             /**
              * ── SHOW WHAT THEY WILL BE PLAYING WITH (Dan 2026-08-30, r17) ──
              *
@@ -29737,6 +29977,10 @@ function LiveTablePage({
           return true;
         }
         if (result.idempotent === true && result.granted === false) {
+          invalidateCachedTimeBankAllowance(requestedUserId);
+          if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+            ownProfileMod.invalidateOwnProfileCache(requestedUserId);
+          }
           const remaining = Number(result.diamonds_remaining);
           if (Number.isFinite(remaining)) setDiamondBalance(remaining);
           toast?.success?.('Time Bank Purchase Already Processed', { vital: true });
@@ -30387,8 +30631,9 @@ function LiveTablePage({
     hotkeys: desktopPrefs.hotkeys,
     onToggleCheatSheet: () => setShowDesktopShortcutSheet((v) => !v),
     onFixDisplay: () => {
-      triggerDesktopDisplayRepair();
-      toast?.success?.('Display Refreshed');
+      desktopFit.repairDisplay();
+      desktopFit.dismissZoomHint();
+      handleResyncTable({ toastMessage: 'Display Refreshed' });
     },
     onToggleTournamentDock: () => {
       if (!tableState.isTournament || !tableState.tournamentId) return;
@@ -31019,6 +31264,7 @@ function LiveTablePage({
     : lightningClusterIdOfSnapshot(engineSnapshot);
   useEffect(() => {
     if (!tableId || !snapshotLightningClusterId) return;
+    markLightningRoom(tableId);
     registerLightningPoolSession(
       {
         poolSessionId: tableId,
@@ -31028,6 +31274,7 @@ function LiveTablePage({
       /* Already connected: a Cluster status its resync just delivered stands. */
       { keepClusterStatus: true }
     );
+    engineSocketMux.reannounceLightningPlatform(tableId);
     setTableLoadFailure(null);
   }, [tableId, snapshotLightningClusterId]);
 
@@ -31412,6 +31659,8 @@ function LiveTablePage({
     follow: (poolSessionId) => {
       finalLightningDeal.followIntoRoom(poolSessionId);
       if (embeddedTableId) {
+        // The room is this same game: it must not start by asking which one.
+        carryTableScene(tableId, poolSessionId, { clusterId: tableState.clusterId ?? undefined });
         onTableInfoUpdate?.({ movedToTableId: poolSessionId });
         return;
       }
@@ -32406,42 +32655,14 @@ function LiveTablePage({
     ]
   );
 
-  const lightningMySessions = useLightningMySessions(
-    lightningRoom?.clusterId ?? null,
-    Boolean(lightningRoom && !lightningRoomClosed)
-  );
-  const lightningCanAddAnotherTable = useMemo(() => {
-    const rows = lightningMySessions.rows;
-    if (!rows) return true;
-    const limit = lightningMultiTableLimit(lightningDeviceNow(), null);
-    return rows.length < limit;
-  }, [lightningMySessions.rows]);
-
-  const handleOpenSiblingLightningPool = useCallback(
-    (gameId: string) => {
-      const path = lightningJoinRoute(gameId);
-      const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
-      const opened = openNamedWindow(`${base}${path}`, '_blank', 'noopener,noreferrer');
-      if (!opened && !embeddedTableId) {
-        navigate(path);
-      }
-    },
-    [embeddedTableId, navigate]
-  );
-
   const hudUpperRight = useMemo(
     () => (
       <div className="hud-ur-column">
         {lightningRoom && !lightningRoomClosed && tableId ? (
           <LightningInPoolHud
-            clusterId={lightningRoom.clusterId}
             poolSessionId={tableId}
-            clubId={lightningRoom.meta?.clubId ?? null}
-            handCountRefreshKey={tableState.handNumber ?? 0}
             autoTopUpEnabled={isAutoRebuyEnabled}
             onToggleAutoTopUp={() => setIsAutoRebuyEnabled(!isAutoRebuyEnabled)}
-            onOpenSiblingPool={handleOpenSiblingLightningPool}
-            canAddAnotherTable={lightningCanAddAnotherTable}
           />
         ) : null}
         {!tableState.isTournament &&
@@ -32466,9 +32687,7 @@ function LiveTablePage({
       clusterRefreshKey,
       handleClusterGoToTable,
       handleOpenMustMoveLobby,
-      handleOpenSiblingLightningPool,
       isAutoRebuyEnabled,
-      lightningCanAddAnotherTable,
       lightningRoom,
       lightningRoomClosed,
       seatChangeEnabled,
@@ -34341,7 +34560,7 @@ function LiveTablePage({
                      no cards beside it is the same finished hand still on
                      show (2026-10-04). */
                   handStrength={
-                    displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards && !dealInFlight
+                    displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards
                       ? heroHandStrength
                       : null
                   }
@@ -34563,11 +34782,11 @@ function LiveTablePage({
                     tableState.heroSeat === seatNumber || pendingSeat === seatNumber
                   }
                   onAvatarClick={seatHandlers?.onAvatarClick}
-                  /* Dan 2026-12-21: the hero's cards appear only once the
-                     deal is completed, on every table. The seat slide-in runs
-                     from the first card out, so it is for the other seats. */
-                  isDealing={isSeatDealing && !displayPlayer?.isHero}
-                  dealPending={lightningDealPending || (!!displayPlayer?.isHero && dealInFlight)}
+                  /* Dan 2026-12-23: show hero cards right away without waiting
+                     for the deal animation to finish (Lightning keeps its own
+                     arrival pending gate). */
+                  isDealing={isSeatDealing}
+                  dealPending={lightningDealPending}
                   isMucking={muckingSeats[idx] || false}
                   /* CARD SLIDE (Dan 2026-09-04): the corner peel — hero only.
                      Force-reveal conditions (showdown stage) are folded in
@@ -34714,6 +34933,21 @@ function LiveTablePage({
             notice and its VIEW GAME are on screen whatever the footer shows:
             the between-hands bar used to shadow them for exactly the player
             who had just folded. */}
+        {/* JOIN LIGHTNING completing & feeder-conversion ready notice (Wave 4:
+            mounted in .table-container alongside Phase 7/9 notices so the
+            between-hands bar can never shadow them). */}
+        {lightningHandoff.joining && !lightningRoom ? (
+          <LightningJoining onCancel={lightningHandoff.cancel} />
+        ) : null}
+        {lightningHandoff.readyPoolSessionId && !lightningRoom && !lightningHandoff.joining ? (
+          <LightningEndedNotice
+            eyebrow="Lightning Games"
+            title="Lightning Live"
+            pill="Ready"
+            text="Your Game Is Now Lightning. Your Seat Is Ready."
+            onViewGame={lightningHandoff.viewReady}
+          />
+        ) : null}
         {/* LIGHTNING PHASE 7: Lightning ended (the Cluster is MUST MOVE)
             and this room will deal no more. Never a dead felt: the notice
             and the player's own way back to their seat. The player moves
@@ -34778,8 +35012,21 @@ function LiveTablePage({
                 navigate(lightningReturnPath(seatTable), { replace: true });
                 return;
               }
+              if (embeddedTableId && tableId) {
+                masterBus.emit('TABLE_LEFT', { tableId, seat: 0 });
+                masterBus.emit('TABLE_MENU_ACTION', { tableId, action: 'CLOSE_TABLE_TAB' });
+                return;
+              }
               navigate(lightningRoute(lightningRoom.clusterId), { replace: true });
             }}
+            onLobby={
+              embeddedTableId && tableId
+                ? () => {
+                    masterBus.emit('TABLE_LEFT', { tableId, seat: 0 });
+                    masterBus.emit('TABLE_MENU_ACTION', { tableId, action: 'CLOSE_TABLE_TAB' });
+                  }
+                : undefined
+            }
           />
         ) : null}
       </div>
@@ -35574,26 +35821,10 @@ function LiveTablePage({
                 2026-08-15 for exactly the same reason. There is one button. */}
 
             {/* The Lightning room's own notices ("Next Hand...", "Lightning Is
-                Ending" and the ended notices with VIEW GAME) are felt-level
-                overlays now, mounted in the table area below the seats, so
-                they show between hands too (Lightning transition, phase 1).
-                They used to live here, in a branch the between-hands bar
-                shadowed, and centred in this fixed bar instead of the felt. */}
-            {/* JOIN LIGHTNING completing: the anchor table never deals this
-                player a hand, so it says one neutral line until the tab
-                moves on, rather than showing a dead felt. */}
-            {lightningHandoff.joining && !lightningRoom ? (
-              <LightningJoining onCancel={lightningHandoff.cancel} />
-            ) : null}
-            {lightningHandoff.readyPoolSessionId && !lightningRoom && !lightningHandoff.joining ? (
-              <LightningEndedNotice
-                eyebrow="Lightning Games"
-                title="Lightning Live"
-                pill="Ready"
-                text="Your Game Is Now Lightning. Your Seat Is Ready."
-                onViewGame={lightningHandoff.viewReady}
-              />
-            ) : null}
+                Ending", "Joining Lightning", feeder-conversion ready notice,
+                and the ended notices with VIEW GAME) are all felt-level
+                overlays mounted in .table-container so the between-hands bar
+                never shadows them (Lightning transition phase 1 + Wave 4). */}
 
             {/* ─── ACTION PANEL — Premium 3-button layout ─── */}
             {/* QuickActionsBar REMOVED — Auto-Rebuy is a hamburger menu setting,
@@ -36434,7 +36665,7 @@ function LiveTablePage({
           felt and every control, so the blur is continuous behind the
           tournament dock too (no seam). See .table-room-blur in TablePage.css. */}
       <div className="table-room-blur" aria-hidden="true" />
-      {!tableArt.reveal && !tableLoadFailure && (
+      {!(tableArt.reveal && seatsKnown) && !tableLoadFailure && (
         <div className="table-art-cover" role="status" aria-live="polite">
           <span className="table-art-cover__label">
             {themeError ? 'Could Not Load Saved Table' : 'Loading Table'}
@@ -36687,7 +36918,11 @@ function LiveTablePage({
           <button
             type="button"
             className="desktop-fit-hint__action"
-            onClick={desktopFit.repairDisplay}
+            onClick={() => {
+              desktopFit.repairDisplay();
+              desktopFit.dismissZoomHint();
+              handleResyncTable({ toastMessage: 'Display Refreshed' });
+            }}
           >
             Fix Display
           </button>
@@ -36815,7 +37050,7 @@ function LiveTablePage({
                shows the offer for ~2.5s; a player who missed it can buy the same
                reveal here, through the same charging call. */
               onRabbitHunt={handleRabbitReveal}
-              rabbitIsVIP={viewerIsVip}
+              rabbitIsVIP={viewerVipKnown ? viewerIsVip : undefined}
               rabbitTableId={lightningRoom ? null : (tableId ?? null)}
               onRabbitHuntReceipt={handleRabbitReceipt}
               rabbitUserId={userId === 'guest' ? null : userId}
@@ -36872,14 +37107,26 @@ function LiveTablePage({
           gate a break would stack four identical full-screen dialogs on top
           of each other. The break is platform-wide, so the foreground tile
           speaks for all of them. */}
-      <MaintenanceBreakScreen
-        isVisible={maintenanceBreak.active && (!isMultiTable || isActive)}
-        phase={maintenanceBreak.phase}
-        breakEndsAtMs={maintenanceBreak.breakEndsAtMs}
-        reason={maintenanceBreak.reason}
-        minimized={maintenanceBreakClosed}
-        onMinimize={() => setMaintenanceBreakClosed(true)}
-      />
+      {(() => {
+        const heroSeatPlayer =
+          tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1] : null;
+        const heroHasLiveHand = heroHasLiveHandForBreakPopup({
+          isHandInProgress: tableState.isHandInProgress,
+          heroHandIsOver,
+          heroStatus: heroSeatPlayer?.status,
+          heroCardCount: heroSeatPlayer?.holeCards?.length ?? 0,
+        });
+        return (
+          <MaintenanceBreakScreen
+            isVisible={maintenanceBreak.active && (!isMultiTable || isActive) && !heroHasLiveHand}
+            phase={maintenanceBreak.phase}
+            breakEndsAtMs={maintenanceBreak.breakEndsAtMs}
+            reason={maintenanceBreak.reason}
+            minimized={maintenanceBreakClosed}
+            onMinimize={() => setMaintenanceBreakClosed(true)}
+          />
+        );
+      })()}
       {/* HIT AND RUN (owner 2026-11-06): the full-screen leave confirmation. */}
       {(lightningLeaveAfterHand.owed ?? hitRunConfirmHands ?? 0) > 0 && (
         <Suspense fallback={null}>
@@ -36937,7 +37184,7 @@ function LiveTablePage({
             style={{
               position: 'fixed',
               left: '50%',
-              top: '18%',
+              top: 'max(10px, env(safe-area-inset-top))',
               transform: 'translateX(-50%)',
               zIndex: 45,
               pointerEvents: 'none',
@@ -36992,6 +37239,16 @@ function LiveTablePage({
         bombGameId={lightningRoom?.clusterId ?? tableState.clusterId ?? tableId}
         isActive={isActive}
         tableVisible={isVisible}
+        heroHasLiveHand={heroHasLiveHandForBreakPopup({
+          isHandInProgress: tableState.isHandInProgress,
+          heroHandIsOver,
+          heroStatus:
+            tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1]?.status : null,
+          heroCardCount:
+            tableState.heroSeat > 0
+              ? (tableState.players[tableState.heroSeat - 1]?.holeCards?.length ?? 0)
+              : 0,
+        })}
         /* THE DIAMONDS-TO-CHIPS DOOR (Dan 2026-09-10). The club the player
            came in through, never the union that hosts the table: membership,
            and therefore the games' own admission check, is against that one.
