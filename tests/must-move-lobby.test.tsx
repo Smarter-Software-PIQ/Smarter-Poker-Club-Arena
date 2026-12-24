@@ -877,12 +877,12 @@ describe('a Classic game lobby never promises a move', () => {
         error: null,
       });
       render(<MustMoveLobbyModal isOpen gameId={GAME} currentTableId={FEEDER} onClose={vi.fn()} />);
-      await waitFor(() => expect(screen.getByText('Bravo')).toBeTruthy());
+      await waitFor(() => expect(screen.getAllByText('Bravo').length).toBe(2));
       expect(screen.getByRole('dialog', { name: 'Game Lobby' })).toBeTruthy();
       expect(screen.queryByText(/Must Move/)).toBeNull();
       expect(screen.queryByRole('button', { name: /Request/ })).toBeNull();
       // Who is where, and with what, never depends on the mode.
-      expect(screen.getByText('Main One 6')).toBeTruthy();
+      expect(screen.getAllByText('Main One 6').length).toBe(2);
       expect(screen.getByText('12.50')).toBeTruthy();
     }
   );

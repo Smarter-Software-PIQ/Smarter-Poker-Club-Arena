@@ -142,6 +142,16 @@ const GUEST_USER = { id: 'guest', username: 'Guest' };
 /** How often a visible club tournament list re-reads itself. */
 const CLUB_TOURNAMENT_LIST_REFRESH_MS = 30_000;
 
+/**
+ * process_tournament_rebuy sells one add-on, to a live entry that still has
+ * chips. Anyone else would only be refused.
+ */
+function mayBuyAddOn(
+  mine: { status?: unknown; chips?: unknown; add_on?: unknown } | null | undefined
+): boolean {
+  return mine?.status === 'playing' && Number(mine.chips) > 0 && mine.add_on !== true;
+}
+
 export default function TournamentPage() {
   useReturnToPlace();
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration();
@@ -884,6 +894,11 @@ export default function TournamentPage() {
     }
   };
 
+  const addOnRow = selectedTournament as {
+    addon_period_started_at?: string | null;
+    addon_period_ends_at?: string | null;
+  } | null;
+  const addOnWindow = `${addOnRow?.addon_period_started_at ?? ''}|${addOnRow?.addon_period_ends_at ?? ''}`;
   // Check rebuy/add-on eligibility when tournament changes
   useEffect(() => {
     let isMounted = true;
@@ -906,7 +921,7 @@ export default function TournamentPage() {
           tournamentService.canAddOn(selectedTournament.id),
           supabase
             .from('tournament_players')
-            .select('status')
+            .select('status, chips, add_on')
             .eq('tournament_id', selectedTournament.id)
             .eq('user_id', currentUser.id)
             .maybeSingle(),
@@ -914,9 +929,7 @@ export default function TournamentPage() {
         if (!isMounted) return;
         setCanRebuyNow(rebuyCheck.allowed);
         if (revision !== addOnEligibilityRevision.current) return;
-        setCanAddOnNow(
-          addOnCheck.allowed && !mine.error && String(mine.data?.status ?? '') === 'playing'
-        );
+        setCanAddOnNow(addOnCheck.allowed && !mine.error && mayBuyAddOn(mine.data));
       } else {
         if (isMounted) {
           setCanRebuyNow(false);
@@ -933,7 +946,15 @@ export default function TournamentPage() {
     // more round trips, which then re-rendered, on a page that refetches on
     // every realtime row change. Keyed on the identity that actually matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedTournament?.id, selectedTournament?.status, currentUser.id]);
+  }, [
+    selectedTournament?.id,
+    selectedTournament?.status,
+    // The rebuy window closes on a level, and the add-on window on its clock.
+    selectedTournament?.current_level,
+    selectedTournament?.prize_pool_finalized,
+    addOnWindow,
+    currentUser.id,
+  ]);
 
   /**
    * Keep the OPEN detail pane honest, on its own.
@@ -968,7 +989,7 @@ export default function TournamentPage() {
               .select(
                 'id, name, status, current_players, max_players, prize_pool, guaranteed_prize' +
                   extra +
-                  ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
+                  ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
               )
               .eq('id', id)
               .maybeSingle()
@@ -1134,13 +1155,13 @@ export default function TournamentPage() {
                   tournamentService.canAddOn(selectedTournament.id),
                   supabase
                     .from('tournament_players')
-                    .select('status')
+                    .select('status, chips, add_on')
                     .eq('tournament_id', selectedTournament.id)
                     .eq('user_id', currentUser.id)
                     .abortSignal(signal)
                     .maybeSingle(),
                 ]);
-                return addOnCheck.allowed && !mine.error && mine.data?.status === 'playing';
+                return addOnCheck.allowed && !mine.error && mayBuyAddOn(mine.data);
               },
               { signal: selectionOwner.controller.signal }
             )

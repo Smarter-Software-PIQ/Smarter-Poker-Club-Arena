@@ -37,7 +37,7 @@
 
 import { withFreezeTime } from '../../hooks/useEntryFreeze';
 import { masterBus } from '../../core/MasterBus';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { cashQueueFeedback } from './cashQueueFeedback';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useUserStore } from '../../stores/useUserStore';
@@ -46,6 +46,7 @@ import {
   isMainOne,
   joinCashGame,
   joinGameRefusalText,
+  joinOrderRows,
   leaveCashGameWaitlist,
   lobbySeatStatusBadge,
   lobbyTableChips,
@@ -68,6 +69,9 @@ import { CASH_TEMPLATES, cashTemplateKey } from '../../config/cashGames';
 import { useToast } from '../common/Toast';
 import { lobbyKickErrorText, lobbyReadErrorText } from './mustMoveLobbyCopy';
 import { useCashGameLobby } from './useCashGameLobby';
+import { useLobbyAvatars } from './useLobbyAvatars';
+import { getAvatarWithFallback, handleAvatarImageError } from '../../utils/avatarGenerator';
+import { formatTime } from '../../lib/date';
 import './MustMoveLobbyModal.css';
 
 export const MUST_MOVE_LOBBY_POLL_MS = 5000;
@@ -147,6 +151,25 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
     load,
     beginAction,
   } = useCashGameLobby(gameId, isOpen, MUST_MOVE_LOBBY_POLL_MS);
+  const playerIds = useMemo(
+    () => [
+      ...(lobby?.tables ?? []).flatMap((t) => t.seats.flatMap((s) => s.user_id ?? [])),
+      ...(lobby?.waitlist?.players ?? []).map((p) => p.user_id),
+    ],
+    [lobby]
+  );
+  const avatars = useLobbyAvatars(playerIds, isOpen, lobby);
+  const face = (userId: string, name: string) => (
+    <img
+      key={avatars.get(userId) ?? 'default'}
+      className="mml-avatar"
+      src={getAvatarWithFallback(avatars.get(userId), userId, name, 32)}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={handleAvatarImageError}
+    />
+  );
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const onCloseRef = useRef(onClose);
@@ -408,6 +431,13 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
     t.id !== myTableId &&
     t.lifecycle === 'live' &&
     !isUpwardMainTarget(t);
+  /* A LIGHTNING GAME STILL KEEPS THE ORDER (Dan 2026-12-24). It has no Must
+     Move List, because nobody moves while it runs, and hiding that list used to
+     hide who joined first as well. The order outlives the mode, so it is shown. */
+  const joinOrder = isLightningGame
+    ? joinOrderRows(lobby?.tables, viewerId, lobby?.front_table_id ?? null)
+    : [];
+  const myJoinPosition = joinOrder.find((row) => row.me)?.position ?? null;
   const otherTablesExist = (lobby?.tables ?? []).some((t) => canRequestTo(t));
 
   return (
@@ -519,7 +549,13 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
                     {me.seat_number ? `, Seat ${me.seat_number}` : ''}
                     {me.stack != null ? ` (${formatAmount(Number(me.stack))})` : ''}
                   </div>
-                  {neverMoves ? null : me.on_main_one ? (
+                  {neverMoves ? (
+                    myJoinPosition && (
+                      <div className="mml-me-note">
+                        You Are Number {myJoinPosition} In The Join Order.
+                      </div>
+                    )
+                  ) : me.on_main_one ? (
                     <div className="mml-me-note">You Are In The Main Game.</div>
                   ) : me.must_move_position ? (
                     <div className="mml-me-note">
@@ -692,6 +728,7 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
                               className={`mml-seat${!occupied ? ' mml-seat--open' : ''}${mine ? ' mml-seat--me' : ''}${statusBadge || showKick ? ' mml-seat--with-actions' : ''}`}
                             >
                               <span className="mml-seat-n">{n}</span>
+                              {s?.user_id ? face(s.user_id, seatName) : <span aria-hidden="true" />}
                               <span className="mml-seat-name">{seatName}</span>
                               <span className="mml-seat-stack">
                                 {s?.user_id
@@ -766,6 +803,41 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
                 )}
               </section>
 
+              {/* ─── Who joined first: the order a regular game moves by ─── */}
+              {joinOrder.length > 0 && (
+                <section className="mml-list">
+                  <div className="mml-section-title">Join Order</div>
+                  <div className="mml-list-note">
+                    First To Join Is Number 1. If This Becomes A Regular Game, Players Move Up In
+                    This Order.
+                  </div>
+                  <ol className="mml-list-rows" aria-label="Players, In Join Order">
+                    {joinOrder.map((row) => (
+                      <li
+                        key={row.key}
+                        className={`mml-list-row${row.me ? ' mml-list-row--me' : ''}`}
+                        aria-current={row.me ? 'true' : undefined}
+                      >
+                        <span className="mml-list-pos">{row.position}</span>
+                        {face(row.key, row.name)}
+                        <span className="mml-list-name">
+                          {row.name}
+                          {row.me && <span className="mml-list-you">You</span>}
+                        </span>
+                        <span className="mml-list-table">
+                          {row.tableLabel}
+                          {row.joinedAt && (
+                            <time className="mml-list-time" dateTime={row.joinedAt}>
+                              {formatTime(row.joinedAt)}
+                            </time>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
+
               {/* ─── The waiting list: the names behind the count (2026-11-07) ─── */}
               {(lobby.waitlist?.players?.length ?? 0) > 0 && (
                 <section className="mml-list">
@@ -781,6 +853,7 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
                         aria-current={row.me ? 'true' : undefined}
                       >
                         <span className="mml-list-pos">{row.position}</span>
+                        {face(row.key, row.name)}
                         <span className="mml-list-name">
                           {row.name}
                           {row.me && <span className="mml-list-you">You</span>}
@@ -814,6 +887,7 @@ export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
                           aria-current={row.me ? 'true' : undefined}
                         >
                           <span className="mml-list-pos">{row.position}</span>
+                          {face(row.key, row.name)}
                           <span className="mml-list-name">
                             {row.name}
                             {row.me && <span className="mml-list-you">You</span>}

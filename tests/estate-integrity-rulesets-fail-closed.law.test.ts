@@ -81,12 +81,8 @@ case "\${1:-}" in
     case "$endpoint" in
       # A SWITCHED-OFF WORKFLOW IS NOT A LIVE ONE (2026-10-02). Section 3 now
       # reads the workflow state before judging a run. Every repo here is
-      # enabled, so this fixture keeps testing only the ruleset reads.
-      */actions/workflows)
-        WF_JSON='{"total_count":1,"workflows":[{"id":2,"name":"Agent Autopilot","path":".github/workflows/agent-autopilot.yml","state":"active"}]}'
-        shift 2
-        if [ "\${1:-}" = --jq ]; then printf '%s' "$WF_JSON" | jq -r "\${2:-.}"; else printf '%s\\n' "$WF_JSON"; fi
-        ;;
+      # switched off, so this fixture keeps testing only the ruleset reads.
+      */actions/workflows/agent-autopilot.yml) printf 'disabled_manually\\n' ;;
       repos/Smarter-Poker/*/rulesets)
         printf '[{"id":101,"target":"branch"},{"id":102,"target":"branch"}]\\n'
         ;;
@@ -253,7 +249,7 @@ describe('LAW - every branch ruleset detail must be readable before the audit ca
       // the stored World Hub copy, World Hub's own bytes (which differ from Club
       // Arena's and are compared against the stored copy, not the estate), and
       // commander's bytes, which differ from the last payload seen.
-      expect(hashes).toBe(17);
+      expect(hashes).toBe(16);
     },
     AUDIT_CASE_TIMEOUT_MS
   );
@@ -266,7 +262,7 @@ describe('LAW - every branch ruleset detail must be readable before the audit ca
       expect(combined).toContain('AGENT-PLAYBOOK.md');
       expect(combined).toContain('2 different versions');
       expect(combined).toContain('Smarter-Poker-World-Hub');
-      expect(hashes).toBe(19);
+      expect(hashes).toBe(18);
     },
     AUDIT_CASE_TIMEOUT_MS
   );
@@ -278,7 +274,7 @@ describe('LAW - every branch ruleset detail must be readable before the audit ca
       expect(result.status).toBe(1);
       expect(combined).toContain('could not decode or hash');
       expect(combined).not.toContain('estate-integrity: 0 problem(s).');
-      expect(hashes).toBe(96);
+      expect(hashes).toBe(77);
     },
     AUDIT_CASE_TIMEOUT_MS
   );

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { mustMoveLobbyBundle } from './fixtureBundle';
 
 /**
@@ -35,7 +35,10 @@ const tables = NAMES.map((names, index) => {
             alias,
             stack: 1070.94 + index * 100 + seat * 11.25,
             is_sitting_out: index === 2 && seat === 2,
-            joined_game_at: null,
+            // Joined in an order no table or chair order could imitate.
+            joined_game_at: new Date(
+              Date.UTC(2026, 11, 24, 16, ((index * 6 + seat) * 11) % 31)
+            ).toISOString(),
           },
         ]
       : []
@@ -54,6 +57,8 @@ const tables = NAMES.map((names, index) => {
     seats,
   };
 });
+
+const PORTRAITS = ['fox', 'lion', 'knight', 'wizard', 'cowboy', 'pirate'];
 
 const LOBBY = {
   game: {
@@ -127,10 +132,27 @@ export async function openMustMoveLobbyFixture(
       return route.fulfill({
         json: { ...LOBBY, lightning: { cluster_mode: kick ? 'lightning' : 'must_move' } },
       });
+    if (pathname === '/rest/v1/profiles')
+      return route.fulfill({
+        json: tables.flatMap((table) =>
+          table.seats.map((seat, i) => ({
+            id: seat.user_id,
+            arena_avatar_url: `/avatars/table/free_${PORTRAITS[i]}@2x.webp`,
+          }))
+        ),
+      });
     const art = resolve('public', pathname.slice(1));
     if (pathname.startsWith('/assets/') && existsSync(art)) return route.fulfill({ path: art });
     return route.fulfill({ json: null });
   });
+  await page.route('https://smarter.poker/avatars/table/**', (route) =>
+    route.fulfill({
+      path: resolve(
+        'tests/e2e/fixtures/table-art',
+        basename(new URL(route.request().url()).pathname)
+      ),
+    })
+  );
   await page.goto('https://fixture.invalid/');
   await page.addScriptTag({ content: bundle.script });
   await expect(page.getByRole('dialog')).toBeVisible();
@@ -182,7 +204,7 @@ export function registerMustMoveLobbyRosterCases() {
               for (const seat of table.querySelectorAll('.mml-seat')) {
                 const n = seat.querySelector('.mml-seat-n')!.textContent;
                 for (const part of seat.querySelectorAll(
-                  '.mml-seat-n, .mml-seat-name, .mml-seat-kick-btn'
+                  '.mml-seat-n, .mml-avatar, .mml-seat-name, .mml-seat-kick-btn'
                 ))
                   inside(part, table, `${name} seat ${n} ${part.className}`);
                 const stack = seat.querySelector('.mml-seat-stack')!;
@@ -216,13 +238,35 @@ export function registerMustMoveLobbyRosterCases() {
             }
           }
 
+          // A face for every player, the one the table shows, and a name with room to read.
+          for (const face of await page.locator('.mml-seat .mml-avatar').all()) {
+            await face.scrollIntoViewIfNeeded();
+            await expect(face).toHaveAttribute('src', /\/avatars\/table\/free_/);
+            await expect
+              .poll(() => face.evaluate((el: HTMLImageElement) => el.naturalWidth))
+              .toBeGreaterThan(0);
+          }
+          for (const name of await page.locator('.mml-seat-name').all())
+            expect((await name.boundingBox())!.width).toBeGreaterThan(50);
+
+          // Lightning moves nobody, and still says who joined first.
+          const order = page.getByRole('list', { name: 'Players, In Join Order' });
+          if (kick) {
+            const players = tables.flatMap((table) => table.seats);
+            await expect(order.locator('.mml-list-name')).toHaveText(
+              players
+                .sort((a, b) => a.joined_game_at.localeCompare(b.joined_game_at))
+                .map((player) => player.alias)
+            );
+          } else await expect(order).toHaveCount(0);
+
           // The rest of the lobby is one real scroll away, by wheel and not by script.
           const body = page.locator('.mml-body');
           await body.evaluate((el) => {
             if (el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY !== 'auto')
               throw new Error(`the lobby cannot scroll: ${getComputedStyle(el).overflowY}`);
           });
-          const last = page.locator(kick ? '.mml-seat' : '.mml-list-row').last();
+          const last = page.locator('.mml-list-row').last();
           await last.scrollIntoViewIfNeeded();
           await expect(last).toBeInViewport({ ratio: 1 });
           await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeInViewport({

@@ -1,4 +1,6 @@
 import React from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -153,6 +155,49 @@ describe('TournamentLobbyCard late registration door (never redirects to spectat
     expect(onRegister).toHaveBeenCalledTimes(1);
     expect(onRegister).toHaveBeenCalledWith('1b2e02f0-bdc5-443e-a172-2c146d34ad19');
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('closes on its clock even while its level cap is still open', () => {
+    render(
+      <TournamentLobbyCard
+        tournament={freeBuyCard({
+          add_on_available: false,
+          addon_from_start: false,
+          current_level: 3,
+          started_at: new Date(Date.now() - 61 * 60_000).toISOString(),
+        })}
+        knownRegistration={false}
+        onRegister={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('button', { name: /Late Register/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Watch$/i })).toBeTruthy();
+  });
+
+  it('never offers Watch in the frame an event starts', () => {
+    const started = freeBuyCard({ started_at: new Date().toISOString(), current_level: 1 });
+    const waiting = { ...(started as object), status: 'registering', started_at: null } as never;
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const draw = (card: never) =>
+      // What flushSync leaves on screen is what the browser paints next.
+      flushSync(() =>
+        root.render(
+          <TournamentLobbyCard tournament={card} knownRegistration={false} onRegister={vi.fn()} />
+        )
+      );
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      draw(waiting);
+      draw(started);
+      expect(host.textContent).toMatch(/Late Register/);
+      expect(host.textContent).not.toMatch(/Watch/);
+    } finally {
+      flushSync(() => root.unmount());
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+      host.remove();
+    }
   });
 
   it('reverts to Watch once late registration has closed', () => {

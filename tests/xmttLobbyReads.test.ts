@@ -24,7 +24,6 @@ vi.mock('../src/lib/supabase', () => ({
         'in',
         'not',
         'eq',
-        'ilike',
         'abortSignal',
         'order',
         'range',
@@ -49,10 +48,8 @@ vi.mock('../src/lib/supabase', () => ({
             error: null,
           }).then(resolve);
         }
-        const filter = call.methods.ilike?.[0][1];
-        let matches = filter
-          ? state.rows.filter((row) => row.status.toLowerCase() === filter)
-          : state.rows;
+        const filter = call.methods.in?.find(([column]: any[]) => column === 'status')?.[1];
+        let matches = filter ? state.rows.filter((row) => filter.includes(row.status)) : state.rows;
         for (const [column, operator, value] of call.methods.not ?? []) {
           if (column !== 'id' || operator !== 'in') throw new Error('Unexpected exclusion');
           const excluded = new Set(value.slice(1, -1).split(','));
@@ -74,7 +71,7 @@ beforeEach(() => {
   state.missingArt = false;
   state.rows = Array.from({ length: 1201 }, (_, i) => ({
     id: `t-${i}`,
-    status: i % 2 ? 'COMPLETED' : 'Registering',
+    status: i % 2 ? 'COMPLETED' : 'REGISTERING',
   }));
   state.positions = [];
   state.failure = null;
@@ -90,7 +87,7 @@ describe('bounded authoritative XMTT lobby reads', () => {
     expect(pages).toHaveLength(2);
     expect(pages[0].methods.select[0][0]).toContain('mtt_artwork');
     expect(pages[1].methods.select[0][0]).not.toContain('mtt_artwork');
-    for (const method of ['or', 'in', 'not', 'ilike', 'order', 'range'])
+    for (const method of ['or', 'in', 'not', 'order', 'range'])
       expect(pages[1].methods[method]).toEqual(pages[0].methods[method]);
   });
   it('excludes the retired cohort from both rows and exact status counts', async () => {
@@ -116,7 +113,7 @@ describe('bounded authoritative XMTT lobby reads', () => {
     expect(state.calls.filter((c) => c.methods.range)).toHaveLength(1);
     for (const c of state.calls) {
       expect(c.methods.or).toEqual([['club_id.in.(club,union)']]);
-      expect(c.methods.in).toEqual([['tournament_type', ['MTT', 'XMTT']]]);
+      expect(c.methods.in[0]).toEqual(['tournament_type', ['MTT', 'XMTT']]);
       if (c.methods.range) {
         expect(c.methods.select[0][1]).toBeUndefined();
       } else {
@@ -130,7 +127,26 @@ describe('bounded authoritative XMTT lobby reads', () => {
     ]);
     expect(page.methods.range).toEqual([[0, 49]]);
   });
-  it('retains mixed-case status semantics and reads only the requested pages', async () => {
+  it('files every status the database allows under the filter it belongs to', async () => {
+    // tournaments_status_check, less CANCELLED: a late registering event was in none of them.
+    const statuses = [
+      'ANNOUNCED',
+      'REGISTERING',
+      'LATE_REG',
+      'RUNNING',
+      'COMPLETING',
+      'BAGGED',
+      'COMPLETED',
+      'CANCELLED',
+    ];
+    state.rows = statuses.map((status) => ({ id: status, status }));
+    const listed = async (filter: 'registering' | 'running' | 'completed') =>
+      (await readXmttLobby('club', filter, 50, signal())).rows.map((row) => row.id);
+    expect(await listed('registering')).toEqual(['ANNOUNCED', 'REGISTERING']);
+    expect(await listed('running')).toEqual(['LATE_REG', 'RUNNING', 'COMPLETING', 'BAGGED']);
+    expect(await listed('completed')).toEqual(['COMPLETED']);
+  });
+  it('reads only the requested pages of a filter', async () => {
     const value = await readXmttLobby('club', 'registering', 100, signal());
     expect(value.rows).toHaveLength(100);
     expect(value.total).toBe(601);
