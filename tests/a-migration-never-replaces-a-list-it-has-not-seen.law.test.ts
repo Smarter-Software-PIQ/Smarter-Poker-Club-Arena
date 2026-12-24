@@ -52,7 +52,7 @@ function verdict({
     number: 14120,
     state: 'OPEN',
     isDraft,
-    updatedAt: '2026-12-23T12:00:00Z',
+    updatedAt: new Date(Math.max(Date.now(), OPEN)).toISOString(), // active, whenever this runs
     baseRefName: 'main',
     headRefOid: HEAD,
     body,

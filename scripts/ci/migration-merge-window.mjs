@@ -376,6 +376,8 @@ export function failedLawHold({ pr, files }) {
  */
 export function readUnseenBodyHold(reader, main, { pr, files }) {
   if (pr.baseRefName !== 'main' || pr.isDraft || !functionsOf(files).size) return null;
+  // Held already for as long as nobody touches it; an event brings it back here.
+  if (!pullRequestActive(pr.updatedAt ?? null, Date.now()) && ordinaryMigrations(files).length) return null;
   try {
     return unseenBodyHold({ files, main: main(), head: reader.head(pr.headRefOid), text: reader.text });
   } catch (e) {
