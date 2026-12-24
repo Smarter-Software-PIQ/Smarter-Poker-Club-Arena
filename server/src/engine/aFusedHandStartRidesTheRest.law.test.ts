@@ -9,7 +9,7 @@
  * see it, because its permit was never fused. This is the same measurement
  * with the real save and a fused permit.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../services/supabase/client.js', () => ({
   supabase: {
@@ -33,7 +33,24 @@ import { F06HandPermit } from '../services/F06HandPermit.js';
 import { ServerTableEngine } from './ServerTableEngine.js';
 import { disposeEngines, fixture, ids, nextFixtureId } from './f06RestDealFixture.test-support.js';
 
-afterEach(() => disposeEngines());
+// A simulated clock: the measurement is the engine's own waits, not the machine's speed.
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 24, 23, 0, 0) });
+});
+afterEach(() => {
+  disposeEngines();
+  vi.useRealTimers();
+});
+async function finish<T>(work: Promise<T>): Promise<T> {
+  let done = false;
+  const settled = work.finally(() => {
+    done = true;
+  });
+  settled.catch(() => undefined);
+  for (let ms = 0; !done && ms < 10_000; ms++) await vi.advanceTimersByTimeAsync(1);
+  if (!done) throw new Error('the deal did not finish within ten simulated seconds');
+  return settled;
+}
 
 const REST = H.NEXT_HAND_REST_MS;
 const RTT = 150;
@@ -103,8 +120,8 @@ describe('a fused tournament deal pays nothing after the rest', () => {
     const f = fusedDealer();
     const armedAt = Date.now();
     f.engine.armNextHandRest(REST);
-    await f.engine.awaitNextHandRestLead();
-    await f.dealsTheNextHand();
+    await finish(f.engine.awaitNextHandRestLead());
+    await finish(f.dealsTheNextHand());
     expect(f.calls.map((call) => call.name)).toEqual(['fn_f06_begin_and_retain_hand']);
     expect(f.calls[0].sentAt + RTT).toBeLessThanOrEqual(armedAt + REST);
     const gap = f.startedAt[0] - armedAt;
@@ -116,8 +133,8 @@ describe('a fused tournament deal pays nothing after the rest', () => {
     const f = fusedDealer(true);
     f.engine.armNextHandRest(REST);
     const deadline = f.engine.nextHandNotBeforeMs;
-    await f.engine.awaitNextHandRestLead();
-    await f.engine.dealHand(f.seats);
+    await finish(f.engine.awaitNextHandRestLead());
+    await finish(f.engine.dealHand(f.seats));
     expect(Date.now()).toBeLessThan(deadline);
     expect(f.started).not.toHaveBeenCalled();
     expect(f.killed).not.toHaveBeenCalled();
