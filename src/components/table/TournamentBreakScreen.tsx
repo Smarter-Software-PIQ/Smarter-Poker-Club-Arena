@@ -14,6 +14,7 @@ import React, { useState, useEffect, useId, useMemo, useRef, useSyncExternalStor
 import { createPortal } from 'react-dom';
 import { useMasterBusBroadcastChannel } from '../../hooks/useMasterBusBroadcastChannel';
 import { serverNow } from '../../utils/serverClock';
+import { BREAK_EXPIRED_RESYNC_EVENT } from '../../hooks/useEntryFreeze';
 import { haptic, soundService } from '../../services/SoundService';
 import {
   recordAddOnFunnelEvent,
@@ -206,7 +207,11 @@ export interface TournamentBreakScreenProps {
     hideFlatHeadBounty?: boolean;
     unitCents?: number;
   } | null;
+  /** Optional callback triggered 3s after the break countdown hits 0:00 to resync without manual refresh. */
+  onBreakExpiredSync?: () => void;
 }
+
+const TOURNAMENT_BREAK_EXPIRED_RECOVERY_MS = 3_000;
 
 const MAX_BREAK_CUE_HISTORY = 32;
 const firedBreakCues = new Set<string>();
@@ -579,6 +584,7 @@ function TournamentBreakScreenImpl({
   autoRebuyEnabled = false,
   autoAddOnEnabled = false,
   bountySummary = null,
+  onBreakExpiredSync,
 }: TournamentBreakScreenProps) {
   const breakTitleId = useId();
   const hasAddOnNotice = Boolean(addOnNotice);
@@ -1321,6 +1327,24 @@ function TournamentBreakScreenImpl({
   const cueScopeKey = `${tournamentId ?? ''}|${hasAddOnNotice ? 'addon' : 'break'}|${
     hasValidEndTime ? breakEndsAtMs : (fallbackEndMsRef.current?.endsAtMs ?? safeBreakTimeRemaining)
   }`;
+
+  const onBreakExpiredSyncRef = useRef(onBreakExpiredSync);
+  onBreakExpiredSyncRef.current = onBreakExpiredSync;
+
+  useEffect(() => {
+    if (!isVisible || !countingDown || !isExpiredNow) return;
+    const timer = setTimeout(() => {
+      onBreakExpiredSyncRef.current?.();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(BREAK_EXPIRED_RESYNC_EVENT, {
+            detail: { source: 'tournament-break-screen', tournamentId },
+          })
+        );
+      }
+    }, TOURNAMENT_BREAK_EXPIRED_RECOVERY_MS);
+    return () => clearTimeout(timer);
+  }, [isVisible, countingDown, isExpiredNow, tournamentId]);
 
   // Expiry retires this presentation only. The engine still owns all play
   // and pause authority, including a delayed resume.

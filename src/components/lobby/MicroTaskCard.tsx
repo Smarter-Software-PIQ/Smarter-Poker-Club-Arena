@@ -32,6 +32,27 @@ function StarIcon({ filled = true }: { filled?: boolean }) {
   );
 }
 
+/** Real feed flags only: payout boosted, ending soon, previously installed. */
+export function OfferFlagBadges({ offer }: { offer: EarnOffer }) {
+  return (
+    <>
+      {offer.payoutBoosted && (
+        <span className="micro-task-card__badge micro-task-card__badge--boosted">
+          Payout Boosted
+        </span>
+      )}
+      {offer.endingSoon && (
+        <span className="micro-task-card__badge micro-task-card__badge--ending">Ending Soon</span>
+      )}
+      {offer.previouslyInstalled && (
+        <span className="micro-task-card__badge micro-task-card__badge--installed">
+          Previously Installed
+        </span>
+      )}
+    </>
+  );
+}
+
 function BookmarkIcon({ saved }: { saved: boolean }) {
   return (
     <svg
@@ -131,6 +152,7 @@ export default function MicroTaskCard({
                 Matched
               </span>
             )}
+            <OfferFlagBadges offer={offer} />
             {milestoneCount > 0 && (
               <span className="micro-task-card__badge micro-task-card__badge--milestones">
                 {milestoneCount} {milestoneCount === 1 ? 'Milestone' : 'Milestones'}
@@ -230,6 +252,7 @@ export default function MicroTaskCard({
                 Matched
               </span>
             )}
+            <OfferFlagBadges offer={offer} />
             {milestoneCount > 0 && (
               <span className="micro-task-card__badge micro-task-card__badge--milestones">
                 {milestoneCount} {milestoneCount === 1 ? 'Milestone' : 'Milestones'}
