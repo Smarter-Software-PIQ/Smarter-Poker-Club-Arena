@@ -400,10 +400,9 @@ export function BuyInModal({
       } catch (err) {
         reportError(err, 'BuyInModal.onConfirm_threw', { code: 'BUY_IN_CONFIRM_FAILED' });
         setConfirmError(
-          formatEntryRefusalCopy(
-            err,
-            'Unable To Confirm Your Buy-In. Please Check Your Connection And Try Again.'
-          )
+          classifyEntryRefusalCode(err)
+            ? formatEntryRefusalCopy(err)
+            : 'Unable To Confirm Your Buy-In. Please Check Your Connection And Try Again.'
         );
       } finally {
         confirmInFlightRef.current = false;

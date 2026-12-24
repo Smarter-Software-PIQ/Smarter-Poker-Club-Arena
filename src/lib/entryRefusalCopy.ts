@@ -62,8 +62,12 @@ function extractPrimaryMessage(errOrMessage: unknown): string {
 }
 
 /**
- * Classify a raw RPC error, Postgres exception, or refusal string into a
- * canonical `EntryRefusalCode`, or `null` when it is not a known code.
+ * Classify a raw RPC error, Postgres exception, or machine refusal code into a
+ * canonical `EntryRefusalCode`, or `null` when it is not a known machine code.
+ *
+ * Intentionally matches only canonical machine codes (not already-human-readable
+ * sentences such as "Tournament is full") so existing caller-authored copy is
+ * preserved untouched.
  */
 export function classifyEntryRefusalCode(errOrMessage: unknown): EntryRefusalCode | null {
   if (!errOrMessage) return null;
@@ -71,46 +75,16 @@ export function classifyEntryRefusalCode(errOrMessage: unknown): EntryRefusalCod
   const text = extractRefusalText(errOrMessage);
   if (!text) return null;
 
-  if (/\bPLATFORM_FROZEN\b|maintenance break/i.test(text)) return 'PLATFORM_FROZEN';
-  if (
-    /\bTOURNAMENT_FULL\b|tournament is full|max(?:imum)? players reached|field is full/i.test(text)
-  ) {
-    return 'TOURNAMENT_FULL';
-  }
-  if (
-    /\bLATE_REG_CLOSED\b|late reg(?:istration)? (?:has )?closed|registration (?:has )?closed|entry window closed/i.test(
-      text
-    )
-  ) {
-    return 'LATE_REG_CLOSED';
-  }
-  if (
-    /\bINSUFFICIENT_BALANCE\b|\bINSUFFICIENT_FUNDS\b|\bINSUFFICIENT_CHIPS\b|insufficient (?:balance|chips|funds|diamonds)/i.test(
-      text
-    )
-  ) {
+  if (/\bPLATFORM_FROZEN\b/i.test(text)) return 'PLATFORM_FROZEN';
+  if (/\bTOURNAMENT_FULL\b/i.test(text)) return 'TOURNAMENT_FULL';
+  if (/\bLATE_REG_CLOSED\b/i.test(text)) return 'LATE_REG_CLOSED';
+  if (/\b(?:INSUFFICIENT_BALANCE|INSUFFICIENT_FUNDS|INSUFFICIENT_CHIPS)\b/i.test(text)) {
     return 'INSUFFICIENT_BALANCE';
   }
-  if (/\bALREADY_REGISTERED\b|already registered|already entered/i.test(text)) {
-    return 'ALREADY_REGISTERED';
-  }
-  if (
-    /\bSEAT_TAKEN\b|\bSEAT_OCCUPIED\b|seat (?:is )?(?:already )?(?:taken|occupied|unavailable)/i.test(
-      text
-    )
-  ) {
-    return 'SEAT_TAKEN';
-  }
-  if (
-    /\bCLUB_MEMBERSHIP_REQUIRED\b|membership required|not a (?:club )?member|must join (?:the )?club/i.test(
-      text
-    )
-  ) {
-    return 'CLUB_MEMBERSHIP_REQUIRED';
-  }
-  if (/\bTIMEOUT\b|\bTIMED_OUT\b|timed out|request timeout|abort(?:ed|error)/i.test(text)) {
-    return 'TIMEOUT';
-  }
+  if (/\bALREADY_REGISTERED\b/i.test(text)) return 'ALREADY_REGISTERED';
+  if (/\b(?:SEAT_TAKEN|SEAT_OCCUPIED)\b/i.test(text)) return 'SEAT_TAKEN';
+  if (/\bCLUB_MEMBERSHIP_REQUIRED\b/i.test(text)) return 'CLUB_MEMBERSHIP_REQUIRED';
+  if (/\b(?:TIMEOUT|TIMED_OUT|ABORT_ERR)\b/i.test(text)) return 'TIMEOUT';
   return null;
 }
 

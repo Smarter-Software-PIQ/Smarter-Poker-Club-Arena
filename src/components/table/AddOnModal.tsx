@@ -23,7 +23,7 @@ import { TournamentPurchaseNotSubmittedError } from '../../services/TournamentPu
 import { PLATFORM_FROZEN_MESSAGE } from '../../utils/platformFrozen';
 import { withFreezeTime } from '../../hooks/useEntryFreeze';
 import { showMaintenanceBreakDialog } from '../tournament/maintenanceBreakDialog';
-import { formatEntryRefusalCopy } from '../../lib/entryRefusalCopy';
+import { classifyEntryRefusalCode, formatEntryRefusalCopy } from '../../lib/entryRefusalCopy';
 import { recordAddOnFunnelEvent, recordClockSkewSample } from '../../lib/tournamentDiagnostics';
 import { FREE_BUY_ADDON_PROMO_DISCLOSURE } from '../../lib/freerollPromoDisclosure';
 
@@ -257,7 +257,9 @@ export default function AddOnModal({
           });
         } else {
           setFailureMessage(
-            formatEntryRefusalCopy(error, 'The Purchase Was Not Submitted. Please Try Again.')
+            classifyEntryRefusalCode(error)
+              ? formatEntryRefusalCopy(error)
+              : 'The Purchase Was Not Submitted. Please Try Again.'
           );
         }
         return;

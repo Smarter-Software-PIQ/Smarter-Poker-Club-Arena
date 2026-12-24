@@ -2432,8 +2432,8 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         data-embedded={isEmbedded}
         data-lobby-tab={inLobbyTab}
       >
-        <MaintenanceBreakBanner />
         {recoveryNotice}
+        <MaintenanceBreakBanner />
         {closeButton}
         {privateInvite.element}
         {sitAndGoHold.element}
