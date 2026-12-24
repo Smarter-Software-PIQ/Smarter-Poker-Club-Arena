@@ -83,9 +83,11 @@ BEGIN
   title:='Promo Chips Received';
   body:=smarter_private.promo_rule_words('received',s.club_id,s.user_id,ARRAY(SELECT g.id FROM public.fn_ca_promo_plinko_grants(p_award) g
    -- The day's promo is this game's own only while nothing else is in it.
-   UNION SELECT d.grant_id FROM public.ca_promo_daily_prizes d JOIN public.chip_ledger l ON l.id=d.ledger_id
-    JOIN public.ca_promo_play_through_grants t ON t.id=d.grant_id
-    WHERE l.idempotency_key LIKE 'plinko-drop:'||p_award::text||':%' GROUP BY d.grant_id,t.amount HAVING sum(d.amount)=t.amount),'Plinko',amount,fees);
+   UNION SELECT d.grant_id FROM generate_series(1,100) n
+    JOIN public.chip_ledger l ON l.idempotency_key='plinko-drop:'||p_award::text||':'||n::text
+    JOIN public.ca_promo_daily_prizes d ON d.ledger_id=l.id
+    JOIN public.ca_promo_play_through_grants t ON t.id=d.grant_id GROUP BY d.grant_id,t.amount
+    HAVING sum(d.amount)=t.amount),'Plinko',amount,fees);
  ELSE
   title:='Your Free Chips Are Unlocked';
   body:=smarter_private.promo_rule_words('unlocked',s.club_id,s.user_id,NULL,'Plinko',amount,NULL);
