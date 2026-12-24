@@ -67,3 +67,12 @@ it('calls it play only when a hand or a tournament was played', () => {
   expect(quality).toContain('d.hands > 0');
   expect(quality).not.toContain('chip_transactions');
 });
+
+it('an approved agent receives the players they brought', () => {
+  /* Every signup is placed under the club owner. The approval looked only for
+     players under nobody and wrote agents.id into a user id column. */
+  const review = latest('public.fn_review_club_referral_agent_request');
+  expect(review).toContain('cm.agent_id = v_club.owner_id');
+  expect(review).toContain('public.fn_reassign_club_members(');
+  expect(review).not.toMatch(/SET agent_id = v_agent_id/);
+});

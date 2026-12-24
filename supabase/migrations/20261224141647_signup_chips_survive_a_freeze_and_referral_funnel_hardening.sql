@@ -20,6 +20,8 @@
 --   3. The four referral alert and the owner overview say who really played.
 --      A chip transaction is not play: the signup chips are one.
 --   4. fn_promote_referrer_to_agent: the owner promotes from the list.
+--      Approving now moves the referred players. Before, it moved none: they sit
+--      under the club owner, and the step looked only for players under nobody.
 --   5. The second login reminder that repeated the first is no longer queued.
 --   6. A club welcome is not sent twice in the same words.
 --   7. public.phone_line_type_cache for the World Hub app number check.
@@ -27,7 +29,7 @@
 -- LOCKS: none on an existing table. MONEY: this migration moves none. The app
 -- open pays 25 promo chips from the Midway Union promo fund through fn_ca_signup_bonus
 -- and fn_sp_vip_signup_promo_claim_chips, whose op ids pay each player once.
--- ROLLBACK: restore the nine prior bodies.
+-- ROLLBACK: restore the ten prior bodies.
 --
 -- @replaces-md5: smarter_private.on_auth_sign_in()=ffcf0959efa92d27e0f7059ebcef7ee8
 -- @replaces-md5: smarter_private.midway_referral_settle_friend(uuid)=cead82cc696366387405fedca1111b6a
@@ -35,6 +37,7 @@
 -- @replaces-md5: smarter_private.notify_owner_on_referral_milestone(uuid,uuid)=f14a84509e86377451fc72fdab7da78e
 -- @replaces-md5: public.fn_club_referral_owner_overview(uuid)=3f03489a1e92df20840ab0048fd2bce6
 -- @replaces-md5: public.fn_ca_promo_referral_status(uuid)=23a85de9cc6871d15464ed501c9a67c2
+-- @replaces-md5: public.fn_review_club_referral_agent_request(uuid,text,text)=e086d5545bab46df4202e12a5964d1e1
 -- @replaces-md5: public.fn_send_club_welcome_text(uuid,uuid,uuid,text,bigint,text)=dc87a812a3cd86d42cb37502b0044076
 -- @replaces-md5: public.ca_record_device_sighting(text)=11a9f0a6ae005940eea2854731276bbe
 -- @replaces-md5: smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)=ae01c90014ffd4cbdc94a1ee3a3093ca
@@ -43,6 +46,7 @@
 -- @probe-exempt: public.fn_send_club_welcome_text Sends a real message; executed in scripts/ci/test-signup-chips-survive-a-freeze.py.
 -- @probe-exempt: public.fn_ca_promo_referral_status Needs a signed in session; one word is added to a list.
 -- @probe-exempt: public.ca_record_device_sighting Records a signed in browser's own request; one line is added.
+-- @probe-exempt: public.fn_review_club_referral_agent_request Promotes a player; executed in scripts/ci/test-signup-chips-survive-a-freeze.py.
 -- @live-proof: to_regclass('public.phone_line_type_cache') IS NOT NULL AND position('settle_owed_signup_chips' in pg_get_functiondef('public.ca_record_device_sighting(text)'::regprocedure)) > 0
 -- @live-proof: position('REFERRAL_DAILY_LIMIT_20261224' in pg_get_functiondef('smarter_private.midway_referral_closed(uuid)'::regprocedure)) > 0 AND position('arena_phone_reminder' in pg_get_functiondef('smarter_private.on_auth_sign_in()'::regprocedure)) = 0
 
@@ -61,6 +65,7 @@ BEGIN
     ('smarter_private.notify_owner_on_referral_milestone(uuid,uuid)', 'f14a84509e86377451fc72fdab7da78e'),
     ('public.fn_club_referral_owner_overview(uuid)', '3f03489a1e92df20840ab0048fd2bce6'),
     ('public.fn_ca_promo_referral_status(uuid)', '23a85de9cc6871d15464ed501c9a67c2'),
+    ('public.fn_review_club_referral_agent_request(uuid,text,text)', 'e086d5545bab46df4202e12a5964d1e1'),
     ('public.fn_send_club_welcome_text(uuid,uuid,uuid,text,bigint,text)', 'dc87a812a3cd86d42cb37502b0044076'),
     ('public.ca_record_device_sighting(text)', '11a9f0a6ae005940eea2854731276bbe'),
     ('smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)', 'ae01c90014ffd4cbdc94a1ee3a3093ca')
@@ -829,6 +834,202 @@ BEGIN
     'claim', v_claim,
     'friends', v_friends);
 END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_review_club_referral_agent_request(p_request_id uuid, p_decision text, p_review_note text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid               uuid := (SELECT auth.uid());
+  v_req               record;
+  v_club              record;
+  v_settle_res        jsonb := NULL;
+  v_create_res        jsonb := NULL;
+  v_agent_id          uuid := NULL;
+  v_attached_count    integer := 0;
+  v_players           uuid[];
+BEGIN
+  IF NOT public.fn_caller_session_is_live() THEN
+    RAISE EXCEPTION 'SESSION_REVOKED: please sign in again before reviewing agent requests.' USING ERRCODE = '28000';
+  END IF;
+
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'code', 'unauthenticated', 'error', 'Sign in required.');
+  END IF;
+
+  IF p_request_id IS NULL OR p_decision NOT IN ('approved', 'declined') THEN
+    RETURN jsonb_build_object('success', false, 'code', 'invalid_args', 'error', 'Valid request ID and decision (approved or declined) are required.');
+  END IF;
+
+  SELECT * INTO v_req
+    FROM public.club_referral_agent_requests
+   WHERE id = p_request_id
+   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'code', 'request_not_found', 'error', 'Agent request not found.');
+  END IF;
+
+  IF v_req.status <> 'pending' THEN
+    RETURN jsonb_build_object('success', false, 'code', 'already_reviewed', 'error', 'This agent request has already been reviewed.', 'status', v_req.status);
+  END IF;
+
+  SELECT id, name, owner_id INTO v_club FROM public.clubs WHERE id = v_req.club_id;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'code', 'club_not_found', 'error', 'Club not found.');
+  END IF;
+
+  IF NOT (
+    v_club.owner_id = v_uid
+    OR EXISTS (
+      SELECT 1 FROM public.club_members cm
+       WHERE cm.club_id = v_req.club_id AND cm.user_id = v_uid
+         AND cm.status IN ('active', 'approved', 'automatic')
+         AND cm.role IN ('owner', 'co_owner', 'admin')
+    )
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'code', 'not_authorized', 'error', 'Only club owners and admins can review agent requests.');
+  END IF;
+
+  IF p_decision = 'declined' THEN
+    UPDATE public.club_referral_agent_requests
+       SET status = 'declined',
+           reviewed_by = v_uid,
+           reviewed_at = now(),
+           review_note = NULLIF(btrim(p_review_note), '')
+     WHERE id = p_request_id;
+
+    BEGIN
+      INSERT INTO public.notifications (
+        user_id, actor_id, type, title, message, action_url, link, data, read, is_read
+      ) VALUES (
+        v_req.user_id,
+        v_uid,
+        'agent_upgrade_declined',
+        '40% Agent Request Update',
+        'Your 40% Agent Request For ' || COALESCE(v_club.name, 'The Club') || ' Was Declined.'
+          || CASE WHEN NULLIF(btrim(p_review_note), '') IS NOT NULL THEN ' Note: ' || btrim(p_review_note) ELSE '' END,
+        '/hub/club-arena/clubs/' || v_req.club_id::text || '/promotions',
+        '/hub/club-arena/clubs/' || v_req.club_id::text || '/promotions',
+        jsonb_build_object('request_id', p_request_id, 'club_id', v_req.club_id, 'status', 'declined'),
+        false,
+        false
+      );
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'fn_review_club_referral_agent_request declined notify failed: %', SQLERRM;
+    END;
+
+    RETURN jsonb_build_object(
+      'success', true,
+      'request_id', p_request_id,
+      'status', 'declined'
+    );
+  END IF;
+
+  -- Approved path:
+  -- 1) Pre-promotion settlement so zero accrued 20% referral chips are stranded.
+  v_settle_res := smarter_private.settle_one_club_referrer_rake(
+    v_req.club_id, v_req.user_id, 'pre_promotion', v_uid
+  );
+
+  -- 2) Promote member to 40% Agent via canonical fn_create_agent (prepaid, 0 credit line).
+  SELECT id INTO v_agent_id
+    FROM public.agents
+   WHERE club_id = v_req.club_id AND user_id = v_req.user_id;
+
+  IF v_agent_id IS NULL THEN
+    v_create_res := public.fn_create_agent(
+      v_req.user_id,
+      v_req.club_id,
+      'agent',
+      NULL,
+      v_req.requested_commission_rate,
+      0.0000,
+      0,
+      true
+    );
+    IF NOT COALESCE((v_create_res ->> 'success')::boolean, false) THEN
+      RETURN jsonb_build_object(
+        'success', false,
+        'code', 'agent_create_failed',
+        'error', COALESCE(v_create_res ->> 'error', 'Could not promote player to agent.')
+      );
+    END IF;
+    SELECT id INTO v_agent_id
+      FROM public.agents
+     WHERE club_id = v_req.club_id AND user_id = v_req.user_id;
+  ELSE
+    UPDATE public.agents
+       SET status = 'active',
+           commission_rate = GREATEST(commission_rate, v_req.requested_commission_rate),
+           updated_at = now()
+     WHERE id = v_agent_id;
+  END IF;
+
+  -- 3) Every referred player still under the owner, or under nobody, moves to
+  -- the new Agent. APPROVAL_MOVES_THE_PLAYERS_20261224: a signup is placed under
+  -- the club owner, so "agent_id IS NULL" matched nobody, and agent_id holds a
+  -- user id, never agents.id. The one audited door for a move does it, in this
+  -- transaction: if a player cannot move, nothing here happened.
+  SELECT array_agg(cm.user_id ORDER BY cm.user_id) INTO v_players
+    FROM public.club_members cm
+   WHERE cm.club_id = v_req.club_id
+     AND cm.invited_by = v_req.user_id
+     AND cm.user_id <> v_req.user_id
+     AND (cm.agent_id IS NULL OR cm.agent_id = v_club.owner_id)
+     AND cm.role IN ('member', 'player')
+     AND public.fn_cashier_member_is_active(cm.club_id, cm.user_id);
+  IF cardinality(v_players) > 0 THEN
+    v_attached_count := (public.fn_reassign_club_members(
+      v_req.club_id, v_players, v_req.user_id, p_request_id, NULL) ->> 'moved')::integer;
+  END IF;
+
+  UPDATE public.club_referral_agent_requests
+     SET status = 'approved',
+         reviewed_by = v_uid,
+         reviewed_at = now(),
+         review_note = NULLIF(btrim(p_review_note), '')
+   WHERE id = p_request_id;
+
+  BEGIN
+    INSERT INTO public.notifications (
+      user_id, actor_id, type, title, message, action_url, link, data, read, is_read
+    ) VALUES (
+      v_req.user_id,
+      v_uid,
+      'agent_upgrade_approved',
+      'Welcome To 40% Agent Status!',
+      'Your 40% Agent Request For ' || COALESCE(v_club.name, 'The Club')
+        || ' Was Approved! ' || v_attached_count::text || ' Referred Players Were Attached Under You.',
+      '/hub/club-arena/clubs/' || v_req.club_id::text || '/agents',
+      '/hub/club-arena/clubs/' || v_req.club_id::text || '/agents',
+      jsonb_build_object(
+        'request_id', p_request_id,
+        'club_id', v_req.club_id,
+        'agent_id', v_agent_id,
+        'attached_players', v_attached_count,
+        'commission_rate', v_req.requested_commission_rate
+      ),
+      false,
+      false
+    );
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'fn_review_club_referral_agent_request approved notify failed: %', SQLERRM;
+  END;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'request_id', p_request_id,
+    'status', 'approved',
+    'agent_id', v_agent_id,
+    'attached_players', v_attached_count,
+    'pre_promotion_settled', COALESCE((v_settle_res ->> 'success')::boolean, false),
+    'pre_promotion_amount', COALESCE((v_settle_res ->> 'amount')::numeric, 0)
+  );
+END;
 $function$;
 
 CREATE OR REPLACE FUNCTION public.fn_send_club_welcome_text(p_club uuid, p_recipient uuid, p_sender uuid, p_content text, p_revision bigint, p_kind text)

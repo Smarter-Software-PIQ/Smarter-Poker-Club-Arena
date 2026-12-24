@@ -106,8 +106,9 @@ CREATE TABLE smarter_private.sp_real_humans(id uuid);
 CREATE TABLE ca_signup_promo_verified_phones(user_id uuid, verified_at timestamptz);
 CREATE TABLE union_clubs(union_id uuid, club_id uuid);
 CREATE TABLE clubs(id uuid PRIMARY KEY, name text, owner_id uuid);
-CREATE TABLE club_members(club_id uuid, user_id uuid, status text, role text, is_active boolean, invited_by uuid, agent_id uuid);
-CREATE TABLE agents(id uuid DEFAULT gen_random_uuid(), club_id uuid, user_id uuid, status text);
+CREATE TABLE club_members(club_id uuid, user_id uuid, status text, role text, is_active boolean, invited_by uuid,
+  agent_id uuid REFERENCES profiles(id), updated_at timestamptz);
+CREATE TABLE agents(id uuid DEFAULT gen_random_uuid(), club_id uuid, user_id uuid, status text, commission_rate numeric, updated_at timestamptz);
 CREATE TABLE sp_signup_welcome_back_awards(user_id uuid PRIMARY KEY, status text, amount numeric);
 CREATE TABLE club_invite_ticket_queue(user_id uuid, offer_type text, auto_payout_status text, auto_payout_transaction_id uuid);
 CREATE TABLE chip_transactions(to_user_id uuid, transaction_type text, amount numeric, is_reversed boolean);
@@ -133,7 +134,8 @@ CREATE TABLE anti_cheat_device_sightings(user_id uuid, device_id text, ip text);
 CREATE TABLE ca_club_rake_daily_user(club_id uuid, user_id uuid, hands bigint);
 CREATE TABLE tournament_players(user_id uuid, status text);
 CREATE TABLE club_referral_agent_requests(id uuid DEFAULT gen_random_uuid() PRIMARY KEY, club_id uuid, user_id uuid,
-  referral_count_at_request int, requested_commission_rate numeric, status text);
+  referral_count_at_request int, requested_commission_rate numeric, status text,
+  reviewed_by uuid, reviewed_at timestamptz, review_note text, created_at timestamptz DEFAULT now());
 CREATE UNIQUE INDEX one_pending ON club_referral_agent_requests(club_id,user_id) WHERE status='pending';
 CREATE TABLE club_referral_milestone_alerts(club_id uuid, referrer_id uuid, milestone_count int, owner_id uuid,
   verified_count_at_alert int, notification_id uuid, PRIMARY KEY(club_id,referrer_id,milestone_count));
@@ -145,10 +147,17 @@ CREATE TRIGGER mirror AFTER INSERT ON notifications FOR EACH ROW EXECUTE FUNCTIO
 CREATE FUNCTION fn_ca_is_fixture_account(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
 CREATE FUNCTION fn_caller_session_is_live() RETURNS boolean LANGUAGE sql AS $$SELECT true$$;
 CREATE FUNCTION fn_player_display_name(u uuid) RETURNS text LANGUAGE sql AS $$SELECT username FROM profiles WHERE id=u$$;
-CREATE FUNCTION fn_review_club_referral_agent_request(r uuid, d text, n text) RETURNS jsonb LANGUAGE plpgsql AS $$DECLARE x record; BEGIN
+CREATE FUNCTION smarter_private.settle_one_club_referrer_rake(uuid,uuid,text,uuid) RETURNS jsonb LANGUAGE sql AS $$SELECT '{{"success":true,"amount":0}}'::jsonb$$;
+CREATE FUNCTION fn_create_agent(u uuid,c uuid,r text,p uuid,cr numeric,rb numeric,cl numeric,pp boolean) RETURNS jsonb LANGUAGE plpgsql AS $$BEGIN
  IF (SELECT v FROM knobs WHERE k='refuse')='yes' THEN RETURN '{{"success":false,"error":"Refused"}}'; END IF;
- UPDATE club_referral_agent_requests SET status=d WHERE id=r RETURNING * INTO x; INSERT INTO agents(club_id,user_id,status) VALUES(x.club_id,x.user_id,'active');
- RETURN '{{"success":true}}'; END$$;
+ INSERT INTO agents(club_id,user_id,status,commission_rate) VALUES(c,u,'active',cr); UPDATE club_members SET role='agent' WHERE club_id=c AND user_id=u; RETURN '{{"success":true}}'; END$$;
+CREATE FUNCTION fn_cashier_member_is_active(c uuid,u uuid) RETURNS boolean LANGUAGE sql AS $$SELECT EXISTS(SELECT 1 FROM club_members WHERE club_id=c AND user_id=u AND status='active')$$;
+CREATE TABLE moves(op uuid PRIMARY KEY, n int);
+-- The audited door's own contract: agents only, a user id in agent_id, one operation once.
+CREATE FUNCTION fn_reassign_club_members(c uuid,m uuid[],a uuid,op uuid,x uuid) RETURNS jsonb LANGUAGE plpgsql AS $$BEGIN
+ IF NOT EXISTS(SELECT 1 FROM agents WHERE club_id=c AND user_id=a AND status='active') THEN RAISE EXCEPTION 'agent_not_active_in_club'; END IF;
+ UPDATE club_members SET agent_id=a WHERE club_id=c AND user_id=ANY(m); INSERT INTO moves VALUES(op,cardinality(m));
+ RETURN jsonb_build_object('success',true,'moved',cardinality(m)); END$$;
 CREATE FUNCTION smarter_private.users_share_verified_phone(uuid,uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
 CREATE FUNCTION smarter_private.user_email_and_phone_verified(u uuid) RETURNS TABLE(phone_verified boolean,email_verified boolean,fully_verified boolean)
  LANGUAGE sql AS $$SELECT p.phone_verified,p.email_verified,p.phone_verified AND p.email_verified FROM profiles p WHERE p.id=u$$;
@@ -189,7 +198,8 @@ try:
         'smarter_private.referral_quality', 'smarter_private.referral_four_plus_players',
         'smarter_private.signup_promo_summary', 'smarter_private.notify_owner_referral_rewards_held',
         'smarter_private.midway_referral_closed', 'smarter_private.midway_referral_settle_friend',
-        'smarter_private.notify_owner_on_referral_milestone', 'public.fn_promote_referrer_to_agent'))
+        'smarter_private.notify_owner_on_referral_milestone', 'public.fn_promote_referrer_to_agent',
+        'public.fn_review_club_referral_agent_request'))
       + latest('smarter_private.midway_referral_settle_inviter'))
 
     # 1. The break. drahma86, 2026-12-24 04:04:31.
@@ -290,7 +300,15 @@ try:
     check('a refused promotion leaves no request behind', promote(BOSS, INVITER) == 'false'
           and q('SELECT count(*) FROM club_referral_agent_requests') == '0')
     q("UPDATE knobs SET v='no' WHERE k='refuse'")
+    # A signup is placed under the owner. One friend already has another agent.
+    other = player(DEC)
+    q(f"UPDATE club_members SET agent_id='{BOSS}' WHERE invited_by='{INVITER}';"
+      f"UPDATE club_members SET agent_id='{other}' WHERE user_id='{friends[12]}'")
     check('the owner promotes in one step', promote(BOSS, INVITER) == 'true')
+    check('every referred player still under the owner moves to the new agent', q(
+        f"SELECT count(*) FROM club_members WHERE agent_id='{INVITER}'") == '12')
+    check('a player who already has another agent is left alone', q(
+        f"SELECT agent_id FROM club_members WHERE user_id='{friends[12]}'") == other)
     check('and the player leaves the list', q(f"SELECT smarter_private.referral_four_plus_players('{CLUB}')") == '[]')
     owed = q(f"SELECT x->>'free_chips_owed' FROM smarter_private.signup_promo_summary('{CLUB}') x")
     open_app(*q('SELECT id FROM profiles').splitlines())
