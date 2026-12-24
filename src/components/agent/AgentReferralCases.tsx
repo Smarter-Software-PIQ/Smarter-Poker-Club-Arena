@@ -12,9 +12,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  approveReferralAgent,
+  getClubGrowthOverview,
   getClubReferralOwnerOverview,
-  promoteReferrerToAgent,
   reviewClubReferralAgentRequest,
+  type ClubGrowthOverview,
   type ClubReferralOwnerOverview,
 } from '../../services/ClubReferralRakeService';
 import { avatarService } from '../../services/AvatarService';
@@ -22,7 +24,18 @@ import { getAvatarWithFallback, handleAvatarImageError } from '../../utils/avata
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { compactChips } from '../../utils/format';
 import { ArenaReadings, ArenaState, type ArenaReading } from '../ops/ArenaOps';
+import { AgentGrowthCases } from './AgentGrowthCases';
 import './AgentReferralCases.css';
+
+const RATES = [30, 35, 40];
+const DEFAULT_RATE = 40;
+
+/** 1 to 70, at most two decimals: what the database accepts. Null is not a percentage. */
+function percentOf(typed: string): number | null {
+  if (!/^\d{1,2}(\.\d{1,2})?$/.test(typed.trim())) return null;
+  const value = Number(typed);
+  return value >= 1 && value <= 70 ? value : null;
+}
 
 interface Referrer {
   userId: string;
@@ -101,6 +114,9 @@ interface Props {
 
 export function AgentReferralCases({ clubId, agentUserIds = [], onApproved }: Props) {
   const [overview, setOverview] = useState<ClubReferralOwnerOverview | null>(null);
+  const [growth, setGrowth] = useState<ClubGrowthOverview | null>(null);
+  /** What the owner picked for a player: one of the keys, or typed. */
+  const [rates, setRates] = useState<Record<string, { typed: string; other: boolean }>>({});
   const [portraits, setPortraits] = useState<Map<string, string>>(new Map());
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [club, setClub] = useState<string | null>(null);
@@ -113,12 +129,15 @@ export function AgentReferralCases({ clubId, agentUserIds = [], onApproved }: Pr
     const turn = ++latest.current;
     // The route may carry a club's name; the database answers only to its id.
     const id = await resolveClubUUID(clubId).catch(() => null);
-    const next = id ? await getClubReferralOwnerOverview(id) : null;
+    const [next, grown] = id
+      ? await Promise.all([getClubReferralOwnerOverview(id), getClubGrowthOverview(id)])
+      : [null, null];
     if (turn !== latest.current) return;
     setClub(id);
     setState(next ? 'ready' : 'error');
     if (!next) return;
     setOverview(next);
+    setGrowth(grown);
     const faces = await avatarService.getUserAvatars(referrersOf(next).map((p) => p.userId));
     if (turn === latest.current) setPortraits(faces);
   }, [clubId]);
@@ -132,8 +151,21 @@ export function AgentReferralCases({ clubId, agentUserIds = [], onApproved }: Pr
 
   const isAgent = (player: Referrer) => agentUserIds.includes(player.userId);
 
+  const rateOf = (userId: string) => rates[userId] ?? { typed: String(DEFAULT_RATE), other: false };
+  const pick = (userId: string, typed: string, other: boolean) => {
+    // A changed percentage is a new decision: the first tap no longer counts.
+    setConfirming(null);
+    setRates((r) => ({ ...r, [userId]: { typed, other } }));
+  };
+
   const act = async (player: Referrer, approve: boolean) => {
     if (busy || !club) return;
+    // An agent keeps the percentage they have; the database ignores this one.
+    const percent = isAgent(player) ? DEFAULT_RATE : percentOf(rateOf(player.userId).typed);
+    if (approve && percent === null) {
+      setResult({ ok: false, text: 'Choose A Percentage From 1 To 70.' });
+      return;
+    }
     const key = `${approve ? 'approve' : 'decline'}:${player.userId}`;
     if (confirming !== key) {
       setConfirming(key);
@@ -142,9 +174,9 @@ export function AgentReferralCases({ clubId, agentUserIds = [], onApproved }: Pr
     setConfirming(null);
     setBusy(player.userId);
     setResult(null);
-    const res = player.requestId
-      ? await reviewClubReferralAgentRequest(player.requestId, approve ? 'approved' : 'declined')
-      : await promoteReferrerToAgent(club, player.userId);
+    const res = approve
+      ? await approveReferralAgent(club, player.userId, Number(((percent ?? 0) / 100).toFixed(4)))
+      : await reviewClubReferralAgentRequest(player.requestId ?? '', 'declined');
     setBusy(null);
     if (!res.success) {
       setResult({ ok: false, text: res.error || 'That Did Not Go Through. Try Again.' });
@@ -152,11 +184,12 @@ export function AgentReferralCases({ clubId, agentUserIds = [], onApproved }: Pr
     }
     setResult({
       ok: true,
-      text: approve
-        ? isAgent(player)
-          ? `${res.attachedPlayers ?? 0} Players Moved Under ${player.name}. Their Percentage Did Not Change.`
-          : `${player.name} Is Now A 40% Agent With ${res.attachedPlayers ?? 0} Players.`
-        : `${player.name}'s Request Was Declined.`,
+      text:
+        'attachedPlayers' in res && approve
+          ? isAgent(player)
+            ? `${res.attachedPlayers ?? 0} Players Moved Under ${player.name}. Their Percentage Did Not Change.`
+            : `${player.name} Is Now A ${percent}% Agent With ${res.attachedPlayers ?? 0} Players.`
+          : `${player.name}'s Request Was Declined.`,
     });
     if (approve) onApproved?.();
     await load();
@@ -217,6 +250,8 @@ export function AgentReferralCases({ clubId, agentUserIds = [], onApproved }: Pr
           <ul className="arena-ops-rows arena-ops-rows--single">
             {players.map((p) => {
               const working = busy === p.userId;
+              const chosen = rateOf(p.userId);
+              const percent = percentOf(chosen.typed);
               return (
                 <li key={p.userId} className="arena-ledger-row agent-ref__row">
                   <div className="agent-ref__who">
@@ -235,12 +270,52 @@ export function AgentReferralCases({ clubId, agentUserIds = [], onApproved }: Pr
                         {isAgent(p)
                           ? 'Already An Agent, Players Not Moved Yet'
                           : p.requestId
-                            ? 'Asked To Be A 40% Agent'
+                            ? 'Asked To Be An Agent'
                             : 'Has Not Asked Yet'}
                       </small>
                     </span>
                   </div>
                   <ArenaReadings readings={readingsOf(p)} label={`${p.name} Referrals`} />
+                  {!isAgent(p) && (
+                    <>
+                      <div
+                        className="arena-switch arena-ops-keys agent-ref__rates"
+                        role="group"
+                        aria-label={`Percentage For ${p.name}`}
+                      >
+                        {RATES.map((rate) => (
+                          <button
+                            key={rate}
+                            type="button"
+                            disabled={busy !== null}
+                            aria-pressed={!chosen.other && chosen.typed === String(rate)}
+                            onClick={() => pick(p.userId, String(rate), false)}
+                          >
+                            {rate}%
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          disabled={busy !== null}
+                          aria-pressed={chosen.other}
+                          onClick={() => pick(p.userId, '', true)}
+                        >
+                          Other
+                        </button>
+                      </div>
+                      {chosen.other && (
+                        <input
+                          className="arena-ops-well"
+                          inputMode="decimal"
+                          maxLength={5}
+                          placeholder="1 To 70"
+                          aria-label={`Other Percentage For ${p.name}`}
+                          value={chosen.typed}
+                          onChange={(e) => pick(p.userId, e.target.value, true)}
+                        />
+                      )}
+                    </>
+                  )}
                   <div className="arena-switch arena-ops-keys arena-ops-primary">
                     <button
                       type="button"
@@ -253,9 +328,9 @@ export function AgentReferralCases({ clubId, agentUserIds = [], onApproved }: Pr
                           ? 'Tap Again To Confirm'
                           : isAgent(p)
                             ? 'Move Their Players'
-                            : p.requestId
-                              ? 'Approve 40% Agent'
-                              : 'Make 40% Agent'}
+                            : percent === null
+                              ? 'Choose A Percentage'
+                              : `${p.requestId ? 'Approve' : 'Make'} ${percent}% Agent`}
                     </button>
                     {/* Any role, any percentage, rakeback and credit: the player page. */}
                     <Link to={`/clubs/${clubId}/members/${p.userId}`}>Role And Percentage</Link>
@@ -278,7 +353,26 @@ export function AgentReferralCases({ clubId, agentUserIds = [], onApproved }: Pr
             })}
           </ul>
         )}
+        {players.some((p) => !isAgent(p)) && (
+          <p className="arena-ops-copy">
+            An Agent Earns Commission Instead Of The 20% Referral Share And The 10 Chip Referral
+            Reward. An Approval Can Be Undone For 24 Hours.
+          </p>
+        )}
       </section>
+
+      {growth && club && (
+        <AgentGrowthCases
+          clubId={clubId}
+          clubUuid={club}
+          growth={growth}
+          vipDollarSignups={promo?.vipDollarSignups ?? 0}
+          onChanged={() => {
+            onApproved?.();
+            void load();
+          }}
+        />
+      )}
 
       <section className="arena-case arena-ops-case" aria-label="Monday Referral Payout">
         <h2 className="arena-section-title">
@@ -313,7 +407,7 @@ export function AgentReferralCases({ clubId, agentUserIds = [], onApproved }: Pr
         )}
       </section>
 
-      {promo && promo.decemberSignups > 0 && (
+      {!growth && promo && promo.decemberSignups > 0 && (
         <section className="arena-case arena-ops-case" aria-label="December Signups">
           <h2 className="arena-section-title">
             December Signups<small>Dec 23 To 31</small>

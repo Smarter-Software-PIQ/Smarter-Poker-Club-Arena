@@ -577,15 +577,17 @@ export async function getClubReferralOwnerOverview(
   }
 }
 
-/** The owner promotes a player from the 4+ list to a 40% Agent in one step. */
-export async function promoteReferrerToAgent(
+/** Approve a player as an Agent at the percentage the owner picked, asked or not. */
+export async function approveReferralAgent(
   clubId: string,
-  userId: string
+  userId: string,
+  commissionRate: number
 ): Promise<{ success: boolean; attachedPlayers: number; error?: string }> {
   try {
-    const { data, error } = await supabase.rpc('fn_promote_referrer_to_agent', {
+    const { data, error } = await supabase.rpc('fn_approve_referral_agent', {
       p_club_id: clubId,
       p_user_id: userId,
+      p_commission_rate: commissionRate,
     });
     if (error) throw error;
     const raw = (data ?? {}) as Record<string, unknown>;
@@ -595,12 +597,114 @@ export async function promoteReferrerToAgent(
       error: typeof raw.error === 'string' ? raw.error : undefined,
     };
   } catch (err) {
-    reportError(err, 'ClubReferralRakeService.promote_referrer');
+    reportError(err, 'ClubReferralRakeService.approve_referral_agent');
     return {
       success: false,
       attachedPlayers: 0,
-      error: 'Could Not Promote That Player. Try Again.',
+      error: 'Could Not Approve That Player. Try Again.',
     };
+  }
+}
+
+/** Put a mis-tapped approval back, whole, inside 24 hours. */
+export async function undoReferralAgent(
+  clubId: string,
+  userId: string
+): Promise<{ success: boolean; movedBack: number; error?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('fn_undo_referral_agent', {
+      p_club_id: clubId,
+      p_user_id: userId,
+    });
+    if (error) throw error;
+    const raw = (data ?? {}) as Record<string, unknown>;
+    return {
+      success: raw.success === true,
+      movedBack: toNumber(raw.moved_back),
+      error: typeof raw.error === 'string' ? raw.error : undefined,
+    };
+  } catch (err) {
+    reportError(err, 'ClubReferralRakeService.undo_referral_agent');
+    return { success: false, movedBack: 0, error: 'Could Not Undo That Approval. Try Again.' };
+  }
+}
+
+export interface GrowthPlayer {
+  userId: string;
+  name: string;
+  /** Joined, or for a player who is owed chips, owed since. */
+  since: string;
+  phoneVerified: boolean;
+  emailVerified: boolean;
+  invitedBy: string | null;
+}
+
+export interface NewAgentProgress {
+  userId: string;
+  name: string;
+  approvedAt: string;
+  commissionRate: number;
+  canUndo: boolean;
+  players: number;
+  activePlayers: number;
+  rake: number;
+  newSignups: number;
+}
+
+export interface ClubGrowthOverview {
+  unverified: GrowthPlayer[];
+  unverifiedCount: number;
+  owed: GrowthPlayer[];
+  funnel: { signedUp: number; verified: number; paid: number; played: number; cameBack: number };
+  newAgents: NewAgentProgress[];
+}
+
+const rows = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
+
+const growthPlayer = (raw: Record<string, unknown>): GrowthPlayer => ({
+  userId: String(raw.user_id ?? ''),
+  name: String(raw.username ?? 'Player'),
+  since: String(raw.owed_since ?? raw.joined_at ?? ''),
+  phoneVerified: raw.phone_verified === undefined || raw.phone_verified === true,
+  emailVerified: raw.email_verified === undefined || raw.email_verified === true,
+  invitedBy: typeof raw.invited_by === 'string' ? raw.invited_by : null,
+});
+
+/** Null when it could not be read: the page then shows what it always did. */
+export async function getClubGrowthOverview(clubId: string): Promise<ClubGrowthOverview | null> {
+  try {
+    const { data, error } = await supabase.rpc('fn_club_growth_overview', { p_club_id: clubId });
+    if (error) throw error;
+    const raw = (data ?? {}) as Record<string, unknown>;
+    if (raw.success !== true) return null;
+    const funnel = (raw.funnel ?? {}) as Record<string, unknown>;
+    return {
+      unverified: rows(raw.unverified).map(growthPlayer),
+      unverifiedCount: toNumber(raw.unverified_count),
+      owed: rows(raw.owed).map(growthPlayer),
+      funnel: {
+        signedUp: toNumber(funnel.signed_up),
+        verified: toNumber(funnel.verified),
+        paid: toNumber(funnel.paid),
+        played: toNumber(funnel.played),
+        cameBack: toNumber(funnel.came_back),
+      },
+      newAgents: rows(raw.new_agents).map((a) => ({
+        userId: String(a.user_id ?? ''),
+        name: String(a.username ?? 'Player'),
+        approvedAt: String(a.approved_at ?? ''),
+        commissionRate: toNumber(a.commission_rate),
+        canUndo: a.can_undo === true,
+        players: toNumber(a.players),
+        activePlayers: toNumber(a.active_players),
+        rake: toNumber(a.rake),
+        newSignups: toNumber(a.new_signups),
+      })),
+    };
+  } catch (err) {
+    reportError(err, 'ClubReferralRakeService.growth_overview');
+    return null;
   }
 }
 

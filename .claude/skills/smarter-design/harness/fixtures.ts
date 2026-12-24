@@ -257,6 +257,40 @@ export const rpcFixtures: Record<string, unknown> = {
     },
     upcoming_payouts: [],
   },
+  /* Agent Management: signups, owed chips and new agents (AgentGrowthCases). */
+  fn_club_growth_overview: {
+    success: true,
+    unverified_count: 22,
+    unverified: ['LuckyLou', 'TurnQueen', 'BigBlindBen', 'SetMiner', 'FoldedAces', 'RiverQ'].map(
+      (username, i) => ({
+        user_id: `unverified-${i}`,
+        username,
+        joined_at: now,
+        phone_verified: i % 3 === 1,
+        email_verified: i % 3 === 2,
+        invited_by: i % 2 === 0 ? 'Megannicole' : null,
+      })
+    ),
+    owed: ['PocketRockets', 'CheckRaise'].map((username, i) => ({
+      user_id: `owed-${i}`,
+      username,
+      owed_since: '2026-12-23T18:00:00Z',
+    })),
+    funnel: { signed_up: 89, verified: 67, paid: 55, played: 41, came_back: 19 },
+    new_agents: [
+      {
+        user_id: 'agent-new-1',
+        username: 'StackBuilder',
+        approved_at: '2026-12-24T12:00:00Z',
+        commission_rate: 0.35,
+        can_undo: true,
+        players: 24,
+        active_players: 11,
+        rake: 182.4,
+        new_signups: 3,
+      },
+    ],
+  },
   /* The player's own profile (Profile page, batch P5). */
   get_my_full_profile: [
     {
