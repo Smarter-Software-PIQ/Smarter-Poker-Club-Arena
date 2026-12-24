@@ -24,8 +24,12 @@ export function pinnedByTheContract(contract: string) {
   for (const list of contract.matchAll(/tgname\s+IN\s*\(([^)]*)\)/g))
     for (const name of list[1].matchAll(/'([a-z0-9_]+)'/g)) triggers.add(name[1]);
   for (const one of contract.matchAll(/tgname\s*=\s*'([a-z0-9_]+)'/g)) triggers.add(one[1]);
+  // Pinned by hash, or (since 2026-12-24) by text the contract looks for in the body.
   const functions = new Set(
-    [...contract.matchAll(/'signature',\s*'public\.([a-z0-9_]+)\(/g)].map((m) => m[1])
+    [
+      ...contract.matchAll(/'signature',\s*'public\.([a-z0-9_]+)\(/g),
+      ...contract.matchAll(/oid\s*=\s*to_regprocedure\('public\.([a-z0-9_]+)\(/g),
+    ].map((m) => m[1])
   );
   return { policies, triggers, functions };
 }
@@ -57,6 +61,8 @@ describe('a migration that changes a cashier pin names itself in the contract', 
     expect(pins.policies.has('agents_cashier_scoped_read')).toBe(true);
     expect(pins.triggers.size).toBeGreaterThanOrEqual(7);
     expect(pins.functions.size).toBeGreaterThanOrEqual(80);
+    // Pinned by its text, not by a hash: how 20261224141921 went unnoticed.
+    expect(pins.functions.has('fn_ca_promo_play_through_on_exit')).toBe(true);
   });
 
   it('every governed migration that redefines a pinned object is named in the contract', () => {
