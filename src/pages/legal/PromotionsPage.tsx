@@ -74,8 +74,8 @@ const SECTIONS: LegalDocumentSection[] = [
         </ul>
         <p>
           All Freeroll And Free Buy Winnings (Prizes, Bounties, And Satellite Awards) And
-          Promo-Funded Leaderboard Awards Are Credited As Promo Chips Subject To The 2x Profit And
-          4x Principal Play-Through Requirements. Review The Full{' '}
+          Promo-Funded Leaderboard Awards Are Credited As Promo Chips Subject To The 4x All-Promo
+          And 2x Profit Play-Through Requirements. Review The Full{' '}
           <Link to="/legal/tos#promo-play-through">Promo Play Through Rules</Link>.
         </p>
         <p>
@@ -93,8 +93,8 @@ const SECTIONS: LegalDocumentSection[] = [
         <p>{PROMO_PLAY_THROUGH_TERMS}</p>
         <p>
           All Freeroll And Free Buy Winnings (Prizes, Bounties, And Satellite Awards) And
-          Promo-Funded Leaderboard Awards Are Issued As Promo Chips Subject To These Same 2x Profit
-          And 4x Principal Play-Through Requirements.
+          Promo-Funded Leaderboard Awards Are Issued As Promo Chips Subject To These Same 4x
+          All-Promo And 2x Profit Play-Through Requirements.
         </p>
         <p>
           See Also{' '}
