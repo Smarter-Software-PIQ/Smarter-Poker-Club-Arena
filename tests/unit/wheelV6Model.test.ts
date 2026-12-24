@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { wheelV6MainWeights, WHEEL_V6_WEIGHTS } from '../../src/utils/wheelV6Model';
-import { wheelV4UpgradeWeights } from '../../src/utils/wheelFairness';
+import { wheelV6MainWeights, WHEEL_V6_WEIGHTS } from '../helpers/wheelDraw/wheelV6Model';
+import { wheelV4UpgradeWeights } from '../helpers/wheelDraw/receiptFairness';
 import type { WheelPreviousOutcome } from '../../src/services/DiamondWheelService';
 const names = ['plinko', 'crash', 'crossing', 'mines'] as const;
 const ords = [1, 4, 7, 10];
@@ -57,7 +57,7 @@ describe('contract 6 keeps one in four actual games and moves only the non-game 
 });
 describe('contract 6 leaves contract 5 byte for byte', () => {
   it('publishes the trimmed row and keeps the contract 5 row', async () => {
-    const { WHEEL_V5_WEIGHTS } = await import('../../src/utils/wheelV5Model');
+    const { WHEEL_V5_WEIGHTS } = await import('../helpers/wheelDraw/wheelV5Model');
     expect([...WHEEL_V6_WEIGHTS]).toEqual([
       6050, 24909, 15853, 6050, 1753, 15850, 6050, 350, 15851, 6050, 234, 1000,
     ]);
