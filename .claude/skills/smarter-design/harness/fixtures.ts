@@ -367,8 +367,6 @@ export const rpcFixtures: Record<string, unknown> = {
   get_my_full_profile: [
     {
       id: ownerId,
-      club_arena_tos_accepted_at: '2026-11-20T00:00:00Z',
-      club_arena_tos_revision: '2099-01-01-0000000000000000',
       username: 'KingDan',
       alias: 'KingDan',
       display_name: 'Dan',
@@ -928,20 +926,6 @@ export const fixtures = {
       { id: 'fr-1', user_id: 'member-02', friend_id: 'member-01', status: 'accepted' },
       { id: 'fr-2', user_id: 'member-03', friend_id: 'member-04', status: 'accepted' },
     ],
-    training_user_achievements: [
-      {
-        id: 'ach-1',
-        user_id: 'member-01',
-        achievement_id: 'royal_flush_master',
-        unlocked_at: new Date(Date.now() - 12 * 60_000).toISOString(),
-      },
-      {
-        id: 'ach-2',
-        user_id: 'member-02',
-        achievement_id: 'sunday_major_finalist',
-        unlocked_at: new Date(Date.now() - 48 * 60_000).toISOString(),
-      },
-    ],
     user_daily_challenges: [
       {
         id: 'udc-1',
@@ -999,6 +983,18 @@ export const fixtures = {
     ],
     training_user_achievements: [
       {
+        id: 'ach-1',
+        user_id: 'member-01',
+        achievement_id: 'royal_flush_master',
+        unlocked_at: new Date(Date.now() - 12 * 60_000).toISOString(),
+      },
+      {
+        id: 'ach-2',
+        user_id: 'member-02',
+        achievement_id: 'sunday_major_finalist',
+        unlocked_at: new Date(Date.now() - 48 * 60_000).toISOString(),
+      },
+      {
         id: 'a1',
         user_id: ownerId,
         achievement_id: 'royal_flush',
@@ -1029,7 +1025,6 @@ export const fixtures = {
         arena_avatar_url: '/avatars/table/free_samurai@2x.webp',
         club_arena_tos_accepted_at: '2026-11-20T00:00:00Z',
         // Dated ahead, so new terms never cover the page being photographed.
-        club_arena_tos_revision: '2099-01-01-0000000000000000',
         /* Read from the app, so a new revision never puts the terms over every shot. */
         club_arena_tos_revision: TERMS_REVISION,
       },

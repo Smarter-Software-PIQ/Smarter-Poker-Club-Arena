@@ -45,5 +45,7 @@ describe('the promo pages wear no gold', () => {
     const source = readFileSync(join(process.cwd(), file), 'utf8');
     expect(golds(source)).toEqual([]);
     expect(source).not.toMatch(/var\(--realism-gold/);
+    // The console's gold ink is asked for by name, so no hex shows it.
+    expect(source).not.toMatch(/sc-ink--gold|(?:pill|ink|pillInk)[:=]\s*["']gold["']/);
   });
 });
