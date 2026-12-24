@@ -17,3 +17,7 @@ Archive woowoo-48h-audit-01BNteGYgf repairs/EMERG/STAB-DEFENCE-5.md. Development
 ## Rollback
 
 Clear the switch row (the release default is off). The two river rules then price the population curve for every opponent, as before.
+
+## Off Status
+
+- Off status: needs a test. It does nothing alone; graded inside the river bet package named in omahaRiverFirstToActBetIsPriced.

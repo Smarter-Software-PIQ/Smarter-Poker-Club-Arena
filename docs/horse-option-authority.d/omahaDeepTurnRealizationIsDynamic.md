@@ -37,3 +37,7 @@ Inside `HorseOmahaFacingBetEv.ts` and `HorseLogic.ts` (`omahaFacingBetEvCount`),
 ## Tests
 
 `server/src/engine/anOmahaWave2AdaptationIsPriced.law.test.ts`, `server/src/engine/anOmahaWave2AdaptationIsFast.law.test.ts`, `server/src/engine/HorseOmahaBetReadModeSplit.law.test.ts`.
+
+## Off Status
+
+- Off status: needs a test. A replay over enough deep out-of-position turns. 0 changes in its 3-day slice.

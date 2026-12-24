@@ -77,3 +77,7 @@ The audit judges verdicts without a prize model (verdict-only; it declares no EV
 ## Tests
 
 `server/src/engine/aHoldemTournamentPrizePressureIsPricedPerDecision.law.test.ts` (removing the forced bets to the next pay jump fails it; removing the entry-open rule fails it: proven), `server/src/engine/aHoldemTournamentPrizePressureIsPricedPerDecisionIsFast.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. Its one held-out grade (2026-12-13) was NOT MET. It is also under the owner's preflop range hold.

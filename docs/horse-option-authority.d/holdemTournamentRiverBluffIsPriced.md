@@ -109,3 +109,7 @@ With no record his fold to a bet is the bettor's break-even, so a pure bluff is 
 ## Replay
 
 - Replay: NOT RUN (the committed scorer has no adapter for the tournament hand audit decisions.csv; the lane harness trc.mjs result is recorded in Grades)
+
+## Off Status
+
+- Off status: needs a test. Bet against check on fresh NLH tournament rivers with a person, priced on prize money. The league read +6.86 +/- 2.64 and +8.48 +/- 2.17 bb/100 heads-up.

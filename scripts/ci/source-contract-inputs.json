@@ -44,10 +44,10 @@
         "server/Dockerfile"
       ],
       "declarationFiles": {
-        "tests/operations/engine-main-profile.test.mjs": "d4c99acdc5771e9d2a1ba031e9f4f7f4564876e16724edee77a11c94eae868c3",
-        "scripts/ci/profile-engine-main-thread.mjs": "ef2370af5e578760c4bffd3e39e6241a20f9a8d1ca0d36d8ad98d76c68684b0c",
+        "tests/operations/engine-main-profile.test.mjs": "8544e234083f6ab58d3fc6fecfa1c0ae7bb49bec5c53afb4f1b73738a2ad996c",
+        "scripts/ci/profile-engine-main-thread.mjs": "dad644db86b6e4a883cf572f452771c440750772edbdc3ca32c4d69a8c5c793f",
         "tests/fixtures/engine-native-fault/qualify.py": "569edba6d2c6c8144a4f45b3b27b03760cb4d76f3f188f5cdba01c1c81e15191",
-        "tests/fixtures/engine-native-fault/qualify_host_unit.py": "85bb680c8bd3d584ed42f2a44f854fd884eb097f9ef8986b3e243cf35e37b510"
+        "tests/fixtures/engine-native-fault/qualify_host_unit.py": "77a31489276ef4274763a6b06bccf6121fe36ddc27eb9bd0ee3c6917c6d5f637"
       },
       "replacement": null,
       "observedSeconds": null,
@@ -69,10 +69,10 @@
         "server/Dockerfile"
       ],
       "declarationFiles": {
-        "tests/operations/native-fault-observation.test.mjs": "2d1ac7a32c4c24eddeeec3963f72a9b435905c9795625c239151f227556bec9d",
-        "scripts/ci/native-fault-observation.py": "020c6c74be9e6942feadb2b9b3eca80db41f8af1515deaa48f9b8ba5d6d76a72",
+        "tests/operations/native-fault-observation.test.mjs": "8f255d6085f00d6a216faf88892b6b3a8c07f632e663037f564ab1e6ccc4ad45",
+        "scripts/ci/native-fault-observation.py": "ac32baccc424d2c3737cbfa2b50be71e0e0ee28641915c3c57e4640a0737d2a9",
         "tests/fixtures/engine-native-fault/qualify.py": "569edba6d2c6c8144a4f45b3b27b03760cb4d76f3f188f5cdba01c1c81e15191",
-        "tests/fixtures/engine-native-fault/qualify_host_unit.py": "85bb680c8bd3d584ed42f2a44f854fd884eb097f9ef8986b3e243cf35e37b510"
+        "tests/fixtures/engine-native-fault/qualify_host_unit.py": "77a31489276ef4274763a6b06bccf6121fe36ddc27eb9bd0ee3c6917c6d5f637"
       },
       "replacement": null,
       "observedSeconds": null,

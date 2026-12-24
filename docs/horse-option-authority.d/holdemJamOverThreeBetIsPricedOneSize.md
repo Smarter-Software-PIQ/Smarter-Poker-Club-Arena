@@ -50,3 +50,7 @@ Real decisions of 2026-11-24 17:00Z to 2026-12-08 17:00Z, every recorded Horse p
 ## What Would Be Needed To Turn It On
 
 The owner lifting the preflop range hold for it by name; arm 1 replaced by a priced decision; bars written and hashed before a grade; one grade per game mode on the exact code; an audited-decision replay row per mode; a `- Graded-Code:` line. None of these exists.
+
+## Off Status
+
+- Off status: owner hold. Owner preflop range hold: changes a preflop range: held until the owner lifts it by name.

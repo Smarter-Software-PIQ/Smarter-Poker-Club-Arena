@@ -875,6 +875,7 @@ export function seatsOnHostFrom(
  * A waiting person outranks the shape of the floor, every time.
  */
 export function hostAllowsNewBody(opts: {
+  isLightningStarter?: boolean;
   hostId: string;
   horseId: string;
   caps: ReadonlyMap<string, number>;
@@ -882,7 +883,8 @@ export function hostAllowsNewBody(opts: {
   humanNeedsRescue: boolean;
   /** Seats held on each host (seatsOnHostFrom), with the ceilings from
    *  stableHandHostSeatCeilings. A host at its seat ceiling takes no new
-   *  seat at all, not even a second table for a body already counted. */
+   *  seat at all, not even a second table for a body already counted,
+   *  unless seeding a prioritized Lightning feeder starter pool. */
   seatsOnHost?: ReadonlyMap<string, number>;
   seatCeilings?: ReadonlyMap<string, number>;
 }): boolean {
@@ -891,13 +893,14 @@ export function hostAllowsNewBody(opts: {
   if (cap === undefined) return true;
   const ceiling = opts.seatCeilings?.get(opts.hostId);
   if (
+    !opts.isLightningStarter &&
     ceiling !== undefined &&
     opts.seatsOnHost &&
     (opts.seatsOnHost.get(opts.hostId) ?? 0) >= ceiling
   )
     return false;
   const live = opts.bodiesOnHost.get(opts.hostId);
-  if (live?.has(opts.horseId)) return true;
+  if (live?.has(opts.horseId) || opts.isLightningStarter) return true;
   return (live?.size ?? 0) < cap;
 }
 

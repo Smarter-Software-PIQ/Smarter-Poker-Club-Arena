@@ -375,7 +375,7 @@ export function isMarketplaceItemOwned(item: MarketplaceItem, entitlements: Enti
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v);
 
-export type MarketplacePurchaseChannel = 'vip-diamonds' | 'vip-card' | 'diamond-package-card';
+export type MarketplacePurchaseChannel = 'vip-card' | 'diamond-package-card';
 
 /**
  * A stable browser-session scope owns at most one unresolved request for an
@@ -561,7 +561,7 @@ const FALLBACK_DIAMOND_PACKAGES: DiamondPackage[] = [
 /* ═══ VIP membership plans : mirrors VIP_MEMBERSHIP in WH diamondStoreData.js ═══ */
 
 export interface VipPlan {
-  /** key sent to /api/store/purchase-vip-with-diamonds */
+  /** The term's key: 'monthly' | 'yearly' | 'lifetime'. */
   planKey: 'monthly' | 'yearly' | 'lifetime' | null;
   /**
    * Plan id sent to create-checkout-session for Stripe. A non-null value only
@@ -572,13 +572,18 @@ export interface VipPlan {
   checkoutPlan: string | null;
   /** Server gate for terms whose complete card lifecycle is published. */
   cardCheckoutReady: boolean;
-  /** Server gate for terms whose Diamond debit and membership grant are published. */
+  /**
+   * Still sent by the World Hub catalog and still type-checked, but READ BY
+   * NOTHING: VIP is bought with money only (Dan, 2026-12-22). No surface may
+   * offer a Diamond payment for VIP whatever this says, so the catalog is
+   * accepted with either value. tests/vip-is-bought-with-money-only.law.test.ts.
+   */
   diamondCheckoutReady: boolean;
   id: string;
   name: string;
   period: string;
   priceUsd: number | null;
-  /** diamond price. Stripe plans: 100 diamonds per dollar (server-computed). */
+  /** The dollar price at 100 per dollar. A catalog contract field only; VIP is never sold for Diamonds. */
   priceDiamonds: number;
   features: string[];
   featured?: boolean;
@@ -1013,84 +1018,6 @@ export async function loadWalletInfo(
   return wallet;
 }
 
-export interface VipDiamondPurchaseReceipt {
-  success: true;
-  accountId: string;
-  requestId: string;
-  idempotent: boolean;
-  duplicate: boolean;
-  isVip: true;
-  plan: VipTier;
-  tier: VipTier;
-  cost: number;
-  daysAdded: number | null;
-  expiresAt: string | null;
-  newBalance: number;
-}
-
-const VIP_TERM_DAYS: Record<VipTier, number | null> = {
-  monthly: 30,
-  yearly: 365,
-  lifetime: null,
-};
-
-const VIP_ALLOWED_RESULT_TIERS: Record<VipTier, ReadonlySet<VipTier>> = {
-  monthly: new Set(['monthly', 'yearly']),
-  yearly: new Set(['yearly']),
-  lifetime: new Set(['lifetime']),
-};
-
-/** Accept only the exact receipt for the plan and cost the member confirmed. */
-export function verifiedVipDiamondPurchaseReceipt(
-  raw: unknown,
-  expected: {
-    accountId: string;
-    requestId: string;
-    plan: VipTier;
-    cost: number;
-  },
-  now = Date.now()
-): VipDiamondPurchaseReceipt | null {
-  const { accountId, requestId, plan, cost: expectedCost } = expected;
-  if (
-    !raw ||
-    typeof raw !== 'object' ||
-    !isUuid(accountId) ||
-    !isUuid(requestId) ||
-    !isNonNegativeSafeInteger(expectedCost) ||
-    expectedCost === 0
-  ) {
-    return null;
-  }
-  const receipt = raw as Partial<VipDiamondPurchaseReceipt>;
-  const resultingTier = receipt.tier;
-  if (
-    receipt.success !== true ||
-    receipt.accountId !== accountId ||
-    receipt.requestId !== requestId ||
-    receipt.isVip !== true ||
-    receipt.plan !== plan ||
-    typeof resultingTier !== 'string' ||
-    !VIP_TIERS.has(resultingTier as VipTier) ||
-    !VIP_ALLOWED_RESULT_TIERS[plan].has(resultingTier as VipTier) ||
-    receipt.cost !== expectedCost ||
-    !isNonNegativeSafeInteger(receipt.newBalance) ||
-    typeof receipt.duplicate !== 'boolean' ||
-    typeof receipt.idempotent !== 'boolean' ||
-    receipt.duplicate !== receipt.idempotent ||
-    receipt.daysAdded !== VIP_TERM_DAYS[plan]
-  ) {
-    return null;
-  }
-  if (plan === 'lifetime') {
-    if (receipt.expiresAt !== null) return null;
-  } else {
-    const expiryMillis = timestampMillis(receipt.expiresAt);
-    if (expiryMillis === null || (receipt.idempotent !== true && expiryMillis <= now)) return null;
-  }
-  return receipt as VipDiamondPurchaseReceipt;
-}
-
 interface StoreResponseFailure {
   responseReceived?: boolean;
   responsePath?: string;
@@ -1108,51 +1035,6 @@ function responseErrorCode(data: unknown): string | null {
     return typeof code === 'string' ? code : null;
   }
   return null;
-}
-
-/**
- * Only a received, route-matched pre-commit refusal can retire a Diamond VIP
- * request. A timeout, transport failure, 5xx, generic 409, or processing replay
- * keeps the same key because the debit may already have committed.
- */
-export function isVerifiedVipPurchasePrecommitRefusal(
-  error: unknown,
-  expected: { accountId: string; requestId: string }
-): boolean {
-  const failure = error as StoreResponseFailure;
-  if (!isUuid(expected?.accountId) || !isUuid(expected?.requestId)) return false;
-  if (failure?.checkoutPrecommitRefusal === true) return true;
-  if (
-    failure?.responseReceived !== true ||
-    failure.responsePath !== '/api/store/purchase-vip-with-diamonds'
-  ) {
-    return false;
-  }
-  const status = failure.status;
-  if (typeof status !== 'number' || !Number.isInteger(status)) return false;
-  const body = failure.data as {
-    success?: unknown;
-    accountId?: unknown;
-    requestId?: unknown;
-    code?: unknown;
-  } | null;
-  if (
-    !body ||
-    body.success !== false ||
-    body.accountId !== expected.accountId ||
-    body.requestId !== expected.requestId ||
-    ![400, 409].includes(status)
-  ) {
-    return false;
-  }
-  const code = responseErrorCode(failure.data);
-  return [
-    'ACTIVE_SUBSCRIPTION_EXISTS',
-    'CARD_CHECKOUT_EXISTS',
-    'ALREADY_LIFETIME',
-    'INSUFFICIENT_DIAMONDS',
-    'OFFER_PRICE_CHANGED',
-  ].includes(code || '');
 }
 
 /** A Card request is safe to rotate only when checkout creation did not occur. */
@@ -1368,15 +1250,6 @@ export async function fetchVipIntroEligibility(
   signal?: AbortSignal
 ): Promise<boolean | null> {
   return (await fetchVipIntroOfferStatus(userId, signal)).eligible;
-}
-
-export interface VipDiamondOfferConfirmation {
-  version: 1;
-  accountId: string;
-  type: 'vip_diamonds';
-  currency: 'diamonds';
-  plan: 'monthly' | 'yearly' | 'lifetime';
-  cost: number;
 }
 
 export type CheckoutOfferConfirmation =
@@ -1604,30 +1477,6 @@ export function subscriptionCheckoutOfferConfirmation(
   return isCheckoutOfferConfirmation(offer, 'subscription', userId) ? offer : null;
 }
 
-export function vipDiamondOfferConfirmation(
-  userId: string,
-  plan: VipPlan
-): VipDiamondOfferConfirmation | null {
-  const planKey = plan?.planKey;
-  if (
-    !isUuid(userId) ||
-    (planKey !== 'monthly' && planKey !== 'yearly' && planKey !== 'lifetime') ||
-    !Number.isSafeInteger(plan.priceDiamonds) ||
-    plan.priceDiamonds < 1 ||
-    plan.priceDiamonds > 100_000
-  ) {
-    return null;
-  }
-  return {
-    version: 1,
-    accountId: userId,
-    type: 'vip_diamonds',
-    currency: 'diamonds',
-    plan: planKey,
-    cost: plan.priceDiamonds,
-  };
-}
-
 const STRIPE_CHECKOUT_SESSION_ID = /^cs_(?:test|live)_[A-Za-z0-9]{6,255}$/;
 
 /**
@@ -1799,10 +1648,15 @@ export function nativePurchaseRequestFor(
     const packageKey = typeof first.packageId === 'string' ? first.packageId : null;
     return packageKey ? { kind: 'diamonds', packageKey } : null;
   }
-  const plan = typeof first.plan === 'string' ? first.plan : '';
-  if (plan === 'vip-monthly') return { kind: 'vip', tier: 'monthly' };
-  if (plan === 'vip-yearly' || plan === 'vip-annual') return { kind: 'vip', tier: 'yearly' };
-  return null; // Lifetime is not a native store product; annual is a legacy yearly alias.
+  /* NO VIP TERM IS A STORE PRODUCT (2026-12-22). The store products for VIP
+     were seeded at $9.99 a month and $99.99 a year, against the ruling of $1
+     for the first month and then $20. The native app is not shipped and no
+     store sale was ever settled, so the two rows were removed from
+     public.iap_products and the database now allows a VIP store product only
+     at the ruled monthly $20. Until a store product at that price exists and
+     its first-month offer is built, the app has nothing to ask the store for:
+     a purchase here would charge the player and settle as unknown_product. */
+  return null;
 }
 
 /**
@@ -1815,7 +1669,7 @@ export function nativePurchaseRequestFor(
  */
 export const NATIVE_MARKETPLACE_PAYMENTS_READY = false;
 export const NATIVE_MARKETPLACE_PAYMENT_HOLD_MESSAGE =
-  'App Store Checkout Is Temporarily Unavailable. Use The Web Store Or Pay With Diamonds.';
+  'App Store Checkout Is Temporarily Unavailable. Use The Web Store.';
 
 export function isNativeMarketplaceRuntime(): boolean {
   // A native bundle must fail closed even during the startup window where the
@@ -2273,8 +2127,7 @@ function verifiedVipPlanList(raw: unknown): VipPlan[] | null {
         plan.checkoutPlan !== expected.checkoutPlan ||
         plan.priceUsd !== expected.priceUsd ||
         plan.priceDiamonds !== expected.priceDiamonds ||
-        plan.cardCheckoutReady !== expected.cardCheckoutReady ||
-        plan.diamondCheckoutReady !== true
+        plan.cardCheckoutReady !== expected.cardCheckoutReady
       );
     })
   ) {

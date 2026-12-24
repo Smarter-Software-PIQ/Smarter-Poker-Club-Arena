@@ -78,3 +78,7 @@ Machine-read (README.md, "The Replay row"); a run row is written by the scorer a
 ## Rollback
 
 If enabled, set `lightningStyleReadSeparate` to `off` via the `horse-option-switch` CLI (`fn_ca_horse_option_switch_set('lightningStyleReadSeparate', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: dead. Inert: 0 changes across 4,136 real Lightning decisions.

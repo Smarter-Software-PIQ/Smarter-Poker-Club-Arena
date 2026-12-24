@@ -72,3 +72,7 @@ Before the grade: development replay only (Dec 14 hands, every one already seen 
 ## Tests
 
 `server/src/engine/aHoldemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer.law.test.ts`: the best-action choice ignores the option-off answer (ties fold, call, all in) and an independent spot's EVs; registration and receipts; the 828881f8 node gives one answer for every answer it can be handed (fold, call, three 4-bet sizes, all in) while the predecessor mixes; the same node through `HorseLogic.decide` gives one answer on 12 seeds and with Math.random replaced; off is off; a priced node answers only fold, call or all in; with both switches on the successor answers; a blind facing an open and cash untouched; every grid node (changed or not) gives one answer on seeds 1, 7, 42; cost at most 1.5x. `server/src/engine/aFinalStepOptionAnswerIsOneFunctionOfTheState.law.test.ts`: the generic final-step law (below).
+
+## Off Status
+
+- Off status: dead. Its one grade (2026-12-18) failed B2 and B4; superseded by holdemTournamentReraisedOpenerIsPricedBySize.

@@ -80,7 +80,7 @@ describe('VIP is VIP or Lifetime VIP, nothing else', () => {
        2026-09-05: there is no Gold, and the three entries with nothing behind
        them (leaderboardBoost, themes, clubCreation) went with the ladder. */
     expect(PROFILE).toContain('VIP_MONTHLY_ALLOWANCES.rabbitHunts');
-    expect(PROFILE).toContain('VIP_MONTHLY_ALLOWANCES.timeBankSeconds');
+    expect(PROFILE).toContain('VIP_MONTHLY_ALLOWANCES.timeBanks');
     expect(PROFILE).toContain("user.vipStatus === 'lifetime'");
     expect(PROFILE).toContain("? 'Lifetime VIP Digital Benefits'");
     expect(PROFILE).toContain("? 'Digital Emoji Packs' : 'Emojis / Mo'");

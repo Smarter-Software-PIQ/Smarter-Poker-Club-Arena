@@ -34,7 +34,125 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 
-export type PromptGate = 'terms' | 'age' | 'welcome' | 'profile' | 'notice';
+export type PromptGate = 'terms' | 'age' | 'welcome' | 'profile' | 'notice' | 'live-hand';
+
+/** Cross-tab active hero turn lease key (multi-table focus & modal guard). */
+export const ACTIVE_HERO_TURN_LEASE_KEY = 'ca_active_hero_turn_v1';
+/** Short TTL so a crashed or force-closed tab never permanently leaks a turn lock. */
+export const ACTIVE_HERO_TURN_LEASE_TTL_MS = 45_000;
+const ACTIVE_HERO_TURN_HEARTBEAT_MS = 20_000;
+
+export interface ActiveHeroTurnLease {
+  readonly tabId: string;
+  readonly tableId: string;
+  readonly expiresAt: number;
+}
+
+let tabInstanceId = `tab_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`;
+let storageListenerAttached = false;
+
+export function getPromptLaneTabId(): string {
+  return tabInstanceId;
+}
+
+export function readActiveHeroTurnLease(nowMs = Date.now()): ActiveHeroTurnLease | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_HERO_TURN_LEASE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ActiveHeroTurnLease> | null;
+    if (
+      !parsed ||
+      typeof parsed.tabId !== 'string' ||
+      typeof parsed.tableId !== 'string' ||
+      typeof parsed.expiresAt !== 'number' ||
+      !Number.isFinite(parsed.expiresAt)
+    ) {
+      return null;
+    }
+    if (parsed.expiresAt <= nowMs) {
+      try {
+        window.localStorage.removeItem(ACTIVE_HERO_TURN_LEASE_KEY);
+      } catch {
+        // Ignore storage errors.
+      }
+      return null;
+    }
+    return {
+      tabId: parsed.tabId,
+      tableId: parsed.tableId,
+      expiresAt: parsed.expiresAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function isAnyTabHoldingHeroTurn(nowMs = Date.now()): boolean {
+  return readActiveHeroTurnLease(nowMs) !== null;
+}
+
+export function isAnotherTabHoldingHeroTurn(nowMs = Date.now(), excludeTableId?: string): boolean {
+  const lease = readActiveHeroTurnLease(nowMs);
+  if (!lease) return false;
+  if (lease.tabId !== tabInstanceId) return true;
+  if (excludeTableId && lease.tableId !== excludeTableId) return true;
+  return false;
+}
+
+function ensureCrossTabLeaseListener(): void {
+  if (storageListenerAttached || typeof window === 'undefined') return;
+  storageListenerAttached = true;
+  window.addEventListener('storage', (event: StorageEvent) => {
+    if (event.key === null || event.key === ACTIVE_HERO_TURN_LEASE_KEY) {
+      publish();
+    }
+  });
+}
+
+export function acquireActiveHeroTurnLease(tableId: string, nowMs = Date.now()): void {
+  if (!tableId || typeof window === 'undefined') return;
+  ensureCrossTabLeaseListener();
+  const lease: ActiveHeroTurnLease = {
+    tabId: tabInstanceId,
+    tableId,
+    expiresAt: nowMs + ACTIVE_HERO_TURN_LEASE_TTL_MS,
+  };
+  try {
+    window.localStorage.setItem(ACTIVE_HERO_TURN_LEASE_KEY, JSON.stringify(lease));
+  } catch {
+    // Ignore storage quota / private-mode failures.
+  }
+  publish();
+}
+
+export function releaseActiveHeroTurnLease(tableId?: string): void {
+  if (typeof window === 'undefined') return;
+  const current = readActiveHeroTurnLease();
+  if (current && current.tabId === tabInstanceId && (!tableId || current.tableId === tableId)) {
+    try {
+      window.localStorage.removeItem(ACTIVE_HERO_TURN_LEASE_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  publish();
+}
+
+/** Hold a cross-tab active-turn lease while hero is acting on `tableId`. */
+export function useActiveHeroTurnLease(tableId: string | undefined, active: boolean): void {
+  useEffect(() => {
+    if (!active || !tableId) return undefined;
+    acquireActiveHeroTurnLease(tableId);
+    const heartbeat = window.setInterval(() => {
+      acquireActiveHeroTurnLease(tableId);
+    }, ACTIVE_HERO_TURN_HEARTBEAT_MS);
+    return () => {
+      window.clearInterval(heartbeat);
+      releaseActiveHeroTurnLease(tableId);
+    };
+  }, [tableId, active]);
+}
 
 /** The order soft asks are shown in when more than one is waiting. */
 export const SOFT_ASK_ORDER = [
@@ -58,13 +176,15 @@ let version = 0;
 const listeners = new Set<() => void>();
 
 function publish(): void {
+  const blocked = gates > 0 || isAnyTabHoldingHeroTurn();
   if (owner && !ready[owner]) owner = '';
-  if (!owner && !gates) owner = SOFT_ASK_ORDER.find((ask) => ready[ask]) || '';
+  if (!owner && !blocked) owner = SOFT_ASK_ORDER.find((ask) => ready[ask]) || '';
   version++;
   listeners.forEach((listener) => listener());
 }
 
 const subscribe = (listener: () => void) => {
+  ensureCrossTabLeaseListener();
   listeners.add(listener);
   return () => void listeners.delete(listener);
 };
@@ -106,16 +226,25 @@ export function usePromptTurn(ask: SoftAsk, isReady: boolean): PromptTurn {
     };
   }, [ask, isReady]);
   useSyncExternalStore(subscribe, getVersion, getVersion);
+  const blocked = gates > 0 || isAnyTabHoldingHeroTurn();
   return {
-    onScreen: isReady && !gates && owner === ask,
-    clear: !gates && (!owner || owner === ask),
+    onScreen: isReady && !blocked && owner === ask,
+    clear: !blocked && (!owner || owner === ask),
   };
 }
 
-/** Tests only: forget every hold and turn. */
+/** Tests only: forget every hold, turn, and cross-tab hero turn lease. */
 export function resetPromptLaneForTests(): void {
   gates = 0;
   for (const ask of SOFT_ASK_ORDER) delete ready[ask];
   owner = '';
+  tabInstanceId = `tab_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(ACTIVE_HERO_TURN_LEASE_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
   publish();
 }

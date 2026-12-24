@@ -69,3 +69,7 @@ None new: the option changes an input of the priced call, not its path. The exis
 ## Replay
 
 - Replay: NOT RUN (the committed scorer, server/scripts/audited-decision-replay.ts --row, was not run; the lane's own real-hand replay of 991 audited decisions is reported above in prose)
+
+## Off Status
+
+- Off status: needs a test. The committed scorer row for PLO5 only, on fresh hands with a person. PLO4 failed its league mirror (-0.88 +/- 0.34 bb/100).

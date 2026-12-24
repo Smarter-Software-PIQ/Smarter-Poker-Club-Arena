@@ -33,6 +33,7 @@ const MIGRATION = readFileSync(join(ROOT, 'supabase/migrations', NAME), 'utf8');
 const CARRIERS = new Set([
   NAME,
   '20261218142726_lightning_prime_time_reaches_its_crowd.sql',
+  '20261222204500_lightning_wave4_audit_hardening.sql',
   '20261219193500_lightning_daily_half_one_ten_am_to_one_am.sql',
   '20261221174128_lightning_config_peak_afk_and_ring_expansion.sql',
   '20261221174229_lightning_prime_time_dst_alerts_and_scoreboard.sql',

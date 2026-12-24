@@ -28,10 +28,21 @@ import {
 } from '../utils/entryFreeze';
 
 export const UNKNOWN_END_REREAD_MS = 15_000;
+/** Custom window event dispatched when a break screen hits 0:00 and triggers resync. */
+export const BREAK_EXPIRED_RESYNC_EVENT = 'ca:break-expired-resync';
 /** Read a moment after the stated end, so the boundary has passed in the database. */
 const AFTER_END_MS = 750;
 
 let state: EntryFreeze = ENTRY_OPEN;
+/**
+ * True when a server write just returned PLATFORM_FROZEN while
+ * `fn_entry_purchases_frozen()` reported open (for example during an emergency
+ * money freeze, where `fn_platform_frozen()` is true while
+ * `fn_entry_purchases_frozen()` is false). Only while this is true does
+ * `readEntryFreeze()` also consult `fn_platform_frozen()` before declaring the
+ * door open again — zero extra RPCs on normal traffic.
+ */
+let platformFreezeFallback = false;
 const listeners = new Set<() => void>();
 let inFlight: Promise<EntryFreeze> | null = null;
 /** One fresh read owed to whoever asked while a read was already running. */
@@ -82,9 +93,23 @@ export function readEntryFreeze(): Promise<EntryFreeze> {
       ]);
       const verdict =
         !guard.error && typeof guard.data === 'boolean' ? (guard.data as boolean) : null;
-      if (verdict === false) publish(ENTRY_OPEN);
-      else if (!row.error || verdict === true)
+      if (verdict === false) {
+        if (platformFreezeFallback) {
+          const pf = await supabase.rpc('fn_platform_frozen');
+          const pfVerdict = !pf.error && typeof pf.data === 'boolean' ? (pf.data as boolean) : null;
+          if (pfVerdict === true) {
+            publish({ frozen: true, endsAtMs: null });
+          } else if (pfVerdict === false) {
+            platformFreezeFallback = false;
+            publish(ENTRY_OPEN);
+          }
+        } else {
+          publish(ENTRY_OPEN);
+        }
+      } else if (!row.error || verdict === true) {
+        if (verdict === true) platformFreezeFallback = false;
         publish(entryFreezeFrom(verdict, row.error ? null : row.data, serverNow()));
+      }
     } catch {
       /* the door is still the authority; keep what we knew */
     }
@@ -106,13 +131,55 @@ function attach(): () => void {
     if (document.visibilityState === 'visible') refresh();
   };
   window.addEventListener('online', refresh);
+  window.addEventListener(BREAK_EXPIRED_RESYNC_EVENT, refresh);
   document.addEventListener('visibilitychange', visible);
   const offLobby = realtimeChannelService.subscribeToLobby({ onMaintenance: refresh });
+
+  // Instant push unlock via Supabase Realtime on freeze/maintenance tables.
+  // Wrapped defensively so mocked Supabase clients or offline environments
+  // degrade cleanly to lobby broadcast + scheduled re-read with zero errors.
+  let rtChannel: ReturnType<typeof supabase.channel> | null = null;
+  try {
+    if (typeof supabase?.channel === 'function') {
+      const ch = supabase.channel('entry-freeze-realtime');
+      if (ch && typeof ch.on === 'function' && typeof ch.subscribe === 'function') {
+        ch.on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'ca_emergency_money_freeze' },
+          refresh
+        )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'maintenance_windows' },
+            refresh
+          )
+          .subscribe();
+        rtChannel = ch;
+      }
+    }
+  } catch {
+    /* Realtime unavailable; lobby broadcast and scheduled re-read remain active */
+  }
+
   refresh();
   return () => {
     window.removeEventListener('online', refresh);
+    window.removeEventListener(BREAK_EXPIRED_RESYNC_EVENT, refresh);
     document.removeEventListener('visibilitychange', visible);
     offLobby();
+    if (rtChannel) {
+      try {
+        if (typeof supabase?.removeChannel === 'function') {
+          void supabase.removeChannel(rtChannel);
+        } else if (
+          typeof (rtChannel as { unsubscribe?: () => unknown }).unsubscribe === 'function'
+        ) {
+          void (rtChannel as { unsubscribe: () => unknown }).unsubscribe();
+        }
+      } catch {
+        /* ignore channel teardown errors in mocked environments */
+      }
+    }
   };
 }
 
@@ -133,10 +200,21 @@ export function subscribeEntryFreeze(listener: () => void): () => void {
 /**
  * A refusal sentence with the reopening time in it. Any other sentence is
  * returned unchanged. Reading here also updates every Join button at once.
+ *
+ * If the database just refused with PLATFORM_FROZEN while
+ * `fn_entry_purchases_frozen()` still reported open (e.g. an emergency money
+ * freeze where `fn_platform_frozen()` is true), keep the store frozen until
+ * `fn_platform_frozen()` clears so the door cannot stay falsely open.
  */
 export async function withFreezeTime(message: string): Promise<string> {
   if (message !== PLATFORM_FROZEN_MESSAGE) return message;
   const freeze = await readEntryFreeze();
+  if (!freeze.frozen) {
+    platformFreezeFallback = true;
+    publish({ frozen: true, endsAtMs: null });
+    schedule();
+    return PLATFORM_FROZEN_MESSAGE;
+  }
   return platformFrozenMessageUntil(freeze.endsAtMs, serverNow());
 }
 
@@ -148,6 +226,7 @@ export async function freezeRefusalText(err: unknown): Promise<string | null> {
 /** For tests only: forget the shared store. */
 export function __resetEntryFreezeForTests(): void {
   state = ENTRY_OPEN;
+  platformFreezeFallback = false;
   listeners.clear();
   inFlight = null;
   followUp = null;

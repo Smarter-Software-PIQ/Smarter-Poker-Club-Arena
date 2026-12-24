@@ -113,8 +113,9 @@ export function encodePrivateHandContinuation(value: PrivateHandContinuation): {
   } else {
     payload = JSON.stringify(value, continuationSlowReplacer);
   }
-  if (Buffer.byteLength(payload) > 1048576) throw new Error('Hand Continuation Is Too Large');
-  return { payload, sha256: createHash('sha256').update(payload).digest('hex') };
+  const utf8 = Buffer.from(payload, 'utf8');
+  if (utf8.byteLength > 1048576) throw new Error('Hand Continuation Is Too Large');
+  return { payload, sha256: createHash('sha256').update(utf8).digest('hex') };
 }
 
 /** Never export this payload, deck, or its engine capture into public state. */

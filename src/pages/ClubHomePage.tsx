@@ -248,7 +248,6 @@ import { LobbyClubMessageRow } from '../components/lobby/LobbyClubMessageRow';
 import { useUserStore } from '../stores/useUserStore';
 import ClubLobbyCommandTop from '../components/lobby/ClubLobbyCommandTop';
 import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner';
-import LightningPrimeTimeBanner from '../components/lobby/LightningPrimeTimeBanner';
 import TriviaLiveBanner from '../components/lobby/TriviaLiveBanner';
 import PokerTutorial from '../components/navigation/PokerTutorial';
 import HouseAdRotator from '../components/ads/HouseAdRotator';
@@ -1174,6 +1173,14 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     };
   }, [academySearch]);
   const urlSyncEnabled = !clubIdOverride;
+  useEffect(() => {
+    if (!urlSyncEnabled) return;
+    if (searchParams.get('bbj') !== '1') return;
+    setShowBBJInfo(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('bbj');
+    setSearchParams(next, { replace: true });
+  }, [urlSyncEnabled, searchParams, setSearchParams]);
   const [linkedGameId, setLinkedGameId] = useState<string | null>(() =>
     urlSyncEnabled ? searchParams.get('game') : null
   );
@@ -4718,17 +4725,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams, club, clubId, clubIdOverride, isOwner]);
 
-  const [lightningHighlighted, setLightningHighlighted] = useState(
-    () => !clubIdOverride && searchParams.get('lightning') === '1'
-  );
-  useEffect(() => {
-    if (clubIdOverride || searchParams.get('lightning') !== '1') return;
-    setLightningHighlighted(true);
-    const next = new URLSearchParams(searchParams);
-    next.delete('lightning');
-    setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams, clubIdOverride]);
-
   // Captured at first render, before the sync effect below can strip it.
   const pendingGameRef = useRef<string | null>(searchParams.get('game'));
 
@@ -6557,16 +6553,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             server names the running Lightning games and their live counts;
             one tap opens the same door a Lightning card opens. Renders
             nothing outside the window or when no game is running. */}
-          <LightningPrimeTimeBanner
-            clubId={club.id}
-            highlighted={lightningHighlighted}
-            onJoin={(gameId) => {
-              haptic.medium();
-              // Leaving unmounts a routed lobby; an embedded lobby closes its body portal.
-              if (clubIdOverride) setPanelOpen(false);
-              navigate(lightningJoinRoute(gameId));
-            }}
-          />
           <TriviaLiveBanner signedIn={Boolean(currentUserId)} userId={currentUserId} />
           {currentUserId && club?.id && (
             <Suspense fallback={null}>

@@ -155,7 +155,9 @@ describe('the cashier statement keeps every figure, word, region and control', (
             "1,432",
             "Exports The Whole Range As A CSV File, Up To 20,000 Entries.",
             "2,500",
+            "Ref BBBBBBBB-0001",
             "1,234,567.89",
+            "Ref CCCCCCCC-0002",
           ],
           "hooks": [
             "data-cashier-surface=statements",
@@ -173,7 +175,7 @@ describe('the cashier statement keeps every figure, word, region and control', (
           "button||Copy Reference",
           "button||Copy Reference",
         ],
-        "text": "1,432 Entries | Pacific Accounting Days | What You Can See | Your Entries And Your Downline | Date Range | <date> | To | <date> | Filters | In | +1,234,567.89 | Out | -2,500 | Managed | 0 | Entries | 1,432 | Export | Exports The Whole Range As A CSV File, Up To 20,000 Entries. | Entries | Newest First | Ref | BBBBBBBB | Ref | CCCCCCCC",
+        "text": "1,432 Entries | Pacific Accounting Days | What You Can See | Your Entries And Your Downline | Date Range | <date> | To | <date> | Filters | In | +1,234,567.89 | Out | -2,500 | Managed | 0 | Entries | 1,432 | Export | Exports The Whole Range As A CSV File, Up To 20,000 Entries. | Entries | Newest First | Ref BBBBBBBB-0001 | Ref CCCCCCCC-0002",
       }
     `);
   });

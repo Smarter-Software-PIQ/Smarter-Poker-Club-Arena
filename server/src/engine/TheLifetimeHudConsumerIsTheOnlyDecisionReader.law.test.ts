@@ -40,6 +40,10 @@ const READERS = [
   'HorseOmahaPricedWiring.ts',
   'horseDecision/protocol.ts',
   'horseDecision/workerRuntime.ts',
+  // the shared opponent read (2026-12-22, lane PLO/NLH strategy; docs/HORSE-SHARED-OPPONENT-READ.md): infrastructure
+  // that no rule calls. A consumer is its own default-OFF option declared in opponentKnowledge/consumers.d and held by
+  // the law aDecisionNeverReadsAThinnerRecordThanThePlatformHolds, so the packet still decides nothing by itself.
+  'opponentKnowledge/decisionOpponentKnowledge.ts',
   // the one opponent record's read (its own option opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN
   // 2026-12-05; criteria: l14-seatjoin/BARS.md, law anOpponentIsReadFromHisOneRecord): it names the HUD's family type
   'opponentRecord/OpponentRecordRead.ts',

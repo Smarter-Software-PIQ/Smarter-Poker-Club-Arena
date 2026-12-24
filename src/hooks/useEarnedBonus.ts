@@ -90,6 +90,10 @@ export function useEarnedBonus(
     quote: award ? (state?.quote ?? null) : null,
     recoveredResult: state?.award?.status === 'redeemed' ? state.award.result : null,
     error: failure?.quote === quote ? failure.message : null,
+    /** The address names an award: the player arrived from the wheel to play it. */
+    requested: Boolean(requested),
+    /** Failed award reads in a row; the page's self-heal counts them. */
+    failures: failure?.quote === quote ? failures : 0,
     loading: !state && failure?.quote !== quote,
   };
 }

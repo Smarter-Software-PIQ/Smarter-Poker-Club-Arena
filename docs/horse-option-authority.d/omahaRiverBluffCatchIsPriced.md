@@ -26,3 +26,7 @@ Default OFF in source (read `=== true`). On live only by an option-switch row wh
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. Its declared evaluation failed: -1.46 bb a spot over 228 river bets; the live folds were right on average.

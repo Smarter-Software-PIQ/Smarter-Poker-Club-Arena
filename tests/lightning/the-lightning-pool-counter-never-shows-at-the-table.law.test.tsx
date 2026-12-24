@@ -23,18 +23,6 @@ vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
 vi.mock('../../src/hooks/usePlayerPreference', () => ({
   usePlayerPreference: (_key: string, initial: unknown) => [initial, vi.fn()],
 }));
-vi.mock('../../src/lightning/lightningPrimeTime', () => ({
-  fetchLightningPrimeTime: vi.fn(async () => ({
-    inWindow: true,
-    games: [],
-    endsAtMs: null,
-    nextStartsAtMs: null,
-    alerts: false,
-    eveningAlerts: true,
-    loaded: true,
-  })),
-  setLightningPrimeTimeEveningAlerts: vi.fn(async () => true),
-}));
 vi.mock('../../src/lightning/lightningSessionApi', () => ({
   fetchLightningRecentHands: vi.fn(async () => []),
 }));
@@ -61,13 +49,9 @@ describe('the Lightning pool counter never shows at the table', () => {
   it('renders no pool count, session hand count or hands-per-hour pace in the in-pool HUD', () => {
     render(
       <LightningInPoolHud
-        clusterId="cluster-plo4"
         poolSessionId="pool-session-1"
-        clubId="11111111-1111-4111-8111-111111111111"
-        handCountRefreshKey={3}
         autoTopUpEnabled={false}
         onToggleAutoTopUp={vi.fn()}
-        onOpenSiblingPool={vi.fn()}
       />
     );
     const hud = screen.getByTestId('lightning-in-pool-hud');

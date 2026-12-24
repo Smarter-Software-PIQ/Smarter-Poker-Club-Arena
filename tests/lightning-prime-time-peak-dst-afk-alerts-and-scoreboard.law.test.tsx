@@ -16,27 +16,16 @@
  *  6. Alert run dedupe (no 6x empty sent=0 spam), optional 5 PM peak alert slot,
  *     and direct deep-linking (/lightning/<id>?join=1 or /clubs/<id>?lightning=1).
  *  7. Taper-aware scoreboard & read-only person_rake reporting (Law 10.5 intact).
- *  8. Client off-hours banner opt-in, 5 PM peak toggle, ?lightning=1 focus,
- *     live-Lightning-first recommended sort (stakes sorts untouched), and
- *     1-tap sibling cross-pool quick-add (Spec Rule 725 intact).
+ *  8. Live-Lightning-first recommended sort (stakes sorts untouched). The banner,
+ *     alert switches and other-pool offer were removed on 2026-12-23 (Dan).
  *
  * docs/changelog/2026-12-21-lightning-prime-time-peak-dst-afk-alerts-and-scoreboard.md
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 
-const rpc = vi.fn();
-vi.mock('../src/lib/supabase', () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
-
-import {
-  parsePrimeTimeState,
-  primeTimeOffHoursNextStart,
-} from '../src/lightning/lightningPrimeTime';
-import { LightningPrimeTimeBanner } from '../src/components/lobby/LightningPrimeTimeBanner';
 import { cashBoardComparator, type CashBoardRow } from '../src/components/lobby/cashBoardOrder';
-import LightningMySessions from '../src/components/lightning/LightningMySessions';
 import { migrationCorpus } from './helpers/migrationCorpus';
 
 const ROOT = join(__dirname, '..');
@@ -46,11 +35,11 @@ const WAVE2_MIG1_NAME =
   '20261222003641_lightning_wave2_peak24_wait_pool_taper_health_and_rake_backf.sql';
 const WAVE2_MIG2_NAME = '20261222003742_lightning_wave2_state_alert_dedupe_and_lobby_telemetry.sql';
 const WAVE3_MIG_NAME = '20261222061318_lightning_wave3_audit_fixes_and_crons.sql';
+const WAVE4_MIG_NAME = '20261222204500_lightning_wave4_audit_hardening.sql';
 const MIG1 = readFileSync(join(ROOT, 'supabase/migrations', MIG1_NAME), 'utf8');
 const MIG2 = readFileSync(join(ROOT, 'supabase/migrations', MIG2_NAME), 'utf8');
 const MIG = `${MIG1}\n${MIG2}`;
 const CODE = MIG.replace(/--[^\n]*/g, '');
-const CSS = readFileSync(join(ROOT, 'src/components/lobby/LightningPrimeTimeBanner.css'), 'utf8');
 
 function newestBody(fn: string): { name: string; body: string } {
   const marker = `CREATE OR REPLACE FUNCTION public.${fn}(`;
@@ -60,12 +49,6 @@ function newestBody(fn: string): { name: string; body: string } {
   const end = m.sql.indexOf('$function$;', start);
   return { name: m.name, body: m.sql.slice(start, end).replace(/--[^\n]*/g, '') };
 }
-
-afterEach(() => {
-  cleanup();
-  rpc.mockReset();
-  vi.useRealTimers();
-});
 
 describe('Track A SQL source fixes & hardening invariants', () => {
   it('wires alert_latency_wait_min_pool in fn_lightning_config and sets 22 on both .50/1.00 clusters', () => {
@@ -91,12 +74,12 @@ describe('Track A SQL source fixes & hardening invariants', () => {
 
   it('guards against sitting-out AFK humans in demand and pool room while keeping open pool sessions active', () => {
     const demand = newestBody('fn_cash_cluster_human_demand');
-    expect(demand.name).toBe(MIG1_NAME);
+    expect([MIG1_NAME, WAVE4_MIG_NAME]).toContain(demand.name);
     expect(demand.body).toContain('AND NOT coalesce(s.is_sitting_out, false)');
     expect(demand.body).toContain('coalesce(s.is_sitting_out, false) IS TRUE');
 
     const room = newestBody('fn_ca_horse_lightning_pool_room');
-    expect(room.name).toBe(MIG1_NAME);
+    expect([MIG1_NAME, WAVE4_MIG_NAME]).toContain(room.name);
     expect(room.body).toContain('NOT coalesce(s.is_sitting_out, false)');
     expect(room.body).toContain('FROM public.lightning_pool_session ps');
     expect(room.body).toContain('WHERE NOT horse AND active_seat');
@@ -128,7 +111,7 @@ describe('Track A SQL source fixes & hardening invariants', () => {
     expect(rollup.body).toContain('person_rake = x.p_rake');
 
     const report = newestBody('fn_lightning_prime_time_evening_report');
-    expect([MIG2_NAME, WAVE3_MIG_NAME]).toContain(report.name);
+    expect([MIG2_NAME, WAVE3_MIG_NAME, WAVE4_MIG_NAME]).toContain(report.name);
     expect(report.body).toContain("'person_rake'");
     expect(report.body).toContain("'scoreboard'");
     expect(report.body).toContain("'taper'");
@@ -149,59 +132,6 @@ describe('Track A SQL source fixes & hardening invariants', () => {
 });
 
 describe('Track A Client UX & Binding Design Laws', () => {
-  const OFF_HOURS_NOW = Date.parse('2026-12-21T13:00:00Z'); // 07:00 AM CST
-
-  it('renders off-hours schedule strip with morning & 5 PM alert opt-ins when next_starts_at is present', async () => {
-    vi.useFakeTimers({ now: OFF_HOURS_NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-    rpc.mockResolvedValueOnce({
-      data: {
-        in_window: false,
-        games: [],
-        ends_at: null,
-        next_starts_at: '2026-12-21T16:00:00+00:00', // 10:00 AM CST
-        alerts: true,
-        evening_alerts: false,
-      },
-      error: null,
-    });
-    rpc.mockResolvedValueOnce({ data: { evening_alerts: true }, error: null });
-
-    const parsed = parsePrimeTimeState({
-      in_window: false,
-      games: [],
-      next_starts_at: '2026-12-21T16:00:00+00:00',
-      alerts: true,
-      evening_alerts: false,
-    });
-    expect(primeTimeOffHoursNextStart(parsed, OFF_HOURS_NOW)).toBe(
-      Date.parse('2026-12-21T16:00:00+00:00')
-    );
-
-    render(
-      <LightningPrimeTimeBanner clubId="11111111-1111-4111-8111-111111111111" onJoin={vi.fn()} />
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
-    const strip = screen.getByTestId('lightning-prime-time-offhours');
-    expect(strip.textContent).toContain('Opens At 10:00 AM Central');
-
-    const eveBtn = screen.getByTestId('lightning-prime-time-evening-alerts');
-    expect(eveBtn.textContent).toBe('5 PM Peak Alert: Off');
-    await act(async () => {
-      fireEvent.click(eveBtn);
-      await Promise.resolve();
-    });
-    expect(rpc).toHaveBeenCalledWith('fn_set_lightning_prime_time_evening_alerts', {
-      p_enabled: true,
-    });
-    expect(eveBtn.textContent).toBe('5 PM Peak Alert: On');
-  });
-
-  it('obeys zero :hover rule in LightningPrimeTimeBanner.css', () => {
-    expect(CSS.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/:hover\b/);
-  });
-
   it('pins live Lightning pools first in recommended sort ONLY, leaving stakes sorts untouched', () => {
     const rows: CashBoardRow[] = [
       {
@@ -246,36 +176,5 @@ describe('Track A Client UX & Binding Design Laws', () => {
       'PLO4 .5/1 Lightning',
       'FLH 2/4',
     ]);
-  });
-
-  it('offers 1-tap sibling cross-pool quick-add within multi-table limit (Spec Rule 725)', () => {
-    const onOpenCluster = vi.fn();
-    render(
-      <LightningMySessions
-        rows={[
-          {
-            poolSessionId: 'ps-1',
-            clusterId: 'g-nlh',
-            name: 'NLH .50/1 Lightning',
-            stakes: '.50/1',
-            stack: 100,
-            hands: 12,
-            state: 'active',
-          } as any,
-        ]}
-        currentClusterId="g-nlh"
-        limit={4}
-        lastPlayed={null}
-        siblingPools={[
-          { gameId: 'g-nlh', label: 'NLH .50/1 Lightning', players: 18, liveTables: 3 },
-          { gameId: 'g-plo4', label: 'PLO4 .50/1 Lightning', players: 18, liveTables: 3 },
-        ]}
-        onViewGame={vi.fn()}
-        onOpenCluster={onOpenCluster}
-      />
-    );
-    const btn = screen.getByTestId('lightning-sibling-join');
-    fireEvent.click(btn);
-    expect(onOpenCluster).toHaveBeenCalledWith('g-plo4');
   });
 });
