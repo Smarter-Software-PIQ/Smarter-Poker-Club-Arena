@@ -204,6 +204,20 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION smarter_private.notify_unverified_referrals_batch(integer,uuid) FROM PUBLIC, anon, authenticated;
 
+DO $postimage$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('smarter_private.notify_upline_verification_status(uuid,uuid,uuid,text,text)', 'cee87633c058e77bcb6ceac0644151ae'),
+    ('smarter_private.notify_unverified_referrals_batch(integer,uuid)', '49ced3e5a4297467a841011477da37a4')
+  ) AS reviewed(signature, pin) LOOP
+    IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pin THEN
+      RAISE EXCEPTION 'referral-notices-players-only-20261224: post-image drift on %: got %',
+        r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
+    END IF;
+  END LOOP;
+END $postimage$;
+
 -- @probe-for: smarter_private.notify_upline_verification_status
 DO $probe$
 DECLARE
