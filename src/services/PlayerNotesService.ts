@@ -77,7 +77,7 @@ export interface PlayerNoteWriteResult {
   tags: string[];
 }
 
-export type PlayerNoteRuleCode = 'too_long' | 'bad_colour' | 'bad_target';
+export type PlayerNoteRuleCode = 'too_long' | 'bad_colour' | 'bad_target' | 'limit';
 
 /**
  * A write the rules refuse before anything reaches the database: text over
@@ -154,7 +154,18 @@ export type PlayerNoteWriteStage = 'read' | 'insert' | 'update' | 'upsert' | 'de
    still report the step. */
 const failedStage = new WeakMap<object, PlayerNoteWriteStage>();
 
+/** What a player is told when the server says their free notes are used. */
+export const NOTES_LIMIT_MESSAGE =
+  'Your 25 Free Notes Are Used. Every Note You Have Stays Yours To Read And Edit. Go VIP For Unlimited Notes.';
+
+/** The database's own refusal of a new note past the free allowance (migration 20261223151946). */
+export function isNotesLimit(error: unknown): boolean {
+  return error instanceof PlayerNoteRuleError && error.code === 'limit';
+}
+
 function failAt(stage: PlayerNoteWriteStage, error: unknown): never {
+  if ((error as { message?: unknown } | null)?.message === 'PLAYER_NOTES_LIMIT')
+    throw new PlayerNoteRuleError('limit', 'player note: the free allowance is used');
   if (error && typeof error === 'object') failedStage.set(error, stage);
   throw error;
 }

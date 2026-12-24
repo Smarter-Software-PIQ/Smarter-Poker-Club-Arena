@@ -96,8 +96,6 @@ export interface FeatureAccess {
 export type VIPFeature =
   | 'rabbit_hunt'
   | 'show_stack_bb'
-  | 'offline_protection'
-  | 'auto_time_bank'
   | 'time_bank_seconds'
   | 'throwable'
   | 'theme_unlock'
@@ -113,8 +111,6 @@ export type VIPFeature =
 const LIFETIME_INCLUDED_FEATURES = new Set<VIPFeature>([
   'rabbit_hunt',
   'show_stack_bb',
-  'offline_protection',
-  'auto_time_bank',
   'time_bank_seconds',
   'throwable',
   'emoji_pack',
@@ -166,16 +162,11 @@ const LIFETIME_INCLUDED_FEATURES = new Set<VIPFeature>([
  *   emojis               counted by fn_increment_vip_usage under 'emoji_pack'.
  *   tags                 counted by fn_increment_vip_usage under 'tag_pack'.
  *   throwables           fn_use_throwable_v2 counts this calendar month's rows
- *                        in `throw_usage` and only charges the 1-diamond price
- *                        past the allowance. RESTORED 2026-09-05: I removed
- *                        this line the same morning on the strength of
- *                        `feature_pricing.throwable.vip_tiers_included` being
- *                        empty. That column is read by NOTHING - the
- *                        enforcement is the function, and it was there all
- *                        along. 95 throws by 5 players, every one of them free.
+ *                        in `throw_usage` and only charges past the
+ *                        allowance.
  *
- * The three booleans are features a non-VIP pays for per session or per use
- * (5, 10 and 5 diamonds) and a VIP does not. The finite figures remain the
+ * Auto time bank, offline protection and the stack in big blinds are not here:
+ * every player has them. The finite figures remain the
  * ordinary VIP contract. Lifetime VIP is resolved separately at runtime and
  * receives the newer unlimited digital gameplay entitlement without changing
  * any ordinary VIP cap.
@@ -187,19 +178,22 @@ export const VIP_MONTHLY_ALLOWANCES = {
   emojis: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.emoji_pack,
   tags: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.tag_pack,
   throwables: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.throwable,
-  showStackBB: true,
-  offlineProtection: true,
-  autoTimeBank: true,
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // DIAMOND PRICING (For non-VIP / VIP top-up)
+//
+// TWO PRICES, ONE ROW (owner-approved 2026-12-22). `cost` is the member price:
+// what a VIP pays once their monthly allowance is spent. `costWithoutVip` is
+// what everyone else pays. Both are columns of `feature_pricing`, and the
+// server picks between them in `fn_feature_price`. Print a price with
+// `featureCost(feature, isMember)`, never with `cost` alone.
 // ═══════════════════════════════════════════════════════════════════════════════
 //
 // THE SERVER IS THE PRICE. THIS TABLE IS A CACHE OF IT.
 //
 // `fn_purchase_feature_v2(p_user_id, p_feature, p_request_id)` never accepts a
-// client price and charges `feature_pricing.diamond_cost` instead. So every
+// client price and charges the `feature_pricing` row instead. So every
 // number printed from this table is a CLAIM about a charge decided elsewhere,
 // and on 2026-08-25 four of the ten were false against production:
 //
@@ -221,151 +215,87 @@ export const VIP_MONTHLY_ALLOWANCES = {
 //
 // Two of those told a player a feature was FREE and then debited them. The
 // values below now match `feature_pricing` exactly, and `loadFeaturePricing()`
-// re-reads that table at runtime so the next drift corrects itself and is
+// (./featurePricingLoader) re-reads that table at runtime so the next drift corrects itself and is
 // reported instead of sitting silently on the screen.
 //
-// `auto_time_bank` had no row in `feature_pricing` at all while the table
-// settings screen printed "5 D" for it — a price for something the RPC would
-// refuse with "unknown feature". Migration 20260825_feature_pricing_integrity
-// adds it at the advertised 5/per_use, so the printed price became true rather
-// than the product being quietly withdrawn.
+// Auto time bank and offline protection are not sold (owner, 2026-12-23). The
+// purchase did nothing, every player has both, and the server has no price row
+// for either, so it refuses the request.
 
 export interface FeaturePrice {
+  /** What a VIP pays when the allowance is spent. */
   cost: number;
+  /** What a player without VIP pays. */
+  costWithoutVip: number;
+  /** Free uses a calendar month without VIP. Throwables only. */
+  monthlyFreeWithoutVip?: number;
   usageType: 'per_use' | 'per_session' | 'permanent';
   description: string;
 }
 
 export const FEATURE_PRICING: Record<VIPFeature, FeaturePrice> = {
-  rabbit_hunt: { cost: 5, usageType: 'per_use', description: 'See The Cards That Would Have Come' },
-  show_stack_bb: {
+  rabbit_hunt: {
     cost: 5,
+    costWithoutVip: 10,
+    usageType: 'per_use',
+    description: 'See The Cards That Would Have Come',
+  },
+  show_stack_bb: {
+    cost: 0,
+    costWithoutVip: 0,
     usageType: 'per_session',
     description: 'Display Stack In Big Blinds For The Session',
   },
-  offline_protection: {
-    cost: 10,
-    usageType: 'per_session',
-    description: 'Protects Your Stack While Disconnected, For The Session',
-  },
-  auto_time_bank: {
+  time_bank_seconds: {
     cost: 5,
+    costWithoutVip: 15,
     usageType: 'per_use',
-    description: 'Auto Time Bank (Diamonds Per Activation)',
+    description: 'Extra Time Bank Extension',
   },
-  time_bank_seconds: { cost: 5, usageType: 'per_use', description: 'Extra Time Bank Extension' },
-  throwable: { cost: 1, usageType: 'per_use', description: 'Throw Item At Table' },
-  theme_unlock: { cost: 25, usageType: 'permanent', description: 'Unlock Table Theme' },
-  club_creation: { cost: 100, usageType: 'permanent', description: 'Create Club' },
+  throwable: {
+    cost: 1,
+    costWithoutVip: 2,
+    monthlyFreeWithoutVip: 10,
+    usageType: 'per_use',
+    description: 'Throw Item At Table',
+  },
+  theme_unlock: {
+    cost: 25,
+    costWithoutVip: 25,
+    usageType: 'permanent',
+    description: 'Unlock Table Theme',
+  },
+  club_creation: {
+    cost: 100,
+    costWithoutVip: 100,
+    usageType: 'permanent',
+    description: 'Create Club',
+  },
   /* 200 each since 2026-12-22 (migration 20261223045248). Both were 1 Diamond,
      the January seed price, for a permanent unlock. */
-  emoji_pack: { cost: 200, usageType: 'permanent', description: 'Unlock 50 Emojis' },
-  tag_pack: { cost: 200, usageType: 'permanent', description: 'Player Tag' },
+  emoji_pack: {
+    cost: 200,
+    costWithoutVip: 200,
+    usageType: 'permanent',
+    description: 'Unlock 50 Emojis',
+  },
+  tag_pack: { cost: 200, costWithoutVip: 200, usageType: 'permanent', description: 'Player Tag' },
 };
 
 /**
- * Features the server has confirmed it will actually sell, once
- * `loadFeaturePricing()` has run. Empty means "not checked yet", which is NOT
- * the same as "nothing is for sale" — see `isPurchasable`.
+ * The price this viewer is charged: the member price for a VIP or Lifetime member, the other for
+ * everyone else. Pass MEMBERSHIP, not "entitled": the free first week and a pass open the features
+ * and pay the price without VIP once their allowance is spent (public.fn_feature_price).
  */
-const serverPriced = new Set<string>();
-let pricingLoadedAt = 0;
-/** Matches the marketplace catalog TTL so one tab cannot hold a stale price. */
-const PRICING_TTL_MS = 300_000;
-
-/**
- * True unless the server has told us this feature has no price row.
- *
- * Fails OPEN before the first successful load, because refusing to show a
- * price everywhere just because a fetch has not returned yet is a worse lie
- * than showing the cached one. Fails CLOSED once we know the server's list.
- */
-export function isPurchasable(feature: string): boolean {
-  return serverPriced.size === 0 || serverPriced.has(feature);
-}
-
-type PricingRow = { feature: string; diamond_cost: number; usage_type: string };
-
-const isUsageType = (v: unknown): v is FeaturePrice['usageType'] =>
-  v === 'per_use' || v === 'per_session' || v === 'permanent';
-
-/**
- * Re-read `feature_pricing` and patch FEATURE_PRICING in place so every
- * consumer that already holds the object starts telling the truth.
- *
- * `feature_pricing` is world-readable (RLS policy `feature_pricing_public_select`,
- * roles anon + authenticated, USING true), so this needs no privileged route.
- *
- * Drift is REPORTED, not swallowed: a price that silently disagreed with the
- * charge is exactly the defect this function exists to end, and a self-healing
- * cache that heals in silence hides how long the storefront was lying.
- */
-export async function loadFeaturePricing(force = false): Promise<Record<VIPFeature, FeaturePrice>> {
-  if (!force && pricingLoadedAt && Date.now() - pricingLoadedAt < PRICING_TTL_MS) {
-    return FEATURE_PRICING;
-  }
-  try {
-    const { data, error } = await supabase
-      .from('feature_pricing')
-      .select('feature, diamond_cost, usage_type');
-    if (error) throw error;
-    const rows = (data || []) as PricingRow[];
-    // A successful request that returned nothing is not evidence that nothing
-    // is for sale. Keep the cached table rather than blanking the storefront.
-    if (rows.length === 0) return FEATURE_PRICING;
-
-    serverPriced.clear();
-    const drift: string[] = [];
-    for (const row of rows) {
-      const key = String(row.feature);
-      serverPriced.add(key);
-      const local = (FEATURE_PRICING as Record<string, FeaturePrice | undefined>)[key];
-      if (!local) continue; // server sells more than this union knows (card backs)
-      const cost = Number(row.diamond_cost);
-      if (Number.isFinite(cost) && cost !== local.cost) {
-        drift.push(`${key}: displayed ${local.cost}, server charges ${cost}`);
-        local.cost = cost;
-      }
-      if (isUsageType(row.usage_type) && row.usage_type !== local.usageType) {
-        drift.push(`${key}: displayed ${local.usageType}, server uses ${row.usage_type}`);
-        local.usageType = row.usage_type;
-      }
-    }
-    for (const key of Object.keys(FEATURE_PRICING)) {
-      if (!serverPriced.has(key)) {
-        drift.push(
-          `${key}: advertised at ${FEATURE_PRICING[key as VIPFeature].cost}, not for sale`
-        );
-      }
-    }
-    pricingLoadedAt = Date.now();
-    if (drift.length > 0) {
-      reportError(
-        new Error(`feature pricing drift: ${drift.join('; ')}`),
-        'VIPService.loadFeaturePricing'
-      );
-    }
-    return FEATURE_PRICING;
-  } catch (err) {
-    // The cached table stays in force. It is correct as of the last audit, so
-    // it is the best available answer when the read fails.
-    reportError(err, 'VIPService.loadFeaturePricing_failed');
-    return FEATURE_PRICING;
-  }
-}
-
-/** Test seam: forget what the server said so the next load re-reads it. */
-export function __resetFeaturePricingCache(): void {
-  serverPriced.clear();
-  pricingLoadedAt = 0;
+export function featureCost(feature: VIPFeature, isMember: boolean): number {
+  const price = FEATURE_PRICING[feature];
+  return isMember ? price.cost : price.costWithoutVip;
 }
 
 /** The features of this service that the free first week and a pass open. */
 const ENTITLED_FEATURES = new Set<VIPFeature>([
   'rabbit_hunt',
   'show_stack_bb',
-  'offline_protection',
-  'auto_time_bank',
   'time_bank_seconds',
   'throwable',
 ]);
@@ -448,7 +378,8 @@ class VIPServiceClass {
         isVIP: status.isVIP,
         isLifetime: false,
         needsPurchase: true,
-        diamondCost: pricing.cost,
+        // The free week and a pass pay the price without VIP once it is spent.
+        diamondCost: featureCost(feature, status.isVIP),
         usageType: pricing.usageType,
       };
     }
@@ -466,7 +397,7 @@ class VIPServiceClass {
       isVIP: false,
       isLifetime: false,
       needsPurchase: true,
-      diamondCost: pricing.cost,
+      diamondCost: pricing.costWithoutVip,
       usageType: pricing.usageType,
     };
   }
@@ -699,20 +630,6 @@ class VIPServiceClass {
     } catch (err) {
       reportError(err, 'VIPService.consumePurchase_failed');
     }
-  }
-
-  /**
-   * Get feature pricing for display
-   */
-  getFeaturePricing(feature: VIPFeature) {
-    return FEATURE_PRICING[feature];
-  }
-
-  /**
-   * Get all feature pricing
-   */
-  getAllPricing() {
-    return FEATURE_PRICING;
   }
 
   /**

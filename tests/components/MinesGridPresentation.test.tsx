@@ -90,6 +90,23 @@ describe('the two readouts a Mines player weighs', () => {
     expect(signedChips(-0.004)).toBe('0.00 Chips');
     expect(signedChips(12.345)).toBe('+12.35 Chips');
   });
+  it('states what a sealed game pays, never a zero profit at 1.00x', () => {
+    const sealed = { prizes: [1.5, 1.53, 50], betChips: 1, playOut: true, floorChips: 1.5 };
+    const said = (phase: 'idle' | 'open' | 'cashed', picks: number, payoutChips?: number) => {
+      const r = minesReadouts({ ...sealed, phase, picks, payoutChips });
+      return [r.totalLabel, r.totalProfit, r.nextLabel, r.nextProfit];
+    };
+    const top = ['Top Prize', '50.00 Chips'];
+    expect(said('idle', 0)).toEqual(['Pays At Least (1.50x)', '1.50 Chips', ...top]);
+    expect(said('open', 0)).toEqual(['Pays At Least (1.50x)', '1.50 Chips', ...top]);
+    expect(said('open', 2)).toEqual(['Prize (1.53x)', '1.53 Chips', ...top]);
+    expect(said('cashed', 2, 1.53)).toEqual(['Prize (1.53x)', '1.53 Chips', ...top]);
+    // A receipt recovered without its quote still knows the rule: 1.5x of the entry.
+    expect(
+      minesReadouts({ ...sealed, floorChips: null, betChips: 0.2, phase: 'idle', picks: 0 })
+        .totalProfit
+    ).toBe('0.30 Chips');
+  });
   it('shows no readout without a prize ladder and stake, as a replay mounts it', () => {
     render(<MinesGrid picked={[]} mines={null} phase="idle" busy onPick={() => {}} />);
     expect(screen.queryByText(/Total Profit/)).toBeNull();
