@@ -1,0 +1,9 @@
+{
+  "_owner": "20261224144437_each_paid_vip_month_keeps_a_cosmetic_and_loyalty_frames.sql",
+  "functions": [
+    "fn_vip_grant_member_cosmetics",
+    "fn_vip_member_cosmetics",
+    "fn_vip_paid_month_gives_its_cosmetic"
+  ],
+  "tables": ["vip_member_cosmetic_grants"]
+}
