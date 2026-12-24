@@ -6788,6 +6788,9 @@ function LiveTablePage({
   >(null);
   const addOnOfferRetiredRef = useRef(false);
   const addOnOpeningRef = useRef(false);
+  const [addOnOpening, setAddOnOpening] = useState(false);
+  const rebuyOpeningRef = useRef(false);
+  const [rebuyOpening, setRebuyOpening] = useState(false);
 
   /**
    * Sit out for real.
@@ -13073,7 +13076,9 @@ function LiveTablePage({
 
   // Handle tournament rebuy
   const handleTournamentRebuy = async () => {
-    if (!tableState.tournamentId || !userId) return;
+    if (!tableState.tournamentId || !userId || rebuyProcessing || rebuyOpeningRef.current) return;
+    rebuyOpeningRef.current = true;
+    setRebuyOpening(true);
     try {
       const rebuyCheck = await tournamentService.canRebuy(tableState.tournamentId, userId);
       if (!rebuyCheck.allowed) {
@@ -13093,6 +13098,9 @@ function LiveTablePage({
       }
     } catch (err) {
       toast?.error((err as Error).message || 'Failed to load rebuy info');
+    } finally {
+      rebuyOpeningRef.current = false;
+      setRebuyOpening(false);
     }
   };
 
@@ -13100,6 +13108,7 @@ function LiveTablePage({
   const handleTournamentAddOn = async () => {
     if (!tableState.tournamentId || !userId || rebuyProcessing || addOnOpeningRef.current) return;
     addOnOpeningRef.current = true;
+    setAddOnOpening(true);
     const tid = tableState.tournamentId;
     const asset = tableStateRef.current.arenaAsset ?? null;
     recordAddOnFunnelEvent('clicked', { tournamentId: tid, arenaAsset: asset });
@@ -13146,6 +13155,7 @@ function LiveTablePage({
       toast?.error((err as Error).message || 'Could Not Load Add-On Details');
     } finally {
       addOnOpeningRef.current = false;
+      setAddOnOpening(false);
     }
   };
 
@@ -38090,6 +38100,8 @@ function LiveTablePage({
         addOnPeriod={effectiveAddOnPeriod}
         addOnBreakNotice={addOnBreakNotice}
         rebuyProcessing={rebuyProcessing}
+        addOnOpening={addOnOpening}
+        rebuyOpening={rebuyOpening}
         // Returns the outcome. This used to swallow the error and resolve void,
         // so AddOnModal printed "Add-On Accepted -- +N chips added" over a
         // purchase the server had just refused.
