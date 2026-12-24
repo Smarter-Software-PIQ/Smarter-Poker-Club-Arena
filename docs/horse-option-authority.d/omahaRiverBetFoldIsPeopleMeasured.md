@@ -38,3 +38,7 @@ Open before any shadow: the PLO5 station loss with the record read. The two rule
 - Replay: fixed 27; newlyWrong 2; changed 30; unchanged 839; unjudged 1; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer 5302af2ab3e; source placed verdict-only; arm FTAP vs off; replayed 869 of 869
 - Replay: fixed 65; newlyWrong 8; changed 81; unchanged 2616; unjudged 4; set PLO-hand-audit-2026-11-20-to-24; scorer 5302af2ab3e; source placed verdict-only; arm FTAP vs off; replayed 2697 of 2697
 - Note (2026-11-26, after review t5: the people fold table refit on the engine's line, the last wager): arm FTAP is this option with omahaRiverFirstToActBetIsPriced, omahaRiverCheckedToBetIsMeasured and omahaRiverBetFoldIsHisRecord, not this option alone; before the refit the 2026-11-20..24 row was 65 fixed / 10 newly wrong (83 changed), the daily row the same. Evidence stays NOT MET on the PLO5 station probe.
+
+## Off Status
+
+- Off status: needs a test. It does nothing alone; graded inside the river bet package named in omahaRiverFirstToActBetIsPriced.

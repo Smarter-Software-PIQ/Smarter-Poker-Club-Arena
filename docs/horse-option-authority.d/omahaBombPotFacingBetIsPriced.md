@@ -66,3 +66,7 @@ Closes v4's sole failing bar (A3: 1 of 614 in-scope nodes, #61215939 ord 17). Re
 - `HorseEvEngine.ts`: optional `deterministicEv?: boolean` on `evaluateSpot` and `riverCallVerdict`. When `true`, picks deterministic argmax EV (exact ties within `1e-9` broken canonically `check > call > bet > raise > fold`, smaller wager first) and `evCall >= 0` with zero `rand()` draws; absent/false is byte-identical.
 - `HorseLogic.ts`: in bomb-pot facing-bet scope (`bombPotPricedInScope`), passes `deterministicEv: true` to `evaluateSpot` and `riverCallVerdict`, routes V38 combo raises and the V8 semi-bluff draw raise through `bombPotFixedRaiseOf` (`eqBettor >= 0.5`, pot raise, `noteBombPotFixed`), and skips the legacy river catch roll.
 - Verification on #61215939 ord 17 (300 mixed seeds): OFF non-call 1, `upgrade11_indifference_pool` 299 -> ON non-call 0, `upgrade11_indifference_pool` 0. Offline re-grade pending before any live switch write.
+
+## Off Status
+
+- Off status: needs a test. The re-grade of version 5 on PLO5 bomb pots. Version 4 failed one bar at 1 of 614 held-out nodes; the audited sets hold no bomb pot.

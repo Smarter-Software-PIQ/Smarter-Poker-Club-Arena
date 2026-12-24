@@ -62,3 +62,7 @@ Reported: on recorded traffic the added bluffs are about 227 per 30 days (6,811 
 - Population weight: PEOPLE-ONLY (answers by people to Horse bets; people's shown hands).
 - Own record: his public answers to river aggression in the decision's read scope (HorseMind riverBetFolds / riverBetOpps), against the scope's population fold rate, k = 75.9.
 - No unshown cards: the deciding Horse's own cards and the public state only; the tables read only public actions and hands people showed. No identity input.
+
+## Off Status
+
+- Off status: dead. Its one grade failed B4b and B6; superseded by plo6RiverBluffIsPricedOnPeopleFoldsV2.

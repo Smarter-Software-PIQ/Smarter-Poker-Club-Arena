@@ -36,3 +36,7 @@ HorseOmahaOopReraisedPot.test.ts (all pass on the PLO strategy head; server tsc 
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. Its leave-one-out card read off better (PLO4 +5.10 bb/100, z 2.29), and it caps a range by category.

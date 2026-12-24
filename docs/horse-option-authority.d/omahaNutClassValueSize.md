@@ -27,3 +27,7 @@ Lifting it needs a new build or a new bar that passes, then a reviewed source ch
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. Measured harm or a failed evaluation, locked off-only: failed its declared evaluation: Horse-only PLO4 -1.19 bb/100 (SE 0.41, z -2.91), PLO5 -1.31 (SE 0.59, z -2.22) broke the harm bar.

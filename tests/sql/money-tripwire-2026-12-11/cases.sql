@@ -173,7 +173,7 @@ SELECT t.expect('HORSES a Horse and a person drained the same way read the same'
   'account_credit:30600.00>24158.250,fan_in:12>8 | account_credit:30600.00>24158.250,fan_in:12>8');
 
 -- ---- 9. Settings and the dry run ---------------------------------------------
-SELECT t.expect('SETTINGS every threshold is one row with its evidence', t.n('SELECT count(*)::text FROM smarter_private.ca_money_tripwire_settings WHERE length(evidence) >= 10'), '27');
+SELECT t.expect('SETTINGS every threshold is one row with its evidence', t.n('SELECT count(*)::text FROM smarter_private.ca_money_tripwire_settings WHERE length(evidence) >= 10'), '28');
 SELECT set_config('t.runs_before', t.n('SELECT count(*)::text FROM smarter_private.ca_money_tripwire_runs'), false);
 SELECT set_config('t.dry', (SELECT coalesce(r ->> 'error', (r ->> 'dry_run') || '/' || jsonb_array_length(r -> 'hits'))
                               FROM t.run('2026-12-26 12:30:00+00', true) r), false);

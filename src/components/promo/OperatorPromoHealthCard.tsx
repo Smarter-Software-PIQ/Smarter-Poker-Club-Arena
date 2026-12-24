@@ -222,7 +222,7 @@ export default function OperatorPromoHealthCard({
           <div style={{ fontSize: '16px', fontWeight: 700 }}>
             {formatWalletChips(summary.humanProfitLocked)}
           </div>
-          <div style={{ fontSize: '11px', opacity: 0.7 }}>4x / 2x Play-Through Gate</div>
+          <div style={{ fontSize: '11px', opacity: 0.7 }}>2x Play-Through Gate</div>
         </div>
 
         <div

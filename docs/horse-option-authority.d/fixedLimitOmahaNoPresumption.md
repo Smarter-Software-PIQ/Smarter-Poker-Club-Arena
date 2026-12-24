@@ -63,3 +63,7 @@ Machine-read (README.md, "The Replay row"); a run row is written by the scorer a
 ## Rollback
 
 If enabled, run `horse-option-switch.mjs set fixedLimitOmahaNoPresumption off --rollback` (`fn_ca_horse_option_switch_set('fixedLimitOmahaNoPresumption', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: needs a test. Fixed-limit hi-lo hands with a person; three scripted fields resolved nothing.
