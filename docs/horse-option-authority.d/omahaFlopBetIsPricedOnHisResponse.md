@@ -20,3 +20,7 @@ PLO4/PLO5 cash flop (table, and Lightning when `omahaPricedInLightning` opens it
 ## Replay
 
 - Replay: NOT RUN (audited-decision scorer not run; formal 8-cell sparring grade PASS on seeds 20261153/20261154 at head 5062696b9c10, criteria sha256 32b468655489, 7/7 adversaries negative, 56/56 CTRL zero, 0 hard flags, 0/4755 > 100ms latency)
+
+## Off Status
+
+- Off status: needs a test. Bet against check on fresh PLO flops with a person. The bench passed as no harm; no real hand was read.

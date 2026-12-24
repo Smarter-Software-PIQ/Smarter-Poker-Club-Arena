@@ -72,3 +72,7 @@ Machine-read (README.md, "The Replay row"); a run row is written by the scorer a
 ## Rollback
 
 If enabled, run `horse-option-switch.mjs set fixedLimitStealVsTightBlinds off --rollback` (`fn_ca_horse_option_switch_set('fixedLimitStealVsTightBlinds', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: owner hold. Owner hold: blind steal; owner ruling 2026-11-14 21:30 Chicago (tight steal responses stay OFF): a steal option: held until the owner lifts it by name.

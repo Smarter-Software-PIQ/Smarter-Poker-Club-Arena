@@ -56,3 +56,7 @@ What the result says. The three verified causes are fixed at the source: straddl
 ## Replay
 
 - Replay: NOT RUN (the audited-decision-replay scorer has no placed audit set on the grading machine; the changed decisions were priced with the repo PLO hand audit library instead, bar B3r above: 100 fixed, 129 newly wrong of 229 priced)
+
+## Off Status
+
+- Off status: dead. Its one grade (2026-12-10) was NOT MET.

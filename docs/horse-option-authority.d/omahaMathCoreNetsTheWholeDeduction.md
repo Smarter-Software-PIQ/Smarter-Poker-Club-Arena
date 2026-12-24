@@ -28,3 +28,7 @@ Evidence NOT MET for a default-on; a lead switch decision only.
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (no server/scripts/audited-decision-replay.ts --row run is recorded; the realised figures are in archive repairs/EMERG/RAKE.md)
+
+## Off Status
+
+- Off status: dead. Inert: the core nets the whole deduction by default, so on and off decide identically (OmahaMathCoreCoreFix1.law.test.ts).

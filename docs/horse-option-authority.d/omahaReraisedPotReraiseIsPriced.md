@@ -21,3 +21,7 @@ EV(re-raise) = F x pot + (1 - F) x [R_aggressor x equity2 x (pot2 - rake) - risk
 ## Replay
 
 - Replay: NOT RUN (built 2026-11-24; graded with omahaReraisedPotCallIsPriced, see that file)
+
+## Off Status
+
+- Off status: dead. The companion of omahaReraisedPotCallIsPriced and priced on the same read, which was ended 2026-12-17.

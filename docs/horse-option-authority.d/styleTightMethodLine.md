@@ -115,3 +115,7 @@ SELECT public.fn_ca_horse_option_switch_set(
   'rollback: styleTightMethodLine back to source default off'
 );
 ```
+
+## Off Status
+
+- Off status: dead. Inert: 0 changed pairs in 72,000 league hands.

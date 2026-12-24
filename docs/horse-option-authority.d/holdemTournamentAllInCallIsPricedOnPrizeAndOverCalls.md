@@ -61,3 +61,7 @@ Not graded. Before the grade only seen-data work (hands dealt up to 2026-12-21 1
 ## Tests
 
 `server/src/engine/aHoldemTournamentAllInCallIsPricedOnPrizeAndOverCalls.law.test.ts`: see `docs/laws.d/server-src-engine-aHoldemTournamentAllInCallIsPricedOnPrizeAndOverCalls.md`. `aFinalStepOptionAnswerIsOneFunctionOfTheState.law.test.ts` probes it with every answer the engine can hand it. `tests/unit/horseTournamentPrizeByDecision.test.ts` holds the weekly read.
+
+## Off Status
+
+- Off status: booked 2026-12-29. shortcalls24/RUN-GRADE.sh; needs 400 changed decisions, 120 and 200 in its two cuts.

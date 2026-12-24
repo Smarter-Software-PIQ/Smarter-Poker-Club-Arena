@@ -60,3 +60,7 @@ Not graded. Before the grade only seen-data work (hands dealt up to 2026-12-21),
 ## Tests
 
 `server/src/engine/aHoldemTournamentColdCallPricesThePlayersBehind.law.test.ts`: see `docs/laws.d/server-src-engine-aHoldemTournamentColdCallPricesThePlayersBehind.md`. `tests/unit/coldCallBehindDrift.test.ts` holds the drift check.
+
+## Off Status
+
+- Off status: booked 2026-12-24. coldcall24/RUN-GRADE.sh; needs 800 removed calls, 250 with heads and 250 without.

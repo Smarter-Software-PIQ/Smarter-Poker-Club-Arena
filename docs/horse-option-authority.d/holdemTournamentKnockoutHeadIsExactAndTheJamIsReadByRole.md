@@ -36,3 +36,7 @@ Not graded. Bars (`bounty4/BARS.md`): bounty3's bars unchanged (B0 flag-off 0 di
 ## Tests
 
 `server/src/engine/aHoldemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole.law.test.ts` (28 tests): the head in chips against an independent hand calculation; the regular pool per final chip on event terms and from the event row; the rules of both measured tables; the kept caller thresholds give the same range; registration; through `HorseLogic.decide`: the equity priced against a lone first-in jam is the measured cell's lower bound on every seed, a re-jam reads the re-jam cell, two all-in players keep the option-off scenarios with the heads added, nothing the option-off decision does is taken away, nothing changes without cover, without a readable pool figure, in a regular event, a satellite, a mystery event before its bounty period or a cash game, the first-in jam, the verdict is the same on every seed, the bundle option owns the term where it is on, this option owns the head over its predecessors, the predecessor runs nothing of it, and the cost law (at most 1.5 times the option-off decision).
+
+## Off Status
+
+- Off status: booked 2026-12-23. bounty4/RUN-GRADE.sh; started by the lead 2026-12-23 9:40 PM Central.

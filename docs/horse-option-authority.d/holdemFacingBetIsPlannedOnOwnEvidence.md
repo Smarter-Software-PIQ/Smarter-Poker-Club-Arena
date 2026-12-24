@@ -60,3 +60,7 @@ Run 2026-12-08 on `c4a7646ce37b` (production switch rows of 2026-12-08, `EQUITY_
 ## Tests
 
 `server/src/engine/aHoldemFacingBetIsPlannedOnOwnEvidence.law.test.ts` (guards G-a to G-d, each proven to fail with its fix removed), `server/src/engine/aHoldemOwnEvidencePlanIsFast.law.test.ts` (tail bars and relative cost on the real hold'em tail nodes).
+
+## Off Status
+
+- Off status: needs a test. A second grade on hands with a person dealt from 2026-12-09; bars are written (offaudit27/he), the runner is not. The first read +14.20 +/- 8.50 bb a change against people (n 34) and failed a speed tail and a 2-decision audit bar, but it priced people's stored cards that were not all shown, which is no longer allowed. In watch-only since 2026-12-10.

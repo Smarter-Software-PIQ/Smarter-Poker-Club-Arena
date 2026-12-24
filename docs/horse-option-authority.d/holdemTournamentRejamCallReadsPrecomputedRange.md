@@ -64,3 +64,7 @@ Newly wrong, restricted view, 7: by the audit's own price the option's action is
 ## Tests
 
 `server/src/engine/aHoldemTournamentRejamCallReadsThePrecomputedRange.law.test.ts` (table identity on every cell and scale, decision identity with the predecessor through `HorseLogic.decide`, off is off, receipts, cost) and the predecessor's `aHoldemTournamentRejamCallReadsTheMeasuredRange.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. It fixed 1 and made 7 newly wrong on the independent audited set, and alone it changes nothing.

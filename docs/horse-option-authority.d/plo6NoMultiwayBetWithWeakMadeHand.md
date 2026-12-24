@@ -137,3 +137,7 @@ Machine-read (README.md, "The Replay row"); a run row is written by the scorer a
 ## Rollback
 
 If enabled, run `horse-option-switch.mjs set plo6NoMultiwayBetWithWeakMadeHand off --rollback` (`fn_ca_horse_option_switch_set('plo6NoMultiwayBetWithWeakMadeHand', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: dead. It skips a bet by hand class alone with no price, against the owner's no-blanket-rules order of 2026-11-17. A priced comparison would be a new option.
