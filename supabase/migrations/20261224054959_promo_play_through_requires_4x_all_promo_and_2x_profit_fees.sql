@@ -291,8 +291,9 @@ $function$;
 -- 4. Locked promo profit at a location:
 --    - On non-wallet locations (table_stack, pending_addon) or when raw profit = 0,
 --      return raw custody immediately with zero fee-history scan.
---    - On player_wallet / agent_wallet, 100% of profit stays locked until 4x on ALL
---      promo chips is cleared; beyond that, every $2 of excess fees unlocks $1 of profit.
+--    - On player_wallet / agent_wallet, 100% of profit stays locked until BOTH 4x on
+--      ALL promo chips received AND 2x on all promo profit are 100% met (no partial
+--      profit cashout before full completion).
 --    - Integrity review overlap always outlasts play-through.
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_profit_locked_at(
   p_club uuid,
@@ -307,10 +308,10 @@ CREATE OR REPLACE FUNCTION public.fn_ca_promo_profit_locked_at(
 AS $function$
 DECLARE
   v_raw numeric := 0;
+  v_total_profit_held numeric := 0;
   v_pool_fees numeric := 0;
   v_principal_target numeric := 0;
-  v_excess numeric := 0;
-  v_allowance numeric := 0;
+  v_full_target numeric := 0;
   v_overlap numeric := 0;
 BEGIN
   SELECT COALESCE(sum(c.amount), 0) INTO v_raw
@@ -326,17 +327,28 @@ BEGIN
     RETURN v_raw;
   END IF;
 
+  SELECT COALESCE(sum(c.amount), 0) INTO v_total_profit_held
+    FROM public.ca_promo_profit_custody c
+    JOIN public.ca_promo_profit_gates g ON g.grant_id = c.grant_id AND g.unlocked_at IS NULL
+   WHERE c.club_id = p_club
+     AND c.user_id = p_user
+     AND c.amount > 0
+     AND NOT EXISTS (SELECT 1 FROM public.ca_promo_profit_overrides o WHERE o.grant_id = c.grant_id);
+
   SELECT COALESCE(max(s.fees), 0),
          COALESCE(max(s.consumed_prefix), 0)
     INTO v_pool_fees, v_principal_target
     FROM public.fn_ca_promo_shared_fee_state(p_club, p_user) s
    WHERE s.consumed_prefix > 0;
 
-  v_excess := GREATEST(v_pool_fees - v_principal_target, 0);
-  v_allowance := floor((v_excess / 2.0) * 100) / 100;
+  v_full_target := round(v_principal_target + v_total_profit_held * 2, 2);
   v_overlap := public.fn_ca_promo_profit_overlap_at(p_club, p_user, p_kind, p_entity);
 
-  RETURN GREATEST(v_raw - v_allowance, v_overlap, 0);
+  IF v_pool_fees >= v_full_target THEN
+    RETURN GREATEST(v_overlap, 0);
+  END IF;
+
+  RETURN GREATEST(v_raw, v_overlap, 0);
 END;
 $function$;
 
@@ -431,16 +443,14 @@ BEGIN
     FROM public.fn_ca_promo_shared_fee_state(p_club, p_user) s
    WHERE s.consumed_prefix > 0;
 
-  v_excess := GREATEST(v_pool_fees - v_principal_target, 0);
-  v_allowance := floor((v_excess / 2.0) * 100) / 100;
-  held := GREATEST(v_raw_held - v_allowance, 0);
-
   IF v_raw_held > 0 THEN
     target := round(v_principal_target + v_raw_held * 2, 2);
     progress := LEAST(v_pool_fees, target);
+    held := CASE WHEN v_pool_fees >= target THEN 0 ELSE v_raw_held END;
   ELSE
     target := 0;
     progress := 0;
+    held := 0;
   END IF;
 
   override_available := (
@@ -540,6 +550,108 @@ BEGIN
 END;
 $function$;
 
+-- 7b. Hard-block cashout requests (escrow_hold) whenever ANY promo play-through
+--     requirement is not 100% met (neither principal nor profit requirements remain).
+CREATE OR REPLACE FUNCTION public.fn_ca_promo_play_through_on_exit()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  source record;
+  locked numeric;
+  profit_locked numeric;
+  balance numeric;
+  s jsonb;
+  v_needed numeric;
+BEGIN
+  PERFORM set_config('app.ca_promo_fee_state', 'live', true);
+
+  IF EXISTS (
+    SELECT 1 FROM public.ca_promo_profit_custody c
+    JOIN public.ca_promo_profit_gates w ON w.grant_id = c.grant_id AND w.unlocked_at IS NULL
+    WHERE c.club_id = NEW.club_id AND c.user_id = NEW.from_entity_id
+      AND c.kind = NEW.from_type AND c.entity_id = NEW.from_entity_id AND c.amount > 0
+      AND NOT EXISTS (SELECT 1 FROM public.ca_promo_profit_overrides o WHERE o.grant_id = c.grant_id)
+  ) THEN
+    PERFORM public.fn_ca_promo_profit_prelock_source(NEW.club_id, NEW.from_entity_id, NEW.from_type, NEW.from_entity_id);
+    FOR source IN
+      SELECT DISTINCT g.club_id, g.user_id FROM public.ca_promo_profit_custody c
+      JOIN public.ca_promo_profit_gates w ON w.grant_id = c.grant_id AND w.unlocked_at IS NULL
+      JOIN public.ca_promo_play_through_grants g ON g.id = c.grant_id
+      WHERE c.club_id = NEW.club_id AND c.user_id = NEW.from_entity_id
+        AND c.kind = NEW.from_type AND c.entity_id = NEW.from_entity_id AND c.amount > 0
+        AND NOT EXISTS (SELECT 1 FROM public.ca_promo_profit_overrides o WHERE o.grant_id = c.grant_id)
+      ORDER BY g.club_id, g.user_id
+    LOOP
+      PERFORM public.fn_ca_promo_profit_settle(source.club_id, source.user_id);
+    END LOOP;
+  END IF;
+
+  PERFORM public.fn_ca_promo_integrity_guard_exit(NEW.id);
+
+  IF EXISTS (
+    SELECT 1 FROM public.ca_promo_play_through_grants
+     WHERE club_id = NEW.club_id AND user_id = NEW.from_entity_id AND closed_at IS NULL
+  ) THEN
+    PERFORM public.fn_ca_promo_play_through_settle(NEW.club_id, NEW.from_entity_id);
+  END IF;
+
+  -- Cashout requests (escrow_hold) are refused completely until 100% of all promo
+  -- play-through requirements (4x on all promo chips + 2x on promo profit) are met.
+  IF NEW.category = 'escrow_hold' AND NEW.from_type IN ('player_wallet', 'agent_wallet') THEN
+    locked := public.fn_ca_promo_locked_at(NEW.club_id, NEW.from_entity_id, NEW.from_type, NEW.from_entity_id);
+    profit_locked := public.fn_ca_promo_profit_locked_at(NEW.club_id, NEW.from_entity_id, NEW.from_type, NEW.from_entity_id);
+    IF locked > 0 OR profit_locked > 0 THEN
+      s := public.fn_ca_promo_play_through_summary(NEW.club_id, NEW.from_entity_id);
+      v_needed := GREATEST(
+        COALESCE((s ->> 'fee_remaining')::numeric, 0),
+        COALESCE((s ->> 'profit_fee_remaining')::numeric, 0)
+      );
+      RAISE EXCEPTION 'Promo Play Through: Cashouts Are Locked Until 100%% Of Your Promo Requirements Are Met (% More Chips In Fees Needed).',
+        trim(to_char(v_needed, 'FM999999999990.00'))
+        USING ERRCODE = 'P0001', HINT = 'promo_play_through_locked';
+    END IF;
+  END IF;
+
+  PERFORM public.fn_ca_promo_profit_guard_exit(NEW.id);
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.ca_promo_play_through_grants
+     WHERE club_id = NEW.club_id AND user_id = NEW.from_entity_id AND closed_at IS NULL
+  ) THEN
+    RETURN NULL;
+  END IF;
+
+  locked := public.fn_ca_promo_locked_at(NEW.club_id, NEW.from_entity_id, NEW.from_type, NEW.from_entity_id);
+  IF locked <= 0 THEN RETURN NULL; END IF;
+
+  IF NEW.from_type = 'agent_wallet' THEN
+    SELECT agent_wallet_balance INTO balance FROM public.agents WHERE club_id = NEW.club_id AND user_id = NEW.from_entity_id;
+  ELSE
+    SELECT chip_balance INTO balance FROM public.club_members WHERE club_id = NEW.club_id AND user_id = NEW.from_entity_id;
+  END IF;
+
+  IF COALESCE(balance, 0) >= locked THEN RETURN NULL; END IF;
+
+  IF NEW.to_type IN ('club_treasury', 'union_wallet')
+     OR (NEW.to_type = 'promo_wallet' AND (NEW.category = 'reversal' OR (NEW.category = 'club_bank_claim' AND NEW.to_entity_id = NEW.club_id))) THEN
+    PERFORM public.fn_ca_promo_move_custody(
+      NEW.club_id, NEW.from_entity_id, NEW.from_type, NEW.from_entity_id,
+      NULL, NULL, locked - GREATEST(COALESCE(balance, 0), 0), 'returned'
+    );
+  ELSE
+    s := public.fn_ca_promo_play_through_summary(NEW.club_id, NEW.from_entity_id);
+    RAISE EXCEPTION 'Promo Play Through: % Promo Chips Stay Locked Until % More Chips In Fees Are Paid.',
+      trim(to_char(locked, 'FM999999999990.00')),
+      trim(to_char((s ->> 'fee_remaining')::numeric, 'FM999999999990.00'))
+      USING ERRCODE = 'P0001', HINT = 'promo_play_through_locked';
+  END IF;
+  RETURN NULL;
+END;
+$function$;
+
 -- 8. Apply immediately to currently open promo grants that had their profit gate
 --    unlocked early under the old 2x-of-grant rule (preserving staff overrides).
 UPDATE public.ca_promo_profit_gates w
@@ -574,6 +686,11 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_promo_profit_summary(uuid, uuid) TO servi
 
 REVOKE ALL ON FUNCTION public.fn_ca_promo_profit_guard_exit(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_profit_guard_exit(uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.fn_ca_promo_play_through_on_exit() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_play_through_on_exit() TO service_role;
+
+-- @probe-exempt: public.fn_ca_promo_play_through_on_exit trigger function cannot be invoked directly outside a row trigger context
 
 -- 10. Pre-commit execution probes (rolled back via subtransaction sentinel).
 -- @probe-for: public.fn_ca_promo_shared_fee_state_live

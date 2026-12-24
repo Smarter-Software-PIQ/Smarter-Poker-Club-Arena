@@ -611,6 +611,17 @@ function CashoutRequestContent({
         : 0
     : 0;
   const hasPromoLocked = Number.isFinite(promoLocked) && promoLocked > 0;
+  const promoFeesRemaining = promoSummary
+    ? Math.max(
+        Number.isFinite(promoSummary.fee_remaining) ? promoSummary.fee_remaining : 0,
+        Number.isFinite(promoSummary.profit_fee_remaining ?? 0)
+          ? (promoSummary.profit_fee_remaining ?? 0)
+          : 0
+      )
+    : 0;
+  const promoIncomplete =
+    hasPromoLocked ||
+    (promoSummary !== null && (promoSummary.open_grants ?? 0) > 0 && promoFeesRemaining > 0);
   const availableCashable =
     promoSummary &&
     typeof promoSummary.cashable === 'number' &&
@@ -652,7 +663,11 @@ function CashoutRequestContent({
     maxCashableFill !== null &&
     maxCashableFill < effectiveMinCashout;
   const canFillMaxCashable =
-    !isSubmitting && maxCashableFill !== null && maxCashableFill > 0 && !maxFillBelowMin;
+    !isSubmitting &&
+    !promoIncomplete &&
+    maxCashableFill !== null &&
+    maxCashableFill > 0 &&
+    !maxFillBelowMin;
   const maxCashableTooltip =
     maxCashableFill === null || maxCashableFill <= 0
       ? 'No Cashable Chips Available To Fill'
@@ -715,7 +730,8 @@ function CashoutRequestContent({
       ? `Minimum Cash Out Is ${formatWalletChips(effectiveMinCashout)} Chips.`
       : null;
   const combinedError = error || requests.error || cancellations.error || requestFormError;
-  const canRequest = !isSubmitting && !!requests.get('request', 'cashout_request');
+  const canRequest =
+    !isSubmitting && !promoIncomplete && !!requests.get('request', 'cashout_request');
 
   return (
     <div
@@ -930,18 +946,14 @@ function CashoutRequestContent({
               <li className="cro-checklist__item" data-testid="checklist-promo">
                 <span
                   className={`cro-checklist__badge ${
-                    hasPromoLocked
-                      ? balanceMeetsMin
-                        ? 'sc-ink--blue'
-                        : 'sc-ink--red'
-                      : 'sc-ink--green'
+                    promoIncomplete ? 'sc-ink--red' : 'sc-ink--green'
                   }`}
                 >
-                  {hasPromoLocked ? (balanceMeetsMin ? 'Active' : 'Blocked') : 'Pass'}
+                  {promoIncomplete ? 'Blocked' : 'Pass'}
                 </span>
                 <span className="cro-checklist__text">
-                  {hasPromoLocked && promoSummary
-                    ? `${formatWalletChips(promoLocked)} Promo Locked (${formatWalletChips(promoSummary.fee_remaining)} Fees Remaining)`
+                  {promoIncomplete && promoSummary
+                    ? `Cashouts Locked Until 100% Met (${formatWalletChips(promoFeesRemaining)} Fees Remaining)`
                     : 'No Active Promo Lock'}{' '}
                   <PromoRulesInlineLink label="Promo Rules" className="cro-promo-link" />
                 </span>
