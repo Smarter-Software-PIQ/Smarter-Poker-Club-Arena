@@ -3484,6 +3484,32 @@ groups:
             public.engine_maintenance_thaws (announced_at, release_target_at).
           runbook: 'docs/runbooks/client-errors.md'
 
+      # A PLAYER WHO COULD NOT ENTER IS HEARD (2026-12-24). The Sign Up card
+      # opened with Confirm pushed off a laptop screen. No error was raised, so
+      # it was known only because the player said so. One player with a hidden
+      # Confirm is a fault whatever the count. A quick reopen can be a change of
+      # mind, so it takes three players in ten minutes. The value is how many.
+      - alert: PlayersCouldNotEnterTournament
+        expr: |
+          poker_entry_confirm_hidden_users_10m >= 1
+          or
+          poker_entry_card_reopened_users_10m >= 3
+        for: 0m
+        labels:
+          severity: warning
+          component: client
+        annotations:
+          summary: '{{ $value }} players may not have been able to enter a tournament in the last 10 minutes'
+          description: |
+            ENTRY_CONFIRM_HIDDEN: the Sign Up card was open with its Confirm
+            button out of view. ENTRY_CARD_REOPENED: the card was closed and
+            opened again within 15 seconds. Read them, with the event and the
+            screen size, with SELECT received_at, user_id, code, app_version,
+            user_agent, context FROM public.client_error_events WHERE code IN
+            ('ENTRY_CONFIRM_HIDDEN','ENTRY_CARD_REOPENED') ORDER BY received_at
+            DESC LIMIT 50; then open that card at that screen size.
+          runbook: 'docs/runbooks/client-errors.md'
+
   # ═══════════════════════════════════════════════════════════════════════
   # HORSE BRAIN PHASE 15: OUT-OF-DOMAIN AND SILENCE ALARMS (2026-10-16)
   # ═══════════════════════════════════════════════════════════════════════
