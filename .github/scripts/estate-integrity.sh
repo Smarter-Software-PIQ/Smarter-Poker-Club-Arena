@@ -159,7 +159,8 @@ for r in "${REPOS[@]}"; do
   FORBIDDEN_RULESETS=""
   PERM_BLIND=""
   BYPASS_UNSEEN=""
-  D=""
+  IN_FORCE=""
+  IDLE=""
   while IFS= read -r RULESET_ID; do
     [ -n "$RULESET_ID" ] || continue
     RULESET_DETAIL=""
@@ -207,7 +208,6 @@ for r in "${REPOS[@]}"; do
         # permission the token already had, and everything it COULD read went
         # unchecked (2026-12-24). So: check all of that, and say plainly what
         # was not checked. An audit is not given write access to close the gap.
-        BYPASS_UNSEEN="$BYPASS_UNSEEN $RULESET_ID"
         ;;
       "rules"|"bypass_actors rules")
         # Exactly the shape a caller without Administration: Read gets.
@@ -219,7 +219,18 @@ for r in "${REPOS[@]}"; do
         continue
         ;;
     esac
-    [ "$RULESET_ID" = "$ID" ] && D="$RULESET_DETAIL"
+    # Only a ruleset that is ON and covers main protects main.
+    if printf '%s' "$RULESET_DETAIL" | jq -e '
+        def main: . == "~DEFAULT_BRANCH" or . == "~ALL" or . == "refs/heads/main";
+        .enforcement == "active"
+        and ((.conditions.ref_name.include // ["~ALL"]) | any(main))
+        and ((.conditions.ref_name.exclude // []) | any(main) | not)' >/dev/null 2>&1; then
+      IN_FORCE="$IN_FORCE$RULESET_DETAIL
+"
+      if [ "$MISSING" = bypass_actors ]; then BYPASS_UNSEEN="$BYPASS_UNSEEN $RULESET_ID"; fi
+    else
+      IDLE="$IDLE $RULESET_ID ($(printf '%s' "$RULESET_DETAIL" | jq -r '.enforcement'))"
+    fi
     if printf '%s' "$RULESET_DETAIL" | jq -e --arg context "$FORBIDDEN_REQUIRED_CONTEXT" \
       '[.rules[]? | select(.type=="required_status_checks") | .parameters.required_status_checks[]?.context] | index($context) != null' \
       >/dev/null 2>&1; then
@@ -234,16 +245,23 @@ for r in "${REPOS[@]}"; do
     add "**$r** — unauthorized required context \`$FORBIDDEN_REQUIRED_CONTEXT\` exists in ruleset(s):\`$FORBIDDEN_RULESETS\`. Remove it; synthetic release freezes are forbidden."
   fi
 
-  # The primary ruleset was validated in the all-ruleset pass above. Reusing
-  # that exact document avoids a second API read disagreeing with the verdict.
-  [ -n "$D" ] || continue
+  # WHAT PROTECTS MAIN IS EVERY ACTIVE RULESET THAT COVERS IT, ADDED TOGETHER,
+  # which is how GitHub applies them. Until 2026-12-24 this judged the FIRST one
+  # listed. Club Arena lists a switched-off "RELEASE FREEZE" first and two active
+  # ones after it, so the real protection was never looked at, and a bypass actor
+  # on any ruleset but the first would not have been seen in any repo.
+  if [ -z "$IN_FORCE" ]; then
+    # An unreadable or malformed ruleset has already been reported above.
+    [ -z "$IDLE" ] || add "**$r** — no branch ruleset is active on \`main\`:\`$IDLE\`. A ruleset that is disabled or in evaluate mode reports violations and blocks nothing."
+    continue
+  fi
+  D=$(printf '%s' "$IN_FORCE" | jq -sc '{rules: [.[].rules[]], bypass_actors: [.[].bypass_actors // [] | .[]]}')
 
-  ENF=$(printf '%s' "$D" | jq -r '.enforcement')
-  TYPES=$(printf '%s' "$D" | jq -r '[.rules[].type] | sort | join(",")')
-  NCHECKS=$(printf '%s' "$D" | jq -r '[.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | length')
-  BYPASS=$(printf '%s' "$D" | jq -c '.bypass_actors // []')
+  ENF="active"
+  TYPES=$(printf '%s' "$D" | jq -r '[.rules[].type] | unique | join(",")')
+  NCHECKS=$(printf '%s' "$D" | jq -r '[.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique | length')
+  BYPASS=$(printf '%s' "$D" | jq -c '.bypass_actors')
 
-  [ "$ENF" = "active" ] || add "**$r** — ruleset enforcement is \`$ENF\`, not \`active\`. A ruleset in evaluate mode reports violations and blocks nothing."
   case ",$TYPES," in *,non_fast_forward,*) ;; *) add "**$r** — no \`non_fast_forward\` rule. \`main\` can be rewound, which is how four commits already live in production were dropped on 2026-08-21." ;; esac
   case ",$TYPES," in *,deletion,*)        ;; *) add "**$r** — no \`deletion\` rule. \`main\` can be deleted." ;; esac
   case ",$TYPES," in *,pull_request,*)    ;; *) add "**$r** — no \`pull_request\` rule. Anyone can push straight to \`main\`, and no check has to pass first." ;; esac
@@ -257,7 +275,7 @@ for r in "${REPOS[@]}"; do
   if [ -n "$BYPASS_UNSEEN" ]; then
     N_BYPASS="NOT CHECKED (a read-only token is not shown bypass actors on$BYPASS_UNSEEN)"
   fi
-  note "$r: enforcement=$ENF rules=[$TYPES] checks=$NCHECKS bypass=$N_BYPASS"
+  note "$r: enforcement=$ENF rules=[$TYPES] checks=$NCHECKS bypass=$N_BYPASS${IDLE:+ (not in force:$IDLE)}"
 done
 
 # ── 2. The shared guards are the same file everywhere ─────────────────────

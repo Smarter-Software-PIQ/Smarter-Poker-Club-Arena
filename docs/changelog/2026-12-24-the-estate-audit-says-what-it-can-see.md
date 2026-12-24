@@ -10,3 +10,6 @@
 - `agent-workspace.sh` no longer exits 1 after making a tree in a repository without a policy bundle
   (smarter-poker-workers). The other four repositories get this copy: theirs were two months old and lacked the
   lock that stops parallel checkouts and the proof that the external drive is writable.
+- Protection is judged on every active ruleset that covers `main`, added together, as GitHub applies them. Only the
+  first one listed used to be judged. Club Arena lists a switched-off "RELEASE FREEZE" first, and a bypass actor on
+  any other ruleset would have gone unseen in every repository.

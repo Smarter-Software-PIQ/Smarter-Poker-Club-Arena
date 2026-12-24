@@ -42,6 +42,9 @@ type FixtureMode =
   | 'malformed'
   | 'permission_blind'
   | 'bypass_unseen'
+  | 'freeze_first'
+  | 'none_active'
+  | 'later_bypass'
   | 'divergent'
   | 'hash_failure';
 
@@ -88,7 +91,10 @@ case "\${1:-}" in
         printf '[{"id":101,"target":"branch"},{"id":102,"target":"branch"}]\\n'
         ;;
       repos/Smarter-Poker/*/rulesets/101)
-        valid_detail 101 '[{"context":"Build"}]'
+        case "\${ESTATE_FIXTURE_MODE:?}" in
+          freeze_first|none_active) printf '{"id":101,"target":"branch","enforcement":"disabled","bypass_actors":[],"rules":[{"type":"update"}]}\\n' ;;
+          *) valid_detail 101 '[{"context":"Build"}]' ;;
+        esac
         ;;
       repos/Smarter-Poker/*/rulesets/102)
         case "\${ESTATE_FIXTURE_MODE:?}" in
@@ -98,7 +104,9 @@ case "\${1:-}" in
           bypass_unseen) printf '{"id":102,"target":"branch","enforcement":"active","rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Stage B Release Freeze"}]}}]}\\n' ;;
           permission_blind) printf '{"id":102,"target":"branch","enforcement":"active"}\\n' ;;
           forbidden) valid_detail 102 '[{"context":"Stage B Release Freeze"}]' ;;
-          absent|divergent|hash_failure) valid_detail 102 '[{"context":"Another Check"}]' ;;
+          none_active) printf '{"id":102,"target":"branch","enforcement":"active","bypass_actors":[],"conditions":{"ref_name":{"include":["refs/heads/other"],"exclude":[]}},"rules":[{"type":"deletion"}]}\\n' ;;
+          later_bypass) printf '{"id":102,"target":"branch","enforcement":"active","bypass_actors":[{"actor_id":5,"bypass_mode":"always"}],"rules":[{"type":"deletion"}]}\\n' ;;
+          absent|divergent|hash_failure|freeze_first) valid_detail 102 '[{"context":"Another Check"}]' ;;
         esac
         ;;
       repos/Smarter-Poker/Smarter-Poker-Diamond-Arena/contents/scripts/ensure-hooks.sh|repos/Smarter-Poker/Smarter-Poker-Diamond-Arena/contents/scripts/agent-trees-audit.sh)
@@ -253,6 +261,33 @@ describe('LAW - every branch ruleset detail must be readable before the audit ca
       expect(combined).toContain('unauthorized required context `Stage B Release Freeze`');
       expect(combined).toMatch(/bypass=NOT CHECKED \(a read-only token/);
       expect(combined).not.toContain('Administration: Read');
+    },
+    AUDIT_CASE_TIMEOUT_MS
+  );
+
+  // MEASURED 2026-12-24: Club Arena lists a switched-off freeze ruleset before
+  // its two active ones, and only the first listed ruleset was ever judged.
+  it(
+    'judges every active ruleset together, not the first one listed',
+    () => {
+      const freeze = runAudit('freeze_first');
+      expect(freeze.combined).toContain('estate-integrity: 0 problem(s).');
+      expect(freeze.combined).toContain('not in force: 101 (disabled)');
+      expect(freeze.result.status).toBe(0);
+
+      const bypass = runAudit('later_bypass');
+      expect(bypass.result.status).toBe(1);
+      expect(bypass.combined).toContain('1 bypass actor(s)');
+    },
+    AUDIT_CASE_TIMEOUT_MS * 2
+  );
+
+  it(
+    'a disabled ruleset, or one for another branch, protects nothing',
+    () => {
+      const { result, combined } = runAudit('none_active');
+      expect(result.status).toBe(1);
+      expect(combined).toContain('no branch ruleset is active on `main`');
     },
     AUDIT_CASE_TIMEOUT_MS
   );
