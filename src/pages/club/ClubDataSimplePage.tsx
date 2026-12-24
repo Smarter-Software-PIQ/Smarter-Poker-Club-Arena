@@ -1300,6 +1300,10 @@ export function headerTitle(
 
 export type ClubDataTitle = 'Club Data' | 'Agent Data';
 
+/** The help button on an agent's page says exactly what the figures cover. */
+export const AGENT_DATA_SUMMARY =
+  'Your Own Games, Fees And Player Results Plus Everyone In Your Downline. Your Upline And The Rest Of The Club Are Never Included.';
+
 /** Dan 2026-12-24: owner, co-owner and admin read "Club Data"; super agents,
  *  agents and sub agents (the downline scope) read "Agent Data". */
 export function clubDataTitle(scope: 'club' | 'downline' | null | undefined): ClubDataTitle {
@@ -1322,6 +1326,7 @@ function Header({
       area="data"
       title={title}
       context={clubName}
+      summary={title === 'Agent Data' ? AGENT_DATA_SUMMARY : undefined}
       panoramaSrc={membershipObsidianSpade}
       emblem={
         <span className={styles.clubLogo} data-club-logo={logo ? 'image' : 'initial'}>

@@ -790,3 +790,13 @@
 .statAction:disabled {
   cursor: default;
 }
+
+/* A printed Agent Data page still says whose figures these are: backgrounds
+   do not print, so the scope line prints as dark text on paper. */
+@media print {
+  .agentScopeBanner {
+    color: #000;
+    border-color: #000;
+    background: none;
+  }
+}
