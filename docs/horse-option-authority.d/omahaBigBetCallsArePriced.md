@@ -57,3 +57,7 @@ With omahaFacingBetEv on (it is, in production) the facing-bet verdict already r
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: LEGACY (as of 2026-11-19 this file records a replay in prose only; it was not written by the scorer's --row, so the scorer commit and the validity of its arms' option sets are not recorded. A row needs a new run)
+
+## Off Status
+
+- Off status: dead. Inert behind omahaFacingBetEv: 0 changes in 2,950 recorded decisions; value NOT MET.

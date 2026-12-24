@@ -44,3 +44,7 @@ Not graded. Seen data only (25,457 real first-in shoves at 20 bb or less that it
 ## Tests
 
 `server/src/engine/aHoldemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost.law.test.ts`: the prize value equals an exact recursion written in the law (ten players or fewer) and a brute integration (300 players); the next hand's forced bets equal what `HandController` posts for every seat of tables of two to nine, dead small blinds, each ante kind and a new level, and hand e3c3a73e; off is off; on, only all in -> fold or check, every change with the per-hand receipt; facing a raise or an all in and at a cash table nothing changes; the two rulings; a capped shove is never folded; the pair with `horsePreflopIsPricedNeverRolled`; the same answer on a seed twice, with Math.random replaced and in any order of the field; no clock population, bounded work on four real big fields, cost at most 1.5x. HARDENING: its second describe fails if the price stops reading any input.
+
+## Off Status
+
+- Off status: booked 2026-12-31. shortfix24/RUN-GRADE.sh; needs 150 valued changes, 50 near the money.

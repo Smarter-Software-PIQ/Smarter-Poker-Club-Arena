@@ -30,3 +30,7 @@ Lane real-hand replay 2026-12-09 (PLO lead-17 worker nlh-decisions; bars hashed 
 - `server/src/engine/aHoldemTournamentParityIsPriced.law.test.ts`
 - `server/src/engine/aHoldemTournamentParityIsFast.law.test.ts`
 - `docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md`
+
+## Off Status
+
+- Off status: dead. Its real-hand grade failed against people: -0.612 +/- 0.211 bb a change (n 284, 29 people).

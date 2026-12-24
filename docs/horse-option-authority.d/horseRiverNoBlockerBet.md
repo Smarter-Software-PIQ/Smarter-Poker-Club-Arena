@@ -82,3 +82,7 @@ Evidence NOT MET for statistical league gain (`human_nlh_horse_river_no_blocker_
 ## Rollback
 
 If enabled, run `horse-option-switch.mjs set horseRiverNoBlockerBet off --rollback` (`fn_ca_horse_option_switch_set('horseRiverNoBlockerBet', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: needs a test. A count of today's Horse river bets under 40% of the pot, then small bet, larger bet and check priced on fresh hands with a person. It was built for the owner's order of 2026-11-19 16:47 against river blocker bets, and only omahaSmallBetIsPriced was switched off for it.

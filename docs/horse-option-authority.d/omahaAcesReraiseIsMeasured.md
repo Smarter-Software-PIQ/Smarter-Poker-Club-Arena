@@ -40,3 +40,7 @@ Evidence NOT MET for a default-on; a lead switch decision only.
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (the audited-decision scorer judges recorded complaints; this option was graded on the realised results, in real chips and net, of 2,427 recorded decisions with aces facing a raise, fit and held out, see above)
+
+## Off Status
+
+- Off status: needs a test. Re-raise against call of aces on fresh hands with a person, outside the spots the live omahaAcesReraiseWhenCommitted already decides.

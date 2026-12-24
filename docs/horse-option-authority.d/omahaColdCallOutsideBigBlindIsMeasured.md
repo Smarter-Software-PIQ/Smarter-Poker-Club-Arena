@@ -74,3 +74,7 @@ As first built the rule saved real chips (fit +3,972 +/- 1,642 bb, held out +3,0
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (the audited-decision scorer judges recorded complaints; this option was graded on realised all-in-adjusted results of 9,236 recorded calls, fit and held out, see above)
+
+## Off Status
+
+- Off status: needs a test. The job is written (offaudit27/pf, cell coldcall): the small blind's call of one open against folding, on hands with a person dealt from 2026-11-21, after its fit. In the old data that call cost 2.20 +/- 0.48 bb in chips to people (n 1,023).

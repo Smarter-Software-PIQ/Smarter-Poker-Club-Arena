@@ -111,3 +111,7 @@ Reading: against other people it changes nothing in this window (their own cells
 - 2026-12-03 (lead-13 KEYTYPE; bars sha256 1c61d1c4; replay seeds 1, 7, 42 raw, the stream re-seeded at every node): G1 FAIL (1 raise to call, hand ce047ad9 flop), G2 +57.13 +/- 37.48 bb (n 31) PASS, G3 -8.83 +/- 43.54 bb (n 26) PASS, G4/G5 PASS. Evidence NOT MET in both games.
 - 2026-12-05 (lead-15 REGRADE15; same bars, job and switch rows; seeds through harnessStreamSeed (#12701), node-mixed indices 1, 7, 42; lane record `plo-lead7-01TLQer8/l15-regrade/omahaRecordReadsItsOwnCell-CORRECTED.md`): G1 PASS (137 changes, 0 raises), G2 +57.13 +/- 37.48 bb (n 31) PASS, G3 +16.39 +/- 48.90 bb (n 27) PASS, G4/G5 PASS. Evidence MET for PLO5; NOT MET for PLO4 (n 0). Diagnostic, not a grade: hand ce047ad9 at 31 mixed seeds, off raise 8 / call 23, on call 31.
 - 2026-12-08 (lead-16 owncell-regrade; same bars and job definition; code origin/main f460c4ba9463): G0-G5 NOT REPRODUCED (recorded inputs deleted; on the nearest inputs G1 PASS, G2 -13.54 +/- 25.88 bb n16, G3 +87.54 +/- 61.27 bb n28, G4 FAIL, G5 FAIL, identically for the graded code), G6 PASS, G7 PASS (ratio 0.98). Evidence NOT MET on the current code, PLO4 and PLO5.
+
+## Off Status
+
+- Off status: dead. Its re-grade on live code was NOT MET: it changes nothing against anyone but the most frequent player, and there it removed winning calls (net -4,178 bb).

@@ -44,3 +44,7 @@ Limits: Horse-vs-Horse only; cards are known only where shown, so the set holds 
 ## Tests
 
 `server/src/engine/aSatelliteAllInIsPricedOnSeatEquity.law.test.ts` (both options), `server/src/engine/aSatelliteAllInIsPricedOnSeatEquityIsFast.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. Its one grade failed T4 (24 of 34 locked seats folded, bar 80%).

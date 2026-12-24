@@ -63,3 +63,7 @@ The exponent 1.5 and the bounds are stated, not fitted. With the pooled read a p
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: LEGACY (as of 2026-11-19 this file records a replay in prose only; it was not written by the scorer's --row, so the scorer commit and the validity of its arms' option sets are not recorded. A row needs a new run)
+
+## Off Status
+
+- Off status: dead. It keys on person against Horse, which the owner's rule forbids (one policy for every opponent); locked off-only 2026-11-21. A version without the label would be a new option.

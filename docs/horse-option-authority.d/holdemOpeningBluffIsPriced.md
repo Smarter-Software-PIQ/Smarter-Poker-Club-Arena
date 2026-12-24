@@ -105,3 +105,7 @@ The gain depends on the opponent's own record, and people rarely have one yet. A
 ## Replay
 
 - Replay: NOT RUN (the committed scorer has no adapter for the daily NLH cash audit decisions.csv; the lane harness rc.mjs result is recorded in Grades)
+
+## Off Status
+
+- Off status: needs a test. Bet against check on fresh NLH cash hands with a person. The league win is large (+49.7 +/- 5.8 heads-up), but it loses 10.5 +/- 3.7 bb/100 to an always-caller with no record, so that has to be fixed first.

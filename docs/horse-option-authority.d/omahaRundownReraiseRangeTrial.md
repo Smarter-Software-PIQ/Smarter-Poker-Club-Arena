@@ -50,3 +50,7 @@ Evidence NOT MET for a default-on; a lead switch decision only.
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (the audited-decision scorer judges recorded complaints; the trial cells were chosen from the realised results of the Horses' and persons' recorded calls and re-raises by rundown class and spot, see above)
+
+## Off Status
+
+- Off status: needs a test. Its cells are, by its own file, ones the record cannot decide. It needs enough recorded re-raises of those classes before any grade.
