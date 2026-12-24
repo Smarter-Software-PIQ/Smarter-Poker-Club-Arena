@@ -1,0 +1,3 @@
+# server/src/services/supabase/theAllInEvIsAShareOfTheHandsOwnPots.law.test.ts
+
+The stored all-in expected return (`ca_hand_facts.ev_returned`) is the seat's all-in equity times the hand's own settled pots he is eligible for, never a total the facts writer rebuilds from each seat's chips (which counted a dead ante as a matched stake). Pinned on fifteen recorded Horse-only hands, thirteen with dead money: the engine's pots are the recorded ones, the stored number equals an independent enumeration of every runout on the ten post-flop all-ins, the expected returns add up to the pot less fees, and an all-in without pots that account for the chips stores no expected return.

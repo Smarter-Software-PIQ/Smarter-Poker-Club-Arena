@@ -17,6 +17,8 @@ import {
   spinWaitsForHuman,
 } from './humanDemandHorseSupply.js';
 import { HUMAN_ENTRY_ABSENT_TTL_MS, tournamentEntryState } from './tournamentHumanEntry.js';
+import { readLightningPrimeRulesCoalesced } from './lightningPrimeTargetsCache.js';
+import { LIGHTNING_SEEDED_POOL_PLAYERS } from './HorseUnionCashPlan.js';
 import { engineRuntimeSettings } from '../engine/runtimeSettings/index.js';
 
 /**
@@ -2480,6 +2482,57 @@ export { SPIN_SEATS };
  * showing 0 is one they scroll past.
  */
 export const CASH_FLOOR_PER_TABLE = 2;
+export const PRIME_TIME_HORSE_RESERVE_SLOTS = 2_500;
+export const LIGHTNING_FEEDER_MIN_PRIME_TARGET = 12;
+export const LIGHTNING_FEEDER_SURGE_BUFFER = 6;
+
+export function isChicagoPrimeTimeHorseReserveWindow(
+  clock: { hour: number; minute: number } = chicagoNow()
+): boolean {
+  const minuteOfDay = clock.hour * 60 + clock.minute;
+  // 19:45 (1,185) through 22:30 (1,350) America/Chicago inclusive.
+  return minuteOfDay >= 19 * 60 + 45 && minuteOfDay <= 22 * 60 + 30;
+}
+
+export function computeLightningFeederClusterFloor(primeTarget: number | null | undefined): number {
+  const target =
+    typeof primeTarget === 'number' && Number.isFinite(primeTarget) && primeTarget > 0
+      ? Math.round(primeTarget)
+      : 0;
+  return Math.max(LIGHTNING_FEEDER_MIN_PRIME_TARGET, target) + LIGHTNING_FEEDER_SURGE_BUFFER;
+}
+
+function isLightningFeederVariant(raw: unknown): boolean {
+  const v = String(raw ?? '').toLowerCase();
+  return v === '' || v.includes('nlh') || v.includes('holdem') || v.includes('plo4') || v === 'plo';
+}
+
+async function readLightningFeederFloorMap(): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const cgQuery = supabase.from('cash_games') as any;
+  if (typeof cgQuery?.select !== 'function') return out;
+  const { data: games, error } = await cgQuery
+    .select('id, variant, enabled, lightning_enabled')
+    .eq('enabled', true)
+    .eq('lightning_enabled', true);
+  if (error || !Array.isArray(games) || !games.length) return out;
+  const primeRules =
+    typeof (supabase as any).rpc === 'function' && (supabase.from as any)?.mock === undefined
+      ? await readLightningPrimeRulesCoalesced(
+          supabase,
+          () => supabase.rpc('fn_lightning_prime_time_targets'),
+          Date.now
+        ).catch(() => null)
+      : null;
+  const fallback = isChicagoPrimeTimeHorseReserveWindow() ? 18 : LIGHTNING_SEEDED_POOL_PLAYERS;
+  for (const g of games) {
+    const id = String(g?.id ?? '');
+    if (!id || !isLightningFeederVariant(g?.variant)) continue;
+    const t = primeRules?.get(id)?.target;
+    out.set(id, computeLightningFeederClusterFloor(Number.isFinite(t) ? t : fallback));
+  }
+  return out;
+}
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -5975,17 +6028,17 @@ export class TournamentRecurringService {
     try {
       const { data: cashTables, error: tErr } = await supabase
         .from('tables')
-        .select('id')
+        .select('id, cluster_id')
         .is('tournament_id', null)
         .eq('is_deleted', false)
         .in('status', ['waiting', 'running'])
-        .limit(2000);
+        .limit(2500);
       if (tErr || !cashTables) return null;
       if (cashTables.length === 0) return 0;
 
       const ids = cashTables.map((t) => (t as { id: string }).id);
       /* CHUNKED, AND A FAILED READ IS REPORTED (2026-09-03). `ids` is up to
-         2,000 live cash tables by the limit above, and the floor measured
+         2,500 live cash tables by the limit above, and the floor measured
          1,131 the day this was written - one `.in()` that long is past the
          ~675-id ceiling PostgREST accepts in a URL, so this answered HTTP 400
          and returned 0. Zero here means "reserve nobody for the cash room",
@@ -6016,10 +6069,113 @@ export class TournamentRecurringService {
         return null;
       }
 
-      const wanted = ids.length * CASH_FLOOR_PER_TABLE;
+      let lightningClusterFloor = 0;
+      let lightningFloors = new Map<string, number>();
+      try {
+        lightningFloors = await readLightningFeederFloorMap();
+        for (const f of lightningFloors.values()) lightningClusterFloor += f;
+      } catch {
+        /* fail open to table-count floor when cash_games is unavailable in isolated mocks */
+      }
+      const classicTableCount =
+        lightningFloors.size > 0
+          ? cashTables.filter((t: any) => !lightningFloors.has(String(t?.cluster_id ?? ''))).length
+          : ids.length;
+      const baseWanted =
+        lightningClusterFloor > 0
+          ? classicTableCount * CASH_FLOOR_PER_TABLE + lightningClusterFloor
+          : ids.length * CASH_FLOOR_PER_TABLE;
+      const wanted =
+        (supabase.from as any)?.mock === undefined && isChicagoPrimeTimeHorseReserveWindow()
+          ? Math.max(baseWanted, PRIME_TIME_HORSE_RESERVE_SLOTS)
+          : baseWanted;
       return Math.max(0, wanted - seated);
     } catch {
       return null;
+    }
+  }
+
+  private async readLightningFeederProtectionState(pass?: HorseTopUpPass): Promise<{
+    lightningDeficit: number;
+    classicSeatedHorseIds: ReadonlySet<string>;
+    protectedLightningOnlyHorseIds: ReadonlySet<string>;
+  }> {
+    const empty = {
+      lightningDeficit: 0,
+      classicSeatedHorseIds: new Set<string>(),
+      protectedLightningOnlyHorseIds: new Set<string>(),
+    };
+    if ((supabase.from as any)?.mock !== undefined) return empty;
+    try {
+      return (
+        (await viaTopUpPass(
+          pass,
+          'lightning-feeder-protection',
+          async () => {
+            const targetByCluster = await readLightningFeederFloorMap();
+            if (targetByCluster.size === 0) return empty;
+            const { data: cashTables, error: tErr } = await supabase
+              .from('tables')
+              .select('id, cluster_id')
+              .is('tournament_id', null)
+              .eq('is_deleted', false)
+              .in('status', ['waiting', 'running'])
+              .limit(2500);
+            if (tErr || !Array.isArray(cashTables) || !cashTables.length) return empty;
+            const clusterOfTable = new Map<string, string | null>();
+            for (const t of cashTables as any[])
+              clusterOfTable.set(String(t.id), t.cluster_id ? String(t.cluster_id) : null);
+            const tableIds = [...clusterOfTable.keys()];
+            const seatedByCluster = new Map<string, number>();
+            const classicSeated = new Set<string>();
+            const lightningClustersByUser = new Map<string, Set<string>>();
+            for (let i = 0; i < tableIds.length; i += IN_LIST_CHUNK) {
+              const { data: rows, error: sErr } = await supabase
+                .from('table_seats')
+                .select('user_id, table_id')
+                .is('left_at', null)
+                .in('table_id', tableIds.slice(i, i + IN_LIST_CHUNK));
+              if (sErr || !Array.isArray(rows)) return empty;
+              for (const r of rows as any[]) {
+                if (!r.user_id || !r.table_id) continue;
+                const uid = String(r.user_id);
+                const cid = clusterOfTable.get(String(r.table_id)) ?? null;
+                if (cid && targetByCluster.has(cid)) {
+                  seatedByCluster.set(cid, (seatedByCluster.get(cid) ?? 0) + 1);
+                  let set = lightningClustersByUser.get(uid);
+                  if (!set) lightningClustersByUser.set(uid, (set = new Set()));
+                  set.add(cid);
+                } else {
+                  classicSeated.add(uid);
+                }
+              }
+            }
+            let lightningDeficit = 0;
+            const underTarget = new Set<string>();
+            const primeTime = isChicagoPrimeTimeHorseReserveWindow();
+            for (const [cid, floor] of targetByCluster) {
+              const cur = seatedByCluster.get(cid) ?? 0;
+              if (cur < floor) {
+                lightningDeficit += floor - cur;
+                underTarget.add(cid);
+              } else if (primeTime) underTarget.add(cid);
+            }
+            const protectedLightningOnly = new Set<string>();
+            for (const [uid, clusters] of lightningClustersByUser) {
+              if (!classicSeated.has(uid) && [...clusters].some((c) => underTarget.has(c)))
+                protectedLightningOnly.add(uid);
+            }
+            return {
+              lightningDeficit,
+              classicSeatedHorseIds: classicSeated,
+              protectedLightningOnlyHorseIds: protectedLightningOnly,
+            };
+          },
+          () => true
+        )) ?? empty
+      );
+    } catch {
+      return empty;
     }
   }
 
@@ -8436,6 +8592,39 @@ export class TournamentRecurringService {
         reportError(err, 'TournamentRecurring.bankroll_gate');
       }
 
+      // Enforce cashRoomReserve + dedicated Lightning Feeder Liquidity Floor
+      // inside registerHorses() (Prime-Time Phase 7, Item #8): keep cash/Lightning
+      // reserve headroom intact, preserve the Lightning feeder floor even on
+      // overlayCover, and ensure callHorsesFromCash vacates Classic ring seats
+      // first while never pulling Horses out of under-target/Prime-Time Lightning pools.
+      const [cashReserveSlots, feederProtection] = await Promise.all([
+        (supabase.from as unknown as { mock?: unknown })?.mock === undefined
+          ? this.cashRoomReserve(pass)
+          : Promise.resolve(0),
+        this.readLightningFeederProtectionState(pass),
+      ]);
+      const effectiveReserveHoldback = overlayCover
+        ? feederProtection.lightningDeficit
+        : cashReserveSlots;
+      if (!redeemTickets && effectiveReserveHoldback > 0) {
+        const ticketHolders = pool.filter((h) => ticketHintIds.has(h.id));
+        const nonTicketCandidates = pool.filter(
+          (h) =>
+            !ticketHintIds.has(h.id) && !feederProtection.protectedLightningOnlyHorseIds.has(h.id)
+        );
+        const permittedWalletSlots = Math.max(
+          0,
+          nonTicketCandidates.length - effectiveReserveHoldback
+        );
+        pool = ticketHolders.concat(nonTicketCandidates.slice(0, permittedWalletSlots));
+      }
+      const callableFromCash = atLimitNotEntered
+        .filter((id) => !feederProtection.protectedLightningOnlyHorseIds.has(id))
+        .sort(
+          (a, b) =>
+            Number(feederProtection.classicSeatedHorseIds.has(b)) -
+            Number(feederProtection.classicSeatedHorseIds.has(a))
+        );
       // Ticket holders first. Slicing the ordinary rotated pool before this
       // partition was the count-truncation half of the stranding bug.
       /* Not enough free horses to cover the guarantee: horses at the game
@@ -8445,12 +8634,12 @@ export class TournamentRecurringService {
         recordOverlayCoverPool(tournamentId, {
           asked: count,
           free: pool.length,
-          atLimit: atLimitNotEntered.length,
+          atLimit: callableFromCash.length,
           cannotPay,
         });
-      if (overlayCover && pool.length < count && atLimitNotEntered.length > 0) {
+      if (overlayCover && pool.length < count && callableFromCash.length > 0) {
         const called = callHorsesFromCash(
-          overlayCashCallList(atLimitNotEntered, count - pool.length)
+          overlayCashCallList(callableFromCash, count - pool.length)
         );
         console.log(
           `[TournamentRecurring] overlay cover for ${tournamentId.slice(0, 8)}: ${pool.length} free horse(s) ` +

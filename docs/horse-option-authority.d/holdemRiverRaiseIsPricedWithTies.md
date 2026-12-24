@@ -70,3 +70,7 @@ Run 2026-12-13 4:15-4:24 PM Chicago (the tournament set 4:27-4:48 PM in five par
 ## Tests
 
 `server/src/engine/aHoldemRiverRaiseIsPricedWithTies.law.test.ts` (guards G-a to G-f, each seen to fail with its fix removed), `server/src/engine/aHoldemRiverRaiseIsPricedWithTiesIsFast.law.test.ts` (tail bars and relative cost).
+
+## Off Status
+
+- Off status: dead. Its one grade failed three bars; superseded by holdemRiverChopBetAndRaiseCallArePriced.

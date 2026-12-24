@@ -42,3 +42,7 @@ The league seats no person and deals no Lightning: refused matchup `plo5_omaha_t
 
 - Mechanism, scope, visibility (receipts), tests, byte-identical off: MET (above).
 - Value: NOT MET until a held-out evaluation passes. Do not switch on without its PASS.
+
+## Off Status
+
+- Off status: needs a test. More Lightning turn stabs than the 26 of its held-out day (8 changes), with both actions priced.

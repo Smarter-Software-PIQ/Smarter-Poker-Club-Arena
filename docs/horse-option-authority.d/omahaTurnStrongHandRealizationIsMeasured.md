@@ -30,3 +30,7 @@ The flat rule alone flips 4 (fit) and 6 (held out, +138.4 all-in). Verdict on th
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (no server/scripts/audited-decision-replay.ts --row run is recorded; the graded fit and held-out verdict runs are in archive repairs/EMERG/OPEN-ITEMS.md and work emerg/open-items/work/rz.py)
+
+## Off Status
+
+- Off status: dead. It acts only inside omahaFacingBetIsPricedByEquity, which is locked off-only because it keys on person against Horse.

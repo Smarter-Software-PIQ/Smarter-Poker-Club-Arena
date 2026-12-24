@@ -515,6 +515,36 @@ const git = (args, opts = {}) =>
     ...opts,
   }).trim();
 
+/**
+ * EVERY FILE THE MERGE NEEDS IS HERE BEFORE IT STARTS (2026-12-23). The checkout
+ * holds history without file contents, and git asked GitHub for them in the
+ * middle of the merge. Git 2.56 can put a file the merge itself has just written
+ * on that list (it reads a stale list of its own loose objects, so it depends on
+ * the hashes): GitHub answers "not our ref", the whole request fails with the
+ * real files in it, and the check said COULD NOT TELL on #14036, #14107 and
+ * #14028 until their branches changed. So the contents of the three trees a
+ * merge reads are fetched first, and the merge itself never asks the network.
+ */
+export function fetchContents(commits, { run = git } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const missing = run(['rev-list', '--objects', '--no-walk', '--missing=print', ...commits])
+      .split('\n')
+      .filter((line) => line.startsWith('?'))
+      .map((line) => line.slice(1).split(' ')[0]);
+    if (!missing.length) return;
+    if (attempt > 3)
+      throw new Error(`${missing.length} file(s) of the merge could not be fetched: ${missing[0]}`);
+    const fetch = ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--filter=blob:none'];
+    try {
+      run(['-c', 'fetch.negotiationAlgorithm=noop', ...fetch, '--stdin', 'origin'], {
+        input: `${missing.join('\n')}\n`,
+      });
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
+}
+
 /** Merge the head into current main, in the working tree. */
 export function mergeWithMain(head) {
   git(['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main', head]);
@@ -523,11 +553,12 @@ export function mergeWithMain(head) {
   const mainSide = changedPaths(git(['diff', '--name-status', '-M', base, main]));
   const prSide = changedPaths(git(['diff', '--name-status', '-M', base, head]));
   git(['checkout', '--quiet', '--force', '--detach', main]);
+  fetchContents([main, head, base]);
   const who = ['-c', 'user.name=laws-on-current-main', '-c', 'user.email=ci@invalid'];
   const merge = spawnSync(
     'git',
     ['-c', 'core.hooksPath=/dev/null', ...who, 'merge', '--no-ff', '--no-edit', '--quiet', head],
-    { encoding: 'utf8' }
+    { encoding: 'utf8', env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } }
   );
   if (merge.status !== 0) {
     // Exit 1 is a conflict; anything else is git failing to answer.

@@ -44,3 +44,7 @@ Not graded. Before the grade only seen-data development work (hands dealt up to 
 ## Tests
 
 `server/src/engine/aHoldemTournamentShortStackReshoveIsPricedWithOverCalls.law.test.ts`: fold, call and all in equal an independent calculation (lane `reshove22/job/indep22.py`: subsets of callers, its own multiway interpolation) to 1e-9 bb; the multiway table is the generated one, in class order, and reads sensibly; SELF-CALIBRATION: every own cell of every measured table within 2 SE + 0.003 of its own fit sample, and the first-answer table read through the pricing path within 2 SE + 0.003 of its fit sample by role x opener seat x size class, while the predecessor's table fails that check (the defect it guards); every own cell has 10 players and no player over 30%; registration, receipts and cost law; one answer for every handed answer at every own probe node; precedence over both predecessors; the bounty stand-down and the priced bounty node covering nobody; off is off; only fold, call or all in; other nodes and cash untouched; the same action and amount on seeds 1, 7, 42 and with Math.random replaced; cost at most 1.5x. `server/src/engine/aFinalStepOptionAnswerIsOneFunctionOfTheState.law.test.ts` covers it (also at a bounty event).
+
+## Off Status
+
+- Off status: booked 2026-12-28. reshove22/RUN-GRADE.sh; window from 2026-12-23. The lane expects it to fail B6a.

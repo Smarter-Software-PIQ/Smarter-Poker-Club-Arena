@@ -41,3 +41,7 @@
 
 - The probe-bet discount (`HorseMind.probeAdjusted` and the tight read) still reads the worker's pooled `ctBets`/`ctProbes` with the option on: a table-local input to a record read.
 - NLH: a known maniac's read differs on 711 of 9,630 hand-1 nodes, and actions on the honest and bluffing players' hand-1 nodes differ on 1.5-1.7%: further table-local inputs remain in the Hold'em path.
+
+## Off Status
+
+- Off status: dead. Its one grade failed SJ6(a) in every game and SJ9 in PLO.

@@ -87,11 +87,45 @@ export function findStuckWaitlistGames(input: {
   return stuck;
 }
 
+/**
+ * A GAME IS STUCK ONLY IF A TABLE IS STILL OWED TO IT (2026-12-23). The fleet's
+ * table snapshot can predate a feeder that opened seconds ago, and the hourly
+ * table cap may refuse a second table (fn_cash_hourly_feeder_admissible, the
+ * same answer the cluster tick obeys; a person on the list always bypasses it).
+ * Both used to raise. An unreadable answer keeps the game, so a failed read
+ * never hides a stall.
+ */
+export async function stillOwedATable(
+  stuck: readonly StuckWaitlistGame[]
+): Promise<StuckWaitlistGame[]> {
+  const owed = await Promise.all(
+    stuck.map(async ({ gameId }) => {
+      try {
+        const [opening, admissible] = await Promise.all([
+          supabase
+            .from('tables')
+            .select('id')
+            .eq('cluster_id', gameId)
+            .eq('lifecycle', 'opening')
+            .limit(1),
+          supabase.rpc('fn_cash_hourly_feeder_admissible', { p_game: gameId }),
+        ]);
+        if (!opening.error && (opening.data?.length ?? 0) > 0) return false;
+        return admissible.error !== null || admissible.data !== false;
+      } catch {
+        return true;
+      }
+    })
+  );
+  return stuck.filter((_, i) => owed[i]);
+}
+
 let currentlyFiring = false;
 
 export async function reportWaitlistStuckHealth(
-  stuck: readonly StuckWaitlistGame[]
+  candidates: readonly StuckWaitlistGame[]
 ): Promise<void> {
+  const stuck = candidates.length > 0 ? await stillOwedATable(candidates) : [];
   if (stuck.length > 0) {
     currentlyFiring = true;
     const detail = stuck

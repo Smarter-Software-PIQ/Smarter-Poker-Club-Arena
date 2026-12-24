@@ -87,3 +87,7 @@ Why the cell stays open inside the rules: (1) against people's measured play bet
 ## Replay
 
 - Replay: NOT RUN (the audited-decision replay was not run for v2: the evidence is the memory-on real-node replay and the fixed harness above)
+
+## Off Status
+
+- Off status: dead. It does not close the leak it was built for: the river bluffer still wins 10 to 19 bb a bet with it on.

@@ -138,3 +138,7 @@ Rollback triggers (any one, while it is on):
 - any `phase15_execution_fallback` row;
 - `recoverableRequestErrors` above `0`;
 - new `horse_error_log` rows tied to it (a decision carrying one of its receipts, or an error in `HorseHoldemCommittedPricing.ts` or its `HorseLogic` site).
+
+## Off Status
+
+- Off status: dead. Measured harm or a failed evaluation, locked off-only: measured harm in the league: value-only harm control -0.21 bb/100 (SE 0.07, z -3.02.

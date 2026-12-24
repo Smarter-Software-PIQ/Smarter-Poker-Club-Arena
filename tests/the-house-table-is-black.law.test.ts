@@ -46,6 +46,15 @@ describe('the house table is black', () => {
     }
   });
 
+  it('is what the live post-deploy checks expect of House Classic', () => {
+    // #13989 moved the default and left these on green, so every release check failed.
+    const wanted = THEME_PRESET_CATALOG.find((p) => p.id === 'default-dark')?.table_id;
+    const runtime = read('tests/e2e/gameplay-customization-runtime.spec.ts');
+    expect(/const BASELINE = \{[^}]*table_id: '([^']+)'/.exec(runtime)?.[1]).toBe(wanted);
+    const studio = read('tests/e2e/production-customization-realtime.spec.ts');
+    expect(/'House Classic': \{\s*table: '([^']+)'/.exec(studio)?.[1]).toBe(wanted);
+  });
+
   it('matches the last default the database was given', () => {
     const dir = 'supabase/migrations';
     const last = readdirSync(join(ROOT, dir))

@@ -167,3 +167,7 @@ Owner, 2026-12-03: "there are never to be random coin flips in Horse decisions; 
 - What still draws in the same spot with this option ON, and is not this option's: when the priced answer is a bet, the size of that bet still carries the monster size jitter (census id `MONSTER-size2`, `fastRandom() * 0.1` or `* 0.2` of pot) and the snap jitter of every snapped size (`V9-snap`, plus or minus 4% of pot). Both are class A-size and belong to the sizing lane. This option prices the check against the bet at the mean of that jitter (`+ 0.05` and `+ 0.4` in `horseSlowplayPricedDecision`), so the action is decided by math and the size is not yet.
 - Outside its scope (Omaha, fixed limit) the old draw still runs with this option ON; its replacement there belongs to the PLO owners.
 - This section records what the code does. The option is now registered default OFF via `supabase/migrations/20261206235958_horse_option_register_slowplay_priced.sql` with no switch row; it stays OFF in production until shadow verification and the remaining switch-gate criteria are satisfied.
+
+## Off Status
+
+- Off status: dead. Its re-grade on live code (2026-12-08) was NOT MET in both game modes.

@@ -27,3 +27,7 @@ Note, not a verdict (records24, 2026-12-21). Its Phase 13 half cannot change a l
 ## Tests
 
 `server/src/engine/aTournamentUtilityStopsOnWorkNotTheClock.law.test.ts`: the meter is a pure count; the safety stop is its only clock read; ON, 120 river spots get the same answer under injected load of 0, 1, 5 and 25 ms per check (48 arbiter answers, 72 stopped); OFF the 4 ms clock changes answers under the same load (the harness bites); ON equals the unbounded arbiter whenever the node fits its budget; cost at most 1.5x the clock. `server/src/engine/aHorseDecisionNeverReadsTheWallClockToDecide.law.test.ts`: every wall-clock read in a decision module is listed and classified.
+
+## Off Status
+
+- Off status: booked 2027-01-01. lead24/run-determ21.sh, tried daily until that date; needs 50 changed decisions.
