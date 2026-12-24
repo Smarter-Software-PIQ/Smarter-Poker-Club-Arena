@@ -73,16 +73,17 @@ BEGIN
     RAISE EXCEPTION 'these winners were already paid';
   END IF;
 
-  -- Every wallet first, the two banks last, so a wait for a wallet never holds
-  -- a bank. One winner takes about 0.14 s; a run that has to wait is refused at
-  -- 8 s and rolls back whole (a rehearsal on 2026-12-24 04:14 UTC held both
-  -- banks for 21 s because it took them first).
+  -- Wallets first, banks last, and NO KEY UPDATE on both. Every hand save takes
+  -- KEY SHARE on its club, which FOR UPDATE blocks: a rehearsal of this file on
+  -- 2026-12-24 04:13 UTC took the two clubs FOR UPDATE, held up hand saves for
+  -- 21 s and two of them deadlocked (both were saved 75 s later).
   PERFORM 1 FROM public.club_members m
     WHERE m.user_id = ANY (ARRAY(SELECT (c->>1)::uuid FROM jsonb_array_elements(c_cases) c))
       AND m.club_id IN ('a0000000-0000-0000-0000-000000000001', '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3')
-    ORDER BY m.club_id, m.user_id FOR UPDATE;
+    ORDER BY m.club_id, m.user_id FOR NO KEY UPDATE;
   PERFORM 1 FROM public.clubs
-    WHERE id IN ('a0000000-0000-0000-0000-000000000001', '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3') ORDER BY id FOR UPDATE;
+    WHERE id IN ('a0000000-0000-0000-0000-000000000001', '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3')
+    ORDER BY id FOR NO KEY UPDATE;
 
   FOR v_case IN SELECT c FROM jsonb_array_elements(c_cases) c ORDER BY c->>1 LOOP
     v_hand := (v_case->>0)::uuid; v_user := (v_case->>1)::uuid; v_amount := (v_case->>2)::numeric;
@@ -114,7 +115,7 @@ BEGIN
       RAISE EXCEPTION 'the home club of % is not the one that was read', v_name;
     END IF;
     SELECT chip_balance INTO STRICT v_wallet FROM public.club_members
-     WHERE club_id = v_club AND user_id = v_user FOR UPDATE;
+     WHERE club_id = v_club AND user_id = v_user;
 
     v_key := 'voided_hand_winner:' || v_hand::text;
     v_reason := v_name || ' won Lightning hand ' || v_no || ' (' || v_hand || '): every other player had folded, having put in '
