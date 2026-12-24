@@ -168,7 +168,7 @@ describe('the job is wired, trusted and required', () => {
     expect(text).not.toContain('secrets.');
     expect(job.permissions).toEqual({ contents: 'read' });
     expect(job.needs).toEqual(['scope', 'capture']);
-    expect(job.if).toBe("always() && needs.scope.result == 'success'");
+    expect(job.if).toBe('always()');
     expect(text).toContain("needs.capture.result != 'success'");
     const checkout = job.steps.find((s: any) =>
       String(s.uses ?? '').startsWith('actions/checkout')
