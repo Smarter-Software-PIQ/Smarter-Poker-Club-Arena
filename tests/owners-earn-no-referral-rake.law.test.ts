@@ -67,3 +67,14 @@ it('never lets the Monday payout fail in silence', () => {
   expect(run).toContain('public.fn_platform_frozen()');
   expect(run).toMatch(/IF v_failed > 0 THEN INSERT INTO public\.financial_alerts/);
 });
+
+it('never lets a notice decide whether a referral payout happens', () => {
+  const pay = latest('smarter_private.settle_one_club_referrer_rake');
+  const notices = pay.match(/PERFORM public\.fn_raise_notification\(/g) ?? [];
+  const guarded = pay.match(/BEGIN PERFORM public\.fn_raise_notification\(/g) ?? [];
+  expect(notices.length).toBe(2);
+  expect(guarded.length).toBe(notices.length);
+  expect(latest('smarter_private.notify_upline_verification_status')).toContain(
+    'EXCEPTION WHEN OTHERS'
+  );
+});

@@ -12,6 +12,8 @@ import json, os, pathlib, re, shutil, subprocess, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SELF = next((ROOT / 'supabase/migrations').glob('*_owners_earn_no_referral_rake_and_notices_arrive.sql'))
+# The later migration that stops a failed notice undoing a payment, run whole.
+GUARD = next((ROOT / 'supabase/migrations').glob('*_a_referral_notice_never_stops_a_payout.sql'))
 PG = pathlib.Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin'))
 work = pathlib.Path(tempfile.mkdtemp(prefix='oer-', dir='/tmp'))
 owner = []
@@ -71,7 +73,7 @@ CREATE TABLE chip_ledger(id uuid DEFAULT gen_random_uuid(), performed_by uuid, f
   union_id uuid, description text, idempotency_key text UNIQUE, metadata jsonb, pre_from_balance numeric, post_from_balance numeric, pre_to_balance numeric, post_to_balance numeric);
 CREATE TABLE wallet_transactions(id uuid DEFAULT gen_random_uuid(), user_id uuid, wallet_type text, type text, amount numeric, category text, description text, related_entity_id uuid, balance_after numeric);
 CREATE TABLE financial_alerts(severity text, source text, message text, context jsonb, resolved boolean DEFAULT false, resolved_at timestamptz, resolution text);
-CREATE TABLE notifications(user_id uuid, type text, title text, message text, link text, data jsonb);
+CREATE TABLE notifications(user_id uuid REFERENCES profiles(id), type text, title text, message text, link text, data jsonb);
 CREATE FUNCTION fn_raise_notification(u uuid,t text,ti text,m text,l text DEFAULT NULL,d jsonb DEFAULT '{{}}') RETURNS void LANGUAGE sql AS $$INSERT INTO notifications VALUES(u,t,ti,m,l,d)$$;
 CREATE FUNCTION fn_club_invite_notify(u uuid,t text,ti text,m text,l text,d jsonb) RETURNS void LANGUAGE plpgsql AS $$BEGIN IF t IS DISTINCT FROM 'club_invite_joined' THEN RETURN; END IF; END$$;
 CREATE FUNCTION smarter_private.user_email_and_phone_verified(u uuid) RETURNS TABLE(phone_verified boolean,email_verified boolean,fully_verified boolean)
@@ -97,6 +99,7 @@ try:
     bodies = [m.group(0) for m in re.finditer(r'CREATE OR REPLACE FUNCTION [\w.]+\([\s\S]*?AS (\$\w*\$)[\s\S]*?\1;', sql)]
     assert len(bodies) == 8, len(bodies)
     q('SET check_function_bodies=off;' + SCHEMA + '\n'.join(bodies))
+    q(GUARD.read_text())
     monday = lambda: json.loads(q('SELECT smarter_private.settle_club_referral_rake_monday()'))
     bal = lambda u: float(q(f"SELECT chip_balance FROM club_members WHERE user_id='{u}'"))
     treasury = lambda: float(q('SELECT chip_treasury FROM clubs'))
@@ -162,6 +165,20 @@ try:
     r = monday()
     check('the next run pays what the failure left owed, and closes the alert', bal(GOAT) == 4 and alerts() == 0, r)
     check('every chip that left the treasury is in a wallet', treasury() + float(q('SELECT sum(chip_balance) FROM club_members')) == 1000)
+
+    # 6. A notice never decides a payment. invited_by has no foreign key and
+    # notifications.user_id does: one deleted upline used to undo the whole run.
+    ghost, orphan = U(99), U(98)
+    q(f"INSERT INTO profiles VALUES('{orphan}','orphan',false,false); INSERT INTO club_members(club_id,user_id,status,role,invited_by) VALUES('{CLUB}','{orphan}','active','player','{ghost}'); INSERT INTO ca_club_rake_daily_user VALUES('{CLUB}','{FRIEND}','2026-12-28',1000)")
+    before = bal(MEG) + bal(FRIEND)
+    r = monday()
+    check('a deleted upline stops nobody being paid', r['settled'] == 1 and r['failed'] == 0 and bal(MEG) + bal(FRIEND) == before + 2, r)
+    check('a notice that cannot be delivered is not recorded as sent', q(f"SELECT smarter_private.notify_upline_verification_status('{CLUB}','{ghost}','{orphan}','phone_unverified')") == 'f'
+          and q(f"SELECT count(*) FROM club_referral_verification_notices WHERE upline_id='{ghost}'") == '0')
+    q(f"ALTER TABLE notifications ADD CONSTRAINT broken CHECK (type <> 'referral_rakeback_paid') NOT VALID; INSERT INTO ca_club_rake_daily_user VALUES('{CLUB}','{FRIEND}','2026-12-29',1000)")
+    before = bal(MEG) + bal(FRIEND)
+    r = monday()
+    check('a payout whose notice fails is still paid', r['settled'] == 1 and r['failed'] == 0 and bal(MEG) + bal(FRIEND) == before + 2, r)
     print(f'owners earn no referral rake: {passed} checks passed')
 finally:
     run(owner + [PG / 'pg_ctl', '-D', work / 'd', '-m', 'immediate', 'stop'])
