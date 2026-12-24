@@ -9,22 +9,33 @@ import {
   MICRO_TASK_CATEGORIES,
   MICRO_TASK_DEVICE_OPTIONS,
   MICRO_TASK_PAGE_SIZE,
+  MICRO_TASK_QUICK_FILTER_OPTIONS,
   MICRO_TASK_SORT_OPTIONS,
   MICRO_TASK_TIME_OPTIONS,
   buildFrameBlockedFallbackPath,
+  dedupeAdjacentOfferArt,
+  detectNewlyCompletedOffer,
+  formatMissingClaimCountdown,
+  isFastCreditOffer,
+  isMilestonePaid,
   launchPartnerMicroTask,
   microTaskImageSrcSet,
   microTaskStartPath,
   partnerLabel,
+  readSavedMicroTaskIds,
   recordMicroTaskStart,
+  resolvePartnerCreditEtaMinutes,
   sortAndFilterMicroTasks,
   submitMicroTaskRating,
   submitMissingDiamondsClaim,
+  toggleSavedMicroTaskId,
+  type EarnCompletedOffer,
   type EarnFeedState,
   type EarnInProgressOffer,
   type EarnOffer,
   type MicroTaskCategoryId,
   type MicroTaskDeviceFilterId,
+  type MicroTaskQuickFilterId,
   type MicroTaskSortId,
   type MicroTaskStatusTab,
   type MicroTaskTimeFilterId,
@@ -53,6 +64,48 @@ type ModalState = {
 
 let microTasksChannelSeq = 0;
 
+function StarSvg({ filled = true, size = 14 }: { filled?: boolean; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill={filled ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth="2"
+      aria-hidden="true"
+    >
+      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+    </svg>
+  );
+}
+
+function CheckSvg() {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <polyline points="20 6 9 17 4 12" />
+    </svg>
+  );
+}
+
+function StreakFlameSvg() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 2c.7 3.2-1.8 5.4-3.2 7.3C7.5 11.1 7 12.7 7 14.5A5 5 0 0 0 12 19.5a5 5 0 0 0 5-5c0-3.3-2.1-6.1-3.3-8.1-.3 1.4-1.1 2.2-1.9 2.6.8-2.2.9-4.7.2-7z" />
+    </svg>
+  );
+}
+
 export default function MicroTasksMenu({
   userId,
   feed,
@@ -68,7 +121,13 @@ export default function MicroTasksMenu({
   const [viewMode, setViewMode] = useState<MicroTaskViewMode>('cards');
   const [category, setCategory] = useState<MicroTaskCategoryId>('all');
   const [sortBy, setSortBy] = useState<MicroTaskSortId>('reward_desc');
-  const [device, setDevice] = useState<MicroTaskDeviceFilterId>('all');
+  const [device, setDevice] = useState<MicroTaskDeviceFilterId>(() => {
+    const myDeviceCount = sortAndFilterMicroTasks(feed.offers, { device: 'my_device' }).length;
+    return myDeviceCount > 0 || feed.offers.length === 0 ? 'my_device' : 'all';
+  });
+  const [userChoseDevice, setUserChoseDevice] = useState<boolean>(false);
+  const [quickFilters, setQuickFilters] = useState<MicroTaskQuickFilterId[]>([]);
+  const [savedIds, setSavedIds] = useState<string[]>(() => readSavedMicroTaskIds(userId));
   const [timeBucket, setTimeBucket] = useState<MicroTaskTimeFilterId>('any');
   const [partner, setPartner] = useState<string>('all');
   const [query, setQuery] = useState<string>('');
@@ -84,6 +143,11 @@ export default function MicroTasksMenu({
     Record<string, { rating: number; ratingCount: number; userRating: number }>
   >({});
   const [creditToast, setCreditToast] = useState<string>('');
+  const [postCreditToast, setPostCreditToast] = useState<{
+    offer: EarnCompletedOffer;
+    ratedStars: number;
+    ratingFeedback: string;
+  } | null>(null);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -115,10 +179,37 @@ export default function MicroTasksMenu({
     [assignOut, inTabLobby, userId]
   );
 
+  // Reload per-user saved bookmarks when userId changes.
+  useEffect(() => {
+    setSavedIds(readSavedMicroTaskIds(userId));
+  }, [userId]);
+
+  // If My Device yields zero compatible offers once the feed loads, fall back to All Devices automatically.
+  useEffect(() => {
+    if (userChoseDevice || device !== 'my_device' || feed.offers.length === 0) return;
+    const compatible = sortAndFilterMicroTasks(feed.offers, { device: 'my_device' });
+    if (compatible.length === 0) {
+      setDevice('all');
+    }
+  }, [device, feed.offers, userChoseDevice]);
+
+  // Detect newly completed/credited offers against the player's previous localStorage snapshot.
+  useEffect(() => {
+    if (!userId || feed.status !== 'ready') return;
+    const newlyCompleted = detectNewlyCompletedOffer(userId, feed.completedOffers);
+    if (newlyCompleted) {
+      setPostCreditToast({
+        offer: newlyCompleted,
+        ratedStars: 0,
+        ratingFeedback: '',
+      });
+    }
+  }, [feed.completedOffers, feed.status, userId]);
+
   // Reset windowed pagination whenever sort/filter/tab changes.
   useEffect(() => {
     setVisibleCount(MICRO_TASK_PAGE_SIZE);
-  }, [statusTab, category, sortBy, device, timeBucket, partner, query]);
+  }, [statusTab, category, sortBy, device, timeBucket, partner, query, quickFilters]);
 
   // Realtime celebration toast when an offerwall_* credit lands in diamond_transactions.
   useEffect(() => {
@@ -181,7 +272,27 @@ export default function MicroTasksMenu({
     return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [feed.offers]);
 
-  // Live category counts respect current device/time/partner/search filters.
+  const savedIdSet = useMemo(() => new Set(savedIds), [savedIds]);
+
+  const handleToggleSave = useCallback(
+    (offerId: string) => {
+      setSavedIds(toggleSavedMicroTaskId(userId, offerId));
+    },
+    [userId]
+  );
+
+  const handleToggleQuickFilter = useCallback((filterId: MicroTaskQuickFilterId) => {
+    setQuickFilters((prev) =>
+      prev.includes(filterId) ? prev.filter((id) => id !== filterId) : [...prev, filterId]
+    );
+  }, []);
+
+  const handleSelectDevice = useCallback((nextDevice: MicroTaskDeviceFilterId) => {
+    setUserChoseDevice(true);
+    setDevice(nextDevice);
+  }, []);
+
+  // Live category counts respect current device/time/partner/search/quick-filter selections.
   const baseScopedOffers = useMemo(
     () =>
       sortAndFilterMicroTasks(feed.offers, {
@@ -191,8 +302,10 @@ export default function MicroTasksMenu({
         timeBucket,
         partner,
         query,
+        quickFilters,
+        savedIds: savedIdSet,
       }),
-    [feed.offers, sortBy, device, timeBucket, partner, query]
+    [feed.offers, sortBy, device, timeBucket, partner, query, quickFilters, savedIdSet]
   );
 
   const categoryCounts = useMemo(() => {
@@ -214,16 +327,34 @@ export default function MicroTasksMenu({
 
   const filteredOffers = useMemo(
     () =>
-      sortAndFilterMicroTasks(feed.offers, {
-        category,
-        sortBy,
-        device,
-        timeBucket,
-        partner,
-        query,
-      }),
-    [feed.offers, category, sortBy, device, timeBucket, partner, query]
+      dedupeAdjacentOfferArt(
+        sortAndFilterMicroTasks(feed.offers, {
+          category,
+          sortBy,
+          device,
+          timeBucket,
+          partner,
+          query,
+          quickFilters,
+          savedIds: savedIdSet,
+        })
+      ),
+    [feed.offers, category, sortBy, device, timeBucket, partner, query, quickFilters, savedIdSet]
   );
+
+  const nextBestAvailableOffer = useMemo(() => {
+    const completedSet = new Set(feed.completedOffers.map((item) => item.id));
+    const ranked = sortAndFilterMicroTasks(feed.offers, {
+      sortBy: 'reward_desc',
+      device: 'my_device',
+    }).filter((offer) => !completedSet.has(offer.id));
+    if (ranked.length > 0) return ranked[0];
+    return (
+      sortAndFilterMicroTasks(feed.offers, { sortBy: 'reward_desc' }).find(
+        (offer) => !completedSet.has(offer.id)
+      ) ?? null
+    );
+  }, [feed.completedOffers, feed.offers]);
 
   const pagedOffers = useMemo(
     () => filteredOffers.slice(0, visibleCount),
@@ -405,16 +536,39 @@ export default function MicroTasksMenu({
     }
   }, []);
 
+  const handleRatePostCreditOffer = useCallback(
+    async (completed: EarnCompletedOffer, stars: number) => {
+      setRatingBusy(true);
+      const result = await submitMicroTaskRating(
+        { id: completed.id, provider: completed.provider },
+        stars
+      );
+      setRatingBusy(false);
+      setPostCreditToast((current) => {
+        if (!current || current.offer.id !== completed.id) return current;
+        return {
+          ...current,
+          ratedStars: result.ok ? stars : current.ratedStars,
+          ratingFeedback: result.ok ? `Thanks! Saved Your ${stars}-Star Rating.` : result.error,
+        };
+      });
+    },
+    []
+  );
+
   const hasActiveFilters =
     category !== 'all' ||
-    device !== 'all' ||
+    (device !== 'all' && device !== 'my_device') ||
     timeBucket !== 'any' ||
     partner !== 'all' ||
+    quickFilters.length > 0 ||
     query.trim().length > 0;
 
   const resetFilters = () => {
     setCategory('all');
+    setUserChoseDevice(true);
     setDevice('all');
+    setQuickFilters([]);
     setTimeBucket('any');
     setPartner('all');
     setQuery('');
@@ -430,11 +584,94 @@ export default function MicroTasksMenu({
         </div>
       )}
 
+      {postCreditToast && (
+        <div
+          className="micro-task-post-credit-toast"
+          role="status"
+          aria-live="polite"
+          aria-label="Rate And Next Best Task"
+        >
+          <div className="micro-task-post-credit-toast__head">
+            <div>
+              <strong>
+                Credited: {postCreditToast.offer.title} (+
+                {postCreditToast.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds)
+              </strong>
+              <span>Rate Your Experience &amp; Jump Into Your Next Task</span>
+            </div>
+            <button
+              type="button"
+              className="micro-task-post-credit-toast__dismiss"
+              aria-label="Dismiss Post-Credit Toast"
+              onClick={() => setPostCreditToast(null)}
+            >
+              Dismiss
+            </button>
+          </div>
+          <div className="micro-task-post-credit-toast__actions">
+            <div
+              className="micro-task-modal__rating-stars"
+              role="group"
+              aria-label={`Rate ${postCreditToast.offer.title}`}
+            >
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  disabled={ratingBusy}
+                  aria-label={`Rate Completed Task ${star} Stars`}
+                  className={
+                    postCreditToast.ratedStars >= star
+                      ? 'micro-task-modal__star micro-task-modal__star--on'
+                      : 'micro-task-modal__star'
+                  }
+                  onClick={() => void handleRatePostCreditOffer(postCreditToast.offer, star)}
+                >
+                  <StarSvg filled={postCreditToast.ratedStars >= star} size={14} />
+                </button>
+              ))}
+            </div>
+            {nextBestAvailableOffer && (
+              <button
+                type="button"
+                className="micro-task-post-credit-toast__next"
+                onClick={() => {
+                  setPostCreditToast(null);
+                  void handleSelectOffer(nextBestAvailableOffer);
+                }}
+              >
+                Next Best Task ({nextBestAvailableOffer.payoutDiamonds.toLocaleString('en-US')}{' '}
+                Diamonds)
+              </button>
+            )}
+          </div>
+          {postCreditToast.ratingFeedback && <small>{postCreditToast.ratingFeedback}</small>}
+        </div>
+      )}
+
       <div className="micro-tasks-menu__header">
-        <p className="micro-tasks-menu__subline">
-          {totalListed.toLocaleString('en-US')} Micro Tasks &amp; Surveys · Unlimited Daily Earnings
-          · 50% Screen-Out Guarantee
-        </p>
+        <div className="micro-tasks-menu__subline-row">
+          <p className="micro-tasks-menu__subline">
+            {totalListed.toLocaleString('en-US')} Micro Tasks &amp; Surveys · Unlimited Daily
+            Earnings · 50% Screen-Out Guarantee
+          </p>
+          {feed.streak && feed.streak.currentDays > 0 && (
+            <span
+              className="micro-tasks-streak-pill"
+              aria-label={`Daily Streak ${feed.streak.currentDays} Days`}
+            >
+              <StreakFlameSvg />
+              <b>
+                Daily Streak: {feed.streak.currentDays}{' '}
+                {feed.streak.currentDays === 1 ? 'Day' : 'Days'}
+              </b>
+              {feed.streak.bestDays > 0 && <small>Best {feed.streak.bestDays}d</small>}
+              {feed.streak.activeToday && (
+                <span className="micro-tasks-streak-pill__today">Active</span>
+              )}
+            </span>
+          )}
+        </div>
 
         <div className="micro-tasks-menu__top-row">
           <div className="micro-tasks-status-tabs" role="tablist" aria-label="Micro Task Status">
@@ -506,6 +743,36 @@ export default function MicroTasksMenu({
             ))}
           </div>
 
+          <div className="micro-tasks-quick-filters" role="group" aria-label="Quick Filter Presets">
+            {MICRO_TASK_QUICK_FILTER_OPTIONS.map((preset) => {
+              const active = quickFilters.includes(preset.id);
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleToggleQuickFilter(preset.id)}
+                >
+                  <span>{preset.label}</span>
+                  {preset.id === 'saved' && <b>{savedIds.length}</b>}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="micro-tasks-device-pills" role="group" aria-label="Device Filter">
+            {MICRO_TASK_DEVICE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={device === opt.id}
+                onClick={() => handleSelectDevice(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           <div className="micro-tasks-controls">
             <label className="micro-tasks-control micro-tasks-control--search">
               <span className="micro-tasks-control__label">Search</span>
@@ -538,7 +805,7 @@ export default function MicroTasksMenu({
               <select
                 aria-label="Filter By Device"
                 value={device}
-                onChange={(e) => setDevice(e.target.value as MicroTaskDeviceFilterId)}
+                onChange={(e) => handleSelectDevice(e.target.value as MicroTaskDeviceFilterId)}
               >
                 {MICRO_TASK_DEVICE_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
@@ -613,6 +880,8 @@ export default function MicroTasksMenu({
                   key={offer.id}
                   offer={offer}
                   viewMode={viewMode}
+                  saved={savedIdSet.has(offer.id)}
+                  onToggleSave={handleToggleSave}
                   onStart={(item) => {
                     setRatingFeedback('');
                     void handleSelectOffer(item);
@@ -656,6 +925,11 @@ export default function MicroTasksMenu({
               const image = item.image || promoBannerUrl('fallback');
               const srcSet = microTaskImageSrcSet(image);
               const alreadyClaimed = item.claimSubmitted || Boolean(claimedIds[item.id]);
+              const etaMinutes = resolvePartnerCreditEtaMinutes(
+                item.provider,
+                item.typicalCreditMinutes
+              );
+              const claimCountdown = formatMissingClaimCountdown(item);
               return (
                 <div key={item.id} className="micro-task-history-row">
                   <img
@@ -674,6 +948,14 @@ export default function MicroTasksMenu({
                     <span className="micro-task-compact-row__meta">
                       {item.categoryLabel} · {Math.max(1, Math.round(item.estimatedMinutes))} Min ·{' '}
                       {item.payoutDiamonds.toLocaleString('en-US')} Diamonds
+                    </span>
+                    <span className="micro-task-history-row__eta">
+                      <span>Typical Credit: ~{etaMinutes} Min</span>
+                      {!alreadyClaimed && !item.canClaimMissing && claimCountdown && (
+                        <span className="micro-task-history-row__countdown">
+                          · Missing Diamonds? Unlocks In {claimCountdown}
+                        </span>
+                      )}
                     </span>
                   </div>
                   <div className="micro-task-history-row__actions">
@@ -712,6 +994,30 @@ export default function MicroTasksMenu({
 
       {statusTab === 'completed' && (
         <div className="micro-tasks-history" aria-label="Completed Micro Tasks">
+          {feed.referralProgress && (
+            <section className="micro-tasks-referral-card" aria-label="Referral Progress">
+              <div className="micro-tasks-referral-card__head">
+                <h4>Referral Progress</h4>
+                <span>
+                  {feed.referralProgress.totalReferrals.toLocaleString('en-US')} Total Referrals
+                </span>
+              </div>
+              <dl className="micro-tasks-referral-card__stats">
+                <div>
+                  <dt>Verified Friends</dt>
+                  <dd>{feed.referralProgress.completedCount.toLocaleString('en-US')}</dd>
+                </div>
+                <div>
+                  <dt>Pending Friends</dt>
+                  <dd>{feed.referralProgress.pendingCount.toLocaleString('en-US')}</dd>
+                </div>
+                <div>
+                  <dt>Kings Club Chips Earned</dt>
+                  <dd>{feed.referralProgress.chipsEarned.toLocaleString('en-US')}</dd>
+                </div>
+              </dl>
+            </section>
+          )}
           {feed.completedOffers.length === 0 ? (
             <div className="micro-tasks-empty" role="status">
               No Completed Micro Tasks Yet. Finished Tasks And Credited Diamonds Appear Here.
@@ -760,15 +1066,16 @@ export default function MicroTasksMenu({
           aria-label={modal.offer.title}
         >
           <div className="micro-task-modal">
-            <div className="micro-task-modal__header">
-              <div className="micro-task-modal__titles">
-                <h3>{modal.offer.title}</h3>
-                <p>
-                  {modal.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds ·{' '}
-                  {Math.max(1, Math.round(modal.offer.estimatedMinutes))} Min ·{' '}
-                  {modal.offer.categoryLabel} · {partnerLabel(modal.offer.provider)}
-                </p>
-              </div>
+            <div className="micro-task-modal__hero">
+              <img
+                className="micro-task-modal__banner"
+                src={modal.offer.image || promoBannerUrl('fallback')}
+                srcSet={microTaskImageSrcSet(modal.offer.image || promoBannerUrl('fallback'))}
+                sizes="(max-width: 680px) 100vw, 680px"
+                alt=""
+                width={1200}
+                height={600}
+              />
               <button
                 type="button"
                 className="micro-task-modal__close"
@@ -777,6 +1084,24 @@ export default function MicroTasksMenu({
               >
                 Close
               </button>
+              <div className="micro-task-modal__hero-overlay">
+                <h3 className="micro-task-modal__title">{modal.offer.title}</h3>
+              </div>
+            </div>
+
+            <div className="micro-task-modal__header">
+              <div className="micro-task-modal__titles">
+                <p>
+                  {modal.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds ·{' '}
+                  {Math.max(1, Math.round(modal.offer.estimatedMinutes))} Min ·{' '}
+                  {modal.offer.categoryLabel} · {partnerLabel(modal.offer.provider)}
+                </p>
+                {isFastCreditOffer(modal.offer) && (
+                  <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
+                    Fast Credit
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="micro-task-modal__guarantee">
@@ -784,10 +1109,22 @@ export default function MicroTasksMenu({
               Out.
             </div>
 
+            <div className="micro-task-modal__tracking-tip">
+              Tracking Heads-Up: Disable VPNs And Ad-Blockers Before Launching So Partner Credits
+              Track Properly.
+            </div>
+
             <div className="micro-task-modal__rating">
-              <span>
-                ★ {modal.offer.rating.toFixed(1)} ({Math.max(7, modal.offer.ratingCount)} Player
-                Ratings)
+              <span
+                className="micro-task-modal__rating-badge"
+                role="img"
+                aria-label={`Rated ${modal.offer.rating.toFixed(1)} Out Of 5 From ${Math.max(7, modal.offer.ratingCount)} Player Ratings`}
+              >
+                <StarSvg filled size={13} />
+                <span>
+                  {modal.offer.rating.toFixed(1)} ({Math.max(7, modal.offer.ratingCount)} Player
+                  Ratings)
+                </span>
               </span>
               <div
                 className="micro-task-modal__rating-stars"
@@ -807,7 +1144,7 @@ export default function MicroTasksMenu({
                     }
                     onClick={() => void handleRateOffer(modal.offer, star)}
                   >
-                    ★
+                    <StarSvg filled={(modal.offer.userRating ?? 0) >= star} size={15} />
                   </button>
                 ))}
               </div>
@@ -818,12 +1155,29 @@ export default function MicroTasksMenu({
               <div className="micro-task-modal__milestones">
                 <h4>Milestone Checklist ({modal.offer.milestones.length})</h4>
                 <ol>
-                  {modal.offer.milestones.map((step, index) => (
-                    <li key={step.id ?? `${step.title}-${index}`}>
-                      <span>{step.title}</span>
-                      <b>+{step.payoutDiamonds.toLocaleString('en-US')} Diamonds</b>
-                    </li>
-                  ))}
+                  {modal.offer.milestones.map((step, index) => {
+                    const paid = isMilestonePaid(step, [
+                      ...(modal.offer.paidMilestones ?? []),
+                      ...(modal.inProgressItem?.paidMilestones ?? []),
+                    ]);
+                    return (
+                      <li
+                        key={step.id ?? `${step.title}-${index}`}
+                        className={paid ? 'micro-task-milestone--paid' : undefined}
+                      >
+                        <span className="micro-task-milestone__label">
+                          {paid && (
+                            <span className="micro-task-milestone__paid" aria-label="Paid">
+                              <CheckSvg />
+                              <span>Paid</span>
+                            </span>
+                          )}
+                          <span>{step.title}</span>
+                        </span>
+                        <b>+{step.payoutDiamonds.toLocaleString('en-US')} Diamonds</b>
+                      </li>
+                    );
+                  })}
                 </ol>
               </div>
             )}

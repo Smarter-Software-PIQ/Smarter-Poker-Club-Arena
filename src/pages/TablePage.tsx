@@ -390,6 +390,7 @@ import {
 } from '../utils/mapEngineSnapshot';
 import { resolveHandForHandState, selectBoundaryHoldBanner } from '../utils/boundaryHoldBanner';
 import { heroHasLiveHandForBreakPopup } from '../utils/liveHandBreakGuard';
+import { useHoldPromptLane } from '../lib/promptLane';
 import { useTournamentAddOnBreak } from '../hooks/useTournamentAddOnBreak';
 import {
   foldRevealed,
@@ -8989,6 +8990,30 @@ function LiveTablePage({
     heroHandIsOver,
     breakHidesCards
   );
+  // Hold the global prompt lane (push, consent, daily bonus, tutorial) while
+  // the hero has live cards in an ongoing hand so nothing non-essential pops up
+  // until the hero folds or the hand completes (Dan 2026-12-23).
+  const heroSeatForPromptGate =
+    tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1] : null;
+  const heroHasLiveHand = heroHasLiveHandForBreakPopup({
+    isHandInProgress: tableState.isHandInProgress,
+    heroHandIsOver,
+    heroStatus: heroSeatForPromptGate?.status,
+    heroCardCount: heroSeatForPromptGate?.holeCards?.length ?? 0,
+  });
+  useHoldPromptLane('live-hand', isActive && heroHasLiveHand);
+
+  // On Windows scaled laptops (125%/150% OS scale), auto-dismiss the one-time
+  // Auto-Fit hint pill after 6 seconds so it never sits indefinitely over the
+  // top seats' avatars.
+  const autoDismissZoomHint = desktopFit.dismissZoomHint;
+  const showOsScaleZoomHint =
+    isActive && desktopFit.zoomHint.showHint && desktopFit.zoomHint.reason === 'os_display_scale';
+  useEffect(() => {
+    if (!showOsScaleZoomHint) return undefined;
+    const t = setTimeout(() => autoDismissZoomHint(), 6000);
+    return () => clearTimeout(t);
+  }, [showOsScaleZoomHint, autoDismissZoomHint]);
   const heroLastRebuyLevel =
     tableState.isTournament &&
     tableState.heroSeat > 0 &&

@@ -21,6 +21,8 @@ import { money } from '../../utils/buyIn';
 import DiamondsToChipsButton from '../games/DiamondsToChipsButton';
 import { TournamentPurchaseNotSubmittedError } from '../../services/TournamentPurchaseIntent';
 import { PLATFORM_FROZEN_MESSAGE } from '../../utils/platformFrozen';
+import { withFreezeTime } from '../../hooks/useEntryFreeze';
+import { showMaintenanceBreakDialog } from '../tournament/maintenanceBreakDialog';
 import { recordAddOnFunnelEvent, recordClockSkewSample } from '../../lib/tournamentDiagnostics';
 import { FREE_BUY_ADDON_PROMO_DISCLOSURE } from '../../lib/freerollPromoDisclosure';
 
@@ -244,12 +246,13 @@ export default function AddOnModal({
           arenaAsset: arenaAsset ?? null,
           reason: error.message === PLATFORM_FROZEN_MESSAGE ? 'platform_frozen' : 'not_submitted',
         });
-        setFailureMessage(
-          // Maintenance break refusal is definitive (2026-10-16).
-          error.message === PLATFORM_FROZEN_MESSAGE
-            ? PLATFORM_FROZEN_MESSAGE
-            : 'The Purchase Was Not Submitted. Please Try Again.'
-        );
+        if (error.message === PLATFORM_FROZEN_MESSAGE) {
+          const frozenText = await withFreezeTime(PLATFORM_FROZEN_MESSAGE);
+          setFailureMessage(frozenText);
+          showMaintenanceBreakDialog({ tournamentName: 'Tournament Add-On' });
+        } else {
+          setFailureMessage('The Purchase Was Not Submitted. Please Try Again.');
+        }
         return;
       }
       if (timerRef.current) clearInterval(timerRef.current);
