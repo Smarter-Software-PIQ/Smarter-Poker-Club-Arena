@@ -1,0 +1,3 @@
+# tests/a-finished-spins-game-is-never-paid-short-unseen.law.test.ts
+
+Every finished Diamond Spins bonus game, of any contract, is held to what it was owed: its own stated guarantee, and 1.5x of its base when the 24 hour rule finished it (owner rule 2026-12-22). On 2026-12-23 that rule paid 0.80 on a 1.00 chip contract 4 round and a person found it. `fn_diamond_spins_short_payments` lists such games, counting a top-up under the game's own key `unplayed-topup:<game>`, and `fn_ca_diamond_health` reads it in the area `diamond spins prizes`, so the hourly watch that already exists files a critical incident. The law holds the list's two rules, that no browser can read it, that the report reads it on the existing schedule, and that no later migration drops either.
