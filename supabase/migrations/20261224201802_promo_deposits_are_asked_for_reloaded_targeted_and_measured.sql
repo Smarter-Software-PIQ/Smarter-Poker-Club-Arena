@@ -70,7 +70,7 @@ ALTER TABLE smarter_private.promo_campaigns
   ADD COLUMN audience text NOT NULL DEFAULT 'all' CHECK (audience IN ('all', 'quiet_7', 'quiet_14')),
   ADD COLUMN holdout_percent smallint NOT NULL DEFAULT 0 CHECK (holdout_percent BETWEEN 0 AND 50),
   DROP CONSTRAINT promo_campaigns_kind_check,
-  ADD CONSTRAINT promo_campaigns_kind_check CHECK (kind IN ('deposit_match', 'deposit_reload', 'chip_drop', 'micro_task', 'spotlight')),
+  ADD CONSTRAINT promo_campaigns_kind_check CHECK (kind IN ('deposit_match', 'deposit_reload', 'chip_drop', 'micro_task', 'spotlight')) NOT VALID,
   DROP CONSTRAINT promo_campaign_is_complete,
   ADD CONSTRAINT promo_campaign_is_complete CHECK (CASE
     WHEN kind IN ('deposit_match', 'deposit_reload') THEN num_nulls(match_percent, min_deposit, max_bonus, weekly_budget) = 0 AND max_bonus <= weekly_budget
@@ -80,7 +80,9 @@ ALTER TABLE smarter_private.promo_campaigns
       AND num_nonnulls(match_percent, max_bonus, min_deposit, task_url) = 0
     WHEN kind = 'micro_task' THEN num_nulls(reward, weekly_budget, task_url, task_steps) = 0 AND reward <= weekly_budget
       AND num_nonnulls(match_percent, max_bonus, min_deposit) = 0
-    ELSE destination IS NOT NULL AND num_nonnulls(match_percent, max_bonus, min_deposit, reward, weekly_budget, max_claims, task_url) = 0 END);
+    ELSE destination IS NOT NULL AND num_nonnulls(match_percent, max_bonus, min_deposit, reward, weekly_budget, max_claims, task_url) = 0 END) NOT VALID;
+ALTER TABLE smarter_private.promo_campaigns VALIDATE CONSTRAINT promo_campaigns_kind_check;
+ALTER TABLE smarter_private.promo_campaigns VALIDATE CONSTRAINT promo_campaign_is_complete;
 CREATE UNIQUE INDEX promo_campaigns_one_deposit_reload ON smarter_private.promo_campaigns (COALESCE(union_id, club_id))
   WHERE kind = 'deposit_reload' AND status IN ('live', 'paused');
 
