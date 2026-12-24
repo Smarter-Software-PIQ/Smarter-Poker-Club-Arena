@@ -32,7 +32,10 @@
 export interface SqueezeEligibilityInput {
   /** The viewer is seated and their status this hand is all_in. */
   readonly heroAllIn: boolean;
-  /** resolveVipStatus() !== 'none' for the viewer. */
+  /**
+   * The perk is open to the viewer: the VIP features are (useVIPStatus), or they
+   * bought it for the session (hooks/useSqueezeSession).
+   */
   readonly isVip: boolean;
   /** user_table_settings.all_in_squeeze, default true. */
   readonly settingOn: boolean;
@@ -75,3 +78,8 @@ export function boardMaySqueeze(
  */
 export const ALL_IN_SQUEEZE_VIP_REQUIRED_MESSAGE =
   'You Need A VIP Card To Use The All In Squeeze. Visit The VIP Page To Get One.';
+
+/** The other way in, at the server's own price. Nothing when there is no price to print. */
+export function squeezeSessionOffer(diamonds: number): string {
+  return diamonds > 0 ? ` Or Buy It There For ${diamonds} Diamonds A Session.` : '';
+}

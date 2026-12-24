@@ -60,6 +60,14 @@ describe('a feature price has one source', () => {
     expect(sql).toMatch(/SELECT e\.is_vip FROM public\.fn_vip_entitlement\(p_user_id\) e/);
   });
 
+  it('sells the all-in squeeze by the session, and never to a player who has it', () => {
+    const sql = code(migrationText('20261224143846_the_all_in_squeeze_is_sold_by_the_session.sql'));
+    expect(sql).toContain("('all_in_squeeze', 0, 10, NULL, 'per_session',");
+    expect(featureCost('all_in_squeeze', true)).toBe(0);
+    expect(featureCost('all_in_squeeze', false)).toBe(10);
+    expect(FEATURE_PRICING.all_in_squeeze.usageType).toBe('per_session');
+  });
+
   it('is not bypassed by a later migration', () => {
     const offenders = migrationNames()
       .filter((name) => name > NAME)

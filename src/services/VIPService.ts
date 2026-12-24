@@ -96,6 +96,7 @@ export interface FeatureAccess {
 export type VIPFeature =
   | 'rabbit_hunt'
   | 'show_stack_bb'
+  | 'all_in_squeeze'
   | 'time_bank_seconds'
   | 'throwable'
   | 'theme_unlock'
@@ -111,6 +112,7 @@ export type VIPFeature =
 const LIFETIME_INCLUDED_FEATURES = new Set<VIPFeature>([
   'rabbit_hunt',
   'show_stack_bb',
+  'all_in_squeeze',
   'time_bank_seconds',
   'throwable',
   'emoji_pack',
@@ -246,6 +248,13 @@ export const FEATURE_PRICING: Record<VIPFeature, FeaturePrice> = {
     usageType: 'per_session',
     description: 'Display Stack In Big Blinds For The Session',
   },
+  /* Included for VIP, the free week and a pass; hooks/useSqueezeSession reads the purchase. */
+  all_in_squeeze: {
+    cost: 0,
+    costWithoutVip: 10,
+    usageType: 'per_session',
+    description: 'Squeeze Each Run Out Card Open When You Are All In',
+  },
   time_bank_seconds: {
     cost: 5,
     costWithoutVip: 15,
@@ -296,6 +305,7 @@ export function featureCost(feature: VIPFeature, isMember: boolean): number {
 const ENTITLED_FEATURES = new Set<VIPFeature>([
   'rabbit_hunt',
   'show_stack_bb',
+  'all_in_squeeze',
   'time_bank_seconds',
   'throwable',
 ]);

@@ -972,7 +972,14 @@ export interface BusPayloadMap {
    */
   ENTITLEMENTS_CHANGED: {
     userId: string;
-    category: 'time_bank' | 'throwable' | 'emote_pack' | 'table_skin' | 'avatar' | 'vip';
+    category:
+      | 'time_bank'
+      | 'throwable'
+      | 'emote_pack'
+      | 'table_skin'
+      | 'avatar'
+      | 'vip'
+      | 'table_feature';
     assetId?: string;
     quantity?: number;
     source:
