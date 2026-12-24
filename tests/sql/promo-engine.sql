@@ -1,5 +1,5 @@
 -- The promo engine end to end on the real fn_promo_disburse. Run by scripts/ci/test-promo-engine.py
--- on a disposable PostgreSQL cluster, which passes transfer_file, ready_file and engine_file.
+-- on a disposable PostgreSQL cluster, which passes the maintained migration files.
 CREATE ROLE anon;
 CREATE ROLE authenticated;
 CREATE ROLE service_role;
@@ -22,25 +22,40 @@ CREATE FUNCTION fn_wheel_welcome_state(uuid) RETURNS jsonb LANGUAGE sql AS $$ SE
 CREATE FUNCTION fn_wheel_daily_bonus_state(uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$;
 CREATE FUNCTION fn_ca_declare_ledger(text,text,uuid,uuid,text,text[]) RETURNS void LANGUAGE sql AS $$ SELECT $$;
 CREATE TABLE auth.users(id uuid, email_confirmed_at timestamptz, raw_app_meta_data jsonb);
-CREATE TABLE profiles(id uuid, phone_verified boolean, email_verified boolean);
+CREATE TABLE profiles(id uuid, phone_verified boolean, email_verified boolean, is_horse boolean DEFAULT false, player_number text);
+CREATE TABLE club_member_daily_stats(user_id uuid, club_id uuid, stat_date date, hands_played integer DEFAULT 1);
 CREATE TABLE ca_signup_promo_verified_phones(user_id uuid, phone_hash text);
 CREATE TABLE anti_cheat_device_sightings(user_id uuid, device_id text);
 CREATE TABLE ca_money_rpc_registry(proname text, status text, notes text);
 CREATE TABLE ca_bankroll_challenge_entries(user_id uuid, status text, started_at timestamptz);
 CREATE TABLE ca_promo_play_through_settings(id boolean, multiplier numeric, enforced_from timestamptz);
 INSERT INTO ca_promo_play_through_settings VALUES(true,4,now()-interval '1 day');
-CREATE TABLE notifications(user_id uuid,type text,title text,message text,data jsonb,action_url text);
+CREATE TABLE notifications(id uuid DEFAULT gen_random_uuid(),user_id uuid,type text,title text,message text,data jsonb,action_url text,link text);
 CREATE TABLE unions(id uuid, owner_id uuid);
 CREATE TABLE union_clubs(union_id uuid, club_id uuid);
 CREATE TABLE clubs(id uuid, owner_id uuid, union_id uuid, is_union boolean, promo_balance numeric, updated_at timestamptz);
 CREATE TABLE club_members(club_id uuid,user_id uuid,agent_id uuid,role text DEFAULT 'player',status text DEFAULT 'active',is_active boolean DEFAULT true,membership_lifecycle_status text DEFAULT 'active',chip_balance numeric DEFAULT 0,updated_at timestamptz);
 CREATE TABLE union_wallets(union_id uuid,promo_wallet numeric,updated_at timestamptz);
-CREATE TABLE chip_ledger(performed_by uuid,from_type text,from_entity_id uuid,from_label text,to_type text,to_entity_id uuid,to_label text,amount numeric,category text,club_id uuid,union_id uuid,description text,pre_from_balance numeric,post_from_balance numeric,pre_to_balance numeric,post_to_balance numeric,status text,created_at timestamptz DEFAULT clock_timestamp());
+CREATE TABLE chip_ledger(id uuid DEFAULT gen_random_uuid(),performed_by uuid,from_type text,from_entity_id uuid,from_label text,to_type text,to_entity_id uuid,to_label text,amount numeric,category text,club_id uuid,union_id uuid,description text,pre_from_balance numeric,post_from_balance numeric,pre_to_balance numeric,post_to_balance numeric,status text,created_at timestamptz DEFAULT clock_timestamp());
 CREATE TABLE chip_transactions(id uuid DEFAULT gen_random_uuid(),club_id uuid,from_user_id uuid,to_user_id uuid,amount numeric,transaction_type text,notes text,metadata jsonb,balance_after numeric,created_at timestamptz DEFAULT clock_timestamp(),reversible_until timestamptz,is_reversed boolean,clawed_back boolean);
 CREATE TABLE union_wallet_transactions(union_id uuid,club_id uuid,wallet text,direction text,amount numeric,balance_after numeric,tx_type text,notes text,created_by uuid);
+-- The play-through grant every promo credit writes, with the REAL notice it sends.
+CREATE TABLE ca_promo_play_through_grants(id uuid DEFAULT gen_random_uuid(),club_id uuid,user_id uuid,amount numeric,fee_target numeric,closed_at timestamptz,close_reason text);
+CREATE TABLE ca_promo_notice_milestones(grant_id uuid,milestone text,notification_id uuid,principal_amount numeric,fee_progress numeric,fee_target numeric,UNIQUE(grant_id,milestone));
+CREATE FUNCTION test_grant() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE g uuid;
+BEGIN
+ INSERT INTO ca_promo_play_through_grants(club_id,user_id,amount,fee_target) VALUES(NEW.club_id,NEW.to_entity_id,NEW.amount,NEW.amount*4) RETURNING id INTO g;
+ PERFORM fn_ca_promo_emit_notice(g,'received',NEW.amount,0,NEW.amount*4);
+ RETURN NULL;
+END $$;
+CREATE TRIGGER test_grant AFTER INSERT ON chip_ledger FOR EACH ROW WHEN (NEW.category='promo' AND NEW.to_type='player_wallet') EXECUTE FUNCTION test_grant();
+SELECT substring(pg_read_file(:'words_file') from '(?s)CREATE OR REPLACE FUNCTION public.fn_ca_promo_emit_notice\(.*?\$function\$;') \gexec
+CREATE TABLE smarter_private.club_promo_offer_taps(day date, club_id uuid, offer text, user_id uuid, taps integer NOT NULL DEFAULT 1, PRIMARY KEY(day,club_id,offer,user_id));
 SELECT set_config('t.o', gen_random_uuid()::text, false);
 INSERT INTO unions VALUES('fade0000-0000-0000-0000-000000000001', current_setting('t.o')::uuid);
 SELECT substring(pg_read_file(:'transfer_file') from '(?s)CREATE OR REPLACE FUNCTION public.fn_promo_disburse\(.*?\$function\$;') \gexec
+SELECT substring(pg_read_file(:'ready_file') from '(?s)CREATE FUNCTION public.fn_club_promo_offer_tap\(.*?\$fn\$;') \gexec
 -- The migration edits the function the referral migration installed.
 SELECT substring(pg_read_file(:'ready_file') from '(?s)CREATE FUNCTION public.fn_club_promo_ready\(.*?\$fn\$;') \gexec
 SELECT regexp_replace(pg_read_file(:'engine_file'), '(?s)DO \$precheck\$.*?\$precheck\$;', '') AS mig \gset
@@ -48,6 +63,13 @@ SELECT regexp_replace(pg_read_file(:'engine_file'), '(?s)DO \$precheck\$.*?\$pre
 -- The host's switch (20261223045702) over the engine it edits.
 SELECT regexp_replace(pg_read_file(:'host_file'), '(?s)DO \$precheck\$.*?\$precheck\$;', '') AS host_mig \gset
 :host_mig
+-- Requests, reloads, audience, held-out group and results over both.
+SELECT pg_read_file(:'asked_file') AS asked_mig \gset
+:asked_mig
+DO $$ BEGIN
+ ASSERT NOT EXISTS(SELECT 1 FROM notifications) AND NOT EXISTS(SELECT 1 FROM smarter_private.promo_campaign_claims)
+  AND (SELECT count(*) FROM smarter_private.promo_campaigns)=1, 'the install launched, paid or notified';
+END $$;
 
 DO $$
 DECLARE
@@ -317,5 +339,400 @@ DO $$ BEGIN
  ASSERT NOT has_function_privilege('authenticated','smarter_private.promo_campaign_pay(uuid)','execute');
  ASSERT NOT has_table_privilege('authenticated','smarter_private.promo_campaign_claims','insert');
  ASSERT NOT has_function_privilege('anon','public.fn_club_promo_claim(uuid,uuid,text)','execute');
+END $$;
+
+-- ── 20261224201802: requests, reloads, audience, held-out group and results ──
+CREATE FUNCTION t_as(u uuid) RETURNS void LANGUAGE sql AS $$ SELECT set_config('request.jwt.claim.sub',u::text,false) $$;
+CREATE FUNCTION t_player(c uuid, a uuid DEFAULT NULL, verified boolean DEFAULT true, horse boolean DEFAULT false, r text DEFAULT 'player') RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE x uuid := gen_random_uuid();
+BEGIN
+ INSERT INTO auth.users VALUES(x); INSERT INTO profiles VALUES(x,verified,true,horse,'77'||left(x::text,4));
+ IF verified THEN INSERT INTO ca_signup_promo_verified_phones VALUES(x,x::text); END IF;
+ INSERT INTO club_members(club_id,user_id,agent_id,role) VALUES(c,x,a,r);
+ RETURN x;
+END $$;
+CREATE FUNCTION t_deposit(c uuid, x uuid, n numeric, ago interval) RETURNS uuid LANGUAGE sql AS $$
+ INSERT INTO chip_transactions(club_id,from_user_id,to_user_id,amount,transaction_type,metadata,created_at)
+ VALUES(c,gen_random_uuid(),x,n,'agent_wallet_send','{"destination":"player_wallet"}',now()-ago) RETURNING id $$;
+CREATE FUNCTION t_out(c uuid, x uuid, n numeric, ago interval) RETURNS void LANGUAGE sql AS $$
+ INSERT INTO chip_ledger(from_type,from_entity_id,to_type,amount,category,club_id,created_at) VALUES('player_wallet',x,'agent_wallet',n,'club_bank_claim',c,now()-ago) $$;
+CREATE FUNCTION t_card(c uuid, camp uuid) RETURNS jsonb LANGUAGE sql AS $$
+ SELECT x FROM jsonb_array_elements(fn_club_promo_ready(c)->'campaigns') x WHERE x->>'id'=camp::text $$;
+CREATE FUNCTION t_told(u uuid, src text) RETURNS integer LANGUAGE sql AS $$ SELECT count(*)::int FROM notifications WHERE user_id=u AND data->>'source'=src $$;
+
+-- 7. ONE NOTICE PER CLAIM, naming the campaign, for a person and for a horse alike.
+DO $$
+DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); dep uuid := (SELECT id FROM smarter_private.promo_campaigns WHERE kind='deposit_match');
+ o uuid := current_setting('t.o')::uuid; a uuid; h uuid; n notifications; r jsonb;
+BEGIN
+ UPDATE union_wallets SET promo_wallet=100000;
+ PERFORM t_as(o); PERFORM fn_club_promo_deposit_host(c,'{"enabled":true,"phone":"7085550100"}');
+ a := t_player(c); h := t_player(c,NULL,true,true);
+ PERFORM t_deposit(c,a,20,interval '1 hour'), t_deposit(c,h,20,interval '1 hour');
+ PERFORM t_as(a); r := fn_club_promo_claim(c,dep);
+ ASSERT r->>'paid'='true' AND (r->>'amount')::numeric=5, r::text;
+ ASSERT (SELECT count(*) FROM notifications WHERE user_id=a)=1, 'a claim did not send exactly one notice';
+ SELECT * INTO n FROM notifications WHERE user_id=a;
+ ASSERT n.type='promo_play_through' AND n.message='You Got 5 Free Chips From First Deposit Bonus. Pay 20 In Fees To Cash Them Out, Then 2x In Fees On What You Win With Them.', n.message;
+ -- Another grant right after is not named after the campaign.
+ INSERT INTO chip_ledger(from_type,to_type,to_entity_id,amount,category,club_id) VALUES('union_wallet','player_wallet',a,1,'promo',c);
+ ASSERT (SELECT count(*) FROM notifications WHERE user_id=a AND message NOT LIKE '%First Deposit Bonus%')=1;
+ PERFORM t_as(h); r := fn_club_promo_claim(c,dep);
+ ASSERT r->>'paid'='true' AND (r->>'amount')::numeric=5, 'a horse is paid the same';
+ ASSERT (SELECT count(*) FROM notifications WHERE user_id=h)=1;
+END $$;
+
+-- 8. THE BUDGET: gone with its return time, told at 80% and when it is used up, once each.
+DO $$
+DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); dep uuid := (SELECT id FROM smarter_private.promo_campaigns WHERE kind='deposit_match');
+ o uuid := current_setting('t.o')::uuid; a uuid; b uuid; f uuid; r jsonb;
+BEGIN
+ DELETE FROM notifications; DELETE FROM smarter_private.promo_budget_notices;
+ UPDATE smarter_private.promo_campaign_claims SET paid_at=now()-interval '20 days' WHERE state='paid';
+ UPDATE smarter_private.promo_campaigns SET max_bonus=20, weekly_budget=100 WHERE id=dep;
+ f := t_player(c); PERFORM t_as(f); ASSERT t_card(c,dep)->>'state'='deposit';
+ -- 20 of 100 at a time: 60 tells nobody, 80 tells once.
+ FOR i IN 1..4 LOOP
+  a := t_player(c); PERFORM t_deposit(c,a,80,interval '1 hour'); PERFORM t_as(a);
+  ASSERT (fn_club_promo_claim(c,dep)->>'amount')::numeric=20;
+  ASSERT t_told(o,'promo_budget')=(i=4)::int, format('told %s times after %s of 100', t_told(o,'promo_budget'), i*20);
+ END LOOP;
+ PERFORM t_as(f); ASSERT t_card(c,dep)->>'state'='deposit', 'gone while a full bonus still fits';
+ -- 90 of 100 cannot pay one more full bonus: that is used up.
+ b := t_player(c); PERFORM t_deposit(c,b,40,interval '1 hour'); PERFORM t_as(b);
+ ASSERT fn_club_promo_claim(c,dep)->>'paid'='true';
+ ASSERT t_told(o,'promo_budget')=2 AND EXISTS(SELECT 1 FROM notifications WHERE user_id=o AND title='First Deposit Bonus Is Used Up For This Week'
+  AND message='90 Of 100 Promo Chips Were Paid This Week. Players Can Get It Again On Monday.');
+ PERFORM t_as(f); r := t_card(c,dep);
+ ASSERT r->>'state'='gone' AND r->>'reason'='budget' AND r->>'contact_phone' IS NULL, r::text;
+ ASSERT (r->>'resets_at')::timestamptz > now() AND (r->>'resets_at')::timestamptz <= now()+interval '7 days 1 hour'
+  AND to_char((r->>'resets_at')::timestamptz AT TIME ZONE 'America/Chicago','ID HH24:MI')='1 00:00', r::text;
+ PERFORM t_as(o); r := fn_club_promo_engine(c);
+ ASSERT (SELECT x #>> '{budget,used_up}' FROM jsonb_array_elements(r->'campaigns') x WHERE x->>'id'=dep::text)='true', 'the owner cannot see it';
+ -- A payment that fits what is left still goes through without telling again; one that does not says when.
+ DELETE FROM notifications;
+ a := t_player(c); PERFORM t_deposit(c,a,20,interval '1 hour'); PERFORM t_as(a);
+ ASSERT fn_club_promo_claim(c,dep)->>'paid'='true';
+ ASSERT t_told(o,'promo_budget')=0;
+ b := t_player(c); PERFORM t_deposit(c,b,200,interval '1 hour'); PERFORM t_as(b);
+ r := fn_club_promo_claim(c,dep);
+ ASSERT r->>'reason'='budget' AND r ? 'resets_at' AND NOT EXISTS(SELECT 1 FROM smarter_private.promo_campaign_claims WHERE user_id=b), r::text;
+ -- An empty fund is not a used-up week, and promises no date.
+ UPDATE smarter_private.promo_campaigns SET max_bonus=250, weekly_budget=50000 WHERE id=dep;
+ UPDATE union_wallets SET promo_wallet=1;
+ r := fn_club_promo_claim(c,dep);
+ ASSERT r->>'state'='gone' AND r->>'reason'='fund' AND NOT r ? 'resets_at', r::text;
+ UPDATE union_wallets SET promo_wallet=100000;
+ ASSERT fn_club_promo_claim(c,dep)->>'paid'='true';
+ -- A notice that cannot be written never stops the payment.
+ a := t_player(c); PERFORM t_deposit(c,a,1000,interval '1 hour'); PERFORM t_as(a);
+ UPDATE smarter_private.promo_campaigns SET weekly_budget=smarter_private.promo_week_spent(dep)+260 WHERE id=dep;
+ DELETE FROM smarter_private.promo_budget_notices;
+ ALTER TABLE notifications ADD CONSTRAINT no_budget CHECK (data->>'source' IS DISTINCT FROM 'promo_budget') NOT VALID;
+ ASSERT fn_club_promo_claim(c,dep)->>'paid'='true';
+ ASSERT (SELECT chip_balance FROM club_members WHERE user_id=a)=250;
+ ALTER TABLE notifications DROP CONSTRAINT no_budget;
+ UPDATE smarter_private.promo_campaigns SET weekly_budget=50000 WHERE id=dep;
+END $$;
+
+-- 9. PHONE FIRST, and DEPOSIT REQUESTS to two hosts.
+DO $$
+DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); dep uuid := (SELECT id FROM smarter_private.promo_campaigns WHERE kind='deposit_match');
+ o uuid := current_setting('t.o')::uuid; ag uuid; a uuid; b uuid; r jsonb; e jsonb; q uuid;
+BEGIN
+ DELETE FROM notifications;
+ ag := t_player(c,NULL,true,false,'agent'); a := t_player(c,NULL,false); b := t_player(c,ag);
+ PERFORM t_as(ag); PERFORM fn_club_promo_deposit_host(c,'{"enabled":true,"phone":"3125550111"}');
+ PERFORM t_as(a); r := t_card(c,dep);
+ ASSERT r->>'state'='deposit' AND r->>'needs_phone'='true', r::text;
+ PERFORM t_as(b); r := t_card(c,dep);
+ ASSERT r->>'needs_phone'='false' AND r->>'contact_phone'='+13125550111' AND (r->>'winnings_play_through')::numeric=2 AND (r->>'play_through')::numeric=4, r::text;
+ -- The club's player asks the club, the agent's asks the agent. A double press is one ask.
+ PERFORM t_as(a);
+ ASSERT fn_club_promo_deposit_request(c,dep) = '{"recorded":true,"notified":true}';
+ ASSERT fn_club_promo_deposit_request(c,dep) = '{"recorded":true,"notified":false}';
+ PERFORM t_as(b); ASSERT fn_club_promo_deposit_request(c,dep)->>'notified'='true';
+ ASSERT t_told(o,'promo_deposit_request')=1 AND t_told(ag,'promo_deposit_request')=1;
+ ASSERT (SELECT title FROM notifications WHERE user_id=ag)='Player Wants To Make A First Deposit';
+ ASSERT fn_club_promo_deposit_requests(c)->>'allowed'='false', 'a player read who asked';
+ PERFORM t_as(o); e := fn_club_promo_deposit_requests(c);
+ ASSERT e->>'scope'='club' AND jsonb_array_length(e->'requests')=1 AND (e->>'waiting')::int=1 AND e #>> '{requests,0,status}'='waiting'
+  AND e #>> '{requests,0,player_number}' LIKE '77%' AND (e #>> '{requests,0,times}')::int=1, e::text;
+ ASSERT NOT e::text ~* 'phone|\+1', 'a phone number left the server';
+ PERFORM t_as(ag); e := fn_club_promo_deposit_requests(c);
+ ASSERT e->>'scope'='agent' AND jsonb_array_length(e->'requests')=1, e::text;
+ q := (e #>> '{requests,0,id}')::uuid;
+ -- The owner cannot put away the agent's request; the agent can, and asking again brings it back.
+ PERFORM t_as(o); PERFORM fn_club_promo_deposit_requests(c,q);
+ PERFORM t_as(ag); ASSERT jsonb_array_length(fn_club_promo_deposit_requests(c)->'requests')=1;
+ ASSERT fn_club_promo_deposit_requests(c,q)->'requests'='[]'::jsonb;
+ UPDATE smarter_private.promo_deposit_requests SET last_asked_at=now()-interval '2 hours', notified_at=now()-interval '2 hours' WHERE id=q;
+ PERFORM t_as(b); ASSERT fn_club_promo_deposit_request(c,dep)->>'notified'='false', 'told twice in a day';
+ PERFORM t_as(ag); e := fn_club_promo_deposit_requests(c);
+ ASSERT (e #>> '{requests,0,times}')::int=2, e::text;
+ UPDATE smarter_private.promo_deposit_requests SET notified_at=now()-interval '25 hours' WHERE id=q;
+ PERFORM t_as(b); ASSERT fn_club_promo_deposit_request(c,dep)->>'notified'='true';
+ -- The status is the deposit's own, then the claim's.
+ UPDATE smarter_private.promo_deposit_requests SET asked_at=now()-interval '2 hours' WHERE id=q;
+ PERFORM t_deposit(c,b,40,interval '1 hour');
+ PERFORM t_as(ag); ASSERT fn_club_promo_deposit_requests(c) #>> '{requests,0,status}'='deposited';
+ UPDATE chip_transactions SET is_reversed=true WHERE to_user_id=b;
+ ASSERT fn_club_promo_deposit_requests(c) #>> '{requests,0,status}'='waiting', 'a returned deposit still reads as one';
+ UPDATE chip_transactions SET is_reversed=false WHERE to_user_id=b;
+ PERFORM t_as(b); r := fn_club_promo_deposit_request(c,dep);
+ ASSERT r = '{"recorded":false,"state":"open"}', r::text;
+ ASSERT fn_club_promo_claim(c,dep)->>'paid'='true';
+ PERFORM t_as(ag); ASSERT fn_club_promo_deposit_requests(c) #>> '{requests,0,status}'='claimed';
+ -- Not a member, not a campaign, not signed in.
+ PERFORM t_as(gen_random_uuid()); ASSERT fn_club_promo_deposit_request(c,dep)->>'recorded'='false';
+ PERFORM t_as(a); ASSERT fn_club_promo_deposit_request(c,gen_random_uuid())->>'state'='hidden';
+ PERFORM set_config('request.jwt.claim.sub','',false);
+ BEGIN PERFORM fn_club_promo_deposit_request(c,dep); RAISE EXCEPTION 'Signed Out'; EXCEPTION WHEN invalid_authorization_specification THEN NULL; END;
+ -- A notice that cannot be written keeps the request.
+ b := t_player(c); PERFORM t_as(b);
+ ALTER TABLE notifications ADD CONSTRAINT no_req CHECK (data->>'source' IS DISTINCT FROM 'promo_deposit_request') NOT VALID;
+ ASSERT fn_club_promo_deposit_request(c,dep) = '{"recorded":true,"notified":false}';
+ ALTER TABLE notifications DROP CONSTRAINT no_req;
+ ASSERT fn_club_promo_deposit_request(c,dep)->>'notified'='true', 'a lost notice was never sent again';
+END $$;
+
+-- 10. A HOST WHO IS OFF is reminded by the players who could not see it.
+DO $$
+DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); un uuid := 'fade0000-0000-0000-0000-000000000001'; c2 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid();
+ ag uuid; p1 uuid; p2 uuid; old uuid; m text;
+BEGIN
+ DELETE FROM notifications;
+ INSERT INTO clubs VALUES(c2,o2,un,false,0); INSERT INTO union_clubs VALUES(un,c2);
+ ag := t_player(c2,NULL,true,false,'agent'); p1 := t_player(c2,ag); p2 := t_player(c2,ag); old := t_player(c2,ag);
+ -- Already deposited long ago: nothing is being missed, so nobody is told.
+ PERFORM t_deposit(c2,old,50,interval '40 days');
+ PERFORM t_as(old); PERFORM fn_club_promo_offer_tap(c2,'page');
+ PERFORM t_as(p1); PERFORM fn_club_promo_offer_tap(c2,'claim');
+ ASSERT NOT EXISTS(SELECT 1 FROM notifications);
+ -- Club and agent are both off: the club owner comes first.
+ PERFORM fn_club_promo_offer_tap(c2,'page');
+ ASSERT t_told(o2,'promo_host_reminder')=1 AND t_told(ag,'promo_host_reminder')=0;
+ ASSERT (SELECT message FROM notifications WHERE user_id=o2) LIKE '1 Of Your Players Has %';
+ PERFORM t_as(p2); PERFORM fn_club_promo_offer_tap(c2,'page'), fn_club_promo_offer_tap(c2,'page');
+ ASSERT t_told(o2,'promo_host_reminder')=1, 'reminded twice in a week';
+ UPDATE smarter_private.promo_host_reminders SET last_sent_at=now()-interval '8 days';
+ PERFORM fn_club_promo_offer_tap(c2,'page');
+ ASSERT (SELECT count(*) FROM notifications WHERE user_id=o2 AND message LIKE '2 Of Your Players Have %')=1;
+ UPDATE smarter_private.promo_host_reminders SET last_sent_at=now()-interval '8 days';
+ PERFORM fn_club_promo_offer_tap(c2,'page');
+ UPDATE smarter_private.promo_host_reminders SET last_sent_at=now()-interval '80 days';
+ PERFORM fn_club_promo_offer_tap(c2,'page');
+ ASSERT t_told(o2,'promo_host_reminder')=3, 'more than three reminders';
+ -- The owner turns it on: now it is the agent who is stopping it.
+ PERFORM t_as(o2); PERFORM fn_club_promo_deposit_host(c2,'{"enabled":true,"phone":"7085550102"}');
+ PERFORM t_as(p1); PERFORM fn_club_promo_offer_tap(c2,'page');
+ ASSERT t_told(ag,'promo_host_reminder')=1 AND t_told(o2,'promo_host_reminder')=3;
+ -- On, then off again by choice: never reminded again.
+ PERFORM t_as(ag); PERFORM fn_club_promo_deposit_host(c2,'{"enabled":true,"phone":"7085550103"}'); PERFORM fn_club_promo_deposit_host(c2,'{"enabled":false}');
+ UPDATE smarter_private.promo_host_reminders SET last_sent_at=now()-interval '80 days';
+ PERFORM t_as(p1); PERFORM fn_club_promo_offer_tap(c2,'page');
+ ASSERT t_told(ag,'promo_host_reminder')=1;
+ -- A failure in the count never fails the tap.
+ PERFORM t_as(p2); ALTER TABLE smarter_private.promo_deposit_hosts RENAME TO gone_away;
+ PERFORM fn_club_promo_offer_tap(c2,'page');
+ ALTER TABLE smarter_private.gone_away RENAME TO promo_deposit_hosts;
+ ASSERT (SELECT taps FROM smarter_private.club_promo_offer_taps WHERE user_id=p2 AND offer='page')=6;
+END $$;
+
+-- 11. THE RELOAD BONUS: weekly, never the first deposit, on new money only.
+DO $$
+DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); dep uuid := (SELECT id FROM smarter_private.promo_campaigns WHERE kind='deposit_match');
+ o uuid := current_setting('t.o')::uuid; rl uuid; a uuid; b uuid; r jsonb; e jsonb; d1 uuid; k uuid;
+ other uuid := (SELECT id FROM clubs WHERE union_id IS NULL);
+BEGIN
+ PERFORM t_as(o);
+ BEGIN
+  PERFORM fn_club_promo_engine(c,'save','[{"fund":"union","kind":"deposit_reload","title":"Reload","banner":"fallback","icon":"claim-reward","match_percent":10,"min_deposit":20,"max_bonus":100,"weekly_budget":1000,"cadence":"daily"}]');
+  RAISE EXCEPTION 'A Daily Reload Saved';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ e := fn_club_promo_engine(c,'save','[{"fund":"union","kind":"deposit_reload","title":"Weekly Reload Bonus","banner":"fallback","icon":"claim-reward","match_percent":10,"min_deposit":20,"max_bonus":100,"weekly_budget":1000,"cadence":"weekly"},{"fund":"union","kind":"deposit_reload","title":"Second Reload","banner":"fallback","icon":"claim-reward","match_percent":10,"min_deposit":20,"max_bonus":100,"weekly_budget":1000,"cadence":"weekly"}]');
+ rl := (e #>> '{saved,0}')::uuid;
+ PERFORM fn_club_promo_engine(c,'status',jsonb_build_object('id',rl,'status','live'));
+ BEGIN
+  PERFORM fn_club_promo_engine(c,'status',jsonb_build_object('id',e #>> '{saved,1}','status','live'));
+  RAISE EXCEPTION 'Two Reloads Running';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ UPDATE smarter_private.promo_campaigns SET starts_at=now()-interval '30 days' WHERE id IN (rl,dep);
+ e := fn_club_promo_deposit_host(c);
+ ASSERT e->>'title'='First Deposit Bonus' AND (e->>'ceiling')::numeric=250 AND jsonb_array_length(e->'offers')=2 AND e->>'enabled'='true', e::text;
+ -- A new player is offered the first deposit bonus and not the reload; their first deposit is matched once.
+ a := t_player(c); PERFORM t_as(a);
+ ASSERT t_card(c,rl) IS NULL AND t_card(c,dep)->>'state'='deposit';
+ d1 := t_deposit(c,a,100,interval '3 hours');
+ ASSERT fn_club_promo_claim(c,rl)->>'state'='deposit', 'a first deposit was matched as a reload';
+ ASSERT (fn_club_promo_claim(c,dep)->>'amount')::numeric=25;
+ r := t_card(c,rl);
+ ASSERT r->>'state'='deposit' AND r->>'contact_phone'='+17085550100' AND (r->>'min_deposit')::numeric=20, r::text;
+ ASSERT fn_club_promo_deposit_request(c,rl)->>'recorded'='true';
+ ASSERT EXISTS(SELECT 1 FROM notifications WHERE user_id=o AND title='Player Wants To Make A Deposit');
+ -- Under the smallest deposit, still inside the take-back window, then paid.
+ PERFORM t_deposit(c,a,19,interval '100 minutes');
+ ASSERT fn_club_promo_claim(c,rl)->>'state'='deposit';
+ k := t_deposit(c,a,200,interval '90 minutes');
+ UPDATE chip_transactions SET reversible_until=now()+interval '5 minutes' WHERE id=k;
+ r := fn_club_promo_claim(c,rl); ASSERT r->>'state'='waiting' AND (r->>'amount')::numeric=20, r::text;
+ UPDATE chip_transactions SET reversible_until=now()-interval '5 minutes' WHERE id=k;
+ r := fn_club_promo_claim(c,rl); ASSERT r->>'paid'='true' AND (r->>'amount')::numeric=20, r::text;
+ -- One a week: another deposit this week waits for next week's.
+ PERFORM t_deposit(c,a,500,interval '80 minutes');
+ IF date_trunc('week',now()-interval '90 minutes','America/Chicago')=date_trunc('week',now()-interval '80 minutes','America/Chicago') THEN
+  ASSERT fn_club_promo_claim(c,rl)->>'state'='claimed';
+ END IF;
+ UPDATE smarter_private.promo_campaign_claims SET period='2000-W01', paid_at=now()-interval '20 days' WHERE campaign_id=rl;
+ r := fn_club_promo_claim(c,rl); ASSERT r->>'paid'='true' AND (r->>'amount')::numeric=50, r::text;
+ -- The same chips out and back in are not new money.
+ b := t_player(c); PERFORM t_as(b);
+ PERFORM t_deposit(c,b,1000,interval '40 days'); PERFORM t_out(c,b,1000,interval '2 days'), t_deposit(c,b,1000,interval '1 day');
+ ASSERT fn_club_promo_claim(c,rl)->>'reason'='returned', 'cashed out and sent back in earned a bonus';
+ -- Deposit 100, cash it out, deposit it again: an earlier deposit never pays for its own cash out.
+ b := t_player(c); PERFORM t_as(b);
+ PERFORM t_deposit(c,b,100,interval '4 days'); ASSERT (fn_club_promo_claim(c,dep)->>'amount')::numeric=25;
+ PERFORM t_out(c,b,100,interval '3 days'), t_deposit(c,b,100,interval '2 days');
+ r := fn_club_promo_claim(c,rl); ASSERT r->>'reason'='returned' AND NOT r ? 'paid', 'the same chips earned a second bonus '||r::text;
+ -- The same chips cashed out in another club are not new here either.
+ b := t_player(c); PERFORM t_as(b); INSERT INTO club_members(club_id,user_id) VALUES(other,b);
+ PERFORM t_deposit(other,b,100,interval '4 days'), t_out(other,b,100,interval '3 days'), t_deposit(c,b,100,interval '2 days');
+ r := fn_club_promo_claim(c,rl); ASSERT r->>'reason'='returned' AND NOT r ? 'paid', 'chips from another club read as new '||r::text;
+ -- Played and lost, then a clean reload: paid in full, with an old cash out and a cash out request that was sent back.
+ b := t_player(c); PERFORM t_as(b);
+ PERFORM t_deposit(c,b,100,interval '20 days'), t_out(c,b,60,interval '12 days'), t_deposit(c,b,100,interval '4 days'), t_deposit(c,b,90,interval '2 days');
+ INSERT INTO chip_ledger(from_type,from_entity_id,to_type,to_entity_id,amount,category,club_id,created_at) VALUES
+  ('player_wallet',b,'escrow',b,40,'escrow_hold',c,now()-interval '3 days'),('escrow',b,'player_wallet',b,40,'escrow_release',c,now()-interval '70 hours');
+ r := fn_club_promo_claim(c,rl); ASSERT r->>'paid'='true' AND (r->>'amount')::numeric=10, r::text;
+ -- Part cashed out before it: only the rest is new. Part cashed out after it: only what was kept.
+ b := t_player(c); PERFORM t_as(b);
+ PERFORM t_deposit(c,b,50,interval '40 days'), t_out(c,b,30,interval '3 days'), t_deposit(c,b,100,interval '2 days');
+ r := fn_club_promo_claim(c,rl); ASSERT (r->>'amount')::numeric=7, r::text;
+ b := t_player(c); PERFORM t_as(b);
+ PERFORM t_deposit(c,b,50,interval '40 days'), t_deposit(c,b,100,interval '2 days'), t_out(c,b,60,interval '1 day');
+ r := fn_club_promo_claim(c,rl); ASSERT (r->>'amount')::numeric=4, r::text;
+ -- A deposit keeps its own week and can be claimed for seven days.
+ b := t_player(c); PERFORM t_as(b);
+ PERFORM t_deposit(c,b,50,interval '40 days'), t_deposit(c,b,100,interval '6 days 20 hours');
+ r := fn_club_promo_claim(c,rl); ASSERT r->>'paid'='true', r::text;
+ ASSERT (SELECT period FROM smarter_private.promo_campaign_claims WHERE user_id=b)=to_char((now()-interval '6 days 20 hours') AT TIME ZONE 'America/Chicago','IYYY-"W"IW');
+ b := t_player(c); PERFORM t_as(b);
+ PERFORM t_deposit(c,b,50,interval '40 days'), t_deposit(c,b,100,interval '7 days 1 hour');
+ ASSERT fn_club_promo_claim(c,rl)->>'state'='deposit';
+ -- The same phone rule as the first deposit bonus, and the same host switch.
+ PERFORM t_deposit(c,b,100,interval '1 hour');
+ UPDATE ca_signup_promo_verified_phones SET phone_hash=(SELECT phone_hash FROM smarter_private.promo_campaign_claims WHERE campaign_id=rl AND user_id=a AND period<>'2000-W01') WHERE user_id=b;
+ IF date_trunc('week',now()-interval '1 hour','America/Chicago')=date_trunc('week',now()-interval '80 minutes','America/Chicago') THEN
+  ASSERT fn_club_promo_claim(c,rl)->>'reason'='phone_used';
+ END IF;
+ PERFORM t_as(o); PERFORM fn_club_promo_deposit_host(c,'{"enabled":false}');
+ PERFORM t_as(b); ASSERT fn_club_promo_claim(c,rl) = '{"state":"hidden"}' AND t_card(c,rl) IS NULL, 'a hidden answer said why';
+ PERFORM t_as(o); PERFORM fn_club_promo_deposit_host(c,'{"enabled":true,"phone":"7085550100"}');
+END $$;
+
+-- 12. AUDIENCE: quiet is about hands dealt. New is not quiet, today does not count, and an offer shown stays.
+DO $$
+DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); o uuid := current_setting('t.o')::uuid; dr uuid; e jsonb; d date := (now() AT TIME ZONE 'UTC')::date;
+ fresh uuid; busy uuid; seven uuid; back uuid; h uuid;
+BEGIN
+ PERFORM t_as(o);
+ BEGIN PERFORM fn_club_promo_engine(c,'save','[{"fund":"union","kind":"chip_drop","title":"Bad","banner":"fallback","icon":"claim-reward","reward":1,"weekly_budget":9,"audience":"quiet_3"}]');
+  RAISE EXCEPTION 'Unknown Audience Saved'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ e := fn_club_promo_engine(c,'save','[{"fund":"union","kind":"chip_drop","title":"We Miss You","banner":"fallback","icon":"claim-reward","reward":3,"weekly_budget":300,"audience":"quiet_7"}]');
+ dr := (e #>> '{saved,0}')::uuid;
+ PERFORM fn_club_promo_engine(c,'status',jsonb_build_object('id',dr,'status','live'));
+ -- A page from before audiences existed edits the title and does not open it to everyone.
+ PERFORM fn_club_promo_engine(c,'save',jsonb_build_array(jsonb_build_object('id',dr,'title','We Miss You','banner','fallback','icon','claim-reward','reward',3,'weekly_budget',300)));
+ ASSERT (SELECT audience FROM smarter_private.promo_campaigns WHERE id=dr)='quiet_7';
+ fresh := t_player(c); busy := t_player(c); seven := t_player(c); back := t_player(c); h := t_player(c,NULL,true,true);
+ INSERT INTO club_member_daily_stats(user_id,club_id,stat_date) VALUES
+  (busy,c,d-20),(busy,gen_random_uuid(),d-6),(seven,c,d-7),(back,c,d-9),(back,c,d),(h,c,d-7);
+ PERFORM t_as(fresh); ASSERT t_card(c,dr) IS NULL, 'a new account is not quiet';
+ PERFORM t_as(busy); ASSERT fn_club_promo_claim(c,dr)->>'state'='hidden', 'playing in another club is playing';
+ PERFORM t_as(h); ASSERT fn_club_promo_claim(c,dr)->>'paid'='true', 'a horse is treated the same';
+ PERFORM t_as(back); ASSERT t_card(c,dr)->>'state'='open';
+ PERFORM t_as(seven); ASSERT t_card(c,dr)->>'state'='open';
+ PERFORM fn_club_promo_offer_tap(c,'page');
+ UPDATE smarter_private.promo_campaign_reach SET offered_at=now()-interval '3 days' WHERE campaign_id=dr AND user_id=seven;
+ INSERT INTO club_member_daily_stats(user_id,club_id,stat_date) VALUES(seven,c,d-1);
+ ASSERT t_card(c,dr)->>'state'='open', 'playing took away an offer already shown';
+ UPDATE smarter_private.promo_campaign_reach SET offered_at=now()-interval '8 days' WHERE campaign_id=dr AND user_id=seven;
+ ASSERT t_card(c,dr) IS NULL;
+ UPDATE smarter_private.promo_campaigns SET audience='quiet_14' WHERE id=dr;
+ PERFORM t_as(back); ASSERT t_card(c,dr) IS NULL;
+ UPDATE smarter_private.promo_campaigns SET status='ended' WHERE id=dr;
+END $$;
+
+-- 13. THE HELD-OUT GROUP and RESULTS.
+DO $$
+DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); o uuid := current_setting('t.o')::uuid; dep uuid; e jsonb; x uuid; ps uuid[] := '{}';
+ held int := 0; seen int := 0; heldp uuid; seenp uuid; r jsonb; s1 text; s2 text;
+BEGIN
+ UPDATE smarter_private.promo_campaigns SET status='ended' WHERE kind IN ('deposit_match','deposit_reload');
+ PERFORM t_as(o);
+ BEGIN PERFORM fn_club_promo_engine(c,'save','[{"fund":"union","kind":"chip_drop","title":"Bad","banner":"fallback","icon":"claim-reward","reward":1,"weekly_budget":9,"holdout_percent":51}]');
+  RAISE EXCEPTION 'Held Out Too Many'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ e := fn_club_promo_engine(c,'save','[{"fund":"union","kind":"deposit_match","title":"First Deposit Bonus","banner":"first-deposit","icon":"first-deposit","match_percent":25,"min_deposit":1,"max_bonus":100,"weekly_budget":5000,"holdout_percent":50}]');
+ dep := (e #>> '{saved,0}')::uuid;
+ PERFORM fn_club_promo_engine(c,'status',jsonb_build_object('id',dep,'status','live'));
+ -- The switch carries over to the new campaign: it is the host's, not the offer's.
+ FOR i IN 1..60 LOOP
+  x := t_player(c); ps := ps || x; PERFORM t_as(x);
+  s1 := t_card(c,dep)->>'state'; PERFORM fn_club_promo_offer_tap(c,'page'); s2 := t_card(c,dep)->>'state';
+  ASSERT s1 IS NOT DISTINCT FROM s2, 'the group moved';
+  IF s1 IS NULL THEN held := held+1; heldp := x; ASSERT fn_club_promo_claim(c,dep) = '{"state":"hidden"}';
+  ELSE seen := seen+1; seenp := x; ASSERT s1='deposit'; END IF;
+ END LOOP;
+ ASSERT held BETWEEN 12 AND 48, format('held out %s of 60', held);
+ ASSERT (SELECT count(*) FILTER (WHERE held_out)=held AND count(*) FILTER (WHERE NOT held_out)=seen FROM smarter_private.promo_campaign_reach WHERE campaign_id=dep);
+ PERFORM fn_club_promo_offer_tap(c,'page');
+ PERFORM t_as(heldp); ASSERT fn_club_promo_deposit_request(c,dep)->>'recorded'='false'; PERFORM fn_club_promo_opened(c,dep);
+ PERFORM t_as(seenp); PERFORM fn_club_promo_opened(c,dep), fn_club_promo_deposit_request(c,dep);
+ UPDATE smarter_private.promo_campaign_reach SET first_at=now()-interval '3 hours' WHERE campaign_id=dep;
+ UPDATE smarter_private.promo_campaigns SET starts_at=now()-interval '5 hours' WHERE id=dep;
+ PERFORM t_deposit(c,seenp,80,interval '2 hours'), t_deposit(c,heldp,30,interval '2 hours');
+ ASSERT (fn_club_promo_claim(c,dep)->>'amount')::numeric=20;
+ PERFORM t_as(heldp); ASSERT fn_club_promo_claim(c,dep)->>'state'='hidden';
+ ASSERT fn_club_promo_results(c) = '{"allowed":false}', 'a player read the results';
+ PERFORM t_as(o); r := fn_club_promo_results(c);
+ SELECT v INTO r FROM jsonb_array_elements(r->'campaigns') v WHERE v->>'id'=dep::text;
+ ASSERT (r->>'shown')::int=seen AND (r->>'opened')::int=1 AND (r->>'started')::int=1 AND (r->>'claimed')::int=1 AND (r->>'chips_paid')::numeric=20
+  AND (r->>'first_deposits')::int=1 AND (r->>'depositors')::int=1 AND (r->>'chips_deposited')::numeric=80
+  AND (r #>> '{held_out,players}')::int=held AND (r #>> '{held_out,first_deposits}')::int=1 AND (r #>> '{held_out,chips_deposited}')::numeric=30, r::text;
+ -- A player already shown it is never held out later, and nobody is at 0.
+ UPDATE smarter_private.promo_campaigns SET holdout_percent=0 WHERE id=dep;
+ PERFORM t_as(heldp); ASSERT t_card(c,dep)->>'state'='open';
+ PERFORM fn_club_promo_offer_tap(c,'page');
+ ASSERT (SELECT NOT held_out AND first_at > now()-interval '1 minute' FROM smarter_private.promo_campaign_reach WHERE campaign_id=dep AND user_id=heldp);
+ UPDATE smarter_private.promo_campaigns SET holdout_percent=50 WHERE id=dep;
+ ASSERT fn_club_promo_claim(c,dep)->>'paid'='true';
+ PERFORM set_config('t.dep',dep::text,false);
+END $$;
+
+-- 14. RECENT PAYOUTS: no names, members only, nothing under three players.
+DO $$
+DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); lone uuid := (SELECT id FROM clubs WHERE union_id IS NULL); r jsonb; x uuid := (SELECT user_id FROM club_members WHERE club_id=(SELECT id FROM clubs WHERE union_id IS NULL) LIMIT 1);
+BEGIN
+ PERFORM t_as(t_player(c)); r := fn_club_promo_recent_payouts(c);
+ ASSERT jsonb_array_length(r->'payouts')=5, r::text;
+ ASSERT (SELECT bool_and((SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(p) k) = ARRAY['amount','paid_at','title']) FROM jsonb_array_elements(r->'payouts') p), r::text;
+ ASSERT fn_club_promo_recent_payouts(lone)->'payouts'='[]'::jsonb;
+ PERFORM t_as(x); ASSERT fn_club_promo_recent_payouts(lone)->'payouts'='[]'::jsonb, 'one payout names its player';
+END $$;
+
+-- 15. NO BROWSER ROLE reaches a table or function behind the doors.
+DO $$
+DECLARE f record;
+BEGIN
+ FOR f IN SELECT p.oid, p.proname FROM pg_proc p WHERE p.pronamespace='smarter_private'::regnamespace AND p.proname LIKE 'promo\_%' LOOP
+  ASSERT NOT has_function_privilege('anon',f.oid,'execute') AND NOT has_function_privilege('authenticated',f.oid,'execute')
+   AND NOT has_function_privilege('service_role',f.oid,'execute'), f.proname;
+ END LOOP;
+ FOR f IN SELECT c.oid, c.relname FROM pg_class c WHERE c.relnamespace='smarter_private'::regnamespace AND c.relkind='r' AND c.relname LIKE 'promo\_%' LOOP
+  ASSERT NOT has_table_privilege('authenticated',f.oid,'select,insert,update,delete') AND (SELECT relrowsecurity FROM pg_class WHERE oid=f.oid), f.relname;
+ END LOOP;
+ FOR f IN SELECT p.oid, p.proname FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname LIKE 'fn\_club\_promo\_%' LOOP
+  ASSERT NOT has_function_privilege('anon',f.oid,'execute') AND has_function_privilege('authenticated',f.oid,'execute'), f.proname;
+ END LOOP;
 END $$;
 SELECT 'PROMO ENGINE PROOF PASSED' AS verdict;
