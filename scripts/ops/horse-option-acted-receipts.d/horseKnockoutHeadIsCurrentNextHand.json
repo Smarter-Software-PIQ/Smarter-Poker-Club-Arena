@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of horseKnockoutHeadIsCurrentNextHand (do not edit by hand)",
+  "option": "horseKnockoutHeadIsCurrentNextHand",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": ["horse_knockout_head_current_applied"],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

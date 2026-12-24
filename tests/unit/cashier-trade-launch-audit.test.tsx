@@ -3502,7 +3502,8 @@ describe('Send Ticket uses the selected Player, Agent or Promo Wallet', () => {
       target: { value: 'promo_wallet' },
     });
     // Dan 2026-11-15: the terms sit behind the "?", never printed on the form.
-    const terms = 'Four Times The Original Grant Unlocks The Remaining Original Promo Chips.';
+    const terms =
+      'Qualifying Fees Equal To Four Times All Promo Chips Received Are Required Before Cashing Out Any Promo Chips Or Promo Profits.';
     expect(dialog).not.toHaveTextContent(terms);
     const help = dialog.querySelector<HTMLDetailsElement>('.promo-chip-rules details')!;
     const panel = document.getElementById(

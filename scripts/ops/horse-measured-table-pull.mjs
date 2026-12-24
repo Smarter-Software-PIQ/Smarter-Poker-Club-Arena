@@ -151,6 +151,16 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 1,
     cards: 'shown',
   },
+  'nlh-short-handed-rejam': {
+    what: "NLH tournament hands with a person seated and two or three players dealt: the event's kind, who is a person, the stacks at the first decision and the preflop public actions (server/scripts/holdem-tournament-opener-rejam-rate-fit/rejam-rate-pull.sql; no hole card is selected)",
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-tournament-opener-rejam-rate-fit/rejam-rate-pull.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: unwrap('j'),
+    pageHours: 24,
+    cards: 'none',
+  },
   'plo-paired-board-horse-cards': {
     what: "PLO4/5/6 hands (cash and tournaments) whose board is paired: public actions with the node figures, each Horse's net result and a Horse's own dealt cards only (omaha-paired-board-fold-price-fit.mjs pullSql)",
     sql: (a, b) => pairedBoardFoldPriceSql(a, b),
