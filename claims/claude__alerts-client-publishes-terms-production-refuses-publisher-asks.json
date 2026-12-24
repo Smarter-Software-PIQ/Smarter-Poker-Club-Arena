@@ -1,0 +1,8 @@
+{
+  "branch": "claude/alerts-client-publishes-terms-production-refuses-publisher-asks",
+  "feature": "Publisher asks the live database about the terms",
+  "holder": "session_013U37bZ5VtNw6hgzWog2RXM",
+  "claimedAt": "2026-12-24T14:13:37.048Z",
+  "renewedAt": "2026-12-24T14:13:37.048Z",
+  "expiresAt": "2026-12-24T18:13:37.048Z"
+}
