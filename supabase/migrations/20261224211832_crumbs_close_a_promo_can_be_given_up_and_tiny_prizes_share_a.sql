@@ -13,6 +13,11 @@ BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
 
+INSERT INTO public.ca_money_rpc_registry (proname, status, notes) VALUES
+  ('fn_ca_promo_return_locked_winnings', 'approved', 'Returns locked promo winnings from the player wallet to the original promo fund. Owner-only; one journal leg per hold, custody and balance in one transaction. Called by the idle expiry and by Give Up Promo.'),
+  ('fn_ca_give_up_promo', 'approved', 'A signed-in player hands back his own locked promo and the winnings locked behind it, through the same return owners. Never touches his own chips or anything already unlocked; refused while promo is in play or a cashout is pending.')
+ON CONFLICT (proname) DO NOTHING;
+
 -- Locked winnings go back to the promo fund that paid for them. One owner for
 -- the idle expiry and for a player who gives a promo up. The caller already
 -- holds the funds and the wallet, in that order.
@@ -736,11 +741,6 @@ REVOKE ALL ON FUNCTION public.fn_ca_promo_untracked_leak_check(timestamptz) FROM
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_untracked_leak_check(timestamptz) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_grant_notice() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_plinko_notice(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
-
-INSERT INTO public.ca_money_rpc_registry (proname, status, notes) VALUES
-  ('fn_ca_promo_return_locked_winnings', 'approved', 'Returns locked promo winnings from the player wallet to the original promo fund. Owner-only; one journal leg per hold, custody and balance in one transaction. Called by the idle expiry and by Give Up Promo.'),
-  ('fn_ca_give_up_promo', 'approved', 'A signed-in player hands back his own locked promo and the winnings locked behind it, through the same return owners. Never touches his own chips or anything already unlocked; refused while promo is in play or a cashout is pending.')
-ON CONFLICT (proname) DO NOTHING;
 
 -- @probe-for: public.fn_ca_promo_return_locked_winnings
 DO $probe$

@@ -10,3 +10,4 @@ create or replace function fn_ca_promo_cluster_matches(uuid) returns jsonb langu
 create table if not exists rakeback_periods(club_id uuid,user_id uuid,rakeback_amount numeric,status text);
 create table if not exists ca_club_rake_daily_user(club_id uuid,user_id uuid,rake_cents bigint);
 alter table profiles add column if not exists club_arena_tos_accepted_at timestamptz, add column if not exists club_arena_tos_revision text;
+create or replace function fn_ca_bridge_rate() returns integer language sql as 'select 100';

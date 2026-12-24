@@ -24,6 +24,7 @@ const RULES = [
   '_a_deposit_is_twenty_five_chips_really_bought_and_the_stake_c.sql',
   '_crumbs_close_a_promo_can_be_given_up_and_tiny_prizes_share_a.sql',
   '_staff_see_what_a_cashout_may_pay_and_the_dec_25_terms_accept.sql',
+  '_chips_you_bought_say_what_the_promo_still_needs.sql',
 ];
 let s: PromoStory;
 
@@ -240,6 +241,30 @@ describe('the staff card and the Terms', () => {
     expect(
       s.refusal(`set lab.role='authenticated'; ${accept('2026-12-25-b78e4875a8dde5a0')}`)
     ).toContain('terms_acceptance_service_role_required');
+  });
+});
+
+describe('what the player is told', () => {
+  const told = (who: string) =>
+    s.play(
+      `select title||': '||message from notifications where user_id=lu('${who}') order by ctid;`
+    );
+
+  it('the promo in quarters, then that bought chips are his and go first', () => {
+    s.play(`select l_new('msg'); select l_promo('msg',150);
+      select fn_ca_promo_emit_notice(id,'received',150,0,600) from ca_promo_play_through_grants where user_id=lu('msg');
+      select l_dep('msg',20);`);
+    expect(told('msg').split('\n')).toEqual([
+      'Promo Chips Received: You Got 150 Free Chips. Every 150 You Pay In Fees Unlocks 37.50. At 600 In Fees They Are All Yours.',
+      '20 Chips Added: Your 20 Is Yours And Gets Used First. Your 150 Promo Still Needs 600 In Fees.',
+    ]);
+  });
+
+  it('nothing about a promo to someone who has none, or for his own transfer', () => {
+    s.play(`select l_new('msg2'); select l_dep('msg2',20);
+      select l_new('msg3'); select l_promo('msg3',10); select l_dep('msg3',20,'agent_send','self');`);
+    expect(told('msg2')).toBe('');
+    expect(told('msg3')).not.toContain('Chips Added');
   });
 });
 

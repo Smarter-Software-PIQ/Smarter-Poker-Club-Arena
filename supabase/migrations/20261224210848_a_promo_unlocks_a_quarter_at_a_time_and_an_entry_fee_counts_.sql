@@ -328,11 +328,21 @@ CREATE FUNCTION public.fn_ca_promo_unlock_needs_receipt()
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
-  IF TG_TABLE_NAME = 'ca_promo_play_through_grants' THEN
-    IF NOT EXISTS (SELECT 1 FROM public.ca_promo_unlock_receipts u WHERE u.grant_id = NEW.id AND u.step = 'final') THEN
-      RAISE EXCEPTION 'promo_unlock_without_paid_fees' USING ERRCODE = '23514';
-    END IF;
-  ELSIF NOT EXISTS (SELECT 1 FROM public.ca_promo_unlock_receipts u WHERE u.grant_id = NEW.grant_id AND u.step = 'winnings') THEN
+  IF NOT EXISTS (SELECT 1 FROM public.ca_promo_unlock_receipts u WHERE u.grant_id = NEW.id AND u.step = 'final') THEN
+    RAISE EXCEPTION 'promo_unlock_without_paid_fees' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE FUNCTION public.fn_ca_promo_winnings_need_receipt()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.ca_promo_unlock_receipts u WHERE u.grant_id = NEW.grant_id AND u.step = 'winnings') THEN
     RAISE EXCEPTION 'promo_winnings_unlock_without_paid_fees' USING ERRCODE = '23514';
   END IF;
   RETURN NEW;
@@ -341,7 +351,7 @@ $function$;
 CREATE TRIGGER ca_promo_met_needs_receipt BEFORE UPDATE OF closed_at ON public.ca_promo_play_through_grants
   FOR EACH ROW WHEN (OLD.closed_at IS NULL AND NEW.close_reason = 'met') EXECUTE FUNCTION public.fn_ca_promo_unlock_needs_receipt();
 CREATE TRIGGER ca_promo_winnings_need_receipt BEFORE UPDATE OF unlocked_at ON public.ca_promo_profit_gates
-  FOR EACH ROW WHEN (OLD.unlocked_at IS NULL AND NEW.unlocked_at IS NOT NULL) EXECUTE FUNCTION public.fn_ca_promo_unlock_needs_receipt();
+  FOR EACH ROW WHEN (OLD.unlocked_at IS NULL AND NEW.unlocked_at IS NOT NULL) EXECUTE FUNCTION public.fn_ca_promo_winnings_need_receipt();
 
 
 
@@ -1069,6 +1079,7 @@ REVOKE ALL ON FUNCTION public.fn_ca_promo_pool_start(uuid, uuid) FROM PUBLIC, an
 REVOKE ALL ON FUNCTION public.fn_ca_promo_unlock_paid(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_unlock_is_due(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_unlock_needs_receipt() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_winnings_need_receipt() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_original_entry_fee_events(uuid, uuid, timestamptz, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_fee_events(uuid, uuid, timestamptz, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON PROCEDURE public.sp_ca_promo_profit_hourly_sweep(integer) FROM PUBLIC, anon, authenticated, service_role;
