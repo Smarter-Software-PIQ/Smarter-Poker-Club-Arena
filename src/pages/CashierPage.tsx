@@ -40,6 +40,7 @@ import { lazyWithRetry } from '../utils/lazyWithRetry';
 const LazyPromoExpiryBanner = lazyWithRetry(() => import('../components/promo/PromoExpiryBanner'));
 import { isClubStaff, isAgentRole } from '../types/clubRoles';
 import { holdsPlayerWallet } from '../components/wallet/walletRows';
+import { sendKindLine } from '../components/wallet/sendKind';
 import { readCashierMintScope } from '../services/cashierMintScope';
 import { useNavigate, useSearchParams, useParams, useLocation } from 'react-router-dom';
 import { withClubContext } from '../utils/clubScopedPath';
@@ -1746,6 +1747,19 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     : selectedRecipientData
       ? clubBankDestinationFor(selectedRecipientData.role, distributeWallet)
       : 'player_wallet';
+  // The Send tab always debits the Agent Wallet; Distribute may debit the Club Bank.
+  const sendKind = selectedRecipient
+    ? sendKindLine({
+        source: action === 'distribute' && distributeViaClubBank ? 'club_bank' : 'agent_wallet',
+        destination: distributeDestination,
+        toSelf: selectedRecipient === user?.id,
+      })
+    : null;
+  const sendKindNote = sendKind ? (
+    <p className="sc-copy" data-testid="send-kind">
+      {sendKind}
+    </p>
+  ) : null;
   // Each wallet the recipient holds, with its current balance (Dan 2026-10-15:
   // "AND IT SHOULD HAVE THERE CURRENT CHIP BALANCES AS WELL").
   const distributeBalances = useRecipientWalletBalances(clubId, selectedRecipientData?.id);
@@ -2935,6 +2949,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                     inputMode="decimal"
                   />
                   {amountFeedback}
+                  {sendKindNote}
                 </div>
 
                 {/* Quick amounts */}
@@ -3168,6 +3183,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                     inputMode="decimal"
                   />
                   {amountFeedback}
+                  {sendKindNote}
                 </div>
 
                 {message && !duplicateAmountMessage && (
