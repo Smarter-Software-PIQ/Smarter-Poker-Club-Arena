@@ -1864,7 +1864,9 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // actions: write; the cancel moved to retire_superseded, which runs only
       // default-branch code on same-repository pull requests.
       // Moved 2026-11-19 (native qualification image): `changes` publishes native_image.
-      changes: 'e311bf4f2f20a76ff2a46fa31c51a0f140a0ccadac76394d7ae62070f74d17e6',
+      // Moved 2026-12-24: `changes` publishes engine, server_shards asks it, and
+      // `server` also requires server_repository_readers.
+      changes: '8290f0938dba3e2b2e7c0773b2c056e91f8f59868fb3797db5b5f5fc6c7ae1c3',
       retire_superseded: 'fa5219bebe82fd707e0a7f21dac8b96902727de56d63f864986b252a0720425b',
       source_windows: 'a9830648dfc81b5558d0e9a45d75307210fa1535926da65e087f6647e1fa4189',
       stub_gate: '118f1b051bd24a3616cea41a6892985553c577d67f9cb39b2120f3d5a74391ca',
@@ -1895,7 +1897,11 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       accounting_postgres: '36237b6221a814e849226ae223616b1dc59fd1f69051687026adc5b822e4ad62',
       // 2026-12-02 (Wave G): drop duplicate `npx tsc --noEmit` on Shard 2 (`npm run build` compiles
       // the exact same server/tsconfig.json with NODE_OPTIONS=--max-old-space-size=6144).
-      server_shards: '65aeff095cd18be6028eef6d81a2edfb8dff79cc7b2759bed84b9b5b7b847f12',
+      server_shards: '220b5293dc42d8e6aa979de8365a2776be59b2de5b3207d1eb714f69e657af3c',
+      // Added 2026-12-24: the engine tests that read files outside server/, in
+      // place of the shards when nothing under server/ changed
+      // (tests/a-database-change-runs-the-engine-tests-that-read-it.law.test.ts).
+      server_repository_readers: 'f4da1917ff4172d94979cfb5525d068869bdda9e0740dff6e434ec1bdcf94a6f',
       // Added 2026-11-19: builds native qualification image when its inputs change.
       native_qualification_image:
         'bfa42b6b249314ab3191e5a4c8b5bc09ed3da27edbfdd25cf0669bc71a453c9a',
@@ -1903,7 +1909,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       server_dockerfile_smoke: '45f97eb4b24ce8c1cd4de0776b7ec1560033d6dce5211777473f9b3c2c48dea5',
       // Moved 2026-11-19: `server` also requires native_qualification_image.
       // Moved 2026-11-28 (Wave A-1): `server` also requires server_dockerfile_smoke.
-      server: 'aaf8325677b06ad2e00dc95cadb5a872a1fb9214dcb37d21dd3095bc262bb251',
+      server: 'b71f2b90bbe83badb2a50cd8bf8798d9714f0cf31a074e06ee1b46f8c88516f0',
       verdict: '51ff5df41add022dc51ea5bcacb648971c4db7b63fd03990b47a99ece3a5c529',
       // Moved 2026-11-19: browser installs route through scripts/ci/ubuntu-apt.sh.
       build: 'c5d7a24f2cf5699273b3aa6cb0f6314202a47bd0bf7c45106293dbc54b7d8890',
