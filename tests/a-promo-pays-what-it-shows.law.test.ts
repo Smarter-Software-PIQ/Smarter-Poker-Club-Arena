@@ -15,15 +15,16 @@ const sources = readdirSync(DIR)
   .filter((f) => f.endsWith('.sql') && f >= '20261222191837')
   .sort()
   .map((f) => readFileSync(DIR + f, 'utf8').replace(/--[^\n]*/g, ''));
-function latest(name: string): string {
+function versions(name: string): string[] {
   const pattern = new RegExp(
     `CREATE (?:OR REPLACE )?FUNCTION ${name.replace('.', '\\.')}\\([\\s\\S]*?AS (\\$\\w*\\$)[\\s\\S]*?\\1;`,
     'g'
   );
   const found = sources.flatMap((s) => s.match(pattern) ?? []);
   expect(found.length, name).toBeGreaterThan(0);
-  return found[found.length - 1].replace(/\s+/g, ' ');
+  return found.map((body) => body.replace(/\s+/g, ' '));
 }
+const latest = (name: string): string => versions(name).at(-1)!;
 const claim = () => latest('public.fn_club_promo_claim');
 const pay = () => latest('smarter_private.promo_campaign_pay');
 const verdict = () => latest('smarter_private.promo_campaign_verdict');
@@ -89,7 +90,8 @@ it('never reads horse identity, never runs on a timer, and is not a player role 
       const body = latest(name);
       expect(body.replace(/\s/g, '').split('is_horse'), name).toHaveLength(2);
       expect(body.replace(/\s/g, ''), name).toContain(skip.replace(/\s/g, ''));
-      return text.replace(body, '');
+      // Every version of the notice, not only the newest one, is set aside.
+      return versions(name).reduce((left, version) => left.replace(version, ''), text);
     },
     all.replace(/\s+/g, ' ')
   );
