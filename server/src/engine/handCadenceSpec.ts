@@ -1,6 +1,10 @@
-import { RULE_HOLD_MAX_MS, ritRevealTimelineMs } from '../config/handCompletionSpec.js';
+import {
+  MYSTERY_BOUNTY_HOLD_MAX_MS,
+  RULE_HOLD_MAX_MS,
+  ritRevealTimelineMs,
+} from '../config/handCompletionSpec.js';
 
-export { RULE_HOLD_MAX_MS };
+export { MYSTERY_BOUNTY_HOLD_MAX_MS, RULE_HOLD_MAX_MS };
 
 /** Explicit tournament rule-hold causes credited (up to RULE_HOLD_MAX_MS) in SQL hand-gap grading. */
 export const WATCH_GRADED_RULE_HOLD_KINDS = [

@@ -5657,6 +5657,7 @@ export class HorseFleetManager {
             if (
               !queueOnly &&
               !hostAllowsNewBody({
+                isLightningStarter: lightningStarters.has(String((table as any).cluster_id ?? '')),
                 hostId: String((table as any).club_id ?? ''),
                 horseId: h.id,
                 caps: stableHandCaps,
