@@ -1,10 +1,9 @@
 -- A player who bought 20 while 150 of promo was locked was told nothing: no notice
 -- exists for bought chips. He is now told they are his, go first, and what the
--- promo still needs. The promo notice says the quarter rule. The lobby also learns
+-- promo still needs. The lobby also learns
 -- that a player is out of chips when he has no diamonds, so the deposit bonus can
 -- be offered: it only knew with 25 diamonds or more.
 -- @replaces-md5: public.fn_ca_promo_custody_on_ledger()=ca42fc356790149c0d08cf59cbeac86e
--- @replaces-md5: public.fn_ca_promo_emit_notice(uuid,text,numeric,numeric,numeric)=a8c2eefb66cc60c17ac4542845f76ec4
 -- @replaces-md5: public.fn_diamond_games_entry(uuid)=e9795b1be9aea1589d48c124862e8ab2
 -- @live-proof: position('DEPOSIT_NOTICE_20261224' in pg_get_functiondef('public.fn_ca_promo_custody_on_ledger()'::regprocedure)) > 0 AND position('OUT_OF_CHIPS_20261224' in pg_get_functiondef('public.fn_diamond_games_entry(uuid)'::regprocedure)) > 0
 BEGIN;
@@ -130,51 +129,6 @@ BEGIN
  RETURN NULL;
 END $function$;
 
-CREATE OR REPLACE FUNCTION public.fn_ca_promo_emit_notice(p_grant uuid, p_milestone text, p_principal numeric, p_progress numeric, p_target numeric)
- RETURNS boolean
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE g public.ca_promo_play_through_grants%ROWTYPE;n uuid:=gen_random_uuid();title text;body text;
-BEGIN
- -- PROMO_HARDENING_20261221 / PROMO_PLAIN_WORDS_20261222 / QUARTER_WORDS_20261224
- SELECT * INTO STRICT g FROM public.ca_promo_play_through_grants WHERE id=p_grant;
- -- Orphan grant history and AI Horse accounts preserve the accounting milestone
- -- without writing unread rows into public.notifications.
- IF NOT EXISTS(
-   SELECT 1 FROM public.profiles p
-    WHERE p.id=g.user_id
-      AND COALESCE((to_jsonb(p)->>'is_horse')::boolean, false)=false
- ) THEN n:=NULL; END IF;
- IF p_milestone='received' THEN
-  title:='Promo Chips Received';
-  body:='You Got '||regexp_replace(trim(to_char(p_principal,'FM999999999999990.00')),'\.00$','')||' Free Chips. Every '||regexp_replace(trim(to_char(round(p_target/4,2),'FM999999999999990.00')),'\.00$','')||' You Pay In Fees Unlocks '||regexp_replace(trim(to_char(trunc(p_principal/4,2),'FM999999999999990.00')),'\.00$','')||'. At '||regexp_replace(trim(to_char(p_target,'FM999999999999990.00')),'\.00$','')||' In Fees They Are All Yours.';
- ELSIF p_milestone='unlocked' THEN
-  IF g.closed_at IS NULL OR g.close_reason<>'met' THEN RAISE EXCEPTION 'promo_unlock_notice_requires_completed_grant'; END IF;
-  title:='Your Free Chips Are Unlocked';
-  body:=regexp_replace(trim(to_char(p_principal,'FM999999999999990.00')),'\.00$','')||' Free Chips Are Now Unlocked.';
- ELSE
-  IF p_milestone NOT IN('half','near') OR g.closed_at IS NOT NULL THEN RETURN false; END IF;
-  -- Optional progress snapshots never wait across original money owners.
-  -- A busy snapshot is observed by a later actual fee, without a repair task.
-  IF NOT pg_try_advisory_xact_lock(hashtextextended('ca-promo-progress-notice:'||p_grant::text,0)) THEN RETURN false; END IF;
-  -- A jump to ninety gets one useful push, and a later refund cannot create
-  -- an out-of-order fifty-percent message after the near-completion receipt.
-  IF p_milestone='half' AND EXISTS(SELECT 1 FROM public.ca_promo_notice_milestones WHERE grant_id=p_grant AND milestone='near') THEN RETURN false; END IF;
-  title:=CASE p_milestone WHEN 'near' THEN 'Your Free Chips Are Almost Unlocked' ELSE 'Halfway To Unlocking Your Free Chips' END;
-  body:='You Paid '||regexp_replace(trim(to_char(LEAST(p_progress,p_target),'FM999999999999990.00')),'\.00$','')||' Of '||regexp_replace(trim(to_char(p_target,'FM999999999999990.00')),'\.00$','')||' In Fees. Pay '||regexp_replace(trim(to_char(GREATEST(p_target-p_progress,0),'FM999999999999990.00')),'\.00$','')||' More To Cash Out Your Free Chips.';
- END IF;
- INSERT INTO public.ca_promo_notice_milestones(grant_id,milestone,notification_id,principal_amount,fee_progress,fee_target)
- VALUES(g.id,p_milestone,n,p_principal,p_progress,p_target) ON CONFLICT(grant_id,milestone) DO NOTHING;
- IF NOT FOUND OR n IS NULL THEN RETURN false; END IF;
- INSERT INTO public.notifications(id,user_id,type,title,message,link,action_url,data)
- VALUES(n,g.user_id,'promo_play_through',title,body,'/hub/club-arena/wallet?club='||g.club_id::text,'/hub/club-arena/wallet?club='||g.club_id::text,
-  jsonb_build_object('club_id',g.club_id,'grant_id',g.id,'milestone',p_milestone,'principal',p_principal,
-   'fee_progress',p_progress,'fee_target',p_target));
- RETURN true;
-END $function$;
-
 CREATE OR REPLACE FUNCTION public.fn_diamond_games_entry(p_club_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -267,7 +221,6 @@ END $function$;
 
 REVOKE ALL ON FUNCTION public.fn_ca_promo_deposit_notice(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_custody_on_ledger() FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.fn_ca_promo_emit_notice(uuid, text, numeric, numeric, numeric) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_diamond_games_entry(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_diamond_games_entry(uuid) TO authenticated, service_role;
 
@@ -280,7 +233,6 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
--- @probe-exempt: public.fn_ca_promo_emit_notice it raises unless a real grant exists; its law sends real notices
 -- @probe-for: public.fn_diamond_games_entry
 DO $probe$
 BEGIN

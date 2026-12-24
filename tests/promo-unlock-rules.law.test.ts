@@ -250,12 +250,10 @@ describe('what the player is told', () => {
       `select title||': '||message from notifications where user_id=lu('${who}') order by ctid;`
     );
 
-  it('the promo in quarters, then that bought chips are his and go first', () => {
+  it('that bought chips are his and go first, and what the promo still needs', () => {
     s.play(`select l_new('msg'); select l_promo('msg',150);
-      select fn_ca_promo_emit_notice(id,'received',150,0,600) from ca_promo_play_through_grants where user_id=lu('msg');
       select l_dep('msg',20);`);
     expect(told('msg').split('\n')).toEqual([
-      'Promo Chips Received: You Got 150 Free Chips. Every 150 You Pay In Fees Unlocks 37.50. At 600 In Fees They Are All Yours.',
       '20 Chips Added: Your 20 Is Yours And Gets Used First. Your 150 Promo Still Needs 600 In Fees.',
     ]);
   });
