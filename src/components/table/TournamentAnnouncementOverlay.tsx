@@ -1,5 +1,6 @@
 import { BubbleFilm } from '../motion/Cinema';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useTopBannerSlotClaim, type TopBannerCategory } from '../../lib/topBannerSlot';
 import './TournamentAnnouncementOverlay.css';
 
 interface TournamentAnnouncementProps {
@@ -57,6 +58,8 @@ export function satelliteSeatsAwardedCopy(data: any): { title: string; subtitle:
   return { title, subtitle };
 }
 
+let nextTournamentBannerSlotId = 0;
+
 const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
   type,
   data,
@@ -93,6 +96,37 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
    */
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
+  const slotIdRef = useRef(`tournament-announcement-${++nextTournamentBannerSlotId}`);
+
+  // Dan 2026-08-23 & 2026-12-23: level changes, hand-for-hand, and frequent
+  // knockout/7-2 bounty notices must NEVER cover or blur the live felt. All
+  // four ride in as a compact top-of-page banner with pointer-events: none.
+  const compact =
+    type === 'level_up' ||
+    type === 'hand_for_hand' ||
+    type === 'bounty_collected' ||
+    type === 'seven_deuce_bounty';
+
+  const topSlotCategory: TopBannerCategory =
+    type === 'bounty_collected' || type === 'seven_deuce_bounty' ? 'bounty' : 'tournament-status';
+  const ownsTopSlot = useTopBannerSlotClaim(
+    slotIdRef.current,
+    topSlotCategory,
+    Boolean(type) && compact && active
+  );
+
+  const handleManualDismiss = useCallback(() => {
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+    if (dismissCallbackTimerRef.current) {
+      clearTimeout(dismissCallbackTimerRef.current);
+      dismissCallbackTimerRef.current = null;
+    }
+    setVisible(false);
+    onDismissRef.current();
+  }, []);
 
   // Unmount guard
   useEffect(() => {
@@ -147,6 +181,7 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
   }, [type, eventIdentity]);
 
   if (!type) return null;
+  if (compact && !ownsTopSlot) return null;
 
   /* #SMARTERDESIGN INK (2026-11-28). The accent each beat paints its title,
      icon glow and rule in is a table palette token
@@ -266,15 +301,6 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
    * forming, a mystery bounty opening - keep the cinematic treatment, because
    * those happen once.
    */
-  // Dan 2026-08-23 & 2026-12-23: level changes, hand-for-hand, and frequent
-  // knockout/7-2 bounty notices must NEVER cover or blur the live felt. All
-  // four ride in as a compact top-of-page banner with pointer-events: none.
-  const compact =
-    type === 'level_up' ||
-    type === 'hand_for_hand' ||
-    type === 'bounty_collected' ||
-    type === 'seven_deuce_bounty';
-
   return (
     <div
       className={`tournamentAnnouncement ${compact ? 'compact' : ''} ${type === 'final_table' ? 'finalTableAnnouncement' : ''} ${visible ? 'visible' : ''}`}
@@ -289,6 +315,30 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
           <div className="announcementTitle">{c.title}</div>
           <div className="announcementSubtitle">{c.subtitle}</div>
         </div>
+        {compact && (
+          <button
+            type="button"
+            className="announcementDismiss"
+            aria-label="Dismiss Announcement"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleManualDismiss();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                handleManualDismiss();
+              }
+            }}
+          >
+            ×
+          </button>
+        )}
       </div>
     </div>
   );

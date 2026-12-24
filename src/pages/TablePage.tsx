@@ -390,7 +390,14 @@ import {
 } from '../utils/mapEngineSnapshot';
 import { resolveHandForHandState, selectBoundaryHoldBanner } from '../utils/boundaryHoldBanner';
 import { heroHasLiveHandForBreakPopup } from '../utils/liveHandBreakGuard';
-import { useHoldPromptLane } from '../lib/promptLane';
+import { useActiveHeroTurnLease, useHoldPromptLane } from '../lib/promptLane';
+import { useTopBannerSlotClaim, type TopBannerCategory } from '../lib/topBannerSlot';
+import { preloadDeckCardAssets } from '../lib/cardAssetPreloader';
+import {
+  recordCtaClick,
+  recordCtaSuccess,
+  recordLiveHandModalDismiss,
+} from '../lib/uiFrictionTracker';
 import { useTournamentAddOnBreak } from '../hooks/useTournamentAddOnBreak';
 import {
   foldRevealed,
@@ -9003,6 +9010,55 @@ function LiveTablePage({
   });
   useHoldPromptLane('live-hand', isActive && heroHasLiveHand);
 
+  // Track when the Auto-Fit hint pill appears so reflexive mid-hand dismissals
+  // (< 1500ms) are recorded by the first-party UI friction tracker.
+  const desktopFitHintShownAtRef = useRef<number | null>(null);
+  const desktopFitHintVisible = isActive && desktopFit.zoomHint.showHint;
+  useEffect(() => {
+    if (desktopFitHintVisible) {
+      desktopFitHintShownAtRef.current = Date.now();
+    } else {
+      desktopFitHintShownAtRef.current = null;
+    }
+  }, [desktopFitHintVisible]);
+
+  // Coordinate top-edge banners through the single priority slot so simultaneous
+  // banners never stack down onto Seat 1/2 plates.
+  const desktopFitHintOwnsTopSlot = useTopBannerSlotClaim(
+    `desktop-fit-hint:${tableId || 'table'}`,
+    'desktop-fit-hint',
+    desktopFitHintVisible
+  );
+
+  const dockForBoundaryBanner =
+    tournamentDockSnapshot?.tournamentId === tableState.tournamentId
+      ? tournamentDockSnapshot
+      : null;
+  const breakActive = Boolean(
+    tournamentBreak.active ||
+    dockForBoundaryBanner?.isBreak === true ||
+    maintenanceBreak.active ||
+    addOnPeriod.active ||
+    addOnBreakNotice
+  );
+  const holdBanner = selectBoundaryHoldBanner({
+    isTournament: Boolean(tableState.tournamentId),
+    isHandInProgress: tableState.isHandInProgress,
+    handForHand: resolveHandForHandState(
+      dockForBoundaryBanner?.handForHand,
+      tableState.handForHand
+    ),
+    pauseOwners: tableState.pauseOwners,
+    breakActive,
+  });
+  const boundaryHoldSlotCategory: TopBannerCategory =
+    holdBanner?.kind === 'hand_for_hand' ? 'tournament-status' : 'maintenance-break';
+  const boundaryHoldOwnsTopSlot = useTopBannerSlotClaim(
+    `boundary-hold:${tableId || 'table'}`,
+    boundaryHoldSlotCategory,
+    isActive && Boolean(holdBanner)
+  );
+
   // On Windows scaled laptops (125%/150% OS scale), auto-dismiss the one-time
   // Auto-Fit hint pill after 6 seconds so it never sits indefinitely over the
   // top seats' avatars.
@@ -9242,6 +9298,7 @@ function LiveTablePage({
     setOwnTurnActive(laneKey, isHeroTurnContext);
     return () => setOwnTurnActive(laneKey, false);
   }, [tableId, isHeroTurnContext]);
+  useActiveHeroTurnLease(tableId, isHeroTurnContext);
 
   // Arm the 250ms anti-misclick guard when hero's turn arrives in multi-table mode,
   // even though ActionPanel mounts conditionally on turn start.
@@ -12195,6 +12252,9 @@ function LiveTablePage({
       ? '4color'
       : '2color';
   const deckReady = useDeckImages(activeDeckStyle);
+  useEffect(() => {
+    void preloadDeckCardAssets(activeDeckStyle, { idle: true });
+  }, [activeDeckStyle]);
   const [showAcademyTableStrip, setShowAcademyTableStrip] = useState(() =>
     hasActiveAcademyGraduationHandoff()
   );
@@ -30631,9 +30691,12 @@ function LiveTablePage({
     hotkeys: desktopPrefs.hotkeys,
     onToggleCheatSheet: () => setShowDesktopShortcutSheet((v) => !v),
     onFixDisplay: () => {
+      recordCtaClick('desktop-fit-fix-display');
+      desktopFit.saveFitPreference('auto-fit');
       desktopFit.repairDisplay();
       desktopFit.dismissZoomHint();
       handleResyncTable({ toastMessage: 'Display Refreshed' });
+      recordCtaSuccess('desktop-fit-fix-display');
     },
     onToggleTournamentDock: () => {
       if (!tableState.isTournament || !tableState.tournamentId) return;
@@ -36897,7 +36960,7 @@ function LiveTablePage({
           />
         </TableErrorBoundary>
       )}
-      {isActive && desktopFit.zoomHint.showHint && (
+      {desktopFitHintVisible && desktopFitHintOwnsTopSlot && (
         <div className="desktop-fit-hint" role="status" aria-live="polite">
           <span className="desktop-fit-hint__text">
             {desktopFit.zoomHint.reason === 'browser_zoom'
@@ -36910,7 +36973,23 @@ function LiveTablePage({
             <button
               type="button"
               className="desktop-fit-hint__action"
-              onClick={() => void toggleDocumentFullscreen()}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                desktopFit.saveFitPreference('fullscreen');
+                void toggleDocumentFullscreen();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  desktopFit.saveFitPreference('fullscreen');
+                  void toggleDocumentFullscreen();
+                }
+              }}
             >
               Fullscreen
             </button>
@@ -36918,10 +36997,30 @@ function LiveTablePage({
           <button
             type="button"
             className="desktop-fit-hint__action"
-            onClick={() => {
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              recordCtaClick('desktop-fit-fix-display');
+              desktopFit.saveFitPreference('auto-fit');
               desktopFit.repairDisplay();
               desktopFit.dismissZoomHint();
               handleResyncTable({ toastMessage: 'Display Refreshed' });
+              recordCtaSuccess('desktop-fit-fix-display');
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                recordCtaClick('desktop-fit-fix-display');
+                desktopFit.saveFitPreference('auto-fit');
+                desktopFit.repairDisplay();
+                desktopFit.dismissZoomHint();
+                handleResyncTable({ toastMessage: 'Display Refreshed' });
+                recordCtaSuccess('desktop-fit-fix-display');
+              }
             }}
           >
             Fix Display
@@ -36930,7 +37029,33 @@ function LiveTablePage({
             type="button"
             className="desktop-fit-hint__dismiss"
             aria-label="Dismiss Auto-Fit Tip"
-            onClick={desktopFit.dismissZoomHint}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (heroHasLiveHand && desktopFitHintShownAtRef.current !== null) {
+                recordLiveHandModalDismiss(
+                  'desktop-fit-hint',
+                  Date.now() - desktopFitHintShownAtRef.current
+                );
+              }
+              desktopFit.dismissZoomHint();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (heroHasLiveHand && desktopFitHintShownAtRef.current !== null) {
+                  recordLiveHandModalDismiss(
+                    'desktop-fit-hint',
+                    Date.now() - desktopFitHintShownAtRef.current
+                  );
+                }
+                desktopFit.dismissZoomHint();
+              }
+            }}
           >
             ×
           </button>
@@ -37154,28 +37279,7 @@ function LiveTablePage({
         </Suspense>
       )}
       {(() => {
-        const dockForThisTournament =
-          tournamentDockSnapshot?.tournamentId === tableState.tournamentId
-            ? tournamentDockSnapshot
-            : null;
-        const breakActive = Boolean(
-          tournamentBreak.active ||
-          dockForThisTournament?.isBreak === true ||
-          maintenanceBreak.active ||
-          addOnPeriod.active ||
-          addOnBreakNotice
-        );
-        const holdBanner = selectBoundaryHoldBanner({
-          isTournament: Boolean(tableState.tournamentId),
-          isHandInProgress: tableState.isHandInProgress,
-          handForHand: resolveHandForHandState(
-            dockForThisTournament?.handForHand,
-            tableState.handForHand
-          ),
-          pauseOwners: tableState.pauseOwners,
-          breakActive,
-        });
-        if (!holdBanner) return null;
+        if (!holdBanner || !boundaryHoldOwnsTopSlot) return null;
         return (
           <div
             role="status"
