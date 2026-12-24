@@ -31,6 +31,10 @@ describe('the leaderboard holds still while it loads', () => {
     for (const list of lists) expect(list).toContain('initialItemCount=');
   });
 
+  it('a row keeps its margin inside its own measured item', () => {
+    expect(css).toMatch(/\[data-item-index\] \{[^}]*display: flow-root/);
+  });
+
   it('no club chosen is not an empty board until the club list has answered', () => {
     expect(page).toMatch(
       /if \(scope === 'my-clubs' && !selectedClubId\) setLoading\(clubsLoading\)/
