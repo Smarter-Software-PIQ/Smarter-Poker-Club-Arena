@@ -112,7 +112,7 @@ afterAll(() => {
 describe('member cosmetics', () => {
   it('are given once a paid month, kept after VIP ends, and never cost a payment', () => {
     const notices = file(`${FIXTURES}/assertions.sql`);
-    expect(notices.match(/NOTICE: {2}ok /g)).toHaveLength(15);
+    expect(notices.match(/NOTICE: {2}ok /g)).toHaveLength(17);
   }, 60_000);
 
   it('are drawn by the client: every token in the schedule is a known VIP cosmetic', () => {

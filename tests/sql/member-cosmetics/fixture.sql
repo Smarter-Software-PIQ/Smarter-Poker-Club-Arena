@@ -22,6 +22,8 @@ CREATE TABLE public.vip_paid_invoice_terms (
   kind text NOT NULL CHECK (kind IN ('signup', 'renewal')), period_start timestamptz NOT NULL,
   period_end timestamptz NOT NULL, paid_at timestamptz NOT NULL, charge_id text UNIQUE, payment_intent_id text UNIQUE,
   UNIQUE (stripe_subscription_id, period_start));
+CREATE TABLE public.vip_signup_promo_awards (
+  user_id uuid PRIMARY KEY, stripe_invoice_id text, paid_at timestamptz NOT NULL, reversed_at timestamptz);
 CREATE TABLE public.financial_alerts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   severity text NOT NULL CHECK (severity IN ('critical', 'warning', 'info')), source text NOT NULL,
@@ -127,3 +129,10 @@ INSERT INTO public.vip_paid_invoice_terms VALUES
    now() - interval '10 days', now() + interval '21 days', now() - interval '10 days');
 -- One who never paid: the migration's own probe pays for this player and undoes it.
 INSERT INTO public.profiles (id, is_vip) VALUES ('00000000-0000-4000-8000-000000000002', false);
+-- One who paid before vip_paid_invoice_terms existed, and one whose payment was taken back.
+INSERT INTO public.profiles (id, is_vip) VALUES
+  ('00000000-0000-4000-8000-000000000003', true), ('00000000-0000-4000-8000-000000000004', false);
+INSERT INTO public.vip_signup_promo_awards VALUES
+  ('00000000-0000-4000-8000-000000000001', 'in_before', now() - interval '10 days', NULL),
+  ('00000000-0000-4000-8000-000000000003', 'in_older', now() - interval '12 days', NULL),
+  ('00000000-0000-4000-8000-000000000004', 'in_reversed', now() - interval '12 days', now());

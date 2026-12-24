@@ -3,6 +3,7 @@
   "functions": [
     "fn_vip_grant_member_cosmetics",
     "fn_vip_member_cosmetics",
+    "fn_vip_paid_invoices",
     "fn_vip_paid_month_gives_its_cosmetic"
   ],
   "tables": ["vip_member_cosmetic_grants"]

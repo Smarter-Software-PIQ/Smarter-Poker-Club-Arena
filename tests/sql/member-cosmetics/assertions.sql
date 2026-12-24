@@ -31,6 +31,16 @@ BEGIN
     pg_temp.owns('00000000-0000-4000-8000-000000000002') = ''
     AND (SELECT count(*) FROM public.vip_paid_invoice_terms) = 1);
 
+  PERFORM pg_temp.ok('a signup older than the invoice table counts, and one taken back does not',
+    pg_temp.owns('00000000-0000-4000-8000-000000000003') = 'aura_frost'
+    AND pg_temp.owns('00000000-0000-4000-8000-000000000004') = '');
+  INSERT INTO public.vip_paid_invoice_terms VALUES
+    ('in_older_2', 'sub_older', '00000000-0000-4000-8000-000000000003', 'renewal', now(), now() + interval '1 month', now()),
+    ('in_older_3', 'sub_older', '00000000-0000-4000-8000-000000000003', 'renewal', now() + interval '1 month', now() + interval '2 months', now());
+  PERFORM pg_temp.ok('that member reaches the first loyalty frame on their third month, not their fourth',
+    pg_temp.owns('00000000-0000-4000-8000-000000000003') = 'aura_frost,aura_neon,frame_emerald,frame_obsidian',
+    pg_temp.owns('00000000-0000-4000-8000-000000000003'));
+
   INSERT INTO public.profiles (id, is_vip) VALUES (u, true), (v, true), (w, true), (x, true);
   PERFORM pg_temp.pay(u, 1);
   PERFORM pg_temp.ok('a paid month gives one cosmetic', pg_temp.owns(u) = 'aura_frost', pg_temp.owns(u));
@@ -92,6 +102,7 @@ BEGIN
     FOREACH v_sql IN ARRAY ARRAY[
       'SELECT public.fn_vip_grant_member_cosmetics(gen_random_uuid())',
       'SELECT * FROM public.fn_vip_member_cosmetics()',
+      'SELECT * FROM public.fn_vip_paid_invoices(NULL)',
       'SELECT * FROM public.vip_member_cosmetic_grants',
       'INSERT INTO public.avatar_unlocks (user_id, avatar_id) VALUES (gen_random_uuid(), ''frame_royal'')'
     ] LOOP
@@ -103,5 +114,5 @@ BEGIN
       RESET ROLE;
     END LOOP;
   END LOOP;
-  PERFORM pg_temp.ok('a browser can neither give itself one nor read the record', v_refused = 8, v_refused::text);
+  PERFORM pg_temp.ok('a browser can neither give itself one nor read the record', v_refused = 10, v_refused::text);
 END $$;

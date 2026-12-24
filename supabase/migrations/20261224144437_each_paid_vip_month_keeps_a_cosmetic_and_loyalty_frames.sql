@@ -36,12 +36,13 @@
 --
 -- LOCKS: SHARE ROW EXCLUSIVE on vip_paid_invoice_terms (26 rows) for the trigger.
 -- MONEY: none. No Diamond or chip is read or written. It sends nothing.
--- BACKFILL: the 26 signup months already paid get their first cosmetic here.
+-- BACKFILL: every signup month already paid (35 on 2026-12-24, eight of them older
+--   than vip_paid_invoice_terms) gets its first cosmetic here.
 -- ROLLBACK: a new migration that drops the trigger. Leave the grants and unlocks.
 --
 -- @rehearsal-schema-only-exempt: it refuses unless the 13 cosmetics it gives are rows of avatar_style_catalog, and a schema-only copy has no rows; all 13 were read on production on 2026-12-24, and tests/unit/memberCosmetics.pg.test.ts installs it with the rows present
 -- @live-proof: (SELECT count(*) = 13 FROM public.fn_vip_member_cosmetics() c JOIN public.avatar_style_catalog a ON a.unlock_token = c.unlock_token)
--- @live-proof: NOT EXISTS (SELECT 1 FROM public.vip_paid_invoice_terms t WHERE NOT EXISTS (SELECT 1 FROM public.vip_member_cosmetic_grants g WHERE g.user_id = t.user_id))
+-- @live-proof: NOT EXISTS (SELECT 1 FROM public.fn_vip_paid_invoices(NULL) t WHERE NOT EXISTS (SELECT 1 FROM public.vip_member_cosmetic_grants g WHERE g.user_id = t.user_id))
 -- @live-proof: NOT has_function_privilege('authenticated', 'public.fn_vip_grant_member_cosmetics(uuid)', 'EXECUTE') AND NOT has_table_privilege('authenticated', 'public.vip_member_cosmetic_grants', 'SELECT, INSERT, UPDATE, DELETE')
 
 BEGIN;
@@ -83,7 +84,8 @@ CREATE TABLE public.vip_member_cosmetic_grants (
   -- monthly: this player's nth gift. loyalty: the mark, 3, 6 or 12.
   paid_month integer NOT NULL CHECK (paid_month > 0),
   unlock_token text NOT NULL REFERENCES public.avatar_style_catalog(unlock_token),
-  stripe_invoice_id text NOT NULL REFERENCES public.vip_paid_invoice_terms(stripe_invoice_id) ON DELETE CASCADE,
+  -- No foreign key: a signup paid before vip_paid_invoice_terms existed has no row there.
+  stripe_invoice_id text NOT NULL,
   granted_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, kind, paid_month)
 );
@@ -95,6 +97,30 @@ REVOKE ALL ON public.vip_member_cosmetic_grants FROM PUBLIC, anon, authenticated
 GRANT SELECT ON public.vip_member_cosmetic_grants TO service_role;
 COMMENT ON TABLE public.vip_member_cosmetic_grants IS
   'Which cosmetic each paid VIP month and loyalty mark gave. Written only by fn_vip_grant_member_cosmetics; the ownership itself is the avatar_unlocks row.';
+
+-- Every invoice a player has paid. vip_paid_invoice_terms starts on 2026-12-20:
+-- eight members paid before that, and only their signup award records it.
+CREATE FUNCTION public.fn_vip_paid_invoices(p_user_id uuid)
+ RETURNS TABLE(user_id uuid, stripe_invoice_id text, paid_at timestamptz)
+ LANGUAGE sql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+AS $function$
+  SELECT t.user_id, t.stripe_invoice_id, t.period_start
+    FROM public.vip_paid_invoice_terms t
+   WHERE p_user_id IS NULL OR t.user_id = p_user_id
+  UNION ALL
+  SELECT a.user_id, a.stripe_invoice_id, a.paid_at
+    FROM public.vip_signup_promo_awards a
+   WHERE (p_user_id IS NULL OR a.user_id = p_user_id)
+     AND a.reversed_at IS NULL
+     AND a.stripe_invoice_id IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.vip_paid_invoice_terms t
+                      WHERE t.stripe_invoice_id = a.stripe_invoice_id)
+$function$;
+COMMENT ON FUNCTION public.fn_vip_paid_invoices(uuid) IS
+  'Each invoice a player paid for VIP, once, including signups older than vip_paid_invoice_terms. NULL answers for everybody.';
 
 CREATE FUNCTION public.fn_vip_grant_member_cosmetics(p_user_id uuid)
  RETURNS integer
@@ -116,9 +142,8 @@ BEGIN
 
   FOR v_term IN
     SELECT t.stripe_invoice_id
-      FROM public.vip_paid_invoice_terms t
-     WHERE t.user_id = p_user_id
-     ORDER BY t.period_start, t.stripe_invoice_id
+      FROM public.fn_vip_paid_invoices(p_user_id) t
+     ORDER BY t.paid_at, t.stripe_invoice_id
   LOOP
     v_paid := v_paid + 1;
 
@@ -191,6 +216,8 @@ END;
 $function$;
 
 REVOKE ALL ON FUNCTION public.fn_vip_member_cosmetics() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_vip_paid_invoices(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_vip_paid_invoices(uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_vip_grant_member_cosmetics(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_vip_paid_month_gives_its_cosmetic() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_vip_member_cosmetics() TO service_role;
@@ -208,7 +235,7 @@ BEGIN
         JOIN public.avatar_style_catalog a ON a.unlock_token = c.unlock_token) <> 13 THEN
     RAISE EXCEPTION 'the schedule names a cosmetic the catalog does not have';
   END IF;
-  FOR r IN SELECT DISTINCT t.user_id FROM public.vip_paid_invoice_terms t ORDER BY 1 LOOP
+  FOR r IN SELECT DISTINCT t.user_id FROM public.fn_vip_paid_invoices(NULL) t ORDER BY 1 LOOP
     PERFORM public.fn_vip_grant_member_cosmetics(r.user_id);
     IF public.fn_vip_grant_member_cosmetics(r.user_id) <> 0 THEN
       RAISE EXCEPTION 'a second run gave a second cosmetic to %', r.user_id;
@@ -220,6 +247,7 @@ END $backfill$;
 -- none), through the trigger, and undoes all of it.
 -- @probe-for: public.fn_vip_grant_member_cosmetics
 -- @probe-for: public.fn_vip_member_cosmetics
+-- @probe-for: public.fn_vip_paid_invoices
 -- @probe-for: public.fn_vip_paid_month_gives_its_cosmetic
 DO $probe$
 DECLARE v_user uuid; v_run text := replace(gen_random_uuid()::text, '-', '');
@@ -230,7 +258,7 @@ BEGIN
   END IF;
   SELECT p.id INTO v_user FROM public.profiles p
    WHERE p.is_vip IS NOT TRUE
-     AND NOT EXISTS (SELECT 1 FROM public.vip_paid_invoice_terms t WHERE t.user_id = p.id)
+     AND NOT EXISTS (SELECT 1 FROM public.fn_vip_paid_invoices(p.id))
      AND NOT EXISTS (SELECT 1 FROM public.avatar_unlocks a WHERE a.user_id = p.id)
    LIMIT 1;
   IF v_user IS NOT NULL THEN
