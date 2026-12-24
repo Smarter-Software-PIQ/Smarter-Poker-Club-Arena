@@ -97,6 +97,7 @@ const IN_APP_CLUB_ARENA_TOP_ROUTES = new Set([
   'lightning',
   'marketplace',
   'messages',
+  'money-freeze',
   'notification-center',
   'notifications',
   'play',

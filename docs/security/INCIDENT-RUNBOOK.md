@@ -64,6 +64,8 @@ accepted, and the alert names which one acted.
 
 **Clear it** when the cause is closed (same two doors):
 `SELECT public.fn_ca_emergency_money_freeze_clear('<why it is safe now>');`
+or, signed in as the owner, Financial Admin, Money Freeze (`/money-freeze`), which
+shows what tripped the alarm first.
 or `POST ... { "action": "clear", "reason": "..." }`. Check
 `SELECT public.fn_platform_frozen();` is false.
 
