@@ -10,6 +10,8 @@
  * The engine's hand-off was right; the reading was wrong. This law reads the pair the right way, on recorded real
  * tournament decisions as well as on built ones, and holds the wrong reading up as the defect it was.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
