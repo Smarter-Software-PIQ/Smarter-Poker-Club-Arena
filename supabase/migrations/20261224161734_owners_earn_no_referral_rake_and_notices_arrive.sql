@@ -729,9 +729,10 @@ BEGIN
     INSERT INTO public.financial_alerts (severity, source, message, context)
     SELECT 'critical', 'club_referral_rake_monday',
            'Monday Referral Rakeback Did Not Run: The Platform Was Frozen. Nothing Was Paid Or Lost.',
-           jsonb_build_object('reason', 'platform_frozen', 'club_filter', p_club_filter)
+           jsonb_build_object('reason', 'platform_frozen', 'run_date', current_date::text, 'club_filter', p_club_filter)
      WHERE NOT EXISTS (SELECT 1 FROM public.financial_alerts fa
-                        WHERE fa.source = 'club_referral_rake_monday' AND NOT fa.resolved);
+                        WHERE fa.source = 'club_referral_rake_monday' AND NOT fa.resolved
+                          AND fa.context ->> 'run_date' = current_date::text);
     RETURN jsonb_build_object('settled', 0, 'skipped', 0, 'failed', 0, 'code', 'platform_frozen');
   END IF;
 
@@ -817,7 +818,7 @@ BEGIN
     INSERT INTO public.financial_alerts (severity, source, message, context)
     VALUES ('critical', 'club_referral_rake_monday',
             'Monday Referral Rakeback Failed For ' || v_failed || ' Referrer(s). Nothing Was Taken Or Lost; They Are Still Owed.',
-            jsonb_build_object('reason', 'payout_failed', 'failures', v_failures));
+            jsonb_build_object('reason', 'payout_failed', 'run_date', current_date::text, 'failures', v_failures));
   ELSIF p_club_filter IS NULL THEN
     UPDATE public.financial_alerts
        SET resolved = true, resolved_at = now(), resolution = 'A Later Monday Run Paid Everyone Owed.'
@@ -1500,7 +1501,7 @@ BEGIN
     ('smarter_private.settle_one_club_referrer_rake(uuid,uuid,text,uuid)', 'dacc93bc99badbb474b1d3deebdd2372'),
     ('smarter_private.notify_upline_verification_status(uuid,uuid,uuid,text,text)', '209fd4a5f41ea3b432354e4f4a9c3e8a'),
     ('smarter_private.notify_unverified_referrals_batch(integer,uuid)', '95d2b28a54785bee385b84e55397aff4'),
-    ('smarter_private.settle_club_referral_rake_monday(uuid)', 'bb5ac84f8b062f22b6af0e618a8a4fdf'),
+    ('smarter_private.settle_club_referral_rake_monday(uuid)', '95df0d52bb1a7d487c2e96457787b7ea'),
     ('public.fn_set_club_referral_downline_rakeback(uuid,uuid,numeric)', '687258ee61deabad9f57678b63a10323'),
     ('public.fn_nudge_club_referral_verification(uuid,uuid)', '0eb7643943391612783f7b6a9539e691'),
     ('public.fn_club_referral_rake_summary(uuid)', '224c627fc2bae9766b9de209b6adac02'),

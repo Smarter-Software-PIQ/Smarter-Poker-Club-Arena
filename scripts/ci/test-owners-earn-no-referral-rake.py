@@ -109,6 +109,9 @@ try:
     check('a frozen platform pays nobody and says so', monday()['code'] == 'platform_frozen' and treasury() == 1000 and alerts() == 1)
     monday()
     check('a second frozen run raises no second alert', alerts() == 1)
+    q("UPDATE financial_alerts SET context=context||'{\"run_date\":\"2026-01-05\"}'")
+    monday()
+    check('an old open alert does not silence a new Monday', alerts() == 2)
     q('UPDATE knobs SET frozen=false')
 
     # 2. The first real Monday.
