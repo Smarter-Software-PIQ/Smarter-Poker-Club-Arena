@@ -465,7 +465,7 @@ function PromotionsAccount({
       </div>
       <div className="arena-switch arena-ops-keys arena-ops-primary">
         <button type="button" onClick={() => navigate(withClubContext('/bonuses', clubId))}>
-          Daily Bonus
+          Daily Check-In
         </button>
         <button type="button" aria-haspopup="dialog" onClick={() => setShowReferral(true)}>
           Invite Friends

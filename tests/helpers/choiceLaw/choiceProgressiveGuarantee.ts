@@ -1,5 +1,13 @@
-/** Contract 5: loss protection grows with the last safe prize. Exact chip cents. */
-export const RANDOM_SPACE = 281474976710656n;
+/**
+ * THE LAW OF THE PROGRESSIVE GAMES, for the proofs only. What a rung is worth and how
+ * likely a street is are internal figures (owner rulings 2026-12-22 and 2026-12-24):
+ * no page may import this folder, and tests/the-browser-holds-no-wheel-odds.law.test.ts
+ * reads the built pages to hold that.
+ *
+ * Contract 5: loss protection grows with the last safe prize. Exact chip cents. */
+import { choiceLossGuarantee, RANDOM_SPACE } from '../../../src/utils/diamondChoiceMath';
+
+export { choiceLossGuarantee, RANDOM_SPACE };
 type Fraction = { numerator: bigint; denominator: bigint };
 const gcd = (a: bigint, b: bigint): bigint => (b === 0n ? a : gcd(b, a % b));
 const fraction = (n: bigint, d: bigint): Fraction => {
@@ -7,12 +15,6 @@ const fraction = (n: bigint, d: bigint): Fraction => {
   return { numerator: n / g, denominator: d / g };
 };
 const ceil = (n: bigint, d: bigint) => (n + d - 1n) / d;
-export function choiceLossGuarantee(prizes: readonly number[], safeSteps: number, minimum: number) {
-  return Math.max(
-    minimum,
-    safeSteps > 0 ? Math.ceil((prizes[safeSteps - 1] ?? 0) * 50 - 1e-9) / 100 : 0
-  );
-}
 export function minePrizeV5(
   betChips: number,
   mines: number,

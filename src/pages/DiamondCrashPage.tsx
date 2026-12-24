@@ -111,10 +111,10 @@ import {
 } from '../utils/diamondGamesFairness';
 import { compactChips, formatWalletChips, formatWalletDiamonds } from '../utils/format';
 import { crossedMilestone } from '../utils/crashMilestones';
+import { crashRoundPaidItsResult } from '../utils/crashReceipt';
 import SealedPrize from '../components/games/SealedPrize';
 import SealedGame, { type SealedEntry } from '../components/games/SealedGame';
 import { useSealedEntry } from '../hooks/useSealedEntry';
-import { sealedChipPrize } from '../utils/sealedChipPrize';
 import { autoRunVerdict, cycleRunSize, type AutoRun } from '../utils/autoRun';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
@@ -346,7 +346,9 @@ function DiamondCrashGame({ onSealed }: { onSealed: (uuid: string, entry: Sealed
   const [starting, setStarting] = useState(false);
   const [cashing, setCashing] = useState(false);
   const [history, setHistory] = useState<CrashRound[]>([]);
-  const [verdict, setVerdict] = useState<CrashFairnessVerdict | null>(null);
+  const [verdict, setVerdict] = useState<
+    (CrashFairnessVerdict & { payoutMatches: boolean }) | null
+  >(null);
   const [verifying, setVerifying] = useState(false);
   const [waitSeconds, setWaitSeconds] = useState(0);
   const [autoSize, setAutoSize] = useState<number>(0);
@@ -1358,35 +1360,12 @@ function DiamondCrashGame({ onSealed }: { onSealed: (uuid: string, entry: Sealed
           clientSeed: r.fairness.client_seed,
           nonce: r.fairness.nonce,
           roll: r.fairness.roll,
-          crashCents: r.fairness.crash_cents,
-          betChips: r.bet_chips,
-          minimumPayoutChips: r.minimum_payout_chips ?? 0,
-          // The floor the round was sealed with. Without it this recomputes the
-          // point at 1.00x and disagrees with the sealed point on about half of
-          // all real rolls, which reads to the player as "Did Not Verify".
-          payoutVersion: r.payout_version,
-          // Contract 7 prices the point from the wheel guarantee that funded it.
-          guaranteeChips: r.wheel_minimum_payout_chips ?? 0,
         });
-        if (r.status === 'cashed' && r.outcome?.cashout_cents) {
-          const prize = await sealedChipPrize({
-            serverSeed: r.fairness.server_seed,
-            clientSeed: r.fairness.client_seed,
-            nonce: r.fairness.nonce,
-            betChips: r.bet_chips,
-            multiplierCents: r.outcome.cashout_cents,
-            roundingStep: r.outcome.cashout_cents,
-          });
-          v.fair =
-            v.fair &&
-            Math.max(prize, r.wheel_minimum_payout_chips ?? 0) === r.outcome.payout_chips &&
-            r.outcome.cashout_cents <= Math.min(r.cap_cents, r.fairness.crash_cents);
-        } else if (r.status === 'crashed') {
-          v.fair = v.fair && r.outcome?.payout_chips === (r.minimum_payout_chips ?? 0);
-        }
+        const paid = await crashRoundPaidItsResult(r);
         if (!live() || busyRef.current || roundRef.current?.round_id !== r.round_id) return;
-        setVerdict(v);
-        if (v.fair) toast.success('This Round Verifies');
+        const checked = { ...v, payoutMatches: paid, fair: v.fair && paid };
+        setVerdict(checked);
+        if (checked.fair) toast.success('This Round Verifies');
         else toast.warning('This Round Did Not Verify. Please Report It');
       } catch (err) {
         reportError(err, 'DiamondCrashPage.verify');
@@ -1731,8 +1710,8 @@ function DiamondCrashGame({ onSealed }: { onSealed: (uuid: string, entry: Sealed
                       className={`sc-copy sc-copy--center ${verdict.fair ? 'sc-ink--green' : 'sc-ink--red'}`}
                     >
                       {verdict.fair
-                        ? 'Verified: The Hash, The Roll And The Crash Point All Match'
-                        : `Mismatch: Hash ${verdict.hashMatches ? 'Ok' : 'Differs'}, Roll ${verdict.rollMatches ? 'Ok' : 'Differs'}, Crash Point ${verdict.crashMatches ? 'Ok' : 'Differs'}`}
+                        ? 'Verified: The Hash, The Roll And The Payout All Match'
+                        : `Mismatch: Hash ${verdict.hashMatches ? 'Ok' : 'Differs'}, Roll ${verdict.rollMatches ? 'Ok' : 'Differs'}, Payout ${verdict.payoutMatches ? 'Ok' : 'Differs'}`}
                     </p>
                   ) : null}
                 </div>

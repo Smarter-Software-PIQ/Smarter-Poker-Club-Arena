@@ -530,7 +530,11 @@ export default function DepositWithdrawModal({
       aria-modal="true"
       aria-labelledby="deposit-withdraw-modal-title"
     >
-      <div className={styles.modal} ref={modalRef} onClick={(e) => e.stopPropagation()}>
+      <div
+        className={`${styles.modal} sc-held`}
+        ref={modalRef}
+        onClick={(e) => e.stopPropagation()}
+      >
         <SpadeConsole
           onClose={handleClose}
           closeDisabled={processing}

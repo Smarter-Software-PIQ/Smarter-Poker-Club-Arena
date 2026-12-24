@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase';
 import type { BonusGame, PlinkoBall } from './DiamondBonusService';
-import { MINE_COUNTS, ROAD_LADDERS } from '../utils/diamondChoiceMath';
+import { MINE_COUNTS, ROAD_MODES } from '../utils/diamondChoiceMath';
 import { roadCoinEnd } from '../utils/roadCoin';
 import { diamondGameTitle } from '../utils/diamondGameTitles';
 
@@ -165,7 +165,7 @@ export function parseBonusReplay(value: unknown): BonusReplay {
           d.picked.slice(0, -1).some((n) => d.mine_cells!.includes(n)) ||
           d.mine_cells.includes(d.picked[d.picked.length - 1]) !== (d.status === 'lost'))) ||
       (r.game === 'crossing' &&
-        (!Object.prototype.hasOwnProperty.call(ROAD_LADDERS, d.mode) ||
+        (!ROAD_MODES.some((mode) => mode === d.mode) ||
           !integer(d.road_end) ||
           d.road_end > d.prizes.length ||
           d.picked.some((n, i) => n !== i) ||
