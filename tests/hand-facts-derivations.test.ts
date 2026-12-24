@@ -37,7 +37,8 @@ import {
   derivePosition,
   deriveFlowFlags,
   computeTransfers,
-  maxWinnable,
+  eligiblePotTotal,
+  settledPotsOfTheHand,
   writeHandFacts,
   captureAllInEquity,
   type HandAction,
@@ -65,6 +66,7 @@ describe('accepted-hand Stats fact payload', () => {
         ['hero', 100],
         ['villain', 100],
       ]),
+      pots: [{ amount: 200, eligible: ['hero', 'villain'] }],
       winners: [{ userId: 'hero', amount: 200 }],
       actions: [
         { seat: 1, userId: 'hero', action: 'all_in', amount: 100, stage: 'preflop' },
@@ -545,18 +547,37 @@ describe('deriveFlowFlags', () => {
 });
 
 // ───────────────────────────────────────────────────────────────────────────
-describe('maxWinnable — side-pot ceiling', () => {
-  it('caps a short stack at what it matched from each opponent', () => {
-    // A is in for 50, B and C for 100 each. A can win at most 150.
-    expect(maxWinnable(50, [50, 100, 100])).toBe(150);
+describe('eligiblePotTotal: the chips a seat can win are the hand\u2019s own pots', () => {
+  // A is all-in for 50, B and C are in for 100 each: a main pot of 150 and a side pot of 100.
+  const pots = [
+    { amount: 150, eligible: ['a', 'b', 'c'] },
+    { amount: 100, eligible: ['b', 'c'] },
+  ];
+
+  it('gives a short stack the pots it is in', () => {
+    expect(eligiblePotTotal('a', pots)).toBe(150);
   });
 
-  it('lets a covering stack win the whole pot', () => {
-    expect(maxWinnable(100, [50, 100, 100])).toBe(250);
+  it('gives a covering stack every pot', () => {
+    expect(eligiblePotTotal('b', pots)).toBe(250);
   });
 
-  it('is the full pot when everyone is in for the same', () => {
-    expect(maxWinnable(100, [100, 100])).toBe(200);
+  it('counts dead money for a seat shorter than the seat that posted it', () => {
+    // 5fcb8899: a 200 big-blind ante under three stakes of 3,197; the side pot is 2 x 1,335.
+    const recorded = [
+      { amount: 9791, eligible: ['s6', 's7', 's9'] },
+      { amount: 2670, eligible: ['s7', 's9'] },
+    ];
+    expect(eligiblePotTotal('s6', recorded)).toBe(9791);
+    expect(eligiblePotTotal('s7', recorded)).toBe(12461);
+  });
+
+  it('accepts only pots that account for every chip put in', () => {
+    expect(settledPotsOfTheHand(pots, 250)).toBe(pots);
+    expect(settledPotsOfTheHand(pots, 240)).toBeNull();
+    expect(settledPotsOfTheHand([], 250)).toBeNull();
+    expect(settledPotsOfTheHand(null, 250)).toBeNull();
+    expect(settledPotsOfTheHand([{ amount: 250, eligible: [] }], 250)).toBeNull();
   });
 });
 
