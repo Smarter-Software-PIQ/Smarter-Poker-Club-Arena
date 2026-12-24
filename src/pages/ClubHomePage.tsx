@@ -70,6 +70,7 @@ import {
 import {
   memo,
   Suspense,
+  lazy,
   useState,
   useEffect,
   useLayoutEffect,
@@ -288,6 +289,11 @@ import { gameManagementService } from '../services/GameManagementService';
 import { isRetiredClubBanner } from '../utils/clubBannerDisplay';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
+/* The VIP card at the end of the free week. Optional: a chunk that will not load shows nothing,
+   and never costs the lobby a reload. */
+const VipWeekOffer = lazy(() =>
+  import('../components/vip/VipWeekOffer').catch(() => ({ default: () => null }))
+);
 const ShareInviteSheet = lazyWithRetry(() => import('../components/club/ShareInviteSheet'));
 import {
   ACADEMY_FIRST_TWENTY_CHANGED_EVENT,
@@ -7562,6 +7568,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             }}
           />
         ))}
+      <Suspense fallback={null}>
+        <VipWeekOffer />
+      </Suspense>
     </div>
   );
 });

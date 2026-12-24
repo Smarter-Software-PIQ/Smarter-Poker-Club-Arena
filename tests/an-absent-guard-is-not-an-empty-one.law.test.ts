@@ -54,11 +54,11 @@ type Mode = 'retired' | 'resurrected';
 /**
  * A fake `gh` that reproduces the REAL failure shape rather than a tidy one:
  * a 404 prints its JSON body to stdout and exits 1, which is exactly how the
- * bug got in. Diamond-Arena 404s, PepNationLab returns a genuinely empty file
+ * bug got in. Diamond-Arena 404s, commander-shared returns a genuinely empty file
  * (GitHub sends `"content": ""` for one), and workers fails with a 500 that
  * says nothing about Not Found.
  *
- * PepNationLab and Diamond-Arena both carry the LATEST commit dates, so if
+ * commander-shared and Diamond-Arena both carry the LATEST commit dates, so if
  * either a zero-byte file or a deleted path could win the "most recently
  * committed" ranking, this fixture makes it win.
  */
@@ -87,7 +87,7 @@ async function runAudit(mode: Mode, deadline: number, auditScript = AUDIT) {
       '    case "$endpoint" in',
       '      */commits\\?path=*)',
       '        case "$endpoint" in',
-      '          *PepNationLab*)                printf \'[{"commit":{"committer":{"date":"2026-12-31T00:00:00Z"}}}]\\n\' ;;',
+      '          *commander-shared*)                printf \'[{"commit":{"committer":{"date":"2026-12-31T00:00:00Z"}}}]\\n\' ;;',
       '          *Smarter-Poker-Diamond-Arena*) printf \'[{"commit":{"committer":{"date":"2026-12-30T00:00:00Z"}}}]\\n\' ;;',
       '          *Smarter-Poker-Club-Arena*)    printf \'[{"commit":{"committer":{"date":"2026-11-01T00:00:00Z"}}}]\\n\' ;;',
       '          *)                             printf \'[{"commit":{"committer":{"date":"2026-10-01T00:00:00Z"}}}]\\n\' ;;',
@@ -95,19 +95,15 @@ async function runAudit(mode: Mode, deadline: number, auditScript = AUDIT) {
       '        ;;',
       // A SWITCHED-OFF WORKFLOW IS NOT A LIVE ONE (2026-10-02). Section 3 reads
       // the workflow's state before it judges a run, so every fixture has to
-      // answer this endpoint. Here every repo's autopilot is enabled, which
+      // answer this endpoint. Here every repo's autopilot is switched off, which
       // leaves this law's subject - present/empty/absent/unreadable CONTENT -
       // the only thing under test.
-      '      */actions/workflows)',
-      '        WF_JSON=\'{"total_count":1,"workflows":[{"id":2,"name":"Agent Autopilot","path":".github/workflows/agent-autopilot.yml","state":"active"}]}\'',
-      '        shift 2',
-      '        if [ "${1:-}" = --jq ]; then printf \'%s\' "$WF_JSON" | jq -r "${2:-.}"; else printf \'%s\\n\' "$WF_JSON"; fi',
-      '        ;;',
+      "      */actions/workflows/agent-autopilot.yml) printf 'disabled_manually\\n' ;;",
       '      */contents/*)',
       '        case "$endpoint" in',
       '          *smarter-poker-workers*)',
       '            printf \'{"message":"Server Error","status":"500"}\\n\'; exit 1 ;;',
-      '          *PepNationLab*)',
+      '          *commander-shared*)',
       "            printf '\\n' ;;",
       '          *Smarter-Poker-Diamond-Arena*)',
       '            case "${ESTATE_FIXTURE_MODE:?}" in',
@@ -256,7 +252,7 @@ describe('LAW - the estate audit never calls a missing file an empty one', () =>
 
     // A file that exists and holds nothing keeps its own sentence.
     expect(combined).toContain('exists and is EMPTY');
-    expect(combined).toMatch(/`[^`]+` in \*\*PepNationLab\*\* exists and is EMPTY/);
+    expect(combined).toMatch(/`[^`]+` in \*\*commander-shared\*\* exists and is EMPTY/);
 
     // A read that failed for any other reason is COULD NOT TELL - never
     // folded into present, absent or empty (10.86 rule 1).
@@ -270,11 +266,13 @@ describe('LAW - the estate audit never calls a missing file an empty one', () =>
     const leads = combined.match(/Most recently committed: \*\*[^*]+\*\* \([^)]*\)/g) ?? [];
     expect(leads.length, 'the ranking line disappeared entirely').toBeGreaterThan(0);
 
-    // PepNationLab holds the latest date in this fixture and a zero-byte file;
+    // commander-shared holds the latest date in this fixture and a zero-byte file;
     // Diamond-Arena holds the second latest and no file at all. Neither may be
     // held up as the copy the rest of the estate should converge on.
     for (const lead of leads) {
-      expect(lead, 'a non-variant was ranked as the newest content').not.toContain('PepNationLab');
+      expect(lead, 'a non-variant was ranked as the newest content').not.toContain(
+        'commander-shared'
+      );
       expect(lead, 'a deleted path was ranked as the newest content').not.toContain(
         'Smarter-Poker-Diamond-Arena'
       );

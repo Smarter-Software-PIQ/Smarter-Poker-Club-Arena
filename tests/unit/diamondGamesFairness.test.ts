@@ -24,6 +24,16 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  crashCapLabel,
+  crashWouldHaveLabel,
+  crashMultiplierCents,
+  crashSecondsToReach,
+  multiplierLabel,
+  plinkoBitsFromPathBits,
+  plinkoPathFromHmacHex,
+  verifyPlinkoDrop,
+} from '../../src/utils/diamondGamesFairness';
+import {
   PLINKO_SLOT_WEIGHTS,
   PLINKO_WEIGHT_TOTAL,
   awardAverageCrash,
@@ -32,22 +42,14 @@ import {
   crashAverageFromShare,
   crashAverageLabel,
   crashAverageMultiplier,
-  crashCapLabel,
   crashInstantChance,
   crashReturnPpm,
-  crashWouldHaveLabel,
   crashMissChance,
-  crashMultiplierCents,
   crashPointCentsFromRoll,
-  crashSecondsToReach,
-  multiplierLabel,
   oneInLabel,
   oneInRangeLabel,
-  plinkoBitsFromPathBits,
-  plinkoPathFromHmacHex,
-  verifyCrashRound,
-  verifyPlinkoDrop,
-} from '../../src/utils/diamondGamesFairness';
+  verifyCrashRoundAgainstTheLaw as verifyCrashRound,
+} from '../helpers/crashDraw';
 
 const SEED = 'a3f1c2d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 const SEED_HASH = '6562095d0b88a7960aca86fc2b3be51f9f9193b15d206b1ccc5e1d230d21a391';

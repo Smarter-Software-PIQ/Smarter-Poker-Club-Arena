@@ -1000,3 +1000,41 @@ input.sc-check__box:disabled {
   z-index: 2;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* ── A HELD CONSOLE: THE ACTIONS ARE NEVER SCROLLED AWAY (2026-12-24) ─────
+   Put `sc-held` on the box that holds a popup's console. The head and the foot
+   hold still and only the rows between them scroll, so a balance, a refusal or
+   a picture that arrives late can never push the buttons off the screen.
+
+   The usual way to build one was `max-height` and `overflow: auto` on that box.
+   Everything then scrolled together: Request Cashout opened with both of its
+   buttons below the fold on every laptop and phone measured. */
+.sc-held.sc-held.sc-held {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
+  overflow: visible;
+}
+
+.sc-held.sc-held > .sc {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.sc-held.sc-held > .sc > :is(.sc__head, .sc__foot) {
+  flex: none;
+}
+
+.sc-held.sc-held > .sc > .sc__body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #45adff #07111c;
+}
+
+.sc-held.sc-held > .sc > .sc__body > * {
+  flex-shrink: 0;
+}

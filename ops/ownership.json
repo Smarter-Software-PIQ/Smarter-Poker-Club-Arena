@@ -2,11 +2,66 @@
   "$comment": [
     "CODE-AREA OWNERSHIP MAP (Dan, 2026-11-19 17:26 Chicago). Read by scripts/ci/ownership-check.mjs on every pull request (.github/workflows/ownership-map.yml).",
     "Why: on 2026-11-19 three agents rewrote the same database function (fn_ca_alarm_drill) in three open pull requests and each merge overwrote the last.",
-    "A pull request names its lane with a line 'Lane: <lane-id>' in its description. The check comments and warns when a pull request touches a path or database function owned by another lane, or a database function another OPEN pull request also defines. It fails only when a pull request touches a locked area without declaring that area's lane.",
+    "A pull request names its lane with a line 'Lane: <lane-id>' in its description. The check comments and warns when a pull request touches a path or database function owned by another lane, or a database function another OPEN pull request also defines. It fails when a pull request touches a locked area without declaring that area's lane, and when an earlier open pull request already replaces the same database function or holds a claim on the same area (see claims).",
     "Areas are matched in order: the first area whose pattern matches owns the path or function. Path patterns: '**' crosses directories, '*' stays inside one. Function patterns: '*' matches any run of characters. Names are compared without schema and in lower case.",
     "Seeded from AGENTS.md (engine release custody), CLAUDE.md sections 1, 2 and 13, docs/reliability-controller/RECOVERY-OWNERSHIP-MAP.md (sections 1a to 1d), docs/ENGINE-RELEASE-RUNBOOK.md and PUBLISHING.md. Add a lane or an area here in the same pull request that creates new owned code."
   ],
   "version": 1,
+  "claims": {
+    "$comment": [
+      "AREA CLAIMS (2026-12-24). A pull request holds an area with a line 'Claim: money' (or terms, registration; several separated by commas) in its description. While it is open, a later pull request that changes the same area fails the Ownership map check and names the holder. A shared database function needs no claim line: replacing it in a migration is the claim, and the later of two open pull requests replacing the same function fails.",
+      "The lower pull request number goes first. To swap the order by agreement, the later one adds 'Takes over: #<number>'; the earlier one then fails instead. A pull request untouched for three days warns and no longer blocks."
+    ],
+    "money": {
+      "why": "Two changes to how chips, wallets, rake or settlements move cannot be reviewed apart from each other.",
+      "paths": [
+        "supabase/accounting/**",
+        "src/services/Cashier*.ts",
+        "src/services/WalletService.ts",
+        "src/services/AgentWalletIntent.ts"
+      ],
+      "functions": [
+        "fn_accounting_*",
+        "fn_settle_*",
+        "fn_ca_ledger_*",
+        "fn_ca_escrow_*",
+        "fn_ca_mint_*",
+        "fn_agent_wallet_*",
+        "fn_promo_wallet_*",
+        "fn_wallet_*",
+        "fn_cashier_*",
+        "fn_union_*wallet*",
+        "fn_*credit_wallet*",
+        "fn_credit_player_wallet*",
+        "fn_transfer_chips",
+        "fn_purchase_chips",
+        "fn_mint_*chips*",
+        "fn_ca_rake_*"
+      ]
+    },
+    "terms": {
+      "why": "The revision the client sends and the revision the database accepts must change together, or nobody can enter Club Arena (2026-12-23 and 2026-12-24).",
+      "paths": [
+        "src/components/legal/legalDates.ts",
+        "src/components/legal/TOSAcceptanceModal.tsx",
+        "src/components/legal/TOSGuard.tsx",
+        "src/pages/legal/**"
+      ],
+      "functions": ["fn_ca_accept_terms_revision", "fn_*accept_tos*"]
+    },
+    "registration": {
+      "why": "Entry, late entry, tickets and refunds share one set of functions, and a half-merged pair takes a buy-in without giving a seat.",
+      "paths": ["src/components/tournament/details/entryTerms.ts"],
+      "functions": [
+        "fn_*register_for_tournament*",
+        "fn_*unregister*tournament*",
+        "fn_tournament_atomic_register",
+        "fn_seat_late_registrant*",
+        "fn_tournament_late_registration_open",
+        "fn_take_seat_and_buy_in"
+      ]
+    }
+  },
   "lanes": {
     "release-custody": {
       "description": "Engine release controls: staging, certification, cutover transaction, seal, rollback, Backup engine and the owner windows. One custodian at a time (AGENTS.md).",

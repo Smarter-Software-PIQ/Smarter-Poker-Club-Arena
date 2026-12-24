@@ -77,12 +77,19 @@ const formatDate = (ts: string | null) => {
 const STATUS_INK: Record<string, { ink: ConsoleInk; label: string }> = {
   registering: { ink: 'green', label: 'Reg Open' },
   running: { ink: 'blue', label: 'Running' },
+  late_reg: { ink: 'blue', label: 'Late Reg' },
+  completing: { ink: 'blue', label: 'Finishing' },
+  bagged: { ink: 'blue', label: 'Day Complete' },
+  announced: { ink: 'blue', label: 'Announced' },
   completed: { ink: 'muted', label: 'Complete' },
   cancelled: { ink: 'red', label: 'Cancelled' },
 };
 
+/** The database writes statuses in capitals (tournaments_status_check). */
+const statusKey = (status: unknown): string => String(status ?? '').toLowerCase();
+
 function statusInk(status: string): { ink: ConsoleInk; label: string } {
-  return STATUS_INK[status] ?? { ink: 'muted', label: status?.toUpperCase() || '-' };
+  return STATUS_INK[statusKey(status)] ?? { ink: 'muted', label: status?.toUpperCase() || '-' };
 }
 
 interface TournamentDetail {
@@ -421,7 +428,7 @@ export default function XMTTPage() {
 
   /** The two plates a listed tournament offers. Both, or neither. */
   const platesFor = (t: Tournament): { secondary: PlateButtonProps; primary: PlateButtonProps } => {
-    if (t.status !== 'registering') {
+    if (statusKey(t.status) !== 'registering') {
       const lateRegOpen = tournamentEntryWindowOpen(t, Date.now());
       const entryUnavailable = isTournamentEntryUnavailable(t, t.registered_count ?? 0);
       return {

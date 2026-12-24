@@ -868,7 +868,7 @@ jobs:
             "${{ github.repository }}" "$SOURCE_RUN_ID" "$SOURCE_RUN_ATTEMPT" > "$JOBS_JSON"
           node - "$JOBS_JSON" "$GITHUB_OUTPUT" <<'NODE'
           const fs = require('node:fs');
-          const { publisherJobKey } = require('./scripts/ci/publisher-job-identity.mjs');
+          const { publisherJobKey, endedForNewerPublication } = require('./scripts/ci/publisher-job-identity.mjs');
           const [file, output] = process.argv.slice(2);
           const payload = JSON.parse(fs.readFileSync(file, 'utf8'));
           const publisherJob = (entry, key) => publisherJobKey(entry?.name) === key || entry?.name === key || entry?.name === `production / ${key}`;
@@ -1015,7 +1015,7 @@ jobs:
               productionNeverStarted(entry)));
           const superseded =
             (jobs.length === 0 && payload.jobs.every(inconclusive)) || cancelledBeforeOrigin || cancelledBeforeTransaction ||
-            noPublishNeeded || failedBeforeTransaction;
+            noPublishNeeded || failedBeforeTransaction || endedForNewerPublication(payload.jobs, process.env.SOURCE_CONCLUSION);
           if (superseded) {
             console.log(
               'Nothing reached the origin (the publisher was superseded, had nothing to publish, or failed before production); ' +
@@ -1244,6 +1244,10 @@ jobs:
       client_sha: ${{ steps.live.outputs.sha }}
       certified: ${{ steps.release_window.outcome == 'success' && steps.release_window.outputs.certified == 'true' }}
       phase1_certified: ${{ steps.phase1_verdict.outcome == 'success' && steps.phase1_verdict.outputs.certified == 'true' }}
+      entry_sign_in: ${{ steps.entry_checks.outputs.sign_in }}
+      entry_registration: ${{ steps.entry_checks.outputs.registration }}
+      entry_cashier: ${{ steps.entry_checks.outputs.cashier }}
+      entry_detail: ${{ steps.entry_checks.outputs.detail }}
 
     steps:
       - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
@@ -2323,6 +2327,37 @@ jobs:
           e2e-report/daily-missions-accessibility.json
           e2e-report/daily-missions-settlement.json
           e2e-report/sweep.json
+
+      # CAN A PLAYER GET IN, REGISTER AND REACH THE CASHIER (2026-12-24).
+      # On December 24 the live client asked for terms the database refused, and
+      # this job met that in thirteen suites without anything saying so. These
+      # three questions get their own answer: a real failure pages and holds the
+      # next publish (live-entry-verdict below). A failed core test gets one
+      # more look first, so a single slow page never stops publishing.
+      - name: Look once more at a failed registration or cashier check
+        if: always() && !cancelled() && steps.live.outputs.ready == 'true' && steps.account.outcome == 'success' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true'
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          BASE_URL: https://smarter.poker/hub/club-arena/
+          ARENA_BASE_URL: https://smarter.poker/hub/club-arena
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+          E2E_CASHIER_STAFF_ROLE: Admin
+          E2E_REQUIRE_AUTH: '1'
+          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/entry-recheck.json
+        run: |
+          set -euo pipefail
+          PLAN="$(node scripts/ci/classify-live-entry-checks.mjs recheck e2e-report)"
+          [ -n "$PLAN" ] || { echo 'No core entry check failed.'; exit 0; }
+          mapfile -t ARGS <<< "$PLAN"
+          npx playwright test "${ARGS[@]}" --project=chromium --reporter=line,json \
+            --workers=1 --retries=0 --output=test-results/entry-recheck
+      - name: Say whether sign-in, registration and the cashier work for players
+        id: entry_checks
+        if: always() && steps.live.outputs.ready == 'true' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true'
+        run: node scripts/ci/classify-live-entry-checks.mjs verdict e2e-report
 
       # The broad client job deliberately keeps unrelated routes visible and
       # red. The database cutover has a narrower question: did every affected
@@ -4424,6 +4459,59 @@ jobs:
           export NON_VERDICT_LANES
           node scripts/ci/record-post-deploy-verdict.mjs
 
+  # A PLAYER WHO CANNOT GET IN IS A PAGE, NOT ONE MORE RED LANE (2026-12-24).
+  # One alert per question, so a repaired cashier is not kept open by a sign-in
+  # that still fails. It waits for the browser job alone: the live-table lane can
+  # run for an hour, and the next publish must not get out before the hold.
+  # scripts/ci/hold-publish-while-entry-is-failing.mjs reads these alerts.
+  live-entry-verdict:
+    name: Sign-in, registration and cashier page when they fail
+    needs: [publication-gate, production-e2e]
+    if: always() && needs.production-e2e.outputs.client_sha != '' && needs.production-e2e.outputs.entry_sign_in != '' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
+        if: (((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch') || ((github.actor == 'smarter-poker-autopilot[bot]' || github.triggering_actor == 'smarter-poker-autopilot[bot]') && github.event_name == 'repository_dispatch' && github.event.client_payload.intent_nonce != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # scripts/ci/dispatch-intent.mjs: sender run, artifact, exact inputs and one-time title.
+          gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/scripts/ci/dispatch-intent.mjs?ref=$GITHUB_SHA" > "$RUNNER_TEMP/dispatch-intent.mjs"
+          node "$RUNNER_TEMP/dispatch-intent.mjs" prove --receiver post-deploy-e2e
+      # Full history, no blobs: a pass closes an alert only when its release
+      # descends from every release the alert failed on.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install the pinned database client
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+      - name: Record each live entry check on its own alert
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          WORKFLOW_LABEL: Post-Deploy E2E
+          ALERT_SOURCE: club-arena.post-deploy-e2e
+          ALERT_SEVERITY: critical
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HEAD_SHA: ${{ needs.production-e2e.outputs.client_sha }}
+          SIGN_IN: ${{ needs.production-e2e.outputs.entry_sign_in }}
+          REGISTRATION: ${{ needs.production-e2e.outputs.entry_registration }}
+          CASHIER: ${{ needs.production-e2e.outputs.entry_cashier }}
+          ENTRY_DETAIL: ${{ needs.production-e2e.outputs.entry_detail }}
+        run: node scripts/ci/record-live-entry-verdicts.mjs
+
   # A RUN THAT TESTED NOTHING DOES NOT SAY SUCCESS (2026-10-26).
   #
   # When the publisher this run listens to was replaced before it reached the
@@ -4456,6 +4544,7 @@ jobs:
       - plo-lightning-lifecycle-proof
       - publication-gate
       - post-deploy-verdict
+      - live-entry-verdict
       - club-channel-lifecycle-e2e
       - record-production-check-outcomes
       - sweep-consumer
@@ -4532,6 +4621,7 @@ jobs:
       - tournament-only-verdict
       - phase1-customization-cutover-seal
       - post-deploy-verdict
+      - live-entry-verdict
     if: >-
       !cancelled() && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     name: Every verification job records its conclusion for the digest

@@ -38,6 +38,12 @@ export interface XmttTournament {
   club_id?: string;
 }
 const FILTERS = ['registering', 'running', 'completed'] as const;
+/** Every status tournaments_status_check allows, except CANCELLED (All only). */
+const FILTER_STATUSES: Record<Exclude<XmttFilter, 'all'>, string[]> = {
+  registering: ['ANNOUNCED', 'REGISTERING'],
+  running: ['LATE_REG', 'RUNNING', 'COMPLETING', 'BAGGED'],
+  completed: ['COMPLETED'],
+};
 
 /** Page only as far as the player explicitly requested. Counts never use a capped row array. */
 export async function readXmttLobby(
@@ -63,7 +69,7 @@ export async function readXmttLobby(
       .or(scope)
       .in('tournament_type', ['MTT', 'XMTT'])
       .not('id', 'in', `(${RETIRED_TOURNAMENT_IDS.join(',')})`);
-    if (selected !== 'all') q = q.ilike('status', selected);
+    if (selected !== 'all') q = q.in('status', FILTER_STATUSES[selected]);
     return q.abortSignal(signal);
   };
   const countsPromise = Promise.all(

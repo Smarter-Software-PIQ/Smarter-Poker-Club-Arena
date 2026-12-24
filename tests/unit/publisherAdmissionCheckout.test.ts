@@ -23,6 +23,7 @@ it('admits with only its executable module closure and preserves the immutable q
   const files = checkout.with['sparse-checkout'].trim().split('\n');
   expect(files).toEqual([
     '/scripts/ci/publisher-client-singleflight.mjs',
+    '/scripts/ci/publish-superseded-by-newer.mjs',
     '/scripts/ci/production-e2e-provenance.mjs',
     '/scripts/ci/publisher-verdict-receipt.mjs',
     '/scripts/ci/publisher-job-identity.mjs',

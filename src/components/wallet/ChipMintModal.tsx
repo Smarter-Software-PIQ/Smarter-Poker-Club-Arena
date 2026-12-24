@@ -438,7 +438,7 @@ function ChipMintForm({ isOpen, onClose, clubId, scope = 'club', onMinted }: Chi
       aria-label="Chip Mint"
       onClick={() => !busy && onClose()}
     >
-      <div ref={panelRef} className="cmm-panel" onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} className="cmm-panel sc-held" onClick={(e) => e.stopPropagation()}>
         <SpadeConsole
           onClose={busy ? undefined : onClose}
           as="div"

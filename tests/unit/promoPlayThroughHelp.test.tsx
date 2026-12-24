@@ -34,7 +34,7 @@ it('opens the same details outside clipping ancestors and closes with Escape or 
   fireEvent.click(help);
   fireEvent(details, new Event('toggle'));
   await waitFor(() => expect(panel.hidden).toBe(false));
-  expect(panel.textContent).toContain('Pay 76.00 More In Fees');
+  expect(panel.textContent).toContain('76.00 Chips In Fees Left To Unlock');
   const parentEscape = vi.fn();
   document.addEventListener('keydown', parentEscape);
   fireEvent.keyDown(document, { key: 'Escape' });

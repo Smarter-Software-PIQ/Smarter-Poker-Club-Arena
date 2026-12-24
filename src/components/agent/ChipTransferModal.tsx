@@ -1052,7 +1052,11 @@ function TransferForm({
               placeholder="E.G., Weekly Allocation, Player Funding..."
             />
           </div>
+        </div>
 
+        {/* Held under the scrolling form: a refusal or a receipt is read beside the
+            button that caused it, on any screen height (2026-12-24). */}
+        <div className="chip-transfer-foot">
           {/* Messages */}
           {error && <div className="message error">{error}</div>}
           {success && <div className="message success">{success}</div>}

@@ -48,6 +48,15 @@ export const promoBannerUrl = (key: PromoBanner) =>
 export const promoIconUrl = (key: PromoIcon) => file(`promo-icon-${key}`);
 export const promoEmblemUrl = (key: PromoEmblem) => file(`promo-emblem-${key}`);
 
+/** A picture that will not load shows the club's own art, never a broken image. */
+export function showFallbackArt(event: { currentTarget: HTMLImageElement }) {
+  const img = event.currentTarget;
+  if (img.dataset.fallback === 'true') return;
+  img.dataset.fallback = 'true';
+  img.removeAttribute('srcset');
+  img.src = promoBannerUrl('fallback');
+}
+
 /** A Free Buy wears the banner of its time of day; any other free event the ticket fan. */
 export function freeBuyBanner(name: string | null | undefined): PromoBanner {
   const words = (name ?? '').toLowerCase();
