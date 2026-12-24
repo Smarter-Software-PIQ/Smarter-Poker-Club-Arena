@@ -18,9 +18,11 @@
  *    note, so the daily promo rule check read three correctly paid players as
  *    "automated promo paid twice".
  *
- * THE FIX (20261224144340). The clear resolves the alerts of the freeze it has
- * just cleared, in its own transaction, and the free December grant carries its
- * own note. Run against production's rows in a transaction that was rolled
+ * THE FIX. 20261224144340: the clear resolves the alerts of the freeze it has
+ * just cleared, in its own transaction, and the promo rule check counts the VIP
+ * stack grant by its own key. 20261224162943: the free December grant carries
+ * its own note (its own file, so it joins the signup proof chain in
+ * scripts/ci/test-recorded-referral-placement.py). Run against production's rows in a transaction that was rolled
  * back, the standing-row statement resolved 2 alerts and closed both incidents.
  *
  * HOW IT IS PINNED. This file reads the migration, and every later migration
@@ -33,6 +35,8 @@ import { resolve } from 'node:path';
 const DIR = resolve(process.cwd(), 'supabase/migrations');
 const OURS = '20261224144340_freeze_alerts_close_with_the_freeze_and_signup_chips_say_wha.sql';
 const sql = readFileSync(resolve(DIR, OURS), 'utf8');
+const NOTE = '20261224162943_free_december_signup_chips_say_what_they_are.sql';
+const noteSql = readFileSync(resolve(DIR, NOTE), 'utf8');
 const code = (s: string) => s.replace(/--[^\n]*/g, (m) => ' '.repeat(m.length));
 const squash = (s: string) => s.replace(/\s+/g, ' ');
 const body = (s: string, name: string): string[] => {
@@ -53,7 +57,7 @@ const body = (s: string, name: string): string[] => {
 };
 const later = () =>
   readdirSync(DIR)
-    .filter((f) => /^\d{14}_.*\.sql$/.test(f) && f > OURS)
+    .filter((f) => /^\d{14}_.*\.sql$/.test(f) && f > NOTE)
     .sort();
 
 describe('a cleared emergency freeze leaves no alert open', () => {
@@ -62,6 +66,8 @@ describe('a cleared emergency freeze leaves no alert open', () => {
   const b = squash(clear ?? '');
 
   it('is one transaction with short budgets and pins both bodies it replaces', () => {
+    // It edits no signup function, so it is not a notification writer.
+    expect(src).not.toContain('fn_ca_signup_bonus');
     expect(src.match(/^BEGIN;$/gm)).toHaveLength(1);
     expect(src.match(/^COMMIT;$/gm)).toHaveLength(1);
     expect(src).toMatch(/SET LOCAL lock_timeout = '2s';/);
@@ -69,24 +75,19 @@ describe('a cleared emergency freeze leaves no alert open', () => {
     expect(sql).toMatch(
       /^-- @replaces-md5: public\.fn_ca_emergency_money_freeze_clear\(text\)=d982fb6dff8edb8027add8ba3c8f106f$/m
     );
-    expect(sql).toMatch(
-      /^-- @replaces-md5: public\.fn_ca_signup_bonus\(uuid\)=3f82e89ea6036e961a494e77c2e0b78f$/m
-    );
     expect(sql).toMatch(/^-- @probe-for: public\.fn_ca_emergency_money_freeze_clear$/m);
-    expect(sql).toMatch(/^-- @probe-for: public\.fn_ca_signup_bonus$/m);
     expect(sql).toMatch(
       /^-- @replaces-md5: public\.fn_sp_digest_promo_chips\(date\)=59c6397ead61f89840c487a480b2af7d$/m
     );
     expect(sql).toMatch(/^-- @probe-for: public\.fn_sp_digest_promo_chips$/m);
   });
 
-  it('declares what each of the three functions is after it, and checks it before commit', () => {
+  it('declares what each function is after it, and checks it before commit', () => {
     const at = sql.indexOf('DO $post$');
     const post = sql.slice(at, sql.indexOf('END $post$;', at));
     expect(at).toBeGreaterThan(sql.indexOf('END $probe$;'));
     for (const pin of [
       "('public.fn_ca_emergency_money_freeze_clear(text)', '7ee1a71a983bdb6b67b31d979d54b4cf')",
-      "('public.fn_ca_signup_bonus(uuid)', 'ce11c525a88d1ea98c695774d4b476b7')",
       "('public.fn_sp_digest_promo_chips(date)', 'd110535d8815e3d236730620cb14d569')",
     ]) {
       expect(post).toContain(pin);
@@ -150,7 +151,7 @@ describe('a cleared emergency freeze leaves no alert open', () => {
   it('closes standing alerts only for a freeze that is already cleared', () => {
     const standing = squash(
       src.slice(
-        src.indexOf('UPDATE public.financial_alerts f', src.indexOf('$edit_signup_bonus$;'))
+        src.indexOf('UPDATE public.financial_alerts f', src.indexOf('END $edit_promo_rule$;'))
       )
     );
     expect(standing).toContain('FROM public.ca_emergency_money_freeze z');
@@ -176,18 +177,35 @@ describe('a free signup grant is not written down as a VIP grant', () => {
   const OLD =
     "format('VIP Signup - 25 promo chips from the Midway Union promo fund in %s', COALESCE(v_club_name, 'your club')),";
 
+  it('is its own pinned, probed, single-transaction migration in the signup proof chain', () => {
+    expect(noteSql.match(/^BEGIN;$/gm)).toHaveLength(1);
+    expect(noteSql.match(/^COMMIT;$/gm)).toHaveLength(1);
+    expect(noteSql).toMatch(
+      /^-- @replaces-md5: public\.fn_ca_signup_bonus\(uuid\)=3f82e89ea6036e961a494e77c2e0b78f$/m
+    );
+    expect(noteSql).toMatch(/^-- @probe-for: public\.fn_ca_signup_bonus$/m);
+    expect(noteSql).toContain(
+      "('public.fn_ca_signup_bonus(uuid)', 'ce11c525a88d1ea98c695774d4b476b7')"
+    );
+    const chain = readFileSync(
+      resolve(process.cwd(), 'scripts/ci/test-recorded-referral-placement.py'),
+      'utf8'
+    );
+    expect(chain).toContain(`'${NOTE}',`);
+  });
+
   it('rewrites exactly the one note, from the live body, and keeps the grants', () => {
-    expect(sql).toContain(`v_old := $q$        ${OLD}$q$;`);
-    expect(sql).toContain(
+    expect(noteSql).toContain(`v_old := $q$        ${OLD}$q$;`);
+    expect(noteSql).toContain(
       "(length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old) <> 1"
     );
-    expect(sql).toContain('EXECUTE replace(v_def, v_old, v_new);');
-    expect(sql).toContain('p.proacl IS NOT DISTINCT FROM v_acl');
+    expect(noteSql).toContain('EXECUTE replace(v_def, v_old, v_new);');
+    expect(noteSql).toContain('p.proacl IS NOT DISTINCT FROM v_acl');
   });
 
   it('names the free December grant and keeps the VIP note for everyone else', () => {
-    const start = sql.indexOf('v_new := $q$');
-    const next = sql.slice(start, sql.indexOf('$q$;', start));
+    const start = noteSql.indexOf('v_new := $q$');
+    const next = noteSql.slice(start, noteSql.indexOf('$q$;', start));
     expect(next).toContain(
       "THEN 'December Signup - 25 free chips from the Midway Union promo fund in %s'"
     );
