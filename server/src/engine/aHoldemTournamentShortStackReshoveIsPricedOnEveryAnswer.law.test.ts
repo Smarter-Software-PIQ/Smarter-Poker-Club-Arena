@@ -16,6 +16,8 @@
  * calculation (reshove20/job/indep.py) to 1e-9 bb and the class-range equities the independent table within 0.02 (the
  * predecessor's tables and arithmetic, unchanged). B8: one answer per state for every handed answer and every seed.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './HorseLogic.js';

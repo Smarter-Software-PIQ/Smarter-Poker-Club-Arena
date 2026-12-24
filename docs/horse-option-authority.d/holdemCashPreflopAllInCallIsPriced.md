@@ -33,3 +33,7 @@ Not graded. Development figures (2026-11-01 to 2026-12-21, hands that found and 
 ## Tests
 
 `server/src/engine/aHoldemCashPreflopAllInCallIsPriced.law.test.ts` and `server/src/engine/everyPreflopAllInDecisionReadsThePriceOrSaysWhyNot.law.test.ts`; the generic final-step law `aFinalStepOptionAnswerIsOneFunctionOfTheState` covers the option.
+
+## Off Status
+
+- Off status: booked 2027-01-11. cashjam24/RUN-GRADE.sh, tried weekly to 2027-04-30.

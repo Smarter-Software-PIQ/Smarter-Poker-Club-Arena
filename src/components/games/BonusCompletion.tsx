@@ -31,6 +31,7 @@ export default function BonusCompletion({
   proof,
   game,
   figure,
+  playOut,
   cap,
   stakeChips,
   headline,
@@ -71,6 +72,8 @@ export default function BonusCompletion({
    * best bucket's multiplier for Plinko and the gems found for Mines.
    */
   figure?: number | null;
+  /** A sealed game (wheel contract 7) plays itself out: the player has no move, so none is named. */
+  playOut?: boolean;
   /** Crash: the round's own cap as a multiplier, so the crown goes to a round booked at it. */
   cap?: number | null;
   /**
@@ -182,7 +185,13 @@ export default function BonusCompletion({
             {game ? (
               // A receipt with an eyebrow is a round that was not won: the
               // same art, standing back.
-              <BonusReceiptArt game={game} figure={figure} cap={cap} dim={eyebrow !== undefined} />
+              <BonusReceiptArt
+                game={game}
+                figure={figure}
+                cap={cap}
+                dim={eyebrow !== undefined}
+                playOut={playOut}
+              />
             ) : (
               <WheelPrizeArt segment={{ kind: 'chips' }} className={styles.art} />
             )}
@@ -204,7 +213,7 @@ export default function BonusCompletion({
               {next ? ' Another Bonus Game Is Waiting For You.' : ''}
             </p>
           </details>
-          <footer>
+          <footer data-plates={playOut || undefined}>
             <button type="button" onClick={back.onClick}>
               {back.label}
             </button>

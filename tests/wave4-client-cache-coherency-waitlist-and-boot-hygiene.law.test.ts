@@ -557,7 +557,10 @@ describe('LAW: Wave 4 client cache coherency, waitlist wake/coalescing, pairing 
       expect(readRepo('src/pages/SettingsPage.tsx')).not.toContain(
         "supabase.from('profiles').select('settings')"
       );
-      expect(readRepo('src/components/table/TableMenu.tsx')).toContain('ownProfile(user.id)');
+      // Its one profile read was VIP, which the entitlement answer replaced (2026-12-23).
+      expect(readRepo('src/components/table/TableMenu.tsx')).not.toMatch(
+        /from\('profiles'\)\s*\.select/
+      );
     });
   });
 

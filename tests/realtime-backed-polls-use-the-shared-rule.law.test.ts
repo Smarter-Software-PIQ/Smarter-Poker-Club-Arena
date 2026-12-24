@@ -52,6 +52,10 @@ const INVENTORY: Record<string, { count: number; why: string }> = {
     count: 1,
     why: 'channel health monitor, not a data read',
   },
+  'src/hooks/useEntryFreeze.ts': {
+    count: 1,
+    why: 'one-second entry freeze countdown display clock while frozen; no network read',
+  },
   'src/lib/diamondJackpotFeed.ts': {
     count: 1,
     why: 'already a 60 s safety read beside its channel, no fast cadence to drop',

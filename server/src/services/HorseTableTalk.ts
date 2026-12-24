@@ -1212,13 +1212,17 @@ export async function claimLine(
 
   // The horse's own unexpired mute at this table: what fn_table_chat_is_silenced
   // would answer for a person, which the service role cannot ask.
-  const mute = await supabase
-    .from('table_chat_mutes')
-    .select('id')
-    .eq('table_id', tableId)
-    .eq('user_id', horseId)
-    .gt('expires_at', new Date(now).toISOString())
-    .limit(1);
+  const mute = await bindToProcessRoot(() =>
+    runInBackgroundDbLane('horse_table_talk', () =>
+      supabase
+        .from('table_chat_mutes')
+        .select('id')
+        .eq('table_id', tableId)
+        .eq('user_id', horseId)
+        .gt('expires_at', new Date(now).toISOString())
+        .limit(1)
+    )
+  )();
   if (mute.error) {
     reportError(new Error(mute.error.message), 'HorseTableTalk.mute_read', { tableId, horseId });
     return { ok: false, reason: 'unreadable' };
@@ -1226,14 +1230,18 @@ export async function claimLine(
   if ((mute.data ?? []).length > 0) return { ok: false, reason: 'silenced' };
 
   // The claim. One INSERT; a conflict on (table_id, hand_number) is silence.
-  const { error } = await supabase.from('horse_table_talk_ledger').insert({
-    table_id: tableId,
-    hand_number: handNumber,
-    horse_id: horseId,
-    event: req.event,
-    voice: req.voice,
-    phrase_norm: req.phraseNorm,
-  });
+  const { error } = await bindToProcessRoot(() =>
+    runInBackgroundDbLane('horse_table_talk', () =>
+      supabase.from('horse_table_talk_ledger').insert({
+        table_id: tableId,
+        hand_number: handNumber,
+        horse_id: horseId,
+        event: req.event,
+        voice: req.voice,
+        phrase_norm: req.phraseNorm,
+      })
+    )
+  )();
   if (error) {
     if (error.code === '23505') return { ok: false, reason: 'hand_taken' };
     reportError(new Error(error.message), 'HorseTableTalk.ledger_insert', { tableId, horseId });
@@ -1263,12 +1271,16 @@ export async function writeChatRow(
     });
     return false;
   }
-  const { error } = await supabase.from('table_chat').insert({
-    table_id: tableId,
-    user_id: horseId,
-    message: line,
-    message_type: 'player',
-  });
+  const { error } = await bindToProcessRoot(() =>
+    runInBackgroundDbLane('horse_table_talk', () =>
+      supabase.from('table_chat').insert({
+        table_id: tableId,
+        user_id: horseId,
+        message: line,
+        message_type: 'player',
+      })
+    )
+  )();
   if (error) {
     reportError(new Error(error.message), 'HorseTableTalk.chat_insert', { tableId, horseId });
     return false;

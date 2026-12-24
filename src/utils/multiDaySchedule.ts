@@ -274,7 +274,15 @@ export interface StagePlanDraft {
 
 export interface SealedStagePlanBody {
   time_zone: string;
-  stages: Array<{ stage_no: number; end_after_level?: number; scheduled_start_utc?: string }>;
+  /** A flight plan (src/utils/multiFlightSchedule.ts) also names each stage's kind. */
+  stages: Array<{
+    stage_no: number;
+    end_after_level?: number;
+    scheduled_start_utc?: string;
+    kind?: 'flight' | 'day';
+    flight_label?: string;
+    day_no?: number;
+  }>;
 }
 
 export const MIN_DAYS = 2;

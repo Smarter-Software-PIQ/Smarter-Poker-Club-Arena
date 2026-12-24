@@ -1,54 +1,4 @@
-/**
- * BACKGROUND SWEEP DATABASE BULKHEAD (Wave 5B, 2026-12-16).
- *
- * `EventDatabaseBulkhead` bounds tournament-authority PostgREST traffic to 60%
- * of the PostgREST `db_pool` (24 of 40), leaving 16 slots outside tournament
- * reach for live cash dealing/settlement, `leave_pending`, human reads, and
- * service work. Without a separate cap on non-tournament background sweeps
- * (`HorseLifecycleManager`, `HorseDiamondSpinsDriver`, `HorseFleetManager`,
- * `HorseSessionRotator`, `TournamentBrainContext`, `StatsHealthMonitor`,
- * `HorseDailyAudit`, `HorseDataLedgerSync`, `BrainTelemetryFlush`), overlapping
- * periodic sweeps could burst across those 16 non-tournament slots and add tail
- * latency to live cash hand commits and human actions.
- *
- * This bulkhead bounds non-tournament background sweep HTTP calls to
- * `BACKGROUND_DB_MAX_IN_FLIGHT = 4` concurrent requests, leaving at least 12 of
- * the 16 non-tournament pool slots permanently open for live cash tables,
- * `leave_pending`, and human traffic.
- *
- * Engagement rule (enforced in `client.ts`):
- *   ONLY when `bounded && eventKey === null && isInBackgroundDbLane()`.
- *   `maintenanceSupabase` (`eventBulkhead = false`), tournament-authority calls,
- *   live cash dealing/settlement, `leave_pending`, and human requests NEVER
- *   enter this bulkhead.
- *
- * THE FOUR ARE POOL CONNECTIONS, NOT ROUND TRIPS (2026-12-16). Like the event
- * bulkhead, this one compared a pool figure with the engine's in-flight count,
- * and a call is in flight for its whole 100+ ms round trip while it holds a
- * connection for about 10 ms. Four on the wire is well under one connection
- * held. In its first four hours on d2f09a6f it parked 13,065 of 82,413 sweep
- * calls and 88 of them ran out their deadline parked: cluster controller
- * passes failed, horse table buy-ins were refused and the tournament brain
- * context could not refresh, with the pool nearly idle. So a call still inside
- * the measured transit floor is not counted against the four (the same
- * TransitFloorEstimator rule as eventDatabaseBulkhead.ts, fed by this
- * bulkhead's own answered calls); with no measurement every call counts as
- * before, and the wire never carries more than EVENT_DB_TRANSIT_HEADROOM times
- * the bound.
- *
- * ONE SLOW SOURCE DOES NOT TAKE EVERY SLOT (2026-12-17). The queue was one
- * FIFO, so a source that sends several long calls at once (the rakeback
- * recompute ran 169 s on Dec 17 07:05 Chicago; the boot burst after every
- * cutover starts every sweep together) could hold all four slots while
- * another source's short call waited out its whole deadline parked: four
- * such time-outs between 07:05 and 07:16 Chicago, nothing saying which
- * source held the slots. Now, while another source is waiting, a source
- * already holding BACKGROUND_DB_SOURCE_SHARE slots is passed over and the
- * oldest waiter of another source goes first; when every waiting source is
- * over its share the queue is plain FIFO again, so nothing can starve. A
- * parked call that runs out its deadline is logged with the sources holding
- * the slots and how long each has held one, so the next one names its cause.
- */
+/* BACKGROUND SWEEP & BOUNDED SERVICE DATABASE BULKHEADS. */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { EVENT_DB_TRANSIT_HEADROOM, TransitFloorEstimator } from './eventDatabaseBulkhead.js';
@@ -86,6 +36,7 @@ export interface BackgroundDbBulkheadSnapshot {
   inTransit: number;
   /** Measured transit floor in ms; null when there is no measurement and every call counts. */
   transitFloorMs: number | null;
+  sourceShare?: number;
   parked: number;
   maxParked: number;
   admittedTotal: number;
@@ -105,6 +56,11 @@ export interface BackgroundDbBulkheadOptions {
   /** Hard ceiling multiple; 1 restores the plain in-flight bound. */
   transitHeadroom?: number;
   now?: () => number;
+  tag?: string;
+  metricPrefix?: string;
+  metricLabel?: string;
+  defaultSource?: string;
+  useContinuation?: boolean;
 }
 
 const PASS_THROUGH: BackgroundDbPermit = Object.freeze({ source: null, released: true });
@@ -158,6 +114,11 @@ export class BackgroundDatabaseBulkhead {
   private readonly maxParked: number;
   private readonly maxOnTheWire: number;
   private readonly sourceShare: number;
+  private readonly tag: string;
+  private readonly metricPrefix: string;
+  private readonly metricLabel: string;
+  private readonly defaultSource: string;
+  private readonly useContinuation: boolean;
   private readonly log: (line: string) => void;
   private lastTimeoutLogAt = Number.NEGATIVE_INFINITY;
   private readonly now: () => number;
@@ -184,6 +145,11 @@ export class BackgroundDatabaseBulkhead {
       1,
       Math.min(this.maxInFlight, options.sourceShare ?? Math.floor(this.maxInFlight / 2))
     );
+    this.tag = options.tag ?? 'BackgroundDbBulkhead';
+    this.metricPrefix = options.metricPrefix ?? 'poker_background_db_bulkhead';
+    this.metricLabel = options.metricLabel ?? 'background sweep';
+    this.defaultSource = options.defaultSource ?? 'background';
+    this.useContinuation = options.useContinuation !== false;
     this.log = options.log ?? ((line) => console.warn(line));
   }
 
@@ -198,7 +164,7 @@ export class BackgroundDatabaseBulkhead {
       this.lastTimeoutLogAt = at;
       const held = [...this.inFlightBySource].map(([k, v]) => `${k}=${v}`).join(',');
       this.log(
-        `[BackgroundDbBulkhead] ${source} ran out its deadline parked after ${Math.round(waitedMs)}ms: inFlight=${this.inFlight}/${this.maxInFlight} held=${held || 'none'} parked=${this.queue.length}`
+        `[${this.tag}] ${source} ran out its deadline parked after ${Math.round(waitedMs)}ms: inFlight=${this.inFlight}/${this.maxInFlight} held=${held || 'none'} parked=${this.queue.length}`
       );
     } catch {
       /* reporting is best-effort */
@@ -277,13 +243,14 @@ export class BackgroundDatabaseBulkhead {
   acquire(
     source: string,
     signal?: AbortSignal,
-    continuation = isBackgroundDbContinuation()
+    continuation?: boolean
   ): BackgroundDbPermit | Promise<BackgroundDbPermit> {
     if (this.open) return PASS_THROUGH;
     signal?.throwIfAborted();
-    const label = source && source.trim().length > 0 ? source.trim() : 'background';
+    const cont = this.useContinuation ? (continuation ?? isBackgroundDbContinuation()) : false;
+    const label = source && source.trim().length > 0 ? source.trim() : this.defaultSource;
     const permit: BackgroundDbPermit = { source: label, released: false };
-    const hasBlockingWaiter = continuation
+    const hasBlockingWaiter = cont
       ? this.queue.some((w) => w.continuation && this.sourceWithinWireCeiling(w.source))
       : this.queue.some((w) => this.sourceWithinWireCeiling(w.source));
     if (!hasBlockingWaiter && this.hasRoom() && this.sourceWithinWireCeiling(label)) {
@@ -302,7 +269,7 @@ export class BackgroundDatabaseBulkhead {
       const waiter: BackgroundWaiter = {
         permit,
         source: label,
-        continuation,
+        continuation: cont,
         resolve,
         reject,
         signal,
@@ -375,6 +342,7 @@ export class BackgroundDatabaseBulkhead {
         const floor = this.transitFloor(this.now());
         return floor === null ? null : Math.round(floor * 10) / 10;
       })(),
+      sourceShare: this.sourceShare,
       parked: this.queue.length,
       maxParked: this.maxParked,
       admittedTotal: this.admittedTotal,
@@ -387,31 +355,34 @@ export class BackgroundDatabaseBulkhead {
   }
 
   toPrometheusLines(): string[] {
+    // Default prefix emits poker_background_db_bulkhead_in_flight et al.
+    const p = this.metricPrefix;
+    const l = this.metricLabel;
     return [
-      '# HELP poker_background_db_bulkhead_open 1 when the background sweep database bulkhead is open for shutdown (bypassing concurrency bounds), 0 during normal operation',
-      '# TYPE poker_background_db_bulkhead_open gauge',
-      `poker_background_db_bulkhead_open ${this.open ? 1 : 0}`,
-      '# HELP poker_background_db_bulkhead_in_flight Current in-flight background sweep database calls',
-      '# TYPE poker_background_db_bulkhead_in_flight gauge',
-      `poker_background_db_bulkhead_in_flight ${this.inFlight}`,
-      '# HELP poker_background_db_bulkhead_max_in_flight Maximum concurrent background sweep database calls permitted',
-      '# TYPE poker_background_db_bulkhead_max_in_flight gauge',
-      `poker_background_db_bulkhead_max_in_flight ${this.maxInFlight}`,
-      '# HELP poker_background_db_bulkhead_parked_current Current background sweep database calls parked waiting for a bulkhead slot',
-      '# TYPE poker_background_db_bulkhead_parked_current gauge',
-      `poker_background_db_bulkhead_parked_current ${this.queue.length}`,
-      '# HELP poker_background_db_bulkhead_admitted_total Cumulative background sweep database calls admitted through the bulkhead',
-      '# TYPE poker_background_db_bulkhead_admitted_total counter',
-      `poker_background_db_bulkhead_admitted_total ${this.admittedTotal}`,
-      '# HELP poker_background_db_bulkhead_parked_total Cumulative background sweep database calls parked by the bulkhead',
-      '# TYPE poker_background_db_bulkhead_parked_total counter',
-      `poker_background_db_bulkhead_parked_total ${this.parkedTotal}`,
-      '# HELP poker_background_db_bulkhead_park_timeouts_total Cumulative parked background sweep database calls whose caller deadline expired before acquiring a slot',
-      '# TYPE poker_background_db_bulkhead_park_timeouts_total counter',
-      `poker_background_db_bulkhead_park_timeouts_total ${this.parkTimeoutsTotal}`,
-      '# HELP poker_background_db_bulkhead_refused_full_total Cumulative background sweep database calls refused because the park queue was full',
-      '# TYPE poker_background_db_bulkhead_refused_full_total counter',
-      `poker_background_db_bulkhead_refused_full_total ${this.refusedFullTotal}`,
+      `# HELP ${p}_open 1 when the ${l} database bulkhead is open for shutdown (bypassing concurrency bounds), 0 during normal operation`,
+      `# TYPE ${p}_open gauge`,
+      `${p}_open ${this.open ? 1 : 0}`,
+      `# HELP ${p}_in_flight Current in-flight ${l} database calls`,
+      `# TYPE ${p}_in_flight gauge`,
+      `${p}_in_flight ${this.inFlight}`,
+      `# HELP ${p}_max_in_flight Maximum concurrent ${l} database calls permitted`,
+      `# TYPE ${p}_max_in_flight gauge`,
+      `${p}_max_in_flight ${this.maxInFlight}`,
+      `# HELP ${p}_parked_current Current ${l} database calls parked waiting for a bulkhead slot`,
+      `# TYPE ${p}_parked_current gauge`,
+      `${p}_parked_current ${this.queue.length}`,
+      `# HELP ${p}_admitted_total Cumulative ${l} database calls admitted through the bulkhead`,
+      `# TYPE ${p}_admitted_total counter`,
+      `${p}_admitted_total ${this.admittedTotal}`,
+      `# HELP ${p}_parked_total Cumulative ${l} database calls parked by the bulkhead`,
+      `# TYPE ${p}_parked_total counter`,
+      `${p}_parked_total ${this.parkedTotal}`,
+      `# HELP ${p}_park_timeouts_total Cumulative parked ${l} database calls whose caller deadline expired before acquiring a slot`,
+      `# TYPE ${p}_park_timeouts_total counter`,
+      `${p}_park_timeouts_total ${this.parkTimeoutsTotal}`,
+      `# HELP ${p}_refused_full_total Cumulative ${l} database calls refused because the park queue was full`,
+      `# TYPE ${p}_refused_full_total counter`,
+      `${p}_refused_full_total ${this.refusedFullTotal}`,
     ];
   }
 
@@ -458,4 +429,64 @@ export const backgroundDatabaseBulkhead = new BackgroundDatabaseBulkhead();
 /** Prometheus exposition lines for the process-wide background sweep database bulkhead. */
 export function backgroundDbBulkheadPrometheusLines(): string[] {
   return backgroundDatabaseBulkhead.toPrometheusLines();
+}
+
+export const SERVICE_DB_MAX_IN_FLIGHT = 8;
+export const SERVICE_DB_MAX_PARKED = 256;
+export const SERVICE_DB_SOURCE_SHARE = Math.max(1, Math.floor(SERVICE_DB_MAX_IN_FLIGHT / 2));
+
+export type ServiceDbPermit = BackgroundDbPermit;
+export type ServiceDbBulkheadSnapshot = BackgroundDbBulkheadSnapshot;
+export type ServiceReadBulkheadOptions = Omit<
+  BackgroundDbBulkheadOptions,
+  'tag' | 'metricPrefix' | 'metricLabel' | 'defaultSource' | 'useContinuation'
+>;
+
+const serviceDbSourceScope = new AsyncLocalStorage<string>();
+
+export function runWithServiceDbSource<T>(source: string, fn: () => T): T {
+  const normalized = source && source.trim().length > 0 ? source.trim() : 'service';
+  return serviceDbSourceScope.run(normalized, fn);
+}
+
+export function classifyServiceDbSource(input: unknown): string {
+  const explicit = serviceDbSourceScope.getStore();
+  if (explicit && explicit.length > 0) return explicit;
+  try {
+    const rawUrl =
+      typeof Request !== 'undefined' && input instanceof Request ? input.url : String(input ?? '');
+    const pathname = rawUrl.startsWith('/') ? rawUrl : new URL(rawUrl).pathname;
+    if (pathname.startsWith('/rest/v1/rpc/')) {
+      const fn = pathname.slice('/rest/v1/rpc/'.length).split(/[/?#]/)[0];
+      if (fn) return `rpc:${fn}`;
+    }
+    if (pathname.startsWith('/rest/v1/')) {
+      const table = pathname.slice('/rest/v1/'.length).split(/[/?#]/)[0];
+      if (table) return `table:${table}`;
+    }
+  } catch {
+    /* non-URL test input */
+  }
+  return 'service';
+}
+
+export class ServiceReadBulkhead extends BackgroundDatabaseBulkhead {
+  constructor(options: ServiceReadBulkheadOptions = {}) {
+    super({
+      maxInFlight: SERVICE_DB_MAX_IN_FLIGHT,
+      maxParked: SERVICE_DB_MAX_PARKED,
+      ...options,
+      tag: 'ServiceReadBulkhead',
+      metricPrefix: 'poker_service_db_bulkhead',
+      metricLabel: 'bounded service',
+      defaultSource: 'service',
+      useContinuation: false,
+    });
+  }
+}
+
+export const serviceReadBulkhead = new ServiceReadBulkhead();
+
+export function serviceDbBulkheadPrometheusLines(): string[] {
+  return serviceReadBulkhead.toPrometheusLines();
 }

@@ -15,6 +15,8 @@
  * 169 x 169 table within 0.02. Decisions go through HorseLogic.decide with the production switch snapshot and the re-dealt
  * production tournament request (HorseHoldemTournamentRaiseDefence.spots.ts).
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';

@@ -36,3 +36,7 @@ HorseOmahaPairedFoldPriceAndRiverPlan.test.ts (all pass on the PLO strategy head
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: dead. A blanket rule (owner, 2026-11-20 3:28 PM: none allowed): it checks the turn at a fixed 35% of river cards.

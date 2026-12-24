@@ -41,3 +41,7 @@ Every size constant is a builder's choice, NOT MEASURED. The engine's own all-in
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: needs a test. A paired replay of the bet amounts on fresh PLO4/PLO5 cash hands with a person. Scope and tests are met; its value was never graded.

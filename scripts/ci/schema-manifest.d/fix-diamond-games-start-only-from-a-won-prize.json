@@ -1,0 +1,4 @@
+{
+  "_owner": "fix/diamond-games-start-only-from-a-won-prize",
+  "removedFunctions": ["fn_wheel_activate_segments", "fn_wheel_card_values"]
+}

@@ -251,9 +251,10 @@ test('open, then frozen as Join is tapped: a refusal with its time, never a fail
   }
   expect(join, 'with entry open a Lightning panel offers an enabled Join Lightning').not.toBeNull();
 
-  // (c) The freeze begins as the player taps. The Lightning page asks the
-  // rejoin door first; its refusal is answered here and never sent on.
+  // (c) The freeze begins as the player taps. The Lightning page reads the freeze
+  // or asks the rejoin door; both are answered here and never sent on.
   fake.frozen = true;
+  fake.guardReads = 0;
   await join!.click();
   await expect(page).toHaveURL(LIGHTNING_ROUTE, { timeout: 15_000 });
   const toast = page.locator('.toast__message').filter({ hasText: /Seats Reopen In About/ });
@@ -262,7 +263,12 @@ test('open, then frozen as Join is tapped: a refusal with its time, never a fail
     { timeout: 20_000 }
   );
   await expect(page.getByText(/Could Not Open/)).toHaveCount(0);
-  expect(fake.rejoinsAnswered, 'the rejoin door was asked and answered here').toBeGreaterThan(0);
+  // The page may read the freeze before it asks the rejoin door (#14064). Either
+  // way the refusal came from an answer faked here.
+  expect(
+    fake.guardReads + fake.rejoinsAnswered,
+    'the refusal was answered in this browser'
+  ).toBeGreaterThan(0);
 
   // After the refusal the page's own door counts down too.
   const card = page.locator('[data-testid="lightning-entry"] .lightning-cash-card');

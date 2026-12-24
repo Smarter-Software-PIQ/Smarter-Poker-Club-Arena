@@ -224,9 +224,7 @@ describe('4. cards arrive with the deal, and the slide cue follows it', () => {
 
   it('one Lightning flight owns the cards and controls until it lands or the ceiling releases it', () => {
     expect(PAGE).toContain('const lightningDealPending = Boolean(lightningRoom) && dealInFlight;');
-    expect(PAGE).toContain(
-      'dealPending={lightningDealPending || (!!displayPlayer?.isHero && dealInFlight)}'
-    );
+    expect(PAGE).toContain('dealPending={lightningDealPending}');
     expect(PAGE).toContain('setIsSeatDealing(!lightningRoomRef.current)');
     expect(PAGE).toContain('Number(engineSnapshot.turn_deadline_ms) > serverNow()');
     expect(PAGE).toMatch(/handStillTakingAction &&\s*!lightningDealPending &&/);

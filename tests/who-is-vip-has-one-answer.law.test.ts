@@ -15,7 +15,8 @@
  * HOW IT IS NOW. public.fn_vip_entitlement(player) decides (20261223065216).
  *
  * THIS LAW FAILS WHEN, in the newest definition of each function:
- *   1. a table feature decides VIP for itself again instead of asking;
+ *   1. a table feature decides VIP for itself again instead of asking (the
+ *      client asks in services/vipEntitlement.ts and nowhere else);
  *   2. the entitlement family writes anything but its own two tables;
  *   3. the week can start before fn_vip_trial_open() turned it on, stops being 168 hours, or the recorder can raise or wait;
  *   4. a later migration records the week from anywhere but the listed
@@ -122,6 +123,47 @@ describe('who is VIP has one answer', () => {
     for (const state of ['lifetime', 'vip', 'trial', 'pass', 'none'])
       expect(text).toContain(`'${state}'`);
     expect(text).toMatch(/vip_expires_at IS NULL OR v_profile\.vip_expires_at > p_at/);
+  });
+});
+
+describe('the client asks it in one place', () => {
+  const ROOT = join(__dirname, '..');
+  const code = (f: string) =>
+    readFileSync(join(ROOT, f), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, ' ')
+      .replace(/^\s*\/\/.*$/gm, '');
+  const sources = (readdirSync(join(ROOT, 'src'), { recursive: true }) as string[])
+    .map((f) => join('src', f))
+    .filter((f) => /\.tsx?$/.test(f) && !/\.(?:test|d)\.tsx?$/.test(f));
+
+  it('only services/vipEntitlement.ts calls the function', () => {
+    expect(sources.filter((f) => code(f).includes('fn_my_vip_entitlement'))).toEqual([
+      'src/services/vipEntitlement.ts',
+    ]);
+  });
+
+  it('no table surface reads VIP from the profile row again', () => {
+    for (const f of [
+      'src/services/VIPService.ts',
+      'src/services/ThrowableService.ts',
+      'src/hooks/useVIP.tsx',
+      'src/components/table/SettingsPanel.tsx',
+      'src/components/table/TableMenu.tsx',
+      'src/components/table/TableSettingsPanel.tsx',
+      'src/components/table/ThemeSettingsModal.tsx',
+      'src/components/table/RabbitHunt.tsx',
+      'src/pages/TablePage.tsx',
+    ])
+      expect(code(f), f).not.toMatch(/['"`, ]is_vip\b(?!_only)\s*[,'"`]|vip_expires_at/);
+  });
+
+  it('it stays out of the first load: nothing the app shell imports asks it', () => {
+    for (const f of [
+      'src/App.tsx',
+      'src/stores/useUserStore.ts',
+      'src/components/navigation/GlobalHeader.tsx',
+    ])
+      expect(code(f), f).not.toMatch(/vipEntitlement|useVIP'/);
   });
 });
 

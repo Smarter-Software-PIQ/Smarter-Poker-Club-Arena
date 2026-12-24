@@ -1,0 +1,11 @@
+{
+  "_owner": "agent/c33d2b37/ca-db-phase6-primetime",
+  "_comment": "Migration 20261223151500: Prime-Time Phase 6 additive tournament batch RPCs and batched/fused F06 dealing RPCs.",
+  "functions": [
+    "fn_process_tournament_horse_addons_batch",
+    "fn_move_tournament_players_batch",
+    "fn_ensure_late_registration_capacity_batch",
+    "fn_f06_allocate_hand_numbers_batch",
+    "fn_f06_begin_and_retain_hand"
+  ]
+}

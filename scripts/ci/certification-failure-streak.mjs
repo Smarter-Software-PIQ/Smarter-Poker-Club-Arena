@@ -111,22 +111,46 @@ export function certificateConclusion(jobsPayload, jobName) {
   return null;
 }
 
-/** The first line of a job log that says what failed. Never the generic exit line. */
-export function firstErrorLine(log) {
-  const lines = String(log || '')
-    .split('\n')
-    .map((line) =>
-      line
-        .replace(/\u001b\[[0-9;]*m/g, '')
-        .replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s?/, '')
-        .trim()
-    );
-  const generic = /Process completed with exit code|Node\.js \d+ is deprecated/;
+/** The lines a failed step wrote, by the log's own timestamps. A log with no usable time is kept whole. */
+function linesOfSteps(log, steps) {
+  const lines = String(log || '').split('\n');
+  const windows = steps
+    .map((step) => [Date.parse(step.started_at), Date.parse(step.completed_at) + 1000])
+    .filter(([from, to]) => Number.isFinite(from) && Number.isFinite(to));
+  if (!windows.length) return lines;
+  let inside = false;
+  const own = lines.filter((line) => {
+    const at = Date.parse((/^\d{4}-\d\d-\d\dT[\d:]+/.exec(line) || [''])[0] + 'Z');
+    // A line without a time continues the line before it.
+    if (Number.isFinite(at)) inside = windows.some(([from, to]) => at >= from && at <= to);
+    return inside;
+  });
+  return own.length ? own : lines;
+}
+
+/**
+ * The first line of a job log that says what failed. Never the generic exit
+ * line, and never a line of another step: checkout lists every remote branch,
+ * and a branch named "...-refused-chair" was reported as the first error of
+ * three failed club-creation certificates (alerts 457086, 457134, 458032).
+ */
+export function firstErrorLine(log, steps = []) {
+  // Actions prints a step's own script in bold cyan before running it: source, not output.
+  const output = linesOfSteps(log, steps).filter((line) => !line.includes('\u001b[36;1m'));
+  const lines = output.map((line) =>
+    line
+      .replace(/\u001b\[[0-9;]*m/g, '')
+      .replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s?/, '')
+      .trim()
+  );
+  const generic =
+    /Process completed with exit code|Node\.js \d+ is deprecated|^\* \[new (branch|tag|ref)\]/;
   const patterns = [
     /^##\[error\]/,
     /\bFAIL\b/,
     /\b(Error|AssertionError|TypeError|RangeError):/,
-    /\bREFUSED\b|\brefused\b/,
+    /\bFAILED\b/,
+    /\brefused\b/i,
   ];
   for (const pattern of patterns) {
     const hit = lines.find((line) => pattern.test(line) && !generic.test(line));
@@ -200,13 +224,14 @@ export async function readDetail({ token, repo, runId, attempt, jobName, read = 
     );
     const job = (jobs.jobs || []).filter((j) => j && j.name === jobName).pop();
     if (!job) return null;
-    const steps = (job.steps || [])
-      .filter((step) => FAILED.has(step.conclusion))
-      .map((step) => step.name);
+    const failed = (job.steps || []).filter((step) => FAILED.has(step.conclusion));
+    const steps = failed.map((step) => step.name);
     let error = null;
     try {
       error = firstErrorLine(
-        await read(`/repos/${repo}/actions/jobs/${job.id}/logs`, token, { text: true })
+        await read(`/repos/${repo}/actions/jobs/${job.id}/logs`, token, { text: true }),
+        // The first failure is the cause; a later cleanup step may fail because of it.
+        failed.slice(0, 1)
       );
     } catch {
       error = null;

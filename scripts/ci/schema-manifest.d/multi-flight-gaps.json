@@ -1,0 +1,6 @@
+{
+  "_owner": "lane-flights-gaps (tournaments lane). Migration 20261217180325: decided-flight early bag, per-flight purchase limits, the flight seal refusing add-on events and tickets closed for flights.",
+  "tables": [],
+  "functions": ["fn_flight_purchase_count"],
+  "columns": {}
+}

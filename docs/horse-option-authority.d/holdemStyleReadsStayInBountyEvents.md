@@ -51,3 +51,7 @@ Limits. The recorded public node carries the bounty flags but not the bounty fig
 ## Tests
 
 `server/src/engine/aHoldemStyleReadsStayInBountyEvents.law.test.ts`: off, every gated read stands down in a bounty event; on, the read a regular event engages is engaged with its receipt, and a value bet against a calling station is the read-sized bet; an all-in opponent the Horse covers keeps the off decision (fails with the `styleBountyKnockoutLive` branch removed, proven); regular events and cash are untouched; with no style option on nothing changes; the parity pricing never prices on an assumed equity. `server/src/engine/aHoldemStyleReadsStayInBountyEventsIsFast.law.test.ts`: relative cost on decisions where a read is kept.
+
+## Off Status
+
+- Off status: needs a test. Far more bounty hands: 3 changes in 37,478 replayed decisions and none against a person.
