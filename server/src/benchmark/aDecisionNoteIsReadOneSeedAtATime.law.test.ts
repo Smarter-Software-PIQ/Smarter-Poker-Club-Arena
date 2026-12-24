@@ -23,8 +23,8 @@ import {
   type ComplaintAction,
   type ExtractedHand,
 } from '../engine/HorseComplaintReplay.js';
-import { pairBar, type PairSeedRow } from '../testing/optionPairPerSeed.js';
-import { pairBarOfReplay } from './OptionPairBar.js';
+import { pairViolationsPerSeed } from '../testing/optionPairPerSeed.js';
+import { brokenPairSeeds, pairBar, pairBarOfReplay, type PairSeedRow } from './OptionPairBar.js';
 import { NOTE_GETTER_NAME, noteReadersOf, perSeedRows } from './ReplayPerSeed.js';
 
 const SEEDS = [1, 7, 42] as const;
@@ -191,6 +191,27 @@ describe('the pair bar is held one seed at a time', () => {
     expect(neverMet.brokenSeeds).toEqual([]);
     expect(pairBar([], SEEDS).pass).toBe(false);
     expect(pairBar([drawn], []).pass).toBe(false);
+  });
+
+  it('is the reading of #14224, row for row (the runtime build cannot import the testing folder)', () => {
+    const rows = [
+      row(1, true, 'call'),
+      row(7, true, 'fold'),
+      row(42, false, 'fold'),
+      row(99, false, 'call'),
+      { ...row(5, true, 'call'), first: ['raise', 2.5] as const, both: ['raise', 3] as const },
+      { ...row(6, true, 'call'), first: ['raise', 2.5] as const, both: ['raise', 2.5] as const },
+    ];
+    expect(brokenPairSeeds(rows)).toEqual(pairViolationsPerSeed(rows));
+    expect(brokenPairSeeds(rows).map((r) => r.seed)).toEqual([7, 99, 5]);
+    // and the module that is compiled into the runtime build imports nothing from a folder that build leaves out
+    const src = readFileSync(fileURLToPath(new URL('./OptionPairBar.ts', import.meta.url)), 'utf8');
+    expect(src).not.toMatch(/from '\.\.\/testing\//);
+    const perSeed = readFileSync(
+      fileURLToPath(new URL('./ReplayPerSeed.ts', import.meta.url)),
+      'utf8'
+    );
+    expect(perSeed).not.toMatch(/from '\.\.\/testing\//);
   });
 
   it('reads a replay written with per-seed rows, and a replay without them cannot pass', () => {
