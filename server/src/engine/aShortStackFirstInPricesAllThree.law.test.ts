@@ -16,6 +16,8 @@
  *            option A would open, and a shove it folds is opened by option B where the open is worth it.
  * DETERMINISM one answer on every seed where off has one, in any order of the field, no global draw. COST at most 1.5x.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {

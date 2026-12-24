@@ -39,8 +39,8 @@ export const MIN_BETTORS = 10;
 export function pullSql(from, to) {
   return `select jsonb_build_object(
  'id', h.id, 'created_at', h.created_at, 'gv', h.game_variant, 'trn', h.tournament_id is not null, 'bb', h.big_blind,
- 'pl', (select jsonb_agg(jsonb_build_object('seat', (pl->>'seat')::int, 'userId', pl->>'userId', 'isHorse', coalesce(p.is_horse, false)) order by (pl->>'seat')::int)
-        from jsonb_array_elements(h.players) pl left join public.profiles p on p.id::text = pl->>'userId'),
+ 'pl', (select jsonb_agg(jsonb_build_object('seat', (pl->>'seat')::int, 'userId', pl->>'userId', 'isHorse', coalesce((select p.is_horse from public.profiles p where p.id::text = pl->>'userId'), false)) order by (pl->>'seat')::int)
+        from jsonb_array_elements(h.players) pl),
  'ba', (select jsonb_agg(jsonb_build_object('seat', (a->>'seat')::int, 'stage', a->>'stage', 'action', a->>'action', 'amount', a->'amount',
         'origin', a->>'origin', 'pot', a->'publicNode'->'pot', 'toCall', a->'publicNode'->'toCall', 'board', a->'publicNode'->'boards'->>0,
         'seats', a->'publicNode'->'seats') order by o)

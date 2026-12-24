@@ -10,6 +10,8 @@
  *
  * Every whole decision goes through HorseLogic.decide with the production switch snapshot (as the older blind law does).
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { HorseLogic } from './HorseLogic.js';
