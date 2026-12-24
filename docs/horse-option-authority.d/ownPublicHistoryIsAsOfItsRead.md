@@ -25,3 +25,7 @@ Not graded. Bars (BARS.md, option B): B0 flag-off 0 differences; B1 the cache la
 ## Tests
 
 `server/src/services/aCacheInFrontOfAHorseDecisionInputCarriesItsReadInstant.law.test.ts` and `server/src/engine/horseDecision/ownPublicHistoryAcrossARestart.law.test.ts`.
+
+## Off Status
+
+- Off status: needs a test. The 72-hour watch-only read of determ21/WATCH-BARS-B.md. It has not started because the lead has not set the option to watch-only.

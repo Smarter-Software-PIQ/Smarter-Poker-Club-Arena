@@ -44,3 +44,7 @@ Limits: a day and a half of decisions; the bets are graded at a measured respons
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (no server/scripts/audited-decision-replay.ts --row run is recorded; the graded exact journal replay of 2026-11-18..19 is in archive repairs/EMERG/OPEN-ITEMS-3.md and work emerg/open-items/work/oi3/g-ct2.out, g-ct2-inc.out)
+
+## Off Status
+
+- Off status: dead. It acts only inside omahaCheckedToBetIsPriced, which is locked off-only because it keys on person against Horse.

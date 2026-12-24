@@ -16,6 +16,7 @@ export function StatRow({
   highlight,
   color = '#00d4ff',
   evidence,
+  vip,
 }: {
   label: string;
   value: string;
@@ -23,17 +24,19 @@ export function StatRow({
   color?: string;
   /** Visible denominator and confidence evidence for a derived conclusion. */
   evidence?: string;
+  /** The server withheld this rate as members only: not a missing sample. */
+  vip?: boolean;
 }) {
   /* An unmeasured figure already says so in its value; a second line saying
      the denominator is unavailable is the same fact twice (Dan, 2026-11-27:
      "remove any and all unnecessary explanations"). */
-  const unmeasured = value === NOT_YET_MEASURED;
+  const unmeasured = !vip && value === NOT_YET_MEASURED;
   return (
     <div className={`stat-row ${highlight ? 'highlight' : ''}`}>
       <span className="row-label">
         <span className="row-dot" style={{ backgroundColor: color }} />
         <span className="stat-label-text">{label}</span>
-        {evidence && !unmeasured ? (
+        {evidence && !unmeasured && !vip ? (
           <span className="hero-stat-sub stat-evidence">{evidence}</span>
         ) : null}
       </span>
@@ -41,7 +44,7 @@ export function StatRow({
         className={`row-value${unmeasured ? ' is-unmeasured' : ''}`}
         style={unmeasured ? undefined : { color }}
       >
-        {value}
+        {vip ? 'With VIP' : value}
       </span>
     </div>
   );

@@ -62,3 +62,7 @@ Run after the grade because the repository requires it for any MET claim (it was
 - Population weight: PEOPLE-ONLY (answers by people to Horse bets), each player counted once.
 - Own record: his public answers to river aggression (HorseMind riverBetFolds / riverBetOpps) relative to the scope's population fold rate, weighted by their own precision against the measured between-player spread.
 - No unshown cards: the deciding Horse's own cards and the public state only. No identity input.
+
+## Off Status
+
+- Off status: needs a test. The regrade on repeatable decisions with fresh PLO6 hands with a person. All eleven of its bars passed; it failed only the audited replay (0 fixed, 5 newly wrong of 9), the judge reopened 2026-12-20. About 22 changes in 30 days, so the sample is slow.

@@ -48,7 +48,7 @@ export function TrophyCrestIcon({ className = '' }: { className?: string }) {
   );
 }
 
-export function GoldTrophyIcon({ className = '' }: { className?: string }) {
+export function PrizeTrophyIcon({ className = '' }: { className?: string }) {
   return (
     <svg
       className={className}
@@ -60,35 +60,35 @@ export function GoldTrophyIcon({ className = '' }: { className?: string }) {
     >
       <defs>
         <linearGradient
-          id="lb-gold-trophy"
+          id="lb-prize-trophy-metal"
           x1="3"
           y1="2"
           x2="21"
           y2="22"
           gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0%" stopColor="#FFF7C8" />
-          <stop offset="42%" stopColor="#F2BE4B" />
-          <stop offset="100%" stopColor="#8A5910" />
+          <stop offset="0%" stopColor="#c8e3ff" />
+          <stop offset="42%" stopColor="#4b9ef2" />
+          <stop offset="100%" stopColor="#104d8a" />
         </linearGradient>
       </defs>
       <path
         d="M7 3.8H17V9.4C17 12.2 14.76 14.5 12 14.5C9.24 14.5 7 12.2 7 9.4V3.8Z"
-        fill="url(#lb-gold-trophy)"
-        stroke="#FFEFB8"
+        fill="url(#lb-prize-trophy-metal)"
+        stroke="#b8dcff"
         strokeWidth="1.1"
       />
       <path
         d="M7 5.8H4.4C4.4 8.7 5.5 10.2 7.2 10.5M17 5.8H19.6C19.6 8.7 18.5 10.2 16.8 10.5"
-        stroke="#F2BE4B"
+        stroke="#4b9ef2"
         strokeWidth="1.3"
         strokeLinecap="round"
       />
-      <path d="M12 14.5V18" stroke="#F2BE4B" strokeWidth="2" strokeLinecap="round" />
+      <path d="M12 14.5V18" stroke="#4b9ef2" strokeWidth="2" strokeLinecap="round" />
       <path
         d="M8.4 18.4H15.6L16.6 21H7.4L8.4 18.4Z"
-        fill="url(#lb-gold-trophy)"
-        stroke="#FFEFB8"
+        fill="url(#lb-prize-trophy-metal)"
+        stroke="#b8dcff"
         strokeWidth="0.9"
       />
     </svg>
@@ -166,7 +166,7 @@ export function ChevronIcon({
 }
 
 const SHIELD_GRADIENTS: Record<
-  'hero' | 'gold' | 'silver' | 'bronze' | 'steel',
+  'hero' | 'champion' | 'silver' | 'bronze' | 'steel',
   {
     outerTop: string;
     outerBot: string;
@@ -184,13 +184,13 @@ const SHIELD_GRADIENTS: Record<
     stroke: '#DCEAF8',
     wing: '#BCD4EC',
   },
-  gold: {
-    outerTop: '#FFE9A3',
-    outerBot: '#8A5B10',
-    innerTop: '#9E701B',
-    innerBot: '#462C06',
-    stroke: '#FFF0BA',
-    wing: '#F7CE66',
+  champion: {
+    outerTop: '#a3d1ff',
+    outerBot: '#104d8a',
+    innerTop: '#1b5d9e',
+    innerBot: '#062646',
+    stroke: '#badcff',
+    wing: '#66aef7',
   },
   silver: {
     outerTop: '#F0F6FC',
@@ -231,7 +231,7 @@ export function RankShield({
     size === 'hero'
       ? 'hero'
       : rank === 1
-        ? 'gold'
+        ? 'champion'
         : rank === 2
           ? 'silver'
           : rank === 3

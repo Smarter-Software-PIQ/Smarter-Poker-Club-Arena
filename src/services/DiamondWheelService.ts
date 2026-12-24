@@ -1108,7 +1108,8 @@ const DiamondWheelService = {
         state.upgrade_segments,
         entryDiamonds,
         state.config.diamonds_per_chip,
-        state.contract_version >= 7
+        // No contract's odds have to be there: a table without them is judged by its prizes.
+        state.contract_version >= 7 || !state.upgrade_segments?.some((s) => s.weight > 0)
       );
     }
     return state;

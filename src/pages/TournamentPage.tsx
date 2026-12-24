@@ -265,7 +265,12 @@ export default function TournamentPage() {
   const [canAddOnNow, setCanAddOnNow] = useState(false);
   const addOnEligibilityRevision = useRef(0);
   const [processingOwner, setProcessingOwner] = useState<object | null>(null);
-  const processingRef = useRef<{ owner: typeof selectionOwner; token: object } | null>(null);
+  const [processingKind, setProcessingKind] = useState<'rebuy' | 'addon' | null>(null);
+  const processingRef = useRef<{
+    owner: typeof selectionOwner;
+    token: object;
+    kind: 'rebuy' | 'addon';
+  } | null>(null);
   const isProcessingRebuy =
     processingRef.current?.owner === selectionOwner &&
     processingOwner === processingRef.current.token;
@@ -1201,8 +1206,9 @@ export default function TournamentPage() {
   // Handle Rebuy
   const handleRebuy = async () => {
     if (!selectedTournament || processingRef.current?.owner === selectionOwner) return;
-    const operation = { owner: selectionOwner, token: {} };
+    const operation = { owner: selectionOwner, token: {}, kind: 'rebuy' as const };
     processingRef.current = operation;
+    setProcessingKind('rebuy');
     setProcessingOwner(operation.token);
     try {
       const clientToken = beginRebuyPrompt();
@@ -1228,7 +1234,10 @@ export default function TournamentPage() {
     } finally {
       if (processingRef.current === operation) {
         processingRef.current = null;
-        if (ownsSelection(selectionOwner)) setProcessingOwner(null);
+        if (ownsSelection(selectionOwner)) {
+          setProcessingOwner(null);
+          setProcessingKind(null);
+        }
       }
     }
   };
@@ -1236,8 +1245,9 @@ export default function TournamentPage() {
   // Handle Add-On
   const handleAddOn = async () => {
     if (!selectedTournament || processingRef.current?.owner === selectionOwner) return;
-    const operation = { owner: selectionOwner, token: {} };
+    const operation = { owner: selectionOwner, token: {}, kind: 'addon' as const };
     processingRef.current = operation;
+    setProcessingKind('addon');
     setProcessingOwner(operation.token);
     try {
       const result = await tournamentService.processAddOn(selectedTournament.id, currentUser.id);
@@ -1257,7 +1267,10 @@ export default function TournamentPage() {
     } finally {
       if (processingRef.current === operation) {
         processingRef.current = null;
-        if (ownsSelection(selectionOwner)) setProcessingOwner(null);
+        if (ownsSelection(selectionOwner)) {
+          setProcessingOwner(null);
+          setProcessingKind(null);
+        }
       }
     }
   };
@@ -1634,7 +1647,7 @@ export default function TournamentPage() {
         secondary: back,
         primary: isRegistered
           ? {
-              label: 'Unregister',
+              label: isUnregistering ? 'Unregistering...' : 'Unregister',
               ink: 'red' as const,
               disabled: isUnregistering,
               onClick: handleUnregister,
@@ -1642,9 +1655,10 @@ export default function TournamentPage() {
           : isTournamentEntryUnavailable(t, t.current_players)
             ? { label: 'Entry Unavailable', ink: 'muted' as const, disabled: true }
             : {
-                label:
-                  entryHeld ??
-                  `Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`,
+                label: isRegisteringMtt
+                  ? `Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))}) - ${'Registering...'}`
+                  : (entryHeld ??
+                    `Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`),
                 ink: entryHeld ? ('muted' as const) : ('white' as const),
                 disabled: isRegisteringMtt || entryHeld !== undefined,
                 onClick: handleRegister,
@@ -1660,9 +1674,10 @@ export default function TournamentPage() {
         return {
           secondary: back,
           primary: {
-            label:
-              entryHeld ??
-              `Late Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`,
+            label: isRegisteringMtt
+              ? `Late Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))}) - ${'Registering...'}`
+              : (entryHeld ??
+                `Late Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`),
             ink: entryHeld ? ('muted' as const) : ('white' as const),
             disabled: isRegisteringMtt || entryHeld !== undefined,
             onClick: handleRegister,
@@ -1678,7 +1693,7 @@ export default function TournamentPage() {
       return {
         secondary: back,
         primary: {
-          label: isRegistered ? 'Go To Table' : 'Watch',
+          label: isJoiningTable ? 'Opening...' : isRegistered ? 'Go To Table' : 'Watch',
           ink: 'white' as const,
           disabled: isJoiningTable,
           onClick: handleJoinTable,
@@ -2018,8 +2033,9 @@ export default function TournamentPage() {
                   className="tourn-word tourn-word--gold"
                   onClick={handleRebuy}
                   disabled={isProcessingRebuy}
+                  aria-busy={(isProcessingRebuy && processingKind === 'rebuy') || undefined}
                 >
-                  {isProcessingRebuy
+                  {isProcessingRebuy && processingKind !== 'addon'
                     ? 'Processing...'
                     : /* Quote the price actually charged (base + fee),
                          as whole chips, not the raw buy-in column. */
@@ -2038,8 +2054,9 @@ export default function TournamentPage() {
                   className="tourn-word tourn-word--green"
                   onClick={handleAddOn}
                   disabled={isProcessingRebuy}
+                  aria-busy={(isProcessingRebuy && processingKind === 'addon') || undefined}
                 >
-                  {isProcessingRebuy
+                  {isProcessingRebuy && processingKind !== 'rebuy'
                     ? 'Processing...'
                     : /* Add-ons are not raked (Dan 2026-08-20), so the
                          quote is the face value, in whole chips. */
@@ -2060,8 +2077,9 @@ export default function TournamentPage() {
                        this control at 2 players cancelled the tournament the
                        moment the owner clicked Start. */
                     disabled={isStarting || selectedTournament.current_players < 3}
+                    aria-busy={isStarting || undefined}
                   >
-                    Start Tournament
+                    {isStarting ? 'Starting...' : 'Start Tournament'}
                   </button>
                 )}
             </div>

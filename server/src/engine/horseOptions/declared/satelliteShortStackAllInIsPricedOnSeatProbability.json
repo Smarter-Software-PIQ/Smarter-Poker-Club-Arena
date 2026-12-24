@@ -1,0 +1,153 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "satelliteShortStackAllInIsPricedOnSeatProbability",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-21 PLO lead-24 worker satshort24 (owner order Dec 21 11:38 AM: the shorter Horse stacks must understand the value and position they are in, how important it is to finish in the money, and protect their stack). Measured on the 264 No Limit Hold'em satellites of Dec 4-21 with a forward simulator checked on 86,491 real seat results (lane satshort24/STEP1.md): with six busts or fewer to go a stack that has a seat by folding lost 0.087 +/- 0.006 of a seat per open shove at 15 bb or less (n 1,166), 0.060 +/- 0.005 per call of an all-in (n 1,159) and 0.072 +/- 0.015 per re-shove (n 176), and nothing that was on priced any of them in seats. Default off (read === true). In a satellite with two seats or more after entry closed, preflop, a call of an all-in, a first-in jam, a re-shove over one raise and an all-in 3-bet are compared with the fold in seats (HorseSatelliteSeatPrice: a closed form fitted on real seat results, no draw, no field cap); an all-in that gives fewer seats than the fold is folded, everything else keeps its answer. It adds no call, jam or raise. The ruling on an all-in under 3 bb stands ahead of it. Cash, every other tournament and every other variant untouched.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "satellite_seat_price_priced_seen",
+        "consumer": "HorseLogic.satelliteSeatPriceDecide (satelliteShortStackAllInIsPricedOnSeatProbability)",
+        "note": "default-off: a satellite all-in decision was priced in seats and the price was clear; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "satellite_seat_price_close_seen",
+        "consumer": "HorseLogic.satelliteSeatPriceDecide (satelliteShortStackAllInIsPricedOnSeatProbability)",
+        "note": "the price was inside its own error (0.005 of a seat, or three standard errors of a sampled equity): the decision kept the answer it had; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "satellite_seat_price_declined_seen",
+        "consumer": "HorseLogic.satelliteSeatPriceDecide (satelliteShortStackAllInIsPricedOnSeatProbability)",
+        "note": "the all-in could not be priced (no range, no measured answer over a re-raise): the decision kept the answer it had; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "satellite_seat_price_fold",
+        "consumer": "HorseLogic.satelliteSeatPriceDecide (satelliteShortStackAllInIsPricedOnSeatProbability)",
+        "note": "an all-in, or a call of one, gave fewer seats than the fold and was folded (checked where free): every changed decision carries it",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["satellite_seat_price_fold"]
+  },
+  "costLaw": "engine/aSatelliteShortStackAllInIsPricedOnSeatProbability.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_satellite_short_stack_all_in_priced_on_seat_probability_17bb",
+      "seats": 6,
+      "stackBB": 17,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 6,
+          "spotsPaid": 4,
+          "entrants": 18,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 6,
+          "nearBubble": true,
+          "inMoney": false,
+          "payoutPct": [25, 25, 25, 25],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          },
+          "satellite": true,
+          "satelliteSeats": 4
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "satelliteShortStackAllInIsPricedOnSeatProbability": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseSatelliteSeatPrice.ts": "the default-off price of a satellite all-in in seats (PLO lead-24 satshort24, 2026-12-21, satelliteShortStackAllInIsPricedOnSeatProbability): the chance of a seat from every stack still in, the seats left, the time to the next big blind and the level clock",
+    "src/engine/HorseSatelliteSeatPrice.data.ts": "the generated seat curve and the measured answers to a first-in jam in a satellite (server/scripts/satellite-seat-price-fit/fit.py: every player counted once) the default-off satelliteShortStackAllInIsPricedOnSeatProbability reads; read only through HorseSatelliteSeatPrice.ts"
+  },
+  "measuredTables": {
+    "src/engine/HorseSatelliteSeatPrice.data.ts": {
+      "options": ["satelliteShortStackAllInIsPricedOnSeatProbability"],
+      "whose": "mixed",
+      "measures": "No Limit Hold'em satellites after entry closed: who of the players still in got a seat (the seat curve's four numbers, by event), and how often a player calls a first-in jam, first or behind a caller, by blind and by the big blinds the two can contest (each player counted once, public actions only)",
+      "fitWindow": {
+        "from": "2026-12-04",
+        "to": "2026-12-21",
+        "recorded": "its generated header: hands dealt 2026-12-04 00:00 to 2026-12-21 19:40 Chicago"
+      },
+      "horseShare": 0.999,
+      "horseShareRecorded": "9 of the 10,580 entries of the window were people (lane satshort24/STEP1.md)",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse|satellite)"],
+      "fit": "satellite-seat-price"
+    }
+  }
+}

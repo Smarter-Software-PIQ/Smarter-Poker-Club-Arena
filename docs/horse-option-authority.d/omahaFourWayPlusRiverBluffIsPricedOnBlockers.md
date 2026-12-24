@@ -54,3 +54,7 @@ Fixed harness (`server/scripts/horse-grade.ts`), base = the live switch rows of 
 
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer 5302af2ab3e; source placed verdict-only; arm M4 vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0; set PLO-hand-audit-2026-11-20-to-24; scorer 5302af2ab3e; source placed verdict-only; arm M4 vs off; replayed 2697 of 2697
+
+## Off Status
+
+- Off status: dead. It changed no deal on any card (6 runs), so there is nothing to grade.
