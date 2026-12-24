@@ -44,3 +44,7 @@ The existing `omaha_reraised_call_priced_call`, `_priced_fold` and their `_after
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: needs a test. Its declared evaluation on Lightning hands was never run; it needs fresh Lightning PLO hands with a person.

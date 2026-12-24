@@ -32,7 +32,8 @@ import { cashBuyInLabel } from '../lib/cashBuyIn';
  */
 import { freezeRefusalText, useEntryFreeze, withFreezeTime } from '../hooks/useEntryFreeze';
 import { showMaintenanceBreakDialog } from '../components/tournament/maintenanceBreakDialog';
-import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner';
+import { MaintenanceBreakBanner } from '../components/tournament/MaintenanceBreakBanner';
+import { classifyEntryRefusalCode, formatEntryRefusalCopy } from '../lib/entryRefusalCopy';
 import {
   useCallback,
   useEffect,
@@ -135,6 +136,8 @@ export default function LightningEntryPage() {
   const mounted = useRef(true);
   const routeGeneration = useRef(0);
   const activeJoin = useRef<{ generation: number } | null>(null);
+  const openLightningBuyInRef = useRef<() => Promise<void>>(async () => undefined);
+  const joinGameRef = useRef<() => Promise<void>>(async () => undefined);
   useLayoutEffect(() => {
     routeGeneration.current += 1;
     activeJoin.current = null;
@@ -290,11 +293,16 @@ export default function LightningEntryPage() {
            failure (2026-11-07, #9952). */
         reportError(err, 'LightningEntryPage.entry_frozen', { clusterId });
         toast.warning(frozen);
-        showMaintenanceBreakDialog({ tournamentName: 'Lightning' });
+        showMaintenanceBreakDialog({
+          tournamentName: 'Lightning',
+          onRetry: () => void openLightningBuyInRef.current(),
+        });
         return;
       }
       reportError(err, 'LightningEntryPage.buyin_context_failed', { clusterId });
-      toast.warning('We Could Not Open The Buy-In Right Now. Please Try Again.');
+      toast.warning(
+        formatEntryRefusalCopy(err, 'We Could Not Open The Buy-In Right Now. Please Try Again.')
+      );
     } finally {
       if (ownsPage()) {
         activeJoin.current = null;
@@ -302,6 +310,7 @@ export default function LightningEntryPage() {
       }
     }
   }, [clusterId, joining, toast, phase, navigate]);
+  openLightningBuyInRef.current = openLightningBuyIn;
 
   /** The amount is confirmed: hold a chair, buy it, open the room. */
   const confirmLightningBuyIn = useCallback(
@@ -389,8 +398,16 @@ export default function LightningEntryPage() {
           clusterId,
         }
       );
-      toast.warning(frozen ?? joinGameRefusalText(err));
-      if (frozen) showMaintenanceBreakDialog({ tournamentName: 'Lightning' });
+      const refusalText =
+        frozen ??
+        (classifyEntryRefusalCode(err) ? formatEntryRefusalCopy(err) : joinGameRefusalText(err));
+      toast.warning(refusalText);
+      if (frozen) {
+        showMaintenanceBreakDialog({
+          tournamentName: 'Lightning',
+          onRetry: () => void joinGameRef.current(),
+        });
+      }
     } finally {
       if (ownsPage()) {
         activeJoin.current = null;
@@ -398,6 +415,7 @@ export default function LightningEntryPage() {
       }
     }
   }, [clusterId, joining, navigate, toast]);
+  joinGameRef.current = joinGame;
 
   const join = useCallback(
     () => (joinsLightning ? openLightningBuyIn() : joinGame()),
@@ -418,7 +436,6 @@ export default function LightningEntryPage() {
     if (mine.rows === null) return;
     const meta = phase.meta;
     const open =
-      !entryFreeze.freeze.frozen &&
       meta?.enabled !== false &&
       clusterModeDisplay(meta?.clusterMode ?? null).closedLabel === null &&
       poolHealth?.joinable !== false &&
@@ -426,7 +443,18 @@ export default function LightningEntryPage() {
       withinLimit;
     autoJoinDone.current = clusterId;
     navigate(location.pathname, { replace: true });
-    if (open) void openLightningBuyIn();
+    if (!open) return;
+    /* The page can learn of a freeze before it acts on the tap. That is the same
+       refusal the door gives, with its time, never silence (2026-12-24). */
+    if (entryFreeze.freeze.frozen) {
+      toast.warning(entryFreeze.message);
+      showMaintenanceBreakDialog({
+        tournamentName: 'Lightning',
+        onRetry: () => void openLightningBuyInRef.current(),
+      });
+      return;
+    }
+    void openLightningBuyIn();
   }, [
     clusterId,
     location.search,
@@ -434,6 +462,8 @@ export default function LightningEntryPage() {
     phase,
     joinsLightning,
     entryFreeze.freeze.frozen,
+    entryFreeze.message,
+    toast,
     mine.rows,
     poolHealth,
     withinLimit,

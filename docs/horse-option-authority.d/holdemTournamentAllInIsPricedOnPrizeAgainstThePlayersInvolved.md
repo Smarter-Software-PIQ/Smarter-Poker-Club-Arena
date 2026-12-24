@@ -77,3 +77,7 @@ Before the grade: bars in lane folder `plo-lead16-01BNteGa/prize2/BARS.md` (sha2
 ## Tests
 
 `server/src/engine/aHoldemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved.law.test.ts`: the zone; the pairwise factor equal to an independent brute-force Malmuth-Harville; a covering stack's factor below the covered stack's and below the legacy largest-stack factor; the bounty-event weight; the forced bets to the next jump; registration; off is off; nothing outside the zone; every change a receipted preflop fold/call/all-in change; no random draw; the owner's short all-in call; standing down for the earlier prize options, satellites and open entry; cost at most 1.5x.
+
+## Off Status
+
+- Off status: dead. Its one grade (2026-12-17) was NOT MET on B1a (a tool fault) and B16.

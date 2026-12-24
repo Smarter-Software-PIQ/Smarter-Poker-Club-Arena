@@ -3,6 +3,7 @@ import {
   SINGLE_EVENT_FLEET_SHARE,
   TOURNAMENT_GAMES_PER_HORSE,
   coverSupply,
+  entrantsForPaidEntries,
   guaranteeSupplyFindings,
   type SupplyEvent,
   type SupplyHorse,
@@ -108,6 +109,30 @@ describe('the board is checked against the fleet', () => {
     expect(guaranteeSupplyFindings(board, 1000).map((f) => f.id)).toEqual(['x', 'y']);
     // 2,100 entries against 2,000 games; a fleet of 1,100 keeps 2,200 and clears it.
     expect(guaranteeSupplyFindings(board, 1100).map((f) => f.id)).toEqual([]);
+  });
+
+  it('rebuys and add-ons pay toward the guarantee, so they lower the entrants it needs', () => {
+    // Nightly 35K at 31.50 an entry: ten nights running, 729 to 888 entrants paid 52,811 to 66,755.
+    const needed = entrantsForPaidEntries(35_000 / 31.5, { rebuys: true, addOn: true });
+    expect(needed).toBe(618);
+    expect(guaranteeSupplyFindings([event({ neededEntries: needed })], 1000)).toEqual([]);
+    // The estimate has to stay under the leanest event measured.
+    expect(1112 / needed).toBeLessThan(1.89);
+  });
+
+  it('an event missing rebuys or the add-on counts one entry an entrant', () => {
+    for (const sells of [
+      { rebuys: false, addOn: false },
+      { rebuys: true, addOn: false },
+      { rebuys: false, addOn: true },
+    ]) {
+      expect(entrantsForPaidEntries(35_000 / 31.5, sells)).toBe(1112);
+    }
+  });
+
+  it('a guarantee too large even with rebuys is still a finding', () => {
+    const neededEntries = entrantsForPaidEntries(50_000 / 31.5, { rebuys: true, addOn: true });
+    expect(guaranteeSupplyFindings([event({ neededEntries })], 1000)).toHaveLength(1);
   });
 
   it('an unreadable clock is skipped, never guessed', () => {

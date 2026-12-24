@@ -59,7 +59,9 @@ SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_
               # idx_push_outbox_accounting_notif_id_fk; index-only, preserves all message send/claim semantics.
               "20261221125043_cpu_wave2_messenger_unread_and_push_fk_indexes.sql",
               # 20261222002612 sets metadata-only fillfactor = 80 on public.push_outbox for HOT updates.
-              "20261222002612_cpu_wave3_push_outbox_fillfactor.sql"]
+              "20261222002612_cpu_wave3_push_outbox_fillfactor.sql",
+              # 20261224042900 adds idx_push_outbox_pending_delivery and idx_push_outbox_terminal_prune.
+              "20261224042900_primetime_phase7_push_outbox_indexes.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",

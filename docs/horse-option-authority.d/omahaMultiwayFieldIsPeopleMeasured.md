@@ -55,3 +55,7 @@ The audited sets hold almost no multiway turn or river facing-bet decisions, so 
 - Evidence NOT MET: the change is small (people-bet multiway turn folds 78% -> 68%) and no chip grade is significant. Grades against people as the headline (owner order) could not be run on real people: the probes use scripted seats.
 - The caller width is pooled heads-up and multiway, PLO4 and PLO5; the people sample of shown calls is biased toward stronger hands (calls that later folded are never shown), so the true width is if anything wider.
 - PLO5 is registered but its multiway leak was not audited here: scope the switch to PLO4 if trialled.
+
+## Off Status
+
+- Off status: dead. No grade showed a significant chip gain; it changed 1 of 2,697 audited decisions.

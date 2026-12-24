@@ -5,7 +5,7 @@
     "When you add a contract version: run scripts/ops/diamond-spins-version-evidence.sql read-only against production, update stored_versions and evidence_read_at, raise reviewed_through, register the new objects, and drop every prior object the evidence shows has no caller and no stored round in the same pull request.",
     "called_by names the public functions whose live body names the object, as production answered (section 2 of the evidence script); client names source files that do. evidence_read_at is the UTC day of that reading and must not be older than the newest migration that names a versioned object. Versions \"release\" are objects named for a release rather than sealed into a round."
   ],
-  "evidence_read_at": "2026-12-23",
+  "evidence_read_at": "2026-12-24",
   "evidence_source": "scripts/ops/diamond-spins-version-evidence.sql, read-only against production project kuklfnapbkmacvwxktbh",
   "games": {
     "wheel": {
@@ -18,9 +18,9 @@
       "stored_versions": {
         "1": 9,
         "3": 66,
-        "4": 3331,
+        "4": 3380,
         "5": 1052,
-        "6": 1007
+        "6": 1263
       }
     },
     "crash": {
@@ -35,7 +35,7 @@
         "4": 3,
         "5": 389,
         "6": 67,
-        "7": 83
+        "7": 103
       }
     },
     "choice": {
@@ -51,8 +51,8 @@
         "5": 406,
         "6": 3,
         "7": 347,
-        "8": 162,
-        "9": 154
+        "8": 185,
+        "9": 171
       }
     },
     "plinko": {
@@ -128,7 +128,7 @@
       "status": "live",
       "called_by": [],
       "client": ["src/services/DiamondWheelService.ts"],
-      "note": "the door of welcome and daily spins under contract 6, and the replay of a saved pre-5 spin; deals nothing new once contract 7 is live"
+      "note": "the replay of a saved pre-5 or free spin; deals nothing new since contract 7 went live, and is the free-spin door again if the release is returned to 6"
     },
     "fn_wheel_spin_v5": {
       "game": "wheel",
@@ -144,7 +144,7 @@
       "status": "live",
       "called_by": ["fn_wheel_spin_v2", "fn_wheel_spin_v5"],
       "client": [],
-      "note": "still draws welcome and daily spins through fn_wheel_spin_v2 until contract 7 is live"
+      "note": "replays through fn_wheel_spin_v2 and fn_wheel_spin_v5; draws free spins only if the release is returned to 6"
     },
     "fn_wheel_spin_v6": {
       "game": "wheel",
@@ -166,7 +166,7 @@
       "status": "live",
       "called_by": ["fn_horse_diamond_spins"],
       "client": ["src/services/DiamondWheelService.ts"],
-      "note": "every spin of contract 7, paid or free; deals nothing until the release reads 7"
+      "note": "every new spin, paid, free or a horse's, since 20261224034350_diamond_spins_contract_seven_goes_live.sql"
     },
     "fn_wheel_spin_v7_core": {
       "game": "wheel",

@@ -34,3 +34,7 @@ With `omahaMathCore` on and a live opponent-lifetime HUD packet (`omahaOpponentL
   - Bar 4b (`GUARD-CELL`, `m = 20`, `z_fam(20) = 2.382`): **20/20 PASS** (max cell `z = +1.000`).
 - Local pre-merge latency check on `5d77a82c5eb4` (300 pairs HU + 6-max): **`0 / 438 (0.000%) > 100 ms`** (`plo5:2 ON|river p50 14.18 ms max 21.49 ms`, `plo5:6 ON|river p50 20.24 ms max 29.41 ms`).
 - Remaining activation preconditions: (1) merged & serving build on `engine.smarter.poker/health` descends from this PR, (2) VERIFIER-10 passes serving-build Rule 9 latency gate for `omahaMathCorePlo5River`, (3) real-hand M5 replay & live shadow staging per lead authorization.
+
+## Off Status
+
+- Off status: needs a test. It acts only with omahaMathCore on, so it is graded with that option, never alone.

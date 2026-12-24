@@ -22,6 +22,7 @@ import {
   bindToProcessRoot,
   currentTournamentDataAuthority,
   currentTournamentIdOrNull,
+  isCashCriticalDbScope,
 } from './dataActorContext.js';
 import { tournamentLaneCoordinator } from './tournamentLaneCoordinator.js';
 import { bindRealtimeCallbacksToRegistration } from './realtimeCallbackContext.js';
@@ -41,9 +42,12 @@ import {
 } from './eventDatabaseBulkhead.js';
 import {
   backgroundDatabaseBulkhead,
+  classifyServiceDbSource,
   currentBackgroundDbLaneSource,
   isInBackgroundDbLane,
+  serviceReadBulkhead,
   type BackgroundDbPermit,
+  type ServiceDbPermit,
 } from './backgroundDatabaseBulkhead.js';
 import {
   cashAndServiceDbMetrics,
@@ -137,8 +141,8 @@ const SEEDING_DB_TIMEOUT_MS = Number(process.env.SEEDING_SUPABASE_TIMEOUT_MS ?? 
  * across up to 128 connections eliminates TLS churn without adding any external
  * dependency.
  */
-export const SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 30_000;
-export const SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 60_000;
+export const SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 65_000;
+export const SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 90_000;
 export const SUPABASE_MAX_CONNECTIONS = 128;
 
 type UndiciDispatcherCtor = new (opts: {
@@ -602,11 +606,12 @@ function createBoundedServiceClient(
           let laneRelease: (() => void) | null = null;
           let permit: EventDbPermit | null = null;
           let backgroundPermit: BackgroundDbPermit | null = null;
+          let servicePermit: ServiceDbPermit | null = null;
           let cashServiceAttempt: CashAndServiceDbAttempt | null = null;
           let cashServiceFailed = false;
           let eventOutcome: EventDbOutcome = 'neutral';
           // The database answered this attempt (any status under 500): only such
-          // an attempt measures the round trip for the background bulkhead.
+          // an attempt measures the round trip for the background/service bulkheads.
           let backgroundAnswered = false;
           let sentAt = 0;
           try {
@@ -641,6 +646,13 @@ function createBoundedServiceClient(
               const admitted = backgroundDatabaseBulkhead.acquire(backgroundSource, ctl.signal);
               backgroundPermit = admitted instanceof Promise ? await admitted : admitted;
             } else if (bounded) {
+              if (!isCashCriticalDbScope()) {
+                const admitted = serviceReadBulkhead.acquire(
+                  classifyServiceDbSource(attemptInput),
+                  ctl.signal
+                );
+                servicePermit = admitted instanceof Promise ? await admitted : admitted;
+              }
               cashServiceAttempt = cashAndServiceDbMetrics.onStart();
             }
             sentAt = performance.now();
@@ -818,6 +830,7 @@ function createBoundedServiceClient(
             if (laneRelease) laneRelease();
             if (backgroundPermit)
               backgroundDatabaseBulkhead.release(backgroundPermit, backgroundAnswered);
+            if (servicePermit) serviceReadBulkhead.release(servicePermit, backgroundAnswered);
             if (cashServiceAttempt) {
               cashAndServiceDbMetrics.onEnd(
                 cashServiceAttempt,

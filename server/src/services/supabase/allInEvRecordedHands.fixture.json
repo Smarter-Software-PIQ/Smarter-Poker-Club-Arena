@@ -1,0 +1,1124 @@
+{
+  "note": "Recorded Horse-only hands of Dec 22 2026 (no person was dealt in; seats, not accounts). Read-only pull by PLO lead-24 worker evfix25. evReturnedBeforeTheFix is what ca_hand_facts stored with the old denominator (maxWinnable on totals that include the dead ante).",
+  "hands": [
+    {
+      "hand": "018d42b2",
+      "why": "a seat all-in for less than the ante wins the dead ante and its layer only",
+      "variant": "nlh",
+      "tournament": true,
+      "progressiveBounty": false,
+      "bigBlind": 200.0,
+      "buttonSeat": 7,
+      "rake": 0.0,
+      "jackpotFee": 0.0,
+      "board": ["Jh", "7c", "5s", "Ks", "9d"],
+      "boardCardsAtAllIn": 0,
+      "dealtSeats": [1, 2, 3, 4, 5, 6, 7, 8],
+      "seats": [
+        {
+          "seat": 1,
+          "cards": ["Jd", "2s"],
+          "invested": 400.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 4,
+          "cards": ["2h", "4d"],
+          "invested": 16.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 5,
+          "cards": ["3h", "Ts"],
+          "invested": 200.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 7,
+          "cards": ["Td", "Kh"],
+          "invested": 200.0,
+          "returned": 916.0
+        },
+        {
+          "seat": 8,
+          "cards": ["3c", "6c"],
+          "invested": 100.0,
+          "returned": 0.0
+        }
+      ],
+      "actions": [
+        [1, "bb", 200.0, "preflop", false],
+        [1, "ante", 200.0, "preflop", true],
+        [8, "sb", 100.0, "preflop", false],
+        [2, "fold", 0.0, "preflop", false],
+        [3, "fold", 0.0, "preflop", false],
+        [4, "all_in", 16.0, "preflop", false],
+        [5, "call", 200.0, "preflop", false],
+        [6, "fold", 0.0, "preflop", false],
+        [7, "raise", 803.0, "preflop", false],
+        [8, "fold", 0.0, "preflop", false],
+        [1, "fold", 0.0, "preflop", false],
+        [5, "fold", 0.0, "preflop", false],
+        [7, "return", 603.0, "preflop", false]
+      ],
+      "pots": [
+        {
+          "amount": 280.0,
+          "eligibleSeats": [4, 7]
+        },
+        {
+          "amount": 636.0,
+          "eligibleSeats": [7]
+        }
+      ],
+      "winners": [[7, 916.0]],
+      "recorded": {
+        "equityBySeat": {
+          "4": 0.33425665068819554,
+          "7": 0.8978254779642217
+        },
+        "evReturnedBeforeTheFix": {
+          "4": 26.74,
+          "7": 642.84
+        }
+      }
+    },
+    {
+      "hand": "030eed35",
+      "why": "big blind (ante paid) covers one caller: the shorter seat is owed the dead ante",
+      "variant": "nlh",
+      "tournament": true,
+      "progressiveBounty": false,
+      "bigBlind": 300.0,
+      "buttonSeat": 2,
+      "rake": 0.0,
+      "jackpotFee": 0.0,
+      "board": ["Ah", "3h", "2c", "3d", "Kd"],
+      "boardCardsAtAllIn": 0,
+      "dealtSeats": [1, 2, 3, 4, 5, 6, 7, 8],
+      "seats": [
+        {
+          "seat": 3,
+          "cards": ["8h", "5c"],
+          "invested": 150.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 4,
+          "cards": ["As", "Jh"],
+          "invested": 3842.0,
+          "returned": 7534.0
+        },
+        {
+          "seat": 6,
+          "cards": ["8d", "8s"],
+          "invested": 3542.0,
+          "returned": 0.0
+        }
+      ],
+      "actions": [
+        [3, "sb", 150.0, "preflop", false],
+        [4, "bb", 300.0, "preflop", false],
+        [4, "ante", 300.0, "preflop", true],
+        [5, "fold", 0.0, "preflop", false],
+        [6, "raise", 660.0, "preflop", false],
+        [7, "fold", 0.0, "preflop", false],
+        [8, "fold", 0.0, "preflop", false],
+        [1, "fold", 0.0, "preflop", false],
+        [2, "fold", 0.0, "preflop", false],
+        [3, "fold", 0.0, "preflop", false],
+        [4, "all_in", 3542.0, "preflop", false],
+        [6, "call", 2882.0, "preflop", false]
+      ],
+      "pots": [
+        {
+          "amount": 7534.0,
+          "eligibleSeats": [4, 6]
+        }
+      ],
+      "winners": [[4, 7534.0]],
+      "recorded": {
+        "equityBySeat": {
+          "4": 0.44648088189947577,
+          "6": 0.5535191181005242
+        },
+        "evReturnedBeforeTheFix": {
+          "4": 3363.79,
+          "6": 4004.16
+        }
+      }
+    },
+    {
+      "hand": "051500ab",
+      "why": "three all-in before the flop, the big blind is the short stack: his own dead ante is not a stake he can match",
+      "variant": "nlh",
+      "tournament": true,
+      "progressiveBounty": false,
+      "bigBlind": 300.0,
+      "buttonSeat": 7,
+      "rake": 0.0,
+      "jackpotFee": 0.0,
+      "board": ["Ks", "Kc", "7d", "5c", "5d"],
+      "boardCardsAtAllIn": 0,
+      "dealtSeats": [1, 2, 3, 4, 5, 6, 8, 9],
+      "seats": [
+        {
+          "seat": 5,
+          "cards": ["Th", "Jc"],
+          "invested": 4250.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 6,
+          "cards": ["9c", "9s"],
+          "invested": 4250.0,
+          "returned": 12601.0
+        },
+        {
+          "seat": 8,
+          "cards": ["8h", "7s"],
+          "invested": 150.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 9,
+          "cards": ["Js", "Ad"],
+          "invested": 3951.0,
+          "returned": 0.0
+        }
+      ],
+      "actions": [
+        [8, "sb", 150.0, "preflop", false],
+        [9, "bb", 300.0, "preflop", false],
+        [9, "ante", 300.0, "preflop", true],
+        [1, "fold", 0.0, "preflop", false],
+        [2, "fold", 0.0, "preflop", false],
+        [3, "fold", 0.0, "preflop", false],
+        [4, "fold", 0.0, "preflop", false],
+        [5, "all_in", 4250.0, "preflop", false],
+        [6, "call", 4250.0, "preflop", false],
+        [8, "fold", 0.0, "preflop", false],
+        [9, "all_in", 3651.0, "preflop", false]
+      ],
+      "pots": [
+        {
+          "amount": 11403.0,
+          "eligibleSeats": [5, 6, 9]
+        },
+        {
+          "amount": 1198.0,
+          "eligibleSeats": [5, 6]
+        }
+      ],
+      "winners": [[6, 12601.0]],
+      "recorded": {
+        "equityBySeat": {
+          "5": 0.24066108494223892,
+          "6": 0.44703799299728453,
+          "9": 0.34511127938831526
+        },
+        "evReturnedBeforeTheFix": {
+          "5": 3032.57,
+          "6": 5633.13,
+          "9": 4142.37
+        }
+      }
+    },
+    {
+      "hand": "0a8d38e3",
+      "why": "short all-in before the flop, two more on the flop, side pot, uncalled bet returned",
+      "variant": "nlh",
+      "tournament": true,
+      "progressiveBounty": false,
+      "bigBlind": 400.0,
+      "buttonSeat": 8,
+      "rake": 0.0,
+      "jackpotFee": 0.0,
+      "board": ["Kh", "3h", "7c", "4s", "4d"],
+      "boardCardsAtAllIn": 3,
+      "dealtSeats": [2, 3, 4, 5, 6, 7, 8, 9],
+      "seats": [
+        {
+          "seat": 2,
+          "cards": ["7h", "8h"],
+          "invested": 5587.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 5,
+          "cards": ["Ts", "Qc"],
+          "invested": 2410.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 7,
+          "cards": ["9d", "9h"],
+          "invested": 5187.0,
+          "returned": 13384.0
+        },
+        {
+          "seat": 9,
+          "cards": ["8c", "Ah"],
+          "invested": 200.0,
+          "returned": 0.0
+        }
+      ],
+      "actions": [
+        [2, "bb", 400.0, "preflop", false],
+        [2, "ante", 400.0, "preflop", true],
+        [9, "sb", 200.0, "preflop", false],
+        [3, "fold", 0.0, "preflop", false],
+        [4, "fold", 0.0, "preflop", false],
+        [5, "all_in", 2410.0, "preflop", false],
+        [6, "fold", 0.0, "preflop", false],
+        [7, "call", 2410.0, "preflop", false],
+        [8, "fold", 0.0, "preflop", false],
+        [9, "fold", 0.0, "preflop", false],
+        [2, "call", 2010.0, "preflop", false],
+        [2, "all_in", 3257.0, "flop", false],
+        [7, "all_in", 2777.0, "flop", false],
+        [2, "return", 480.0, "flop", false]
+      ],
+      "pots": [
+        {
+          "amount": 7830.0,
+          "eligibleSeats": [2, 5, 7]
+        },
+        {
+          "amount": 5554.0,
+          "eligibleSeats": [2, 7]
+        }
+      ],
+      "winners": [[7, 13384.0]],
+      "recorded": {
+        "equityBySeat": {
+          "2": 0.45625692137320045,
+          "5": 0.12956810631229235,
+          "7": 0.4679422513386019
+        },
+        "evReturnedBeforeTheFix": {
+          "2": 6106.54,
+          "5": 962.69,
+          "7": 6075.76
+        }
+      }
+    },
+    {
+      "hand": "0bbb771c",
+      "why": "four all-in before the flop, three pots, the big blind shortest",
+      "variant": "nlh",
+      "tournament": true,
+      "progressiveBounty": false,
+      "bigBlind": 800.0,
+      "buttonSeat": 2,
+      "rake": 0.0,
+      "jackpotFee": 0.0,
+      "board": ["2d", "4c", "9s", "5s", "4d"],
+      "boardCardsAtAllIn": 0,
+      "dealtSeats": [1, 2, 3, 4, 5, 7, 8, 9],
+      "seats": [
+        {
+          "seat": 3,
+          "cards": ["Qd", "Ad"],
+          "invested": 7418.0,
+          "returned": 4036.0
+        },
+        {
+          "seat": 4,
+          "cards": ["7d", "4s"],
+          "invested": 5000.0,
+          "returned": 17600.0
+        },
+        {
+          "seat": 5,
+          "cards": ["Kc", "Kd"],
+          "invested": 5400.0,
+          "returned": 3600.0
+        },
+        {
+          "seat": 8,
+          "cards": ["Ac", "Js"],
+          "invested": 7418.0,
+          "returned": 0.0
+        }
+      ],
+      "actions": [
+        [3, "sb", 400.0, "preflop", false],
+        [4, "bb", 800.0, "preflop", false],
+        [4, "ante", 800.0, "preflop", true],
+        [5, "all_in", 5400.0, "preflop", false],
+        [7, "fold", 0.0, "preflop", false],
+        [8, "call", 5400.0, "preflop", false],
+        [9, "fold", 0.0, "preflop", false],
+        [1, "fold", 0.0, "preflop", false],
+        [2, "fold", 0.0, "preflop", false],
+        [3, "all_in", 7418.0, "preflop", false],
+        [4, "all_in", 4200.0, "preflop", false],
+        [8, "call", 2018.0, "preflop", false]
+      ],
+      "pots": [
+        {
+          "amount": 17600.0,
+          "eligibleSeats": [3, 4, 5, 8]
+        },
+        {
+          "amount": 3600.0,
+          "eligibleSeats": [3, 5, 8]
+        },
+        {
+          "amount": 4036.0,
+          "eligibleSeats": [3, 8]
+        }
+      ],
+      "winners": [
+        [4, 17600.0],
+        [5, 3600.0],
+        [3, 4036.0]
+      ],
+      "recorded": {
+        "equityBySeat": {
+          "3": 0.2837760752812462,
+          "4": 0.15189114628989842,
+          "5": 0.5779327279710603,
+          "8": 0.1247887524330991
+        },
+        "evReturnedBeforeTheFix": {
+          "3": 7161.37,
+          "4": 3037.82,
+          "5": 12252.17,
+          "8": 3149.17
+        }
+      }
+    },
+    {
+      "hand": "1022b1e0",
+      "why": "turn all-in against the big blind, uncalled bet returned",
+      "variant": "nlh",
+      "tournament": true,
+      "progressiveBounty": false,
+      "bigBlind": 500.0,
+      "buttonSeat": 7,
+      "rake": 0.0,
+      "jackpotFee": 0.0,
+      "board": ["7h", "6d", "Td", "6s", "Qd"],
+      "boardCardsAtAllIn": 4,
+      "dealtSeats": [1, 2, 3, 4, 6, 7, 8, 9],
+      "seats": [
+        {
+          "seat": 4,
+          "cards": ["Ac", "Tc"],
+          "invested": 7457.0,
+          "returned": 15664.0
+        },
+        {
+          "seat": 8,
+          "cards": ["Kc", "Jd"],
+          "invested": 250.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 9,
+          "cards": ["Th", "3h"],
+          "invested": 7957.0,
+          "returned": 0.0
+        }
+      ],
+      "actions": [
+        [8, "sb", 250.0, "preflop", false],
+        [9, "bb", 500.0, "preflop", false],
+        [9, "ante", 500.0, "preflop", true],
+        [1, "fold", 0.0, "preflop", false],
+        [2, "fold", 0.0, "preflop", false],
+        [3, "fold", 0.0, "preflop", false],
+        [4, "raise", 1100.0, "preflop", false],
+        [6, "fold", 0.0, "preflop", false],
+        [7, "fold", 0.0, "preflop", false],
+        [8, "fold", 0.0, "preflop", false],
+        [9, "call", 600.0, "preflop", false],
+        [9, "check", 0.0, "flop", false],
+        [4, "bet", 1777.0, "flop", false],
+        [9, "call", 1777.0, "flop", false],
+        [9, "all_in", 8257.0, "turn", false],
+        [4, "all_in", 4580.0, "turn", false],
+        [9, "return", 3677.0, "turn", false]
+      ],
+      "pots": [
+        {
+          "amount": 15664.0,
+          "eligibleSeats": [4, 9]
+        }
+      ],
+      "winners": [[4, 15664.0]],
+      "recorded": {
+        "equityBySeat": {
+          "4": 0.9659090909090909,
+          "9": 0.03409090909090909
+        },
+        "evReturnedBeforeTheFix": {
+          "4": 14647.05,
+          "9": 534.0
+        }
+      }
+    },
+    {
+      "hand": "10e36235",
+      "why": "cash Omaha (six cards) with a big-blind ante, raked",
+      "variant": "plo6",
+      "tournament": false,
+      "progressiveBounty": false,
+      "bigBlind": 0.25,
+      "buttonSeat": 6,
+      "rake": 0.62,
+      "jackpotFee": 0.0,
+      "board": ["6s", "5h", "As", "9c", "Th"],
+      "boardCardsAtAllIn": 4,
+      "dealtSeats": [1, 2, 3, 4, 5, 6],
+      "seats": [
+        {
+          "seat": 1,
+          "cards": ["2c", "5d", "4c", "7d", "4s", "2d"],
+          "invested": 0.1,
+          "returned": 0.0
+        },
+        {
+          "seat": 2,
+          "cards": ["5s", "Qh", "Kh", "Ad", "Qd", "9s"],
+          "invested": 44.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 4,
+          "cards": ["7h", "6d", "4d", "8s", "4h", "Ks"],
+          "invested": 0.25,
+          "returned": 0.0
+        },
+        {
+          "seat": 5,
+          "cards": ["Ac", "Kc", "Qc", "Ts", "Qs", "3s"],
+          "invested": 43.75,
+          "returned": 88.83
+        },
+        {
+          "seat": 6,
+          "cards": ["2h", "3c", "8d", "Td", "7s", "Jd"],
+          "invested": 1.35,
+          "returned": 0.0
+        }
+      ],
+      "actions": [
+        [1, "sb", 0.1, "preflop", false],
+        [2, "bb", 0.25, "preflop", false],
+        [2, "ante", 0.25, "preflop", true],
+        [3, "fold", 0.0, "preflop", false],
+        [4, "call", 0.25, "preflop", false],
+        [5, "raise", 1.35, "preflop", false],
+        [6, "call", 1.35, "preflop", false],
+        [1, "fold", 0.0, "preflop", false],
+        [2, "raise", 6.0, "preflop", false],
+        [4, "fold", 0.0, "preflop", false],
+        [5, "call", 4.65, "preflop", false],
+        [6, "fold", 0.0, "preflop", false],
+        [2, "bet", 5.81, "flop", false],
+        [5, "call", 5.81, "flop", false],
+        [2, "check", 0.0, "turn", false],
+        [5, "bet", 21.58, "turn", false],
+        [2, "all_in", 31.94, "turn", false],
+        [5, "call", 10.36, "turn", false]
+      ],
+      "pots": [
+        {
+          "amount": 89.45,
+          "eligibleSeats": [2, 5]
+        }
+      ],
+      "winners": [[5, 88.83]],
+      "recorded": {
+        "equityBySeat": {
+          "2": 0.7361111111111112,
+          "5": 0.2638888888888889
+        },
+        "evReturnedBeforeTheFix": {
+          "2": 65.39,
+          "5": 23.38
+        }
+      }
+    },
+    {
+      "hand": "2b6413d9",
+      "why": "control: cash Hold'em, no dead money, raked with a jackpot fee",
+      "variant": "nlh",
+      "tournament": false,
+      "progressiveBounty": false,
+      "bigBlind": 0.1,
+      "buttonSeat": 5,
+      "rake": 0.25,
+      "jackpotFee": 0.06,
+      "board": ["9c", "7s", "8c", "9h", "2s"],
+      "boardCardsAtAllIn": 3,
+      "dealtSeats": [1, 3, 5, 6, 8, 9],
+      "seats": [
+        {
+          "seat": 3,
+          "cards": ["6c", "7c"],
+          "invested": 10.18,
+          "returned": 0.0
+        },
+        {
+          "seat": 6,
+          "cards": ["Ad", "3s"],
+          "invested": 0.05,
+          "returned": 0.0
+        },
+        {
+          "seat": 8,
+          "cards": ["Tc", "Jd"],
+          "invested": 10.18,
+          "returned": 20.1
+        }
+      ],
+      "actions": [
+        [6, "sb", 0.05, "preflop", false],
+        [8, "bb", 0.1, "preflop", false],
+        [9, "fold", 0.0, "preflop", false],
+        [1, "fold", 0.0, "preflop", false],
+        [3, "raise", 0.31, "preflop", false],
+        [5, "fold", 0.0, "preflop", false],
+        [6, "fold", 0.0, "preflop", false],
+        [8, "raise", 1.26, "preflop", false],
+        [3, "call", 0.95, "preflop", false],
+        [8, "bet", 1.52, "flop", false],
+        [3, "all_in", 15.11, "flop", false],
+        [8, "all_in", 8.92, "flop", false],
+        [3, "return", 6.19, "flop", false]
+      ],
+      "pots": [
+        {
+          "amount": 20.41,
+          "eligibleSeats": [3, 8]
+        }
+      ],
+      "winners": [[8, 20.1]],
+      "recorded": {
+        "equityBySeat": {
+          "3": 0.3373737373737374,
+          "8": 0.6626262626262627
+        },
+        "evReturnedBeforeTheFix": {
+          "3": 6.78,
+          "8": 13.32
+        }
+      }
+    },
+    {
+      "hand": "41cac73f",
+      "why": "cash Omaha (six cards) flop all-in with a big-blind ante",
+      "variant": "plo6",
+      "tournament": false,
+      "progressiveBounty": false,
+      "bigBlind": 0.25,
+      "buttonSeat": 1,
+      "rake": 0.62,
+      "jackpotFee": 0.0,
+      "board": ["Kd", "Qh", "4d", "3c", "Js"],
+      "boardCardsAtAllIn": 3,
+      "dealtSeats": [1, 2, 4, 5, 6],
+      "seats": [
+        {
+          "seat": 1,
+          "cards": ["Ad", "3h", "5s", "Qs", "4h", "Jd"],
+          "invested": 7.25,
+          "returned": 0.0
+        },
+        {
+          "seat": 2,
+          "cards": ["6s", "8h", "5c", "2d", "8d", "Jh"],
+          "invested": 1.1,
+          "returned": 0.0
+        },
+        {
+          "seat": 4,
+          "cards": ["6d", "Ac", "7d", "Kh", "Ks", "3s"],
+          "invested": 7.5,
+          "returned": 15.23
+        }
+      ],
+      "actions": [
+        [2, "sb", 0.1, "preflop", false],
+        [4, "bb", 0.25, "preflop", false],
+        [4, "ante", 0.25, "preflop", true],
+        [5, "fold", 0.0, "preflop", false],
+        [6, "fold", 0.0, "preflop", false],
+        [1, "raise", 1.1, "preflop", false],
+        [2, "call", 1.0, "preflop", false],
+        [4, "raise", 4.65, "preflop", false],
+        [1, "call", 3.55, "preflop", false],
+        [2, "fold", 0.0, "preflop", false],
+        [4, "all_in", 2.6, "flop", false],
+        [1, "call", 2.6, "flop", false]
+      ],
+      "pots": [
+        {
+          "amount": 15.85,
+          "eligibleSeats": [1, 4]
+        }
+      ],
+      "winners": [[4, 15.23]],
+      "recorded": {
+        "equityBySeat": {
+          "1": 0.4114114114114114,
+          "4": 0.5885885885885885
+        },
+        "evReturnedBeforeTheFix": {
+          "1": 6.17,
+          "4": 8.96
+        }
+      }
+    },
+    {
+      "hand": "5ca9c30a",
+      "why": "tournament hand with a dead small blind",
+      "variant": "nlh",
+      "tournament": true,
+      "progressiveBounty": false,
+      "bigBlind": 1000.0,
+      "buttonSeat": 3,
+      "rake": 0.0,
+      "jackpotFee": 0.0,
+      "board": ["5d", "Kd", "Ah", "Tc", "2h"],
+      "boardCardsAtAllIn": 0,
+      "dealtSeats": [1, 2, 3, 5, 6, 8, 9],
+      "seats": [
+        {
+          "seat": 3,
+          "cards": ["Qh", "7d"],
+          "invested": 6437.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 5,
+          "cards": ["As", "9s"],
+          "invested": 7437.0,
+          "returned": 13874.0
+        }
+      ],
+      "actions": [
+        [5, "bb", 1000.0, "preflop", false],
+        [5, "ante", 1000.0, "preflop", true],
+        [6, "fold", 0.0, "preflop", false],
+        [8, "fold", 0.0, "preflop", false],
+        [9, "fold", 0.0, "preflop", false],
+        [1, "fold", 0.0, "preflop", false],
+        [2, "fold", 0.0, "preflop", false],
+        [3, "all_in", 6437.0, "preflop", false],
+        [5, "call", 5437.0, "preflop", false]
+      ],
+      "pots": [
+        {
+          "amount": 13874.0,
+          "eligibleSeats": [3, 5]
+        }
+      ],
+      "winners": [[5, 13874.0]],
+      "recorded": {
+        "equityBySeat": {
+          "3": 0.3412594959773499,
+          "5": 0.6587405040226502
+        },
+        "evReturnedBeforeTheFix": {
+          "3": 4393.37,
+          "5": 9139.37
+        }
+      }
+    },
+    {
+      "hand": "77d32049",
+      "why": "control: cash Omaha (four cards), no dead money",
+      "variant": "plo4",
+      "tournament": false,
+      "progressiveBounty": false,
+      "bigBlind": 0.5,
+      "buttonSeat": 4,
+      "rake": 1.25,
+      "jackpotFee": 0.3,
+      "board": ["Kh", "4c", "Kc", "5d", "6c"],
+      "boardCardsAtAllIn": 4,
+      "dealtSeats": [2, 3, 4, 5],
+      "seats": [
+        {
+          "seat": 2,
+          "cards": ["Jd", "Ts", "As", "2d"],
+          "invested": 25.83,
+          "returned": 0.0
+        },
+        {
+          "seat": 3,
+          "cards": ["Td", "Qc", "Ac", "5s"],
+          "invested": 25.83,
+          "returned": 50.36
+        },
+        {
+          "seat": 5,
+          "cards": ["Ad", "5c", "8h", "Js"],
+          "invested": 0.25,
+          "returned": 0.0
+        }
+      ],
+      "actions": [
+        [2, "bb", 0.5, "preflop", false],
+        [5, "sb", 0.25, "preflop", false],
+        [3, "raise", 1.75, "preflop", false],
+        [4, "fold", 0.0, "preflop", false],
+        [5, "fold", 0.0, "preflop", false],
+        [2, "raise", 5.5, "preflop", false],
+        [3, "call", 3.75, "preflop", false],
+        [2, "bet", 9.23, "flop", false],
+        [3, "call", 9.23, "flop", false],
+        [2, "all_in", 11.1, "turn", false],
+        [3, "call", 11.1, "turn", false]
+      ],
+      "pots": [
+        {
+          "amount": 51.91,
+          "eligibleSeats": [2, 3]
+        }
+      ],
+      "winners": [[3, 50.36]],
+      "recorded": {
+        "equityBySeat": {
+          "2": 0.1375,
+          "3": 0.8625
+        },
+        "evReturnedBeforeTheFix": {
+          "2": 6.92,
+          "3": 43.44
+        }
+      }
+    },
+    {
+      "hand": "b55801a5",
+      "why": "short stack against a covering stack, the big blind folded",
+      "variant": "nlh",
+      "tournament": true,
+      "progressiveBounty": false,
+      "bigBlind": 1000.0,
+      "buttonSeat": 2,
+      "rake": 0.0,
+      "jackpotFee": 0.0,
+      "board": ["Ts", "5d", "9s", "Jh", "7s"],
+      "boardCardsAtAllIn": 3,
+      "dealtSeats": [2, 3, 4, 5, 6, 8, 9],
+      "seats": [
+        {
+          "seat": 2,
+          "cards": ["3h", "7d"],
+          "invested": 1000.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 3,
+          "cards": ["Js", "4c"],
+          "invested": 1000.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 4,
+          "cards": ["2h", "Qh"],
+          "invested": 2000.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 5,
+          "cards": ["6d", "6c"],
+          "invested": 801.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 8,
+          "cards": ["6h", "Th"],
+          "invested": 1000.0,
+          "returned": 5801.0
+        }
+      ],
+      "actions": [
+        [3, "sb", 500.0, "preflop", false],
+        [4, "bb", 1000.0, "preflop", false],
+        [4, "ante", 1000.0, "preflop", true],
+        [5, "all_in", 801.0, "preflop", false],
+        [6, "fold", 0.0, "preflop", false],
+        [8, "call", 1000.0, "preflop", false],
+        [9, "fold", 0.0, "preflop", false],
+        [2, "call", 1000.0, "preflop", false],
+        [3, "call", 500.0, "preflop", false],
+        [4, "check", 0.0, "preflop", false],
+        [3, "check", 0.0, "flop", false],
+        [4, "check", 0.0, "flop", false],
+        [8, "bet", 2738.0, "flop", false],
+        [2, "fold", 0.0, "flop", false],
+        [3, "fold", 0.0, "flop", false],
+        [4, "fold", 0.0, "flop", false],
+        [8, "return", 2738.0, "flop", false]
+      ],
+      "pots": [
+        {
+          "amount": 5005.0,
+          "eligibleSeats": [5, 8]
+        },
+        {
+          "amount": 796.0,
+          "eligibleSeats": [8]
+        }
+      ],
+      "winners": [[8, 5801.0]],
+      "recorded": {
+        "equityBySeat": {
+          "5": 0.050505050505050504,
+          "8": 0.9564251374284138
+        },
+        "evReturnedBeforeTheFix": {
+          "5": 202.27,
+          "8": 4591.8
+        }
+      }
+    },
+    {
+      "hand": "c440730b",
+      "why": "cash Omaha, run three times after a turn all-in, raked",
+      "variant": "plo6",
+      "tournament": false,
+      "progressiveBounty": false,
+      "bigBlind": 0.25,
+      "buttonSeat": 1,
+      "rake": 0.62,
+      "jackpotFee": 0.0,
+      "board": ["Qs", "9s", "5d", "3d", "2s"],
+      "boardCardsAtAllIn": 4,
+      "dealtSeats": [1, 2, 3, 4, 6],
+      "seats": [
+        {
+          "seat": 1,
+          "cards": ["As", "5s", "Kh", "Th", "7d", "8d"],
+          "invested": 20.14,
+          "returned": 17.43
+        },
+        {
+          "seat": 2,
+          "cards": ["3c", "8s", "6c", "Ks", "7c", "Kd"],
+          "invested": 0.1,
+          "returned": 0.0
+        },
+        {
+          "seat": 3,
+          "cards": ["Js", "6d", "Jc", "Td", "9c", "6s"],
+          "invested": 20.39,
+          "returned": 34.85
+        },
+        {
+          "seat": 4,
+          "cards": ["7s", "Ah", "Ts", "8h", "Tc", "5h"],
+          "invested": 11.17,
+          "returned": 0.0
+        },
+        {
+          "seat": 6,
+          "cards": ["Qc", "Kc", "2h", "6h", "2c", "Ac"],
+          "invested": 1.1,
+          "returned": 0.0
+        }
+      ],
+      "actions": [
+        [2, "sb", 0.1, "preflop", false],
+        [3, "bb", 0.25, "preflop", false],
+        [3, "ante", 0.25, "preflop", true],
+        [4, "raise", 1.1, "preflop", false],
+        [6, "call", 1.1, "preflop", false],
+        [1, "raise", 5.0, "preflop", false],
+        [2, "fold", 0.0, "preflop", false],
+        [3, "call", 4.75, "preflop", false],
+        [4, "call", 3.9, "preflop", false],
+        [6, "fold", 0.0, "preflop", false],
+        [3, "check", 0.0, "flop", false],
+        [4, "check", 0.0, "flop", false],
+        [1, "bet", 6.17, "flop", false],
+        [3, "call", 6.17, "flop", false],
+        [4, "call", 6.17, "flop", false],
+        [3, "check", 0.0, "turn", false],
+        [4, "check", 0.0, "turn", false],
+        [1, "all_in", 8.97, "turn", false],
+        [3, "call", 8.97, "turn", false],
+        [4, "fold", 0.0, "turn", false]
+      ],
+      "pots": [
+        {
+          "amount": 52.9,
+          "eligibleSeats": [1, 3]
+        }
+      ],
+      "winners": [
+        [1, 17.43],
+        [3, 34.85]
+      ],
+      "recorded": {
+        "equityBySeat": {
+          "1": 0.4444444444444444,
+          "3": 0.5555555555555556
+        },
+        "evReturnedBeforeTheFix": {
+          "1": 23.13,
+          "3": 29.04
+        }
+      },
+      "runItBoards": [
+        ["Qs", "9s", "5d", "3d", "4c"],
+        ["Qs", "9s", "5d", "3d", "8c"]
+      ]
+    },
+    {
+      "hand": "e5c3a6f8",
+      "why": "progressive-bounty tournament: the bounty is no part of the pot or of this number",
+      "variant": "nlh",
+      "tournament": true,
+      "progressiveBounty": true,
+      "bigBlind": 4000.0,
+      "buttonSeat": 6,
+      "rake": 0.0,
+      "jackpotFee": 0.0,
+      "board": ["2h", "7h", "As", "Kc", "5h"],
+      "boardCardsAtAllIn": 3,
+      "dealtSeats": [1, 2, 3, 4, 5, 8, 9],
+      "seats": [
+        {
+          "seat": 5,
+          "cards": ["Ac", "9s"],
+          "invested": 15623.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 8,
+          "cards": ["4d", "5c"],
+          "invested": 15623.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 9,
+          "cards": ["2d", "Ad"],
+          "invested": 19623.0,
+          "returned": 50869.0
+        }
+      ],
+      "actions": [
+        [8, "sb", 2000.0, "preflop", false],
+        [9, "bb", 4000.0, "preflop", false],
+        [9, "ante", 4000.0, "preflop", true],
+        [1, "fold", 0.0, "preflop", false],
+        [2, "fold", 0.0, "preflop", false],
+        [3, "fold", 0.0, "preflop", false],
+        [4, "fold", 0.0, "preflop", false],
+        [5, "all_in", 15623.0, "preflop", false],
+        [8, "call", 13623.0, "preflop", false],
+        [9, "call", 11623.0, "preflop", false],
+        [8, "check", 0.0, "flop", false],
+        [9, "bet", 27775.0, "flop", false],
+        [8, "fold", 0.0, "flop", false],
+        [9, "return", 27775.0, "flop", false]
+      ],
+      "pots": [
+        {
+          "amount": 50869.0,
+          "eligibleSeats": [5, 9]
+        }
+      ],
+      "winners": [[9, 50869.0]],
+      "recorded": {
+        "equityBySeat": {
+          "5": 0.2676767676767677,
+          "9": 0.7323232323232324
+        },
+        "evReturnedBeforeTheFix": {
+          "5": 12545.74,
+          "9": 37252.55
+        }
+      }
+    },
+    {
+      "hand": "f454cea7",
+      "why": "flop all-in, the big blind (ante paid) folded",
+      "variant": "nlh",
+      "tournament": true,
+      "progressiveBounty": false,
+      "bigBlind": 600.0,
+      "buttonSeat": 1,
+      "rake": 0.0,
+      "jackpotFee": 0.0,
+      "board": ["5c", "Qh", "Ac", "Ts", "9d"],
+      "boardCardsAtAllIn": 3,
+      "dealtSeats": [1, 2, 3, 4, 5, 6, 8, 9],
+      "seats": [
+        {
+          "seat": 2,
+          "cards": ["Ad", "8c"],
+          "invested": 1170.0,
+          "returned": 6450.0
+        },
+        {
+          "seat": 3,
+          "cards": ["Td", "Qd"],
+          "invested": 1770.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 5,
+          "cards": ["4h", "5s"],
+          "invested": 1170.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 6,
+          "cards": ["7h", "Qs"],
+          "invested": 1170.0,
+          "returned": 0.0
+        },
+        {
+          "seat": 9,
+          "cards": ["6s", "6d"],
+          "invested": 1170.0,
+          "returned": 0.0
+        }
+      ],
+      "actions": [
+        [2, "sb", 300.0, "preflop", false],
+        [3, "bb", 600.0, "preflop", false],
+        [3, "ante", 600.0, "preflop", true],
+        [4, "fold", 0.0, "preflop", false],
+        [5, "all_in", 1170.0, "preflop", false],
+        [6, "call", 1170.0, "preflop", false],
+        [8, "fold", 0.0, "preflop", false],
+        [9, "call", 1170.0, "preflop", false],
+        [1, "fold", 0.0, "preflop", false],
+        [2, "call", 870.0, "preflop", false],
+        [3, "call", 570.0, "preflop", false],
+        [2, "bet", 1744.0, "flop", false],
+        [3, "fold", 0.0, "flop", false],
+        [6, "fold", 0.0, "flop", false],
+        [9, "fold", 0.0, "flop", false],
+        [2, "return", 1744.0, "flop", false]
+      ],
+      "pots": [
+        {
+          "amount": 6450.0,
+          "eligibleSeats": [2, 5]
+        }
+      ],
+      "winners": [[2, 6450.0]],
+      "recorded": {
+        "equityBySeat": {
+          "2": 0.8090909090909091,
+          "5": 0.19090909090909094
+        },
+        "evReturnedBeforeTheFix": {
+          "2": 4733.18,
+          "5": 1116.82
+        }
+      }
+    }
+  ]
+}

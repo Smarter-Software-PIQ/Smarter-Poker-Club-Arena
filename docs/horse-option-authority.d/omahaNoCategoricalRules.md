@@ -21,3 +21,7 @@ Off (absent or false): byte-identical. PLO6, PLO8, hold'em and tournaments: byte
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it; lane UNBLOCK's exact-replay measurements of the switchable parts are in repairs/EMERG/UNBLOCK.md)
+
+## Off Status
+
+- Off status: needs a test. The pair of omahaMathCore: graded with it, never alone. Never evaluated.
