@@ -6,10 +6,11 @@
 --      mystery_bounty_hold <= 15,000 ms Watch Parity (Item #21):
 --        * public.ca_tournament_break_resumptions (zero FK lock on public.tournaments)
 --        * smarter_private.fn_record_tournament_break_resumption(uuid, timestamptz, timestamptz)
---        * public.fn_poker_guard_arena_structure() [WATCHED GUARD, declared via
---          public.fn_ca_declare_guard_redefinition] stamping last_break_ended_at whenever
---          tournaments transitions out of on_break / break_ends_at without adding any new
---          trigger on public.tournaments
+--        * public.fn_cancelled_tournament_parent_is_immutable() (attached solely to
+--          public.tournaments via cancelled_tournament_parent_is_immutable BEFORE DELETE
+--          OR UPDATE OF ..., on_break, break_started_at, break_ends_at) stamping
+--          last_break_ended_at whenever tournaments transitions out of on_break /
+--          break_ends_at without adding any new trigger on public.tournaments
 --        * Anchored updates to public.fn_ca_hand_gap_unintended_delay(timestamptz, int),
 --          smarter_private.reliability_runbook_hand_gap_classification(uuid, boolean, jsonb, timestamptz),
 --          and public.fn_ca_felt_latency(timestamptz, timestamptz)
@@ -28,14 +29,14 @@
 --          (always recording root_cause_verified = false, never marking cause verified)
 --          invoked inside a 4.5s wall-clock-bounded install loop
 --
--- @replaces-md5: public.fn_poker_guard_arena_structure()=0bcf6105fbcabf5cb68236d67817b952
+-- @replaces-md5: public.fn_cancelled_tournament_parent_is_immutable()=cbc0fb6d644a76819d5beb4b66f05bce
 -- @replaces-md5: public.fn_ca_hand_gap_unintended_delay(timestamp with time zone,integer)=428fd32fa52ee0ffe3e54d47fd500d81
 -- @replaces-md5: smarter_private.reliability_runbook_hand_gap_classification(uuid,boolean,jsonb,timestamp with time zone)=90f67f69cce3438091c9a20f5e833fe5
 -- @replaces-md5: public.fn_ca_felt_latency(timestamp with time zone,timestamp with time zone)=3bfa9843a375cc55553323c15105613a
 -- @replaces-md5: public.fn_operational_alert_resolved_twin_closes_firing()=e3262f69f039136248e6c88438b67baa
 -- @replaces-md5: public.fn_ca_incident_resolution_reaches_the_alerts()=63475ec2c730b162d09a56bff86dc87f
 -- @replaces-md5: smarter_private.reconcile_stale_operational_alert_mirrors(integer)=844f464aa4f8cc32d49ca6d3d17ba1c3
--- @probe-exempt: public.fn_poker_guard_arena_structure trigger function returning trigger; verified via live trigger and post-image guard declaration
+-- @probe-exempt: public.fn_cancelled_tournament_parent_is_immutable trigger function returning trigger attached solely to public.tournaments
 -- @probe-exempt: public.fn_operational_alert_resolved_twin_closes_firing trigger function returning trigger on operational_alert_events
 -- @probe-exempt: public.fn_ca_incident_resolution_reaches_the_alerts trigger function returning trigger on ca_drift_incidents
 -- @probe-exempt: smarter_private.reconcile_stale_operational_alert_mirrors invoked directly inside the 4.5s-bounded install drain block below
@@ -72,71 +73,38 @@ $function$;
 REVOKE ALL ON FUNCTION smarter_private.fn_record_tournament_break_resumption(uuid, timestamptz, timestamptz)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION smarter_private.fn_record_tournament_break_resumption(uuid, timestamptz, timestamptz) TO service_role;
--- Hook existing public.fn_poker_guard_arena_structure() (already attached to
--- public.tournaments via poker_arena_tournament_guard) so zero DDL lock is taken
--- on public.tournaments, then declare the watched-guard redefinition.
-CREATE OR REPLACE FUNCTION public.fn_poker_guard_arena_structure() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public', 'pg_temp'
-AS $$
-DECLARE v_asset text;
+-- Hook existing public.fn_cancelled_tournament_parent_is_immutable() (attached
+-- solely to public.tournaments via cancelled_tournament_parent_is_immutable
+-- BEFORE DELETE OR UPDATE OF ..., on_break, break_started_at, break_ends_at)
+-- so zero DDL lock is taken on public.tournaments and plpgsql_check types OLD/NEW
+-- exclusively against public.tournaments.
+CREATE OR REPLACE FUNCTION public.fn_cancelled_tournament_parent_is_immutable()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
 BEGIN
-  IF TG_TABLE_NAME='clubs' THEN
-    IF TG_OP='UPDATE' AND (NEW.asset,NEW.is_platform) IS DISTINCT FROM (OLD.asset,OLD.is_platform) THEN
-      RAISE EXCEPTION 'Arena Asset Is Immutable' USING ERRCODE='23514';
-    END IF;
-    IF NEW.asset='diamonds' AND auth.uid() IS NOT NULL AND coalesce(auth.jwt()->>'role','') <> 'service_role'
-       AND NOT coalesce(public.fn_is_platform_admin(),false) THEN
-      RAISE EXCEPTION 'Diamond Arena Requires Platform Operations' USING ERRCODE='42501';
-    END IF;
-    IF NEW.asset='diamonds' AND NEW.owner_id IS DISTINCT FROM '00000000-0000-0000-0000-000000000001'::uuid THEN
-      RAISE EXCEPTION 'The Diamond Arena Belongs To The System' USING ERRCODE='23514';
-    END IF;
-    RETURN NEW;
+  IF EXISTS (SELECT 1 FROM public.tournament_cancellation_receipts h
+              WHERE h.tournament_id=OLD.id) THEN
+    RAISE EXCEPTION 'receipted cancellation % is immutable',OLD.id
+      USING ERRCODE='55000';
   END IF;
-  SELECT asset INTO v_asset FROM public.clubs WHERE id=NEW.club_id;
-  IF TG_TABLE_NAME='club_members' AND TG_OP='UPDATE' AND NEW.club_id IS DISTINCT FROM OLD.club_id
-     AND EXISTS (SELECT 1 FROM public.clubs WHERE id=OLD.club_id AND asset='diamonds') THEN
-    RAISE EXCEPTION 'Diamond Participation Cannot Become A Chip Membership' USING ERRCODE='23514';
+  IF TG_OP = 'UPDATE' AND (
+       (OLD.on_break IS TRUE AND NEW.on_break IS NOT TRUE)
+       OR (OLD.break_ends_at IS NOT NULL AND NEW.break_ends_at IS NULL)
+     ) THEN
+    PERFORM smarter_private.fn_record_tournament_break_resumption(
+      NEW.id,
+      OLD.break_started_at,
+      LEAST(clock_timestamp(), COALESCE(OLD.break_ends_at, clock_timestamp()))
+    );
   END IF;
-  IF TG_TABLE_NAME IN ('tables','tournaments') THEN
-    IF TG_OP='UPDATE' AND NEW.club_id IS DISTINCT FROM OLD.club_id
-       AND (EXISTS (SELECT 1 FROM public.clubs WHERE id=OLD.club_id AND asset IS DISTINCT FROM v_asset)
-         OR (OLD.club_id IS NULL AND OLD.union_id IS NOT NULL AND v_asset='diamonds')) THEN
-      RAISE EXCEPTION 'Game Asset Is Immutable' USING ERRCODE='23514';
-    END IF;
-  END IF;
-  IF v_asset='diamonds' THEN IF TG_TABLE_NAME='club_members' THEN
-      IF TG_OP='INSERT' OR NEW.role IS DISTINCT FROM 'player' OR NEW.status IS DISTINCT FROM 'automatic'
-         OR NEW.agent_id IS NOT NULL OR NEW.parent_agent_id IS NOT NULL OR coalesce(NEW.chip_balance,0)<>0 OR coalesce(NEW.credit_limit,0)<>0
-         OR coalesce(NEW.credit_used,0)<>0 OR coalesce(NEW.promo_balance,0)<>0 OR coalesce(NEW.held_chips,0)<>0 THEN
-        RAISE EXCEPTION 'Diamond Membership Is Automatic And Has No Chip Wallet Or Hierarchy' USING ERRCODE='23514';
-      END IF;
-    ELSIF TG_TABLE_NAME='union_clubs' THEN RAISE EXCEPTION 'Diamond Arena Cannot Join A Union' USING ERRCODE='23514';
-    ELSIF auth.uid() IS NOT NULL AND coalesce(auth.jwt()->>'role','') <> 'service_role' AND NOT coalesce(public.fn_is_platform_admin(),false)
-       AND NOT (TG_OP='UPDATE' AND TG_TABLE_NAME IN ('tournaments','tables')
-                AND (to_jsonb(NEW) - public.fn_poker_diamond_play_state_columns(TG_TABLE_NAME)
-                       - ARRAY(SELECT a.attname::text FROM pg_catalog.pg_attribute a
-                                WHERE a.attrelid = TG_RELID AND a.attgenerated <> '' AND NOT a.attisdropped))
-                  = (to_jsonb(OLD) - public.fn_poker_diamond_play_state_columns(TG_TABLE_NAME)
-                       - ARRAY(SELECT a.attname::text FROM pg_catalog.pg_attribute a
-                                WHERE a.attrelid = TG_RELID AND a.attgenerated <> '' AND NOT a.attisdropped))) THEN
-      RAISE EXCEPTION 'Diamond Games Require Platform Operations' USING ERRCODE='42501';
-    ELSIF NEW.union_id IS NOT NULL THEN RAISE EXCEPTION 'Diamond Games Cannot Belong To A Union' USING ERRCODE='23514';
-    END IF;
-  END IF;
-  IF TG_TABLE_NAME = 'tournaments'
-     AND TG_OP = 'UPDATE'
-     AND ((OLD.on_break IS TRUE AND NEW.on_break IS NOT TRUE) OR (OLD.break_ends_at IS NOT NULL AND NEW.break_ends_at IS NULL)) THEN
-    PERFORM smarter_private.fn_record_tournament_break_resumption( NEW.id, COALESCE(NEW.break_started_at, OLD.break_started_at),
-      COALESCE(OLD.break_ends_at, clock_timestamp()) );
-  END IF;
-  RETURN NEW;
-END $$;
-DO $declare_arena_guard$
-BEGIN
-  IF to_regprocedure('public.fn_ca_declare_guard_redefinition(text,text)') IS NOT NULL THEN
-    PERFORM public.fn_ca_declare_guard_redefinition('fn_poker_guard_arena_structure', 'migration 20261224043100_primetime_phase7_breaks_f06_lane_alert_twins_bounty_hold');
-  END IF;
-END $declare_arena_guard$;
+  IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.fn_cancelled_tournament_parent_is_immutable()
+  FROM PUBLIC, anon, authenticated, service_role;
 -- ---------------------------------------------------------------------------
 -- 2. Items #3, #9 & #21: Post-Break Credit, Sargable Break Log & mystery_bounty_hold <= 15s
 -- ---------------------------------------------------------------------------
@@ -670,6 +638,8 @@ BEGIN
   RETURN NULL;
 END
 $function$;
+REVOKE EXECUTE ON FUNCTION public.fn_operational_alert_resolved_twin_closes_firing()
+  FROM PUBLIC, anon, authenticated;
 DO $replace_twin_trigger$
 BEGIN
   IF to_regclass('public.operational_alert_events') IS NOT NULL THEN CREATE OR REPLACE TRIGGER b_operational_alert_resolved_twin_closes_firing
@@ -738,6 +708,8 @@ EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, 
   RAISE WARNING 'fn_ca_incident_resolution_reaches_the_alerts failed: %', v_msg;
   RETURN NEW;
 END $_$;
+REVOKE EXECUTE ON FUNCTION public.fn_ca_incident_resolution_reaches_the_alerts()
+  FROM PUBLIC, anon, authenticated;
 CREATE OR REPLACE FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors( p_batch_limit integer DEFAULT 500 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog', 'public'
 AS $function$

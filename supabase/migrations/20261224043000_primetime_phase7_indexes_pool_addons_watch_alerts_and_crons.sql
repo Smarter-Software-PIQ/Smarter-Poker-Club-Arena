@@ -1,8 +1,8 @@
 -- 20261224043000_primetime_phase7_indexes_pool_addons_watch_alerts_and_crons.sql
 --
 -- Prime-Time (19:45-22:30 America/Chicago) Phase 7 Database Hardening - Part 1 (100% ordinary migration):
---   1. Eleven concurrent covering/partial indexes across watchdog, settlement, profile,
---      push_outbox, and live tables hot paths (Items #9 & #12).
+--   1. Nine concurrent covering/partial indexes across watchdog, settlement, profile,
+--      and live tables hot paths (Items #9 & #12; companion push_outbox indexes in 20261224042900).
 --   2. PostgREST schema-reload suppression during 19:45-22:30 America/Chicago when zero
 --      triggers_pgrst_reload DDL occurred since last_reloaded_at (Item #1).
 --   3. Deadlock-free deterministic paying_club_id + horse_id ordering in
@@ -44,7 +44,7 @@
 -- @probe-exempt: public.fn_prune_horse_adaptive_journal zero-arg retention worker mutating horse_adaptive_retention_activation cursor and batch payloads
 -- @probe-exempt: public.fn_cash_clusters_tick_all_uncapped cash cluster controller mutating live cluster conversions, pool slots, and balancing tables
 -- @probe-exempt: public.fn_ca_prune_operational_telemetry owner-only hourly retention deleting live cron.job_run_details, heartbeat, wake, and push_outbox rows
--- @live-proof: ((SELECT count(*) = 11 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname IN ('idx_engine_maint_thaws_v3_complete_window', 'idx_engine_maint_break_log_started_ended', 'idx_tourn_rake_settlements_settled_cover', 'idx_tourn_rake_settlements_unattributed_club', 'idx_tourn_bounty_awards_table_reserved', 'idx_tourn_bounty_awards_hand_id', 'idx_profiles_horse_active_cover', 'idx_profiles_human_vip_cover', 'idx_push_outbox_pending_delivery', 'idx_push_outbox_terminal_prune', 'idx_tables_active_live_cover') AND i.indisvalid AND i.indisready AND i.indislive) AND to_regclass('smarter_private.postgrest_pool_renew_state') IS NOT NULL AND to_regclass('smarter_private.cash_cluster_reaper_state') IS NOT NULL AND to_regclass('smarter_private.weekly_accounting_sealed_periods') IS NOT NULL AND to_regprocedure('public.fn_ca_prune_push_outbox(interval,integer)') IS NOT NULL)
+-- @live-proof: ((SELECT count(*) = 9 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname IN ('idx_engine_maint_thaws_v3_complete_window', 'idx_engine_maint_break_log_started_ended', 'idx_tourn_rake_settlements_settled_cover', 'idx_tourn_rake_settlements_unattributed_club', 'idx_tourn_bounty_awards_table_reserved', 'idx_tourn_bounty_awards_hand_id', 'idx_profiles_horse_active_cover', 'idx_profiles_human_vip_cover', 'idx_tables_active_live_cover') AND i.indisvalid AND i.indisready AND i.indislive) AND to_regclass('smarter_private.postgrest_pool_renew_state') IS NOT NULL AND to_regclass('smarter_private.cash_cluster_reaper_state') IS NOT NULL AND to_regclass('smarter_private.weekly_accounting_sealed_periods') IS NOT NULL AND to_regprocedure('public.fn_ca_prune_push_outbox(interval,integer)') IS NOT NULL)
 -- @live-proof: (SELECT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'tourney_money_conservation_deep_daily' AND schedule = '26 11 * * *' AND active))
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_engine_maint_thaws_v3_complete_window
@@ -81,15 +81,6 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_profiles_human_vip_cover
   INCLUDE (is_vip, vip_tier, vip_expires_at, lifetime_vip_since, phone_verified)
   WHERE is_horse IS DISTINCT FROM TRUE;
 
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_push_outbox_pending_delivery
-  ON public.push_outbox (next_attempt_at ASC NULLS FIRST, created_at ASC)
-  INCLUDE (id, recipient_user_id, event)
-  WHERE status = 'pending';
-
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_push_outbox_terminal_prune
-  ON public.push_outbox (created_at ASC, id ASC)
-  WHERE status IN ('sent', 'skipped');
-
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_tables_active_live_cover
   ON public.tables (status, tournament_id)
   INCLUDE (id, club_id, cluster_id, lifecycle, current_players, max_players, f06_lifecycle)
@@ -107,8 +98,7 @@ DECLARE
 BEGIN
   FOREACH v_idx IN ARRAY ARRAY[ 'idx_engine_maint_thaws_v3_complete_window', 'idx_engine_maint_break_log_started_ended',
     'idx_tourn_rake_settlements_settled_cover', 'idx_tourn_rake_settlements_unattributed_club', 'idx_tourn_bounty_awards_table_reserved',
-    'idx_tourn_bounty_awards_hand_id', 'idx_profiles_horse_active_cover', 'idx_profiles_human_vip_cover', 'idx_push_outbox_pending_delivery',
-    'idx_push_outbox_terminal_prune', 'idx_tables_active_live_cover' ] LOOP SELECT (i.indisvalid AND i.indisready AND i.indislive) INTO v_ok
+    'idx_tourn_bounty_awards_hand_id', 'idx_profiles_horse_active_cover', 'idx_profiles_human_vip_cover', 'idx_tables_active_live_cover' ] LOOP SELECT (i.indisvalid AND i.indisready AND i.indislive) INTO v_ok
       FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = v_idx;
     IF COALESCE(v_ok, false) IS NOT TRUE THEN RAISE EXCEPTION 'concurrent index public.% is missing or invalid', v_idx USING ERRCODE = '55000';
     END IF;

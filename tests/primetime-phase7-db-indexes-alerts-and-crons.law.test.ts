@@ -5,6 +5,7 @@
  *
  * Permanently guards Phase 7 Prime-Time (19:45-22:30 America/Chicago) database,
  * concurrent-index, cron, alert-mirror, and hand-gap watch hardening:
+ *   - supabase/migrations/20261224042900_primetime_phase7_push_outbox_indexes.sql
  *   - supabase/migrations/20261224043000_primetime_phase7_indexes_pool_addons_watch_alerts_and_crons.sql
  *   - supabase/migrations/20261224043100_primetime_phase7_breaks_f06_lane_alert_twins_bounty_hold.sql
  *   - scripts/ci/schema-manifest.d/primetime-phase7-db.json
@@ -24,8 +25,10 @@ import { tableSizeAndLockFindings } from '../scripts/ci/migration-table-size-and
 import { replacesMd5Pins } from '../scripts/ci/migration-stale-pins.mjs';
 
 const ROOT = resolve(__dirname, '..');
+const MIG0_NAME = '20261224042900_primetime_phase7_push_outbox_indexes.sql';
 const MIG1_NAME = '20261224043000_primetime_phase7_indexes_pool_addons_watch_alerts_and_crons.sql';
 const MIG2_NAME = '20261224043100_primetime_phase7_breaks_f06_lane_alert_twins_bounty_hold.sql';
+const MIG0_SQL = readFileSync(join(ROOT, 'supabase/migrations', MIG0_NAME), 'utf8');
 const MIG1_SQL = readFileSync(join(ROOT, 'supabase/migrations', MIG1_NAME), 'utf8');
 const MIG2_SQL = readFileSync(join(ROOT, 'supabase/migrations', MIG2_NAME), 'utf8');
 const WATCH_SCRIPT_SQL = readFileSync(
@@ -37,7 +40,12 @@ const MANIFEST = JSON.parse(
   readFileSync(join(ROOT, 'scripts/ci/schema-manifest.d/primetime-phase7-db.json'), 'utf8')
 ) as { tables: string[]; functions: string[] };
 
-const PHASE7_INDEXES = [
+const PHASE7_PUSH_OUTBOX_INDEXES = [
+  'idx_push_outbox_pending_delivery',
+  'idx_push_outbox_terminal_prune',
+] as const;
+
+const PHASE7_MAIN_INDEXES = [
   'idx_engine_maint_thaws_v3_complete_window',
   'idx_engine_maint_break_log_started_ended',
   'idx_tourn_rake_settlements_settled_cover',
@@ -46,8 +54,6 @@ const PHASE7_INDEXES = [
   'idx_tourn_bounty_awards_hand_id',
   'idx_profiles_horse_active_cover',
   'idx_profiles_human_vip_cover',
-  'idx_push_outbox_pending_delivery',
-  'idx_push_outbox_terminal_prune',
   'idx_tables_active_live_cover',
 ] as const;
 
@@ -84,8 +90,9 @@ function extractFunctionBlock(sql: string, signaturePrefix: string): string {
 }
 
 describe('Prime-Time Phase 7 ordinary migration hygiene, line budgets & CI static validators', () => {
-  it('keeps both ordinary migrations < 1,000 lines, 100% ASCII, free of hot-table DDL locks, and ending with COMMIT;', () => {
+  it('keeps all three ordinary migrations < 1,000 lines, 100% ASCII, free of hot-table DDL locks, and ending with COMMIT;', () => {
     for (const [name, sql] of [
+      [MIG0_NAME, MIG0_SQL],
       [MIG1_NAME, MIG1_SQL],
       [MIG2_NAME, MIG2_SQL],
     ] as const) {
@@ -127,13 +134,28 @@ describe('Prime-Time Phase 7 ordinary migration hygiene, line budgets & CI stati
     expect(MANIFEST.functions).toContain('fn_ca_prune_push_outbox');
   });
 
-  it('places all 11 concurrent indexes in the pre-BEGIN preamble, verifies indisvalid/indisready/indislive, and names every index in @live-proof', () => {
+  it('places all 11 concurrent indexes (2 push_outbox + 9 core) in pre-BEGIN preambles, verifies indisvalid/indisready/indislive, and names every index in @live-proof', () => {
+    const split0 = splitConcurrentPreamble(MIG0_SQL);
+    expect(split0.ok).toBe(true);
+    if (!split0.ok) throw new Error(split0.reason);
+    expect(split0.indexes.length).toBe(2);
+    const proofs0Joined = declaredProofs(MIG0_SQL).join('\n');
+    for (const idx of PHASE7_PUSH_OUTBOX_INDEXES) {
+      expect(
+        split0.indexes.some((entry: { name: string }) => entry.name === idx),
+        `MIG0 preamble missing ${idx}`
+      ).toBe(true);
+      expect(split0.body).toContain(`'${idx}'`);
+      expect(proofs0Joined).toContain(idx);
+    }
+    expect(split0.body).toContain('i.indisvalid AND i.indisready AND i.indislive');
+
     const split = splitConcurrentPreamble(MIG1_SQL);
     expect(split.ok).toBe(true);
     if (!split.ok) throw new Error(split.reason);
-    expect(split.indexes.length).toBe(11);
+    expect(split.indexes.length).toBe(9);
     const proofsJoined = declaredProofs(MIG1_SQL).join('\n');
-    for (const idx of PHASE7_INDEXES) {
+    for (const idx of PHASE7_MAIN_INDEXES) {
       expect(
         split.indexes.some((entry: { name: string }) => entry.name === idx),
         `preamble missing ${idx}`
@@ -286,11 +308,24 @@ describe('Prime-Time Phase 7 pool renewal, deterministic addons batch, stall/qui
 });
 
 describe('Prime-Time Phase 7 closed-break credit, direct-Postgres F06 lane, alert reconciliation & mystery_bounty_hold parity', () => {
-  it('hooks fn_poker_guard_arena_structure without locking tournaments, declares watched guard redefinition, and enforces mystery_bounty_hold <= 15000 ms across all 4 SQL graders', () => {
+  it('hooks fn_cancelled_tournament_parent_is_immutable without locking tournaments, closes browser EXECUTE on all definer trigger functions, and enforces mystery_bounty_hold <= 15000 ms across all 4 SQL graders', () => {
     expect(MIG2_SQL).toContain('CREATE TABLE IF NOT EXISTS public.ca_tournament_break_resumptions');
     expect(MIG2_SQL).not.toMatch(/REFERENCES\s+(?:public\.)?tournaments\b/i);
+    expect(MIG2_SQL).not.toContain('fn_poker_guard_arena_structure');
     expect(MIG2_SQL).toContain(
-      "PERFORM public.fn_ca_declare_guard_redefinition('fn_poker_guard_arena_structure'"
+      'CREATE OR REPLACE FUNCTION public.fn_cancelled_tournament_parent_is_immutable()'
+    );
+    expect(MIG2_SQL).toContain(
+      'LEAST(clock_timestamp(), COALESCE(OLD.break_ends_at, clock_timestamp()))'
+    );
+    expect(MIG2_SQL).toMatch(
+      /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.fn_cancelled_tournament_parent_is_immutable\(\)\s+FROM\s+PUBLIC,\s*anon,\s*authenticated,\s*service_role;/i
+    );
+    expect(MIG2_SQL).toMatch(
+      /REVOKE\s+EXECUTE\s+ON\s+FUNCTION\s+public\.fn_operational_alert_resolved_twin_closes_firing\(\)\s+FROM\s+PUBLIC,\s*anon,\s*authenticated;/i
+    );
+    expect(MIG2_SQL).toMatch(
+      /REVOKE\s+EXECUTE\s+ON\s+FUNCTION\s+public\.fn_ca_incident_resolution_reaches_the_alerts\(\)\s+FROM\s+PUBLIC,\s*anon,\s*authenticated;/i
     );
 
     for (const sqlText of [WATCH_SCRIPT_SQL, MIG2_SQL]) {

@@ -1092,7 +1092,7 @@ try:
     check('scripts/sql/hand-gap-unintended-delay.sql executes cleanly after 20261223151500', True)
 
     # Phase 9 (20261224043100): closed-break timestamp retention (ca_tournament_break_resumptions +
-    # fn_poker_guard_arena_structure break-exit hook), sargable break_log predicates, and
+    # fn_cancelled_tournament_parent_is_immutable break-exit hook), sargable break_log predicates, and
     # mystery_bounty_hold <= 15,000 ms watch parity across grader, runbook, felt_latency & script.
     run("""
       DO $$ BEGIN
@@ -1105,21 +1105,30 @@ try:
       CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
       CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'service_role'::text $$;
       CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{"role":"service_role"}'::jsonb $$;
-      ALTER TABLE public.tournaments ADD COLUMN IF NOT EXISTS club_id uuid;
-      ALTER TABLE public.tournaments ADD COLUMN IF NOT EXISTS union_id uuid;
-      CREATE TABLE IF NOT EXISTS public.clubs(
-        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        asset text DEFAULT 'chips',
-        is_platform boolean DEFAULT false,
-        owner_id uuid
+      CREATE TABLE IF NOT EXISTS public.tournament_cancellation_receipts(
+        tournament_id uuid PRIMARY KEY
       );
       CREATE OR REPLACE FUNCTION public.fn_is_platform_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
-      CREATE OR REPLACE FUNCTION public.fn_poker_diamond_play_state_columns(text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$ SELECT ARRAY[]::text[] $$;
-      CREATE OR REPLACE FUNCTION public.fn_poker_guard_arena_structure() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public', 'pg_temp' AS $$
-      BEGIN RETURN NEW; END $$;
-      DROP TRIGGER IF EXISTS poker_arena_tournament_guard ON public.tournaments;
-      CREATE TRIGGER poker_arena_tournament_guard BEFORE INSERT OR UPDATE ON public.tournaments
-        FOR EACH ROW EXECUTE FUNCTION public.fn_poker_guard_arena_structure();
+      CREATE OR REPLACE FUNCTION public.fn_cancelled_tournament_parent_is_immutable()
+       RETURNS trigger
+       LANGUAGE plpgsql
+       SECURITY DEFINER
+       SET search_path TO 'public'
+      AS $function$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM public.tournament_cancellation_receipts h
+                    WHERE h.tournament_id=OLD.id) THEN
+          RAISE EXCEPTION 'receipted cancellation % is immutable',OLD.id
+            USING ERRCODE='55000';
+        END IF;
+        IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+      END;
+      $function$;
+      DROP TRIGGER IF EXISTS cancelled_tournament_parent_is_immutable ON public.tournaments;
+      CREATE TRIGGER cancelled_tournament_parent_is_immutable
+        BEFORE DELETE OR UPDATE OF on_break, break_started_at, break_ends_at
+        ON public.tournaments
+        FOR EACH ROW EXECUTE FUNCTION public.fn_cancelled_tournament_parent_is_immutable();
       CREATE OR REPLACE FUNCTION smarter_private.fn_smarter_data_api_pre_request() RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
       CREATE OR REPLACE FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors(p_batch_limit integer DEFAULT 3000)
         RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN RETURN jsonb_build_object('total_resolved', 0); END $$;
