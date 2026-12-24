@@ -55,6 +55,8 @@ export interface BbjPoolSnapshot {
 }
 
 export type BbjPoolListener = (snapshot: BbjPoolSnapshot) => void;
+/** Told when a read gave no figure and none has ever been read for this club. */
+export type BbjPoolUnreadListener = () => void;
 
 /**
  * Ten seconds, and the reasoning rather than the number.
@@ -70,6 +72,7 @@ export const BBJ_POOL_POLL_MS = 10_000;
 
 interface ClubFeed {
   listeners: Set<BbjPoolListener>;
+  unread: Set<BbjPoolUnreadListener>;
   timer: ReturnType<typeof setInterval> | null;
   last: BbjPoolSnapshot;
   /** Guards against two reads in flight when a visibility change races the timer. */
@@ -84,6 +87,12 @@ function documentIsVisible(): boolean {
   return document.visibilityState !== 'hidden';
 }
 
+/** A figure already on screen stays; only a surface that has none is told. */
+function tellUnread(feed: ClubFeed): void {
+  if (feed.last.poolId !== null) return;
+  for (const listener of feed.unread) listener();
+}
+
 async function readOnce(clubId: string, feed: ClubFeed): Promise<void> {
   if (feed.reading) return;
   feed.reading = true;
@@ -93,12 +102,15 @@ async function readOnce(clubId: string, feed: ClubFeed): Promise<void> {
       /* The last known figure stays on screen. Publishing 0 here would tell
          every player at every table of this club that the jackpot is empty. */
       reportError(error, 'bbjPoolFeed.read_failed', { clubId });
+      tellUnread(feed);
       return;
     }
     const row = Array.isArray(data) ? data[0] : data;
-    if (!row) return;
-    const mainBalance = Number(row.main_balance);
-    if (!Number.isFinite(mainBalance)) return;
+    const mainBalance = Number(row?.main_balance ?? NaN);
+    if (!row || !Number.isFinite(mainBalance)) {
+      tellUnread(feed);
+      return;
+    }
     const next: BbjPoolSnapshot = {
       poolId: (row.pool_id as string) ?? feed.last.poolId,
       mainBalance,
@@ -115,6 +127,7 @@ async function readOnce(clubId: string, feed: ClubFeed): Promise<void> {
     }
   } catch (e) {
     reportError(e, 'bbjPoolFeed.read_threw', { clubId });
+    tellUnread(feed);
   } finally {
     feed.reading = false;
   }
@@ -147,7 +160,11 @@ function hookVisibility(): void {
  * exists, so a surface mounting into an already-running feed paints straight
  * away instead of showing a zero for up to ten seconds.
  */
-export function watchBbjPool(clubId: string, listener: BbjPoolListener): () => void {
+export function watchBbjPool(
+  clubId: string,
+  listener: BbjPoolListener,
+  onUnread?: BbjPoolUnreadListener
+): () => void {
   if (!clubId) return () => undefined;
   hookVisibility();
 
@@ -155,6 +172,7 @@ export function watchBbjPool(clubId: string, listener: BbjPoolListener): () => v
   if (!feed) {
     feed = {
       listeners: new Set(),
+      unread: new Set(),
       timer: null,
       last: { poolId: null, mainBalance: 0 },
       reading: false,
@@ -163,6 +181,7 @@ export function watchBbjPool(clubId: string, listener: BbjPoolListener): () => v
   }
   const owned = feed;
   owned.listeners.add(listener);
+  if (onUnread) owned.unread.add(onUnread);
 
   if (owned.last.poolId !== null) listener(owned.last);
 
@@ -173,6 +192,7 @@ export function watchBbjPool(clubId: string, listener: BbjPoolListener): () => v
 
   return () => {
     owned.listeners.delete(listener);
+    if (onUnread) owned.unread.delete(onUnread);
     if (owned.listeners.size > 0) return;
     if (owned.timer !== null) clearInterval(owned.timer);
     /* The club's row is dropped with its last listener. Keeping it would mean

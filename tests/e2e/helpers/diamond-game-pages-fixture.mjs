@@ -137,7 +137,7 @@ export function diamondGamePagesFixture() {
         };
         export default DiamondGamesService;`,
       DiamondChoiceService: `
-        import {CHOICE_MODE,ROAD_LADDERS,minePrize} from './src/utils/diamondChoiceMath';
+        import {CHOICE_MODE,ROAD_LADDERS,minePrize} from './tests/helpers/choiceLaw/diamondChoiceMath';
         import {diamondBonusMinimum} from './src/utils/diamondBonusPayout';
         const game=new URLSearchParams(location.search).get('game')==='mines'?'mines':'crossing';
         const ROAD=ROAD_LADDERS[CHOICE_MODE.crossing];

@@ -80,6 +80,14 @@ export function assertCases(report, eco = false) {
   return actual;
 }
 
+/** Did one published client serve the whole run? Decides only whether to run the cases again. */
+export const sameClient = (before, after) => {
+  for (const pin of [before, after])
+    if (!SHA.test(pin?.clientSha || '') || !ID.test(pin?.publisherRunId || ''))
+      throw new Error('Cashier provenance is incomplete.');
+  return before.clientSha === after.clientSha && before.publisherRunId === after.publisherRunId;
+};
+
 export function assertPins(before, after, cleanup, eco = false) {
   const paths = eco ? ECO_COMPONENT_PATHS : COMPONENT_PATHS;
   for (const pin of [before, after]) {
@@ -106,7 +114,7 @@ export function assertPins(before, after, cleanup, eco = false) {
     )
       throw new Error('Cashier provenance is incomplete.');
   }
-  if (before.clientSha !== after.clientSha || before.publisherRunId !== after.publisherRunId)
+  if (!sameClient(before, after))
     throw new Error('The serving client changed during the cases; no scoped verdict.');
   if (
     before.verificationSha !== after.verificationSha ||
@@ -298,6 +306,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       clientSha: before.clientSha, publisherRunId: before.publisherRunId, verificationSha: before.verificationSha, runId: before.runId }));
     console.log('The recorded ECO board case passed on the pinned live client. Owner settings proof is a separate permission-bound result.');
     if (!scope.ownerSettingsVerified) process.exitCode = 2;
+  } else if (process.argv[2] === 'same-client' && process.argv.length === 5) {
+    if (!sameClient(...process.argv.slice(3).map(readJson))) process.exitCode = 1;
   } else if (process.argv[2] === 'pin' && process.argv.length === 4) await pin(process.argv[3]);
   else if (process.argv[2] === 'assert' && process.argv.length === 7) {
     const [before, after, report, cleanup] = process.argv.slice(3).map(readJson);

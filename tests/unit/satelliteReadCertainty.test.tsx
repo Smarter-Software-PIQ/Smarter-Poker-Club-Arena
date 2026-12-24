@@ -57,6 +57,18 @@ describe('satellite reads distinguish an empty answer from no answer', () => {
       );
     }
   );
+  it('names a free satellite Free Buy, never 0 Chips', async () => {
+    mocks.from.mockImplementation((table) =>
+      query(table === 'tournaments' ? [{ ...row, buy_in_amount: 0, buy_in_fee: 0 }] : [])
+    );
+    render(
+      <SatellitesTab
+        {...({ tournament: { id: 'target', name: 'Main Event' } } as TournamentTabProps)}
+      />
+    );
+    expect(await screen.findByText('Free Buy')).toBeVisible();
+    expect(screen.queryByText('0 Chips')).toBeNull();
+  });
   it('opens the approved destination by click only even without feeders and hides retired links', async () => {
     const target = '00000000-0000-0000-0000-000000000023';
     mocks.from.mockReturnValue(query([]));

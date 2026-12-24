@@ -276,6 +276,22 @@ On the owner's Mac, also read /Users/smarter.poker/Documents/AGENTS.md and /User
 
 Follow the operating law's failure classification immediately. Repair build/test/preflight failures without waiting for a maintenance hour; reattach to an unknown owning operation; verify or recover missing proof without restarting a healthy deployed version. A cutover needs the existing durable maintenance certificate and full proof/rollback budget. Record failure, fix-ready, retry submission, admission and verification times separately. The additional certified engine recovery opportunity is a required implementation improvement, not a capability supplied by these Markdown changes. Do not extend a freeze or reduce safety reserves to force a retry.
 
+## When two publications wait
+
+Every publication ships the whole of main, so a newer one contains the older one. A waiting publication ends early, green, when a newer one that carries it is already proven: its client tests passed, its bundle is built and it still holds its place (`scripts/ci/publish-superseded-by-newer.mjs`). It looks before its tests and build, and again before it asks for the production lock. A newer one that is still testing, that failed, or that changes something the origin's own gates read ends nobody, so good work is never stranded behind a broken newest. Nothing is cancelled, and a publication already uploading always finishes.
+
+## When a live entry check fails
+
+After each publish, Post-Deploy E2E answers three questions on their own: can a player sign in, open tournament registration, and open the cashier. A real failure opens a critical row in Production Alerts (`LiveSignInCheckFailing`, `LiveRegistrationCheckFailing` or `LiveCashierCheckFailing`) and the next client publication is held before it touches the origin. A fault of the test account, a missing fixture, a release that changed mid-check or a failure that passes on a second look does neither.
+
+A hold ends in one of three ways:
+
+1. **A client fix.** In the pull request that fixes it, add an entry to `ops/live-check-fixes.json`: `{ "lane": "cashier", "id": "cashier-opens-again", "fixes": "What was broken and what this changes." }`. That publication, and everything merged after it, goes through. If the check still fails on the fixed release the hold returns, and the next fix needs its own entry.
+2. **A repair that needs no publish**, such as an installed migration. Run the check again on the live release with the protected `run-post-deploy-e2e` repository dispatch. A pass on that release or a later one resolves the row and the hold ends.
+3. **A false alarm.** Close the row in Production Alerts as fixed or historical, with the reason.
+
+Do not remove the step or add an entry for work that fixes nothing: the entry is reviewed like code. If the alert store cannot be read the publication is refused, exactly as the terms check beside it does; publish again.
+
 ## Publication timing
 
 Push ready changes, run checks, complete protected merge, build and stage as soon as their prerequisites pass, throughout the hour. Do not hold these stages until `:55`. World Hub and Club Arena client publication have no hourly gate. Only game-engine activation uses its certified maintenance window; the immutable image must be prepared beforehand, followed by immediate live identity, behavior and rollback-budget verification at cutover. Commander and shared-package delivery retain their own component rules above. See the operating law for failed-attempt recovery.

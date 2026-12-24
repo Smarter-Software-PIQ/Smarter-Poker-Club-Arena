@@ -21,7 +21,7 @@ import {
 import {
   crashCashoutFloorCents,
   crashPointFloorCents,
-  crashReturnPpm,
+  statedCrashFloorCents,
 } from '../utils/diamondGamesFairness';
 import { CHOICE_MODE } from '../utils/diamondChoiceMath';
 import {
@@ -132,40 +132,24 @@ export function parseBonusGuarantee(
     (g.mode ?? null) !== expectedMode ||
     g.plinko_table !== table ||
     (sealedWithFloor && g.paid_diamonds !== undefined && g.paid_diamonds !== paid) ||
-    (game === 'crash' &&
-      version === 6 &&
-      (g.crash_floor_cents !== crashPointFloorCents(version) || g.crash_return_ppm != null)) ||
-    // Contract 7 states the floor and return its start will seal, from this
-    // award's own stake, minimum and wheel guarantee; they are the mirror's.
+    (game === 'crash' && version === 6 && g.crash_floor_cents !== crashPointFloorCents(version)) ||
+    // Contract 7 states the floor its start will seal, held to this award's own
+    // stake, minimum and wheel guarantee. A return, if one is stated, is the club's
+    // own number and is not read here.
     (game === 'crash' &&
       version >= 7 &&
-      (g.crash_floor_cents !==
-        crashPointFloorCents(version, {
-          betChips,
-          minimumPayoutChips: floor,
-          guaranteeChips: earnedWheelMinimum({
-            ...g,
-            bonus: { base_diamonds: award.base_diamonds },
-          }),
-        }) ||
-        (g.crash_return_ppm != null &&
-          g.crash_return_ppm !==
-            crashReturnPpm(
-              betChips,
-              floor,
-              version,
-              earnedWheelMinimum({ ...g, bonus: { base_diamonds: award.base_diamonds } })
-            )))) ||
+      statedCrashFloorCents(g.crash_floor_cents, {
+        betChips,
+        minimumPayoutChips: floor,
+        guaranteeChips: earnedWheelMinimum({
+          ...g,
+          bonus: { base_diamonds: award.base_diamonds },
+        }),
+      }) === null) ||
     (sealedWithFloor &&
       game === 'crash' &&
       g.cashout_floor_cents !== undefined &&
-      g.cashout_floor_cents !== crashCashoutFloorCents(version)) ||
-    // Contract 5 states the return the start will seal (Dan, 2026-10-12: a 2.9x
-    // average); it is the mirror's, from the same stake and floor, or refused.
-    (game === 'crash' &&
-      version === 5 &&
-      g.crash_return_ppm != null &&
-      g.crash_return_ppm !== crashReturnPpm(betChips, floor, version))
+      g.cashout_floor_cents !== crashCashoutFloorCents(version))
   )
     throw new Error('The Award Guarantee Could Not Be Quoted');
   return {

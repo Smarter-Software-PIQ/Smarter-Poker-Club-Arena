@@ -10,7 +10,7 @@ import {
   type BonusStart,
 } from '../../src/services/DiamondBonusService';
 import { parseChoiceRound } from '../../src/services/DiamondChoiceService';
-import { verifyChoiceRound } from '../../src/utils/diamondChoiceMath';
+import { verifyChoiceRound } from '../helpers/choiceLaw/diamondChoiceMath';
 import { pendingBonus } from '../../src/services/diamondBonusRecovery';
 import { sealedChipPrize } from '../../src/utils/sealedChipPrize';
 const rpc = vi.hoisted(() => vi.fn());

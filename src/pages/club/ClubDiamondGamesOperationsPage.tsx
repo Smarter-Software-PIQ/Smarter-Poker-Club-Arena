@@ -324,6 +324,7 @@ export default function ClubDiamondGamesOperationsPage() {
 
   const cfg = metrics?.config;
   const pool = metrics?.pool;
+  const designed = game === 'crash' ? null : designedReturn(game, metrics?.tables);
   const enabled = Boolean(cfg?.enabled) && metrics?.owner_agreed === true;
   const word = GAME_WORD[game];
   const hostWord = metrics?.host_kind === 'union' ? 'Union' : 'Club';
@@ -425,7 +426,9 @@ export default function ClubDiamondGamesOperationsPage() {
             meta={
               game === 'crash'
                 ? 'Return Depends On Cash-Out Target'
-                : `Built To Pay ${pct(designedReturn(game, metrics?.tables))}`
+                : designed === null
+                  ? 'Chips Paid Out Of Chips Taken In'
+                  : `Built To Pay ${pct(designed)}`
             }
           />
           <OpsReading
@@ -522,9 +525,11 @@ export default function ClubDiamondGamesOperationsPage() {
           Paid Back Is Chips Paid Out Of Chips Taken In.{' '}
           {game === 'crash'
             ? 'Crash Returns Depend On The Cash-Out Target.'
-            : `Designed Return Is ${pct(designedReturn(game, metrics?.tables))}.`}{' '}
-          A Short Window Swings Far From It; Review Highlights Activity That Needs An Operator
-          Check. Intake And Paid Chips Come From The Settled Game Records.
+            : designed === null
+              ? ''
+              : `Designed Return Is ${pct(designed)}.`}{' '}
+          A Short Window Swings Far From The Long Run; Review Highlights Activity That Needs An
+          Operator Check. Intake And Paid Chips Come From The Settled Game Records.
         </p>
         {game === 'plinko' && metrics?.tables?.length ? (
           <OpsReadings label="Plinko Boards">
