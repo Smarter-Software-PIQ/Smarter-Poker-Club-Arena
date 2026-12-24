@@ -1241,7 +1241,7 @@ describe('focus stays on the plate from street to street', () => {
  */
 /** What the page adds to a receipt once it has checked the round itself. */
 const VERDICT_SENTENCE =
-  / (Sealed Before Play \([0-9a-f]{8}\) And Verified On This Device\.|This Round Did Not Verify On This Device And Has Been Reported\.)/;
+  / (Sealed Before Play \([0-9a-f]{8}\)(?: And Checked By The Server|\. The Seal(?:, The Board|, The Roll)? And The Payout Match On This Device)\.|The Server Could Not Check This Round\. It Has Been Reported\.|This Round Did Not Match Its Seal On This Device And Has Been Reported\.)/;
 /** WebCrypto answers outside the fake game clock. Await either actual verdict
  * within the existing bounded turn budget; missing proof is an assertion failure. */
 const receiptWithVerdict = async () => {
@@ -1256,19 +1256,20 @@ const receiptWithVerdict = async () => {
 };
 describe('every choice names its chips, and every outcome has one name', () => {
   /** The crossing ladder the server deals today, so a street reads 1.45x. */
+  const LADDER = [110, 145, 185, 245, 315, 410, 535, 700, 910, 1180, 1540, 2000];
   const road = (round: Record<string, unknown>) => ({
     ...opened('crossing'),
     mode: 'road',
     minimum_payout_chips: 0.2,
+    prizes: LADDER.map((cents) => (fixtures.receipts.crossing.bet_chips * cents) / 100),
     ...round,
   });
-  /** A road roll that leaves the crossing ending exactly at this street. */
-  const ROLL = {
-    1: '140737488355327',
-    2: '105553116266495',
-    5: '52776558133247',
-    12: '4398046511103',
-  };
+  /** A proof whose road ended exactly at this street, as the server's answer says it. */
+  const endsAt = (road_end: number) => ({
+    ...fixtures.receipts.crossing.proof,
+    road_roll: '1',
+    road_end,
+  });
   const alone = () =>
     backend.awardState.mockResolvedValue({ enabled: false, award: null, gameState: null });
 
@@ -1368,7 +1369,7 @@ describe('every choice names its chips, and every outcome has one name', () => {
       status: 'lost',
       picked: [0, 1],
       payout_chips: 0.2,
-      proof: { ...fixtures.receipts.crossing.proof, road_roll: ROLL[1] },
+      proof: endsAt(1),
     }).then(
       (value) => {
         completed = true;
@@ -1389,7 +1390,7 @@ describe('every choice names its chips, and every outcome has one name', () => {
       const outcome = await pending;
       if (!outcome.ok) throw outcome.error;
       expect(outcome.value.proof).toBe(
-        'This Round Did Not Verify On This Device And Has Been Reported.'
+        'This Round Did Not Match Its Seal On This Device And Has Been Reported.'
       );
       expect(Date.now()).toBe(gameTime);
     } finally {
@@ -1408,14 +1409,14 @@ describe('every choice names its chips, and every outcome has one name', () => {
         status: 'lost',
         picked: [0, 1],
         payout_chips: 0.2,
-        proof: { ...fixtures.receipts.crossing.proof, road_roll: ROLL[1] },
+        proof: endsAt(1),
       })
     ).toEqual({
       pill: 'Hit At Street 2',
       said: 'Hit At Street 2. Your Guaranteed 0.20 Chips Are Booked.',
       eyebrow: 'Guarantee Paid',
       detail: 'Your Prize Is Booked. Hit At Street 2.',
-      proof: 'This Round Did Not Verify On This Device And Has Been Reported.',
+      proof: 'This Round Did Not Match Its Seal On This Device And Has Been Reported.',
     });
   });
 
@@ -1440,7 +1441,7 @@ describe('every choice names its chips, and every outcome has one name', () => {
       status: 'cashed',
       picked: [0, 1],
       payout_chips: 1.45,
-      proof: { ...fixtures.receipts.crossing.proof, road_roll: ROLL[2] },
+      proof: endsAt(2),
     });
     expect(status).toBe('Win Booked');
     expect(said).toBe('');
@@ -1457,7 +1458,7 @@ describe('every choice names its chips, and every outcome has one name', () => {
       status: 'cashed',
       picked: [0, 1],
       payout_chips: 1.45,
-      proof: { ...fixtures.receipts.crossing.proof, road_roll: ROLL[5] },
+      proof: endsAt(5),
     });
     expect(said).toBe('');
     expect(detail).toBe(
@@ -1474,7 +1475,7 @@ describe('every choice names its chips, and every outcome has one name', () => {
       picked: Array.from({ length: 12 }, (_, i) => i),
       payout_chips: 20,
       max_steps: 12,
-      proof: { ...fixtures.receipts.crossing.proof, road_roll: ROLL[12] },
+      proof: endsAt(12),
     });
     expect(said).toBe('');
     // Twenty times the stake: the shared receipt calls it a Big Win (src/utils/bigWin.ts).
@@ -1658,7 +1659,7 @@ describe('the scene owns the sound and the buzz', () => {
  * blocks on it and nobody is asked to check anything.
  */
 describe('every finished round verifies itself', () => {
-  /** The real receipt from local Postgres: it verifies on all four checks. */
+  /** The real receipt from local Postgres: every check the page makes passes. */
   const sealed = fixtures.receipts.crossing;
   const panelTitle = () =>
     Array.from(document.querySelectorAll('summary')).map((node) => node.textContent);
@@ -1709,20 +1710,52 @@ describe('every finished round verifies itself', () => {
   };
 
   it('checks the round and says so on the receipt, with nothing pressed', async () => {
-    await plays({});
+    await plays({ proof: { ...sealed.proof, checked: true, road_end: sealed.max_steps } });
     const detail = await toTheReceipt();
-    expect(detail).toContain('Sealed Before Play (f6c584df) And Verified On This Device.');
+    expect(detail).toContain('Sealed Before Play (f6c584df) And Checked By The Server.');
     expect(vi.mocked(reportError)).not.toHaveBeenCalled();
     noCheckControl();
     // The panel says it too, without being opened.
     expect(panelTitle()).toContain('Round Proof · Verified');
   });
 
+  it('says only what this device checked when the answer carries no word of the server', async () => {
+    // An answer from before 2026-12-24. The page holds no ladder and no chance to check
+    // the rest with (owner rulings 2026-12-22 and 2026-12-24), so it does not say it did.
+    await plays({});
+    const detail = await toTheReceipt();
+    expect(detail).toContain(
+      'Sealed Before Play (f6c584df). The Seal, The Roll And The Payout Match On This Device.'
+    );
+    expect(detail).not.toContain('Server');
+    expect(panelTitle()).not.toContain('Round Proof · Verified');
+    expect(vi.mocked(reportError)).not.toHaveBeenCalled();
+  });
+
+  it('says so, and reports it, when the server could not check the round', async () => {
+    await plays({ proof: { ...sealed.proof, checked: false } });
+    const detail = await toTheReceipt();
+    expect(detail).toContain('The Server Could Not Check This Round. It Has Been Reported.');
+    expect(detail).not.toContain('Match On This Device');
+    expect(panelTitle()).not.toContain('Round Proof · Verified');
+    expect(
+      vi
+        .mocked(reportError)
+        .mock.calls.some(
+          ([error, where]) =>
+            where === 'DiamondChoicePage.autoVerify' &&
+            String((error as Error).message).includes('"server":false')
+        )
+    ).toBe(true);
+  });
+
   it('reports a round that does not verify, and never calls it verified', async () => {
     await plays({ payout_chips: 99 });
     const detail = await toTheReceipt();
-    expect(detail).toContain('This Round Did Not Verify On This Device And Has Been Reported.');
-    expect(detail).not.toContain('Verified On This Device');
+    expect(detail).toContain(
+      'This Round Did Not Match Its Seal On This Device And Has Been Reported.'
+    );
+    expect(detail).not.toContain('Match On This Device');
     expect(
       vi
         .mocked(reportError)
@@ -1776,7 +1809,7 @@ describe('every finished round verifies itself', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Page Help' }));
     fireEvent.click(screen.getByRole('button', { name: 'Verify Revealed Outcome' }));
     expect(
-      await said('The Outcome Could Not Be Verified. Seal Ok, Draw Ok, Ladder Ok, Chips Differs.')
+      await said('The Outcome Could Not Be Verified. Seal Ok, Draw Ok, Chips Differs.')
     ).toBeInTheDocument();
   });
 });

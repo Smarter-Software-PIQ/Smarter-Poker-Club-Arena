@@ -13,21 +13,22 @@ import { describe, expect, it } from 'vitest';
 import v8Receipts from '../fixtures/diamond-spins/crossing-v8-postgres-receipts.json';
 import receipts from '../fixtures/diamond-spins/crossing-coin-postgres-receipts.json';
 import {
-  ROAD_COIN_REFERENCE_CENTS,
   ROAD_COIN_V6 as ROAD_COIN_VERSION,
   roadCoin,
   roadCoinEnd,
+  roadCoinLadderCents,
   roadCoinPrizes,
   roadCoins,
-} from '../../src/utils/roadCoin';
+} from '../helpers/choiceLaw/roadCoin';
 import {
-  choiceRoundVerified,
+  choiceRoundMeetsTheLaw,
   roadRoundLadder,
   verifyChoiceRoundDetailed,
-} from '../../src/utils/diamondChoiceMath';
+} from '../helpers/choiceLaw/diamondChoiceMath';
 import { parseChoiceRound, parseChoiceState } from '../../src/services/DiamondChoiceService';
 import { parseBonusReplay } from '../../src/services/DiamondReplayService';
-import { choiceNextOdds } from '../../src/utils/choiceProgressiveGuarantee';
+import { choiceNextOdds } from '../helpers/choiceLaw/choiceProgressiveGuarantee';
+import { ROAD_COIN_REFERENCE_CENTS } from '../../src/utils/roadCoin';
 import { hmacSha256Hex } from '../../src/utils/wheelFairness';
 
 type Rec = Record<string, unknown>;
@@ -78,8 +79,10 @@ describe('a contract-6 road verifies on this device exactly as the server dealt 
     expect((await verifyChoiceRoundDetailed(moved)).draw).toBe(false);
     const priced = { ...round, prizes: round.prizes.map((p, i) => (i === 1 ? p + 0.01 : p)) };
     expect((await verifyChoiceRoundDetailed(priced)).prizes).toBe(false);
-    // The parser refuses the forged ladder and the forged road end before any page sees them.
-    expect(() => parseChoiceRound({ ...of('cashed_ran_on'), prizes: priced.prizes })).toThrow();
+    // The ladder is the server's to check. The parser still refuses a road whose prizes
+    // fall, and a forged road end, before any page sees them.
+    const falling = [...round.prizes].reverse();
+    expect(() => parseChoiceRound({ ...of('cashed_ran_on'), prizes: falling })).toThrow();
     expect(() =>
       parseChoiceRound({ ...of('cashed_ran_on'), proof: { ...round.proof, road_end: 9 } })
     ).toThrow();
@@ -123,7 +126,8 @@ describe('a contract-6 road verifies on this device exactly as the server dealt 
     expect(state.prizes).toEqual(
       roadCoinPrizes(25, 12.5, ROAD_COIN_VERSION).slice(0, state.max_steps)
     );
-    expect(ROAD_COIN_REFERENCE_CENTS[0]).toBe(105);
+    // The road painted before a quote is a list of prizes, and is the one the server deals.
+    expect(ROAD_COIN_REFERENCE_CENTS).toEqual(roadCoinLadderCents(roadCoinPrizes(1, 0.5), 1));
   });
 
   it('the scene paints the round’s own ladder', () => {
@@ -145,9 +149,9 @@ describe('a contract-6 road verifies on this device exactly as the server dealt 
 
   it('every receipt is genuinely verified, not merely parsed', async () => {
     for (const kind of FINISHED)
-      expect(choiceRoundVerified(await verifyChoiceRoundDetailed(parseChoiceRound(of(kind))))).toBe(
-        true
-      );
+      expect(
+        choiceRoundMeetsTheLaw(await verifyChoiceRoundDetailed(parseChoiceRound(of(kind))))
+      ).toBe(true);
   });
 });
 
@@ -155,7 +159,7 @@ describe('Donkey Cross contract 8', () => {
   it('verifies cash and loss receipts captured from PostgreSQL contract 8', async () => {
     for (const receipt of v8Receipts) {
       const round = parseChoiceRound(receipt);
-      expect(choiceRoundVerified(await verifyChoiceRoundDetailed(round))).toBe(true);
+      expect(choiceRoundMeetsTheLaw(await verifyChoiceRoundDetailed(round))).toBe(true);
     }
   });
   it('matches the absolute HMAC thresholds and restores the old threshold on sealed v7 replay', async () => {
