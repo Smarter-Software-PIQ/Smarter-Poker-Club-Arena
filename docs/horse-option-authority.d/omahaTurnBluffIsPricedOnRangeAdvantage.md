@@ -40,3 +40,7 @@ An independent review of PR #12127 found three bugs; each is fixed at the root a
 
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer 5302af2ab3e; source placed verdict-only; arm TR vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0; set PLO-hand-audit-2026-11-20-to-24; scorer 5302af2ab3e; source placed verdict-only; arm TR vs off; replayed 2697 of 2697
+
+## Off Status
+
+- Off status: dead. Locked off-only: inert (0 changes on 3,566 audited decisions, 96,000 harness deals and 8,540 real nodes); retired, no turn under-bluff to serve: locked OFF-ONLY.

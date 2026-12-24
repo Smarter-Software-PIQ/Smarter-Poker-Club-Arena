@@ -25,3 +25,7 @@ Offline replay of the root-cause report's PLO4/PLO5 cash state set (`plo-overfol
 
 - Replay: fixed 26; newlyWrong 8; changed 50; unchanged 3713; unjudged 16; set HVH48 B PLO4/PLO5 cash (memory off); scorer 5302af2ab3e; source placed verdict-only; arm m123 vs off; replayed 3763 of 3884
 - Note (2026-11-24, after the M3 rebuild v2): arm m123 is omahaFacingBetFieldIsJoint + omahaMultiwayCallNeedsNutShare + omahaMultiwayValueBetIsPriced together. Per receipt: omaha_priced_facing_bet_joint_call 34 changed / 26 fixed / 0 newly wrong; omaha_priced_facing_bet_joint_fold 3 / 0 / 2; ft_semibluff_raise_skip_multiway 11 / 11 / 0; the rebuilt multiway value bet (omaha_multiway_value_bet_priced_bet) 13 / 0 / 6 (verdict-only counts every bet that replaces an audited-OK check as newly wrong; its real-card grade is in omahaMultiwayValueBetIsPriced.md). Bar fixed >= 2 x newly wrong: met (26 / 8). The earlier row (M3 v1: 26 fixed / 83 newly wrong, 111 value bets / 0 / 81) is superseded.
+
+## Off Status
+
+- Off status: needs a test. Call against fold at the real cards on fresh multiway PLO hands with a person. The audited row reads 26 fixed, 8 newly wrong, but no chip grade was run.

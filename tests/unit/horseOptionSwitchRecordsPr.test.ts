@@ -150,6 +150,30 @@ describe('the records PR is computed from the live rows', () => {
     ).toEqual([]);
   });
 
+  it('a doc rewritten to off gains the Off status line once; a doc rewritten to on gains none', () => {
+    const off = snapshotFromRows(
+      [
+        {
+          option: 'holdemValueAndCallsArePriced',
+          state: 'off',
+          audit_id: 201,
+          changed_at: '2026-11-25T00:00:00Z',
+        },
+      ],
+      '2026-11-25T00:01:00Z'
+    );
+    const [c] = buildRecordsChange({
+      snapshot: off,
+      docs: { holdemValueAndCallsArePriced: PLAIN_ON_DOC },
+    }).docChanges;
+    expect(c.text.match(/^- Off status: needs a test\. Switched off/gm)).toHaveLength(1);
+    const [on] = buildRecordsChange({
+      snapshot,
+      docs: { cashDefenceTrimColdCalls: TRIM_DOC },
+    }).docChanges;
+    expect(on.text).not.toContain('- Off status:');
+  });
+
   it('keeps the literal Evidence MET / Evidence NOT MET phrase the scoreboard parses', () => {
     const on = rewriteAuthorityDocState(V2_DOC, 'on', { auditId: 200, changedAt: null });
     expect(on).toContain(

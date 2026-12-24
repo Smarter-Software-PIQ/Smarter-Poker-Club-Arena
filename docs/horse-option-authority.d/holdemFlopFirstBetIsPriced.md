@@ -42,3 +42,7 @@ Finding: in limped pots of 3 bb or less a 0.33-pot pick is under the minimum bet
 ## Root cause
 
 `docs/horse-root-causes.d/holdem-flop-first-bet-is-priced.md`.
+
+## Off Status
+
+- Off status: dead. Its one grade failed N3: the size of the bet was still a random draw.

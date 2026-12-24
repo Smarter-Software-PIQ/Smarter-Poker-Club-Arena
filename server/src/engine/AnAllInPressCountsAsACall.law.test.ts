@@ -396,19 +396,19 @@ describe('what the ruling does NOT change', () => {
     expect(h.chips()).toBe(h.start);
   });
 
-  it('heads-up facing a FULL all-in raise: the over-the-top shove is accepted and the excess returned', () => {
-    // Nobody is left to respond, but the shove is a legal raise today and
-    // stays one; the uncalled 150 comes straight back at settlement.
+  it('heads-up facing a FULL all-in raise: nobody can answer a shove, so the press is the call (2026-12-22)', () => {
+    // Until 2026-12-22 the shove was taken as a raise and the uncalled 150 came straight back. The chips end in
+    // the same place; the action is recorded as the call it is (ARaiseNobodyCanAnswerIsTheCall.law.test.ts).
     const h = harness([200, 50]);
     h.hc.start();
     expect(h.act(1, 'raise', 6)).toBe(true);
     expect(h.act(2, 'all_in')).toBe(true); // 50 total: a full raise
-    expect(h.menu(1)).toContain('all_in');
+    expect(h.menu(1)).not.toContain('all_in');
     expect(h.act(1, 'all_in')).toBe(true);
-    expect(h.last()).toMatchObject({ seat: 1, action: 'all_in', amount: 200 });
+    expect(h.last()).toMatchObject({ seat: 1, action: 'call', amount: 44 });
     expect(h.chips()).toBe(h.start);
     h.finish();
-    expect(h.uncalled()).toMatchObject([{ seat: 1, amount: 150 }]);
+    expect(h.uncalled()).toEqual([]);
     expect(h.seat(1).stack).toBeGreaterThanOrEqual(150);
   });
 

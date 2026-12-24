@@ -55,3 +55,7 @@ ON-divergent deals per card and seed: 23 to 912 (station 23 to 185; every other 
 - Note (2026-12-01, lead-12 worker LINE): the arm F rows were re-run on this branch (main 77f5cb67 + the line price, live switch rows of 2026-12-01 05:3xZ); the 2026-11-29 rows (0 changed on both sets) came from a node-replay script that imported another lane's checkout and are superseded. The arm LF rows are the pair with `omahaFlopTurnBluffIsLinePriced`: their newly wrong exceeds fixed on the daily set, so the pair is NOT MET; F alone (fixed 4 / 13, newly wrong 0 / 4) stays NOT MET on the memory-on replay (the PLO5 flop c-bet cell, above).
 - Replay: fixed 8; newlyWrong 18; changed 45; unchanged 824; unjudged 19; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer fb71286dad8; source placed verdict-only; arm LF vs off; replayed 869 of 869
 - Replay: fixed 48; newlyWrong 34; changed 130; unchanged 2567; unjudged 47; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm LF vs off; replayed 2697 of 2697
+
+## Off Status
+
+- Off status: dead. The price it hands the flop to overstates people's folds: 15% real against a 24% break-even, -6.67 +/- 1.81 bb a bet (n 160).

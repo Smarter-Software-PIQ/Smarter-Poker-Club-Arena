@@ -28,3 +28,7 @@ See `omahaFacingBetIsPricedByEquity.CONSTANTS.md`.
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (no server/scripts/audited-decision-replay.ts --row run is recorded; the graded 48-hour and held-out verdict replays are in omahaFacingBetIsPricedByEquity.CONSTANTS.md and archive repairs/EMERG/FACING.md)
+
+## Off Status
+
+- Off status: dead. It keys on person against Horse, which the owner's rule forbids (one policy for every opponent); locked off-only 2026-11-21. A version without the label would be a new option.

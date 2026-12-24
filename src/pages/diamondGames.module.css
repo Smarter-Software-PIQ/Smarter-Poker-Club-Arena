@@ -650,3 +650,12 @@
   margin: 4px 0;
   padding: 6px 10px;
 }
+
+/* A win of five times the entry or more, named on the floor feed. */
+.rowMeta .rowBig {
+  margin-right: 6px;
+  color: #6fd0ff;
+  -webkit-text-fill-color: #6fd0ff;
+  font-weight: 700;
+  white-space: nowrap;
+}

@@ -44,6 +44,7 @@ import { vipService } from '../../src/services/VIPService';
 const vipAnswer = (isVIP: boolean) =>
   vi.mocked(vipService.checkVIPStatus).mockResolvedValue({
     isVIP,
+    entitled: isVIP,
     status: isVIP ? 'monthly' : null,
     monthlyLimits: { rabbitHunts: { used: 0, limit: isVIP ? 100 : 0 } },
   } as never);

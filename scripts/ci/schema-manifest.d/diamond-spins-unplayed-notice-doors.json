@@ -1,0 +1,8 @@
+{
+  "_owner": "feat/diamond-spins-unplayed-notice-doors",
+  "tables": ["diamond_spins_unplayed_notice_acks"],
+  "functions": ["fn_diamond_spins_unplayed_notices", "fn_diamond_spins_unplayed_ack"],
+  "columns": {
+    "diamond_spins_unplayed_notice_acks": ["ref_id", "user_id", "acknowledged_at"]
+  }
+}

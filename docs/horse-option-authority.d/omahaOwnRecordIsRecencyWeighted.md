@@ -50,3 +50,7 @@ Extended the existing `omahaOwnRecordIsRecencyWeighted` path while preserving fl
 ## Tests
 
 `server/src/engine/anOmahaRecencyAdaptationIsPriced.law.test.ts`, `server/src/engine/anOmahaRecencyAdaptationIsFast.law.test.ts`, `server/src/engine/aRecordReadOrWriteUsesTheSharedKey.law.test.ts`, `server/src/engine/HorseOmahaBetRead.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. Inert live: 0 changes in 4,537 watch-only re-decisions over 28 hours.

@@ -75,3 +75,7 @@ Not graded. Follow-up with the opener's position level (proposed amendment `rang
 ## Tests
 
 `server/src/engine/aHoldemTournamentReraisedOpenerIsPricedBySize.law.test.ts`: the exact line and the 721d1ef3 limp-re-raise passing through untouched (the predecessor prices it); strong hands passing through untouched for every handed answer and on every seed through `HorseLogic.decide`; the arithmetic, size class, cells and stand-aside test against an independent calculation; one answer per state or every handed answer untouched; seeds; off is off; precedence over both predecessors; other nodes and cash untouched; the cost law. The generic final-step law `aFinalStepOptionAnswerIsOneFunctionOfTheState` covers the option.
+
+## Off Status
+
+- Off status: dead. Its one grade (2026-12-21) failed B4b; superseded by holdemTournamentReraisedOpenerIsPricedByHandClass.

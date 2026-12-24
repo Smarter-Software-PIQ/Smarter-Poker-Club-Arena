@@ -30,6 +30,7 @@ import { join } from 'node:path';
 import {
   ENGINE_BETWEEN_HANDS_BUDGET_MS,
   HAND_COMPLETION as H,
+  RULE_HOLD_MAX_MS,
 } from '../server/src/config/handCompletionSpec';
 import { REBUY_PAUSE_MAX_MS, RIT_REVEAL_MAX_MS } from '../server/src/engine/handCadenceSpec';
 
@@ -38,9 +39,14 @@ const read = (...p: string[]) => readFileSync(join(ROOT, ...p), 'utf8');
 const BASE_FILE = '20261119052955_an_unintended_delay_between_hands_pages_within_minutes.sql';
 const FILE = '20261119180500_sustained_hand_delay_alerts_and_cadence_grading.sql';
 const PARITY_FILE = '20261122095254_all_in_showdown_sweep_and_award_groups_parity.sql';
+const RULE_HOLD_FILE =
+  '20261223151500_primetime_batch_doors_f06_fusion_triggers_and_rule_holds.sql';
+const PHASE7_FILE = '20261224043100_primetime_phase7_breaks_f06_lane_alert_twins_bounty_hold.sql';
 const baseSql = read('supabase', 'migrations', BASE_FILE);
 const sql = read('supabase', 'migrations', FILE);
 const paritySql = read('supabase', 'migrations', PARITY_FILE);
+const ruleHoldSql = read('supabase', 'migrations', RULE_HOLD_FILE);
+const phase7Sql = read('supabase', 'migrations', PHASE7_FILE);
 const script = read('scripts', 'sql', 'hand-gap-unintended-delay.sql');
 const code = (s: string) => s.replace(/--[^\n]*/g, ' ');
 const flat = (s: string) => code(s).replace(/\s+/g, ' ').trim();
@@ -62,7 +68,36 @@ const parityNew = unquoteSqlConcat(
     parityGradeBlock.indexOf('BEGIN')
   )
 );
-const latestGrade = grade.replace(parityOld, parityNew);
+const ruleHoldGradeBlock = ruleHoldSql.split('$grade_rule_hold$')[1] ?? '';
+const phase7GradeBlock = phase7Sql.split('$grade_p7$')[1] ?? '';
+const extractConst = (block: string, startVar: string, endMarker: string) =>
+  unquoteSqlConcat(
+    block.slice(
+      block.indexOf(`${startVar} constant text :=`),
+      block.indexOf(endMarker, block.indexOf(`${startVar} constant text :=`) + 1)
+    )
+  );
+const parityGrade = grade.replace(parityOld, parityNew);
+const phase6Grade = parityGrade
+  .replace(extractConst(ruleHoldGradeBlock, 'c_k_old', 'c_k_new constant text :='), () =>
+    extractConst(ruleHoldGradeBlock, 'c_k_new', 'c_s_old constant text :=')
+  )
+  .replace(extractConst(ruleHoldGradeBlock, 'c_s_old', 'c_s_new constant text :='), () =>
+    extractConst(ruleHoldGradeBlock, 'c_s_new', 'c_owed_old constant text :=')
+  )
+  .replace(extractConst(ruleHoldGradeBlock, 'c_owed_old', 'c_owed_new constant text :='), () =>
+    extractConst(ruleHoldGradeBlock, 'c_owed_new', 'BEGIN')
+  );
+const latestGrade = phase6Grade
+  .replace(extractConst(phase7GradeBlock, 'c_pair_old', 'c_pair_new constant text :='), () =>
+    extractConst(phase7GradeBlock, 'c_pair_new', 'c_tbreak_old constant text :=')
+  )
+  .replace(extractConst(phase7GradeBlock, 'c_tbreak_old', 'c_tbreak_new constant text :='), () =>
+    extractConst(phase7GradeBlock, 'c_tbreak_new', 'c_rh_old constant text :=')
+  )
+  .replace(extractConst(phase7GradeBlock, 'c_rh_old', 'c_rh_new constant text :='), () =>
+    extractConst(phase7GradeBlock, 'c_rh_new', 'BEGIN')
+  );
 
 /** The text between two markers, both required. */
 const between = (s: string, a: string, b: string): string => {
@@ -88,25 +123,29 @@ describe('an unintended delay between hands pages after 15 minutes and grades ca
     ['engine_between_hands_budget_ms', ENGINE_BETWEEN_HANDS_BUDGET_MS],
     ['rebuy_pause_max_ms', REBUY_PAUSE_MAX_MS],
     ['rit_reveal_max_ms', RIT_REVEAL_MAX_MS],
+    ['rule_hold_max_ms', RULE_HOLD_MAX_MS],
   ])('the watch owes %s exactly as the spec does', (name, value) => {
     const pin = new RegExp(`\\b${value} AS ${name}\\b`);
-    expect(grade).toMatch(pin);
+    expect(latestGrade).toMatch(pin);
     expect(script).toMatch(pin);
-    expect((grade.match(new RegExp(`AS ${name}\\b`, 'g')) ?? []).length).toBe(1);
+    expect((latestGrade.match(new RegExp(`AS ${name}\\b`, 'g')) ?? []).length).toBe(1);
   });
 
   it('grades by the same shapes, cadence rules, and owed beats as the script', () => {
     const shapes = (s: string) =>
       flat(between(s, 'CASE WHEN s.rit_boards IS NOT NULL', 'END AS shape'));
     // The script's s CTE carries a tournament column; the watch reads tournament_id.
-    expect(shapes(grade)).toBe(
+    expect(shapes(latestGrade)).toBe(
       shapes(script).replace(/NOT s\.tournament/g, 's.tournament_id IS NULL')
     );
     const owed = (s: string) =>
       flat(between(s, 'CASE WHEN s.rit_boards IS NOT NULL AND s.has_cadence THEN', 'AS owed_ms'));
-    expect(owed(grade)).toBe(owed(script).replace(/NOT s\.tournament/g, 's.tournament_id IS NULL'));
+    expect(owed(latestGrade)).toBe(
+      owed(script).replace(/NOT s\.tournament/g, 's.tournament_id IS NULL')
+    );
     const facts = (s: string) => flat(between(s, 'AS shown_n,', 'AS has_cadence'));
     expect(latestGrade).not.toBe(grade);
+    expect(latestGrade).not.toBe(parityGrade);
     expect(facts(latestGrade)).toBe(facts(script).replace(/\bh\./g, 'pair.'));
   });
 

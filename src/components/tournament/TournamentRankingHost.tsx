@@ -51,7 +51,6 @@ import {
 import { supabase } from '../../lib/supabase';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import { readLocalSession } from '../../lib/authUtils';
-import { tableService } from '../../services/TableService';
 import { reportError } from '../../utils/errorReporter';
 /* THE CARD IS LOADED WHEN IT IS NEEDED (2026-10-05). This host mounts at the
    app root, so anything it imports statically is in the chunk every player
@@ -603,6 +602,8 @@ export function TournamentRankingHost() {
           return;
         }
 
+        // Loaded here: this host is in the first load and nothing else there uses it.
+        const { tableService } = await import('../../services/TableService');
         const liveTable = await awaitTournamentResultEnrichment(
           tableService.resolveTournamentLiveTable(String(sibling.id))
         );

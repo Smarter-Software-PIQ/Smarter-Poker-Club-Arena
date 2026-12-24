@@ -55,7 +55,7 @@ type SavedStudioState = {
 
 const PRESETS: Record<string, Appearance> = {
   'House Classic': {
-    table: 'classic_green',
+    table: 'classic_black',
     background: 'midnight',
     button: 'classic-white',
     cards: 'classic_red',

@@ -2,7 +2,7 @@
 independent check of B1 is job/indep.py, which does not import this)."""
 import json, os, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
-E = json.load(open(HERE + '/ref/engine_eq.json'))
+E = json.load(open(os.environ.get('RERAISE_ENGINE_EQ', HERE + '/ref/engine_eq.json')))
 CLASSES = E['classes']; CI = {c: i for i, c in enumerate(CLASSES)}
 EQ = np.array(E['eq']).reshape(169, 169)
 ORDER = E['order']

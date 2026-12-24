@@ -1,0 +1,131 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   MAINTENANCE BREAK REGISTRATION POPUP
+   Shown whenever a tournament entry or re-entry is denied by a maintenance
+   break or platform freeze so the player is told plainly why they could not
+   enter and sees a live countdown timer for when they can register.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.maint-break-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100002;
+  display: flex;
+  align-items: center;
+  align-items: safe center;
+  justify-content: center;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 20px;
+  background: rgb(0 0 0 / 88%);
+  backdrop-filter: blur(6px) saturate(0.9);
+  -webkit-backdrop-filter: blur(6px) saturate(0.9);
+  animation: maintBreakOverlayIn 0.18s ease-out both;
+}
+
+@keyframes maintBreakOverlayIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.maint-break-dialog-modal {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  overflow: visible auto;
+  margin: 0;
+  padding: 0;
+  outline: 0;
+  color: #e6e9ee;
+  animation: maintBreakModalIn 0.28s cubic-bezier(0.175, 0.885, 0.32, 1.275) both;
+}
+
+@keyframes maintBreakModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.maint-break-dialog__body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 4px 4px;
+  text-align: center;
+}
+
+.maint-break-dialog__headline {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #f4f6f9;
+}
+
+.maint-break-dialog__copy {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: #b7c2d0;
+}
+
+.maint-break-dialog__timer-box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 4%);
+  border: 1px solid rgb(212 175 55 / 35%);
+}
+
+.maint-break-dialog__timer-box--open {
+  border-color: rgb(56 189 248 / 55%);
+  background: rgb(56 189 248 / 8%);
+}
+
+.maint-break-dialog-modal--ready .maint-break-dialog__headline {
+  color: #7dd3fc;
+}
+
+.maint-break-dialog__timer-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #93a4ba;
+}
+
+.maint-break-dialog__timer-value {
+  font-size: 2.15rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+  color: #f6d57a;
+}
+
+.maint-break-dialog__timer-box--open .maint-break-dialog__timer-value {
+  color: #5eead4;
+}
+
+.maint-break-dialog__timer-status {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #f6d57a;
+}

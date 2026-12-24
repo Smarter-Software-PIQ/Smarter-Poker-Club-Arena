@@ -43,6 +43,15 @@ describe('engine lifecycle logs persist to the database without SSH', () => {
     expect(INDEX).toContain('await flushEngineLifecycleLogs(');
   });
 
+  it('names the last finished stop step when the deadline is missed (2026-12-23)', () => {
+    // Run 51256224468 missed the 40 s deadline and no row said where it stood.
+    const GAME = readFileSync(join(ROOT, 'server/src/GameServer.ts'), 'utf8');
+    const mark = GAME.slice(GAME.indexOf('const markShutdownStep ='));
+    expect(mark.slice(0, mark.indexOf('};'))).toContain('this.lastShutdownStep = {');
+    expect(INDEX).toMatch(/gameServer\.getLastShutdownStep\(\)/);
+    expect(INDEX).toContain('detail: { deadlineMs: SHUTDOWN_DEADLINE_MS, lastFinishedStep: last }');
+  });
+
   it('keeps persistence bounded, non-blocking, and never-throwing', () => {
     expect(SERVICE).toContain('MAX_LIFECYCLE_IN_FLIGHT');
     expect(SERVICE).toContain('MAX_LIFECYCLE_DETAIL_BYTES');

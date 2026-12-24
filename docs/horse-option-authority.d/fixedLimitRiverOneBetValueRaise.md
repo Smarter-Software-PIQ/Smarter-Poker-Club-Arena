@@ -79,3 +79,7 @@ Reading it. The option's gate is a river decision facing exactly one wager, so `
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-21 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it; no audited fixed-limit-versus-people decision set is named in the repository)
+
+## Off Status
+
+- Off status: needs a test. Fixed-limit hands with a person and a declared replay bar; its file lists what is owed.
