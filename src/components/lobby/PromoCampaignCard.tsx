@@ -23,6 +23,8 @@ export default function PromoCampaignCard({
   onClaim,
   onOpenBBJ,
   onSetup,
+  onOpened,
+  onText,
   playerNumber,
 }: {
   campaign: PromoCampaign;
@@ -34,6 +36,10 @@ export default function PromoCampaignCard({
   onOpenBBJ?: () => void;
   /** Takes the owner or agent to the switch that turns the deposit bonus on. */
   onSetup?: () => void;
+  /** Counts a press on the card. Never waited for. */
+  onOpened?: (c: PromoCampaign) => void;
+  /** Tells the host who is asking. Never waited for: the link opens the text itself. */
+  onText?: (c: PromoCampaign) => void;
   playerNumber?: string | null;
 }) {
   const navigate = useNavigate();
@@ -53,6 +59,7 @@ export default function PromoCampaignCard({
         className="promo-card"
         data-action={campaignAction(c)}
         href={'/hub/verify-phone?next=' + next}
+        onClick={() => onOpened?.(c)}
       >
         {face}
       </a>
@@ -61,7 +68,12 @@ export default function PromoCampaignCard({
   const text = depositTextHref(c, playerNumber);
   if (text) {
     return (
-      <a className="promo-card" data-action={campaignAction(c)} href={text}>
+      <a
+        className="promo-card"
+        data-action={campaignAction(c)}
+        href={text}
+        onClick={() => onText?.(c)}
+      >
         {face}
       </a>
     );
@@ -83,17 +95,14 @@ export default function PromoCampaignCard({
       data-action={campaignAction(c)}
       aria-expanded={opensBBJModal || to || claim || setup ? undefined : open}
       disabled={busy && claim}
-      onClick={() =>
-        opensBBJModal
-          ? onOpenBBJ?.()
-          : to
-            ? navigate(to)
-            : setup
-              ? setup()
-              : claim
-                ? void onClaim(c)
-                : setOpen(!open)
-      }
+      onClick={() => {
+        onOpened?.(c);
+        if (opensBBJModal) onOpenBBJ?.();
+        else if (to) navigate(to);
+        else if (setup) setup();
+        else if (claim) void onClaim(c);
+        else setOpen(!open);
+      }}
     >
       {face}
     </button>
