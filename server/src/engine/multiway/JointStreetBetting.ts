@@ -190,10 +190,12 @@ export interface JointLegalMenu {
 /** HandController.getAvailableActions plus getAuthoritativeActionState's
  * sized-wager interval, for a seat that may act on a post-flop street.
  *
- * 2026-11-15 (fixed limit, as the controller): `all_in` is not listed where
- * the clamp executes it as a call or check, and `bet`/`raise` are not listed
- * when every other live seat is all in (`everyOtherLiveSeatAllIn`; the street
- * replica holds no seats, so a caller that knows them says so). */
+ * As the controller: on fixed limit `all_in` is not listed where the clamp
+ * executes it as a call or check (2026-11-15). `bet`/`raise` are not listed
+ * when every other live seat is all in (fixed limit 2026-11-15, every
+ * structure 2026-12-22), and off fixed limit neither is an `all_in` over the
+ * call (`everyOtherLiveSeatAllIn`; the street replica holds no seats, so a
+ * caller that knows them says so). */
 export function jointLegalMenu(
   street: JointStreet,
   player: SeatPlayer,
@@ -212,7 +214,7 @@ export function jointLegalMenu(
   const toCall = street.currentBet - player.bet;
   const fixed = street.structure === 'fixed_limit';
   const capped = fixed && isFixedLimitCapped(street.history, street.stage, streetBetSize(street));
-  const noOpponentCanRespond = fixed && everyOtherLiveSeatAllIn;
+  const noOpponentCanRespond = everyOtherLiveSeatAllIn;
   if (toCall === 0) {
     actions.push('check');
     if (player.stack > 0 && !capped && !noOpponentCanRespond) {
@@ -231,6 +233,7 @@ export function jointLegalMenu(
     if (
       validateAction(probe.action, probe.amount, player.stack, bs).valid &&
       (!raisesBet || jointMayReopen(street, player)) &&
+      !(!fixed && noOpponentCanRespond && (raisesBet || probe.action === 'bet')) &&
       !(fixed && (probe.action === 'call' || probe.action === 'check'))
     )
       actions.push('all_in');
@@ -355,9 +358,10 @@ export function performJointAction(
  */
 export function jointOneWager(
   street: JointStreet,
-  player: SeatPlayer
+  player: SeatPlayer,
+  everyOtherLiveSeatAllIn = false
 ): { action: 'bet' | 'raise' | 'all_in'; amount: number | undefined } | null {
-  const menu = jointLegalMenu(street, player);
+  const menu = jointLegalMenu(street, player, everyOtherLiveSeatAllIn);
   if (!menu.legalActions.some((a) => a === 'bet' || a === 'raise' || a === 'all_in')) return null;
   const toCall = Math.min(player.stack, menu.toCall);
   if (player.stack <= toCall + EPS) return null;
