@@ -3849,6 +3849,10 @@ export abstract class ServerTableEngineBase {
     // dealHand's finally skips the release (alert 463456, 2026-12-24).
     this.preparedOriginalRetentionUnconfirmed = false;
     this.retainedPreparedOriginalController = controller;
+    // The refusal answers the save: it rolled back, so no write is unconfirmed.
+    // Left raised, this flag reads as a mutation in flight, dealHand skips the
+    // release, and the table parks on the dead hand (2026-12-24, alert 463541).
+    this.preparedOriginalRetentionUnconfirmed = false;
     return true;
   }
 
