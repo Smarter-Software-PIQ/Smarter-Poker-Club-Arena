@@ -193,7 +193,7 @@ describe('leftovers, giving up, tiny prizes', () => {
 
   it('prizes under one chip share one promo a day; one chip or more stands alone', () => {
     s.play(`select l_new('z'); select l_prize('z',0.2,'wheel_prize') from generate_series(1,5);
-      select l_prize('z',0.4,'plinko_prize'); select l_prize('z',1,'wheel_prize');`);
+      select l_prize('z',0.4,'crash_prize'); select l_prize('z',1,'wheel_prize');`);
     expect(
       s.play(
         `select string_agg(round(amount,2)::text,',' order by amount) from ca_promo_play_through_grants where user_id=lu('z');`

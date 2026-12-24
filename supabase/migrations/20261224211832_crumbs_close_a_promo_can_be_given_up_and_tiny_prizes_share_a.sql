@@ -1,13 +1,12 @@
 -- A promo lost down to 0.05 kept its whole 4x bill and followed the player until
 -- it expired; one chip or less left of a mostly lost promo now goes back to its
 -- fund within the hour. A player who only wants his own chips can give a promo
--- up. Game prizes under one chip join one promo a day per fund, not one each.
+-- up. Spin, Crash, Mines and Crossing prizes under one chip join one promo a day per fund, not one each.
 -- @replaces-md5: public.fn_ca_promo_expire_inactive_profits(integer)=c28f8324d89c3a113ca8532c65376ef9
 -- @replaces-md5: public.fn_ca_promo_expire_principal(integer)=dda3e7e22f5886ed6b43b911c51e70d8
 -- @replaces-md5: public.fn_ca_promo_play_through_on_ledger()=76d3fa3c8e718637d6599866dd978c74
 -- @replaces-md5: public.fn_ca_promo_untracked_leak_check(timestamp with time zone)=e481685a7d94aa681b9e445424e4b924
 -- @replaces-md5: public.fn_ca_promo_grant_notice()=c646791f101c4f1679559f96ef9af438
--- @replaces-md5: public.fn_ca_promo_plinko_notice(uuid,text)=22ae19bcd433ab477d5b1c242734460e
 -- @live-proof: to_regclass('public.ca_promo_daily_prizes') IS NOT NULL AND to_regprocedure('public.fn_ca_give_up_promo(uuid)') IS NOT NULL AND position('CRUMBS_20261224' in pg_get_functiondef('public.fn_ca_promo_expire_principal(integer)'::regprocedure)) > 0
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -529,7 +528,7 @@ BEGIN
      AND v_op = md5('bankroll-challenge-bonus:' || NEW.to_entity_id::text)::uuid::text THEN
     RETURN NULL;
   END IF;
-  IF NEW.amount < 1 AND NEW.category IN ('wheel_prize', 'plinko_prize', 'crash_prize', 'mines_prize', 'crossing_prize') THEN
+  IF NEW.amount < 1 AND NEW.category IN ('wheel_prize', 'crash_prize', 'mines_prize', 'crossing_prize') THEN
     PERFORM public.fn_ca_promo_add_daily_prize(NEW.id);
     RETURN NULL;
   END IF;
@@ -679,53 +678,6 @@ BEGIN
  RETURN NULL;
 END $function$;
 
-CREATE OR REPLACE FUNCTION public.fn_ca_promo_plinko_notice(p_award uuid, p_milestone text)
- RETURNS boolean
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE s public.wheel_plinko_sessions%ROWTYPE;amount numeric;fees numeric;amount_text text;title text;body text;link text;
-BEGIN
- IF p_award IS NULL OR p_milestone IS NULL OR p_milestone NOT IN('received','unlocked') THEN
-  RAISE EXCEPTION 'plinko_notice_needs_a_game_and_a_milestone' USING ERRCODE='22023'; END IF;
- SELECT * INTO s FROM public.wheel_plinko_sessions WHERE award_id=p_award;
- -- The end of the game is the only moment that speaks for all of its balls.
- IF NOT FOUND OR NOT s.complete THEN RETURN false; END IF;
- IF NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.id=s.user_id
-   AND COALESCE((to_jsonb(p)->>'is_horse')::boolean,false)=false) THEN RETURN false; END IF;
- IF EXISTS(SELECT 1 FROM public.notifications n WHERE n.user_id=s.user_id AND n.type='promo_play_through'
-   AND n.data->>'plinko_award_id'=p_award::text AND n.data->>'milestone'=p_milestone) THEN RETURN false; END IF;
- IF p_milestone='received' THEN
-  -- Balls under one chip share the day's promo, so the game adds up its own balls.
-  SELECT COALESCE(sum(l.amount),0),COALESCE(sum(l.amount),0)*(SELECT multiplier FROM public.ca_promo_play_through_settings WHERE id)
-   INTO amount,fees FROM generate_series(1,100) n
-   JOIN public.chip_ledger l ON l.idempotency_key='plinko-drop:'||p_award::text||':'||n::text;
- ELSE
-  IF EXISTS(SELECT 1 FROM public.fn_ca_promo_plinko_grants(p_award) g WHERE g.closed_at IS NULL) THEN RETURN false; END IF;
-  SELECT COALESCE(sum(m.principal_amount),0),COALESCE(sum(m.fee_target),0) INTO amount,fees
-   FROM public.fn_ca_promo_plinko_grants(p_award) g
-   JOIN public.ca_promo_notice_milestones m ON m.grant_id=g.id AND m.milestone='unlocked' AND m.notification_id IS NULL;
- END IF;
- IF amount<=0 THEN RETURN false; END IF;
- amount_text:=regexp_replace(trim(to_char(amount,'FM999999999999990.00')),'\.00$','');
- IF p_milestone='received' THEN
-  title:='Promo Chips Received';
-  -- Fees go through the balls in order, so the whole game is unlocked at the
-  -- full total. A separate winnings number would only be true for one ball.
-  body:='You Got '||amount_text||' Free Chips From Plinko. Pay '||regexp_replace(trim(to_char(fees,'FM999999999999990.00')),'\.00$','')
-   ||' In Fees To Cash Them Out, Plus Anything You Win With Them.';
- ELSE
-  title:='Your Free Chips Are Unlocked';
-  body:=amount_text||' Free Chips From Plinko Are Now Unlocked.';
- END IF;
- link:='/hub/club-arena/wallet?club='||s.club_id::text;
- INSERT INTO public.notifications(user_id,type,title,message,link,action_url,data)
- VALUES(s.user_id,'promo_play_through',title,body,link,link,
-  jsonb_build_object('club_id',s.club_id,'plinko_award_id',p_award,'milestone',p_milestone,'principal',amount,
-   'fee_progress',CASE WHEN p_milestone='unlocked' THEN fees ELSE 0 END,'fee_target',fees));
- RETURN true;
-END $function$;
 
 REVOKE ALL ON FUNCTION public.fn_ca_promo_return_locked_winnings(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_add_daily_prize(uuid) FROM PUBLIC, anon, authenticated, service_role;
@@ -740,7 +692,6 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_promo_play_through_on_ledger() TO service
 REVOKE ALL ON FUNCTION public.fn_ca_promo_untracked_leak_check(timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_untracked_leak_check(timestamptz) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_grant_notice() FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.fn_ca_promo_plinko_notice(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
 
 -- @probe-for: public.fn_ca_promo_return_locked_winnings
 DO $probe$
@@ -783,13 +734,4 @@ EXCEPTION WHEN raise_exception THEN
 END $probe$;
 
 -- @probe-exempt: public.fn_ca_promo_add_daily_prize it needs a posted prize ledger row; its law plays real prizes through it
--- @probe-for: public.fn_ca_promo_plinko_notice
-DO $probe$
-BEGIN
-  PERFORM public.fn_ca_promo_plinko_notice('00000000-0000-0000-0000-000000000000'::uuid, 'received');
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
-
 COMMIT;

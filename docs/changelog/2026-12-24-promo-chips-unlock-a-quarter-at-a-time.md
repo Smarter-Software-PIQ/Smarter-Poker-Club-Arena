@@ -13,7 +13,7 @@ Dan approved the list on 2026-12-24. Five migrations, one set of rules.
 | Giving up          | Not possible.                                                               | `fn_ca_give_up_promo`: locked promo and its locked winnings go back, everything else stays.                                                              |
 | Staff cashout card | Called chips cashable that the rules refused (25 players, 391.71).          | Shows deposits, past cashouts, when cashouts open and what is left of the 10x limit.                                                                     |
 | Bought chips       | Nothing was said when chips arrived beside a locked promo.                  | "Your 20 Is Yours And Gets Used First. Your 150 Promo Still Needs 600 In Fees."                                                                          |
-| Tiny prizes        | One promo per 0.20 prize.                                                   | Game prizes under one chip share one promo a day per fund.                                                                                               |
+| Tiny prizes        | One promo per 0.20 prize.                                                   | Spin, Crash, Mines and Crossing prizes under one chip share one promo a day per fund; Plinko balls keep theirs until #14326 lands.                       |
 
 **Checked first.** 201 real players with an open promo or locked winnings were worked out both ways
 on a copy: nobody loses a chip, 21 people get 17.51 chips at once. Over 1,000 random players were
