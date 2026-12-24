@@ -42,7 +42,12 @@ import {
   type WheelRunSummaryData,
 } from '../components/wheel/WheelRunPanels';
 import { SpadeConsole } from '../components/console/SpadeConsole';
-import { WheelCabinet, WheelEntry, WheelPrizeGallery } from '../components/wheel/WheelCabinet';
+import {
+  WheelCabinet,
+  WheelEntry,
+  evenEntry,
+  WheelPrizeGallery,
+} from '../components/wheel/WheelCabinet';
 import { validSpinAmount } from '../utils/bonusGameBudget';
 import { useMeasuredWidth } from '../hooks/useMeasuredWidth';
 import DiamondWheelService, {
@@ -75,6 +80,7 @@ import { tallyWheelRun, wheelRunSoFar, type WheelRun } from '../utils/autoRun';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { preloadDiamondGame } from '../utils/diamondGamePreload';
 import { reportError } from '../utils/errorReporter';
+import { ceilingLabel } from '../utils/sealedGame';
 import { triggerHaptic } from '../services/HapticService';
 import FloorFeed from '../components/games/FloorFeed';
 import { useGameFloor } from '../hooks/useGameFloor';
@@ -124,7 +130,7 @@ const MAX_CLIENT_SEED = 64;
 function hasVariableEntry(
   version: WheelState['contract_version']
 ): version is WheelContractVersion {
-  return version === 2 || version === 3 || version === 4 || version === 5 || version === 6;
+  return version !== undefined && version >= 2;
 }
 
 /**
@@ -623,6 +629,13 @@ export default function DiamondWheelPage() {
     freshCommit,
   ]);
 
+  // Contract 7 takes even entries. An amount remembered from before it is moved
+  // once, when the wheel says so: 25 to the 20 button, never up to a dearer one.
+  const entryStep = state?.entry_step ?? 1;
+  useEffect(() => {
+    if (entryStep === 2) setEntryDiamonds(evenEntry);
+  }, [entryStep]);
+
   const segments: WheelSegment[] = state?.segments ?? [];
   const welcomeSegments: WheelSegment[] = welcome?.segments ?? [];
   /* The odds follow the offer; the rim follows the last spin (see `face`). */
@@ -671,6 +684,7 @@ export default function DiamondWheelPage() {
       return 'Pick Your Diamond Card Before Another Spin';
     if (preparationError) return preparationError;
     if (!validSpinAmount(price)) return 'Choose A Positive Whole Number Of Diamonds';
+    if (price % (state.entry_step ?? 1) !== 0) return 'Choose An Even Number Of Diamonds';
     // ref-read-in-memo: quotedEntry is written with setState(next) in the same tick, and state and price are deps
     if (quoting || (hasVariableEntry(state.contract_version) && quotedEntry.current !== price))
       return 'Checking Your Spin';
@@ -1731,6 +1745,9 @@ export default function DiamondWheelPage() {
             <p role="status">Recovering Your Previous Spin.</p>
           ) : lastResult && !spinning ? (
             <p role="status">{outcomeHeadline(lastResult)}</p>
+          ) : state.headline_cents && !spinning ? (
+            // Printed only while the server would seal every game at it right now.
+            <p data-headline="">{`Bonus Games Pay Up To ${ceilingLabel(state.headline_cents)}`}</p>
           ) : null
         }
         setup={
@@ -1846,6 +1863,7 @@ export default function DiamondWheelPage() {
             <WheelEntry
               value={freeMode ? 100 : entryDiamonds}
               availableDiamonds={freeMode ? undefined : player?.spendable}
+              step={entryStep}
               disabled={freeMode || spinning || running || Boolean(recovery)}
               onChange={(amount) => {
                 setEntryDiamonds(amount);
@@ -1997,7 +2015,7 @@ export default function DiamondWheelPage() {
                     ? 'One Claimed Bonus Spin. 100 Diamond Value, No Diamonds Taken From You.'
                     : welcomeMode
                       ? `Your Welcome Spin, On The Club. A ${price.toLocaleString()} Diamond Spin On The Same Wheel, At No Cost To You, Once.`
-                      : `Spin ${price.toLocaleString()} Diamonds.${hasVariableEntry(state.contract_version) ? ' Every Spin Wins A Prize.' : ' Explore The Prizes Below.'}${welcomeNote}`}
+                      : `Spin ${price.toLocaleString()} Diamonds.${hasVariableEntry(state.contract_version) ? ` Every Spin Wins A Prize.${state.headline_cents ? ` Bonus Games Pay Up To ${ceilingLabel(state.headline_cents)}.` : ''}` : ' Explore The Prizes Below.'}${welcomeNote}`}
           </p>
         )}
         <div>
@@ -2094,6 +2112,7 @@ export default function DiamondWheelPage() {
         </SpadeConsole>
 
         <FloorFeed
+          bigWins={state.contract_version === 7}
           wins={floor?.wins ?? []}
           game="wheel"
           eyebrow="The Floor"

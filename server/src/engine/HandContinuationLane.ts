@@ -74,6 +74,18 @@ export interface HandContinuationLaneOptions {
    * of draining microtask queues after every seat (incident 5dce66d5).
    */
   wrapBatchDispatch?: (run: () => Promise<void>) => Promise<void>;
+  /**
+   * Optional sub-25ms coalescing window (default `0`, keeping `queueMicrotask`)
+   * for mid-hand (`sequence >= 2`) Horse continuation batches. Opening deals
+   * (`sequence === 0 -> 1`) and terminal (`SHOWDOWN` / `HAND_COMPLETE`) batches
+   * always flush immediately via `queueMicrotask` with 0 ms added latency.
+   */
+  midHandCoalesceMs?: number;
+  /**
+   * Optional predicate controlling whether mid-hand (`sequence >= 2`) coalescing
+   * applies right now (e.g., when active Horses / automated chain turns exist).
+   */
+  shouldCoalesceMidHand?: () => boolean;
 }
 
 /**
@@ -86,6 +98,8 @@ export interface HandContinuationLaneOptions {
 export class HandContinuationLane {
   private pending: ContinuationEvent[] = [];
   private scheduled = false;
+  private coalesceTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastBatchCapturedAtMs = Number.NEGATIVE_INFINITY;
   private tail: Promise<void> = Promise.resolve();
   private sequence: number;
   private failure: unknown;
@@ -125,9 +139,7 @@ export class HandContinuationLane {
     if (this.closed || this.failed || !this.current())
       throw new Error('Hand Continuation Is Fenced');
     this.controlDirty = true;
-    if (this.scheduled) return;
-    this.scheduled = true;
-    queueMicrotask(() => this.captureBatch());
+    this.scheduleFlush();
   }
 
   constructor(
@@ -172,14 +184,62 @@ export class HandContinuationLane {
     if (this.closed || this.failed || !this.current())
       throw new Error('Hand Continuation Is Fenced');
     this.pending.push(cloneContinuationEvent(event));
+    this.scheduleFlush();
+  }
+
+  private hasImmediateTerminalPending(): boolean {
+    for (let i = 0; i < this.pending.length; i++) {
+      const t = this.pending[i]!.type;
+      if (t === 'HAND_COMPLETE' || t === 'SHOWDOWN') return true;
+    }
+    return false;
+  }
+
+  private clearCoalesceTimer(): void {
+    if (this.coalesceTimer !== null) {
+      clearTimeout(this.coalesceTimer);
+      this.coalesceTimer = null;
+    }
+  }
+
+  private scheduleFlush(): void {
+    const windowMs = this.options?.midHandCoalesceMs ?? 0;
+    const withinBurstWindow =
+      this.unretainedBatches > 0 || performance.now() - this.lastBatchCapturedAtMs < 25;
+    const immediate =
+      this.sequence === 0 ||
+      this.hasImmediateTerminalPending() ||
+      !(windowMs > 0) ||
+      !withinBurstWindow ||
+      (this.options?.shouldCoalesceMidHand !== undefined && !this.options.shouldCoalesceMidHand());
+
+    if (immediate) {
+      if (this.coalesceTimer !== null) {
+        this.clearCoalesceTimer();
+        queueMicrotask(() => this.captureBatch());
+        return;
+      }
+      if (this.scheduled) return;
+      this.scheduled = true;
+      queueMicrotask(() => this.captureBatch());
+      return;
+    }
+
     if (this.scheduled) return;
     this.scheduled = true;
-    queueMicrotask(() => this.captureBatch());
+    const delayMs = Math.max(1, Math.floor(this.options!.midHandCoalesceMs!));
+    this.coalesceTimer = setTimeout(() => {
+      this.coalesceTimer = null;
+      this.captureBatch();
+    }, delayMs);
+    (this.coalesceTimer as { unref?: () => void }).unref?.();
   }
 
   private captureBatch(): void {
+    this.clearCoalesceTimer();
     this.scheduled = false;
     if (this.pending.length === 0 && !this.controlDirty) return;
+    this.lastBatchCapturedAtMs = performance.now();
     try {
       if (this.failed || this.closed || !this.current())
         throw new Error('Hand Continuation Is Fenced');
@@ -279,11 +339,17 @@ export class HandContinuationLane {
   /** A terminal owner must join physical writes without demanding a live lease. */
   async drainOwnedWork(): Promise<void> {
     // Admit a controller batch still queued by this same synchronous action.
-    if (this.scheduled) this.captureBatch();
+    if (this.scheduled || this.coalesceTimer !== null) {
+      this.clearCoalesceTimer();
+      this.captureBatch();
+    }
     for (;;) {
       const tail = this.tail;
       await tail;
-      if (this.scheduled) this.captureBatch();
+      if (this.scheduled || this.coalesceTimer !== null) {
+        this.clearCoalesceTimer();
+        this.captureBatch();
+      }
       if (tail === this.tail) break;
     }
     if (this.failed) throw this.failure;
@@ -291,7 +357,10 @@ export class HandContinuationLane {
 
   /** Network acknowledgement waits for bytes, not the next actor's animation beat. */
   async awaitRetention(): Promise<void> {
-    if (this.scheduled) this.captureBatch();
+    if (this.scheduled || this.coalesceTimer !== null) {
+      this.clearCoalesceTimer();
+      this.captureBatch();
+    }
     if (this.failed) throw this.failure;
     if (this.closed || !this.current()) throw new Error('Hand Continuation Is Fenced');
     const sequence = this.sequence;
@@ -303,6 +372,8 @@ export class HandContinuationLane {
 
   close(): void {
     this.closed = true;
+    this.clearCoalesceTimer();
+    this.scheduled = false;
     for (const waiter of this.retentionWaiters.splice(0))
       waiter.reject(new Error('Hand Continuation Is Fenced'));
   }

@@ -2108,7 +2108,20 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    */
   protected async waitOneDealHoldSlice(): Promise<void> {
     this.setLoopPhase('spin_reveal_hold');
+    const sliceStartMs = Date.now();
     await this.sleep(Math.max(0, Math.min(this.dealHoldUntilMs - Date.now(), 1000)));
+    const waitedSliceMs = Math.max(0, Date.now() - sliceStartMs);
+    if (
+      waitedSliceMs > 0 &&
+      (this.handsDealtThisSession > 0 ||
+        this.handCount > 0 ||
+        this.activeTournamentRuleHoldKind !== null)
+    ) {
+      this.recordObservedRuleHold(
+        this.activeTournamentRuleHoldKind ?? this.resolveCurrentRuleHoldKind(),
+        waitedSliceMs
+      );
+    }
     if (!this.lifecycleCanMutate()) return;
     this.markProgress();
   }
@@ -4420,6 +4433,21 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         `table:${this.tableId}`,
         String(handNumber)
       );
+      if (this.pendingRuleHoldMs > 0 && this.pendingRuleHoldKind !== null) {
+        if (this.pendingPriorHandCadence === null && handNumber > 1) {
+          this.pendingPriorHandCadence = {
+            hold_ms: 0,
+            rest_ms: 1500,
+            rebuy_pause_ms: 0,
+            rule_hold_kind: this.pendingRuleHoldKind,
+            rule_hold_ms: Math.round(this.pendingRuleHoldMs),
+          };
+          this.currentHandCadence = this.pendingPriorHandCadence;
+        } else if (this.pendingPriorHandCadence !== null) {
+          this.pendingPriorHandCadence.rule_hold_kind = this.pendingRuleHoldKind;
+          this.pendingPriorHandCadence.rule_hold_ms = Math.round(this.pendingRuleHoldMs);
+        }
+      }
       this.currentHandHoleCards.clear();
       this.currentHandWentToFlop = false;
       this.currentHandPotSize = 0;
@@ -6799,6 +6827,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                   }
                 : {}),
               wrapBatchDispatch: (run) => this.withHoleCardBatchScope(run),
+              midHandCoalesceMs: 18,
+              shouldCoalesceMidHand: () =>
+                Array.isArray(this.seatedPlayers) &&
+                this.seatedPlayers.some((p) => p.is_horse === true),
             }
           );
         };
@@ -6816,6 +6848,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             attempt.started = true;
             this.handsDealtThisSession++;
             this.pendingPriorHandCadence = null;
+            this.clearConsumedRuleHold();
             this.weeklyPayoutStartedController = controllerForHand;
             this.retainedPreparedOriginalController = null;
             this.endParkedBetweenHands();

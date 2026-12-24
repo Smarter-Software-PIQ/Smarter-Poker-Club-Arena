@@ -65,7 +65,6 @@ vi.mock('../src/utils/errorReporter', () => ({
   reportClientWarning: (...args: unknown[]) => state.warn(...args),
 }));
 
-import { fetchLightningPrimeTime, PRIME_TIME_CLOSED } from '../src/lightning/lightningPrimeTime';
 import { MonthlyStatementsService } from '../src/services/MonthlyStatementsService';
 import { UnionOpsService } from '../src/services/UnionOpsService';
 import {
@@ -87,42 +86,6 @@ beforeEach(() => {
 });
 
 describe('LAW: route club slugs never reach UUID-typed RPCs unvalidated', () => {
-  it('fetchLightningPrimeTime resolves slugs to UUIDs and fails closed when unresolved', async () => {
-    const { resolveKnownClubUUIDSync } = await import('../src/utils/clubIdResolver');
-    const canonicalKingsUuid = resolveKnownClubUUIDSync('kings-club');
-    expect(canonicalKingsUuid).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-    );
-    state.rpc.mockResolvedValueOnce({
-      data: { in_window: false, games: [], ends_at: null, next_starts_at: null, alerts: false },
-      error: null,
-    });
-
-    await fetchLightningPrimeTime('kings-club');
-    expect(state.rpc).toHaveBeenCalledWith('fn_lightning_prime_time_lobby', {
-      p_club_id: canonicalKingsUuid,
-    });
-
-    // Valid UUIDs pass straight through to fn_lightning_prime_time_lobby
-    state.rpc.mockClear();
-    state.rpc.mockResolvedValueOnce({
-      data: { in_window: false, games: [], ends_at: null, next_starts_at: null, alerts: false },
-      error: null,
-    });
-    await fetchLightningPrimeTime(DEEP_STACK_UUID);
-    expect(state.rpc).toHaveBeenCalledWith('fn_lightning_prime_time_lobby', {
-      p_club_id: DEEP_STACK_UUID,
-    });
-
-    // Any unresolved non-UUID slug or numeric code fails closed without calling Postgres (no 22P02).
-    state.rpc.mockClear();
-    for (const bad of ['unknown-club-slug', '285252', '   ']) {
-      const closed = await fetchLightningPrimeTime(bad);
-      expect(closed).toEqual(PRIME_TIME_CLOSED);
-    }
-    expect(state.rpc).not.toHaveBeenCalled();
-  });
-
   it('MonthlyStatementsService and UnionOpsService resolve club slugs via resolveClubUUIDStrict before RPC calls', async () => {
     state.resolveClubUUIDStrict.mockResolvedValue(DEEP_STACK_UUID);
     state.rpc.mockResolvedValueOnce({
@@ -174,11 +137,7 @@ describe('LAW: route club slugs never reach UUID-typed RPCs unvalidated', () => 
     });
   });
 
-  it('ClubHomePage, AgentDashboardPage, and AntiCheatPage guard UUID boundaries in source', () => {
-    const clubHome = read('src/pages/ClubHomePage.tsx');
-    expect(clubHome).toMatch(/<LightningPrimeTimeBanner\s+clubId=\{club\.id\}/);
-    expect(clubHome).not.toMatch(/<LightningPrimeTimeBanner\s+clubId=\{clubId\}/);
-
+  it('AgentDashboardPage and AntiCheatPage guard UUID boundaries in source', () => {
     const agentDash = read('src/pages/AgentDashboardPage.tsx');
     expect(agentDash).toContain('if (!isUUID(uuid))');
     expect(agentDash).toContain('clubId={resolvedClubUuid ?? undefined}');

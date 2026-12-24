@@ -13,6 +13,9 @@ import {
 } from './supabase/tournamentManagerFence.js';
 
 export const LIGHTNING_FOLD_POOL_MAX = 4;
+export const LIGHTNING_FOLD_PRODUCTION_POOL_MAX = 7;
+export const LIGHTNING_FOLD_PRODUCTION_EXPRESS_QUEUE_MAX = 14;
+export const LIGHTNING_FOLD_PRODUCTION_EXPRESS_WAIT_MS = 80;
 export const LIGHTNING_FOLD_ACQUIRE_MS = 100;
 export const LIGHTNING_FOLD_IDLE_TIMEOUT_MS = 120_000;
 export const LIGHTNING_FOLD_SQL =
@@ -76,8 +79,14 @@ export function createLightningFoldSession(deps: {
   openPool: (connectionString: string) => LightningFoldPool;
   log?: (line: string) => void;
   timeoutMs?: number;
+  poolMax?: number;
+  expressQueueMax?: number;
+  expressWaitMs?: number;
 }) {
   const timeoutMs = deps.timeoutMs ?? DB_TIMEOUT_MS;
+  const poolMax = Math.max(1, Math.floor(deps.poolMax ?? LIGHTNING_FOLD_POOL_MAX));
+  const expressQueueMax = Math.max(0, Math.floor(deps.expressQueueMax ?? 0));
+  const expressWaitMs = Math.max(0, Math.floor(deps.expressWaitMs ?? 0));
   const BEGIN_SQL = `BEGIN; SET LOCAL synchronous_commit = on; SET LOCAL statement_timeout = '${timeoutMs}ms'; SET LOCAL idle_in_transaction_session_timeout = '${timeoutMs}ms'`;
   let pool: LightningFoldPool | null = null;
   let starting: Promise<boolean> | null = null;
@@ -87,6 +96,12 @@ export function createLightningFoldSession(deps: {
   let committed = 0;
   let unknown = 0;
   let admissionRefused = 0;
+  interface ExpressSlotWaiter {
+    settled: boolean;
+    timer: ReturnType<typeof setTimeout>;
+    resolve: (granted: boolean) => void;
+  }
+  const expressQueue: ExpressSlotWaiter[] = [];
   const log = deps.log ?? ((line: string) => console.log(line));
   const safeLog = (message: string) => {
     try {
@@ -130,7 +145,7 @@ export function createLightningFoldSession(deps: {
            the caller reconciles by its own request id) and destroys the
            socket on release. */
         candidate.on('connect', (socket) => socket.on('error', () => undefined));
-        for (let index = 0; index < LIGHTNING_FOLD_POOL_MAX; index++) {
+        for (let index = 0; index < poolMax; index++) {
           const client = await candidate.connect();
           if (closed || stopped) {
             client.release(true);
@@ -185,11 +200,40 @@ export function createLightningFoldSession(deps: {
     const authority = currentTournamentDataAuthority();
     const actorHeaders = Object.fromEntries(dataActorHeaders().entries());
     const selected = pool;
-    if (!ready || stopped || !selected || active >= LIGHTNING_FOLD_POOL_MAX) {
+    if (!ready || stopped || !selected) {
       admissionRefused++;
       return null;
     }
-    active++;
+    if (active >= poolMax) {
+      if (expressQueueMax <= 0 || expressWaitMs <= 0 || expressQueue.length >= expressQueueMax) {
+        admissionRefused++;
+        return null;
+      }
+      const granted = await new Promise<boolean>((resolve) => {
+        const waiter: ExpressSlotWaiter = {
+          settled: false,
+          timer: setTimeout(() => {
+            if (waiter.settled) return;
+            waiter.settled = true;
+            const idx = expressQueue.indexOf(waiter);
+            if (idx >= 0) expressQueue.splice(idx, 1);
+            resolve(false);
+          }, expressWaitMs),
+          resolve,
+        };
+        waiter.timer.unref?.();
+        expressQueue.push(waiter);
+      });
+      if (!granted || !ready || stopped || pool !== selected) {
+        if (granted) {
+          active = Math.max(0, active - 1);
+        }
+        admissionRefused++;
+        return null;
+      }
+    } else {
+      active++;
+    }
     let client: LightningFoldClient | null = null;
     let admitted = false;
     let dispatched = false;
@@ -282,13 +326,32 @@ export function createLightningFoldSession(deps: {
       if (acquireTimer) clearTimeout(acquireTimer);
       if (requestTimer) clearTimeout(requestTimer);
       client?.release(destroy);
-      active--;
+      let handedOff = false;
+      while (!stopped && ready && expressQueue.length > 0) {
+        const nextWaiter = expressQueue.shift()!;
+        if (nextWaiter.settled) continue;
+        nextWaiter.settled = true;
+        clearTimeout(nextWaiter.timer);
+        handedOff = true;
+        nextWaiter.resolve(true);
+        break;
+      }
+      if (!handedOff) {
+        active = Math.max(0, active - 1);
+      }
     }
   }
 
   async function stop(): Promise<void> {
     stopped = true;
     ready = false;
+    for (const waiter of expressQueue.splice(0)) {
+      if (!waiter.settled) {
+        waiter.settled = true;
+        clearTimeout(waiter.timer);
+        waiter.resolve(false);
+      }
+    }
     if (starting) await starting;
     const closing = pool;
     pool = null;
@@ -312,6 +375,9 @@ export function createLightningFoldSession(deps: {
 }
 
 const session = createLightningFoldSession({
+  poolMax: LIGHTNING_FOLD_PRODUCTION_POOL_MAX,
+  expressQueueMax: LIGHTNING_FOLD_PRODUCTION_EXPRESS_QUEUE_MAX,
+  expressWaitMs: LIGHTNING_FOLD_PRODUCTION_EXPRESS_WAIT_MS,
   readUrl: async () => {
     const { data, error } = await supabase.rpc('fn_engine_lightning_fold_session_url');
     if (error) throw new Error('lightning_fold_session_credential_unavailable');
@@ -320,7 +386,7 @@ const session = createLightningFoldSession({
   openPool: (connectionString) =>
     new pg.Pool({
       connectionString,
-      max: LIGHTNING_FOLD_POOL_MAX,
+      max: LIGHTNING_FOLD_PRODUCTION_POOL_MAX,
       connectionTimeoutMillis: 5_000,
       idleTimeoutMillis: LIGHTNING_FOLD_IDLE_TIMEOUT_MS,
       keepAlive: true,

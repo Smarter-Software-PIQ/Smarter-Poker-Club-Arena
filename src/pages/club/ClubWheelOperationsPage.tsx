@@ -68,6 +68,7 @@ import { compactChips, formatWalletChips, formatWalletDiamonds } from '../../uti
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { reportError } from '../../utils/errorReporter';
 import DiamondGamesMoney from '../../components/club/DiamondGamesMoney';
+import DiamondSpinReturns from '../../components/club/DiamondSpinReturns';
 import { uuid } from '../../utils/uuid';
 import { useIsMounted } from '../../hooks/useIsMounted';
 
@@ -437,6 +438,8 @@ export default function ClubWheelOperationsPage() {
           It. A Locked Tier Is One The Cover Could Not Pay On That Spin.
         </p>
       </OpsCase>
+
+      <DiamondSpinReturns clubId={clubUuid} />
 
       {/* THE FLOAT, AND WHERE TO PUT IT (Dan 2026-09-10). The bank backs the
           promo wallet on its own, so the games never stop; this is how an

@@ -26,13 +26,16 @@ async function waitForTermsDecision(page: Page, timeout = 60_000): Promise<Terms
  * flip can satisfy this preflight.
  */
 /**
- * True when a PostgREST `GET /rest/v1/profiles` URL requests both canonical
- * Terms Of Service columns (whether standalone or coalesced into the shared
- * `ownProfile` select introduced in PR #14013).
+ * True when a PostgREST response carries the canonical Terms Of Service columns:
+ * either the coalesced `POST /rest/v1/rpc/get_my_full_profile` RPC introduced in
+ * `src/lib/ownProfile.ts` (PR #14013), or a `GET /rest/v1/profiles` fallback
+ * whose `select` includes both `club_arena_tos_accepted_at` and
+ * `club_arena_tos_revision`.
  */
-export function isCanonicalTosProfileReadUrl(rawUrl: string): boolean {
+export function isCanonicalTosProfileReadResponse(method: string, rawUrl: string): boolean {
   const url = new URL(rawUrl);
-  if (url.pathname !== '/rest/v1/profiles') return false;
+  if (method === 'POST' && url.pathname === '/rest/v1/rpc/get_my_full_profile') return true;
+  if (method !== 'GET' || url.pathname !== '/rest/v1/profiles') return false;
   const columns = new Set(
     (url.searchParams.get('select') ?? '')
       .split(',')
@@ -40,6 +43,10 @@ export function isCanonicalTosProfileReadUrl(rawUrl: string): boolean {
       .filter(Boolean)
   );
   return columns.has('club_arena_tos_accepted_at') && columns.has('club_arena_tos_revision');
+}
+
+export function isCanonicalTosProfileReadUrl(rawUrl: string): boolean {
+  return isCanonicalTosProfileReadResponse('GET', rawUrl);
 }
 
 export async function ensureAcceptedTerms(page: Page): Promise<boolean> {
@@ -99,7 +106,7 @@ export async function ensureAcceptedTerms(page: Page): Promise<boolean> {
   const verification = await page.context().newPage();
   try {
     const canonicalRead = verification.waitForResponse(
-      (result) => result.request().method() === 'GET' && isCanonicalTosProfileReadUrl(result.url()),
+      (result) => isCanonicalTosProfileReadResponse(result.request().method(), result.url()),
       { timeout: remaining() }
     );
     const [, profileResponse] = await Promise.all([

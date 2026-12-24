@@ -16,6 +16,8 @@ import { parseTableArenaIdentity } from '../../domain/ArenaContext.js';
 import { assertDiamondTable } from '../../domain/DiamondCashBoundary.js';
 import { reportError } from '../errorReporter.js';
 import { SEATED_PROFILE_SELECT } from './tableAvatar.js';
+import { membershipActive } from '../../engine/reconnectProtection.js';
+import { heldReconnectUntil, warmReconnectEntitlement } from '../vipEntitlement.js';
 import { arenaPlayerName, type ArenaNameProfile } from './arenaPlayerName.js';
 import {
   assertDiamondCashSettingsOpen,
@@ -310,6 +312,7 @@ export async function loadSeatedPlayers(tableId: string) {
       const profile = Array.isArray(seat.profile) ? (seat.profile[0] ?? null) : seat.profile;
       if (profile) out.push(seatedPlayerFrom(seat, profile));
     }
+    warmReconnectFor(out);
     return out;
   }
   reportError(
@@ -339,9 +342,21 @@ export async function loadSeatedPlayers(tableId: string) {
   const profileMap = new Map<string, SeatedProfileRow>(
     (profiles ?? []).map((p) => [p.id, p as SeatedProfileRow])
   );
-  return (seats as SeatRow[])
+  const out = (seats as SeatRow[])
     .filter((seat) => profileMap.has(seat.user_id))
     .map((seat) => seatedPlayerFrom(seat, profileMap.get(seat.user_id)!));
+  warmReconnectFor(out);
+  return out;
+}
+
+/**
+ * The free first week and a pass are not in the profile row. Ask for them behind this read, never in it: the
+ * roster is on the path of every deal. An active member already has everything the answer could add.
+ */
+function warmReconnectFor(players: ReturnType<typeof seatedPlayerFrom>[]): void {
+  warmReconnectEntitlement(
+    players.filter((p) => !membershipActive(p.reconnect_membership)).map((p) => p.user_id)
+  );
 }
 
 /**
@@ -421,6 +436,7 @@ function seatedPlayerFrom(seat: SeatRow, profile: SeatedProfileRow) {
       is_vip: profile.is_vip,
       vip_tier: profile.vip_tier,
       vip_expires_at: profile.vip_expires_at,
+      entitled_until_ms: heldReconnectUntil(seat.user_id),
     },
     horse_profile: (profile.horse_profile ?? undefined) as string | undefined,
     time_bank_remaining: seat.time_bank_remaining || 0,

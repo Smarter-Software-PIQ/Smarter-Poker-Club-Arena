@@ -1,4 +1,22 @@
-import { ritRevealTimelineMs } from '../config/handCompletionSpec.js';
+import { RULE_HOLD_MAX_MS, ritRevealTimelineMs } from '../config/handCompletionSpec.js';
+
+export { RULE_HOLD_MAX_MS };
+
+/** Explicit tournament rule-hold causes credited (up to RULE_HOLD_MAX_MS) in SQL hand-gap grading. */
+export const WATCH_GRADED_RULE_HOLD_KINDS = [
+  'addon_break',
+  'scheduled_break',
+  'hand_for_hand',
+  'final_table_redraw',
+] as const;
+
+export type WatchGradedRuleHoldKind = (typeof WATCH_GRADED_RULE_HOLD_KINDS)[number];
+
+export type HandRuleHoldKind =
+  | WatchGradedRuleHoldKind
+  | 'mystery_bounty_hold'
+  | 'maintenance_break'
+  | 'balance_park';
 
 /** Maximum cash-bust rebuy pause (Dan 2026-08-24 / CLAUDE.md 10.5). */
 export const REBUY_PAUSE_MAX_MS = 5000;
@@ -28,6 +46,8 @@ export const RIT_REVEAL_MAX_MS = ritRevealTimelineMs({
  * - `bets_sweep_owed`: exact boolean returned by `showdownSweepOwed`. Covers
  *   conservative sweep holds (non-5-card boards, non-flop street actions, etc.).
  *   In SQL this selects only `BETS_SWEEP_MS` (500 ms) on `shown_n >= 2`.
+ * - `rule_hold_kind`, `rule_hold_ms`: bounded tournament rule-hold wait
+ *   (clamped to `RULE_HOLD_MAX_MS` = 60000 ms for `WATCH_GRADED_RULE_HOLD_KINDS`).
  */
 export interface HandCadenceRecord {
   hold_ms: number;
@@ -40,4 +60,8 @@ export interface HandCadenceRecord {
   top_phase?: string;
   /** Duration in ms of `top_phase` during the preceding between-hands gap. */
   top_phase_ms?: number;
+  /** Explicit tournament rule-hold reason across the preceding between-hands gap. */
+  rule_hold_kind?: HandRuleHoldKind;
+  /** Duration in ms of `rule_hold_kind` during the preceding between-hands gap. */
+  rule_hold_ms?: number;
 }

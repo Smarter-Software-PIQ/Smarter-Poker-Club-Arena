@@ -71,9 +71,7 @@ describe('the hand carries its settings packed', () => {
       new URL('../ServerTableEngineDealing.ts', import.meta.url),
       'utf8'
     );
-    expect(base).toMatch(
-      /k === 'currentHandRuntimeSettings'\s*\? packRuntimeSettings\(self\[k\]\)/
-    );
+    expect(base).toMatch(/k === 'currentHandRuntimeSettings'\s*\? packRuntimeSettings\(val\)/);
     expect(dealing).toMatch(
       /key === 'currentHandRuntimeSettings'\s*\? unpackRuntimeSettings\(value\)/
     );
