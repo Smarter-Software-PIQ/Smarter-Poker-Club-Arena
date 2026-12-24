@@ -1125,127 +1125,10 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION smarter_private.deliver_arena_message(job arena_onboarding_deliveries)
- RETURNS text
- LANGUAGE plpgsql
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-DECLARE
-  player uuid:=job.user_id;
-  welcome boolean:=job.kind='arena_support_welcome';
-  confirmation boolean:=job.kind='arena_phone_reward';
-  offer boolean:=job.kind='kings_phone_offer';
-  phone boolean:=job.kind IN ('kings_phone_offer','arena_phone_reminder');
-  spin boolean:=false;
-  reminder boolean:=NOT (welcome OR confirmation);
-  outcome text:='sent';
-  refusal text;
-  actor record;
-  quiet boolean:=false;
-  local_hour int;
-  recent timestamptz;
-  later timestamptz;
-  club uuid;
-  sender uuid:='7f5b582a-b07e-40c6-81cc-35fbfd74b885';
-  sender_name text:='Smarter.Poker Support';
-  thread uuid;
-  msg uuid;
-  push_id uuid;
-  push_state text;
-  body text;
-  lang text;
-BEGIN
-  SELECT coalesce(nullif(trim(p.display_name),''),nullif(trim(p.username),''),p.alias) screen_name,
-     greatest(p.last_seen,u.last_sign_in_at) last_active,coalesce(pref.reminders_enabled,true)
-        AND NOT coalesce(np.mute_all,false) AND coalesce(np.social_alerts,true)
-        AND coalesce(np.marketing_enabled,true) allowed,
-     coalesce(np.push_enabled,true) push_ok,coalesce(np.quiet_hours_tz,pref.timezone) tz,
-     np.quiet_hours_start qstart,np.quiet_hours_end qend
-   INTO actor FROM public.profiles p JOIN auth.users u ON u.id=p.id
-    JOIN smarter_private.sp_real_humans h ON h.id=p.id
-    LEFT JOIN public.arena_onboarding_preferences pref ON pref.user_id=p.id
-    LEFT JOIN public.notification_preferences np ON np.user_id=p.id
-   WHERE p.id=player AND u.deleted_at IS NULL AND (u.banned_until IS NULL OR u.banned_until<=now());
-  IF NOT FOUND THEN refusal:='not_player';
-  ELSIF reminder AND NOT actor.allowed THEN refusal:='opted_out';
-  ELSIF offer AND EXISTS(SELECT FROM smarter_private.kings_phone_offer_deliveries WHERE user_id=player)
-    THEN refusal:='already_decided';
-  ELSIF confirmation AND NOT smarter_private.arena_phone_paid(player) THEN
-    -- The authenticated route prepared this before calling the Mint. Never
-    -- issue or replay money here and never mistake an unrelated promo for it.
-    RAISE EXCEPTION 'Credit not confirmed' USING ERRCODE='PAM01';
-  ELSIF phone THEN
-    refusal:=smarter_private.kings_phone_offer_refusal(player);
-  END IF;
-  IF refusal IS NULL AND job.kind='arena_phone_reminder' THEN
-    SELECT d.decided_at INTO recent FROM smarter_private.kings_phone_offer_deliveries d
-      WHERE d.user_id=player AND d.status='sent';
-    IF recent IS NULL AND EXISTS(SELECT FROM public.arena_onboarding_deliveries d
-      WHERE d.user_id=player AND d.kind='kings_phone_offer' AND d.status='pending') THEN
-      later:=now()+interval '1 hour';
-    ELSIF recent IS NULL THEN refusal:='no_prior_offer';
-    ELSIF recent>now()-interval '24 hours' THEN later:=recent+interval '24 hours'; END IF;
-  END IF;
-  IF refusal IS NULL AND job.kind='arena_welcome_back' AND actor.last_active>now()-interval '7 days'
-    THEN later:=actor.last_active+interval '7 days'; END IF;
-  IF refusal IS NULL AND reminder THEN
-    SELECT max(d.decided_at) INTO recent FROM public.arena_onboarding_deliveries d
-     WHERE d.user_id=player AND d.status='sent' AND d.kind NOT IN ('arena_support_welcome','arena_phone_reward');
-    IF recent>now()-interval '24 hours' THEN later:=greatest(later,recent+interval '24 hours'); END IF;
-    IF actor.tz IS NOT NULL AND actor.qstart IS NOT NULL AND actor.qend IS NOT NULL THEN
-      BEGIN
-        local_hour:=extract(hour from now() AT TIME ZONE actor.tz);
-        quiet:=CASE WHEN actor.qstart>actor.qend THEN local_hour>=actor.qstart OR local_hour<actor.qend
-                   ELSE local_hour>=actor.qstart AND local_hour<actor.qend END;
-      EXCEPTION WHEN invalid_parameter_value THEN quiet:=false;
-      END;
-      IF quiet THEN later:=greatest(later,now()+interval '30 minutes'); END IF;
-    END IF;
-  END IF;
-  IF refusal IS NULL AND NOT confirmation AND
-     (EXISTS(SELECT FROM public.table_seats s WHERE s.user_id=player AND s.left_at IS NULL)
-     OR EXISTS(SELECT FROM public.tournament_players tp JOIN public.tournaments t ON t.id=tp.tournament_id
-        WHERE tp.user_id=player AND tp.status='playing' AND t.status IN ('RUNNING','LATE_REG'))) THEN
-    later:=greatest(later,now()+interval '5 minutes');
-  END IF;
-  IF reminder AND job.created_at<now()-(CASE WHEN job.kind='arena_welcome_back' THEN interval '30 days' ELSE interval '4 days' END)
-    THEN refusal:=coalesce(refusal,'expired'); END IF;
-  IF refusal IS NULL AND later IS NOT NULL THEN
-    IF later<=job.created_at+(CASE WHEN job.kind='arena_welcome_back' THEN interval '30 days' ELSE interval '4 days' END) THEN
-      UPDATE public.arena_onboarding_deliveries SET due_at=later,reason='deferred'
-        WHERE user_id=player AND kind=job.kind;
-      RETURN 'deferred';
-    END IF;
-    refusal:='expired';
-  END IF;
-  IF refusal IS NULL THEN
-    club:=smarter_private.arena_message_club(player);
-    IF phone AND club='a41434bb-8d0c-400a-8f0d-e8b3d65afed4' THEN
-      SELECT c.owner_id,coalesce(nullif(trim(p.username),''),nullif(trim(p.alias),''),'KingFish')
-        INTO sender,sender_name FROM public.clubs c JOIN public.profiles p ON p.id=c.owner_id WHERE c.id=club;
-    END IF;
-    IF (welcome AND actor.allowed) OR job.kind='arena_spin_reminder' THEN
-      spin:=smarter_private.arena_welcome_spin(player,club) IS TRUE;
-      IF NOT spin AND NOT welcome THEN refusal:='spin_used_or_unavailable'; END IF;
-    END IF;
-    IF refusal IS NULL THEN
-      thread:=smarter_private.arena_message_thread(sender,player);
-      IF thread IS NULL THEN refusal:='blocked_or_self';
-      ELSIF offer AND EXISTS(SELECT FROM public.social_messages m
-        WHERE m.conversation_id=thread AND m.sender_id=sender AND NOT coalesce(m.is_deleted,false)
-        AND (m.content ILIKE '%verify your phone number%' OR m.media_metadata->>'kind'='kings_phone_offer'))
-        THEN refusal:='already_sent_by_sender'; END IF;
-    END IF;
-  END IF;
-  IF refusal IS NULL THEN
-    lang:=smarter_private.arena_message_locale(player);
-    -- Combine overlapping follow-ups, but never advertise a redeemed spin.
-    IF phone AND club IS NOT NULL AND EXISTS(SELECT FROM public.arena_onboarding_deliveries d
-        WHERE d.user_id=player AND d.kind='arena_spin_reminder' AND d.status='pending' AND d.due_at<=now()) THEN
-      spin:=smarter_private.arena_welcome_spin(player,club) IS TRUE;
-    END IF;
-    body:=smarter_private.arena_copy(job.kind,lang,job.variant,actor.screen_name,phone,spin,club);
-    -- DECEMBER_SIGNUP_CHIPS_COPY_20261224: say the whole offer, only to a player
+DO $patch$
+DECLARE v_def text := pg_get_functiondef('smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)'::regprocedure);
+  v_old constant text := $old$    -- NEVER_DOUBLE_SEND_SAME_MESSAGE_20261223:$old$;
+  v_new constant text := $new$    -- DECEMBER_SIGNUP_CHIPS_COPY_20261224: say the whole offer, only to a player
     -- it applies to, and only while it is still theirs to earn.
     IF phone AND smarter_private.december_signup_chips_unclaimed(player) THEN
       body:=body||E'\n\n'||(ARRAY[
@@ -1255,55 +1138,13 @@ BEGIN
         'Votre inscription de décembre vous donne aussi 25 jetons gratuits à la vérification, et 25 jetons de plus en rejoignant le VIP pour 1 USD.'])
         [coalesce(array_position(ARRAY['en','es','pt','fr'],lang),1)];
     END IF;
-    -- NEVER_DOUBLE_SEND_SAME_MESSAGE_20261223: never send the exact same message
-    -- body twice in the same conversation from the same sender.
-    IF EXISTS(
-      SELECT 1 FROM public.social_messages m
-       WHERE m.conversation_id=thread AND m.sender_id=sender
-         AND NOT coalesce(m.is_deleted,false)
-         AND btrim(coalesce(m.content,''))=btrim(coalesce(body,''))
-    ) THEN
-      refusal:='already_sent_same_message';
-      outcome:='skipped';
-      UPDATE public.arena_onboarding_deliveries
-        SET status=outcome,reason=refusal,message_id=NULL,decided_at=now(),attempts=attempts+1
-        WHERE user_id=player AND kind=job.kind;
-      RETURN outcome;
-    END IF;
-    INSERT INTO public.social_messages(conversation_id,sender_id,content,message_type,media_metadata)
-     VALUES(thread,sender,body,'text',jsonb_strip_nulls(jsonb_build_object('kind',job.kind,'variant',job.variant,
-      'locale',lang,'club_id',club,'free_spin',spin,'login_number',CASE WHEN offer THEN 2 WHEN phone THEN 3 END)))
-      RETURNING id INTO STRICT msg;
-    IF reminder AND actor.push_ok THEN
-      INSERT INTO public.push_outbox(recipient_user_id,title,body,url,tag,event,status,related_entity_id)
-        VALUES(player,(ARRAY['Message from ','Mensaje de ','Mensagem de ','Message de '])
-          [array_position(ARRAY['en','es','pt','fr'],lang)]||sender_name,body,
-          '/hub/messenger?c='||thread,'msg-'||thread,'new_message','pending',msg)
-        RETURNING id,status INTO push_id,push_state;
-    END IF;
-    IF welcome THEN
-      PERFORM smarter_private.enqueue_arena_message(player,'arena_spin_reminder',
-        job.created_at+interval '24 hours');
-      PERFORM smarter_private.enqueue_arena_message(player,'arena_welcome_back',job.created_at+CASE WHEN job.variant='A' THEN interval '7 days' ELSE interval '169 hours' END);
-    ELSIF phone AND spin THEN
-      UPDATE public.arena_onboarding_deliveries SET status='skipped',reason='combined',decided_at=now()
-        WHERE user_id=player AND kind='arena_spin_reminder' AND status='pending';
-    END IF;
-  ELSE outcome:='skipped';
+    -- NEVER_DOUBLE_SEND_SAME_MESSAGE_20261223:$new$;
+BEGIN
+  IF (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old) <> 1 THEN
+    RAISE EXCEPTION 'signup-chips-20261224: anchor not found once in deliver_arena_message';
   END IF;
-  IF offer AND refusal IS DISTINCT FROM 'already_decided' THEN
-    INSERT INTO smarter_private.kings_phone_offer_deliveries
-      (user_id,status,reason,login_number,sender_user_id,conversation_id,message_id,push_outbox_id,push_status)
-    VALUES(player,outcome,refusal,2,sender,thread,msg,push_id,push_state);
-  ELSIF welcome THEN
-    UPDATE public.arena_login_welcomes SET arena_welcome_result=coalesce(refusal,'sent'),arena_welcome_message=msg
-     WHERE user_id=player;
-  END IF;
-  UPDATE public.arena_onboarding_deliveries
-    SET status=outcome,reason=refusal,message_id=msg,decided_at=now(),attempts=attempts+1
-    WHERE user_id=player AND kind=job.kind;
-  RETURN outcome;
-END $function$;
+  EXECUTE replace(v_def, v_old, v_new);
+END $patch$;
 
 REVOKE ALL ON FUNCTION public.fn_send_club_welcome_text(uuid,uuid,uuid,text,bigint,text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.ca_record_device_sighting(text) FROM PUBLIC, anon;
@@ -1312,6 +1153,28 @@ REVOKE ALL ON FUNCTION smarter_private.midway_referral_settle_friend(uuid) FROM 
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_closed(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION smarter_private.notify_owner_on_referral_milestone(uuid,uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION smarter_private.deliver_arena_message(public.arena_onboarding_deliveries) FROM PUBLIC, anon, authenticated;
+
+DO $postimage$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('smarter_private.on_auth_sign_in()', 'b6c5dd86a5d7defe9703bb5cb37be181'),
+    ('smarter_private.midway_referral_settle_friend(uuid)', 'c1a4b4c6d541a342b99ded87fd759c2d'),
+    ('smarter_private.midway_referral_closed(uuid)', '2c40424914f0115ed69622582be36da1'),
+    ('smarter_private.notify_owner_on_referral_milestone(uuid,uuid)', '7b224c377e6ef436a535925ad7260045'),
+    ('public.fn_club_referral_owner_overview(uuid)', '42b11fb8e502a252334ee9cbd23204ab'),
+    ('public.fn_ca_promo_referral_status(uuid)', '964457c2d4a6830972b8d713f70ca2bf'),
+    ('public.fn_review_club_referral_agent_request(uuid,text,text)', '888348f38d465a46de3b05c75b1a27a7'),
+    ('public.fn_send_club_welcome_text(uuid,uuid,uuid,text,bigint,text)', 'e42b145990ea028465c92f646d1d9655'),
+    ('public.ca_record_device_sighting(text)', '1ea12767865ecaaeb22ece9e974f8955'),
+    ('smarter_private.deliver_arena_message(public.arena_onboarding_deliveries)', '5f0e63306c49a928986676dcf39726f3')
+  ) AS installed(signature, pin) LOOP
+    IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pin THEN
+      RAISE EXCEPTION 'signup-chips-20261224: post-image mismatch on %: got %',
+        r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
+    END IF;
+  END LOOP;
+END $postimage$;
 
 -- @probe-for: public.fn_club_referral_owner_overview
 -- @probe-for: public.fn_promote_referrer_to_agent
