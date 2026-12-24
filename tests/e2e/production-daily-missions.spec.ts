@@ -1,4 +1,5 @@
 import { missionFrameEdgeIsContinuous } from './support/missionFrameGeometry';
+import { claimAllAnswer } from './support/claimAllAnswer';
 import { MissionCursorLifecycle } from './support/missionCursorLifecycle';
 import { remountConcurrentMissionReceipts } from './support/missionRerollRemount';
 import { finalizeMissionCleanupWithEvidence } from './support/missionReloadObservation';
@@ -1977,15 +1978,23 @@ test.describe('production Daily Missions certification', () => {
         else expect(paidNow).toBeLessThan(owedDiamonds);
 
         const reward = page.getByRole('dialog', { name: 'Reward Settled' });
-        await expect(reward).toBeVisible({ timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT });
-        await expect(reward.getByText('Added To Your Club Arena Diamond Balance')).toBeVisible();
-        await expectCertifiedDailyChallengeCopy(reward, 'Reward Settlement Dialog');
-        await expectNoAxeViolations(
-          page,
-          '[aria-labelledby="challenge-reward-title"]',
-          'Claim All Reward Settlement Dialog'
-        );
-        await reward.getByRole('button', { name: 'Continue' }).click();
+        const answer = claimAllAnswer({ claimedIds, diamondsCredited: credited });
+        if (answer.shows === 'dialog') {
+          await expect(reward).toBeVisible({ timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT });
+          await expect(reward.getByText('Added To Your Club Arena Diamond Balance')).toBeVisible();
+          await expectCertifiedDailyChallengeCopy(reward, 'Reward Settlement Dialog');
+          await expectNoAxeViolations(
+            page,
+            '[aria-labelledby="challenge-reward-title"]',
+            'Claim All Reward Settlement Dialog'
+          );
+          await reward.getByRole('button', { name: 'Continue' }).click();
+        } else {
+          await expect(page.getByText(answer.text, { exact: true }).first()).toBeVisible({
+            timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT,
+          });
+          await expect(reward).toHaveCount(0);
+        }
         await expect.poll(() => playerWalletBalance(environment, account!.id)).toBe(walletBefore);
         await expect
           .poll(() => diamondBalance(environment, account!.id))
