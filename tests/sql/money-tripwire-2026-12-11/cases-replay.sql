@@ -34,6 +34,13 @@ CREATE FUNCTION t.h(p_days integer) RETURNS timestamptz LANGUAGE sql STABLE AS
   $$ SELECT date_trunc('hour', now()) - make_interval(days => p_days) $$;
 
 SELECT t.expect('REPLAY-GATE an empty history installs', t.gate(), 'installs, 0 alert, 0 freeze');
+-- A schema-only copy: the alarm is off and no chip has ever moved. Nothing to replay, and it says so.
+BEGIN;
+UPDATE smarter_private.ca_money_tripwire_settings SET value = 0 WHERE key = 'enabled';
+SELECT t.gate() || '/' || (public.fn_ca_money_tripwire_replay() ->> 'refused_reason') AS bare \gset
+ROLLBACK;
+SELECT t.expect('REPLAY-GATE a copy with no ledger and the alarm off installs, and never calls the replay clean',
+  :'bare', 'installs, 0 alert, 0 freeze/alarm_off');
 
 -- The 2026-12-23 burst: one instant per club, 329 and 331 horses, the two real totals.
 SELECT t.batch(t.h(6) + interval '43 minutes', 'burst-a', 'horse_funding', 329, 3728.32);
@@ -44,6 +51,14 @@ SELECT t.expect('REPLAY-GATE the replay says how large the burst was',
   (public.fn_ca_money_tripwire_replay() ->> 'largest_outflow_with_horse_funding'), '2355161.78');
 SELECT t.expect('REPLAY-GATE the replay names no account',
   (public.fn_ca_money_tripwire_replay()::text ~ '[0-9a-f]{8}-[0-9a-f]{4}-')::text, 'false');
+
+-- Where chips have moved, an alarm that is switched off proves nothing.
+BEGIN;
+UPDATE smarter_private.ca_money_tripwire_settings SET value = 0 WHERE key = 'enabled';
+SELECT t.gate() AS switched_off \gset
+ROLLBACK;
+SELECT t.expect('REPLAY-GATE with money in the ledger and the alarm off, no rule can install',
+  :'switched_off', 'MONEY_TRIPWIRE_REPLAY_ALARM_OFF');
 
 -- The rule that froze the platform: a top-up counts toward the freeze.
 BEGIN;

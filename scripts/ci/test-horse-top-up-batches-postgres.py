@@ -229,11 +229,16 @@ try:
     psql('postgres','''CREATE SCHEMA IF NOT EXISTS smarter_private;
       CREATE TABLE IF NOT EXISTS smarter_private.reliability_alert_classes (priority int, source_pattern text,
         alertname_pattern text, severity_pattern text, incident_class text, default_severity text,
-        escalate_immediately boolean, is_incident boolean, note text);''')
+        escalate_immediately boolean, is_incident boolean, note text);
+      CREATE TABLE IF NOT EXISTS public.ca_money_rpc_registry (proname text PRIMARY KEY, status text NOT NULL,
+        notes text, added_at timestamptz NOT NULL DEFAULT now());''')
     psql('postgres',OURS.read_text())
     psql('postgres','''DO $$ BEGIN IF (SELECT count(*) FROM smarter_private.reliability_alert_classes
         WHERE source_pattern='horse-top-up' AND incident_class='horse_fleet_throughput')<>1
       THEN RAISE EXCEPTION 'the top-up alert has no class'; END IF; END $$;''')
+    # Production's DDL guard refuses a function that moves chips and is not registered before it is created.
+    ours=OURS.read_text()
+    assert ours.index("('fn_horse_top_up_batch', 'approved'")<ours.index('CREATE OR REPLACE FUNCTION public.fn_horse_top_up_batch'),'the batch is registered after it is created'
     psql('postgres','CREATE DATABASE ready TEMPLATE postgres;')
     case('BEFORE: the one-shot moved 2,355,159.70 chips inside one hour',one_shot_before,'oneshot')
     case('the 2026-12-23 top-up in batches: same horses, same amounts, once, never over 900,000 an hour',burst_in_batches)

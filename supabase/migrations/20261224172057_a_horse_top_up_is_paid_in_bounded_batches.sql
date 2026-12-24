@@ -73,6 +73,13 @@ COMMENT ON TABLE smarter_private.horse_top_up_runs IS
 COMMENT ON TABLE smarter_private.horse_top_up_items IS
   'What one top-up run owes each horse. The amount never changes; a horse is paid at most once per run.';
 
+-- The function below moves chips, so it is on the money function register before
+-- it exists (fn_ca_money_rpc_registry_guard refuses it otherwise).
+INSERT INTO public.ca_money_rpc_registry (proname, status, notes) VALUES
+  ('fn_horse_top_up_batch', 'approved',
+   'Horse top-up batch. Service authority only. Pays amounts already written on smarter_private.horse_top_up_items, club treasury to the horse''s club wallet in the same club, each at most once; at most 50 horses and 75,000 chips a call and 900,000 chips in 60 minutes. One declared horse_funding leg and one receipt per horse, all in one transaction, so it cannot mint or destroy. Audited 2026-12-24.')
+ON CONFLICT (proname) DO UPDATE SET status = EXCLUDED.status, notes = EXCLUDED.notes;
+
 CREATE OR REPLACE FUNCTION public.fn_horse_top_up_batch(p_run_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql

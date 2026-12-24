@@ -85,6 +85,11 @@ BEGIN
     SELECT t FROM moments ORDER BY t
   LOOP
     v_res := public.fn_ca_money_tripwire(v_at, true);
+    -- Switched off, the alarm reads nothing. Say so: never report a clean replay.
+    IF (v_res -> 'enabled') = 'false'::jsonb THEN
+      RETURN jsonb_build_object('ok', false, 'refused_reason', 'alarm_off', 'until', v_until, 'days', v_days,
+        'moments', 0, 'would_alert', 0, 'would_freeze', 0, 'hits', '[]'::jsonb);
+    END IF;
     IF coalesce((v_res ->> 'dry_run')::boolean, false) IS NOT TRUE THEN
       RAISE EXCEPTION 'MONEY_TRIPWIRE_REPLAY_DID_NOT_RUN: % at %', v_res, v_at;
     END IF;
@@ -115,6 +120,15 @@ DECLARE
   v_replay jsonb := public.fn_ca_money_tripwire_replay();
 BEGIN
   RAISE NOTICE 'money tripwire replay: %', v_replay;
+  IF (v_replay ->> 'ok')::boolean IS NOT TRUE THEN
+    -- A schema-only copy has no ledger and no switched-on alarm: nothing to replay.
+    -- Anywhere chips have moved, an alarm that is off proves nothing and is refused.
+    IF EXISTS (SELECT 1 FROM public.chip_ledger) THEN
+      RAISE EXCEPTION 'MONEY_TRIPWIRE_REPLAY_ALARM_OFF: the alarm is switched off, so no rule can be proven: %', v_replay
+        USING ERRCODE = '55000';
+    END IF;
+    RETURN v_replay;
+  END IF;
   IF (v_replay ->> 'would_freeze')::integer > coalesce(p_expected_freezes, 0) THEN
     RAISE EXCEPTION 'MONEY_TRIPWIRE_REPLAY_WOULD_FREEZE: this rule would have frozen every chip % time(s) in the last % days, % expected: %',
       v_replay ->> 'would_freeze', v_replay ->> 'days', coalesce(p_expected_freezes, 0), v_replay -> 'hits'
@@ -210,7 +224,7 @@ DECLARE
   v_res jsonb;
 BEGIN
   v_res := public.fn_ca_money_tripwire_replay_gate(0);
-  IF (v_res ->> 'moments')::integer < 1 THEN
+  IF (v_res ->> 'ok')::boolean AND (v_res ->> 'moments')::integer < 1 THEN
     RAISE EXCEPTION 'the replay read no moment: %', v_res;
   END IF;
   v_res := public.fn_ca_money_tripwire_replay(NULL, 1, 1);
