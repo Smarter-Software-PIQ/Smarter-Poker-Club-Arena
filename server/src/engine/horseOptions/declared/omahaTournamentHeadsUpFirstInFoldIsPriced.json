@@ -1,0 +1,128 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaTournamentHeadsUpFirstInFoldIsPriced",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-23 PLO lane worker spins27, on the owner's orders of Dec 22 and 23 to end the Horses' mistakes in the Spins. Heads-up in an Omaha tournament the small blind folds 1 to 9% of its hands first in under 20 big blinds and 44 to 57% from 20: 20 was the last depth of the under-20 rule's test grid, not a measured limit. On 1,156 stored folds at 20 to 60 big blinds a raise to two big blinds is worth +0.39 +/- 0.05 bb over the fold against people's measured answers, +0.76 +/- 0.04 against the engine's own and +0.06 +/- 0.05 against a big blind that folds one hand in ten and re-raises its top 40%. Default off (read === true). Where on, the finished answer of a Horse first in from the small blind with two dealt and two left, not a satellite, where it is a fold, becomes the raise to two big blinds when the measured price of that raise (game and hand, one standard error down) is above the fold. Hi-lo, fixed limit, all-in-or-fold, cash and every other table are untouched. No identity, no random draw.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "omaha_tournament_hu_first_in_priced_seen",
+        "consumer": "HorseLogic.headsUpFirstInPriced (omahaTournamentHeadsUpFirstInFoldIsPriced)",
+        "note": "default-off: a heads-up small blind's fold at 20 to 60 big blinds was priced against the raise to two big blinds; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "omaha_tournament_hu_first_in_raise",
+        "consumer": "HorseLogic.headsUpFirstInPriced (omahaTournamentHeadsUpFirstInFoldIsPriced)",
+        "note": "per-hand rule receipt: the fold became the raise to two big blinds (before: fold, after: the raise); fires exactly on every changed decision",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_tournament_hu_first_in_raise"]
+  },
+  "omahaBasis": {
+    "kind": "priced",
+    "range": "no range model: the big blind's first answer to the small blind's raise is measured on people (heads-up Omaha tournaments at 20 big blinds and deeper: fold .30, re-raise .24, 90 answers), his hand dealt at random",
+    "equity": "none read at the table: the value of the raise is measured, each stored fold of the small blind raised to two big blinds and played out on random boards (1,156 folds, 80 events), by game (PLO4, PLO5, PLO6) and the hand's Omaha percentile",
+    "realization": "inside the measured value: every later street is played by the engine for both seats",
+    "price": "value(game) less one standard error + .309 x (percentile - .30), in big blinds over the fold (0); the fold becomes the raise to two big blinds only above zero, at 20 to 60 big blinds"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_tournament_hu_first_in_raise": {
+      "kind": "priced",
+      "range": "no range model: the big blind's first answer to the small blind's raise is measured on people (heads-up Omaha tournaments at 20 big blinds and deeper: fold .30, re-raise .24, 90 answers), his hand dealt at random",
+      "equity": "none read at the table: the value of the raise is measured, each stored fold of the small blind raised to two big blinds and played out on random boards (1,156 folds, 80 events), by game (PLO4, PLO5, PLO6) and the hand's Omaha percentile",
+      "realization": "inside the measured value: every later street is played by the engine for both seats",
+      "price": "value(game) less one standard error + .309 x (percentile - .30), in big blinds over the fold (0); the fold becomes the raise to two big blinds only above zero, at 20 to 60 big blinds"
+    },
+    "omaha_tournament_hu_first_in_priced_seen": {
+      "kind": "priced",
+      "range": "no range model: the big blind's first answer to the small blind's raise is measured on people (heads-up Omaha tournaments at 20 big blinds and deeper: fold .30, re-raise .24, 90 answers), his hand dealt at random",
+      "equity": "none read at the table: the value of the raise is measured, each stored fold of the small blind raised to two big blinds and played out on random boards (1,156 folds, 80 events), by game (PLO4, PLO5, PLO6) and the hand's Omaha percentile",
+      "realization": "inside the measured value: every later street is played by the engine for both seats",
+      "price": "value(game) less one standard error + .309 x (percentile - .30), in big blinds over the fold (0); the fold becomes the raise to two big blinds only above zero, at 20 to 60 big blinds"
+    }
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "tournaments (the heads-up small blind's first-in fold at 20 to 60 big blinds, priced; default OFF)"
+  },
+  "league": [
+    {
+      "name": "{variant}_hu_spin_first_in_fold_is_priced_30bb",
+      "seats": 2,
+      "stackBB": 30,
+      "context": {
+        "gameMode": "tournament",
+        "format": "spin",
+        "ante": 0,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 3,
+          "avgStackChips": 60,
+          "medianStackChips": 60,
+          "seatsPerTable": 3,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 0,
+          "anteType": "none",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 0,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 3,
+            "realM": 20.0,
+            "effectiveM": 12.0,
+            "projectedOrbitCostChips": 6,
+            "projectedM": 10.0,
+            "projectedEffectiveM": 6.0,
+            "projectedStackBB": 15.0,
+            "velocityMPerMinute": 0.6,
+            "coveringOpponentM": 20.0,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 60,
+                "realM": 20.0,
+                "effectiveM": 12.0
+              }
+            ],
+            "zone": "green",
+            "previousZone": null
+          },
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [60, 60],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "omahaTournamentHeadsUpFirstInFoldIsPriced": true
+      },
+      "b": {},
+      "variants": ["plo4", "plo5", "plo6"]
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHeadsUpFirstInPrice.ts": "the default-off prices of the heads-up small blind's first-in decision (PLO lane spins27, 2026-12-23): the raise to two big blinds against the fold in Omaha (omahaTournamentHeadsUpFirstInFoldIsPriced) and the open shove against people's measured call rate in hold'em (holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate)"
+  },
+  "costLaw": "engine/aHeadsUpOmahaSmallBlindFoldIsPriced.law.test.ts"
+}

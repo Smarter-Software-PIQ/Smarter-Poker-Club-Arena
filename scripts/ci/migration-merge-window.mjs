@@ -379,7 +379,13 @@ export function readUnseenBodyHold(reader, main, { pr, files }) {
   // Held already for as long as nobody touches it; an event brings it back here.
   if (!pullRequestActive(pr.updatedAt ?? null, Date.now()) && ordinaryMigrations(files).length) return null;
   try {
-    return unseenBodyHold({ files, main: main(), head: reader.head(pr.headRefOid), text: reader.text });
+    return unseenBodyHold({
+      files,
+      main: main(),
+      head: reader.head(pr.headRefOid),
+      text: reader.text,
+      retired: () => reader.retired(pr.headRefOid),
+    });
   } catch (e) {
     return `Could not compare its functions with main's: ${String(e?.message ?? e)}`.slice(0, 140);
   }
@@ -721,6 +727,31 @@ export function passClean(results) {
 }
 
 /**
+ * A RUN WITH NOTHING TO OPEN HOLDS NO RUNNER (2026-12-24). Every pull request
+ * event near a window held a runner until the window closed, whatever the pull
+ * request held. Measured over 2026-12-23/24: 64 of 96 such holds (1,105 of 1,601
+ * minutes) were pull requests with no migration or release control, or drafts,
+ * and at 16:20 UTC 19 of about 190 running jobs were waiting this way while 483
+ * jobs queued. The clock cannot change those verdicts:
+ *   - nothing held in the files: success at every minute. The files belong to
+ *     the head, and a new head is a new event;
+ *   - a draft: held at every minute, and marking it ready is an event. It is let
+ *     go only on a second read (`confirmed`), so a read taken just before
+ *     GitHub shows a pull request as ready cannot leave it held.
+ * Everything else stays held to the close as before, including a non-engine
+ * migration (a law or main can still hold it) and anything that could not be read.
+ * The keeper for all pull requests never asks this.
+ */
+export function nothingToOpen({ pr, files, error, bodyHold }, { confirmed = false, lists = controlLists() } = {}) {
+  if (error || bodyHold || !Array.isArray(files)) return false;
+  if (pr.isDraft) return confirmed;
+  return (
+    !files.some((f) => MIGRATION_PATH.test(f.path) && f.changeType !== 'DELETED') &&
+    releaseControlChanges(files, lists).length === 0
+  );
+}
+
+/**
  * Keeper: while a window is open or opens within the horizon, reads
  * PREFETCH_LEAD_MS before every minute and writes on the minute; the first pass
  * writes as soon as it has read. A failed read or write never ends the keeper
@@ -773,6 +804,10 @@ export async function keep({ repo, number = null, cadence = declaredCutoverCaden
       } finally {
         passLimit.deadline = Infinity;
       }
+    }
+    if (number !== null && clean && prepared.length > 0 && prepared.every((p) => nothingToOpen(p, { confirmed: tick !== null }))) {
+      log('Nothing here waits for the window; not holding a runner for it.');
+      return true;
     }
     if (t >= closes && clean) {
       if (readAt >= closes) {

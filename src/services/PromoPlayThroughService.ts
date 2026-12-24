@@ -67,6 +67,12 @@ export interface PlayerCashoutTimeline {
   used24h: number;
   pendingCount: number;
   hasPendingRequest: boolean;
+  isPromoOnly?: boolean;
+  accountCreatedAt?: string | null;
+  accountAgeEligibleAt?: string | null;
+  promoOnlyMaxCap?: number | null;
+  promoOnlyRemainingCap?: number | null;
+  payoutSchedule?: '15th_of_month' | 'standard';
   items: CashoutTimelineItem[];
 }
 
@@ -269,6 +275,13 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
 
   const maxPerRequest = parseOptionalFiniteNumber(row.max_cashout_per_request);
   const maxDaily = parseOptionalFiniteNumber(row.max_daily_cashout);
+  const isPromoOnly = row.is_promo_only === true;
+  const accountCreatedAt = parseOptionalTimestamp(row.account_created_at);
+  const accountAgeEligibleAt = parseOptionalTimestamp(row.account_age_eligible_at);
+  const promoOnlyMaxCap = parseOptionalFiniteNumber(row.promo_only_max_cap);
+  const promoOnlyRemainingCap = parseOptionalFiniteNumber(row.promo_only_remaining_cap);
+  const payoutSchedule: '15th_of_month' | 'standard' =
+    row.payout_schedule === '15th_of_month' ? '15th_of_month' : 'standard';
 
   return {
     clubId,
@@ -281,6 +294,12 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
     used24h,
     pendingCount,
     hasPendingRequest: row.has_pending_request === true || pendingCount > 0,
+    isPromoOnly,
+    accountCreatedAt,
+    accountAgeEligibleAt,
+    promoOnlyMaxCap,
+    promoOnlyRemainingCap,
+    payoutSchedule,
     items,
   };
 }

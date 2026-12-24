@@ -53,12 +53,21 @@
   color: white;
 }
 
+/* Three keys share one line on a phone; two and four keep two a line. */
+.arena-workspace .ca-notif__actions.arena-ops-keys > button:first-child:nth-last-child(3),
+.arena-workspace .ca-notif__actions.arena-ops-keys > button:first-child:nth-last-child(3) ~ button {
+  flex: 1 1 30%;
+  min-width: 0;
+}
+
 /* The one lit primary of the action keys. */
+.arena-workspace .ca-notif__clearKeys > .ca-notif__clearConfirm,
 .arena-workspace .ca-notif__actions > .ca-notif__markall {
   color: white;
   background: linear-gradient(#1678ec, #064da9 52%, #082d60);
 }
 
+.arena-workspace .ca-notif__clearKeys > .ca-notif__clearConfirm::after,
 .arena-workspace .ca-notif__actions > .ca-notif__markall::after {
   border-image-source: var(--arena-active);
 }
@@ -438,6 +447,20 @@
 
 .arena-workspace .ca-notif__row--unread .ca-notif__time {
   color: #74dfff;
+}
+
+/* Clear All: the question, then two chrome keys. */
+.arena-workspace .ca-notif__clearText {
+  margin: 0;
+  padding: 4px 6px;
+  color: #dce5ef;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.arena-workspace .ca-notif__clearKeys > button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .arena-workspace .ca-notif__timeRow {

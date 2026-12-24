@@ -3,7 +3,9 @@ import { useUserStore } from '../../stores/useUserStore';
 import { useWalletStore } from '../../stores/useWalletStore';
 import { masterBus } from '../../core/MasterBus';
 import {
+  protectStreak,
   readCatalog,
+  RewardRefusal,
   rewardsRpc,
   titleCopy,
   type Action,
@@ -159,6 +161,30 @@ function SignedInRewardGateway({
       if (count === version.current) setBusy(false);
     }
   }
+  // An answer that never arrived may still have bought the shield, so its request id is kept and the
+  // next press asks about the same purchase. Any answer from the server ends that request.
+  const shieldRequest = useRef<string | null>(null);
+  async function protect() {
+    if (!program || program.program !== 'daily_v1' || writeLock.current || busy) return;
+    const count = version.current;
+    writeLock.current = true;
+    setBusy(true);
+    setError('');
+    shieldRequest.current ??= crypto.randomUUID();
+    try {
+      const next = await protectStreak(member, lane, shieldRequest.current);
+      shieldRequest.current = null;
+      if (mounted.current) void useWalletStore.getState().loadDiamonds(member, { force: true });
+      if (mounted.current && count === version.current) recordProgram(next, false);
+    } catch (e) {
+      if (e instanceof RewardRefusal) shieldRequest.current = null;
+      if (count === version.current)
+        setError(e instanceof Error ? e.message : 'Could Not Verify The Result');
+    } finally {
+      writeLock.current = false;
+      if (count === version.current) setBusy(false);
+    }
+  }
   if (program?.program === 'legacy') return children;
   if (!program || !catalog)
     return (
@@ -185,6 +211,7 @@ function SignedInRewardGateway({
       error={titleCopy(error)}
       busy={busy}
       act={act}
+      protect={protect}
       refresh={() => setReload((x) => x + 1)}
     />
   );

@@ -90,6 +90,24 @@ jobs:
             exit 0
           fi
 
+          # A closed pull request stays closed (2026-12-24). This run starts from a
+          # push, but it can wait many minutes for a runner. #14272 was closed at
+          # 15:19 to free runners; this job, queued since the push, opened the same
+          # commit again as #14276 six minutes later and the full suite ran twice
+          # (#14253 and #14262 the same day). If a pull request already existed for
+          # the branch's current commit, somebody decided about it. New commits are
+          # proposed as before.
+          HEAD_SHA=$(gh api "repos/$REPO/commits/heads/$BRANCH" --jq '.sha')
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error::Could not read the current commit of $BRANCH."; exit 1; }
+          DECIDED=$(gh pr list --repo "$REPO" --head "$BRANCH" --state closed --limit 50 \
+            --json number,headRefOid \
+            --jq "[.[] | select(.headRefOid == \"$HEAD_SHA\") | .number] | first // empty")
+          if [ -n "$DECIDED" ]; then
+            echo "::notice::No PR opened for $BRANCH: #$DECIDED already carried $HEAD_SHA and is closed. Reopen it, or push a new commit."
+            exit 0
+          fi
+
           AHEAD=$(gh api "repos/$REPO/compare/${DEFAULT_BRANCH}...${BRANCH}" --jq '.ahead_by')
           if [ "$AHEAD" = "0" ]; then
             echo "$BRANCH has no commit beyond $DEFAULT_BRANCH; nothing to propose."
