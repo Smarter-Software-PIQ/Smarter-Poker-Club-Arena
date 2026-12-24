@@ -283,6 +283,8 @@ import {
   styleEvidenceHandOfRow,
   type ExploitHydrationResult,
 } from '../../services/HorseExploitHydrator.js';
+import { loadEveryHandMemory } from '../../services/HorseEveryHandBoot.js';
+import { EveryHandMemoryArming } from './everyHandMemoryArming.js';
 import {
   hydrateHorseMindFromDb,
   startHorseMindPersistence,
@@ -472,6 +474,9 @@ export interface HorseDecisionWorkerDependencies {
   /** horseHoldsOneMemoryOfAnOpponent: the arming of the one-memory store, set from the live switch before every job
    *  (oneOpponentMemory.ts). Absent: the process's own (liveOneOpponentMemoryArming). */
   oneOpponentMemoryArming?: OneOpponentMemoryArming;
+  /** opponentMemoryCountsEveryHand: the arming this runtime starts from its option switch
+   *  (everyHandMemoryArming.ts). Absent: the process's own (liveEveryHandMemoryArming). */
+  everyHandMemoryArming?: EveryHandMemoryArming;
   /**
    * 2026-12-03 THE TRIAL (HorseOptionTrial.ts): the running randomised split trial, delivered on its own message.
    * Absent (every test and replay that does not pass one): no trial, and nothing of it runs.
@@ -771,6 +776,8 @@ export async function startOwnedServices(shard?: {
         await bootEntryReadFloor(liveEntryReadFloorArming);
         // horseHoldsOneMemoryOfAnOpponent: the same rule for the one-memory store.
         await bootEntryReadFloor(liveOneOpponentMemoryArming);
+        // opponentMemoryCountsEveryHand: only while switched on (off: nothing read, nothing kept).
+        await liveEveryHandMemoryArming.bootLoad();
         return exploitFloorBootstrap;
       }),
       step('gto_charts', () => loadGtoChartsForBoot()),
@@ -1056,6 +1063,13 @@ export async function bootEntryReadFloor(arming: {
     arming.bootFinished();
   }
 }
+
+/** This process's every-hand memory (opponentMemoryCountsEveryHand): nothing until the live switch says on. */
+export const liveEveryHandMemoryArming = new EveryHandMemoryArming(
+  () => HorseMind.armEveryHandStyleReference(),
+  () => loadEveryHandMemory(),
+  () => noteFire('opponent_memory_every_hand_boot_failed')
+);
 
 /** This process's floor arming (StyleEvidenceFloorArming): off until the live switch says on. */
 export const liveStyleEvidenceArming = styleEvidenceFloorArming(liveStyleEvidenceFloor);
@@ -1908,6 +1922,18 @@ export class HorseDecisionWorkerRuntime {
       states.horseHoldsOneMemoryOfAnOpponent === 'on'
     );
   }
+  /**
+   * opponentMemoryCountsEveryHand (everyHandMemoryArming.ts): the first job after the switch says `on` starts the load
+   * (once per process); any other state starts nothing. Read from the states applyProcessSwitches has just refreshed.
+   */
+  private applyEveryHandMemoryArming(): void {
+    if (this.optionSwitch.current().opponentMemoryCountsEveryHand === 'on')
+      this.startEveryHandMemory();
+  }
+  private startEveryHandMemory(): void {
+    const arming = this.deps.everyHandMemoryArming ?? liveEveryHandMemoryArming;
+    if (!arming.armed) void arming.start();
+  }
   private featureAuthorityAdmitted = false;
   private tournamentFlagAdmission: HorseTournamentFlagAdmission | null = null;
   /** v53PloTourneyIcm is worker-owned: on only inside an admitted card's
@@ -2369,6 +2395,7 @@ export class HorseDecisionWorkerRuntime {
       this.applyProcessSwitches();
       this.applyStyleEvidenceArming();
       this.applyEntryReadFloorArming();
+      this.applyEveryHandMemoryArming();
       let outcome: HorseLifecycleOutcome = 'success';
       if (request.type === 'DECIDE_FAST')
         try {
@@ -4757,6 +4784,12 @@ export class HorseDecisionWorkerRuntime {
       } catch {
         this.deps.noteFeature('own_record_window_read_failed_seen');
       }
+      // opponentMemoryCountsEveryHand named on by a trial, not by the switch: load after the answer
+      if (
+        (request.opts as { opponentMemoryCountsEveryHand?: unknown } | undefined)
+          ?.opponentMemoryCountsEveryHand === true
+      )
+        this.startEveryHandMemory();
       try {
         const w = opponentRecordWindowOf(request.opts ?? {});
         if (w) {

@@ -50,7 +50,9 @@ export async function tournamentLobbyAction(
   const eligible = rows.filter({ has: page.locator('button').filter({ hasText: name }) });
   if ((await eligible.count()) === 0) {
     const other = live
-      ? /^\s*(?:Return To Table|Check Re-Entry)\s*$/i
+      ? // A live event still taking entries offers Late Register, not Watch. By day
+        // every live event can be one of those (2026-12-24, post-deploy 51601914479).
+        /^\s*(?:Return To Table|Check Re-Entry|Late Register(?:\s*\([^)]*\))?)\s*$/i
       : /^\s*(?:Watch|Open Tournament|View Schedule|Return To Table|Check Re-Entry|Unregister|Tournament Full|Entry Unavailable|Take A Seat(?:\s*\([^)]*\))?)\s*$/i;
     await expect(rows.first()).toBeVisible();
     const unknown = rows.filter({ hasNot: page.locator('button').filter({ hasText: other }) });
