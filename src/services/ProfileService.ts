@@ -266,6 +266,9 @@ class ProfileServiceClass {
   /**
    * Whether this user has accepted the exact current Club Arena Terms revision.
    * A stamp for older words, even from the same day, is not renewed consent.
+   * A stamp for a later day's words stands: when a client is rolled back, the
+   * database refuses the older revision from anyone already on the newer one, so
+   * asking again would lock them out (2026-12-24, #14242).
    *
    * 2026-08-16: THIS READ WAS LOOKING IN THE WRONG PLACE.
    *
@@ -307,7 +310,12 @@ class ProfileServiceClass {
       // have no acceptance on file for.
       const { TERMS_REVISION } = await import('../components/legal/legalDates');
       const acceptedAt = data?.club_arena_tos_accepted_at;
-      return data?.club_arena_tos_revision === TERMS_REVISION &&
+      const recorded = data?.club_arena_tos_revision;
+      const isLaterRevision =
+        typeof recorded === 'string' &&
+        /^\d{4}-\d{2}-\d{2}-[0-9a-f]{16}$/.test(recorded) &&
+        recorded.slice(0, 10) > TERMS_REVISION.slice(0, 10);
+      return (recorded === TERMS_REVISION || isLaterRevision) &&
         typeof acceptedAt === 'string' &&
         Number.isFinite(Date.parse(acceptedAt))
         ? 'accepted'

@@ -177,6 +177,28 @@ describe('ProfileService', () => {
       };
       expect(await profileService.getTOSStatus('user-1')).toBe('accepted');
     });
+
+    // 2026-12-24: #14242 rolled the client back a revision after players had
+    // accepted the newer one. The database refuses the older revision from them.
+    it.each([
+      ['a later day', '2099-01-01-8dec828dc0465029', 'accepted'],
+      ['an earlier day', '2026-01-01-8dec828dc0465029', 'not_accepted'],
+      [
+        'other words from the same day',
+        `${TERMS_REVISION.slice(0, 10)}-ffffffffffffffff`,
+        'not_accepted',
+      ],
+      ['a later date that is not a revision', '2099-01-01', 'not_accepted'],
+    ])('reads %s on record as %s', async (_label, revision, want) => {
+      rowState.single = {
+        data: {
+          club_arena_tos_accepted_at: '2026-12-24T14:17:33.698Z',
+          club_arena_tos_revision: revision,
+        },
+        error: null,
+      };
+      expect(await profileService.getTOSStatus('user-1')).toBe(want);
+    });
   });
 
   it.each([
