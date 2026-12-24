@@ -329,6 +329,8 @@ describe('a later change to any payout input must re-prove this law', () => {
       .filter((f) => !(f in REVIEWED_DROPS))
       // Contract 7's own proof, at every pool full, is the last block of this law.
       .filter((f) => !f.endsWith(CONTRACT_SEVEN))
+      // Its switch deals that proved contract; the last block holds it to the one row change.
+      .filter((f) => !f.endsWith('_diamond_spins_contract_seven_goes_live.sql'))
       .filter((f) => {
         const sql = readFileSync(join(MIGRATIONS, f), 'utf8');
         return INPUTS.some((re) => re.test(sql));
@@ -444,5 +446,38 @@ describe('contract 7 returns at most 100% from every state with every pool full'
       );
     // The flip is its own migration, after the owner has approved the new pages.
     for (const f of flips) expect(f).toMatch(/_diamond_spins_contract_seven_goes_live\.sql$/);
+  });
+
+  it('goes live by one guarded row change, with a written way back that is one row change too', () => {
+    const live = readdirSync(MIGRATIONS).filter((f) =>
+      f.endsWith('_diamond_spins_contract_seven_goes_live.sql')
+    );
+    expect(live).toHaveLength(1);
+    const code = (sql: string) => sql.replace(/--.*$/gm, '');
+    const flip = code(readFileSync(join(MIGRATIONS, live[0]), 'utf8'));
+    // It moves the release row and touches nothing else.
+    expect(flip.match(/\b(?:UPDATE|INSERT|DELETE|CREATE|ALTER|DROP|GRANT|REVOKE)\b[^;]*/g)).toEqual(
+      [
+        'UPDATE public.diamond_wheel_release SET contract_version=7 WHERE singleton AND enabled AND contract_version=6',
+      ]
+    );
+    expect(flip).toContain('IF public.fn_diamond_sealed_worst_return()>1 THEN');
+    expect(flip).toContain('the prize tables are not the ones the owner approved');
+    const back = code(
+      readFileSync(
+        join(__dirname, '..', 'scripts/ops/diamond-spins-contract-seven-rollback.sql'),
+        'utf8'
+      )
+    ).trim();
+    expect(back).toBe(
+      'UPDATE public.diamond_wheel_release SET contract_version=6 WHERE singleton AND contract_version=7;'
+    );
+    // The way back is run by the database proof, on prizes won under contract 7.
+    expect(
+      readFileSync(
+        join(__dirname, '..', 'tests/sql/diamond-spins-contract-seven.sql'),
+        'utf8'
+      ).match(/diamond-spins-contract-seven-rollback\.sql/g)?.length
+    ).toBeGreaterThanOrEqual(5);
   });
 });
