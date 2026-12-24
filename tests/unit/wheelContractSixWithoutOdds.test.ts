@@ -7,6 +7,8 @@
  * chance and no return, and every door of the client has to take them: the wheel's
  * state, a spin of every kind, the history, a won game, a finished Crash round.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import answers from '../fixtures/diamond-spins/contract-6-answers-without-odds.json';
 import v6 from '../fixtures/diamond-spins/wheel-v6-postgres-receipts.json';
@@ -147,5 +149,14 @@ describe('contract 6 without its odds', () => {
       spin.fairness.roll = (spin.fairness.roll + 2 ** 47) % 2 ** 48;
       expect((await verifyWheelReceiptFairness(spin)).fair).toBe(false);
     }
+  });
+
+  it('so the published site may say it takes them, where the database can read it', () => {
+    // The server half asks the live site for this file before it installs. An older build
+    // does not have it, so a site that would refuse the receipts also stops the migration.
+    const said = JSON.parse(
+      readFileSync(join(__dirname, '../../public/diamond-spins-client.json'), 'utf8')
+    );
+    expect(said.acceptsReceiptsWithoutOdds).toBe(true);
   });
 });
