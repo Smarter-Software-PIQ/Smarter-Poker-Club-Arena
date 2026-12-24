@@ -14,13 +14,13 @@
  */
 
 /** The Terms of Service page and the acceptance modal that summarises them. */
-export const TERMS_LAST_UPDATED = 'December 23, 2026';
+export const TERMS_LAST_UPDATED = 'December 24, 2026';
 
 /** Exact rendered Terms revision acknowledged by the canonical acceptance endpoint. */
-export const TERMS_REVISION = '2026-12-23-18f2aacce0a36ac0';
+export const TERMS_REVISION = '2026-12-24-80b39012449ad949';
 
 /** The Privacy Policy page. */
 export const PRIVACY_LAST_UPDATED = 'December 3, 2026';
 
 /** The Promotion Rules page (/legal/promotions). */
-export const PROMOTIONS_LAST_UPDATED = 'December 22, 2026';
+export const PROMOTIONS_LAST_UPDATED = 'December 24, 2026';

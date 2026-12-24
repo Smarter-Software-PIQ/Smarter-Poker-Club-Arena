@@ -140,6 +140,15 @@ export default function PromoChipRulesPage() {
                 Sending Tickets Needs Chips You Can Cash Out.
               </p>
             </details>
+            <details>
+              <summary className="arena-ledger-row">
+                When Do Promo-Only Players Collect Cashouts?
+              </summary>
+              <p>
+                Promo-Only Players Who Have Never Deposited Collect Approved Cashouts On The 15th Of
+                Every Month.
+              </p>
+            </details>
           </section>
           <section className="arena-case" aria-labelledby="promo-wallet">
             <h2 className="arena-section-title" id="promo-wallet">

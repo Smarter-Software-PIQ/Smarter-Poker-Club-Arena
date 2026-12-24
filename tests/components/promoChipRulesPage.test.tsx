@@ -21,6 +21,9 @@ describe('Promo Chip Rules', () => {
     expect(doc.querySelector('.promo-steps')).toHaveTextContent('Pay 50 In Fees');
     expect(doc.querySelector('.promo-steps')).toHaveTextContent('Pay 100 In Fees');
     expect(doc.textContent).not.toMatch(/[24]×|Principal|Qualifying/);
+    expect(doc.textContent).toContain(
+      'Promo-Only Players Who Have Never Deposited Collect Approved Cashouts On The 15th Of Every Month.'
+    );
     expect(doc.querySelector('a[href$="/legal/tos#promo-play-through"]')).toBeTruthy();
   });
   it('uses the original award for both targets and carries the first fees forward', () => {
