@@ -379,7 +379,13 @@ export function readUnseenBodyHold(reader, main, { pr, files }) {
   // Held already for as long as nobody touches it; an event brings it back here.
   if (!pullRequestActive(pr.updatedAt ?? null, Date.now()) && ordinaryMigrations(files).length) return null;
   try {
-    return unseenBodyHold({ files, main: main(), head: reader.head(pr.headRefOid), text: reader.text });
+    return unseenBodyHold({
+      files,
+      main: main(),
+      head: reader.head(pr.headRefOid),
+      text: reader.text,
+      retired: () => reader.retired(pr.headRefOid),
+    });
   } catch (e) {
     return `Could not compare its functions with main's: ${String(e?.message ?? e)}`.slice(0, 140);
   }
