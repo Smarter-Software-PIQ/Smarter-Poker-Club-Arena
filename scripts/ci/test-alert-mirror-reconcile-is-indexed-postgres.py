@@ -22,6 +22,7 @@ CREATE TABLE public.financial_alerts(id uuid PRIMARY KEY, resolved boolean);
 CREATE TABLE public.ca_drift_incidents(id uuid PRIMARY KEY, status text, resolved_at timestamptz, closure_basis text);
 INSERT INTO ca_drift_incidents SELECT md5('i'||g)::uuid, CASE WHEN g%5=0 THEN 'open' ELSE 'resolved' END, NULL,
   CASE WHEN g=7 THEN 'aged_out_unverified' END FROM generate_series(1,40000) g;
+INSERT INTO financial_alerts VALUES (md5('f1')::uuid,true),(md5('f2')::uuid,false);
 INSERT INTO operational_alert_events(id,source,event_key,alertname,status,payload)
   SELECT 100000+g,'filler','f'||g,'n'||g%50,'resolved',jsonb_build_object('text',repeat(md5(g::text),40)) FROM generate_series(1,40000) g;
 INSERT INTO operational_alert_events(id,source,event_key,alertname,status,payload)
@@ -37,13 +38,13 @@ INSERT INTO operational_alert_events(id,source,event_key,alertname,status,payloa
  (2,'drift-incidents-updates','k2','d','firing',jsonb_build_object('incident_id',md5('i2')::uuid)),
  (3,'drift-incident-events-backfill','k3','d','firing',jsonb_build_object('original_event',jsonb_build_object('incident_id',md5('i3')::uuid))),
  (4,'owner-operational-notifications','k4','d','firing',jsonb_build_object('original_notification',jsonb_build_object('data',jsonb_build_object('incident_id',md5('i4')::uuid)))),
- (5,'t','k5','a','firing','{}'),(6,'t','k6','a','firing','{}'),(7,'t','k7','a','firing','{}'),(8,'t','k8','a','firing','{}'),
+ (9,'financial-alerts-updates',md5('f1')::uuid||':x','f','firing','{}'),(5,'t','k5','a','firing','{}'),(6,'t','k6','a','firing','{}'),(7,'t','k7','a','firing','{}'),(8,'t','k8','a','firing','{}'),
  -- stay open (ids 50-99)
  (50,'drift-incidents-backfill','not-a-uuid:created','d','firing','{}'),
  (51,'drift-incidents-backfill',md5('i7')::uuid||':created','d','firing','{}'),
  (52,'drift-incidents-backfill',md5('i5')::uuid||':created','d','firing','{}'),
  (53,'drift-incidents-updates','k53','d','firing',jsonb_build_object('original_notification',jsonb_build_object('data',jsonb_build_object('incident_id',md5('i4')::uuid)))),
- (54,'t','k54','a','firing','{}'),(55,'t','k55','a','firing','{}'),
+ (56,'financial-alerts-updates',md5('f2')::uuid||':x','f','firing','{}'),(57,'financial-alerts-backfill','nope:x','f','firing','{}'),(54,'t','k54','a','firing','{}'),(55,'t','k55','a','firing','{}'),
  (90005,'t','k5:resolved','a','resolved','{}'),(90006,'t','r6','a','resolved','{"resolves":"k6"}'),
  (90007,'t','r7','a','resolved','{"resolves_event_ids":[7,"x"]}'),(90008,'t','r8','a','resolved','{"resolves_event_ids":["8"]}'),
  (90054,'t','k54:resolved','other','resolved','{}'),(90055,'elsewhere','r55','a','resolved','{"resolves_event_ids":[55],"resolves":"k55"}');
@@ -54,9 +55,9 @@ SET statement_timeout='4s';
 DO $$ DECLARE v jsonb; ids bigint[]; BEGIN
   v := smarter_private.reconcile_stale_operational_alert_mirrors(500);
   SELECT array_agg(id ORDER BY id) INTO ids FROM operational_alert_events WHERE id < 100 AND status = 'resolved';
-  IF ids IS DISTINCT FROM ARRAY[1,2,3,4,5,6,7,8]::bigint[] THEN RAISE EXCEPTION 'closed % (%)', ids, v; END IF;
-  IF (v->>'total_resolved')::int <> 8 THEN RAISE EXCEPTION 'counted %', v; END IF;
-  IF EXISTS(SELECT 1 FROM operational_alert_events WHERE id < 9 AND payload->'root_cause_verified' <> 'false') THEN RAISE EXCEPTION 'cause marked verified'; END IF;
+  IF ids IS DISTINCT FROM ARRAY[1,2,3,4,5,6,7,8,9]::bigint[] THEN RAISE EXCEPTION 'closed % (%)', ids, v; END IF;
+  IF (v->>'total_resolved')::int <> 9 THEN RAISE EXCEPTION 'counted %', v; END IF;
+  IF EXISTS(SELECT 1 FROM operational_alert_events WHERE id < 50 AND status = 'resolved' AND payload->'root_cause_verified' <> 'false') THEN RAISE EXCEPTION 'cause marked verified'; END IF;
   v := smarter_private.reconcile_stale_operational_alert_mirrors(500);
   IF (v->>'total_resolved')::int <> 0 THEN RAISE EXCEPTION 'a second pass closed %', v; END IF;
 END $$;

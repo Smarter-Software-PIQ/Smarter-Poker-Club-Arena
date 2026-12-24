@@ -733,8 +733,10 @@ BEGIN
   BEGIN
     IF to_regclass('public.financial_alerts') IS NOT NULL THEN UPDATE public.operational_alert_events o SET status = 'resolved',
              payload = o.payload || jsonb_build_object('root_cause_verified', false) WHERE o.id IN ( SELECT o2.id
-           FROM public.operational_alert_events o2 JOIN public.financial_alerts fa ON fa.id::text = split_part(o2.event_key, ':', 1)
-            AND fa.resolved = true WHERE o2.status = 'firing' AND o2.source IN ('financial-alerts-backfill', 'financial-alerts-updates')
+           FROM public.operational_alert_events o2 WHERE o2.status = 'firing'
+            AND o2.source IN ('financial-alerts-backfill', 'financial-alerts-updates') AND EXISTS ( SELECT 1 FROM public.financial_alerts fa
+              WHERE fa.resolved = true AND fa.id = CASE WHEN split_part(o2.event_key, ':', 1)
+                ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN split_part(o2.event_key, ':', 1)::uuid END )
           LIMIT v_lim FOR UPDATE OF o2 SKIP LOCKED );
       GET DIAGNOSTICS v_fin = ROW_COUNT;
     END IF;

@@ -401,6 +401,7 @@ describe('Prime-Time Phase 7 closed-break credit, direct-Postgres F06 lane, aler
     );
     // The two quadratic shapes: a cast of the incident key, and containment against every open alert.
     expect(reconcileBlock).not.toContain('di.id::text');
+    expect(reconcileBlock).not.toContain('fa.id::text');
     expect(reconcileBlock).not.toContain('@> to_jsonb(f2.id');
   });
 });
