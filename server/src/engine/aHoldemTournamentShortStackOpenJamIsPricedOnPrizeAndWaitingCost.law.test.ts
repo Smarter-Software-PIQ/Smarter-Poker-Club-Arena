@@ -17,6 +17,8 @@
  * B8  the same answer on a seed twice, with Math.random replaced, and in any order of the field; nothing drawn.
  * PAIR the answer stands when horsePreflopIsPricedNeverRolled is on too.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
