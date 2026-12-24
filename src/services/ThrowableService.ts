@@ -11,7 +11,8 @@ import { isThrowableEventId } from '../throwables/identity';
  * - Every item carries its own PHYSICS profile (flight path), IMPACT profile
  *   (what happens on landing), SOUND key (procedural Web Audio recipe in
  *   ThrowableSoundService), weight (screen shake), spin, and splat color.
- * - VIP: 500 free throws per month, then 1 Diamond each.
+ * - Free throws a month, then a Diamond price each. More free throws and a
+ *   lower price with VIP; the prices are the `throwable` row of feature_pricing.
  * - Lifetime VIP: unlimited throws with no pack-credit or Diamond spend.
  *   Both paths are server-authoritative through fn_use_throwable_v2.
  *
@@ -23,6 +24,8 @@ import { isThrowableEventId } from '../throwables/identity';
 import { supabase } from '../lib/supabase';
 import { invalidateOwnProfileCache } from '../lib/ownProfile';
 import { readVipEntitlement } from './vipEntitlement';
+import { featureCost } from './VIPService';
+import { loadFeaturePricing } from './featurePricingLoader';
 import stillManifest from '../throwables/stills.generated.json';
 
 const premiumStills: Record<string, Record<string, string>> = stillManifest;
@@ -101,7 +104,10 @@ export interface ThrowEvent {
 }
 
 export interface ThrowAllowance {
+  /** The VIP throwables are open: a member, the free first week or a pass. */
   isVip: boolean;
+  /** A VIP or Lifetime member, who pays the member price past the allowance. */
+  isMember?: boolean;
   unlimited: boolean;
   unavailable?: boolean;
   freeThrowsRemaining: number;
@@ -1191,9 +1197,6 @@ export function getThrowableImageUrl(id: string, displayPx?: number): string {
   return url;
 }
 
-const MEMBER_FREE_THROWS_PER_MONTH = 30;
-const DIAMOND_COST_PER_THROW = 1;
-
 // ═══════════════════════════════════════════════════════════════════════════════
 // SERVICE
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1268,9 +1271,12 @@ class ThrowableServiceClass {
           .eq('feature', 'throwable'),
       ]);
       const now = Date.now();
+      // The free throws without VIP and both prices are the server's row.
+      const pricing = (await loadFeaturePricing()).throwable;
       if (entitlement.state === 'lifetime') {
         return {
           isVip: true,
+          isMember: true,
           unlimited: true,
           freeThrowsRemaining: 0,
           packThrowsRemaining: 0,
@@ -1301,15 +1307,20 @@ class ThrowableServiceClass {
           .eq('user_id', userId)
           .gte('created_at', monthStart.toISOString());
         if (error || count === null) throw error || new Error('Allowance count unavailable');
-        remaining = Math.max(0, MEMBER_FREE_THROWS_PER_MONTH - count);
+        remaining = Math.max(0, (pricing.monthlyFreeWithoutVip ?? 0) - count);
       }
 
       return {
         isVip,
+        isMember: entitlement.isMember,
         unlimited: false,
         freeThrowsRemaining: remaining,
         packThrowsRemaining,
-        diamondCost: remaining > 0 || packThrowsRemaining > 0 ? 0 : DIAMOND_COST_PER_THROW,
+        // The member price is for members. The free week and a pass pay the other one.
+        diamondCost:
+          remaining > 0 || packThrowsRemaining > 0
+            ? 0
+            : featureCost('throwable', entitlement.isMember),
       };
     } catch {
       return {
@@ -1318,7 +1329,7 @@ class ThrowableServiceClass {
         unlimited: false,
         freeThrowsRemaining: 0,
         packThrowsRemaining: 0,
-        diamondCost: DIAMOND_COST_PER_THROW,
+        diamondCost: featureCost('throwable', false),
       };
     }
   }

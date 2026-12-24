@@ -13,9 +13,10 @@
  *   B  the bet record (boot layer plus live) and the two style references hold each of those hands once too;
  *   C  each option keeps its own store: with one of them off the other holds what it holds with both on, and what the
  *      off one would have kept is not kept. Both off, neither store exists;
- *   D  hands of before the boot told to the worker AGAIN after it: the one memory and the style reference count them
- *      once. NOT HELD, and so not claimed: the bet record's boot layer is not asked by its live learner, so such a hand
- *      would be in both (opponentMemoryCountsEveryHand alone does the same; it is not made by the two together).
+ *   D  hands of before the boot told to the worker AGAIN after it: the one memory, the style reference and the bet
+ *      record count them once. (Until 2026-12-24 the bet record did not: its boot layer was not asked by its live
+ *      learner, 37 against 32 in this harness. Fixed by fix28: the layer gives a hand up when the live store learns it,
+ *      aHandTheBootLayerHoldsIsCountedOnceWhenToldAgain.)
  */
 import { performance } from 'node:perf_hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -402,6 +403,8 @@ describe('horseHoldsOneMemoryOfAnOpponent and opponentMemoryCountsEveryHand swit
     expect(r.fires.one_opponent_memory_read_unavailable).toBeUndefined();
     expect(r.fires.one_opponent_memory_learn_unavailable).toBeUndefined();
     expect(r.fires.opponent_memory_every_hand_not_ready_seen).toBeUndefined();
+    // no hand of before the boot was told again here
+    expect(r.fires.opponent_memory_every_hand_told_again).toBeUndefined();
   });
 
   it('C: each keeps its own store, whether the other is on or not', async () => {
@@ -430,5 +433,21 @@ describe('horseHoldsOneMemoryOfAnOpponent and opponentMemoryCountsEveryHand swit
     expect(r.held).toEqual(Array(6).fill(BOOT.length));
     expect(r.one).toBe(BOOT.length);
     expect(r.otherReference).toBe(BOOT.length);
+    // the bet record: the five told again are in the live store now and no longer in the boot layer
+    expect(r.betsLive).toBe(5);
+    expect(r.bets).toBe(BOOT.length);
+    expect(r.fires.opponent_memory_every_hand_told_again).toBe(5);
+  });
+
+  it('D: the same with every-hand memory alone, and among live hands (stack27\u2019s probe: 37 against 32)', async () => {
+    const told = [...TOLD.slice(0, 6), ...BOOT.slice(0, 5), ...TOLD.slice(6)];
+    for (const on of [BOTH, { one: false, every: true }]) {
+      fresh();
+      const r = await play(on, BOOT, told);
+      expect(r.errors).toEqual([]);
+      expect(r.betsLive).toBe(LIVE.length + 5);
+      expect(r.bets).toBe(BOOT.length + LIVE.length);
+      expect(r.otherReference).toBe(BOOT.length + LIVE_NO_PERSON);
+    }
   });
 });

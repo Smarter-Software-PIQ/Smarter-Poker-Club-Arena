@@ -1,0 +1,101 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-23 PLO lane worker spins27, on the owner's orders of Dec 22 and 23 to end the Horses' mistakes in the Spins. The shove chart answers the equilibrium caller (30 to 40% of hands); people call a first-in shove heads-up in Spins at 10 to 15 big blinds 45 +/- 4% of the time (99 answers, 14 people, nobody over a third). 59 of 256 stored shoves are below the fold against that caller, and the same hands opened to 2.1 big blinds are worth 0.74 +/- 0.15 bb more against people's answers and 1.17 +/- 0.19 against the engine's. Default off (read === true). Where on, the finished answer of a Horse first in from the small blind with two dealt and two left, not a satellite, where it is an all in and the format and depth have a measured call rate, is priced exactly against the top (rate - one standard error) of hands; below the fold it becomes the open to 2.1 big blinds. Every other shove stands; it never adds one. No identity, no random draw.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_hu_open_shove_priced_seen",
+        "consumer": "HorseLogic.headsUpFirstInPriced (holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate)",
+        "note": "default-off: a heads-up first-in all in was priced against people's measured call rate; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_hu_open_shove_small_open",
+        "consumer": "HorseLogic.headsUpFirstInPriced (holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate)",
+        "note": "per-hand rule receipt: the shove was below the fold and became the open to 2.1 big blinds (before: the all in, after: the raise); fires exactly on every changed decision",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_hu_open_shove_small_open"]
+  },
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "hu_spin_open_shove_is_priced_on_its_measured_call_rate_12bb",
+      "seats": 2,
+      "stackBB": 12,
+      "context": {
+        "gameMode": "tournament",
+        "format": "spin",
+        "ante": 0,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 3,
+          "avgStackChips": 24,
+          "medianStackChips": 24,
+          "seatsPerTable": 3,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 0,
+          "anteType": "none",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 0,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 3,
+            "realM": 8.0,
+            "effectiveM": 4.8,
+            "projectedOrbitCostChips": 6,
+            "projectedM": 4.0,
+            "projectedEffectiveM": 2.4,
+            "projectedStackBB": 6.0,
+            "velocityMPerMinute": 0.24,
+            "coveringOpponentM": 8.0,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 24,
+                "realM": 8.0,
+                "effectiveM": 4.8
+              }
+            ],
+            "zone": "orange",
+            "previousZone": null
+          },
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [24, 24],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate": true
+      },
+      "b": {}
+    }
+  ],
+  "costLaw": "engine/aHeadsUpOpenShoveIsPricedOnTheMeasuredCaller.law.test.ts"
+}

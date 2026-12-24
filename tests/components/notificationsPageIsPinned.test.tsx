@@ -201,6 +201,7 @@ describe('the Notifications page prints the same figures, words and controls', (
           "button|Unread 1 [pressed=false]",
           "button|Alert Controls",
           "button|Mark All Read",
+          "button|Clear All",
           "button|Kings Club A Seat Opened At 1/2 No Limit Hold Em. Table 4 Has 2 Seats Left.. 5m",
           "button|Notification Options",
           "button|Dismiss Tournament",
@@ -222,6 +223,7 @@ describe('the Notifications page prints the same figures, words and controls', (
             "2d",
           ],
           "hooks": [
+            "data-testid=ca-notif-clear-all",
             "data-notif-id=seat-call",
             "data-notif-id=settled",
             "data-notif-id=friend",
@@ -244,7 +246,7 @@ describe('the Notifications page prints the same figures, words and controls', (
           "button||Notification Options|",
           "button||Dismiss Tournament|",
         ],
-        "text": "All 3 Unread 1 Alert Controls Mark All Read Today Kings Club A Seat Opened At 1/2 No Limit Hold Em. Table 4 Has 2 Seats Left. 5m Settlement Week 47 Settled: 1,250.75 Chips Credited. 3h This Week River Rat Sent You A Friend Request. 2d",
+        "text": "All 3 Unread 1 Alert Controls Mark All Read Clear All Today Kings Club A Seat Opened At 1/2 No Limit Hold Em. Table 4 Has 2 Seats Left. 5m Settlement Week 47 Settled: 1,250.75 Chips Credited. 3h This Week River Rat Sent You A Friend Request. 2d",
       }
     `);
   });
@@ -261,6 +263,7 @@ describe('the Notifications page prints the same figures, words and controls', (
           "button|All 3 [pressed=false]",
           "button|Unread 0 [pressed=true]",
           "button|Alert Controls",
+          "button|Clear All",
           "button|View All Notifications",
         ],
         "money": {
@@ -268,14 +271,16 @@ describe('the Notifications page prints the same figures, words and controls', (
             "3",
             "0",
           ],
-          "hooks": [],
+          "hooks": [
+            "data-testid=ca-notif-clear-all",
+          ],
         },
         "regions": [
           "div|group|Filter Notifications|",
           "div|status||",
           "h3|||",
         ],
-        "text": "All 3 Unread 0 Alert Controls All Signals Cleared There Are No Unread Notifications. View All Notifications",
+        "text": "All 3 Unread 0 Alert Controls Clear All All Signals Cleared There Are No Unread Notifications. View All Notifications",
       }
     `);
   });
@@ -383,6 +388,7 @@ describe('the Notifications page prints the same figures, words and controls', (
           "button|Unread 1 [pressed=false]",
           "button|Alert Controls",
           "button|Mark All Read",
+          "button|Clear All",
           "button|Kings Club A Seat Opened At 1/2 No Limit Hold Em. Table 4 Has 2 Seats Left.. 5m",
           "button|Notification Options",
           "button|Dismiss Tournament (disabled)",
@@ -404,6 +410,7 @@ describe('the Notifications page prints the same figures, words and controls', (
             "2d",
           ],
           "hooks": [
+            "data-testid=ca-notif-clear-all",
             "data-notif-id=seat-call",
             "data-notif-id=settled",
             "data-notif-id=friend",
@@ -426,7 +433,7 @@ describe('the Notifications page prints the same figures, words and controls', (
           "button||Notification Options|",
           "button||Dismiss Tournament|",
         ],
-        "text": "All 3 Unread 1 Alert Controls Mark All Read Today Kings Club A Seat Opened At 1/2 No Limit Hold Em. Table 4 Has 2 Seats Left. 5m Settlement Week 47 Settled: 1,250.75 Chips Credited. 3h This Week River Rat Sent You A Friend Request. 2d",
+        "text": "All 3 Unread 1 Alert Controls Mark All Read Clear All Today Kings Club A Seat Opened At 1/2 No Limit Hold Em. Table 4 Has 2 Seats Left. 5m Settlement Week 47 Settled: 1,250.75 Chips Credited. 3h This Week River Rat Sent You A Friend Request. 2d",
       }
     `);
     await act(async () => refuse());
@@ -438,6 +445,7 @@ describe('the Notifications page prints the same figures, words and controls', (
           "button|Unread 1 [pressed=false]",
           "button|Alert Controls",
           "button|Mark All Read",
+          "button|Clear All",
           "button|Close Message",
           "button|Kings Club A Seat Opened At 1/2 No Limit Hold Em. Table 4 Has 2 Seats Left.. 5m",
           "button|Notification Options",
@@ -460,6 +468,7 @@ describe('the Notifications page prints the same figures, words and controls', (
             "2d",
           ],
           "hooks": [
+            "data-testid=ca-notif-clear-all",
             "data-notif-id=seat-call",
             "data-notif-id=settled",
             "data-notif-id=friend",
@@ -483,7 +492,7 @@ describe('the Notifications page prints the same figures, words and controls', (
           "button||Notification Options|",
           "button||Dismiss Tournament|",
         ],
-        "text": "All 3 Unread 1 Alert Controls Mark All Read Dismissal Could Not Be Confirmed. Check The Signal And Try Again. Close Message Today Kings Club A Seat Opened At 1/2 No Limit Hold Em. Table 4 Has 2 Seats Left. 5m Settlement Week 47 Settled: 1,250.75 Chips Credited. 3h This Week River Rat Sent You A Friend Request. 2d",
+        "text": "All 3 Unread 1 Alert Controls Mark All Read Clear All Dismissal Could Not Be Confirmed. Check The Signal And Try Again. Close Message Today Kings Club A Seat Opened At 1/2 No Limit Hold Em. Table 4 Has 2 Seats Left. 5m Settlement Week 47 Settled: 1,250.75 Chips Credited. 3h This Week River Rat Sent You A Friend Request. 2d",
       }
     `);
   });
