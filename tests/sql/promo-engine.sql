@@ -40,8 +40,13 @@ CREATE TABLE chip_ledger(id uuid DEFAULT gen_random_uuid(),performed_by uuid,fro
 CREATE TABLE chip_transactions(id uuid DEFAULT gen_random_uuid(),club_id uuid,from_user_id uuid,to_user_id uuid,amount numeric,transaction_type text,notes text,metadata jsonb,balance_after numeric,created_at timestamptz DEFAULT clock_timestamp(),reversible_until timestamptz,is_reversed boolean,clawed_back boolean);
 CREATE TABLE union_wallet_transactions(union_id uuid,club_id uuid,wallet text,direction text,amount numeric,balance_after numeric,tx_type text,notes text,created_by uuid);
 -- The play-through grant every promo credit writes, with the REAL notice it sends.
-CREATE TABLE ca_promo_play_through_grants(id uuid DEFAULT gen_random_uuid(),club_id uuid,user_id uuid,amount numeric,fee_target numeric,closed_at timestamptz,close_reason text);
+CREATE TABLE ca_promo_play_through_grants(id uuid DEFAULT gen_random_uuid(),club_id uuid,user_id uuid,amount numeric,fee_target numeric,closed_at timestamptz,close_reason text,award uuid);
 CREATE TABLE ca_promo_notice_milestones(grant_id uuid,milestone text,notification_id uuid,principal_amount numeric,fee_progress numeric,fee_target numeric,UNIQUE(grant_id,milestone));
+CREATE TABLE ca_promo_profit_custody(grant_id uuid,club_id uuid,user_id uuid,kind text,amount numeric);
+CREATE TABLE ca_promo_profit_gates(grant_id uuid,unlocked_at timestamptz);
+CREATE TABLE ca_promo_profit_overrides(grant_id uuid);
+CREATE TABLE wheel_plinko_sessions(award_id uuid,user_id uuid,club_id uuid,complete boolean);
+CREATE FUNCTION fn_ca_promo_plinko_grants(uuid) RETURNS SETOF ca_promo_play_through_grants LANGUAGE sql AS $$ SELECT * FROM ca_promo_play_through_grants WHERE award=$1 $$;
 CREATE FUNCTION test_grant() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE g uuid;
 BEGIN
@@ -380,6 +385,24 @@ BEGIN
  PERFORM t_as(h); r := fn_club_promo_claim(c,dep);
  ASSERT r->>'paid'='true' AND (r->>'amount')::numeric=5, 'a horse is paid the same';
  ASSERT (SELECT count(*) FROM notifications WHERE user_id=h)=1;
+END $$;
+
+-- 7b. A PLINKO GAME says the same rule once for all of its balls, and counts no ball of its own as another promo.
+DO $$
+DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); a uuid := t_player(c); w uuid := gen_random_uuid(); m text;
+BEGIN
+ INSERT INTO wheel_plinko_sessions VALUES(w,a,c,true);
+ INSERT INTO ca_promo_play_through_grants(club_id,user_id,amount,fee_target,award) VALUES(c,a,1.5,6,w),(c,a,2,8,w);
+ ASSERT fn_ca_promo_plinko_notice(w,'received') AND NOT fn_ca_promo_plinko_notice(w,'received');
+ SELECT message INTO STRICT m FROM notifications WHERE user_id=a;
+ ASSERT m='You Got 3.5 Free Chips From Plinko. Pay 14 In Fees To Cash Them Out, Then 2x In Fees On What You Win With Them.', m;
+ UPDATE ca_promo_play_through_grants SET closed_at=now(),close_reason='met' WHERE award=w;
+ INSERT INTO ca_promo_notice_milestones(grant_id,milestone,principal_amount,fee_progress,fee_target) SELECT id,'unlocked',amount,fee_target,fee_target FROM ca_promo_play_through_grants WHERE award=w;
+ INSERT INTO ca_promo_profit_gates SELECT id FROM ca_promo_play_through_grants WHERE award=w;
+ INSERT INTO ca_promo_profit_custody SELECT id,c,a,'player_wallet',3 FROM ca_promo_play_through_grants WHERE award=w AND amount=2;
+ ASSERT fn_ca_promo_plinko_notice(w,'unlocked');
+ SELECT message INTO STRICT m FROM notifications WHERE user_id=a AND data->>'milestone'='unlocked';
+ ASSERT m LIKE '3.5 Free Chips From Plinko Are Now Unlocked. The 3 You Won With Your Promo Chips Unlocks After 2x That In Fees, 6 In All.%', m;
 END $$;
 
 -- 8. THE BUDGET: gone with its return time, told at 80% and when it is used up, once each.

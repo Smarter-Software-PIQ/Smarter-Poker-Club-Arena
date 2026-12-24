@@ -17,9 +17,13 @@
 --   4. HOSTS. A bonus hidden because its host is off told nobody. When a player
 --      who would have been offered it opens the page, that host is reminded: at
 --      most every 7 days, 3 times, and never again once they have turned it on.
---   5. ONE NOTICE. A claim sent two: promo_campaign_pay wrote its own beside the
---      play-through grant's. The grant's notice now names the campaign and is the
---      only one. That sentence states the rule in force since 20261224141921.
+--   5. ONE NOTICE, AND IT IS TRUE. A claim sent two: promo_campaign_pay wrote its
+--      own beside the play-through grant's. The grant's now names the campaign and
+--      is the only one. Every promo notice also still stated the rule from before
+--      20261224141921 (winnings unlock at 2x the chips received). They now state
+--      the one the cash out check runs, last changed by 20261224194452: the fees
+--      for all promo chips in the club first, then 2x on the winnings held. One
+--      function writes the sentence for every notice.
 --   6. ONE SWITCH. The host's switch was keyed to one campaign, so a second
 --      deposit offer would have needed a second switch no screen shows. It is
 --      now the host's switch for deposit bonuses in that club.
@@ -61,6 +65,8 @@
 -- @replaces-md5: public.fn_club_promo_engine(uuid,text,jsonb)=c1b0ce84bf2a213c25051d6afc1d2c80
 -- @replaces-md5: public.fn_club_promo_offer_tap(uuid,text)=2718d90797a0c12525ac9554fb00057b
 -- @replaces-md5: public.fn_ca_promo_emit_notice(uuid,text,numeric,numeric,numeric)=469ad586bd40056360da73a6d1acb278
+-- @replaces-md5: public.fn_ca_promo_notice_profit_unlocked(uuid,timestamptz)=4136696d8b34e0535866a65e402b4e41
+-- @replaces-md5: public.fn_ca_promo_plinko_notice(uuid,text)=90cc45e3ff9fd501c8f30634a223fd33
 -- @live-proof: to_regprocedure('public.fn_club_promo_deposit_request(uuid,uuid)') IS NOT NULL AND to_regprocedure('public.fn_club_promo_deposit_requests(uuid,uuid)') IS NOT NULL AND to_regprocedure('public.fn_club_promo_results(uuid)') IS NOT NULL AND to_regprocedure('public.fn_club_promo_recent_payouts(uuid)') IS NOT NULL AND position('promo_campaign_rules(' IN pg_get_functiondef('smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns,uuid,uuid)'::regprocedure)) > 0 AND NOT has_function_privilege('anon','public.fn_club_promo_deposit_request(uuid,uuid)','execute') AND NOT has_function_privilege('authenticated','smarter_private.promo_campaign_rules(smarter_private.promo_campaigns,uuid,uuid)','execute')
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -547,6 +553,48 @@ BEGIN
 END
 $fn$;
 
+-- THE FEE RULE IN WORDS, for every promo notice. The rule is the one the cash
+-- out check runs (fn_ca_promo_shared_fee_state_live): one bill for all of a
+-- player's promo chips in the club, each lot adding its own fees to it, and then
+-- 2x in fees on the winnings still held. It reads no fee history, so a payment
+-- that writes a notice never waits for one.
+--   received  p_fees is what this lot adds to the bill
+--   half, near  p_fees is what is left of the bill for the chips
+--   unlocked  the chips' part is paid; held winnings still owe theirs
+CREATE FUNCTION smarter_private.promo_rule_words(p_milestone text, p_club uuid, p_user uuid, p_grants uuid[], p_from text, p_chips numeric, p_fees numeric)
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'public'
+AS $fn$
+DECLARE
+  v_x numeric := smarter_private.promo_winnings_play_through();
+  v_held numeric;
+  v_others boolean;
+BEGIN
+  IF p_milestone = 'received' THEN
+    -- Another lot still open, or paid off with its winnings still held, is on the same bill.
+    SELECT EXISTS (SELECT 1 FROM public.ca_promo_play_through_grants g
+      WHERE g.club_id = p_club AND g.user_id = p_user AND NOT g.id = ANY (p_grants)
+        AND (g.closed_at IS NULL OR EXISTS (SELECT 1 FROM public.ca_promo_profit_custody c JOIN public.ca_promo_profit_gates w ON w.grant_id = c.grant_id
+               WHERE c.grant_id = g.id AND c.amount > 0 AND w.unlocked_at IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM public.ca_promo_profit_overrides o WHERE o.grant_id = g.id)))) INTO v_others;
+    RETURN 'You Got ' || trim_scale(p_chips)::text || ' Free Chips' || COALESCE(' From ' || p_from, '') || '. Pay ' || trim_scale(p_fees)::text || ' In Fees'
+      || CASE WHEN v_others THEN ', On Top Of What You Still Owe On Your Other Promo Chips,' ELSE '' END
+      || ' To Cash Them Out, Then ' || trim_scale(v_x)::text || 'x In Fees On What You Win With Them.';
+  END IF;
+  -- The winnings the check holds: every locked lot in this club, wherever the chips are now.
+  SELECT COALESCE(sum(c.amount), 0) INTO v_held FROM public.ca_promo_profit_custody c JOIN public.ca_promo_profit_gates w ON w.grant_id = c.grant_id
+   WHERE c.club_id = p_club AND c.user_id = p_user AND c.amount > 0 AND w.unlocked_at IS NULL
+     AND NOT EXISTS (SELECT 1 FROM public.ca_promo_profit_overrides o WHERE o.grant_id = c.grant_id);
+  IF p_milestone = 'unlocked' THEN
+    RETURN trim_scale(p_chips)::text || ' Free Chips' || COALESCE(' From ' || p_from, '') || ' Are Now Unlocked.'
+      || CASE WHEN v_held > 0 THEN ' The ' || trim_scale(v_held)::text || ' You Won With Your Promo Chips Unlocks After ' || trim_scale(v_x)::text
+           || 'x That In Fees, ' || trim_scale(round(v_held * v_x, 2))::text || ' In All. If You Never Made A Deposit, Cash Outs Open Then Too.' ELSE '' END;
+  END IF;
+  RETURN 'Pay ' || trim_scale(p_fees)::text || ' More In Fees To Cash Out Your Free Chips'
+    || CASE WHEN v_held > 0 THEN ', Then ' || trim_scale(round(v_held * v_x, 2))::text || ' To Cash Out The ' || trim_scale(v_held)::text || ' You Won With Them' ELSE '' END || '.';
+END
+$fn$;
+
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_emit_notice(p_grant uuid, p_milestone text, p_principal numeric, p_progress numeric, p_target numeric)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -566,17 +614,14 @@ BEGIN
  ) THEN n:=NULL; END IF;
  IF p_milestone='received' THEN
   title:='Promo Chips Received';
-  body:='You Got '||regexp_replace(trim(to_char(p_principal,'FM999999999999990.00')),'\.00$','')||' Free Chips. Pay '||regexp_replace(trim(to_char(g.amount*2,'FM999999999999990.00')),'\.00$','')||' In Fees To Cash Out Your Winnings, '||regexp_replace(trim(to_char(p_target,'FM999999999999990.00')),'\.00$','')||' To Cash Out The Chips.';
   -- A promo engine claim names its campaign here, so the player gets one notice
   -- for it: promo_campaign_pay sets the title for its own transfer and reads
   -- app.promo_campaign_told back to know that this one was sent.
-  IF v_from IS NOT NULL THEN
-   body:='You Got '||trim_scale(p_principal)::text||' Free Chips From '||v_from||'. Pay '||trim_scale(p_target)::text||' In Fees To Cash Them Out, Then '||trim_scale(smarter_private.promo_winnings_play_through())::text||'x In Fees On What You Win With Them.';
-  END IF;
+  body:=smarter_private.promo_rule_words('received',g.club_id,g.user_id,ARRAY[g.id],v_from,p_principal,p_target);
  ELSIF p_milestone='unlocked' THEN
   IF g.closed_at IS NULL OR g.close_reason<>'met' THEN RAISE EXCEPTION 'promo_unlock_notice_requires_completed_grant'; END IF;
   title:='Your Free Chips Are Unlocked';
-  body:=regexp_replace(trim(to_char(p_principal,'FM999999999999990.00')),'\.00$','')||' Free Chips Are Now Unlocked.';
+  body:=smarter_private.promo_rule_words('unlocked',g.club_id,g.user_id,ARRAY[g.id],NULL,p_principal,NULL);
  ELSE
   IF p_milestone NOT IN('half','near') OR g.closed_at IS NOT NULL THEN RETURN false; END IF;
   -- Optional progress snapshots never wait across original money owners.
@@ -586,7 +631,8 @@ BEGIN
   -- an out-of-order fifty-percent message after the near-completion receipt.
   IF p_milestone='half' AND EXISTS(SELECT 1 FROM public.ca_promo_notice_milestones WHERE grant_id=p_grant AND milestone='near') THEN RETURN false; END IF;
   title:=CASE p_milestone WHEN 'near' THEN 'Your Free Chips Are Almost Unlocked' ELSE 'Halfway To Unlocking Your Free Chips' END;
-  body:='You Paid '||regexp_replace(trim(to_char(LEAST(p_progress,p_target),'FM999999999999990.00')),'\.00$','')||' Of '||regexp_replace(trim(to_char(p_target,'FM999999999999990.00')),'\.00$','')||' In Fees. Pay '||regexp_replace(trim(to_char(GREATEST(p_target-p_progress,0),'FM999999999999990.00')),'\.00$','')||' More To Cash Out Your Free Chips.';
+  -- p_target less p_progress is what the whole bill still lacks, whichever lot this is.
+  body:=smarter_private.promo_rule_words(p_milestone,g.club_id,g.user_id,ARRAY[g.id],NULL,p_principal,GREATEST(p_target-p_progress,0));
  END IF;
  INSERT INTO public.ca_promo_notice_milestones(grant_id,milestone,notification_id,principal_amount,fee_progress,fee_target)
  VALUES(g.id,p_milestone,n,p_principal,p_progress,p_target) ON CONFLICT(grant_id,milestone) DO NOTHING;
@@ -596,6 +642,121 @@ BEGIN
   jsonb_build_object('club_id',g.club_id,'grant_id',g.id,'milestone',p_milestone,'principal',p_principal,
    'fee_progress',p_progress,'fee_target',p_target));
  IF p_milestone='received' AND v_from IS NOT NULL THEN PERFORM set_config('app.promo_campaign_told','1',true); END IF;
+ RETURN true;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_promo_notice_profit_unlocked(
+  p_grant       uuid,
+  p_unlocked_at timestamp with time zone
+)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  -- PROMO_P2_20261221 / PROMO_PLAIN_WORDS_20261222
+  g            public.ca_promo_play_through_grants%ROWTYPE;
+  actual_at    timestamptz;
+  n            uuid := gen_random_uuid();
+  profit       numeric;
+  holder_clubs jsonb;
+  notice_club  uuid;
+  target       numeric;
+BEGIN
+  IF p_grant IS NULL OR p_unlocked_at IS NULL OR NOT isfinite(p_unlocked_at) THEN
+    RAISE EXCEPTION 'original_profit_earned_transition_required' USING ERRCODE = '22023';
+  END IF;
+  EXECUTE 'SELECT unlocked_at FROM public.ca_promo_profit_gates WHERE grant_id=$1'
+    INTO actual_at USING p_grant;
+  IF actual_at IS DISTINCT FROM p_unlocked_at THEN
+    RAISE EXCEPTION 'original_profit_earned_transition_required' USING ERRCODE = '23514';
+  END IF;
+  SELECT * INTO STRICT g FROM public.ca_promo_play_through_grants WHERE id = p_grant;
+  EXECUTE 'SELECT COALESCE(sum(amount),0),COALESCE(jsonb_agg(DISTINCT club_id),''[]''::jsonb),
+ COALESCE(min(club_id::text) FILTER(WHERE kind IN(''player_wallet'',''agent_wallet'')),min(club_id::text))::uuid
+ FROM public.ca_promo_profit_custody WHERE grant_id=$1 AND user_id=$2 AND amount>0'
+    INTO profit, holder_clubs, notice_club USING p_grant, g.user_id;
+  notice_club := COALESCE(notice_club, g.club_id);
+  target := g.amount * 2;
+  -- Skip inserting unread notifications for AI Horse accounts while still
+  -- recording the authoritative profit_unlocked milestone row.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.profiles p
+     WHERE p.id = g.user_id
+       AND COALESCE((to_jsonb(p)->>'is_horse')::boolean, false) = false
+  ) THEN
+    n := NULL;
+  END IF;
+  -- This is not released original principal and never enters its digest total.
+  INSERT INTO public.ca_promo_notice_milestones (
+    grant_id, milestone, notification_id, principal_amount, fee_progress, fee_target
+  ) VALUES (
+    g.id, 'profit_unlocked', n, 0, target, target
+  ) ON CONFLICT (grant_id, milestone) DO NOTHING;
+  IF NOT FOUND OR n IS NULL THEN
+    RETURN false;
+  END IF;
+  INSERT INTO public.notifications (id, user_id, type, title, message, link, action_url, data)
+  VALUES (
+    n, g.user_id, 'promo_play_through', 'Your Promo Winnings Are Unlocked',
+    -- What was paid is one bill for every promo lot, so no single lot's number is it.
+    CASE WHEN profit > 0 THEN 'You Paid The Fees, So The ' || trim_scale(profit)::text || ' You Won With Your Promo Chips Is Unlocked.'
+         ELSE 'You Paid The Fees On Your Promo Chips, So What You Win With Them Is Yours To Cash Out.' END || ' Chips Held For Review Stay Locked.',
+    '/hub/club-arena/wallet?club=' || notice_club::text,
+    '/hub/club-arena/wallet?club=' || notice_club::text,
+    jsonb_build_object(
+      'club_id', notice_club,
+      'source_club_id', g.club_id,
+      'holder_club_ids', holder_clubs,
+      'grant_id', g.id,
+      'milestone', 'profit_unlocked',
+      'profit_amount', profit,
+      'fee_target', target,
+      'earned_at', p_unlocked_at
+    )
+  );
+  RETURN true;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_promo_plinko_notice(p_award uuid,p_milestone text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE s public.wheel_plinko_sessions%ROWTYPE;amount numeric;fees numeric;title text;body text;link text;
+BEGIN
+ IF p_award IS NULL OR p_milestone IS NULL OR p_milestone NOT IN('received','unlocked') THEN
+  RAISE EXCEPTION 'plinko_notice_needs_a_game_and_a_milestone' USING ERRCODE='22023'; END IF;
+ SELECT * INTO s FROM public.wheel_plinko_sessions WHERE award_id=p_award;
+ -- The end of the game is the only moment that speaks for all of its balls.
+ IF NOT FOUND OR NOT s.complete THEN RETURN false; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.id=s.user_id
+   AND COALESCE((to_jsonb(p)->>'is_horse')::boolean,false)=false) THEN RETURN false; END IF;
+ IF EXISTS(SELECT 1 FROM public.notifications n WHERE n.user_id=s.user_id AND n.type='promo_play_through'
+   AND n.data->>'plinko_award_id'=p_award::text AND n.data->>'milestone'=p_milestone) THEN RETURN false; END IF;
+ IF p_milestone='received' THEN
+  SELECT COALESCE(sum(g.amount),0),COALESCE(sum(g.fee_target),0) INTO amount,fees FROM public.fn_ca_promo_plinko_grants(p_award) g;
+ ELSE
+  IF EXISTS(SELECT 1 FROM public.fn_ca_promo_plinko_grants(p_award) g WHERE g.closed_at IS NULL) THEN RETURN false; END IF;
+  SELECT COALESCE(sum(m.principal_amount),0),COALESCE(sum(m.fee_target),0) INTO amount,fees
+   FROM public.fn_ca_promo_plinko_grants(p_award) g
+   JOIN public.ca_promo_notice_milestones m ON m.grant_id=g.id AND m.milestone='unlocked' AND m.notification_id IS NULL;
+ END IF;
+ IF amount<=0 THEN RETURN false; END IF;
+ IF p_milestone='received' THEN
+  title:='Promo Chips Received';
+  body:=smarter_private.promo_rule_words('received',s.club_id,s.user_id,ARRAY(SELECT g.id FROM public.fn_ca_promo_plinko_grants(p_award) g),'Plinko',amount,fees);
+ ELSE
+  title:='Your Free Chips Are Unlocked';
+  body:=smarter_private.promo_rule_words('unlocked',s.club_id,s.user_id,NULL,'Plinko',amount,NULL);
+ END IF;
+ link:='/hub/club-arena/wallet?club='||s.club_id::text;
+ INSERT INTO public.notifications(user_id,type,title,message,link,action_url,data)
+ VALUES(s.user_id,'promo_play_through',title,body,link,link,
+  jsonb_build_object('club_id',s.club_id,'plinko_award_id',p_award,'milestone',p_milestone,'principal',amount,
+   'fee_progress',CASE WHEN p_milestone='unlocked' THEN fees ELSE 0 END,'fee_target',fees));
  RETURN true;
 END $function$;
 
@@ -1368,6 +1529,9 @@ REVOKE ALL ON FUNCTION smarter_private.promo_campaign_rules(smarter_private.prom
 REVOKE ALL ON FUNCTION smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.promo_club_owners(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.promo_budget_tell(smarter_private.promo_campaigns, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.promo_rule_words(text, uuid, uuid, uuid[], text, numeric, numeric) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_notice_profit_unlocked(uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_plinko_notice(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_emit_notice(uuid, text, numeric, numeric, numeric) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.promo_campaign_pay(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.promo_campaigns_for(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
@@ -1390,7 +1554,9 @@ DO $postcheck$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_ca_promo_emit_notice(uuid,text,numeric,numeric,numeric)', '0d8b1b24800af294778e6286b7c464a2'),
+    ('public.fn_ca_promo_emit_notice(uuid,text,numeric,numeric,numeric)', '04cd2331c7178ee6d245018483ed69f9'),
+    ('public.fn_ca_promo_notice_profit_unlocked(uuid,timestamptz)', '1ad642151cd636d7782a27925c05ec5b'),
+    ('public.fn_ca_promo_plinko_notice(uuid,text)', '47c24d6c29913045cae5b197184499ce'),
     ('public.fn_club_promo_claim(uuid,uuid,text)', '9fc2cbdff7fcfd90b8c250c53b5b4546'),
     ('public.fn_club_promo_deposit_host(uuid,jsonb)', '798ca2a5a3ab4f2b8003fbc2734a97af'),
     ('public.fn_club_promo_engine(uuid,text,jsonb)', 'f8092964abd26e341d363f5536985f71'),
@@ -1399,7 +1565,9 @@ BEGIN
     ('smarter_private.promo_campaign_rules(smarter_private.promo_campaigns,uuid,uuid)', 'e88fdbf5eaf72a3e973d8f292807e955'),
     ('smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns,uuid,uuid)', 'e57e2daf347a93174f638a80fd110185'),
     ('smarter_private.promo_campaigns_for(uuid,uuid)', 'e6182a91fba7bf136e270d6e61751324'),
-    ('smarter_private.promo_deposit_host(uuid,numeric,uuid,uuid,text)', 'e767fdfc251b4a53b6d11c65990050ad')
+    ('smarter_private.promo_cashed_out(uuid,timestamptz)', 'b514c1e40d6d3715eba3fd4ccde3e1c5'),
+    ('smarter_private.promo_deposit_host(uuid,numeric,uuid,uuid,text)', 'e767fdfc251b4a53b6d11c65990050ad'),
+    ('smarter_private.promo_rule_words(text,uuid,uuid,uuid[],text,numeric,numeric)', 'aaf420fc8cd525b40c63367a93af68e4')
   ) x(signature, md5) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.md5 THEN
       RAISE EXCEPTION 'post-image mismatch: %', r.signature;
@@ -1472,6 +1640,42 @@ BEGIN
   c.id := gen_random_uuid(); c.weekly_budget := 100000; c.max_bonus := 1;
   PERFORM smarter_private.promo_budget_tell(c, gen_random_uuid());
   IF EXISTS (SELECT 1 FROM smarter_private.promo_budget_notices n) THEN RAISE EXCEPTION 'Told About An Unused Budget'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.promo_rule_words
+DO $probe$
+BEGIN
+  IF smarter_private.promo_rule_words('received', gen_random_uuid(), gen_random_uuid(), ARRAY[gen_random_uuid()], NULL, 5, 20)
+       IS DISTINCT FROM 'You Got 5 Free Chips. Pay 20 In Fees To Cash Them Out, Then 2x In Fees On What You Win With Them.'
+     OR smarter_private.promo_rule_words('near', gen_random_uuid(), gen_random_uuid(), NULL, NULL, 5, 2) IS NULL
+     OR smarter_private.promo_rule_words('unlocked', gen_random_uuid(), gen_random_uuid(), NULL, NULL, 5, NULL) IS NULL THEN
+    RAISE EXCEPTION 'The Promo Rule Is Not In Words';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_promo_notice_profit_unlocked
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.fn_ca_promo_notice_profit_unlocked(gen_random_uuid(), now());
+    RAISE EXCEPTION 'Told About Winnings That Never Unlocked';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_promo_plinko_notice
+DO $probe$
+BEGIN
+  IF public.fn_ca_promo_plinko_notice(gen_random_uuid(), 'received') THEN RAISE EXCEPTION 'Told About An Unknown Game'; END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;

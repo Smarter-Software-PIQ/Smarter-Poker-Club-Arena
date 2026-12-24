@@ -20,4 +20,4 @@ New:
 
 Proof: `scripts/ci/test-promo-engine.py` acts out every rule and refusal on PostgreSQL, then races eight real sessions at a claim, a double claim, a request and a page view. Laws: `a-promo-pays-what-it-shows`, `a-deposit-bonus-waits-for-its-host`, `a-deposit-is-asked-for-and-measured`.
 
-Not changed: other promo chip notices still say winnings unlock at 2x of the chips received. The rule since `20261224141921` is 4x of all promo chips first, then 2x of the winnings.
+**Every promo notice now states the rule the cash out check runs.** They all still said winnings unlock at 2x the chips received. The rule since `20261224141921` and `20261224194452` is one bill for all of a player's promo chips in the club, then 2x on the winnings held. The received, halfway, almost, unlocked, winnings and Plinko notices now share one function for that sentence. `tests/promo-notices-state-the-rule-the-cash-out-enforces.law.test.ts` pays exactly what each notice says through production's own functions: one chip less is refused, the stated amount is allowed.
