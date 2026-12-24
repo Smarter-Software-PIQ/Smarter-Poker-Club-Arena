@@ -80,6 +80,23 @@ BEGIN
   IF public.fn_ca_promo_profit_locked_at(club, newbie, 'player_wallet', newbie) <> 100
   THEN RAISE EXCEPTION 'VERIFY FAILED locked winnings read as cashable'; END IF;
 
+  stage := 'a depositor cashes out his own chips';
+  INSERT INTO public.chip_ledger (performed_by, from_type, from_entity_id, to_type, to_entity_id, amount, category, club_id, status)
+  VALUES (payer, 'player_wallet', payer, 'escrow', gen_random_uuid(), 100, 'escrow_hold', club, 'posted');
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
+  stage := 'a promo-only player cashes out nothing';
+  BEGIN
+    INSERT INTO public.chip_ledger (performed_by, from_type, from_entity_id, to_type, to_entity_id, amount, category, club_id, status)
+    VALUES (newbie, 'player_wallet', newbie, 'escrow', gen_random_uuid(), 50, 'escrow_hold', club, 'posted');
+    SET CONSTRAINTS ALL IMMEDIATE;
+    RAISE EXCEPTION 'VERIFY FAILED a promo-only player cashed out before paying the fees';
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT, hint = PG_EXCEPTION_HINT;
+    IF hint <> 'promo_play_through_locked' THEN RAISE EXCEPTION '%', msg; END IF;
+  END;
+  SET CONSTRAINTS ALL DEFERRED;
+
   stage := 'heater alert';
   UPDATE public.ca_promo_only_policy SET profit_inactivity_counts_from = now() WHERE id;
   n := public.fn_ca_promo_only_heater_scan(25);

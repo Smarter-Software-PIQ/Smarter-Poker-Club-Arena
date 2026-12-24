@@ -564,8 +564,37 @@ BEGIN
 END;
 $function$;
 
--- 7b. Hard-block cashout requests (escrow_hold) whenever ANY promo play-through
---     requirement is not 100% met (neither principal nor profit requirements remain).
+-- 7a. Promo-Only: at least one promo grant in the club and no deposit there.
+--    treasury_transfer is referral rakeback (0.01 to 1.66 a time), not a deposit.
+CREATE OR REPLACE FUNCTION public.fn_ca_is_promo_only_player(p_club_id uuid, p_user_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.ca_promo_play_through_grants g
+     WHERE g.club_id = p_club_id
+       AND g.user_id = p_user_id
+  )
+  AND NOT EXISTS (
+    SELECT 1
+      FROM public.chip_ledger l
+     WHERE l.club_id = p_club_id
+       AND l.to_type = 'player_wallet'
+       AND l.to_entity_id = p_user_id
+       AND l.category IN ('agent_send', 'club_bank_send', 'deposit', 'buyin_deposit')
+       AND l.amount > 0
+       AND COALESCE(l.status, 'posted') = 'posted'
+  );
+$function$;
+REVOKE ALL ON FUNCTION public.fn_ca_is_promo_only_player(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_is_promo_only_player(uuid, uuid) TO service_role;
+
+-- 7b. A player who never deposited has no cashout at all until every promo
+--     requirement is met. A depositor may cash out his own chips; the guards
+--     below still refuse any part of a request that reaches locked promo chips.
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_play_through_on_exit()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -612,9 +641,9 @@ BEGIN
     PERFORM public.fn_ca_promo_play_through_settle(NEW.club_id, NEW.from_entity_id);
   END IF;
 
-  -- Cashout requests (escrow_hold) are refused completely until 100% of all promo
-  -- play-through requirements (4x on all promo chips + 2x on promo profit) are met.
-  IF NEW.category = 'escrow_hold' AND NEW.from_type IN ('player_wallet', 'agent_wallet') THEN
+  -- Promo-Only: no cashout until 4x on all promo chips and 2x on profit are met.
+  IF NEW.category = 'escrow_hold' AND NEW.from_type IN ('player_wallet', 'agent_wallet')
+     AND public.fn_ca_is_promo_only_player(NEW.club_id, NEW.from_entity_id) THEN
     locked := public.fn_ca_promo_locked_at(NEW.club_id, NEW.from_entity_id, NEW.from_type, NEW.from_entity_id);
     profit_locked := public.fn_ca_promo_profit_locked_at(NEW.club_id, NEW.from_entity_id, NEW.from_type, NEW.from_entity_id);
     IF locked > 0 OR profit_locked > 0 THEN
@@ -721,6 +750,20 @@ BEGIN
     'player_wallet',
     '00000000-0000-0000-0000-000000000000'::uuid
   );
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_is_promo_only_player
+DO $probe$
+BEGIN
+  IF public.fn_ca_is_promo_only_player(
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    '00000000-0000-0000-0000-000000000000'::uuid
+  ) IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'nobody is not a promo-only player';
+  END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;

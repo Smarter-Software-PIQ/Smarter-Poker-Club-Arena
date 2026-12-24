@@ -37,6 +37,15 @@ describe('promo cashout rules', () => {
     expect(exit).toContain('IF locked > 0 OR profit_locked > 0 THEN');
   });
 
+  it("blocks every chip only for a player who never deposited, never a depositor's own chips", () => {
+    expect(body(FEES, 'fn_ca_promo_play_through_on_exit')).toMatch(
+      /NEW\.category = 'escrow_hold'[\s\S]{0,120}AND public\.fn_ca_is_promo_only_player\(NEW\.club_id, NEW\.from_entity_id\) THEN/
+    );
+    expect(FEES.indexOf('FUNCTION public.fn_ca_is_promo_only_player')).toBeLessThan(
+      FEES.indexOf('FUNCTION public.fn_ca_promo_play_through_on_exit')
+    );
+  });
+
   it('never re-locks winnings that already unlocked', () => {
     expect(FEES).not.toMatch(/SET\s+unlocked_at\s*=\s*NULL/i);
   });
@@ -62,7 +71,7 @@ describe('promo cashout rules', () => {
   });
 
   it('referral rakeback is not a deposit', () => {
-    expect(body(RULES, 'fn_ca_is_promo_only_player')).not.toContain('treasury_transfer');
+    expect(body(FEES, 'fn_ca_is_promo_only_player')).not.toContain('treasury_transfer');
   });
 
   it('the stake cap runs before a player buys in', () => {

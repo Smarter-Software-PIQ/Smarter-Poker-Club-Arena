@@ -41,31 +41,7 @@ REVOKE ALL ON TABLE public.ca_promo_only_policy FROM PUBLIC, anon, authenticated
 GRANT SELECT ON TABLE public.ca_promo_only_policy TO service_role;
 INSERT INTO public.ca_promo_only_policy (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
 
--- 2. Promo-Only: at least one promo grant in the club and no deposit there.
---    treasury_transfer is referral rakeback (0.01 to 1.66 a time), not a deposit.
-CREATE OR REPLACE FUNCTION public.fn_ca_is_promo_only_player(p_club_id uuid, p_user_id uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-  SELECT EXISTS (
-    SELECT 1
-      FROM public.ca_promo_play_through_grants g
-     WHERE g.club_id = p_club_id
-       AND g.user_id = p_user_id
-  )
-  AND NOT EXISTS (
-    SELECT 1
-      FROM public.chip_ledger l
-     WHERE l.club_id = p_club_id
-       AND l.to_type = 'player_wallet'
-       AND l.to_entity_id = p_user_id
-       AND l.category IN ('agent_send', 'club_bank_send', 'deposit', 'buyin_deposit')
-       AND l.amount > 0
-       AND COALESCE(l.status, 'posted') = 'posted'
-  );
-$function$;
+-- 2. fn_ca_is_promo_only_player is created by 20261224141921, whose guard uses it.
 
 -- 3. Cashout-time Device/IP/Phone/Email cluster detection across promo claims (#7).
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_cluster_matches(p_user_id uuid)
@@ -1241,9 +1217,6 @@ REVOKE ALL ON FUNCTION public.fn_ca_promo_expire_principal(integer) FROM PUBLIC,
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_expire_principal(integer) TO service_role;
 
 -- 11. Lock down internal SECURITY DEFINER helper functions to service_role only.
-REVOKE ALL ON FUNCTION public.fn_ca_is_promo_only_player(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_is_promo_only_player(uuid, uuid) TO service_role;
-
 REVOKE ALL ON FUNCTION public.fn_ca_promo_cluster_matches(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_cluster_matches(uuid) TO service_role;
 
