@@ -1,0 +1,37 @@
+# EngineReleaseGateNeverOpens waits for one whole missed day, not three hours.
+# With the old 3h window it paged at 12:11 UTC on 2026-10-21, -22 and -23, three
+# hours after a healthy 04:00 Chicago break (alerts 266082 to 268889).
+rule_files:
+  - ../../infra/monitoring/recovery-rules.yml
+evaluation_interval: 5m
+tests:
+  - name: A gate that opens once a day never pages
+    interval: 5m
+    input_series:
+      # Open for one five-minute sample at 04:00, closed for the rest of the day.
+      - series: 'poker_maintenance_break_ready_for_restart{job="engine_game_server",instance="engine"}'
+        values: '1 0x286 1 0x286 1'
+    alert_rule_test:
+      - eval_time: 3h15m
+        alertname: EngineReleaseGateNeverOpens
+        exp_alerts: []
+      - eval_time: 23h50m
+        alertname: EngineReleaseGateNeverOpens
+        exp_alerts: []
+      - eval_time: 47h
+        alertname: EngineReleaseGateNeverOpens
+        exp_alerts: []
+  - name: A gate that misses a whole day does page
+    interval: 5m
+    input_series:
+      - series: 'poker_maintenance_break_ready_for_restart{job="engine_game_server",instance="engine"}'
+        values: '1 0x400'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="EngineReleaseGateNeverOpens",alertstate="firing"})
+        eval_time: 25h
+        exp_samples: []
+      - expr: count(ALERTS{alertname="EngineReleaseGateNeverOpens",alertstate="firing"})
+        eval_time: 27h
+        exp_samples:
+          - labels: '{}'
+            value: 1
