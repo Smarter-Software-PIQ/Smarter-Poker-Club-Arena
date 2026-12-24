@@ -31,7 +31,7 @@ Development rehearsal of the grade job on the same seen days (lane record `nlh28
 
 Not proven: that the price separates on unseen hands with each Horse's own memory (the rehearsal installs the floor's pooled 72-hour record). With no opponent record the price keeps every heads-up bet of the law's grid (the anchor fold is the break-even one). The grade measures the kept and the removed on the same decisions.
 
-- Off status: waiting for its grade. Built 2026-12-24 (nlh28); bars hashed before the code; the grade job is prepared in the lane record `nlh28/premium`, earliest read 2027-01-07.
+- Off status: booked 2027-01-01. nlh28/premium/RUN-GRADE.sh (bars nlh28/BARS-PREMIUM.md, hashed before the code): one build, one grade, on hands dealt from 2026-12-25; seven full days, 300 known-card conversions and 60 removed needed, else a later day.
 
 ## Replay
 

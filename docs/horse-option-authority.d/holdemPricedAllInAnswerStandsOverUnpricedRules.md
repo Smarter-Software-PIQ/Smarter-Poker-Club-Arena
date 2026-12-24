@@ -36,7 +36,7 @@ Not graded. How often it would have acted, from the production decision records 
 
 Not proven: that the priced answer earns more than the rule's on these decisions. The sample is 26 decisions; the grade prices both actions on the same decisions on a longer window.
 
-- Off status: waiting for its grade. Built 2026-12-24 (nlh28); bars hashed; the grade job is prepared in the lane record `nlh28/fence`, earliest read 2027-01-07.
+- Off status: booked 2027-01-01. nlh28/fence/RUN-GRADE.sh (bars nlh28/BARS-FENCE.md): one build, one grade, on hands dealt from 2026-12-25; seven full days and 30 recorded decisions needed, else a later day.
 
 ## Replay
 
