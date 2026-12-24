@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import fixture from '../fixtures/diamond-spins/wheel-v6-postgres-receipts.json';
-import { wheelV6MainWeights } from '../../src/utils/wheelV6Model';
-import { verifyWheelCardPick, verifyWheelReceiptFairness } from '../../src/utils/wheelFairness';
+import { wheelV6MainWeights } from '../helpers/wheelDraw/wheelV6Model';
+import { verifyWheelCardPick } from '../../src/utils/wheelFairness';
+import { verifyReceiptAgainstTheLaw as verifyWheelReceiptFairness } from '../helpers/wheelDraw/receiptFairness';
 import { assertWheelAward, assertWheelCardPick } from '../../src/utils/wheelAward';
 import {
   assertWheelReceipt,

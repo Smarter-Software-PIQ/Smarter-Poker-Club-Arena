@@ -653,6 +653,7 @@ async function runPreflightCore(option, targetState, flags, deps) {
       files: outcome?.files?.length ?? 0,
       tests: outcome?.total ?? 0,
       failed: outcome?.failed ?? [],
+      remeasuredAlone: outcome?.remeasuredAlone ?? [],
       durationMs: outcome?.durationMs ?? null,
     };
     const refusal = evaluateSnapshotReaders(outcome, { option: safeOpt, targetState: safeState });
@@ -817,6 +818,11 @@ async function handlePreflight(positionals, flags, deps) {
       ...(result.snapshotReaders?.ran
         ? [
             `   snapshot readers: ${result.snapshotReaders.tests} tests in ${result.snapshotReaders.files} files against ${option} = ${targetState}, ${result.snapshotReaders.failed.length} file(s) failing (tree ${String(result.snapshotReaders.commit).slice(0, 11)}, ${Math.round((result.snapshotReaders.durationMs ?? 0) / 1000)} s)`,
+          ]
+        : []),
+      ...(result.snapshotReaders?.remeasuredAlone?.length
+        ? [
+            `   snapshot readers: ${result.snapshotReaders.remeasuredAlone.length} timing law file(s) failed beside the others and passed measured alone (a loaded machine): ${result.snapshotReaders.remeasuredAlone.join(', ')}`,
           ]
         : []),
       ...result.failures.map((f) => `   REFUSE [${f.code}]: ${f.reason}`),

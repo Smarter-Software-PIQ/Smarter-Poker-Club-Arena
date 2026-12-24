@@ -122,6 +122,8 @@ describe('what the outcome of the readers means for a switch', () => {
       total: 2,
       passed: 1,
       failed: [{ file: 'server/src/b.test.ts', tests: ['b breaks'], message: '' }],
+      ranFiles: 2,
+      files: ['server/src/a.test.ts', 'server/src/b.test.ts'],
     });
   });
 
@@ -278,6 +280,101 @@ describe('the step on a fixture repository (real git, real test run, no database
     expect(none.reason).toContain('no server test reads');
     expect(existsSync(scratchParent) ? readdirSync(scratchParent) : []).toEqual([]);
   }, 180_000);
+
+  it('a timing law that fails beside the others is measured again alone; no other failure gets a second run', () => {
+    // the fixture grows the repository's rule: a config that honours SERVER_TIMING_LAWS=alone, and one timing law
+    // whose cost test fails whenever it is not measured alone (a loaded machine, every time)
+    writeFileSync(
+      join(repo, 'server', 'vitest.config.ts'),
+      [
+        "import { defineConfig } from 'vitest/config';",
+        "const alone = process.env.SERVER_TIMING_LAWS === 'alone';",
+        "export default defineConfig({ test: alone ? { include: ['src/aTiming.law.test.ts'], fileParallelism: false } : {} });",
+        '',
+      ].join('\n')
+    );
+    mkdirSync(join(repo, 'server', 'src', 'testing'), { recursive: true });
+    writeFileSync(join(repo, 'server', 'src', 'testing', 'timingLaws.ts'), 'export {};\n');
+    const reader = (timing: boolean) =>
+      [
+        "import { readFileSync } from 'node:fs';",
+        "import { expect, it } from 'vitest';",
+        '// @reads-docs: docs/horse-option-switch-state.json',
+        "const rows = JSON.parse(readFileSync(new URL('../../' + ['docs', 'horse-option-switch-state.json'].join('/'), import.meta.url), 'utf8')).rows;",
+        ...(timing
+          ? [
+              "it('costs at most 1.5x, measured alone', () => { expect(process.env.SERVER_TIMING_LAWS).toBe('alone'); });",
+            ]
+          : []),
+        "it('holds while fixtureOptionBreaksALaw is not on', () => { expect(rows.fixtureOptionBreaksALaw?.state ?? 'off').not.toBe('on'); });",
+        '',
+      ].join('\n');
+    writeFileSync(join(repo, 'server', 'src', 'aTiming.law.test.ts'), reader(true));
+    writeFileSync(join(repo, 'server', 'src', 'aFixtureLaw.law.test.ts'), reader(false));
+    git('add', '.');
+    git(
+      '-c',
+      'user.name=f',
+      '-c',
+      'user.email=f@example.invalid',
+      'commit',
+      '-q',
+      '--no-verify',
+      '-m',
+      'gate'
+    );
+    // an option that breaks nothing: the cost test fails beside the other file, passes alone, and the step says so
+    const ok = run({ option: 'anotherFixtureOption' });
+    expect(ok.ran).toBe(true);
+    expect(ok.files).toEqual([
+      'server/src/aFixtureLaw.law.test.ts',
+      'server/src/aTiming.law.test.ts',
+    ]);
+    expect(ok).toMatchObject({
+      total: 3,
+      passed: 3,
+      failed: [],
+      remeasuredAlone: ['server/src/aTiming.law.test.ts'],
+    });
+    expect(evaluateSnapshotReaders(ok, { ...AT, option: 'anotherFixtureOption' })).toBeNull();
+    // the option that breaks the law: the plain law's failure stands with no second run, and the timing law is
+    // judged by its reading alone, where the broken property still fails and the cost test no longer does
+    const bad = run();
+    expect(bad.ran).toBe(true);
+    expect(bad.remeasuredAlone).toEqual([]);
+    expect(bad.failed).toEqual([
+      {
+        file: 'server/src/aFixtureLaw.law.test.ts',
+        tests: ['holds while fixtureOptionBreaksALaw is not on'],
+        message: '',
+      },
+      {
+        file: 'server/src/aTiming.law.test.ts',
+        tests: ['holds while fixtureOptionBreaksALaw is not on'],
+        message: '',
+      },
+    ]);
+    expect(evaluateSnapshotReaders(bad, AT)?.reason).toContain('2 test(s) in 2 file(s)');
+    // a tree without the rule (an older main) cannot measure alone: the failure stands
+    git('rm', '-q', 'server/src/testing/timingLaws.ts');
+    git(
+      '-c',
+      'user.name=f',
+      '-c',
+      'user.email=f@example.invalid',
+      'commit',
+      '-q',
+      '--no-verify',
+      '-m',
+      'no rule'
+    );
+    const old = run({ option: 'anotherFixtureOption' });
+    expect(old.ran).toBe(true);
+    expect(old.remeasuredAlone).toEqual([]);
+    expect(old.failed.map((x: { file: string }) => x.file)).toEqual([
+      'server/src/aTiming.law.test.ts',
+    ]);
+  }, 240_000);
 
   it('lays out a heavy docs folder only as far as a reader names it', () => {
     mkdirSync(join(work, 'lay', 'server'), { recursive: true });

@@ -15,7 +15,13 @@
 //      folder (server/, scripts/ and the docs/ the readers name; never this checkout's working files);
 //   2. the snapshot there is rewritten with <option> = <target>;
 //   3. the readers (scripts/ci/run-docs-readers.mjs readersOf: the same selection the records PR's check uses) run
-//      under one time budget; the scratch folder is removed.
+//      together under one time budget. A TIMING LAW that fails there is measured again ALONE, one file in one
+//      worker (SERVER_TIMING_LAWS=alone, server/src/testing/timingLaws.ts: the repository's own rule that a cost
+//      quotient is never read beside other test files), and its second reading is the verdict. The first direct run
+//      of this step, on a machine at load 43, failed two relative-cost laws beside 28 other files and nothing else.
+//      Running all 24 timing laws of the selection alone first, as the push gate does, took over four minutes; so
+//      only the ones that fail together are measured again. A file that is not a timing law is never run twice: its
+//      failure stands. The scratch folder is removed.
 // "Could not run" is never "passed" (CLAUDE.md 10.86): a missing ref, missing packages, a timeout, a report that
 // cannot be read, or zero readers found all refuse (SNAPSHOT_READERS_NOT_RUN).
 
@@ -107,7 +113,16 @@ export function failuresOfReport(report, stripPrefix = '') {
       message: tests.length === 0 ? String(file.message ?? '').slice(0, 300) : '',
     });
   }
-  return { total: report.numTotalTests, passed: report.numPassedTests ?? 0, failed };
+  return {
+    total: report.numTotalTests,
+    passed: report.numPassedTests ?? 0,
+    failed,
+    ranFiles: report.testResults.length,
+    files: report.testResults.map((r) => {
+      const name = String(r.name ?? '');
+      return stripPrefix && name.startsWith(stripPrefix) ? name.slice(stripPrefix.length) : name;
+    }),
+  };
 }
 
 /**
@@ -263,63 +278,111 @@ export function defaultRunSnapshotReaders({
       git(scratch, ['update-ref', '--no-deref', 'HEAD', commit]);
       git(scratch, ['read-tree', commit]);
       symlinkSync(serverModules, resolve(scratch, 'server', 'node_modules'));
-      const reportFile = resolve(scratch, 'snapshot-readers-report.json');
       const vitestBin = resolve(serverModules, 'vitest', 'vitest.mjs');
-      const run = spawnSync(
-        process.execPath,
-        [
-          vitestBin,
-          'run',
-          ...files.map((f) => f.slice('server/'.length)),
-          '--reporter=json',
-          `--outputFile=${reportFile}`,
-        ],
-        {
-          cwd: resolve(scratch, 'server'),
-          timeout: Math.max(1, left()),
-          killSignal: 'SIGKILL',
-          encoding: 'utf8',
-          maxBuffer: 1 << 28,
-          env: { ...process.env, CI: process.env.CI ?? '1' },
-        }
-      );
-      const durationMs = Date.now() - started;
-      if (run.error || run.signal) {
-        return {
-          ran: false,
-          commit,
-          files,
-          durationMs,
-          reason:
-            run.error?.code === 'ETIMEDOUT' || run.signal
-              ? `the readers did not finish inside ${Math.round(budgetMs / 1000)} s`
-              : `the readers could not be started (${String(run.error?.message ?? run.signal).slice(0, 160)})`,
-        };
-      }
-      let summary;
-      try {
-        summary = failuresOfReport(
-          JSON.parse(readFileSync(reportFile, 'utf8')),
-          `${resolve(scratch)}/`
+      const args = files.map((f) => f.slice('server/'.length));
+      // one Vitest process on the named files: its report, or the reason it gave none
+      const runOnce = (label, timingLaws, fileArgs) => {
+        const reportFile = resolve(scratch, `snapshot-readers-${label}.json`);
+        const run = spawnSync(
+          process.execPath,
+          [vitestBin, 'run', ...fileArgs, '--reporter=json', `--outputFile=${reportFile}`],
+          {
+            cwd: resolve(scratch, 'server'),
+            timeout: Math.max(1, left()),
+            killSignal: 'SIGKILL',
+            encoding: 'utf8',
+            maxBuffer: 1 << 28,
+            env: {
+              ...process.env,
+              CI: process.env.CI ?? '1',
+              ...(timingLaws ? { SERVER_TIMING_LAWS: timingLaws } : {}),
+            },
+          }
         );
-      } catch (e) {
+        if (run.error || run.signal)
+          return {
+            notRun:
+              run.error?.code === 'ETIMEDOUT' || run.signal
+                ? `the readers did not finish inside ${Math.round(budgetMs / 1000)} s`
+                : `the readers could not be started (${String(run.error?.message ?? run.signal).slice(0, 160)})`,
+          };
+        // a half of the gate that selects no file writes no report and says so: that half is empty, not failed
+        if (/No test files found/.test(`${run.stdout}${run.stderr}`))
+          return { summary: { total: 0, passed: 0, failed: [], ranFiles: 0, files: [] } };
+        let summary;
+        try {
+          summary = failuresOfReport(
+            JSON.parse(readFileSync(reportFile, 'utf8')),
+            `${resolve(scratch)}/`
+          );
+        } catch (e) {
+          return {
+            notRun: `the readers wrote no report that can be read (${label}, exit ${run.status}; ${String(e?.message ?? e).slice(0, 120)})`,
+          };
+        }
+        // a half that ran no file is empty whatever it exited with; every selected file is counted below
+        if (summary.ranFiles === 0) return { summary };
+        if (summary.failed.length === 0 && run.status !== 0)
+          return {
+            notRun: `the readers exited ${run.status} with no failing test in their report (${label})`,
+          };
+        return { summary };
+      };
+      const first = runOnce('together', '', args);
+      if (first.notRun)
         return {
           ran: false,
           commit,
           files,
-          durationMs,
-          reason: `the readers wrote no report that can be read (exit ${run.status}; ${String(e?.message ?? e).slice(0, 120)})`,
+          durationMs: Date.now() - started,
+          reason: first.notRun,
         };
-      }
-      if (summary.failed.length === 0 && run.status !== 0) {
+      // every selected file ran: a run that silently selected fewer is not a pass of the files it left out
+      if (first.summary.ranFiles !== files.length)
         return {
           ran: false,
           commit,
           files,
-          durationMs,
-          reason: `the readers exited ${run.status} with no failing test in their report`,
+          durationMs: Date.now() - started,
+          reason: `${first.summary.ranFiles} of the ${files.length} selected test files ran`,
         };
+      let failed = first.summary.failed;
+      const remeasuredAlone = [];
+      // A timing law that failed beside the others is measured alone; only a tree that carries the rule can do it.
+      if (
+        failed.length > 0 &&
+        existsSync(resolve(scratch, 'server', 'src', 'testing', 'timingLaws.ts'))
+      ) {
+        const again = runOnce(
+          'timing-alone',
+          'alone',
+          failed.map((f) => f.file.slice('server/'.length))
+        );
+        if (again.notRun)
+          return {
+            ran: false,
+            commit,
+            files,
+            durationMs: Date.now() - started,
+            reason: again.notRun,
+          };
+        // the alone half holds only the timing laws among the failed files; each is judged by this second reading
+        const stillFailing = new Map(again.summary.failed.map((f) => [f.file, f]));
+        const measured = new Set(again.summary.files);
+        failed = failed.flatMap((f) => {
+          if (!measured.has(f.file)) return [f];
+          if (stillFailing.has(f.file)) return [stillFailing.get(f.file)];
+          remeasuredAlone.push(f.file);
+          return [];
+        });
       }
+      const durationMs = Date.now() - started;
+      const summary = {
+        total: first.summary.total,
+        passed: first.summary.total - failed.reduce((n, f) => n + Math.max(1, f.tests.length), 0),
+        failed,
+        remeasuredAlone,
+      };
       return { ran: true, commit, files, durationMs, ...summary };
     }
   } catch (e) {
