@@ -50,7 +50,7 @@ export const REFERENCE_CLASSES = Object.freeze([
 
 export function cashPreflopSql(from, to) {
   return `select jsonb_build_object('id', h.id, 'ca', h.created_at, 'bb', h.big_blind, 'bomb', h.bomb_pot is not null, 'speed', h.public_memory_domain->>'speed',
- 'pl', (select jsonb_agg(jsonb_build_array((p->>'seat')::int, p->>'userId', coalesce(pr.is_horse, false))) from jsonb_array_elements(h.players) p left join public.profiles pr on pr.id::text = p->>'userId'),
+ 'pl', (select jsonb_agg(jsonb_build_array((p->>'seat')::int, p->>'userId', coalesce((select pr.is_horse from public.profiles pr where pr.id::text = p->>'userId'), false))) from jsonb_array_elements(h.players) p),
  'act', (select jsonb_agg(jsonb_build_array((a->>'seat')::int, a->>'action', a->'amount', a->>'origin', a->'isFullRaise', a->'publicNode'->'currentBet', a->'publicNode'->'seats', a->'publicNode'->'allInOrFold') order by o)
    from jsonb_array_elements(h.actions) with ordinality t(a, o) where a->>'stage' = 'preflop'),
  'shown', (select jsonb_object_agg(s->>'user_id', h.hole_cards -> (s->>'user_id'))
