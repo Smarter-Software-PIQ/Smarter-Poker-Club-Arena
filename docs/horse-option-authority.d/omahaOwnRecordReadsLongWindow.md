@@ -39,3 +39,7 @@ No identity input, no unshown card: the increments are the learners' public fact
 ## Replay
 
 - Replay: NOT RUN (the audited node replay builds no opponent record from history, so a long layer cannot act there; the grade is the memory-ON real-node replay with a long layer, to be run before any switch write)
+
+## Off Status
+
+- Off status: needs a test. The runtime setting horse.opponentRecordWindowDays above 3 with the long layer filled, then a replay with memory on. No grade has been run.

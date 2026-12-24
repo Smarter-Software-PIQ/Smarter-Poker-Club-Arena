@@ -77,3 +77,7 @@ NLH, preflop, a premium (QQ+, AK) facing exactly a 3-bet, deeper than push/fold 
 - A5 no-harm, 14 days of person-present NLH hands where a Horse faced a 3-bet with QQ+/AK (296 hands, 1,636 Horse nodes x 30 seeds): 1,134 node-seeds changed, every one a 4-bet re-sized to the rule-2 size (mean -1.84 bb); 0 to a flat, 0 to a fold, 0 new raises, 0 outside the scope; without the most frequent person 956, same kind. PASS.
 - A6 direction: 4-bets get smaller (2.3x instead of 2.2-2.6x x the style's sizing multiplier); at deep spots where only the larger drawn sizes committed, the Horse now flats.
 - A7 receipt: law `server/src/engine/aPremiumFourBetIsOneSize.law.test.ts`. PASS.
+
+## Off Status
+
+- Off status: dead. Rolled back 2026-12-08; the re-grade was NOT MET in both modes.

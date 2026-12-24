@@ -15,3 +15,7 @@ Receipts: `omaha_priced_big_bet_size_range_applied`, `omaha_priced_big_bet_size_
 
 - Evidence: NOT MET (built 2026-11-21; unit and law tests pass; no bench or production replay run yet)
 - Replay: NOT RUN (as of 2026-11-21 no replay of this option on real audited decisions is recorded)
+
+## Off Status
+
+- Off status: needs a test. A replay on fresh PLO4/PLO5 cash hands with a person. No bench or production replay was ever run.

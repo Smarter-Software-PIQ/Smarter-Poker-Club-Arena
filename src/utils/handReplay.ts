@@ -155,6 +155,11 @@ export interface ReplayInput {
   rakeAmount?: number | null;
   bbjAmount?: number | null;
   buttonSeat?: number | null;
+  /**
+   * The server withheld the action log of an old hand (migration 20261223152459) and
+   * sent each seat's settled money in its place, keyed by user id. Null when the log is here.
+   */
+  settled?: Record<string, { invested: number; net: number }> | null;
   /** Board one. Either stored shape. */
   board: StoredCard[] | null | undefined;
   /** Run-it-twice boards 2..N, and/or a double-board bomb pot's second board. */
@@ -488,6 +493,8 @@ export interface ReplayModel {
   bbjFee: number;
   /** True when the rebuilt pot lands on the stored pot_size. */
   reconciles: boolean;
+  /** The server withheld the action log: results only, nothing to replay or export. */
+  logLocked?: boolean;
   /** Rebuilt total, whether or not it reconciles. Useful in diagnostics. */
   rebuiltPot: number;
   /** Per-player resolved figures, seat-ordered. */
@@ -1058,6 +1065,14 @@ export function buildReplay(input: ReplayInput): ReplayModel {
     }
   }
 
+  /* NO LOG, NO REBUILD: what each seat put in is the settlement record's figure. */
+  if (input.settled) {
+    for (const p of players) {
+      const s = input.settled[p.userId];
+      if (s) invested.set(Number(p.seat), money(s.invested));
+    }
+  }
+
   const rebuiltPot = money(pot);
   /**
    * A hand whose stored pot is 0 and whose rebuild is also 0 DOES reconcile.
@@ -1468,17 +1483,19 @@ export function buildReplay(input: ReplayInput): ReplayModel {
     rake: money(Number(input.rakeAmount) || 0),
     bbjFee: money(Number(input.bbjAmount) || 0),
     reconciles,
+    ...(input.settled ? { logLocked: true } : {}),
     rebuiltPot,
     players: players.map((p) => {
       const inv = invested.get(Number(p.seat)) || 0;
       const won = wonByUser.get(p.userId) || 0;
+      const settled = input.settled?.[p.userId];
       return {
         ...p,
         position: positions[Number(p.seat)] || '',
         startStack: startStack.get(Number(p.seat)) ?? null,
         invested: inv,
         won,
-        net: money(won - inv),
+        net: settled ? money(settled.net) : money(won - inv),
         hole: holeByUser.get(p.userId) || null,
         mucked: muckedByUser.get(p.userId) ?? !holeByUser.has(p.userId),
         privateHole: privateByUser.get(p.userId) || null,
@@ -1590,6 +1607,18 @@ export interface HandHistoryRowLike {
  * the viewer's own unrevealed cards, both read through RLS-scoped tables by
  * the caller and keyed by user id.
  */
+/** The receipt the server sends in place of a withheld action log, or null. */
+function settledFromActions(actions: unknown): ReplayInput['settled'] {
+  if (!actions || typeof actions !== 'object' || Array.isArray(actions)) return null;
+  const receipt = actions as { locked?: unknown; settled?: unknown };
+  if (receipt.locked !== 'full_hand_history' || !receipt.settled) return null;
+  return Object.fromEntries(
+    Object.entries(receipt.settled as Record<string, { invested?: unknown; net?: unknown }>).map(
+      ([userId, s]) => [userId, { invested: Number(s?.invested) || 0, net: Number(s?.net) || 0 }]
+    )
+  );
+}
+
 export function replayInputFromRow(
   row: HandHistoryRowLike,
   extras: {
@@ -1680,6 +1709,7 @@ export function replayInputFromRow(
     rakeAmount: Number(row.rake_amount) || 0,
     bbjAmount: Number(row.bbj_amount) || 0,
     buttonSeat: Number.isFinite(buttonRaw) && buttonRaw > 0 ? buttonRaw : null,
+    settled: settledFromActions(row.actions),
     board: cards(row.community_cards),
     // rit_boards is boards 2..N of a run-it-twice; community_cards2/3 are the
     // second and third boards of a bomb pot. Different features, both extra

@@ -156,3 +156,7 @@ Verdict: Evidence NOT MET. Not fit for watch-only (shadow): B3a against the domi
 ## Replay
 
 - Replay: fixed 62; newlyWrong 22; changed 204; unchanged 5023; unjudged 100; set PLO audit tier A (cards shown) PLO4/PLO5 cash 2026-11-20..25; scorer 5302af2ab3e; source placed verdict-only; arm B vs off; replayed 5227 of 5227
+
+## Off Status
+
+- Off status: dead. Its re-grade failed: 171 fixed against 178 newly wrong versus the dominant PLO5 player, and no gain against synthetic players (z +0.69).

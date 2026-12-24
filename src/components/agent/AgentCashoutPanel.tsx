@@ -939,35 +939,6 @@ function AgentCashoutContent({
                               {formatWalletChips(v.pendingRakeback)}
                             </span>
                           </span>
-                          {v.isPromoOnly && (
-                            <span
-                              className="acp-verify-cell"
-                              data-testid={`acp-promo-only-badge-${cashout.id}`}
-                            >
-                              <span className="acp-verify-label">Promo-Only (0 Deposits)</span>
-                              <span className="acp-verify-val">Pays 15th Of Month</span>
-                            </span>
-                          )}
-                          {typeof v.lifetimeRake === 'number' && v.lifetimeRake >= 0 && (
-                            <span
-                              className="acp-verify-cell"
-                              data-testid={`acp-lifetime-rake-${cashout.id}`}
-                            >
-                              <span className="acp-verify-label">Lifetime Rake</span>
-                              <span className="acp-verify-val">
-                                {formatWalletChips(v.lifetimeRake)}
-                              </span>
-                            </span>
-                          )}
-                          {v.clusterMatched && (
-                            <span
-                              className="acp-verify-cell"
-                              data-testid={`acp-cluster-flag-${cashout.id}`}
-                            >
-                              <span className="acp-verify-label">Cluster Review</span>
-                              <span className="acp-verify-val">Owner Review Required</span>
-                            </span>
-                          )}
                           {v.integrityHeld > 0 && (
                             <span className="acp-verify-cell">
                               <span className="acp-verify-label">Review Hold</span>

@@ -131,3 +131,7 @@ Machine-read (README.md, "The Replay row"); a run row is written by the scorer a
 ## Rollback
 
 If enabled, set `lightningEarlyFoldNeedsFoldThrough` to `off` via the `horse-option-switch` CLI (`fn_ca_horse_option_switch_set('lightningEarlyFoldNeedsFoldThrough', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: dead. Its declared paired evaluation showed no gain: -1.2 +/- 0.8 bb/100 on the primary fields, every estimate negative.

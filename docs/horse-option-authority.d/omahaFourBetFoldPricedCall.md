@@ -30,3 +30,7 @@ Criteria CRITERIA-PREFLOP-UNCONTESTED (sha256 b64d90d209a3df78753ad2df8968cf48d5
 Verdict PASS. Rollback: its touched group losing beyond 1 SE at n >= 20, or helping against one player only.
 
 - Replay: NOT RUN (the audited-decision scorer was not run; the exact journal replay above is recorded in the EMERG archive, PREFLOP-UNCONTESTED.md)
+
+## Off Status
+
+- Off status: needs a test. Call against fold of a 4-bet on fresh PLO hands with a person, on top of the live omahaReraisedPotFoldReraiseIsPriced, which was built later for the same pots.

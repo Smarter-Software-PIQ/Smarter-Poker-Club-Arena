@@ -7,7 +7,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { TERMS_REVISION } from '../src/components/legal/legalDates';
+import { coversPublishedTerms, TERMS_REVISION } from '../src/components/legal/legalDates';
 
 const DIR = join(__dirname, '..', 'supabase', 'migrations');
 const BODY =
@@ -28,4 +28,19 @@ it('the database accepts the revision this client sends and the one before it', 
   const before = versions.flat().filter((revision) => revision !== TERMS_REVISION);
   expect(before.length).toBeGreaterThan(0);
   expect(latest).toContain(before.sort().at(-1));
+});
+
+it('a player who accepted newer terms is let in by a client that was rolled back', () => {
+  const dated = (days: number, digest = 'abcdef0123456789') => {
+    const day = new Date(`${TERMS_REVISION.slice(0, 10)}T00:00:00Z`);
+    day.setUTCDate(day.getUTCDate() + days);
+    return `${day.toISOString().slice(0, 10)}-${digest}`;
+  };
+  expect(coversPublishedTerms(TERMS_REVISION)).toBe(true);
+  expect(coversPublishedTerms(dated(1))).toBe(true);
+  // Older terms, other words on the same day, and anything unreadable are asked again.
+  expect(coversPublishedTerms(dated(-1))).toBe(false);
+  expect(coversPublishedTerms(dated(0))).toBe(false);
+  for (const unreadable of [null, undefined, '', 'old-terms', '9999-12-31', '9999-12-31-xyz'])
+    expect(coversPublishedTerms(unreadable)).toBe(false);
 });
