@@ -197,6 +197,9 @@ function exactQuery(select: string, column: string, value: string): URLSearchPar
 // a healthy drainer never fails it and a stalled one always does.
 const DAILY_MISSIONS_OUTBOX_DRAIN_TIMEOUT = 180_000;
 
+// The larger of the two daily activity limits (smarter_private.diamond_activity_terms v1).
+const ACTIVITY_CAP_VIP_DIAMONDS = 600;
+
 async function serviceRows<T>(
   environment: CustomizationCertificationEnvironment,
   table: string,
@@ -1911,7 +1914,7 @@ test.describe('production Daily Missions certification', () => {
         expect(claimCalls).toBe(1);
       });
 
-      await test.step('claim-all settles diamonds once, never mints chips, and replays its receipt', async () => {
+      await test.step('claim-all pays up to the activity cap once, never mints chips, and replays its receipt', async () => {
         const payable = await serviceRows<{
           id: string;
           chip_reward_snapshot: number;
@@ -1929,10 +1932,10 @@ test.describe('production Daily Missions certification', () => {
           (total, row) => total + Number(row.chip_reward_snapshot || 0),
           0
         );
-        const promised = (ids: string[]) =>
-          due
-            .filter((row) => ids.includes(row.id))
-            .reduce((total, row) => total + Number(row.diamond_reward_snapshot || 0), 0);
+        const owedDiamonds = due.reduce(
+          (total, row) => total + Number(row.diamond_reward_snapshot || 0),
+          0
+        );
         const walletBefore = await playerWalletBalance(environment, account!.id);
         const diamondsBefore = await diamondBalance(environment, account!.id);
         expect(legacyChipPromise, 'new mission assignments must never promise chip rewards').toBe(
@@ -1959,53 +1962,47 @@ test.describe('production Daily Missions certification', () => {
         };
         expect(requestBody.p_challenge_row_ids).toHaveLength(due.length);
 
-        // THE DAILY ACTIVITY LIMIT (#14118). This player owes far more than one
-        // day may pay, so some rewards stay in the vault. Every reward is either
-        // settled in full or named as held back, and what was paid is the receipt's.
+        // One combined activity cap a Chicago date (2026-12-23): 300 free, 600
+        // VIP. What fits is paid; every other reward is named and stays owed.
         const receipt = (await response.json()) as JsonObject;
         const claimedIds = receipt.claimedIds as string[];
-        const limitedIds = (receipt.limitedIds ?? []) as string[];
-        const expectedDiamonds = Number(receipt.diamondsCredited || 0);
+        const limitedIds = receipt.limitedIds as string[];
+        const paidNow = Number(receipt.challengeDiamonds || 0);
+        const credited = Number(receipt.diamondsCredited || 0);
         expect([...claimedIds, ...limitedIds].sort()).toEqual(due.map((row) => row.id).sort());
-        expect(expectedDiamonds).toBeGreaterThan(0);
-        expect(Number(receipt.challengeDiamonds || 0)).toBe(expectedDiamonds);
-        expect(expectedDiamonds).toBeGreaterThanOrEqual(promised(claimedIds));
-        if (limitedIds.length === 0) expect(expectedDiamonds).toBe(promised(claimedIds));
-        else expect(expectedDiamonds).toBeLessThan(promised([...claimedIds, ...limitedIds]));
+        expect(paidNow).toBeGreaterThan(0);
+        expect(paidNow).toBeLessThanOrEqual(Math.min(owedDiamonds, ACTIVITY_CAP_VIP_DIAMONDS));
+        expect(credited).toBe(paidNow + Number(receipt.milestoneDiamonds || 0));
+        if (limitedIds.length === 0) expect(paidNow).toBe(owedDiamonds);
+        else expect(paidNow).toBeLessThan(owedDiamonds);
 
-        if (limitedIds.length > 0)
-          await expect(
-            page
-              .locator('.toast__message')
-              .filter({ hasText: /Activity Limit Reached/ })
-              .first()
-          ).toBeVisible({ timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT });
         const reward = page.getByRole('dialog', { name: 'Reward Settled' });
-        if (claimedIds.length > 0) {
-          await expect(reward).toBeVisible({ timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT });
-          await expect(reward.getByText('Added To Your Club Arena Diamond Balance')).toBeVisible();
-          await expectCertifiedDailyChallengeCopy(reward, 'Reward Settlement Dialog');
-          await expectNoAxeViolations(
-            page,
-            '[aria-labelledby="challenge-reward-title"]',
-            'Claim All Reward Settlement Dialog'
-          );
-          await reward.getByRole('button', { name: 'Continue' }).click();
-        } else await expect(reward).toHaveCount(0);
-        const after = await serviceRows<{ id: string; claimed: boolean }>(
-          environment,
-          'user_daily_challenges',
-          account!.id,
-          'id,claimed'
+        await expect(reward).toBeVisible({ timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT });
+        await expect(reward.getByText('Added To Your Club Arena Diamond Balance')).toBeVisible();
+        await expectCertifiedDailyChallengeCopy(reward, 'Reward Settlement Dialog');
+        await expectNoAxeViolations(
+          page,
+          '[aria-labelledby="challenge-reward-title"]',
+          'Claim All Reward Settlement Dialog'
         );
-        for (const row of after.filter(({ id }) => due.some((owed) => owed.id === id)))
-          expect(row.claimed, 'a reward held back stays in the vault').toBe(
-            claimedIds.includes(row.id)
-          );
+        await reward.getByRole('button', { name: 'Continue' }).click();
         await expect.poll(() => playerWalletBalance(environment, account!.id)).toBe(walletBefore);
         await expect
           .poll(() => diamondBalance(environment, account!.id))
-          .toBe(diamondsBefore + expectedDiamonds);
+          .toBe(diamondsBefore + credited);
+        const settled = await serviceRows<{ id: string; completed: boolean; claimed: boolean }>(
+          environment,
+          'user_daily_challenges',
+          account!.id,
+          'id,completed,claimed'
+        );
+        expect(
+          settled
+            .filter((row) => row.completed && !row.claimed)
+            .map((row) => row.id)
+            .sort(),
+          'a reward the cap held back is still in the vault'
+        ).toEqual([...limitedIds].sort());
         page.off('request', onRequest);
         expect(claimCalls).toBe(1);
 
@@ -2043,7 +2040,7 @@ test.describe('production Daily Missions certification', () => {
             row.transaction_type === 'daily_challenge_claim'
         );
         expect(claimReceipts).toHaveLength(1);
-        expect(Number(claimReceipts[0].amount)).toBe(expectedDiamonds);
+        expect(Number(claimReceipts[0].amount)).toBe(paidNow);
       });
 
       await test.step('reset alert reaches notifications and push exactly once, then opt-out works', async () => {
