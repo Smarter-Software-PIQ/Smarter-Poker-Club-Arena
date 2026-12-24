@@ -16,6 +16,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   mkdirSync,
@@ -33,6 +34,7 @@ import {
   IDLE_RENEW_HOURS,
   RUN_LOST_MINUTES,
   cleanVerdict,
+  fetchContents,
   finalStatus,
   isReady,
   lawsStatus,
@@ -551,6 +553,102 @@ process.exit(testResults.some((t) => t.status === 'failed') ? 1 : 0);
         CI: '1',
       }
     );
+  });
+});
+
+describe('3b. the merge never asks GitHub for a file (2026-12-23)', () => {
+  // #14036 and #14107: "git merge ended 128: upload-pack: not our ref ... could
+  // not fetch ... from promisor remote". Git 2.56.1 fails this very history by
+  // itself; an older git only shows it because this origin refuses any fetch
+  // that `git merge` starts, as GitHub refused the merge's own new file.
+  const lines = Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n');
+  const text = (n: number, top: string, end: string) => `${top} ${n}\n${lines}\n${end}\n`;
+  const blob = (s: string) =>
+    createHash('sha1')
+      .update(`blob ${Buffer.byteLength(s)}\0${s}`)
+      .digest('hex');
+  // The merged file's hash shares its first byte with a file git looked up before.
+  const history = () => {
+    for (let n = 0; ; n++) {
+      const [base, theirs] = [text(n, 'top', 'end'), text(n, 'top', 'END')];
+      const merged = text(n, 'TOP', 'END');
+      if ([base, theirs].some((s) => blob(s).slice(0, 2) === blob(merged).slice(0, 2)))
+        return { base, theirs, merged, ours: text(n, 'TOP', 'end') };
+    }
+  };
+
+  it('merges a checkout without file contents, with every fetch done beforehand', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'laws-fetch-'));
+    try {
+      const [origin, work, clone] = ['origin.git', 'work', 'clone'].map((d) => join(dir, d));
+      const who = { NAME: 'test', EMAIL: 'test@example.invalid' };
+      const env = {
+        ...process.env,
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_AUTHOR_NAME: who.NAME,
+        GIT_AUTHOR_EMAIL: who.EMAIL,
+        GIT_COMMITTER_NAME: who.NAME,
+        GIT_COMMITTER_EMAIL: who.EMAIL,
+      };
+      const git = (cwd: string, ...args: string[]) =>
+        execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+      const commit = (files: Record<string, string>) => {
+        for (const [name, body] of Object.entries(files)) writeFileSync(join(work, name), body);
+        git(work, 'add', '-A');
+        git(work, 'commit', '-q', '-m', 'x');
+        return git(work, 'rev-parse', 'HEAD');
+      };
+      const file = history();
+      git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
+      git(origin, 'config', 'uploadpack.allowFilter', 'true');
+      git(origin, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+      git(dir, 'init', '-q', '-b', 'main', work);
+      git(work, 'remote', 'add', 'origin', origin);
+      const base = commit({ 'f.txt': file.base });
+      const main = commit({ 'f.txt': file.ours });
+      git(work, 'push', '-q', 'origin', 'main');
+      git(work, 'checkout', '-q', '--detach', base);
+      const head = commit({ 'f.txt': file.theirs, 'new.txt': 'only the head has this\n' });
+      git(work, 'push', '-q', 'origin', `${head}:refs/heads/pr`);
+      git(dir, 'clone', '-q', '--filter=blob:none', `file://${origin}`, clone);
+      const pack = join(dir, 'upload-pack');
+      writeFileSync(
+        pack,
+        '#!/bin/sh\ncase "$GIT_REFLOG_ACTION" in merge*) echo "not our ref" >&2; exit 1;; esac\n' +
+          'exec git-upload-pack "$@"\n'
+      );
+      chmodSync(pack, 0o755);
+      git(clone, 'config', 'remote.origin.uploadpack', pack);
+      const run = spawnSync(process.execPath, [SCRIPT, 'merge'], {
+        cwd: clone,
+        env: { ...env, HEAD_SHA: head, LAWS_FILE: join(dir, 'laws.json'), GITHUB_OUTPUT: '' },
+        encoding: 'utf8',
+      });
+      expect(run.stdout).toContain(`main=${main}`);
+      expect(run.status).toBe(0);
+      expect(readFileSync(join(clone, 'f.txt'), 'utf8')).toBe(file.merged);
+      expect(readFileSync(join(clone, 'new.txt'), 'utf8')).toContain('only the head');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('asks again when a fetch fails, and never goes on with a file missing', () => {
+    const calls: string[] = [];
+    const answers = (lists: string[], fails = 0) => {
+      let failures = fails;
+      return (args: string[], opts: Any = {}) => {
+        if (args[0] === 'rev-list') return lists.length > 1 ? lists.shift()! : lists[0]!;
+        calls.push(opts.input);
+        if (failures-- > 0) throw new Error('HTTP 502');
+        return '';
+      };
+    };
+    const oid = 'c'.repeat(40);
+    fetchContents([M1], { run: answers([`${M1}\n?${oid}`, `${M1}\n?${oid}`, M1], 1) });
+    expect(calls).toEqual([`${oid}\n`, `${oid}\n`]);
+    expect(() => fetchContents([M1], { run: answers([`?${oid}`]) })).toThrow(oid);
+    expect(() => fetchContents([M1], { run: answers([`?${oid}`], 9) })).toThrow('HTTP 502');
   });
 });
 
