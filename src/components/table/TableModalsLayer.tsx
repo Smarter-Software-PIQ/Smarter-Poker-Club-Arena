@@ -99,6 +99,8 @@ export interface TableModalsLayerProps {
   isActive?: boolean;
   /** True while this table pane is rendered on screen (including multi-table tiles). */
   tableVisible?: boolean;
+  /** True while hero holds live cards in an ongoing hand (defers break popups until fold or hand end). */
+  heroHasLiveHand?: boolean;
   // Core context
   tableId: string | undefined;
   bombClubId?: string | null;
@@ -621,6 +623,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
     heroStackPending = false,
     runItTwice,
     isHandInProgress,
+    heroHasLiveHand = false,
     v8Settings,
     userSettings,
     isSoundEnabled,
@@ -1641,7 +1644,9 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
           <TournamentBreakScreen
             tableAnchorRef={tableAnchorRef}
             isVisible={
-              (tournamentBreak.active || !!addOnBreakNotice) && (tableVisibleProp ?? isActive)
+              (tournamentBreak.active || !!addOnBreakNotice) &&
+              (tableVisibleProp ?? isActive) &&
+              !heroHasLiveHand
             }
             addOnNotice={
               addOnBreakNotice

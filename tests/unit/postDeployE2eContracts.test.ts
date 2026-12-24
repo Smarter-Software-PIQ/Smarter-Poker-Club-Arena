@@ -2,13 +2,30 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TABLE_SKIN_ID } from '../../src/assets/tableAssets';
-import { isCanonicalTosProfileReadUrl } from '../e2e/support/ensureAcceptedTerms';
+import {
+  isCanonicalTosProfileReadResponse,
+  isCanonicalTosProfileReadUrl,
+} from '../e2e/support/ensureAcceptedTerms';
 
 const ROOT = resolve(__dirname, '../..');
 const readRepoFile = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
 
 describe('post-deploy E2E contract hardening (2026-12-23)', () => {
-  it('ensureAcceptedTerms matches both standalone and coalesced ownProfile ToS reads', () => {
+  it('ensureAcceptedTerms matches get_my_full_profile RPC as well as standalone and coalesced profiles GET reads', () => {
+    // Primary native ownProfile door from src/lib/ownProfile.ts (PR #14013)
+    expect(
+      isCanonicalTosProfileReadResponse(
+        'POST',
+        'https://kuklfnapbkmacvwxktbh.supabase.co/rest/v1/rpc/get_my_full_profile?id=eq.abc'
+      )
+    ).toBe(true);
+    expect(
+      isCanonicalTosProfileReadResponse(
+        'GET',
+        'https://kuklfnapbkmacvwxktbh.supabase.co/rest/v1/rpc/get_my_full_profile?id=eq.abc'
+      )
+    ).toBe(false);
+
     expect(
       isCanonicalTosProfileReadUrl(
         'https://kuklfnapbkmacvwxktbh.supabase.co/rest/v1/profiles?select=club_arena_tos_accepted_at,club_arena_tos_revision&id=eq.abc'

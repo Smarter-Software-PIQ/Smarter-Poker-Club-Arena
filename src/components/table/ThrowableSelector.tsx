@@ -303,7 +303,7 @@ export function ThrowableSelector({
       if (/diamond|insufficient/i.test(result.error || '')) {
         showDiamondTopUp(toast, navigate, {
           feature: 'Throwable',
-          cost: allowance?.diamondCost || featureCost('throwable', !!allowance?.isVip),
+          cost: allowance?.diamondCost || featureCost('throwable', !!allowance?.isMember),
         });
       } else {
         toast.error(result.error || 'Could Not Send Reaction');

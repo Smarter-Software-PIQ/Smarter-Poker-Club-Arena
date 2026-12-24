@@ -88,6 +88,7 @@ describe('Rabbit Hunt human decision safety', () => {
     await act(async () => {
       resolveFirst({
         isVIP: true,
+        entitled: true,
         status: 'lifetime',
         monthlyLimits: { rabbitHunts: { used: 100, limit: 100 } },
       });
@@ -99,6 +100,7 @@ describe('Rabbit Hunt human decision safety', () => {
     await act(async () => {
       resolveSecond({
         isVIP: true,
+        entitled: true,
         status: 'vip',
         monthlyLimits: { rabbitHunts: { used: 98, limit: 100 } },
       });
@@ -112,6 +114,7 @@ describe('Rabbit Hunt human decision safety', () => {
   it('keeps Lifetime VIP entitlement accessible without a painted Unlimited badge', async () => {
     vi.mocked(vipService.checkVIPStatus).mockResolvedValueOnce({
       isVIP: true,
+      entitled: true,
       status: 'lifetime',
       expiresAt: null,
       monthlyLimits: { rabbitHunts: { used: 100, limit: 100 } },
@@ -133,9 +136,37 @@ describe('Rabbit Hunt human decision safety', () => {
     expect(queryByText('100')).toBeNull();
   });
 
+  it.each([
+    ['the free week', false, 'Rabbit Hunt, 10 Diamonds'],
+    ['a member', true, 'Rabbit Hunt, 5 Diamonds'],
+  ])('past the allowance %s sees the price it is charged', async (_who, isVIP, label) => {
+    vi.mocked(vipService.checkVIPStatus).mockResolvedValueOnce({
+      isVIP,
+      entitled: true,
+      status: isVIP ? 'vip' : 'none',
+      expiresAt: null,
+      monthlyLimits: { rabbitHunts: { used: 125, limit: 125 } },
+    } as never);
+    const { getByRole } = render(
+      <RabbitHunt
+        isAvailable={true}
+        cardsAvailable={1}
+        rabbitDiamondCost={5}
+        userId={`price-${isVIP}`}
+        onReveal={vi.fn()}
+      />
+    );
+    // The label before the answer is the price without VIP, so wait for the answer itself.
+    await act(async () => {
+      await vi.mocked(vipService.checkVIPStatus).mock.results.at(-1)?.value;
+    });
+    expect(getByRole('button', { name: label })).toBeTruthy();
+  });
+
   it('keeps the ordinary VIP monthly countdown', async () => {
     vi.mocked(vipService.checkVIPStatus).mockResolvedValueOnce({
       isVIP: true,
+      entitled: true,
       status: 'vip',
       expiresAt: new Date('2027-01-01T00:00:00.000Z'),
       monthlyLimits: { rabbitHunts: { used: 99, limit: 100 } },
@@ -263,6 +294,7 @@ it('an older entitlement lookup cannot restore a VIP use consumed on another sur
   await act(async () => {
     finish({
       isVIP: true,
+      entitled: true,
       status: 'vip',
       monthlyLimits: { rabbitHunts: { used: 99, limit: 100 } },
     });

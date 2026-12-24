@@ -42,6 +42,8 @@
  * held hand is not a lost hand.
  */
 import { supabase } from './supabase/client.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
+import { bindToProcessRoot } from './supabase/dataActorContext.js';
 import { reportThrottled } from './errorReporter.js';
 import { horseDecisionRecordsLostTotal } from '../observability/engineInstruments.js';
 import { horseHandReceiptFailureText } from './HorseHandReceipts.js';
@@ -444,10 +446,14 @@ async function send(item: Held): Promise<number> {
   const mine = generation;
   const row = item.row;
   try {
-    const { error } = await supabase
-      .from(HORSE_DECISION_RECORDS_TABLE)
-      .upsert(row, { onConflict: 'hand_id', ignoreDuplicates: true })
-      .abortSignal(AbortSignal.timeout(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS));
+    const { error } = await bindToProcessRoot(() =>
+      runInBackgroundDbLane('horse_decision_records', () =>
+        supabase
+          .from(HORSE_DECISION_RECORDS_TABLE)
+          .upsert(row, { onConflict: 'hand_id', ignoreDuplicates: true })
+          .abortSignal(AbortSignal.timeout(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS))
+      )
+    )();
     if (error) throw error;
     if (mine !== generation) return 0;
     tally.handsWritten += 1;

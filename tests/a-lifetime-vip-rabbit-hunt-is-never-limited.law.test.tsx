@@ -186,6 +186,7 @@ describe('3. the felt never shows a Lifetime VIP a limit or a price', () => {
     // A profile that has not loaded yet: the confirmed lookup carries it.
     vi.mocked(vipService.checkVIPStatus).mockResolvedValueOnce({
       isVIP: true,
+      entitled: true,
       status: 'lifetime',
       expiresAt: null,
       monthlyLimits: { rabbitHunts: { used: 500, limit: 100 } },

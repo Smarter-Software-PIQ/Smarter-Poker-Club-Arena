@@ -22,8 +22,8 @@ import { isThrowableEventId } from '../throwables/identity';
  */
 
 import { supabase } from '../lib/supabase';
-import { invalidateOwnProfileCache, readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
-import { resolveVipStatus } from '../utils/vipStatus';
+import { invalidateOwnProfileCache } from '../lib/ownProfile';
+import { readVipEntitlement } from './vipEntitlement';
 import { featureCost } from './VIPService';
 import { loadFeaturePricing } from './featurePricingLoader';
 import stillManifest from '../throwables/stills.generated.json';
@@ -104,7 +104,10 @@ export interface ThrowEvent {
 }
 
 export interface ThrowAllowance {
+  /** The VIP throwables are open: a member, the free first week or a pass. */
   isVip: boolean;
+  /** A VIP or Lifetime member, who pays the member price past the allowance. */
+  isMember?: boolean;
   unlimited: boolean;
   unavailable?: boolean;
   freeThrowsRemaining: number;
@@ -1194,8 +1197,6 @@ export function getThrowableImageUrl(id: string, displayPx?: number): string {
   return url;
 }
 
-const VIP_FREE_THROWS_PER_MONTH = 500;
-
 // ═══════════════════════════════════════════════════════════════════════════════
 // SERVICE
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1261,31 +1262,21 @@ class ThrowableServiceClass {
   /** Check the current server-backed throw entitlement. */
   async getThrowAllowance(userId: string): Promise<ThrowAllowance> {
     try {
-      const [profileResult, packResult] = await Promise.all([
-        (async () =>
-          (await readCachedOrInFlightOwnProfile<any>(userId, 'is_vip, vip_tier, vip_expires_at')) ??
-          (await supabase
-            .from('profiles')
-            .select('is_vip, vip_tier, vip_expires_at')
-            .eq('id', userId)
-            .maybeSingle()))(),
+      const [entitlement, packResult] = await Promise.all([
+        readVipEntitlement(userId),
         supabase
           .from('feature_purchases')
           .select('uses_remaining, expires_at')
           .eq('user_id', userId)
           .eq('feature', 'throwable'),
       ]);
-      if (profileResult.error) throw profileResult.error;
-
       const now = Date.now();
-      const profile = profileResult.data;
-      if (!profile) throw new Error('Profile unavailable');
-      const vipStatus = resolveVipStatus(profile);
       // The free throws without VIP and both prices are the server's row.
       const pricing = (await loadFeaturePricing()).throwable;
-      if (vipStatus === 'lifetime') {
+      if (entitlement.state === 'lifetime') {
         return {
           isVip: true,
+          isMember: true,
           unlimited: true,
           freeThrowsRemaining: 0,
           packThrowsRemaining: 0,
@@ -1301,30 +1292,35 @@ class ThrowableServiceClass {
         .filter((row) => !row.expires_at || Date.parse(row.expires_at) > now)
         .reduce((sum, row) => sum + Math.max(0, Number(row.uses_remaining) || 0), 0);
 
-      const isVip = vipStatus === 'vip';
+      const included = entitlement.allowances.throwable;
+      const isVip = entitlement.features.throwable === true && included !== undefined;
 
-      // Every player receives a calendar-month allowance; VIP raises it to 500.
-      const monthStart = new Date();
-      monthStart.setUTCDate(1);
-      monthStart.setUTCHours(0, 0, 0, 0);
-
-      const { count, error } = await supabase
-        .from('throw_usage')
-        .select('*', { count: 'exact', head: true })
-        .eq('user_id', userId)
-        .gte('created_at', monthStart.toISOString());
-
-      if (error || count === null) throw error || new Error('Allowance count unavailable');
-      const used = count;
-      const limit = isVip ? VIP_FREE_THROWS_PER_MONTH : (pricing.monthlyFreeWithoutVip ?? 0);
-      const remaining = Math.max(0, limit - used);
+      let remaining = included?.remaining ?? 0;
+      if (!isVip) {
+        // Every member receives the calendar-month allowance.
+        const monthStart = new Date();
+        monthStart.setUTCDate(1);
+        monthStart.setUTCHours(0, 0, 0, 0);
+        const { count, error } = await supabase
+          .from('throw_usage')
+          .select('*', { count: 'exact', head: true })
+          .eq('user_id', userId)
+          .gte('created_at', monthStart.toISOString());
+        if (error || count === null) throw error || new Error('Allowance count unavailable');
+        remaining = Math.max(0, (pricing.monthlyFreeWithoutVip ?? 0) - count);
+      }
 
       return {
         isVip,
+        isMember: entitlement.isMember,
         unlimited: false,
         freeThrowsRemaining: remaining,
         packThrowsRemaining,
-        diamondCost: remaining > 0 || packThrowsRemaining > 0 ? 0 : featureCost('throwable', isVip),
+        // The member price is for members. The free week and a pass pay the other one.
+        diamondCost:
+          remaining > 0 || packThrowsRemaining > 0
+            ? 0
+            : featureCost('throwable', entitlement.isMember),
       };
     } catch {
       return {

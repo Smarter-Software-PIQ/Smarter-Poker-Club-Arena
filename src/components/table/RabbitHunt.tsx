@@ -148,6 +148,8 @@ export function RabbitHunt({
     !!userId && signedInProfile?.id === userId && signedInProfile?.vip_status === 'lifetime';
   const [isVIP, setIsVIP] = useState(seed.isVIP);
   const [isLifetime, setIsLifetime] = useState(seed.isLifetime);
+  /** Paid or Lifetime membership, once the server answered. It sets the price; `isVIP` opens the hunt. */
+  const [isMember, setIsMember] = useState<boolean | null>(null);
   const [entitlementStateUserId, setEntitlementStateUserId] = useState<string | null>(
     userId || null
   );
@@ -209,7 +211,10 @@ export function RabbitHunt({
   }, []);
   const profileSaysVip =
     !!userId && signedInProfile?.id === userId && signedInProfile?.vip_status === 'vip';
-  const paysMemberPrice = visibleIsVIP || (!lookupAnswered && profileSaysVip);
+  // The free week and a pass are not membership: past their allowance the server
+  // charges the price without VIP, so the button must not promise the other one.
+  const paysMemberPrice =
+    lookupAnswered && isMember !== null ? isMember : profileSaysVip || profileSaysLifetime;
   const cost =
     paysMemberPrice && typeof rabbitDiamondCost === 'number' && rabbitDiamondCost > 0
       ? rabbitDiamondCost
@@ -241,6 +246,7 @@ export function RabbitHunt({
       entitlementUserRef.current = entitlementUser;
       setEntitlementStateUserId(entitlementUser);
       setIsVIP(fresh.isVIP);
+      setIsMember(null);
       setIsLifetime(fresh.isLifetime);
       setVipRemaining(fresh.vipRemaining);
     }
@@ -258,6 +264,7 @@ export function RabbitHunt({
         const usageVersion = rabbitVipUsageVersion(userId);
         const status = await vipService.checkVIPStatus(userId);
         if (cancelled || activeUserRef.current !== entitlementUser) return;
+        setIsMember(!!status?.isVIP);
         if (rabbitVipUsageVersion(userId) !== usageVersion) {
           const latest = initialRabbitEntitlement(userId, useUserStore.getState().user);
           setEntitlementStateUserId(entitlementUser);
@@ -269,7 +276,7 @@ export function RabbitHunt({
         }
         setEntitlementStateUserId(entitlementUser);
         setAnsweredFor(entitlementUser);
-        setIsVIP(!!status?.isVIP);
+        setIsVIP(!!status?.entitled);
         const lifetime = status?.status === 'lifetime';
         setIsLifetime(lifetime);
         if (lifetime) {
@@ -283,7 +290,7 @@ export function RabbitHunt({
           });
           return;
         }
-        if (!status?.isVIP) {
+        if (!status?.entitled) {
           setVipRemaining(null);
           rememberRabbitEntitlement(entitlementUser as string, {
             isVIP: false,

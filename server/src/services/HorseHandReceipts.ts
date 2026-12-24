@@ -35,6 +35,8 @@
  * No card, user id or token can be in it by construction.
  */
 import { supabase } from './supabase/client.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
+import { bindToProcessRoot } from './supabase/dataActorContext.js';
 import { reportThrottled } from './errorReporter.js';
 import type { EngineAlertInput } from './engineAlerts.js';
 import { horseHandReceiptRows } from '../engine/HorseHandOptionReceipts.js';
@@ -225,10 +227,14 @@ export async function writeHorseHandReceipts(
     const rows = horseHandReceiptRows(handId, counts);
     if (rows.length === 0) return 0;
     tally.handsAttempted += 1;
-    const { error } = await supabase
-      .from(HORSE_HAND_RECEIPTS_TABLE)
-      .upsert(rows, { onConflict: 'hand_id,receipt', ignoreDuplicates: true })
-      .abortSignal(AbortSignal.timeout(HORSE_HAND_RECEIPTS_WRITE_TIMEOUT_MS));
+    const { error } = await bindToProcessRoot(() =>
+      runInBackgroundDbLane('horse_hand_receipts', () =>
+        supabase
+          .from(HORSE_HAND_RECEIPTS_TABLE)
+          .upsert(rows, { onConflict: 'hand_id,receipt', ignoreDuplicates: true })
+          .abortSignal(AbortSignal.timeout(HORSE_HAND_RECEIPTS_WRITE_TIMEOUT_MS))
+      )
+    )();
     if (error) throw error;
     noteWritten(rows.length);
     return rows.length;
