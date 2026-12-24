@@ -172,7 +172,10 @@ BEGIN
   PERFORM set_config('request.jwt.claims', COALESCE(v_claims, ''), true);
   RETURN COALESCE(v_result ->> 'status', 'unknown');
 EXCEPTION WHEN OTHERS THEN
-  -- An app open is never refused because of a bonus.
+  -- A passing conflict goes back to the app, which reports again on its next
+  -- sign in or token refresh (src/lib/deviceSighting.ts). Anything else never
+  -- refuses an app open because of a bonus.
+  IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300', '57P01', '57P02', '57P03') THEN RAISE; END IF;
   RAISE WARNING 'signup chips for % are owed and waiting: % (%)', p_user_id, SQLERRM, SQLSTATE;
   RETURN 'unavailable';
 END

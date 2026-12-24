@@ -120,7 +120,8 @@ CREATE FUNCTION fn_platform_frozen() RETURNS boolean LANGUAGE sql AS $$SELECT v=
 CREATE FUNCTION fn_entry_purchases_frozen() RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
 CREATE FUNCTION fn_ca_signup_bonus(u uuid) RETURNS jsonb LANGUAGE plpgsql AS $$BEGIN
  IF coalesce(current_setting('request.jwt.claim.role',true),'service_role') NOT IN ('service_role','') THEN RAISE EXCEPTION 'service_role only'; END IF;
- IF (SELECT v FROM knobs WHERE k='refuse')='crash' THEN RAISE EXCEPTION 'wallet lock' USING ERRCODE='55P03'; END IF;
+ IF (SELECT v FROM knobs WHERE k='refuse')='crash' THEN RAISE EXCEPTION 'broken'; END IF;
+ IF (SELECT v FROM knobs WHERE k='refuse')='busy' THEN RAISE EXCEPTION 'wallet lock' USING ERRCODE='55P03'; END IF;
  IF fn_platform_frozen() THEN RETURN '{{"success":false,"status":"frozen"}}'; END IF;
  IF (SELECT v FROM knobs WHERE k='refuse')='yes' THEN RETURN '{{"success":false,"status":"disburse_refused"}}'; END IF;
  IF EXISTS(SELECT 1 FROM sp_signup_welcome_back_awards WHERE user_id=u AND status='awarded') THEN RETURN '{{"success":false,"status":"already_claimed"}}'; END IF;
@@ -253,6 +254,9 @@ try:
     s = player(DEC)
     open_app(s)
     check('a payment that fails never breaks the app open', paid(s) == 0)
+    q("UPDATE knobs SET v='busy' WHERE k='refuse'")
+    r = run(PSQL, f"SELECT smarter_private.settle_owed_signup_chips('{s}')")
+    check('a passing lock conflict goes back to the app to try again', r.returncode != 0 and 'wallet lock' in r.stderr)
     q("UPDATE knobs SET v='no' WHERE k='refuse'")
     open_app(s)
     check('and the next open pays it', paid(s) == 25)
