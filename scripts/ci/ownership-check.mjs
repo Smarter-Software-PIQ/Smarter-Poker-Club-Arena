@@ -17,11 +17,14 @@
 //     class ('Incident class: <class>') and its lane is not the class's
 //     owning lane in alertOwners.byIncidentClass (one owner per alert,
 //     2026-12-17: #13500 and #13507 built the same hand-gap fix);
-//   - FAILS only when it touches a LOCKED area (release controls) without
-//     declaring that area's lane.
+//   - FAILS when it touches a LOCKED area (release controls) without
+//     declaring that area's lane;
+//   - FAILS when an EARLIER open pull request already replaces the same
+//     database function, or already claims ('Claim: <id>') a claimed area this
+//     one changes: money, terms or registration (2026-12-24).
 // It posts one sticky comment (updated in place, never duplicated) when there
 // is something to say, writes the findings to the job summary and annotations,
-// and exits 1 only for a locked-area finding. Every GitHub read is bounded:
+// and exits 1 only for a locked-area or a blocked finding. Every GitHub read is bounded:
 // one REST listing of the pull request's files, at most six GraphQL pages of
 // open pull requests and one GraphQL batch for the migration bodies it needs.
 //
@@ -68,6 +71,13 @@ export function validateOwnershipMap(map) {
         else if (!map.lanes?.[lane]) problems.push(`incident class ${cls} names unknown lane ${lane}`);
       }
     }
+  }
+  for (const [id, claim] of Object.entries(map.claims || {})) {
+    if (id.startsWith('$')) continue;
+    if (!/^[a-z0-9-]+$/.test(id)) problems.push(`claim id ${id} must be lower-case words joined by hyphens`);
+    if (!claim.why) problems.push(`claim ${id} must say why`);
+    if (!Array.isArray(claim.paths) || !Array.isArray(claim.functions)) problems.push(`claim ${id} needs paths and functions arrays`);
+    else if (claim.paths.length + claim.functions.length === 0) problems.push(`claim ${id} covers nothing`);
   }
   if (problems.length) throw new Error(`invalid ownership map: ${problems.join('; ')}`);
 }
@@ -159,6 +169,56 @@ export function declaredLane(body) {
   return m ? m[1].toLowerCase() : null;
 }
 
+// 'Claim: money' or 'Claim: money, terms': the claimed areas this pull request holds.
+export function declaredClaims(body) {
+  const out = [];
+  for (const m of String(body || '').matchAll(/^[ \t>*_-]*claims?[*_]*\s*:[*_]*[ \t]*(.+)$/gim)) {
+    for (const raw of m[1].split(',')) {
+      const id = raw.replace(/[`*_]/g, '').trim().toLowerCase();
+      if (/^[a-z0-9-]+$/.test(id) && !out.includes(id)) out.push(id);
+    }
+  }
+  return out;
+}
+
+// 'Takes over: #123': agreed with that pull request, which now goes second.
+export function declaredTakeovers(body) {
+  const out = [];
+  for (const m of String(body || '').matchAll(/^[ \t>*_-]*takes[ \t]+over[*_]*\s*:[*_]*[ \t]*(.+)$/gim)) {
+    for (const n of m[1].matchAll(/#(\d+)/g)) if (!out.includes(Number(n[1]))) out.push(Number(n[1]));
+  }
+  return out;
+}
+
+// The claimed areas a set of paths and functions falls in.
+export function claimsTouched(map, paths, functions) {
+  return Object.entries(map.claims || {})
+    .filter(([id]) => !id.startsWith('$'))
+    .filter(
+      ([, claim]) =>
+        paths.some((path) => claim.paths.some((p) => pathPatternToRegExp(p).test(path))) ||
+        functions.some((fn) => claim.functions.some((p) => functionPatternToRegExp(p).test(fn.toLowerCase())))
+    )
+    .map(([id]) => id);
+}
+
+// A pull request nobody has touched for this long warns but never blocks, so
+// an abandoned one cannot hold a function for ever.
+export const BLOCKING_DAYS = 3;
+
+/**
+ * Which of two open pull requests goes first? The one opened first (the lower
+ * number), unless exactly one of them says 'Takes over: #<the other>'. Both
+ * checks reach the same answer from the same facts, so exactly one is refused
+ * and the pair can never deadlock.
+ */
+export function goesFirst(self, other) {
+  const selfTakes = (self.takesOver || []).includes(other.number);
+  const otherTakes = (other.takesOver || []).includes(self.number);
+  if (selfTakes !== otherTakes) return otherTakes;
+  return other.number < self.number;
+}
+
 // 'Alert: <alertname>' lines (one alert per line, or several separated by
 // commas), in the order written, without duplicates.
 export function declaredAlerts(body) {
@@ -179,8 +239,10 @@ export function declaredIncidentClass(body) {
 
 // The decision, from facts only (no network): testable in isolation.
 //   files: [{ path }]  functions: [name]
-//   otherPrs: [{ number, title, functions: [name], alerts: [alertname] }]
-export function evaluate({ map, files, functions, body, otherPrs = [] }) {
+//   otherPrs: [{ number, title, functions: [name], alerts: [alertname],
+//                claims: [id], takesOver: [number], migrations: [path], active }]
+//   number: this pull request's own number (null: a local run, never refused)
+export function evaluate({ map, files, functions, body, otherPrs = [], number = null }) {
   const findings = [];
   const declared = declaredLane(body);
   if (declared && !map.lanes[declared]) {
@@ -193,6 +255,13 @@ export function evaluate({ map, files, functions, body, otherPrs = [] }) {
   const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
   if (ranked.length && (ranked.length === 1 || ranked[0][1] > ranked[1][1])) inferred = ranked[0][0];
   const lane = declared && map.lanes[declared] ? declared : inferred;
+
+  const self = { number, takesOver: declaredTakeovers(body) };
+  const blocks = (p) => number !== null && p.active !== false && goesFirst(self, p);
+  // Built on top of the other one: it carries the very same migration file.
+  const own = new Set(files.map((f) => f.path));
+  const stacked = (p) => (p.migrations || []).some((path) => own.has(path));
+  const named = (list) => list.map((p) => `#${p.number}${p.title ? ` (${p.title})` : ''}`).join(', ');
 
   const byLane = new Map();
   for (const o of owned) {
@@ -219,9 +288,29 @@ export function evaluate({ map, files, functions, body, otherPrs = [] }) {
       findings.push({ level: 'warn', kind: 'foreign-function', lane: owner.lane, message: `Redefines database function \`${fn}\`, owned by lane \`${owner.lane}\` (this pull request's lane: \`${lane}\`).` });
     }
     const rivals = otherPrs.filter((p) => p.functions.includes(fn));
-    if (rivals.length) {
-      const list = rivals.map((p) => `#${p.number}${p.title ? ` (${p.title})` : ''}`).join(', ');
-      findings.push({ level: 'warn', kind: 'open-pr-function', message: `Database function \`${fn}\` is also defined by open pull request ${list}. Whichever merges second replaces the other's body: rebase onto the first and carry its change, or agree which one owns the function.` });
+    const first = rivals.filter((p) => blocks(p) && !stacked(p));
+    const rest = rivals.filter((p) => !first.includes(p));
+    if (first.length) {
+      findings.push({ level: 'blocked', kind: 'open-pr-function-second', message: `Database function \`${fn}\` is already being replaced by open pull request ${named(first)}, which goes first. Merging this one as it is would undo that change. Wait for it to merge (or close), then rebase, start from its body and push; the check runs again on the push. If the two of you agree this one goes first, add \`Takes over: #${first[0].number}\` to this description.` });
+    }
+    if (rest.length) {
+      findings.push({ level: 'warn', kind: 'open-pr-function', message: `Database function \`${fn}\` is also defined by open pull request ${named(rest)}. Whichever merges second replaces the other's body: rebase onto the first and carry its change, or agree which one owns the function.` });
+    }
+  }
+
+  const claimed = declaredClaims(body);
+  for (const id of claimed) {
+    if (!map.claims?.[id]) findings.push({ level: 'warn', kind: 'unknown-claim', message: `This pull request claims \`${id}\`, which ops/ownership.json does not define. Known claims: ${Object.keys(map.claims || {}).filter((k) => !k.startsWith('$')).join(', ')}.` });
+  }
+  for (const id of claimsTouched(map, files.map((f) => f.path), functions)) {
+    const holders = otherPrs.filter((p) => (p.claims || []).includes(id));
+    const first = holders.filter((p) => blocks(p) && !stacked(p));
+    if (first.length) {
+      findings.push({ level: 'blocked', kind: 'claimed-area', message: `The \`${id}\` area is claimed by open pull request ${named(first)} (${map.claims[id].why}) Wait for it to merge or close, then rebase and push; or agree with its author and add \`Takes over: #${first[0].number}\` here.` });
+    } else if (holders.length) {
+      findings.push({ level: 'warn', kind: 'claimed-area-second', message: `Open pull request ${named(holders)} also claims the \`${id}\` area.` });
+    } else if (!claimed.includes(id)) {
+      findings.push({ level: 'warn', kind: 'unclaimed-area', message: `Changes the \`${id}\` area without claiming it. Add \`Claim: ${id}\` to the description so no other pull request changes it underneath you.` });
     }
   }
   const alertClass = declaredIncidentClass(body);
@@ -241,7 +330,14 @@ export function evaluate({ map, files, functions, body, otherPrs = [] }) {
       findings.push({ level: 'warn', kind: 'open-pr-alert', message: `Alert \`${alert}\` is also being fixed by open pull request ${list}. One owner per alert: agree which pull request carries the fix and close the other before both are built.` });
     }
   }
-  return { declared, inferred, lane, findings, locked: findings.some((f) => f.level === 'locked') };
+  return {
+    declared,
+    inferred,
+    lane,
+    findings,
+    locked: findings.some((f) => f.level === 'locked'),
+    blocked: findings.some((f) => f.level === 'blocked'),
+  };
 }
 
 export function renderComment({ result, headSha }) {
@@ -255,8 +351,9 @@ export function renderComment({ result, headSha }) {
   if (!result.findings.length) {
     lines.push(`No ownership findings at ${headSha ? `\`${headSha.slice(0, 12)}\`` : 'this revision'}.`);
   } else {
-    for (const f of result.findings) lines.push(`- ${f.level === 'locked' ? '**LOCKED**' : 'Warning'}: ${f.message}`);
+    for (const f of result.findings) lines.push(`- ${f.level === 'locked' ? '**LOCKED**' : f.level === 'blocked' ? '**GOES SECOND**' : 'Warning'}: ${f.message}`);
     lines.push('');
+    if (result.blocked) lines.push('Another open pull request got here first, so this check fails until the line above is settled.', '');
     lines.push(result.locked
       ? 'A locked area changes only under its own lane. If this change is that lane\'s work, add `Lane: <lane>` to the description; the check re-runs when the description is edited.'
       : 'Warnings do not block the merge. They say who else to coordinate with.');
@@ -326,7 +423,18 @@ export async function openPrMigrations(token, repo, self, now = Date.now()) {
         .filter((f) => MIGRATION_RE.test(f.path) && f.changeType !== 'DELETED')
         .map((f) => f.path);
       const alerts = declaredAlerts(n.body);
-      if (migrations.length || alerts.length) prs.push({ number: n.number, title: n.title, sha: n.headRefOid, migrations, alerts });
+      const claims = declaredClaims(n.body);
+      if (migrations.length || alerts.length || claims.length)
+        prs.push({
+          number: n.number,
+          title: n.title,
+          sha: n.headRefOid,
+          migrations,
+          alerts,
+          claims,
+          takesOver: declaredTakeovers(n.body),
+          active: Date.parse(n.updatedAt) >= now - BLOCKING_DAYS * 86_400_000,
+        });
     }
     if (stale || !conn.pageInfo.hasNextPage) break;
     after = conn.pageInfo.endCursor;
@@ -426,7 +534,8 @@ async function main() {
 
   let otherPrs = [];
   let note = '';
-  if ((ownFunctions.length || declaredAlerts(body).length) && token && repo && number) {
+  const touched = claimsTouched(map, files.map((f) => f.path), ownFunctions);
+  if ((ownFunctions.length || touched.length || declaredAlerts(body).length) && token && repo && number) {
     try {
       const listed = await openPrMigrations(token, repo, number);
       const { prs, truncated } = await attachFunctions(token, repo, listed);
@@ -438,12 +547,12 @@ async function main() {
     }
   }
 
-  const result = evaluate({ map, files, functions: ownFunctions, body, otherPrs });
+  const result = evaluate({ map, files, functions: ownFunctions, body, otherPrs, number: number || null });
   if (note) result.findings.push({ level: 'warn', kind: 'incomplete', message: note });
   const comment = renderComment({ result, headSha });
 
   for (const f of result.findings) {
-    console.log(`::${f.level === 'locked' ? 'error' : 'warning'} title=Ownership map::${f.message.replace(/`/g, '')}`);
+    console.log(`::${f.level === 'warn' ? 'warning' : 'error'} title=Ownership map::${f.message.replace(/`/g, '')}`);
   }
   console.log(comment);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${comment}\n`);
@@ -454,7 +563,7 @@ async function main() {
       console.log(`::warning title=Ownership map::could not post the comment: ${e.message.slice(0, 200)}`);
     }
   }
-  process.exitCode = result.locked ? 1 : 0;
+  process.exitCode = result.locked || result.blocked ? 1 : 0;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

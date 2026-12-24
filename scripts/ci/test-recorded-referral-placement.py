@@ -48,6 +48,8 @@ VIP_SIGNUP_SUCCESSORS = [
     '20261221163822_bankroll_challenge_vip_promo_1500_and_bubbaflex.sql',
     '20261222170143_a_routine_promo_record_or_a_horse_pair_is_not_chip_dumping.sql',
     '20261223203314_december_free_25_signup_chips_plus_vip_25_chips.sql',
+    # 2026-12-24: only the ledger note of the free December grant changes.
+    '20261224162943_free_december_signup_chips_say_what_they_are.sql',
 ]
 # 2026-12-22: the join reads the referrer saved on the account at signup.
 SIGNUP_RECORD = MIG / '20261222073807_a_join_reads_the_referrer_saved_at_signup.sql'
@@ -1657,3 +1659,5 @@ subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-rewar
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-signup-chips-survive-a-freeze.py')], check=True)
 # 2026-12-24: a club owner earns no referral rake, and referral notices arrive.
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-owners-earn-no-referral-rake.py')], check=True)
+# 2026-12-24: an owner approves at any percentage, can undo it, and sees growth.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-agent-approval-and-club-growth.py')], check=True)

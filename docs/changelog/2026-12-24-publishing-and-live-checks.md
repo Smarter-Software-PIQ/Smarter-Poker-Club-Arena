@@ -1,0 +1,13 @@
+# Publishing, live checks, GitHub use and area claims
+
+**Publishing.** On December 24 a merge took about an hour to reach players. The order was not the cause: five stages each waited 8 to 17 minutes for a runner while about 400 jobs were queued. Two things did waste turns. An older publication ran its sixteen test runners and its build although a newer, finished one already carried it; and GitHub keeps one pending job in the production lock, so an older run that arrived late cancelled a newer one waiting there. A waiting publication now ends early for a newer one, only when that one is proven. See PUBLISHING.md, "When two publications wait".
+
+**No separate fast lane.** GitHub gives a job no priority, so a fast lane would need its own runners or would have to skip tests. Every publication already ships everything merged, so a player-facing fix leaves with the newest one.
+
+**Live entry checks.** The published client asked for terms the database refused, and thirteen suites met that refusal without anything saying nobody new could get in. Sign-in, registration and the cashier now each have their own alert, which holds the next publication until a fix names itself, the check passes again or the alert is closed.
+
+**Run 51561183494.** Achievements, search, 404 handling, xmtt-observer and both club-data-deep failures all started after the new-terms client went live at 10:24Z, while the re-runs were refused with HTTP 409: the lockout, already repaired by #14246 and #14254. The leaderboard failure was earlier and separate. The test wrote its marker into the open page's cache and then reloaded; a background refresh finishing in between puts the real leader back. The marker is now written by the next page before the app starts, and the test says so if the board slipped to another scope. The re-check of a superseded failure also shared the first run's picture folder, which Playwright empties, so the failure's own pictures were lost; it now writes to its own folder.
+
+**GitHub allowance.** In a 24 minute sample on the Mac, agents ran 248 `gh` calls, and 186 of them were `gh pr view` or `gh pr checks`. Two merge loops from different chats made 142, both asking about the same five pull requests. That was a quiet half hour (about 700 REST requests an hour); the hour that hit the limit was not sampled. `node scripts/gh-status.mjs` answers all of them from one read every three minutes: three REST requests and one GraphQL point.
+
+**Area claims.** The later of two open pull requests that replace the same database function now fails the Ownership map check instead of getting a warning. Money, terms and registration can be claimed the same way with a `Claim:` line.

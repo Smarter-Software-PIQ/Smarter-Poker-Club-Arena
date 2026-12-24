@@ -27,7 +27,7 @@ export async function diamondGamesFixture() {
  import {diamondGameTitle,type DiamondBonusGame} from './src/utils/diamondGameTitles';
  import {bonusTotal,gameChips,plinkoBudget,plinkoDrops,validBonusBudget,type BonusBudget} from './src/utils/bonusGameBudget';
  import {PLINKO_TABLES,diamondBonusFloor,plinkoTableForFloor} from './src/utils/diamondBonusPayout';
- import {CHOICE_MODE,ROAD_LADDERS_V4,minePrizeV4} from './src/utils/diamondChoiceMath';
+ import {CHOICE_MODE,ROAD_LADDERS_V4,minePrizeV4} from './tests/helpers/choiceLaw/diamondChoiceMath';
  import './src/styles/club-engine.css';import './src/pages/diamondGames.module.css';
  // club-engine.css is where the --realism-* design tokens are DEFINED, and the
  // console reads them for every surface it paints. A CSS fixture without it

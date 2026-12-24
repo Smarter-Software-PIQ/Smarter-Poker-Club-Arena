@@ -590,11 +590,19 @@
     },
     "holdemPremiumAggression": {
       "releaseDefault": "on",
-      "source": "not_applicable",
-      "keys": [],
+      "source": "ledger",
+      "keys": [
+        "holdem_premium_postflop_bet_priced_check",
+        "holdem_premium_postflop_bet_priced_kept_seen",
+        "holdem_premium_postflop_bet_unpriced_check",
+        "holdem_priced_all_in_answer_stands_over_premium_rule",
+        "holdem_priced_open_jam_stands_over_shove_discipline"
+      ],
       "prefixes": [],
-      "unlessOn": [],
-      "reason": "release default on: in shadow the acted decision runs it, so its receipts fire by design"
+      "unlessOn": [
+        "holdemPremiumPostflopBetIsPriced",
+        "holdemPricedAllInAnswerStandsOverUnpricedRules"
+      ]
     },
     "holdemDominatedFold": {
       "releaseDefault": "on",

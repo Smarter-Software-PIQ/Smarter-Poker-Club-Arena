@@ -7900,7 +7900,7 @@ function CashierTradeWorkspace() {
         <div className={styles.modalOverlay} onClick={() => setReceipt(null)}>
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} sc-held`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-receipt-title"
@@ -8035,7 +8035,7 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} sc-held`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-ask-title"
@@ -8133,7 +8133,7 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} sc-held`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="agent-cashout-title"
@@ -8190,7 +8190,7 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={`${styles.consoleDialog} ${amountModal !== 'diamonds' ? styles.formDialog : ''}`}
+            className={`${styles.consoleDialog} ${amountModal !== 'diamonds' ? styles.formDialog : 'sc-held'}`}
             data-popup-chassis={amountModal !== 'diamonds' ? 'none' : undefined}
             role="dialog"
             aria-modal="true"

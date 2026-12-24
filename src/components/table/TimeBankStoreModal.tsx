@@ -124,7 +124,7 @@ export const TimeBankStoreModal: React.FC<TimeBankStoreModalProps> = ({
       aria-labelledby="tbs-title"
       onClick={closeIfIdle}
     >
-      <div ref={dialogRef} className="tbs-dialog" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} className="tbs-dialog sc-held" onClick={(e) => e.stopPropagation()}>
         <SpadeConsole
           onClose={closeIfIdle}
           closeDisabled={busy}

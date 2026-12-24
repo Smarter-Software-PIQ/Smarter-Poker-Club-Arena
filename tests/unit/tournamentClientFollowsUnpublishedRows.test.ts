@@ -84,9 +84,10 @@ describe('the tournament lobby sells a re-entry to a busted player', () => {
 });
 
 describe('the club tournament page offers Add-On only to a live entry', () => {
-  it('canAddOnNow requires the viewer to be playing', () => {
+  it('canAddOnNow requires the viewer to hold an entry that may still buy one', () => {
+    // Behaviour: tests/unit/tournamentPageHeadSpeaksTheEventUnit.test.tsx.
     expect(clubPage).toMatch(
-      /setCanAddOnNow\(\s*addOnCheck\.allowed && !mine\.error && String\(mine\.data\?\.status \?\? ''\) === 'playing'/
+      /setCanAddOnNow\(addOnCheck\.allowed && !mine\.error && mayBuyAddOn\(mine\.data\)\)/
     );
   });
 });

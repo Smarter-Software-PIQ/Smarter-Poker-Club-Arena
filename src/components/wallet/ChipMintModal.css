@@ -42,7 +42,6 @@
   /* The mint stacks on top of the cashier and used to have no height bound at
      all, so on a short phone its actions sat below the fold. */
   max-height: 92vh;
-  overflow: visible auto;
   padding: 0 !important;
   border: 0 !important;
   border-top: 0 !important;

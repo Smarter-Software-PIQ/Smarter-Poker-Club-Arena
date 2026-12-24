@@ -1015,9 +1015,9 @@
 }
 
 .micro-task-history-btn--claim {
-  border-color: #f59e0b;
-  background: rgba(245, 158, 11, 0.18);
-  color: #fde68a;
+  border-color: #74dfff;
+  background: rgba(116, 223, 255, 0.18);
+  color: #74dfff;
 }
 
 .micro-tasks-empty,
@@ -1278,10 +1278,10 @@
   align-items: center;
   gap: 5px;
   padding: 4px 10px;
-  border: 1px solid #f59e0b;
+  border: 1px solid #74dfff;
   border-radius: 999px;
-  background: rgba(245, 158, 11, 0.16);
-  color: #fde68a;
+  background: rgba(116, 223, 255, 0.16);
+  color: #74dfff;
   font:
     700 12px/1 Inter,
     sans-serif;
@@ -1289,7 +1289,7 @@
 }
 
 .micro-tasks-streak-pill small {
-  color: #fcd34d;
+  color: #9fbacc;
   font-size: 11px;
   font-weight: 600;
 }
@@ -1367,9 +1367,9 @@
 }
 
 .micro-task-card__save--saved {
-  border-color: #fbbf24;
-  background: rgba(245, 158, 11, 0.25);
-  color: #fde68a;
+  border-color: #74dfff;
+  background: rgba(116, 223, 255, 0.25);
+  color: #74dfff;
 }
 
 .micro-task-card__save--compact {
@@ -1407,7 +1407,7 @@
 }
 
 .micro-task-history-row__countdown {
-  color: #fde68a;
+  color: #74dfff;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1584,8 +1584,8 @@
 .micro-task-modal__tracking-tip {
   padding: 7px 14px;
   border-bottom: 1px solid #1c3654;
-  background: rgba(245, 158, 11, 0.12);
-  color: #fde68a;
+  background: rgba(116, 223, 255, 0.12);
+  color: #74dfff;
   font:
     600 12px/1.35 Inter,
     sans-serif;
@@ -1622,9 +1622,9 @@
 }
 
 .micro-task-card__badge--boosted {
-  border: 1px solid #f59e0b;
-  background: rgba(245, 158, 11, 0.2);
-  color: #fde68a;
+  border: 1px solid #74dfff;
+  background: rgba(116, 223, 255, 0.2);
+  color: #74dfff;
 }
 
 .micro-task-card__badge--ending {

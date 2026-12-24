@@ -64,12 +64,12 @@ import ChoiceScene, {
   streetHazard,
   streetMultiplier,
 } from '../../src/components/games/ChoiceScene';
-import { CHOICE_MODE, ROAD_LADDERS_V4 } from '../../src/utils/diamondChoiceMath';
+import { ROAD_LADDER_V4 } from '../../src/utils/diamondChoiceMath';
 import { DONKEY_SCALE, streetCenter, STREET_WIDTH } from '../../src/utils/crossingScene';
 
 /** The road a new round is dealt: contract 4's ladder, where street one is
  *  certain and pays 0.80x. It was 1.10x under the contract before it. */
-const ROAD = ROAD_LADDERS_V4[CHOICE_MODE.crossing];
+const ROAD = ROAD_LADDER_V4;
 const sheet = readFileSync(
   join(__dirname, '../../src/components/games/ChoiceScene.module.css'),
   'utf8'
