@@ -148,6 +148,16 @@ describe('the switch tool reads a declared release-default-ON option (preflight:
         return [{ platform_frozen: false, has_break_table: false, has_windows_table: false }];
       return [];
     }),
+    // check 13 runs the snapshot readers on a real tree; here they are stated as run and green
+    runSnapshotReaders: vi.fn(async () => ({
+      ran: true,
+      commit: 'f'.repeat(40),
+      files: ['server/src/x.law.test.ts'],
+      total: 1,
+      passed: 1,
+      failed: [],
+      durationMs: 1,
+    })),
     fetchHealth: vi.fn(async () => ({
       status: 'ok',
       liveness: 'ok',

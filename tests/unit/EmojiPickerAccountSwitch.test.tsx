@@ -18,7 +18,7 @@ vi.mock('../../src/hooks/useAuthUser', () => ({
 
 vi.mock('../../src/services/VIPService', () => ({
   VIP_MONTHLY_ALLOWANCES: {},
-  FEATURE_PRICING: { emoji_pack: { cost: 250 } },
+  featureCost: () => 250,
   vipService: {
     checkFeatureAccess: mocks.checkFeatureAccess,
     purchaseFeature: mocks.purchaseFeature,

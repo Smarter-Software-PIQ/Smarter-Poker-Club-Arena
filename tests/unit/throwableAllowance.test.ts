@@ -72,7 +72,7 @@ describe('throwable allowance is what the server says it is', () => {
     const gte = data('none');
     expect(await throwableService.getThrowAllowance('user')).toMatchObject({
       isVip: false,
-      freeThrowsRemaining: 30,
+      freeThrowsRemaining: 10,
       diamondCost: 0,
     });
     expect(gte).toHaveBeenCalledWith('created_at', '2026-09-01T00:00:00.000Z');
@@ -106,16 +106,16 @@ describe('throwable allowance is what the server says it is', () => {
 });
 
 describe('ordinary member monthly allowance', () => {
-  it('shows the 30th free throw without requiring VIP', async () => {
-    data('none', 29);
+  it('shows the 10th free throw without requiring VIP', async () => {
+    data('none', 9);
     expect(await throwableService.getThrowAllowance('user')).toMatchObject({
       isVip: false,
       freeThrowsRemaining: 1,
       diamondCost: 0,
     });
   });
-  it('falls back to pack credits once all 30 free throws are used', async () => {
-    data('none', 30, null, [{ uses_remaining: 4, expires_at: null }]);
+  it('falls back to pack credits once all 10 free throws are used', async () => {
+    data('none', 10, null, [{ uses_remaining: 4, expires_at: null }]);
     expect(await throwableService.getThrowAllowance('user')).toMatchObject({
       freeThrowsRemaining: 0,
       packThrowsRemaining: 4,
@@ -123,10 +123,28 @@ describe('ordinary member monthly allowance', () => {
     });
   });
   it('falls back to diamonds after the member allowance and pack credits', async () => {
-    data('none', 30);
+    data('none', 10);
     expect(await throwableService.getThrowAllowance('user')).toMatchObject({
       freeThrowsRemaining: 0,
+      diamondCost: 2,
+    });
+  });
+  it('charges a VIP past the allowance the member price', async () => {
+    data('vip', 500);
+    expect(await throwableService.getThrowAllowance('user')).toMatchObject({
+      isVip: true,
+      isMember: true,
+      freeThrowsRemaining: 0,
       diamondCost: 1,
+    });
+  });
+  it('shows the free week the price it is charged past its allowance, not the member price', async () => {
+    data('trial', 125);
+    expect(await throwableService.getThrowAllowance('user')).toMatchObject({
+      isVip: true,
+      isMember: false,
+      freeThrowsRemaining: 0,
+      diamondCost: 2,
     });
   });
   it('does not promise free throws when the member usage query fails', async () => {

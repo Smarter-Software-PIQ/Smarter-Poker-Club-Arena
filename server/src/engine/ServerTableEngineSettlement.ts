@@ -34,6 +34,8 @@ import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBu
 import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import { noteSettledTournamentKnockout } from '../services/TournamentSettledKnockoutHeads.js';
+import { attributeKnockout } from '../tournament/knockoutAttribution.js';
 /**
  * ServerTableEngine, layer 6/8 — the HAND_COMPLETE settlement pipeline and post-hand tasks.
  *
@@ -3591,6 +3593,37 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     const standingsTournamentId = this.tableInfo?.tournament_id;
     if (standingsTournamentId && this.lifecycleCanMutate()) {
       publishSettledTournamentHand(standingsTournamentId, this.tableId, snap.handNumber);
+    }
+
+    // A KNOCKOUT IS KNOWN HERE FIRST (2026-12-22, TournamentPendingKnockouts.ts). The bounty ledger is written by the
+    // elimination sweep, usually after this table has dealt again; the table names the knockout now so the next deal's
+    // decisions can read the winner's head as it is. The same attribution the ledger uses, on the same pots and awards.
+    // Memory only, never money, and it can never extend or fail the settlement. It stands BEFORE both calls of
+    // handCompleteCallback (the one at commit since 2026-12-23, and the one after the obligations): the callback wakes
+    // the sweep that collects the bounty, and a knockout named after its own collection is one the ledger already holds.
+    if (this.tableInfo?.tournament_id && v_handHistoryId) {
+      try {
+        const settledHand = {
+          winners: snap.winners,
+          pots: snap.pots.map((pot) => ({
+            ...pot,
+            awards: snap.perPotAwards.filter((award) => award.potIndex === pot.index),
+          })),
+        };
+        for (const p of players) {
+          if (Number(p.stack) > 0 || !((snap.contributions.get(p.user_id) ?? 0) > 0)) continue;
+          noteSettledTournamentKnockout(String(this.tableInfo.tournament_id), {
+            handId: String(v_handHistoryId),
+            eliminatedUserId: p.user_id,
+            claims: attributeKnockout(settledHand, p.user_id).claimants,
+          });
+        }
+      } catch (err) {
+        reportError(err, 'ServerTableEngine.settled_knockout_note_failed', {
+          tableId: this.tableId,
+          handNumber: snap.handNumber,
+        });
+      }
     }
 
     // Prime-Time Phase 6 (#18): On tournament hands where at least one seat busted
