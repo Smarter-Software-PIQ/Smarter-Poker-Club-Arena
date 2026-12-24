@@ -13,22 +13,18 @@
 --      when, the December path from signup to coming back, and each new agent's
 --      first 30 days.
 --   4. fn_tell_owners_about_owed_signup_chips: chips owed 48 hours are named to
---      the owner once. It pays nothing, and it rides the hourly
---      fn_send_referral_verification_reminders: no new job.
+--      the owner once, in daytime. It pays nothing, and World Hub's hourly
+--      signup-welcome-back job asks for it: no new job.
 --   5. The approval note says what an agent stops earning (Dan, 2026-12-23: an
 --      agent never receives the 10 chip referral reward).
 --
 -- LOCKS: five columns on club_referral_agent_requests, which holds one row.
 -- MONEY: this migration moves none.
 -- ROLLBACK: drop the four public functions and the owed list, restore the prior
--- fn_review_club_referral_agent_request and
--- fn_send_referral_verification_reminders, drop the five columns.
+-- fn_review_club_referral_agent_request, drop the five columns.
 --
 -- @replaces-md5: public.fn_review_club_referral_agent_request(uuid,text,text)=a89418f47a86109415d98019c7d917d8
--- @replaces-md5: public.fn_send_referral_verification_reminders(integer,timestamptz)=2a02bdb4294ad99871d4564cd206e515
 -- @probe-exempt: public.fn_review_club_referral_agent_request Promotes a player; executed in scripts/ci/test-agent-approval-and-club-growth.py.
--- @probe-exempt: public.fn_send_referral_verification_reminders Notifies real players; executed in scripts/ci/test-agent-approval-and-club-growth.py.
--- @live-proof: position('OWNERS_HEAR_WHO_IS_OWED_20261224' in pg_get_functiondef('public.fn_send_referral_verification_reminders(integer,timestamptz)'::regprocedure)) > 0
 -- @live-proof: to_regprocedure('public.fn_undo_referral_agent(uuid,uuid)') IS NOT NULL AND to_regprocedure('public.fn_club_growth_overview(uuid)') IS NOT NULL
 -- @live-proof: position('approved_commission_rate' in pg_get_functiondef('public.fn_review_club_referral_agent_request(uuid,text,text)'::regprocedure)) > 0
 
@@ -40,8 +36,7 @@ DO $pin$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_review_club_referral_agent_request(uuid,text,text)', 'a89418f47a86109415d98019c7d917d8'),
-    ('public.fn_send_referral_verification_reminders(integer,timestamptz)', '2a02bdb4294ad99871d4564cd206e515')
+    ('public.fn_review_club_referral_agent_request(uuid,text,text)', 'a89418f47a86109415d98019c7d917d8')
   ) AS reviewed(signature, pin) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pin THEN
       RAISE EXCEPTION 'agent-approval-and-growth-20261224: pre-image drift on %: got %',
@@ -277,7 +272,7 @@ GRANT EXECUTE ON FUNCTION public.fn_club_growth_overview(uuid) TO authenticated;
 
 -- Chips owed for 48 hours reach the owner once per player, by name. It pays
 -- nothing: the player's own app open does. Asked by World Hub's hourly signup job.
-CREATE OR REPLACE FUNCTION public.fn_tell_owners_about_owed_signup_chips()
+CREATE OR REPLACE FUNCTION public.fn_tell_owners_about_owed_signup_chips(p_at timestamptz DEFAULT now())
 RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -288,6 +283,8 @@ BEGIN
   IF public.fn_caller_is_engine() IS NOT TRUE THEN
     RAISE EXCEPTION 'fn_tell_owners_about_owed_signup_chips is service_role only' USING ERRCODE = '42501';
   END IF;
+  -- 9 AM to 11 PM Central, like the referral reminders.
+  IF extract(hour FROM p_at AT TIME ZONE 'America/Chicago') NOT BETWEEN 9 AND 22 THEN RETURN 0; END IF;
   FOR v IN
     SELECT c.id AS club_id, c.name, c.owner_id, array_agg(o.username ORDER BY o.owed_since) AS names, jsonb_agg(o.user_id) AS players
       FROM (SELECT DISTINCT cm.club_id FROM public.club_members cm JOIN public.profiles p ON p.id = cm.user_id
@@ -309,8 +306,8 @@ BEGIN
   RETURN v_told;
 END
 $fn$;
-REVOKE ALL ON FUNCTION public.fn_tell_owners_about_owed_signup_chips() FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.fn_tell_owners_about_owed_signup_chips() TO service_role;
+REVOKE ALL ON FUNCTION public.fn_tell_owners_about_owed_signup_chips(timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_tell_owners_about_owed_signup_chips(timestamptz) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_review_club_referral_agent_request(p_request_id uuid, p_decision text, p_review_note text DEFAULT NULL::text)
  RETURNS jsonb
@@ -543,94 +540,11 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_review_club_referral_agent_request(uuid,text,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_review_club_referral_agent_request(uuid,text,text) TO authenticated;
 
-CREATE OR REPLACE FUNCTION public.fn_send_referral_verification_reminders(p_limit integer DEFAULT 100, p_at timestamp with time zone DEFAULT now())
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-DECLARE
-  v_hour integer := extract(hour FROM p_at AT TIME ZONE 'America/Chicago');
-  v_club constant text := '/hub/club-arena/clubs/a41434bb-8d0c-400a-8f0d-e8b3d65afed4/promotions';
-  v_friends integer := 0;
-  v_referrers integer := 0;
-  r record;
-  v_owners jsonb;
-BEGIN
-  IF v_hour < 9 OR v_hour >= 23 THEN
-    RETURN jsonb_build_object('waiting', 'daytime');
-  END IF;
-
-  FOR r IN
-    WITH claimed AS (
-      INSERT INTO smarter_private.referral_verification_reminders AS c (referee_id, step, referrer_id)
-      SELECT x.referee_id, w.step, x.referrer_id
-        FROM public.referrals x
-        CROSS JOIN LATERAL (SELECT smarter_private.referral_waiting_on(x.referee_id) AS step) w
-       WHERE x.status = 'pending' AND x.referrer_id <> x.referee_id
-         AND x.created_at <= p_at - interval '15 minutes'
-         AND w.step IN ('phone', 'email')
-         AND NOT EXISTS (SELECT 1 FROM smarter_private.referral_verification_reminders d
-                          WHERE d.referee_id = x.referee_id AND d.step = w.step)
-         AND NOT EXISTS (SELECT 1 FROM public.club_invite_attributions a
-                          WHERE a.user_id = x.referee_id AND a.inviter_id = x.referrer_id AND a.status = 'blocked')
-         AND NOT public.fn_ca_is_fixture_account(x.referee_id)
-       ORDER BY x.created_at, x.referee_id
-       LIMIT greatest(1, least(COALESCE(p_limit, 100), 200))
-      ON CONFLICT (referee_id, step) DO NOTHING
-      RETURNING c.referee_id, c.step, c.referrer_id
-    )
-    SELECT c.referrer_id, c.step, array_agg(c.referee_id ORDER BY n.name, c.referee_id) AS ids,
-           array_agg(n.name ORDER BY n.name, c.referee_id) AS names
-      FROM claimed c
-      CROSS JOIN LATERAL (SELECT COALESCE(public.fn_player_display_name(c.referee_id), 'Your Friend') AS name) n
-     GROUP BY c.referrer_id, c.step
-  LOOP
-    INSERT INTO public.notifications(user_id, type, title, message, data, action_url)
-    SELECT f.id, 'bonus', 'Complete Your Verification',
-           CASE r.step WHEN 'phone' THEN 'Complete Your Verification By Verifying Your Phone Number.'
-                       ELSE 'Complete Your Verification By Verifying Your Email.' END,
-           jsonb_build_object('source', 'referral_verification', 'step', r.step),
-           CASE r.step WHEN 'phone' THEN '/hub/verify-phone' ELSE v_club END
-      FROM unnest(r.ids) AS f(id)
-      -- The phone step already asked this friend for the email (20261222012853).
-     WHERE NOT (r.step = 'email' AND EXISTS (
-             SELECT 1 FROM public.notifications o WHERE o.user_id = f.id AND o.type = 'bonus'
-                AND o.data ->> 'source' = 'midway_referral_email'));
-    v_friends := v_friends + cardinality(r.ids);
-
-    INSERT INTO public.notifications(user_id, type, title, message, data, action_url)
-    VALUES (r.referrer_id, 'bonus', 'Your Referral Bonus Is Waiting',
-      CASE WHEN cardinality(r.ids) = 1 THEN r.names[1] || ' Needs To Verify Their '
-             || CASE r.step WHEN 'phone' THEN 'Phone Number' ELSE 'Email' END || ' Before You Get Your Bonus.'
-           ELSE array_to_string(r.names[1:12], ', ')
-             || CASE WHEN cardinality(r.ids) > 12 THEN ' And ' || (cardinality(r.ids) - 12)::text || ' More' ELSE '' END
-             || ' Need To Verify Their '
-             || CASE r.step WHEN 'phone' THEN 'Phone Numbers' ELSE 'Emails' END || ' Before You Get Your Bonuses.' END,
-      jsonb_build_object('source', 'referral_verification_referrer', 'step', r.step, 'referee_ids', to_jsonb(r.ids)),
-      v_club);
-    v_referrers := v_referrers + 1;
-  END LOOP;
-  -- OWNERS_HEAR_WHO_IS_OWED_20261224: rides this hourly run. Its own block, so
-  -- a failure here is reported and never takes a player's reminder back.
-  BEGIN
-    v_owners := to_jsonb(public.fn_tell_owners_about_owed_signup_chips());
-  EXCEPTION WHEN OTHERS THEN
-    v_owners := to_jsonb('failed: ' || SQLERRM);
-    RAISE WARNING 'owed signup chips notice failed: %', SQLERRM;
-  END;
-  RETURN jsonb_build_object('friends', v_friends, 'referrers', v_referrers, 'owners', v_owners);
-END
-$function$;
-REVOKE ALL ON FUNCTION public.fn_send_referral_verification_reminders(integer,timestamptz) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_send_referral_verification_reminders(integer,timestamptz) TO service_role;
-
 DO $postimage$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_review_club_referral_agent_request(uuid,text,text)', 'd7f0e1c9e2f4a8534763bcd3980fde09'),
-    ('public.fn_send_referral_verification_reminders(integer,timestamptz)', '7b9720ba3ef6a0e269f070d26440289b')
+    ('public.fn_review_club_referral_agent_request(uuid,text,text)', 'd7f0e1c9e2f4a8534763bcd3980fde09')
   ) AS reviewed(signature, pin) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pin THEN
       RAISE EXCEPTION 'agent-approval-and-growth-20261224: post-image drift on %: got %',
@@ -664,7 +578,7 @@ BEGIN
     EXCEPTION WHEN insufficient_privilege THEN NULL;
     END;
     IF has_function_privilege('anon', 'public.fn_undo_referral_agent(uuid,uuid)', 'EXECUTE')
-       OR has_function_privilege('authenticated', 'public.fn_tell_owners_about_owed_signup_chips()', 'EXECUTE') THEN
+       OR has_function_privilege('authenticated', 'public.fn_tell_owners_about_owed_signup_chips(timestamptz)', 'EXECUTE') THEN
       RAISE EXCEPTION 'verify: the wrong browser can run it';
     END IF;
     RAISE EXCEPTION 'probe-unwind';

@@ -47,12 +47,8 @@ it('undoes through the doors that refuse, and reopens under a new id', () => {
   expect(undo).not.toMatch(/SET status = (?:CASE|'pending')/);
 });
 
-it('tells the owner about unpaid signup chips from the job that already runs', () => {
-  expect(latest('public.fn_send_referral_verification_reminders')).toContain(
-    'public.fn_tell_owners_about_owed_signup_chips()'
-  );
-  // A notice, never a payment.
-  expect(latest('public.fn_tell_owners_about_owed_signup_chips')).not.toMatch(
-    /disburse|chip_transactions|UPDATE public/
-  );
+it('names unpaid signup chips to the owner in daytime, and never pays them', () => {
+  const tell = latest('public.fn_tell_owners_about_owed_signup_chips');
+  expect(tell).toContain("'America/Chicago') NOT BETWEEN 9 AND 22 THEN RETURN 0");
+  expect(tell).not.toMatch(/disburse|chip_transactions|UPDATE public/);
 });

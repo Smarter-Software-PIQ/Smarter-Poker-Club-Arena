@@ -65,12 +65,6 @@ CREATE TABLE club_referral_agent_requests(id uuid DEFAULT gen_random_uuid() PRIM
   requested_commission_rate numeric CHECK (requested_commission_rate = 0.4000), status text CHECK (status IN ('pending','approved','declined')), reviewed_by uuid, reviewed_at timestamptz, review_note text, created_at timestamptz DEFAULT now(), updated_at timestamptz);
 CREATE UNIQUE INDEX one_pending ON club_referral_agent_requests(club_id,user_id) WHERE status='pending';
 CREATE TABLE club_assignment_operations(id uuid PRIMARY KEY, club_id uuid, actor_id uuid, destination_user_id uuid, source_user_id uuid, member_user_ids uuid[], created_at timestamptz DEFAULT now());
-CREATE TABLE referrals(referee_id uuid, referrer_id uuid, status text, created_at timestamptz);
-CREATE TABLE smarter_private.referral_verification_reminders(referee_id uuid, step text, referrer_id uuid, UNIQUE(referee_id,step));
-CREATE TABLE club_invite_attributions(user_id uuid, inviter_id uuid, status text);
-CREATE FUNCTION smarter_private.referral_waiting_on(uuid) RETURNS text LANGUAGE sql AS $$SELECT 'phone'::text$$;
-CREATE FUNCTION fn_ca_is_fixture_account(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
-CREATE FUNCTION fn_player_display_name(uuid) RETURNS text LANGUAGE sql AS $$SELECT 'Friend'::text$$;
 CREATE TABLE audit_trail(actor_id uuid, actor_role text, action text, target_type text, target_id uuid, club_id uuid, reason text);
 CREATE TABLE notifications(id uuid DEFAULT gen_random_uuid(), user_id uuid, actor_id uuid, type text, title text, message text, action_url text, link text, data jsonb, read boolean, is_read boolean);
 CREATE TABLE ca_club_rake_daily_user(club_id uuid, user_id uuid, day date, hands bigint, rake_cents bigint);
@@ -117,7 +111,7 @@ try:
     sql = SELF.read_text()
     alter = sql[sql.index('ALTER TABLE public.club_referral_agent_requests'):sql.index('-- One door for the owner')]
     bodies = [m.group(0) for m in re.finditer(r'CREATE OR REPLACE FUNCTION [\w.]+\([\s\S]*?AS (\$\w*\$)[\s\S]*?\1;', sql)]
-    assert len(bodies) == 7, len(bodies)
+    assert len(bodies) == 6, len(bodies)
     day = lambda n: (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=n))
     text = latest('smarter_private.december_signup_chips_unclaimed') + latest('public.fn_reassign_club_members') + '\n'.join(bodies)
     for real, moved in (('2026-12-23 06:00:00+00', day(-5).strftime('%Y-%m-%d %H:%M:%S+00')), ('2027-01-01 06:00:00+00', day(5).strftime('%Y-%m-%d %H:%M:%S+00')), ("date '2026-12-22'", day(-6).strftime("date '%Y-%m-%d'"))):
@@ -203,19 +197,13 @@ try:
     check('a new agent is measured on active players, rake and new signups', mine['active_players'] == 1 and mine['rake'] == 5 and mine['new_signups'] == 1, mine)
 
     # 6. 48 hours owed reaches the owner once, by name.
-    hourly = lambda: json.loads(q("SELECT set_config('t.uid','',false); SELECT fn_send_referral_verification_reminders(200, (current_date + time '12:00') AT TIME ZONE 'America/Chicago')").splitlines()[-1])
-    q(f"INSERT INTO referrals VALUES('{late}','{MEG}','pending',now()-interval '2 days')")
-    runs = [hourly() for _ in range(2)]
-    told = [r['owners'] for r in runs]
-    check('the hourly reminder still reminds the friend', [r['friends'] for r in runs] == [1, 0], runs)
+    tell = lambda hour=12: int(q(f"SELECT fn_tell_owners_about_owed_signup_chips((current_date + time '{hour}:00') AT TIME ZONE 'America/Chicago')"))
+    check('nobody is told at night', tell(3) == 0 and tell(23) == 0)
+    told = [tell() for _ in range(2)]
     msg = q(f"SELECT title||'|'||message FROM notifications WHERE user_id='{BOSS}' AND type='referral_signup_chips_owed'")
     check('the owner hears once, by name, and not about a two hour wait', told == [1, 0] and msg.startswith('1 Player Is Still Owed 25 Chips|waits Verified'), (told, msg))
     q(f"UPDATE ca_signup_promo_verified_phones SET verified_at=now()-interval '49 hours' WHERE user_id='{fresh}'")
-    check('the next player to wait that long is told too', int(q('SELECT fn_tell_owners_about_owed_signup_chips()')) == 1)
-    q("ALTER FUNCTION fn_tell_owners_about_owed_signup_chips() RENAME TO gone; TRUNCATE smarter_private.referral_verification_reminders")
-    r = hourly()
-    check('a failed owner notice is reported and takes no reminder back', r['friends'] == 1 and str(r['owners']).startswith('failed: '), r)
-    q('ALTER FUNCTION gone() RENAME TO fn_tell_owners_about_owed_signup_chips')
+    check('the next player to wait that long is told too', tell() == 1)
     try:
         act(BOSS, 'to_jsonb(fn_tell_owners_about_owed_signup_chips())')
         raise SystemExit('FAILED: a browser ran the owner notice')
