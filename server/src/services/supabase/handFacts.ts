@@ -911,19 +911,68 @@ export function deriveFlowFlags(
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 
+/** One settled pot of the hand: its chips before any deduction, and who can win it. */
+export interface HandFactsPot {
+  amount: number;
+  eligible: readonly string[];
+}
+
 /**
- * Maximum chips a player can win, given everyone's total contribution.
- * Classic side-pot formula: you can win at most what you matched from each
- * opponent, plus your own stake.
+ * THE DENOMINATOR OF AN ALL-IN EQUITY IS THE POTS IT WAS PRICED ON (2026-12-22).
  *
- * Used to keep all-in EV honest when there is a side pot — without it, a short
- * stack all-in for 50 against two players in for 100 would be credited with
- * equity in chips they were never eligible to win.
+ * The all-in equity of a seat is his share of the pots he can win, and those
+ * pots are the engine's own (PokerEngine.calculatePots: live chips in layers,
+ * dead money in a pot of its own under them). Until this date the expected
+ * return multiplied that share by a total this file rebuilt for itself: the
+ * sum, over every seat, of min(that seat's chips, mine), on each seat's TOTAL
+ * chips. A total includes dead money (the big blind's ante, a dead blind
+ * post), which is not a stake anyone matches. So a seat shorter than the seat
+ * that posted the ante lost the ante from his pot (5fcb8899 seat 6: 0.3736 of
+ * 9,591 stored, his pot was 9,791), and a short big blind was credited his own
+ * ante as a matched stake. 1,873 of 8,901 all-in rows in one week of hands
+ * with a person, 9,806 of 39,380 in one day of every hand; tournament Horses
+ * read 0.084 big blinds per all-in row too low. No chip ever moved on it.
+ * docs/changelog/2026-12-22-the-all-in-ev-is-a-share-of-the-hands-own-pots.md.
+ *
+ * A hand's chips have one partition and it is the engine's. This reads it:
+ * the chips a player can win are the settled pots he is eligible for.
  */
-export function maxWinnable(myInvested: number, allInvested: number[]): number {
-  let total = 0;
-  for (const other of allInvested) total += Math.min(other, myInvested);
-  return total;
+export function eligiblePotTotal(userId: string, pots: ReadonlyArray<HandFactsPot>): number {
+  let cents = 0;
+  for (const pot of pots) {
+    if (pot.eligible.includes(userId)) cents += Math.round(pot.amount * 100);
+  }
+  return cents / 100;
+}
+
+/**
+ * The hand's settled pots when they are a full account of the chips put in,
+ * otherwise null. A hand without them has no honest denominator: its all-in
+ * rows keep their equity and carry no expected return (a missing number is
+ * visible, a wrong one is not).
+ */
+export function settledPotsOfTheHand(
+  pots: ReadonlyArray<HandFactsPot> | null | undefined,
+  totalInvested: number
+): ReadonlyArray<HandFactsPot> | null {
+  if (!Array.isArray(pots) || pots.length === 0) return null;
+  let cents = 0;
+  for (const pot of pots) {
+    if (
+      !pot ||
+      typeof pot.amount !== 'number' ||
+      !Number.isFinite(pot.amount) ||
+      pot.amount <= 0 ||
+      !Array.isArray(pot.eligible) ||
+      pot.eligible.length === 0
+    ) {
+      return null;
+    }
+    cents += Math.round(pot.amount * 100);
+  }
+  // One cent of slack per pot: each pot is stored rounded to the cent.
+  if (Math.abs(cents - Math.round(totalInvested * 100)) > pots.length) return null;
+  return pots;
 }
 
 export interface TransferRow {
@@ -1031,6 +1080,12 @@ export interface HandFactsInput {
    * capture when present. userId -> fraction 0..1.
    */
   allInEquity?: { byUser: Map<string, number>; street: string } | null;
+  /**
+   * The hand's settled pots, main pot first, chips before rake (the pots the
+   * hand row stores). The all-in equity is a share of these, so they are the
+   * denominator of the expected return (eligiblePotTotal).
+   */
+  pots?: ReadonlyArray<HandFactsPot> | null;
   winners: Array<{ userId: string; amount: number }>;
   actions: HandAction[];
   /**
@@ -1286,6 +1341,8 @@ export async function writeHandFacts(
     let totalInvested = 0;
     for (const v of investedList) totalInvested += v;
     const rakeFactor = totalInvested > 0 ? totalAwarded / totalInvested : 0;
+    const settledPots = settledPotsOfTheHand(input.pots, totalInvested);
+    let allInRowsWithoutPots = 0;
 
     // A protocol-2 payload is built before the accepted-hand transaction. Do
     // not consume its exact equity until that transaction succeeds, otherwise
@@ -1398,12 +1455,15 @@ export async function writeHandFacts(
 
       if (inAllInRunout) {
         allInEquity = eq;
-        const eligible = maxWinnable(invested, investedList) * rakeFactor;
-        // Exact display equity uses this player's eligible-pot denominator,
-        // including every side-pot layer, so the existing cap is also the
-        // correct denominator for the expected return.
-        evReturned = r2(eq * eligible);
-        evNet = r2(evReturned - invested);
+        if (settledPots) {
+          // The equity is this player's share of the pots he can win, so the
+          // expected return is that share of those same pots, net of the
+          // hand's deductions. Never a total rebuilt here (eligiblePotTotal).
+          evReturned = r2(eq * eligiblePotTotal(uid, settledPots) * rakeFactor);
+          evNet = r2(evReturned - invested);
+        } else {
+          allInRowsWithoutPots += 1;
+        }
       }
 
       factRows.push({
@@ -1554,6 +1614,19 @@ export async function writeHandFacts(
     }
 
     if (factRows.length === 0) return null;
+
+    if (allInRowsWithoutPots > 0) {
+      reportError(
+        new Error('writeHandFacts: an all-in runout without its settled pots'),
+        'writeHandFacts.allInPotsUnavailable',
+        {
+          handId: input.handId,
+          rows: allInRowsWithoutPots,
+          pots: input.pots?.length ?? 0,
+          totalInvested,
+        }
+      );
+    }
 
     // Head-to-head transfers. Only rows touching a human are stored — a horse
     // beating another horse is not a rivalry anybody will read about.

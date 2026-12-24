@@ -1072,6 +1072,8 @@ export async function logHandHistory(params: {
           dealtStacksAtDeal:
             params.dealtStacksAtDeal ?? dealtStacksFromAtomicCommit(params.atomicCommit),
           allInRunoutWitness: params.allInRunoutWitness,
+          // The pots the hand row stores: the denominator of the all-in EV.
+          pots: params.pots ?? null,
           winners: params.winners,
           actions: params.actions,
           roster: params.roster!,
