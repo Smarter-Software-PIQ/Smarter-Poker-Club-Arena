@@ -30,7 +30,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
 import { resolve } from 'path';
-import { crashReturnPpmV5 } from '../src/utils/diamondGamesFairness';
+import { crashReturnPpmV5 } from './helpers/crashDraw';
 
 const DIR = resolve(__dirname, '..', 'supabase/migrations');
 const files = readdirSync(DIR);
