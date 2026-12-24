@@ -231,7 +231,10 @@ describe('chip conservation (property)', () => {
       const killer = state.players.find((p) => p.seat === kill.killerSeat)!;
       const forced = killer.bet;
       if (killer.is_all_in && forced < kill.killBlind) shortKillers++;
-      if (forced > 0 && state.currentBet + 0.005 < kill.killBlind) {
+      // With one seat left that can act, nobody can bet at the kill level and that seat plays only for the chips the
+      // all-in players put in (2026-12-22, ARaiseNobodyCanAnswerIsTheCall.law.test.ts).
+      const canAct = state.players.filter((p) => !p.is_folded && !p.is_sitting_out && !p.is_all_in);
+      if (canAct.length > 1 && forced > 0 && state.currentBet + 0.005 < kill.killBlind) {
         throw new Error(`seed ${i}: bet level ${state.currentBet} below kill ${kill.killBlind}`);
       }
     }

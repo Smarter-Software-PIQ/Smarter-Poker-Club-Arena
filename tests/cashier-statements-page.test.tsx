@@ -199,7 +199,7 @@ describe('CashierStatementsPage', () => {
     expect(await within(totals).findByText('+1,234,567')).toBeInTheDocument();
     expect(within(totals).getByText('1,432')).toBeInTheDocument();
     expect(screen.getByText('Load More')).toBeInTheDocument();
-    expect(screen.getByText('Ref BBBBBBBB')).toBeInTheDocument();
+    expect(screen.getByText('Ref BBBBBBBB-0001')).toBeInTheDocument();
 
     // The receipt prints the full reference set, exactly as stored.
     fireEvent.click(screen.getByText('To Donk Bettor'));

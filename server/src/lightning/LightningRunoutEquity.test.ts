@@ -130,6 +130,7 @@ describe('a Lightning runout carries its equity', () => {
       ]),
       allInRunoutWitness: null,
       allInEquity,
+      pots: [{ amount: 20, eligible: ['a', 'k'] }],
       winners: [],
       actions: [],
       participants: [
@@ -138,5 +139,6 @@ describe('a Lightning runout carries its equity', () => {
       ],
     });
     expect(input?.allInEquity).toBe(allInEquity);
+    expect(input?.pots).toEqual([{ amount: 20, eligible: ['a', 'k'] }]);
   });
 });

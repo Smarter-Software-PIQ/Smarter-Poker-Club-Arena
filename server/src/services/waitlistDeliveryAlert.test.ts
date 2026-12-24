@@ -8,6 +8,7 @@ vi.mock('./engineAlerts.js', () => ({
 vi.mock('./supabase/client.js', () => ({
   supabase: {
     rpc: vi.fn(),
+    from: vi.fn(),
   },
 }));
 
@@ -19,6 +20,7 @@ import {
   maybeCheckWaitlistDeliverySla,
   parseCashSeatServiceReportMetrics,
   reportWaitlistDeliverySla,
+  reportWaitlistStuckHealth,
   resetWaitlistDeliverySlaStateForTests,
   WAITLIST_SLA_ALERT_NAME,
   WAITLIST_SLA_COMPONENT,
@@ -78,6 +80,62 @@ describe('findStuckWaitlistGames (Dan 2026-12-07)', () => {
         nowMs: NOW,
       })
     ).toEqual([]);
+  });
+});
+
+describe('a game is stuck only if a table is still owed to it (2026-12-23)', () => {
+  const stuck = [{ gameId: 'g1', waitingCount: 3, oldestThirdAgeMs: 31_000 }];
+  type Answer = { data: unknown; error: unknown };
+  const db = (opening: Answer, admissible: Answer) => {
+    const query = { select: vi.fn(), eq: vi.fn(), limit: vi.fn().mockResolvedValue(opening) };
+    query.select.mockReturnValue(query);
+    query.eq.mockReturnValue(query);
+    vi.mocked(supabase.from).mockReturnValue(query as never);
+    vi.mocked(supabase.rpc).mockResolvedValue(admissible as never);
+  };
+  const none = { data: [], error: null };
+  const unread = { data: null, error: { message: 'timeout' } };
+
+  beforeEach(async () => {
+    await reportWaitlistStuckHealth([]);
+    vi.clearAllMocks();
+  });
+
+  it('raises when no table is opening and the cap allows one', async () => {
+    db(none, { data: true, error: null });
+    await reportWaitlistStuckHealth(stuck);
+    expect(raiseEngineAlert).toHaveBeenCalledTimes(1);
+    expect(supabase.rpc).toHaveBeenCalledWith('fn_cash_hourly_feeder_admissible', {
+      p_game: 'g1',
+    });
+  });
+
+  it('is silent when the hourly table cap refuses the second table', async () => {
+    db(none, { data: false, error: null });
+    await reportWaitlistStuckHealth(stuck);
+    expect(raiseEngineAlert).not.toHaveBeenCalled();
+  });
+
+  it('is silent when the feeder opened after the fleet read its tables', async () => {
+    db({ data: [{ id: 't2' }], error: null }, { data: true, error: null });
+    await reportWaitlistStuckHealth(stuck);
+    expect(raiseEngineAlert).not.toHaveBeenCalled();
+  });
+
+  it('still raises when either answer cannot be read', async () => {
+    db(unread, unread);
+    await reportWaitlistStuckHealth(stuck);
+    vi.mocked(supabase.rpc).mockRejectedValue(new Error('down'));
+    await reportWaitlistStuckHealth(stuck);
+    expect(raiseEngineAlert).toHaveBeenCalledTimes(2);
+  });
+
+  it('resolves a firing alert once every remaining game is refused by the cap', async () => {
+    db(none, { data: true, error: null });
+    await reportWaitlistStuckHealth(stuck);
+    db(none, { data: false, error: null });
+    await reportWaitlistStuckHealth(stuck);
+    expect(resolveEngineAlert).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -75,3 +75,7 @@ Verdict: cash NOT MET (C10 fails: p99 cost ratio 3.15 against the bar's 3; every
 ## Tests
 
 `server/src/engine/aHoldemCashBurlsParityIsPriced.law.test.ts`, `server/src/engine/aHoldemCashBurlsParityIsFast.law.test.ts`, `server/src/engine/SecondLookIsNotLive.test.ts`, `server/src/engine/everyHorseDecisionRollIsDeclared.law.test.ts`.
+
+## Off Status
+
+- Off status: dead. Its one grade failed C10; superseded by holdemFacingBetIsPlannedOnOwnEvidence.

@@ -65,3 +65,7 @@ The three G7 violations (from the grade's replay output, `grade/out/main.jsonl`)
 - Replay: fixed 0; newlyWrong 6; changed 61; unchanged 1150; unjudged 54; set HVH48-A; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 1211 of 1211
 - Replay: fixed 0; newlyWrong 14; changed 53; unchanged 2119; unjudged 39; set HVH48-B; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 2172 of 2293
 - Replay: fixed 2; newlyWrong 8; changed 68; unchanged 1307; unjudged 56; set HVH48-D; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 1375 of 2532
+
+## Off Status
+
+- Off status: dead. Its one grade (2026-12-16) failed G4, G5, G6 and G7.

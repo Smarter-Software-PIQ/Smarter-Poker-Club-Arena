@@ -502,6 +502,8 @@ export interface TableModalsLayerProps {
   /** Optional hoisted add-on break notice from TablePage (avoids duplicate hook subscription). */
   addOnBreakNotice?: ReturnType<typeof useTournamentAddOnBreak>;
   rebuyProcessing: boolean;
+  addOnOpening?: boolean;
+  rebuyOpening?: boolean;
   /** False means unconfirmed; only the service's checked receipt confirms payment. */
   onAddOnAccept: () => Promise<boolean>;
   onAddOnDecline: () => void;
@@ -794,6 +796,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
     // Add-On
     addOnPeriod,
     rebuyProcessing,
+    addOnOpening,
     onAddOnAccept,
     onAddOnDecline,
     onOpenAddOn,
@@ -1677,6 +1680,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
                  when this table's hand completes and it waits on the field. */
             heroHandLive={isHandInProgress}
             onAddOn={onOpenAddOn}
+            isAddOnSubmitting={Boolean(addOnOpening || rebuyProcessing)}
             breakEndsAtMs={
               addOnBreakNotice ? addOnBreakNotice.endsAtMs : (tournamentBreak.breakEndsAtMs ?? null)
             }

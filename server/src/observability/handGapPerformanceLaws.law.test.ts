@@ -259,9 +259,9 @@ describe('hand-gap performance & anti-regression laws (1e532243)', () => {
     expect(procMemSrc).toContain('PROC_MAPS_READ_CHUNK_BYTES');
     expect(procMemSrc).not.toContain("readFileSync('/proc/self/maps'");
 
-    // 2. Persistent undici keep-alive Agent on Supabase fetch (30s/60s, 128 conns) preventing TIME_WAIT TLS churn.
-    expect(supabaseClientSrc).toContain('SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 30_000');
-    expect(supabaseClientSrc).toContain('SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 60_000');
+    // 2. Persistent undici keep-alive Agent on Supabase fetch (65s/90s, 128 conns) preventing TIME_WAIT TLS churn across 60s break/hour windows.
+    expect(supabaseClientSrc).toContain('SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 65_000');
+    expect(supabaseClientSrc).toContain('SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 90_000');
     expect(supabaseClientSrc).toContain('SUPABASE_MAX_CONNECTIONS = 128');
     expect(supabaseClientSrc).toContain('createSupabaseKeepAliveDispatcher');
     expect(supabaseClientSrc).toContain('resolveSupabaseKeepAliveDispatcher');

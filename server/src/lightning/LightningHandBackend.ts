@@ -34,6 +34,10 @@ import { actorRole, confirmedSeatRole } from '../engine/HorseConfirmedSeatRole.j
  * name and picture a physical seat already shows.
  */
 import { supabase } from '../services/supabase/client.js';
+import {
+  bindCashCriticalDbScopeMethods,
+  runWithCashCriticalDbScope,
+} from '../services/supabase/dataActorContext.js';
 import { isLightningLaneFunction, lightningLaneCall } from '../services/lightningLaneSession.js';
 import { lightningFoldSessionCall } from '../services/lightningFoldSession.js';
 import { SEATED_PROFILE_SELECT } from '../services/supabase/tableAvatar.js';
@@ -212,19 +216,21 @@ async function call(
   fn: string,
   args: Record<string, unknown>
 ): Promise<{ data: unknown; error: unknown } | { thrown: unknown }> {
-  try {
-    // LIGHTNING'S OWN DATABASE LANE (2026-11-10): begin dealing, the hand
-    // number and settlement go on the dedicated login first; null means
-    // nothing reached the database, so the same call goes through PostgREST.
-    if (isLightningLaneFunction(fn)) {
-      const direct = await lightningLaneCall(fn, args);
-      if (direct !== null) return direct;
+  return runWithCashCriticalDbScope(async () => {
+    try {
+      // LIGHTNING'S OWN DATABASE LANE (2026-11-10): begin dealing, the hand
+      // number and settlement go on the dedicated login first; null means
+      // nothing reached the database, so the same call goes through PostgREST.
+      if (isLightningLaneFunction(fn)) {
+        const direct = await lightningLaneCall(fn, args);
+        if (direct !== null) return direct;
+      }
+      const { data, error } = await supabase.rpc(fn, args);
+      return { data, error };
+    } catch (thrown) {
+      return { thrown };
     }
-    const { data, error } = await supabase.rpc(fn, args);
-    return { data, error };
-  } catch (thrown) {
-    return { thrown };
-  }
+  });
 }
 
 /** ok:true answers pass; an error or a throw is a TRANSPORT failure (outcome unknown). */
@@ -285,47 +291,49 @@ export async function loadLightningParticipants(
   expectedPlayerIds?: readonly string[],
   client: LightningReadClient = supabase
 ): Promise<LightningParticipant[]> {
-  const hinted = (expectedPlayerIds ?? []).filter(isUuid);
-  const profilesP = readProfiles(client, hinted);
-  profilesP.catch(() => undefined);
-  const { data: rows, error } = await client
-    .from('lightning_hand_player')
-    .select(LIGHTNING_PARTICIPANT_SELECT)
-    .eq('hand_id', handId);
-  if (error) throw new Error(`lightning_hand_player read failed: ${error.message}`);
-  const players = (rows ?? []) as unknown as Array<Record<string, any>>;
-  if (players.length < 2) throw new Error('lightning hand has fewer than two participants');
-  let profileById: Map<string, Record<string, any>>;
-  try {
-    profileById = await profilesP;
-  } catch {
-    // The early read failed: the participants' own read below decides.
-    profileById = new Map();
-  }
-  const missing = players.map((p) => p.player_id as string).filter((id) => !profileById.has(id));
-  if (missing.length > 0) {
-    for (const [id, row] of await readProfiles(client, missing)) profileById.set(id, row);
-  }
-  return players.map((p) => {
-    const slot = obj(Array.isArray(p.slot) ? p.slot[0] : p.slot);
-    const poolSessionId = slot?.pool_session_id;
-    if (!isUuid(poolSessionId)) throw new Error('participant has no pool session');
-    const profile = profileById.get(p.player_id) ?? null;
-    return {
-      playerId: p.player_id,
-      poolSessionId,
-      seat: Number(p.seat),
-      position: p.position ?? null,
-      blindRole: p.blind_role ?? 'none',
-      stackBefore: Number(p.stack_before),
-      username: arenaPlayerName(profile as ArenaNameProfile | null),
-      avatarUrl: profile?.avatar_url ?? '',
-      equippedFrame: profile?.equipped_frame ?? '',
-      equippedAura: profile?.equipped_aura ?? '',
-      isHorse: profile?.is_horse === true,
-      [confirmedSeatRole]: actorRole(profile?.is_horse),
-      horseProfile: profile?.horse_profile ?? undefined,
-    };
+  return runWithCashCriticalDbScope(async () => {
+    const hinted = (expectedPlayerIds ?? []).filter(isUuid);
+    const profilesP = readProfiles(client, hinted);
+    profilesP.catch(() => undefined);
+    const { data: rows, error } = await client
+      .from('lightning_hand_player')
+      .select(LIGHTNING_PARTICIPANT_SELECT)
+      .eq('hand_id', handId);
+    if (error) throw new Error(`lightning_hand_player read failed: ${error.message}`);
+    const players = (rows ?? []) as unknown as Array<Record<string, any>>;
+    if (players.length < 2) throw new Error('lightning hand has fewer than two participants');
+    let profileById: Map<string, Record<string, any>>;
+    try {
+      profileById = await profilesP;
+    } catch {
+      // The early read failed: the participants' own read below decides.
+      profileById = new Map();
+    }
+    const missing = players.map((p) => p.player_id as string).filter((id) => !profileById.has(id));
+    if (missing.length > 0) {
+      for (const [id, row] of await readProfiles(client, missing)) profileById.set(id, row);
+    }
+    return players.map((p) => {
+      const slot = obj(Array.isArray(p.slot) ? p.slot[0] : p.slot);
+      const poolSessionId = slot?.pool_session_id;
+      if (!isUuid(poolSessionId)) throw new Error('participant has no pool session');
+      const profile = profileById.get(p.player_id) ?? null;
+      return {
+        playerId: p.player_id,
+        poolSessionId,
+        seat: Number(p.seat),
+        position: p.position ?? null,
+        blindRole: p.blind_role ?? 'none',
+        stackBefore: Number(p.stack_before),
+        username: arenaPlayerName(profile as ArenaNameProfile | null),
+        avatarUrl: profile?.avatar_url ?? '',
+        equippedFrame: profile?.equipped_frame ?? '',
+        equippedAura: profile?.equipped_aura ?? '',
+        isHorse: profile?.is_horse === true,
+        [confirmedSeatRole]: actorRole(profile?.is_horse),
+        horseProfile: profile?.horse_profile ?? undefined,
+      };
+    });
   });
 }
 
@@ -364,7 +372,7 @@ export function ingestAcceptedLightningHandForIntegrity(
 /** The production backend. */
 export function createSupabaseLightningHandBackend(): LightningHandBackend {
   const hostClubIds = new Map<string, string | null>();
-  return {
+  return bindCashCriticalDbScopeMethods({
     async beginDealing(instanceId, dealWindowMs, now) {
       const out = await okCall('fn_lightning_instance_begin_dealing', {
         p_instance_id: instanceId,
@@ -610,5 +618,5 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
     async durableTimeBanks(clusterId, userIds) {
       return lightningAnchorTimeBanks(clusterId, userIds);
     },
-  };
+  });
 }

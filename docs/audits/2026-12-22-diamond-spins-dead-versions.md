@@ -45,7 +45,7 @@ The queries are kept in `scripts/ops/diamond-spins-version-evidence.sql`.
 | Standalone Plinko            | `plinko_drops.table_version`                                          | 2: 13                                                             |
 | Wheel bonus awards           | `wheel_bonus_awards.play_rules_version`                               | unversioned: 1,558 · 2: 590                                       |
 
-Live contracts: wheel 6 (`diamond_wheel_release.contract_version = 6`, `enabled = true`), crash 7, choice 9.
+Live contracts when this was read: wheel 6 (`diamond_wheel_release.contract_version = 6`, `enabled = true`), crash 7, choice 9. Since `20261224034350_diamond_spins_contract_seven_goes_live.sql`: wheel 7, with sealed games crash 8, Donkey Cross 10, Mines 11 and Plinko 5. Contract 6 deals nothing new; its rounds, and every earlier one, still replay under their own version, and it is what the written way back returns to (`scripts/ops/diamond-spins-contract-seven-rollback.sql`), so nothing of it is dead.
 
 ## Classification
 

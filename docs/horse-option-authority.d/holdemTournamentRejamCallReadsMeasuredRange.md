@@ -51,3 +51,7 @@ What is proven: the option removes the solved-range calls (the base's re-jam nod
 ## Tests
 
 `server/src/engine/aHoldemTournamentRejamCallReadsTheMeasuredRange.law.test.ts` (the pick point, the source guard, the priced equity through `HorseLogic.decide`, off is off in every raise-defence state, the own-record threshold, the bubble factor, the per-hand receipts, relative cost).
+
+## Off Status
+
+- Off status: dead. It failed its speed bar; superseded by holdemTournamentRejamCallReadsPrecomputedRange, which decides the same.

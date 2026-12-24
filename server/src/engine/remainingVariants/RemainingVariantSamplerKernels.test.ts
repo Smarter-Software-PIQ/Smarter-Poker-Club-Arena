@@ -37,6 +37,7 @@ import {
   removePicked,
   sampleRemainingVariantEquity,
 } from './RemainingVariantSampler.js';
+import { dealWithTheMenuBeforeNobodyCanAnswer } from '../menuBeforeNobodyCanAnswer.test-support.js';
 
 const DECK: Card[] = SUITS.flatMap((suit) => RANKS.map((rank) => ({ rank, suit }) as Card));
 const SHORT_DECK = DECK.filter((c) => RANKS.indexOf(c.rank) >= 4);
@@ -72,6 +73,9 @@ const permutations3 = (c: Card[]) => [
   [c[2], c[0], c[1]],
   [c[2], c[1], c[0]],
 ];
+
+// The recorded spots were dealt before a raise nobody can answer left the menu (2026-12-22): held out here only.
+dealWithTheMenuBeforeNobodyCanAnswer();
 
 describe('remainingVariantSampledShapeQuality is remainingVariantHandShape(...).quality', () => {
   it('for every two-card Short Deck, FLH and retained Pineapple pair, in both orders', () => {

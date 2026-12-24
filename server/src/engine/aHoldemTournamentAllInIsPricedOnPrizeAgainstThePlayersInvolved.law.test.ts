@@ -12,6 +12,8 @@
  * Every decision goes through HorseLogic.decide with the production switch snapshot and the re-dealt production
  * tournament request (HorseHoldemTournamentRaiseDefence.spots.ts).
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   HorseLogic,

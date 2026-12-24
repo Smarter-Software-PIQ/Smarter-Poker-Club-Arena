@@ -72,7 +72,6 @@ The three options together leave 302 of 4,294 people-present decisions that stil
 
 - A1: 220 of 3292 covered nodes still vary (NOT MET). A2: +0.63 +/- 2.10 bb (n 760) (NOT MET; without the dominant player +1.30 +/- 1.98 bb (n 545)). A2b: -4.51 +/- 13.94 bb (n 34) (MET). A3: value-only PLO5 +17.1 +/- 19.3, PLO4 +1.2 +/- 13.2; bluffer PLO5 +18.6 +/- 32.4, PLO4 +12.3 +/- 21.4 bb/100 (MET in PLO). A4: p50 1.01, p99 1.06 (MET). A5: HVH48-A 10 fixed / 46 newly wrong: NOT MET; HVH48-B 2 fixed / 44 newly wrong: NOT MET; HVH48-D 10 fixed / 38 newly wrong: NOT MET; HVH-TRN2 restricted 3 / 27: NOT MET.
 
-
 ## Replay
 
 - Replay: fixed 0; newlyWrong 9; changed 40; unchanged 3240; unjudged 30; set HVH48-A PLO5 Lightning vs people 48h (memory off, seeds 1,7,42); scorer 97e608bb4fe; source placed verdict-only; arm pf vs off; replayed 3280 of 3280
@@ -96,3 +95,7 @@ The two rows above were written by the scorer (`server/scripts/audited-decision-
 
 - 2026-12-04 (lead-14 PREFLOPROLL; bars sha256 efba4c17; replay seeds 1, 7, 42 raw, the stream re-seeded at every node): B1, B2, B3, B5, B7-B10 PASS; B4 FAIL in PLO4, PLO5 and NLH; B6 PLO4 3-seat FAIL (-10.06 +/- 3.80 bb/100). Evidence NOT MET in every game.
 - 2026-12-05 (lead-15 REGRADE15; same bars, nodes, rows and memory; seeds through harnessStreamSeed (#12701), 30 node-mixed indices per preflop node; lane record `plo-lead7-01TLQer8/l15-regrade/preflopDecisionIsDeterministic-CORRECTED.md`): B1 0/28,000 PASS; B3 PASS; B4 PLO5 PASS, PLO4 PASS, NLH FAIL; B5 PASS (PLO5 -5.24 +/- 10.21, PLO4 -6.34 +/- 7.54, NLH +3.76 +/- 5.53); B8 PASS on mixed seeds; B2, B9, B10 laws PASS; B6 and B7 carried (league harnesses seed once per hand: unaffected). Evidence MET for PLO5; NOT MET for PLO4 (B6) and NLH (B4).
+
+## Off Status
+
+- Off status: dead. The real-hand grade of 2026-12-11 was NOT MET in every game; superseded by horsePreflopIsPricedNeverRolled.

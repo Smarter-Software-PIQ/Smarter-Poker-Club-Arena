@@ -26,7 +26,12 @@ import { randomUUID } from 'node:crypto';
 import { journalHash, makeHorseJournalRecord } from '../../services/horseDecisionJournal/record.js';
 import { exactReplayHorseDecisionRecord } from './replay/exactReplay.js';
 import { qualifiedReplayAdmissions } from './replay/qualifiedAuthority.js';
+import { dealWithTheMenuBeforeNobodyCanAnswer } from '../menuBeforeNobodyCanAnswer.test-support.js';
 afterEach(() => vi.restoreAllMocks());
+// The fixed fence below was picked for the decision key of this spot, and the key holds the menu; the spot was dealt
+// before a raise nobody can answer left it (2026-12-22): that rule is held out here only.
+dealWithTheMenuBeforeNobodyCanAnswer();
+
 describe('Phase14 through an actual controller hand', () => {
   it.each([false, true])(
     'accepts only the authority-selected real controller action after pending IPC withdrawal=%s with chips conserved',
