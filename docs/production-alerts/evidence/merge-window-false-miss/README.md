@@ -14,7 +14,7 @@ conflicts with main and a function body main had changed. None could turn green,
 verdict on them was `missed` before this change. It is `held` with the merged pull request, and `not-needed` without it.
 A window with a pull request nobody touched is still `missed`.
 
-Run against the real statuses of #13969, #14068, #14028 and #14230, read from GitHub on 2026-12-24 at about 15:55Z: the old
+Run against the real statuses of #13969, #14068, #14028 and #14230, read from GitHub on 2026-12-24 at about 15:46Z: the old
 code answers `missed` for the three open ones, the new code `not-needed`, and `held` once #14230 is included.
 
 The live query for merged pull requests uses GitHub GraphQL, which the session that wrote this could not reach. It was
