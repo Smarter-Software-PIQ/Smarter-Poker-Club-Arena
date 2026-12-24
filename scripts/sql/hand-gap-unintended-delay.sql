@@ -47,25 +47,25 @@ WITH k AS (
          5000 AS rebuy_pause_max_ms, 30000 AS rit_reveal_max_ms, 60000 AS rule_hold_max_ms
 ),
 h AS (
-  SELECT hh.id, hh.table_id, hh.tournament_id, hh.tournament_id IS NOT NULL AS tournament,
-         GREATEST(hh.ended_at, COALESCE(br.last_break_ended_at, hh.ended_at)) AS ended_at,
-         hh.actions, hh.players, hh.pots, hh.rit_boards,
-         CASE WHEN jsonb_typeof(hh.showdown) = 'array' THEN hh.showdown ELSE '[]'::jsonb END AS shown,
-         hh.next_start,
-         hh.next_cadence
+  SELECT hh_pair.id, hh_pair.table_id, hh_pair.tournament_id, hh_pair.tournament_id IS NOT NULL AS tournament,
+         GREATEST(hh_pair.ended_at, COALESCE(br.last_break_ended_at, hh_pair.ended_at)) AS ended_at,
+         hh_pair.actions, hh_pair.players, hh_pair.pots, hh_pair.rit_boards,
+         CASE WHEN jsonb_typeof(hh_pair.showdown) = 'array' THEN hh_pair.showdown ELSE '[]'::jsonb END AS shown,
+         hh_pair.next_start,
+         hh_pair.next_cadence
   FROM (
-    SELECT hh0.*,
-           lead(hh0.started_at) OVER (PARTITION BY hh0.table_id ORDER BY hh0.started_at) AS next_start,
-           lead(hh0.cadence) OVER (PARTITION BY hh0.table_id ORDER BY hh0.started_at) AS next_cadence
-    FROM hand_history hh0
-    WHERE hh0.started_at > now() - interval '60 minutes' -- the window to grade
-      AND NOT EXISTS (SELECT 1 FROM lightning_hand lh WHERE lh.hand_history_id = hh0.id)
-  ) hh
+    SELECT hh.*,
+           lead(hh.started_at) OVER (PARTITION BY hh.table_id ORDER BY hh.started_at) AS next_start,
+           lead(hh.cadence) OVER (PARTITION BY hh.table_id ORDER BY hh.started_at) AS next_cadence
+    FROM hand_history hh
+    WHERE hh.started_at > now() - interval '60 minutes' -- the window to grade
+      AND NOT EXISTS (SELECT 1 FROM lightning_hand lh WHERE lh.hand_history_id = hh.id)
+  ) hh_pair
   LEFT JOIN public.ca_tournament_break_resumptions br
-    ON br.tournament_id = hh.tournament_id
-   AND br.last_break_ended_at > hh.ended_at
-   AND br.last_break_ended_at <= hh.next_start
-   AND br.last_break_ended_at <= hh.ended_at + interval '15 minutes'
+    ON br.tournament_id = hh_pair.tournament_id
+   AND br.last_break_ended_at > hh_pair.ended_at
+   AND br.last_break_ended_at <= hh_pair.next_start
+   AND br.last_break_ended_at <= hh_pair.ended_at + interval '15 minutes'
 ),
 s AS (
   SELECT h.*, extract(epoch FROM h.next_start - h.ended_at) * 1000 AS gap_ms,
