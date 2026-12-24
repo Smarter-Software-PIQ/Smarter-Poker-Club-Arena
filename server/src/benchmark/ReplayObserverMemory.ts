@@ -40,17 +40,31 @@ import { learnHistoryHand, type HistoryHand } from './ReplayOpponentMemory.js';
 /** The live observer's own public history window, in hands (horseDecision/ownPublicHistory.ts MAX_HANDS). */
 export const OWN_PUBLIC_HISTORY_WINDOW_HANDS = 64;
 
+/**
+ * HOW A VIEW IS KEYED (2026-12-22, PLO lead-24 worker membug25). `exact` is the live worker's key: the exact number
+ * of players dealt. `table-size` keys the view by HorseMind's table-size class instead (heads-up, 3-5, 6 and more:
+ * readScopeOf), so a six-max table dealt five-handed for a hand does not read another, emptier view. `one` is ONE view
+ * per Horse, game and cash-or-tournament, whatever the dealt count and the public memory domain (each hand is still
+ * learned at its own table-size scope, so HorseMind's scoped reads keep their classes). No live Horse holds a
+ * `table-size` or a `one` view: they exist to MEASURE what the exact key costs
+ * (docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md) and is never a default.
+ */
+export type ReplayObserverViewKey = 'exact' | 'table-size' | 'one';
+const tableSizeClass = (dealt: number): string =>
+  dealt <= 2 ? 'hu' : dealt <= 5 ? 'short' : 'full';
+
 /** The observer context a hand or a decision belongs to (HorseObserverReadContext's partition, format coarsened). */
 export function observerContextKey(
   observerId: string,
-  hand: { variant: string; tournament: boolean; dealt: number; publicMemoryDomain?: unknown }
+  hand: { variant: string; tournament: boolean; dealt: number; publicMemoryDomain?: unknown },
+  viewKey: ReplayObserverViewKey = 'exact'
 ): string {
   return JSON.stringify([
     observerId.toLowerCase(),
     hand.variant,
     hand.tournament ? 'tournament' : 'cash',
-    hand.dealt,
-    publicMemoryDomainKey(hand.publicMemoryDomain) ?? 'none',
+    viewKey === 'exact' ? hand.dealt : viewKey === 'one' ? 'any' : tableSizeClass(hand.dealt),
+    viewKey === 'one' ? 'any' : (publicMemoryDomainKey(hand.publicMemoryDomain) ?? 'none'),
   ]);
 }
 
@@ -69,21 +83,28 @@ export class ReplayObserverMemory {
   private readonly entries = new Map<string, ObserverEntry>();
   private readonly boots: readonly number[];
   readonly window: number;
+  readonly viewKey: ReplayObserverViewKey;
   views = 0;
   rebuilds = 0;
 
   constructor(
     hands: readonly HistoryHand[],
-    opts: { boots?: readonly number[] | null; window?: number } = {}
+    opts: {
+      boots?: readonly number[] | null;
+      window?: number;
+      /** measurement only: see ReplayObserverViewKey. Default `exact`, the live worker's key. */
+      viewKey?: ReplayObserverViewKey;
+    } = {}
   ) {
     this.boots = [...(opts.boots ?? [])].sort((a, b) => a - b);
     this.window = opts.window ?? OWN_PUBLIC_HISTORY_WINDOW_HANDS;
+    this.viewKey = opts.viewKey ?? 'exact';
     const sorted = [...hands].sort(
       (a, b) => a.settledAtMs - b.settledAtMs || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     );
     for (const h of sorted)
       for (const u of new Set(h.players.map((p) => p.userId))) {
-        const key = observerContextKey(u, h);
+        const key = observerContextKey(u, h, this.viewKey);
         let list = this.byContext.get(key);
         if (!list) this.byContext.set(key, (list = []));
         list.push(h);
@@ -111,7 +132,7 @@ export class ReplayObserverMemory {
     tMs: number,
     excludeHandId: string | null
   ): { sandbox: HorseMindSandbox; learned: number } {
-    const key = observerContextKey(observerId, context);
+    const key = observerContextKey(observerId, context, this.viewKey);
     const list = this.byContext.get(key) ?? [];
     const epoch = this.epochOf(tMs);
     let entry = this.entries.get(key);
@@ -125,8 +146,32 @@ export class ReplayObserverMemory {
       entry = { sandbox: HorseMind.createSandbox(), epoch, next: first, learned: 0 };
       if (this.entries.has(key)) this.rebuilds++;
       this.entries.set(key, entry);
-      for (let i = Math.max(0, first - this.window); i < first; i++) {
+      // the own history window is per EXACT dealt count (ownPublicHistory.ts): the last `window` hands of each
+      // dealt count the view covers (one count under the exact key, so exactly the last `window` hands as before)
+      const perDealt = new Map<number, number>();
+      let from = first;
+      const classes = this.viewKey === 'exact' ? 1 : this.viewKey === 'one' ? 9 : 5;
+      let full = 0;
+      while (from > 0 && full < classes) {
+        const h = list[from - 1]!;
+        const n = perDealt.get(h.dealt) ?? 0;
+        if (n === this.window) break;
+        perDealt.set(h.dealt, n + 1);
+        if (n + 1 === this.window) full++;
+        from--;
+      }
+      const taken = new Map<number, number>();
+      const keep: HistoryHand[] = [];
+      for (let i = first - 1; i >= from; i--) {
         const h = list[i]!;
+        const n = taken.get(h.dealt) ?? 0;
+        if (n < this.window) {
+          taken.set(h.dealt, n + 1);
+          keep.push(h);
+        }
+      }
+      for (let i = keep.length - 1; i >= 0; i--) {
+        const h = keep[i]!;
         if (h.id !== excludeHandId && learnHistoryHand(entry.sandbox, h)) entry.learned++;
       }
     }

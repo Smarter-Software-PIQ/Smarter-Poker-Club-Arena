@@ -171,9 +171,9 @@ afterEach(() => {
 });
 
 describe('published promo rules copy and /legal/promotions disclosures', () => {
-  it('keeps TOS promo terms intact without banned dashes and routes in-app rules links to /legal/promotions#promo-chips-play-through', () => {
+  it('keeps TOS promo terms intact without banned dashes and routes in-app rules links to the plain-words guide', () => {
     expect(PROMO_PLAY_THROUGH_TERMS.startsWith(PROMO_PLAY_THROUGH_SENDER_TERMS)).toBe(true);
-    expect(PROMO_RULES_PATH).toBe('/legal/promotions#promo-chips-play-through');
+    expect(PROMO_RULES_PATH).toBe('/legal/promo-chips');
     for (const copy of [
       PROMO_PLAY_THROUGH_SENDER_TERMS,
       PROMO_PLAY_THROUGH_TERMS,
@@ -182,6 +182,12 @@ describe('published promo rules copy and /legal/promotions disclosures', () => {
       PROMO_FEE_FRESHNESS_NOTE,
     ]) {
       expect(copy).not.toMatch(/[–—]/);
+    }
+    // Owner request, December 22, 2026: players found the 2x/4x wording confusing.
+    for (const copy of [FREEROLL_PROMO_DISCLOSURE, FREE_BUY_ADDON_PROMO_DISCLOSURE]) {
+      expect(copy).toContain('Pay 4 Times The Amount In Fees To Cash Them Out');
+      expect(copy).toContain('2 Times To Cash Out What You Win With Them');
+      expect(copy).not.toMatch(/[24]x|Principal|Play-Through/);
     }
   });
 
@@ -365,7 +371,7 @@ describe('promo play-through help panel freshness cue and rules link', () => {
     await waitFor(() => expect(panel.hidden).toBe(false));
 
     expect(panel.textContent).toContain(PROMO_FEE_FRESHNESS_NOTE);
-    const link = screen.getByRole('link', { name: 'View Promo Play-Through Rules' });
+    const link = screen.getByRole('link', { name: 'How Promo Chips Work' });
     expect(panel.contains(link)).toBe(true);
     expect(link).toHaveAttribute('href', PROMO_RULES_PATH);
   });
@@ -399,7 +405,7 @@ describe('unified cash-out eligibility summary and pending rakeback separation',
       '20.00 More Cashable Chips Needed To Reach The 50.00 Minimum.'
     );
 
-    const rulesLinks = screen.getAllByRole('link', { name: 'View Promo Play-Through Rules' });
+    const rulesLinks = screen.getAllByRole('link', { name: 'How Promo Chips Work' });
     expect(
       rulesLinks.some((el) => summary.contains(el) && el.getAttribute('href') === PROMO_RULES_PATH)
     ).toBe(true);

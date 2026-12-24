@@ -141,6 +141,20 @@ export class ChannelHub {
   // clubId → Map<userId, ClubPresence>
   private presence: Map<string, Map<string, ClubPresence>> = new Map();
 
+  // Leading + 250ms trailing coalescer per clubId for updatePresence bursts
+  public static readonly PRESENCE_COALESCE_MS = 250;
+  private presenceCoalesceWindows: Map<
+    string,
+    {
+      dirty: boolean;
+      latestChanged?: ClubPresence;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  > = new Map();
+
+  // Monotonic room epoch per tournamentId bumped whenever a tournament room drains to 0 subscribers
+  private tournamentRoomEpochs: Map<string, number> = new Map();
+
   // Lobby broadcast interval handle
   private lobbyInterval: NodeJS.Timeout | null = null;
 
@@ -156,6 +170,10 @@ export class ChannelHub {
       clearInterval(this.lobbyInterval);
       this.lobbyInterval = null;
     }
+    for (const [, win] of this.presenceCoalesceWindows) {
+      clearTimeout(win.timer);
+    }
+    this.presenceCoalesceWindows.clear();
   }
 
   // ─── Connection lifecycle ───────────────────────────────────────────────────
@@ -239,6 +257,10 @@ export class ChannelHub {
           members.delete(userId);
           if (members.size === 0) {
             this.tournamentSubs.delete(tournamentId);
+            this.tournamentRoomEpochs.set(
+              tournamentId,
+              (this.tournamentRoomEpochs.get(tournamentId) ?? 0) + 1
+            );
           }
         }
       }
@@ -310,6 +332,11 @@ export class ChannelHub {
     const wasMember = members.delete(userId);
     if (members.size === 0) {
       this.clubSubs.delete(normalizedClubId);
+      const pendingPresence = this.presenceCoalesceWindows.get(normalizedClubId);
+      if (pendingPresence) {
+        clearTimeout(pendingPresence.timer);
+        this.presenceCoalesceWindows.delete(normalizedClubId);
+      }
     }
 
     const presenceMap = this.presence.get(normalizedClubId);
@@ -336,8 +363,22 @@ export class ChannelHub {
     this.fanOut(members, leaveMsg);
   }
 
+  private hasOpenSubscriberSocket(userIds: Iterable<string>): boolean {
+    for (const uid of userIds) {
+      const set = this.connections.get(uid);
+      if (!set) continue;
+      for (const ws of set) {
+        if (ws.readyState === 1 /* ws.OPEN */) return true;
+      }
+    }
+    return false;
+  }
+
   /**
    * Update the presence status for a user in a club and fan out a sync.
+   * Short-circuits `CLUB_PRESENCE_UPDATE` array/JSON construction when the club
+   * room has 0 open subscriber sockets, and coalesces rapid prime-time bursts per
+   * `clubId` with leading-edge immediate emit + `250 ms` (`unref()`'d) trailing emit.
    */
   updatePresence(
     userId: string,
@@ -360,6 +401,17 @@ export class ChannelHub {
     };
     presenceMap.set(userId, entry);
 
+    if (!this.hasOpenSubscriberSocket(members)) {
+      return;
+    }
+
+    const existingWindow = this.presenceCoalesceWindows.get(normalizedClubId);
+    if (existingWindow) {
+      existingWindow.dirty = true;
+      existingWindow.latestChanged = entry;
+      return;
+    }
+
     const allMembers = Array.from(presenceMap.values());
     const syncMsg: ClubPresenceUpdateMsg = {
       type: 'CLUB_PRESENCE_UPDATE',
@@ -369,6 +421,28 @@ export class ChannelHub {
       changed: entry,
     };
     this.broadcastToClub(normalizedClubId, syncMsg);
+
+    const timer = setTimeout(() => {
+      const win = this.presenceCoalesceWindows.get(normalizedClubId);
+      this.presenceCoalesceWindows.delete(normalizedClubId);
+      if (!win || !win.dirty) return;
+      const liveMembers = this.clubSubs.get(normalizedClubId);
+      const livePresence = this.presence.get(normalizedClubId);
+      if (!liveMembers || !livePresence || !this.hasOpenSubscriberSocket(liveMembers)) return;
+      this.broadcastToClub(normalizedClubId, {
+        type: 'CLUB_PRESENCE_UPDATE',
+        clubId: normalizedClubId,
+        members: Array.from(livePresence.values()),
+        event: 'sync',
+        changed: win.latestChanged,
+      });
+    }, ChannelHub.PRESENCE_COALESCE_MS);
+    (timer as { unref?: () => void }).unref?.();
+    this.presenceCoalesceWindows.set(normalizedClubId, {
+      dirty: false,
+      latestChanged: undefined,
+      timer,
+    });
   }
 
   // ─── Tournament subscriptions ───────────────────────────────────────────────
@@ -396,6 +470,10 @@ export class ChannelHub {
       members.delete(userId);
       if (members.size === 0) {
         this.tournamentSubs.delete(normalizedId);
+        this.tournamentRoomEpochs.set(
+          normalizedId,
+          (this.tournamentRoomEpochs.get(normalizedId) ?? 0) + 1
+        );
       }
     }
     const userTournaments = this.userTournamentSubs.get(userId);
@@ -608,6 +686,10 @@ export class ChannelHub {
 
   tournamentSubscriberCount(tournamentId: string): number {
     return this.tournamentSubs.get(normalizeChannelId(tournamentId))?.size ?? 0;
+  }
+
+  tournamentRoomEpoch(tournamentId: string): number {
+    return this.tournamentRoomEpochs.get(normalizeChannelId(tournamentId)) ?? 0;
   }
 
   lobbySubscriberCount(): number {

@@ -18,7 +18,13 @@ vi.mock('../src/lib/supabase', () => ({
       const query: Record<string, unknown> = {
         then: (done: (v: unknown) => unknown) => Promise.resolve(rows[table]).then(done),
       };
-      for (const m of ['select', 'eq', 'limit', 'maybeSingle']) query[m] = () => query;
+      for (const m of ['select', 'limit', 'maybeSingle']) query[m] = () => query;
+      query.eq = (column: string, value: string) => {
+        if (column === 'status')
+          query.then = (done: (v: unknown) => unknown) =>
+            Promise.resolve(rows[`${table}:${value}`]).then(done);
+        return query;
+      };
       return query;
     },
     rpc: vi.fn(),
@@ -40,7 +46,7 @@ describe('the profile Referral panel', () => {
   beforeEach(() => {
     rows.profiles = { data: { player_number: '1033598' }, error: null };
     rows.referrals = { count: 12, error: null };
-    rows.referral_redemptions = { count: 0, error: null };
+    rows['referrals:completed'] = { count: 11, error: null };
     rows.diamond_transactions = { data: [{ amount: 500 }, { amount: 500 }], error: null };
   });
 
@@ -48,7 +54,7 @@ describe('the profile Referral panel', () => {
     expect(await referralService.getStats('u')).toEqual({
       code: '1033598',
       totalReferrals: 12,
-      milestoneReferrals: 0,
+      milestoneReferrals: 11,
       totalDiamondsEarned: 1000,
     });
   });

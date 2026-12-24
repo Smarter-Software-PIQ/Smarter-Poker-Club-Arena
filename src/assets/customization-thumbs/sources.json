@@ -139,6 +139,10 @@
     "source": "src/assets/tables/skin_carbon_red.png",
     "sha256": "de378a40390b673839a50c86b6655814d03ce0b2878dc4e5f70f046dce1678e1"
   },
+  "src/assets/customization-thumbs/tables/skin_classic_black.webp": {
+    "source": "src/assets/tables/skin_classic_black.png",
+    "sha256": "b41eb9d4bfe133065b38aff11351dc5eed142353a344f81c2fe6423618a68b55"
+  },
   "src/assets/customization-thumbs/tables/skin_classic_green.webp": {
     "source": "src/assets/tables/skin_classic_green.png",
     "sha256": "13fb9657186e1f1d58f266495d0dc1c624e1e8cbb890d65f07e354e370895c14"

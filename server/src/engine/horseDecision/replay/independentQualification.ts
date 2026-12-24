@@ -78,6 +78,7 @@ type GameState = {
   contestablePot?: number;
   dealerSeat?: number;
   dealtSeatIds?: number[];
+  blindSeats?: { smallBlind: number | null; bigBlind: number } | null;
   actionHistory?: HistoryAction[];
   straddleActive?: boolean;
   allInOrFold?: boolean;
@@ -322,21 +323,49 @@ function clockwiseOrder(dealerSeat: number, seats: number[]): number[] {
   return order;
 }
 
+/** The big blind of a hand whose small blind nobody posted, where the recorded decision read the posts
+ * (horseSeatRolesComeFromThePostedBlinds); undefined in every other hand. Written apart from the engine's own ring. */
+function loneBigBlind(
+  gs: GameState,
+  opts: Record<string, unknown> | null | undefined
+): number | undefined {
+  if (opts?.horseSeatRolesComeFromThePostedBlinds !== true) return undefined;
+  const blinds = gs.blindSeats;
+  return blinds && blinds.smallBlind === null ? blinds.bigBlind : undefined;
+}
+
+/** The ring with the missing small blind's slot (0) kept at its head; null when `lone` does not apply. */
+function ringAfterLoneBigBlind(seats: number[], lone: number | undefined): number[] | null {
+  if (lone === undefined || seats.length < 3 || !seats.includes(lone)) return null;
+  return [
+    0,
+    lone,
+    ...seats.filter((s) => s > lone).sort((a, b) => a - b),
+    ...seats.filter((s) => s < lone).sort((a, b) => a - b),
+  ];
+}
+
 export function independentTournamentPosition(
   heroSeat: number,
   dealerSeat: number | undefined,
-  seats: number[]
+  seats: number[],
+  lone?: number
 ): string {
   if (dealerSeat === undefined || !seats.includes(heroSeat) || seats.length < 2) return 'MP';
   if (seats.length === 2) return heroSeat === dealerSeat ? 'SB' : 'BB';
-  const order = clockwiseOrder(dealerSeat, seats);
+  const order = ringAfterLoneBigBlind(seats, lone) ?? clockwiseOrder(dealerSeat, seats);
   const ring = POSITIONS_BY_SIZE[clamp(order.length, PLAYERS_MIN, PLAYERS_MAX)];
   return ring[order.indexOf(heroSeat)] ?? 'MP';
 }
 
 /** The chart consult's coarse position (sb/bb/early/middle/late); null when the
  * legacy ring cannot be named from public facts. */
-function chartPosition(heroSeat: number, gs: GameState, v13: boolean): string | null {
+function chartPosition(
+  heroSeat: number,
+  gs: GameState,
+  v13: boolean,
+  lone?: number
+): string | null {
   const hasCensus = gs.dealtSeatIds !== undefined;
   const allDealt = hasCensus || gs.tournament !== undefined;
   if (v13 && !allDealt) return null;
@@ -348,14 +377,7 @@ function chartPosition(heroSeat: number, gs: GameState, v13: boolean): string | 
     .map((p) => p.seat)
     .sort((a, b) => a - b);
   if (gs.dealerSeat === undefined || inHand.length < 2) return 'middle';
-  const order: number[] = [];
-  let cursor = gs.dealerSeat;
-  for (let i = 0; i < inHand.length; i++) {
-    const next = inHand.find((s) => s > cursor) ?? inHand[0];
-    order.push(next);
-    cursor = next;
-    if (order.length > 1 && next === order[0]) break;
-  }
+  const order = ringAfterLoneBigBlind(inHand, lone) ?? clockwiseOrder(gs.dealerSeat, inHand);
   const index = order.indexOf(heroSeat);
   const n = order.length;
   if (index === -1) return 'middle';
@@ -621,9 +643,10 @@ export function qualifyHorseDecisionIndependently(
   else {
     const t = gs.tournament;
     const m = t.m!;
-    const heroPosition = independentTournamentPosition(hero.seat, gs.dealerSeat, seats);
+    const lone = loneBigBlind(gs, opts);
+    const heroPosition = independentTournamentPosition(hero.seat, gs.dealerSeat, seats, lone);
     const raiserPosition =
-      line.last >= 0 ? independentTournamentPosition(line.last, gs.dealerSeat, seats) : null;
+      line.last >= 0 ? independentTournamentPosition(line.last, gs.dealerSeat, seats, lone) : null;
     const opponent =
       line.last >= 0
         ? gs.players.find(
@@ -672,7 +695,8 @@ export function qualifyHorseDecisionIndependently(
         line.first === hero.seat,
     });
     const family = omaha ? 'omaha' : !short && holes === 2 && !fixed ? 'nlh' : 'other';
-    const tableSize = t.playersAtTable ?? seats.length;
+    const tableSize =
+      ringAfterLoneBigBlind(seats, lone)?.length ?? t.playersAtTable ?? seats.length;
     const anteType =
       t.anteType ??
       (gs.bigBlindAnte === true ? 'big_blind' : (gs.ante ?? 0) > 0 ? 'per_player' : 'none');
@@ -760,7 +784,7 @@ export function qualifyHorseDecisionIndependently(
         !fixed &&
         gs.straddleActive !== true;
       if (chartsOn) {
-        const position = chartPosition(hero.seat, gs, opts?.v13 !== false);
+        const position = chartPosition(hero.seat, gs, opts?.v13 !== false, loneBigBlind(gs, opts));
         const depth = (hero.stack + hero.bet) / bb;
         if (
           line.raises === 0 &&
@@ -774,7 +798,9 @@ export function qualifyHorseDecisionIndependently(
         )
           admissible.push('chart_open_jam');
         const raiserPosition =
-          line.last >= 0 ? chartPosition(line.last, gs, opts?.v13 !== false) : null;
+          line.last >= 0
+            ? chartPosition(line.last, gs, opts?.v13 !== false, loneBigBlind(gs, opts))
+            : null;
         const opponents = gs.players.filter(
           (x) =>
             !x.is_folded &&

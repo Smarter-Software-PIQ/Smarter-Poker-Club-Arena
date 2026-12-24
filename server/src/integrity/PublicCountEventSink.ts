@@ -25,6 +25,7 @@
  */
 import { engineRuntimeSettings } from '../engine/runtimeSettings/index.js';
 import { playerHudRollout, type PlayerHudRollout } from '../services/playerHud/PlayerHudRollout.js';
+import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
 import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 import { PUBLIC_COUNT_NOT_JUDGED, PUBLIC_COUNT_REASON_PREFIX } from './PublicCountReview.js';
 import { toAntiCheatEvent, type AntiCheatEventInsert, type IntegrityFlag } from './types.js';
@@ -179,20 +180,22 @@ export class PublicCountEventSink implements PublicCountEventSinkPort {
       );
     }
     const { supabase } = await import('../services/supabase.js');
-    return bindToProcessRoot(async (row: AntiCheatEventInsert, signal: AbortSignal) => {
-      const { error } = await supabase
-        .from('anti_cheat_events')
-        .insert({
-          event_type: row.event_type,
-          player_id: row.player_id,
-          club_id: row.club_id,
-          table_id: row.table_id,
-          details: row.details,
-          triggered_by: row.triggered_by,
-        })
-        .abortSignal(signal);
-      return { error };
-    });
+    return bindToProcessRoot(async (row: AntiCheatEventInsert, signal: AbortSignal) =>
+      runInBackgroundDbLane('integrity_feed', async () => {
+        const { error } = await supabase
+          .from('anti_cheat_events')
+          .insert({
+            event_type: row.event_type,
+            player_id: row.player_id,
+            club_id: row.club_id,
+            table_id: row.table_id,
+            details: row.details,
+            triggered_by: row.triggered_by,
+          })
+          .abortSignal(signal);
+        return { error };
+      })
+    );
   }
 
   /**

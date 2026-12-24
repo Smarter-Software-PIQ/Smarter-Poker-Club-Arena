@@ -86,9 +86,15 @@ export interface MetricsExporter {
  * `values` need not be pre-sorted. q<=0 returns the minimum.
  */
 export function percentile(values: number[], q: number): number {
-  const n = values.length;
+  return percentileOfSorted(
+    [...values].sort((a, b) => a - b),
+    q
+  );
+}
+
+function percentileOfSorted(sorted: readonly number[], q: number): number {
+  const n = sorted.length;
   if (n === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
   if (q <= 0) return sorted[0];
   if (q >= 1) return sorted[n - 1];
   const rank = Math.ceil(q * n);
@@ -259,20 +265,38 @@ export class Histogram {
   }
 
   snapshot(): HistogramSnapshot[] {
-    return [...this.series.values()].map((s) => ({
-      name: this.name,
-      labels: s.labels,
-      count: s.count,
-      sum: s.sum,
-      min: s.count > 0 ? s.min : 0,
-      max: s.count > 0 ? s.max : 0,
-      mean: s.count > 0 ? s.sum / s.count : 0,
-      p50: percentile(s.samples, 0.5),
-      p90: percentile(s.samples, 0.9),
-      p95: percentile(s.samples, 0.95),
-      p99: percentile(s.samples, 0.99),
-      buckets: this.buckets.map((le, i) => ({ le, count: s.bucketCounts[i] })),
-    }));
+    return [...this.series.values()].map((s) => {
+      const sorted = [...s.samples].sort((a, b) => a - b);
+      return {
+        name: this.name,
+        labels: s.labels,
+        count: s.count,
+        sum: s.sum,
+        min: s.count > 0 ? s.min : 0,
+        max: s.count > 0 ? s.max : 0,
+        mean: s.count > 0 ? s.sum / s.count : 0,
+        p50: percentileOfSorted(sorted, 0.5),
+        p90: percentileOfSorted(sorted, 0.9),
+        p95: percentileOfSorted(sorted, 0.95),
+        p99: percentileOfSorted(sorted, 0.99),
+        buckets: this.buckets.map((le, i) => ({ le, count: s.bucketCounts[i] })),
+      };
+    });
+  }
+
+  /**
+   * What the Prometheus text format carries: labels, cumulative buckets, sum
+   * and count. It has no percentiles, so a scrape must never compute them:
+   * until 2026-12-22 every scrape sorted up to 4,096 retained samples four
+   * times per series on the thread that deals every hand, and discarded them.
+   */
+  exposition(): ReadonlyArray<{
+    readonly labels: LabelValues;
+    readonly count: number;
+    readonly sum: number;
+    readonly bucketCounts: readonly number[];
+  }> {
+    return [...this.series.values()];
   }
 }
 
@@ -340,12 +364,11 @@ export class MetricsRegistry {
     for (const h of this.histograms.values()) {
       if (h.help) lines.push(`# HELP ${h.name} ${h.help}`);
       lines.push(`# TYPE ${h.name} histogram`);
-      for (const s of h.snapshot()) {
-        let cumulative = 0;
-        for (const b of s.buckets) {
-          cumulative = b.count; // bucketCounts are already cumulative (value <= le)
-          const leLabels = { ...s.labels, le: String(b.le) };
-          lines.push(`${h.name}_bucket${renderLabels(leLabels)} ${cumulative}`);
+      for (const s of h.exposition()) {
+        for (let i = 0; i < h.buckets.length; i++) {
+          // bucketCounts are already cumulative (value <= le)
+          const leLabels = { ...s.labels, le: String(h.buckets[i]) };
+          lines.push(`${h.name}_bucket${renderLabels(leLabels)} ${s.bucketCounts[i]}`);
         }
         const infLabels = { ...s.labels, le: '+Inf' };
         lines.push(`${h.name}_bucket${renderLabels(infLabels)} ${s.count}`);

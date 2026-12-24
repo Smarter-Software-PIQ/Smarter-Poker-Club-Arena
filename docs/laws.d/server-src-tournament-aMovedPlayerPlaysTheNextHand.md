@@ -1,0 +1,3 @@
+# server/src/tournament/aMovedPlayerPlaysTheNextHand.law.test.ts
+
+A tournament arrival that lands before a deal is in that deal (last look, at most twice a hand; an older pre-warmed roster is thrown away), a table waits up to 600 ms a hand for a player already in transit, a break is planned while its last hand is being shown and begins one database round trip after the park, every destination is told before the first player is moved, and a rebuy never holds a table that parked to break past its short ceiling. Runs a break against a 200 ms database on a simulated clock and fails when it needs more round trips.

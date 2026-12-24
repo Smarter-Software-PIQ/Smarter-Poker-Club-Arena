@@ -12,9 +12,14 @@
 
 import { supabase } from '../lib/supabase';
 import { invalidateOwnProfileCache } from '../lib/ownProfile';
-import { resolveVipStatus, type VipStatus } from '../utils/vipStatus';
+import type { VipStatus } from '../utils/vipStatus';
+import { readVipEntitlement, type VipEntitlement, type VipMeteredFeature } from './vipEntitlement';
 import { retryAsync } from '../utils/retryAsync';
 import { reportError } from '../utils/errorReporter';
+import {
+  VIP_MONTHLY_ALLOWANCE_BY_FEATURE,
+  VIP_MONTHLY_TIME_BANKS,
+} from '../constants/vipMonthlyAllowances';
 import {
   clearSessionPurchaseRequestId,
   readOrCreateSessionPurchaseRequestId,
@@ -50,7 +55,10 @@ export function normalizeVIPPurchaseError(value: unknown): string {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export interface VIPStatus {
+  /** A paid or Lifetime membership. */
   isVIP: boolean;
+  /** The VIP table features are open: a member, the free first week or a pass. */
+  entitled: boolean;
   /**
    * Which membership, resolved by `utils/vipStatus`. There are exactly two,
    * plus none - Dan 2026-09-04: "THERE IS NO SUCH THING AS 'PLATINUM VIP' BTW.
@@ -141,19 +149,26 @@ const LIFETIME_INCLUDED_FEATURES = new Set<VIPFeature>([
  *                            that reports it. It is not a VIP benefit and the
  *                            number was not 3.
  *
- * What is left, and where each one is actually enforced:
+ * What is left, and where each one is actually enforced. THE NUMBERS ARE NOT
+ * WRITTEN HERE ANY MORE (2026-12-22): they come from
+ * src/constants/vipMonthlyAllowances.ts, the client's copy of the database
+ * function fn_vip_monthly_allowances(), which every function below reads.
  *
- *   rabbitHunts 100/mo   fn_consume_rabbit_hunt (v_vip_monthly_cap = 100),
- *                        server-authoritative, charges 5 diamonds from the
- *                        101st. Dan 2026-08-25.
- *   timeBankSeconds 120  fn_time_bank_allowance returns 120 minus the month's
- *                        use, and the engine seeds the bank from it.
- *   emojis 1200/mo       counted by fn_increment_vip_usage under 'emoji_pack'.
- *   tags 1000/mo         counted by fn_increment_vip_usage under 'tag_pack'.
- *   throwables 500/mo    fn_use_throwable counts this calendar month's rows in
- *                        `throw_usage` and only charges the 1-diamond price
- *                        from the 501st. RESTORED 2026-09-05: I removed this
- *                        line the same morning on the strength of
+ *   rabbitHunts          fn_consume_rabbit_hunt_v2, server-authoritative; a
+ *                        hunt past the allowance costs 5 diamonds. Raised
+ *                        from 100 to 500 by the owner on 2026-12-22.
+ *   timeBankSeconds      fn_time_bank_allowance_v2 returns the allowance minus
+ *                        the month's use, and the engine seeds the bank from
+ *                        it. Raised from 120 seconds to 200 time banks of 20
+ *                        seconds (4,000 seconds) on 2026-12-22. `timeBanks` is
+ *                        the same allowance counted in time banks, which is
+ *                        how it is shown to players.
+ *   emojis               counted by fn_increment_vip_usage under 'emoji_pack'.
+ *   tags                 counted by fn_increment_vip_usage under 'tag_pack'.
+ *   throwables           fn_use_throwable_v2 counts this calendar month's rows
+ *                        in `throw_usage` and only charges the 1-diamond price
+ *                        past the allowance. RESTORED 2026-09-05: I removed
+ *                        this line the same morning on the strength of
  *                        `feature_pricing.throwable.vip_tiers_included` being
  *                        empty. That column is read by NOTHING - the
  *                        enforcement is the function, and it was there all
@@ -166,11 +181,12 @@ const LIFETIME_INCLUDED_FEATURES = new Set<VIPFeature>([
  * any ordinary VIP cap.
  */
 export const VIP_MONTHLY_ALLOWANCES = {
-  rabbitHunts: 100,
-  timeBankSeconds: 120,
-  emojis: 1200,
-  tags: 1000,
-  throwables: 500,
+  rabbitHunts: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.rabbit_hunt,
+  timeBankSeconds: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.time_bank_seconds,
+  timeBanks: VIP_MONTHLY_TIME_BANKS,
+  emojis: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.emoji_pack,
+  tags: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.tag_pack,
+  throwables: VIP_MONTHLY_ALLOWANCE_BY_FEATURE.throwable,
   showStackBB: true,
   offlineProtection: true,
   autoTimeBank: true,
@@ -241,8 +257,10 @@ export const FEATURE_PRICING: Record<VIPFeature, FeaturePrice> = {
   throwable: { cost: 1, usageType: 'per_use', description: 'Throw Item At Table' },
   theme_unlock: { cost: 25, usageType: 'permanent', description: 'Unlock Table Theme' },
   club_creation: { cost: 100, usageType: 'permanent', description: 'Create Club' },
-  emoji_pack: { cost: 1, usageType: 'permanent', description: 'Unlock 50 Emojis' },
-  tag_pack: { cost: 1, usageType: 'permanent', description: 'Player Tag' },
+  /* 200 each since 2026-12-22 (migration 20261223045248). Both were 1 Diamond,
+     the January seed price, for a permanent unlock. */
+  emoji_pack: { cost: 200, usageType: 'permanent', description: 'Unlock 50 Emojis' },
+  tag_pack: { cost: 200, usageType: 'permanent', description: 'Player Tag' },
 };
 
 /**
@@ -342,93 +360,52 @@ export function __resetFeaturePricingCache(): void {
   pricingLoadedAt = 0;
 }
 
+/** The features of this service that the free first week and a pass open. */
+const ENTITLED_FEATURES = new Set<VIPFeature>([
+  'rabbit_hunt',
+  'show_stack_bb',
+  'offline_protection',
+  'auto_time_bank',
+  'time_bank_seconds',
+  'throwable',
+]);
+
+/** Only the time bank is refused here when spent; the rest are metered where they are used. */
+const hasQuotaLeft = (limits: VIPMonthlyLimits, feature: VIPFeature): boolean =>
+  feature !== 'time_bank_seconds' || limits.timeBankSeconds.used < limits.timeBankSeconds.limit;
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // SERVICE CLASS
 // ═══════════════════════════════════════════════════════════════════════════════
 
 class VIPServiceClass {
   /**
-   * Is this player a VIP, and which kind.
+   * What the signed-in player is and what they have left.
    *
-   * 2026-09-05: this selected `is_vip, vip_expires_at` and derived the answer
-   * itself, so a LIFETIME member whose `vip_expires_at` was ever set into the
-   * past would have been read as expired - the whole point of a lifetime
-   * membership is that the date does not decide. Production stores the sentinel
-   * 2099-12-31 on 692 of those rows and NULL on 329, so nobody was harmed; the
-   * resolver removes the possibility rather than the coincidence.
+   * `isVIP` and `status` are MEMBERSHIP: VIP, Lifetime VIP or none. `entitled`
+   * is whether the VIP table features are open, which the free first week and a
+   * pass also do. Both come from the one server answer (services/vipEntitlement).
    *
-   * `resolveVipStatus` is the ONE place that answers this question
-   * (tests/vip-is-not-a-ladder.law.test.ts).
+   * A FAILED READ IS NOT A DOWNGRADE (2026-08-28). No answer throws, so the
+   * caller keeps what it already knew instead of acting on a fiction; "not VIP,
+   * zero allowance" is only ever something the server said.
    */
   async checkVIPStatus(userId: string): Promise<VIPStatus> {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('is_vip, vip_tier, vip_expires_at')
-      .eq('id', userId)
-      .maybeSingle();
-
-    /**
-     * A FAILED READ IS NOT A DOWNGRADE (2026-08-28).
-     *
-     * `error` and `!data` were collapsed into one answer: "not VIP, zero
-     * allowance". One transient network blip or RLS hiccup therefore stripped
-     * a PAYING member of the rabbit hunts, time-bank seconds, emojis and tags
-     * they bought — silently, with no retry.
-     *
-     * This repo has already ruled against this exact shape twice, in comments
-     * that are still in the tree: `WalletService.getPlayerBalance` was deleted
-     * for it ("a read that never happened is not a balance of zero"), and
-     * `useWalletStore.loadDiamonds` refuses to zero a cached count for the
-     * same reason. Nothing made VIP the exception.
-     *
-     * `!data` is a real answer — the profile row says this user is not VIP.
-     * `error` is the ABSENCE of an answer, so it throws, and the caller keeps
-     * whatever it already knew rather than acting on a fiction.
-     */
-    if (error) {
-      throw new Error(`VIP status unreadable: ${error.message || 'query failed'}`);
-    }
-    if (!data) {
-      return {
-        isVIP: false,
-        status: 'none',
-        expiresAt: null,
-        monthlyLimits: this.getEmptyLimits(),
-      };
-    }
-
-    const vipStatus = resolveVipStatus(data);
-    const isVIP = vipStatus !== 'none';
-
-    if (!isVIP) {
-      return {
-        isVIP: false,
-        status: 'none',
-        expiresAt: null,
-        monthlyLimits: this.getEmptyLimits(),
-      };
-    }
-
-    // Get monthly usage for VIP user
-    const limits = await this.getMonthlyUsage(userId);
-
+    const entitlement = await readVipEntitlement(userId, { fresh: true });
+    const status: VipStatus = !entitlement.isMember
+      ? 'none'
+      : entitlement.state === 'lifetime'
+        ? 'lifetime'
+        : 'vip';
     return {
-      isVIP: true,
-      // A lifetime membership has no expiry to show, whatever sentinel date the
-      // row happens to carry.
-      status: vipStatus,
+      isVIP: status !== 'none',
+      entitled: entitlement.state !== 'none',
+      status,
+      // A lifetime membership does not expire, so it has no date to show.
       expiresAt:
-        vipStatus === 'lifetime' || !data.vip_expires_at ? null : new Date(data.vip_expires_at),
-      monthlyLimits: limits,
+        status === 'vip' && entitlement.endsAt !== null ? new Date(entitlement.endsAt) : null,
+      monthlyLimits: await this.getLimits(userId, entitlement),
     };
-  }
-
-  /**
-   * Check if user is VIP (simple boolean check)
-   */
-  async isVIP(userId: string): Promise<boolean> {
-    const status = await this.checkVIPStatus(userId);
-    return status.isVIP;
   }
 
   /**
@@ -458,18 +435,17 @@ class VIPServiceClass {
       };
     }
 
-    if (status.isVIP) {
-      // VIP user - check if they have remaining quota
-      const hasQuota = await this.checkVIPQuota(userId, feature);
-
-      if (hasQuota) {
-        return { hasAccess: true, isVIP: true, isLifetime: false, needsPurchase: false };
+    // Members have every feature here; the free week and a pass have the ones
+    // the server lists. Emoji and tag packs are not among them.
+    if (status.isVIP || (status.entitled && ENTITLED_FEATURES.has(feature))) {
+      if (hasQuotaLeft(status.monthlyLimits, feature)) {
+        return { hasAccess: true, isVIP: status.isVIP, isLifetime: false, needsPurchase: false };
       }
 
-      // VIP but out of quota - can top up with diamonds
+      // Out of quota - can top up with diamonds
       return {
         hasAccess: false,
-        isVIP: true,
+        isVIP: status.isVIP,
         isLifetime: false,
         needsPurchase: true,
         diamondCost: pricing.cost,
@@ -592,69 +568,39 @@ class VIPServiceClass {
   }
 
   /**
-   * Get current monthly usage for VIP user
+   * What each allowance gives and what is used of it. Rabbit hunts, time bank
+   * seconds and throwables come with the entitlement, counted on whatever they
+   * are counted on (the month, the free week, a pass). Emojis and tags are a
+   * member's own monthly rows.
    */
-  private async getMonthlyUsage(userId: string): Promise<VIPMonthlyLimits> {
-    try {
-      // vip_feature_usage_monthly is the month-scoped per-feature ledger,
-      // written atomically by fn_increment_vip_usage (2026-08-17). Before it
-      // existed this method deliberately read nothing, so VIP quotas never
-      // depleted and the diamond top-up path could never trigger.
+  private async getLimits(userId: string, entitlement: VipEntitlement): Promise<VIPMonthlyLimits> {
+    if (entitlement.state === 'none') return this.getEmptyLimits();
+    const metered = (feature: VipMeteredFeature, member: number) => {
+      const a = entitlement.allowances[feature];
+      return { used: a?.used ?? 0, limit: a?.unlimited ? member : (a?.allowance ?? 0) };
+    };
+    const usage: Record<string, number> = {};
+    if (entitlement.isMember) {
       const month = new Date().toISOString().slice(0, 7); // 'YYYY-MM' UTC
       const { data, error } = await supabase
         .from('vip_feature_usage_monthly')
         .select('feature, usage_count')
         .eq('user_id', userId)
         .eq('month', month);
-      if (error) console.warn('[VIPService] getMonthlyUsage error:', error.message);
-
-      const usage: Record<string, number> = {};
-      for (const row of data || []) {
-        usage[(row as any).feature] = (row as any).usage_count || 0;
-      }
-
-      /* fn_use_throwable meters against `throw_usage` by calendar month, not
-         against vip_feature_usage_monthly, so it takes its own count. */
-      let throwsUsed = 0;
-      const monthStart = new Date(
-        Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)
-      );
-      const { count: throwCount, error: throwErr } = await supabase
-        .from('throw_usage')
-        .select('*', { count: 'exact', head: true })
-        .eq('user_id', userId)
-        .gte('created_at', monthStart.toISOString());
-      if (throwErr) {
-        console.warn('[VIPService] throw_usage count error:', throwErr.message);
-      } else {
-        throwsUsed = throwCount || 0;
-      }
-
-      return {
-        rabbitHunts: { used: usage['rabbit_hunt'] || 0, limit: VIP_MONTHLY_ALLOWANCES.rabbitHunts },
-        timeBankSeconds: {
-          used: usage['time_bank_seconds'] || 0,
-          limit: VIP_MONTHLY_ALLOWANCES.timeBankSeconds,
-        },
-        /* WH issue #771 item 3 (2026-08-27): these read usage under 'emojis'
-           and 'tags' while fn_increment_vip_usage writes the VIPFeature keys
-           'emoji_pack' and 'tag_pack' — so the two counters could NEVER
-           match and the 1,200-emoji / 1,000-tag allowances were never
-           enforced in either direction. The reader now uses the keys the
-           writer writes, which is the whole fix: the quota machinery agrees
-           with itself, and the moment the VIP page re-advertises the lines
-           the enforcement is already real. */
-        emojis: { used: usage['emoji_pack'] || 0, limit: VIP_MONTHLY_ALLOWANCES.emojis },
-        tags: { used: usage['tag_pack'] || 0, limit: VIP_MONTHLY_ALLOWANCES.tags },
-        /* Counted from throw_usage, which is where fn_use_throwable writes and
-           reads it. A failed count is reported as 0 used rather than 0 allowed:
-           a read that did not happen is not an exhausted allowance. */
-        throwables: { used: throwsUsed, limit: VIP_MONTHLY_ALLOWANCES.throwables },
-      };
-    } catch (err) {
-      console.warn('[VIPService] getMonthlyUsage unexpected error:', err);
-      return this.getEmptyLimits();
+      if (error) console.warn('[VIPService] monthly usage error:', error.message);
+      for (const row of data || []) usage[(row as any).feature] = (row as any).usage_count || 0;
     }
+    const member = (limit: number) => (entitlement.isMember ? limit : 0);
+    return {
+      rabbitHunts: metered('rabbit_hunt', VIP_MONTHLY_ALLOWANCES.rabbitHunts),
+      timeBankSeconds: metered('time_bank_seconds', VIP_MONTHLY_ALLOWANCES.timeBankSeconds),
+      throwables: metered('throwable', VIP_MONTHLY_ALLOWANCES.throwables),
+      /* The keys fn_increment_vip_usage writes ('emoji_pack', 'tag_pack'), not
+         'emojis' and 'tags': reading other names made both counters read 0 for
+         ever (WH issue #771 item 3, 2026-08-27). */
+      emojis: { used: usage['emoji_pack'] || 0, limit: member(VIP_MONTHLY_ALLOWANCES.emojis) },
+      tags: { used: usage['tag_pack'] || 0, limit: member(VIP_MONTHLY_ALLOWANCES.tags) },
+    };
   }
 
   private getEmptyLimits(): VIPMonthlyLimits {
@@ -665,28 +611,6 @@ class VIPServiceClass {
       tags: { used: 0, limit: 0 },
       throwables: { used: 0, limit: 0 },
     };
-  }
-
-  /**
-   * Check if VIP user has remaining quota for feature
-   */
-  private async checkVIPQuota(userId: string, feature: VIPFeature): Promise<boolean> {
-    // These session features are included for ordinary VIP. Its gameplay
-    // consumables remain finite here; the exact Lifetime bypass is resolved
-    // before this method is reached, while the authoritative decision still
-    // lives in each server function.
-    if (['show_stack_bb', 'offline_protection', 'auto_time_bank'].includes(feature)) {
-      return true;
-    }
-
-    const limits = await this.getMonthlyUsage(userId);
-
-    switch (feature) {
-      case 'time_bank_seconds':
-        return limits.timeBankSeconds.used < limits.timeBankSeconds.limit;
-      default:
-        return true;
-    }
   }
 
   /**

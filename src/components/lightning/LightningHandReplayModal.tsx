@@ -6,8 +6,9 @@
  * is read-only: it shows the cards the player was entitled to see, nothing
  * more, because it is the same component with the same rules.
  */
-import { Suspense } from 'react';
+import { Suspense, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import LightningCloseX from './LightningCloseX';
 import './LightningSession.css';
@@ -21,6 +22,18 @@ export default function LightningHandReplayModal({
   handHistoryId: string;
   onClose: () => void;
 }) {
+  const dialogRef = useFocusTrap<HTMLDivElement>(true);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
   const body = (
     <div
       className="lightning-sheet__overlay lightning-sheet__overlay--replay"
@@ -28,6 +41,7 @@ export default function LightningHandReplayModal({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         className="lightning-sheet lightning-sheet--replay"
         role="dialog"
         aria-modal="true"

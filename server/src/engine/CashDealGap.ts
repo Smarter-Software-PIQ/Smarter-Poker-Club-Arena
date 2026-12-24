@@ -73,27 +73,57 @@ function stats(gaps: number[]): CashDealGapStats {
 
 export class CashDealGapRecorder {
   private samples: CashDealGapSample[] = [];
+  private mutationGen = 0;
+  private cachedSnapshot: {
+    gen: number;
+    nowMs: number;
+    secondBucket: number;
+    value: CashDealGapSnapshot;
+  } | null = null;
 
   record(sample: CashDealGapSample): void {
     if (!Number.isFinite(sample.gapMs) || sample.gapMs < 0) return;
     this.samples.push(sample);
     if (this.samples.length > MAX_SAMPLES)
       this.samples.splice(0, this.samples.length - MAX_SAMPLES);
+    this.mutationGen++;
+  }
+
+  private static cloneSnapshot(src: CashDealGapSnapshot): CashDealGapSnapshot {
+    const byTable: Record<string, CashDealGapStats> = {};
+    for (const [k, v] of Object.entries(src.byTable)) byTable[k] = { ...v };
+    return {
+      ...src,
+      byTable,
+      slowest: src.slowest.map((s) => ({ ...s })),
+    };
   }
 
   snapshot(now: number = Date.now()): CashDealGapSnapshot {
+    const secondBucket = Math.floor(now / 1000);
+    if (
+      this.cachedSnapshot !== null &&
+      this.cachedSnapshot.gen === this.mutationGen &&
+      now >= this.cachedSnapshot.nowMs &&
+      secondBucket === this.cachedSnapshot.secondBucket
+    ) {
+      return CashDealGapRecorder.cloneSnapshot(this.cachedSnapshot.value);
+    }
     const cutoff = now - WINDOW_MS;
     this.samples = this.samples.filter((s) => s.at >= cutoff);
     const perTable = new Map<string, number[]>();
-    for (const s of this.samples) {
-      const arr = perTable.get(s.tableId) ?? [];
-      arr.push(s.gapMs);
-      perTable.set(s.tableId, arr);
+    const allGaps = new Array<number>(this.samples.length);
+    for (let i = 0; i < this.samples.length; i++) {
+      const s = this.samples[i]!;
+      allGaps[i] = s.gapMs;
+      const arr = perTable.get(s.tableId);
+      if (arr) arr.push(s.gapMs);
+      else perTable.set(s.tableId, [s.gapMs]);
     }
     const byTable: Record<string, CashDealGapStats> = {};
     for (const [tableId, gaps] of perTable) byTable[tableId] = stats(gaps);
-    return {
-      ...stats(this.samples.map((s) => s.gapMs)),
+    const computed: CashDealGapSnapshot = {
+      ...stats(allGaps),
       limitMs: CASH_NEXT_HAND_LIMIT_MS,
       windowMs: WINDOW_MS,
       byTable,
@@ -103,6 +133,13 @@ export class CashDealGapRecorder {
         .slice(0, 10)
         .map((s) => ({ ...s })),
     };
+    this.cachedSnapshot = {
+      gen: this.mutationGen,
+      nowMs: now,
+      secondBucket,
+      value: computed,
+    };
+    return CashDealGapRecorder.cloneSnapshot(computed);
   }
 }
 
@@ -191,6 +228,17 @@ export class CashNextHandSpan {
     const last = this.bounds[this.bounds.length - 1];
     if (last.name === phase) return;
     this.bounds.push({ name: phase, at: Math.max(now, last.at) });
+  }
+
+  /**
+   * Explicitly mark this span as excluded for a structural tournament hold
+   * (such as a post-rest Hand-for-Hand gate inside `runOriginalController`)
+   * even after `restEnded` was stamped.
+   */
+  exclude(reason: string): void {
+    if (reason && this.excluded === null) {
+      this.excluded = reason;
+    }
   }
 
   /**

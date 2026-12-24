@@ -1,6 +1,6 @@
 # holdemTournamentAggressionIsPriced: Authority For The Live Switch
 
-**State: OFF.** Evidence NOT MET: default OFF (ships dark; read strictly `=== true`; staged in `OPTION_SHADOW_STAGE` for `nlh_tournament` flop/turn/river). Passed pre-registered offline league evaluation (`v57-tournament-aggression-priced`, grade #17) at `+1.053 +/- 0.374 bb/100` (`z = +2.814`), but real-card audited-decision replay is not yet recorded; registered in `supabase/migrations/20261206204502_horse_option_register_nlh_tourn_burls_parity.sql` and removed from `OPTION_SWITCH_REFUSED`.
+**State: OFF.** Evidence NOT MET: default OFF (ships dark; read strictly `=== true`; staged in `OPTION_SHADOW_STAGE` for `nlh_tournament` flop/turn/river). Passed pre-registered offline league evaluation (`v57-tournament-aggression-priced`, grade #17) at `+1.053 +/- 0.374 bb/100` (`z = +2.814`), but on the code of 2026-11-22, before its low-stack price changed; a real-hand reading on 2026-12-22 found that it does not do its job (below); registered in `supabase/migrations/20261206204502_horse_option_register_nlh_tourn_burls_parity.sql` and removed from `OPTION_SWITCH_REFUSED`.
 
 Owner orders it rests on: 2026-11-17 11:49 America/Chicago (verbatim): "a blanket rule shouldn't be allowed to effect a decision, they must all be done by math, gto, players hand or preceived range of hands as well as the opponents range of hand, equity, EV etc."; and of the same day, the size of a bet may only feed the range and the price. Built by the Horse Switch lane on 2026-11-22, Wave 10.1 (graded HEAD `d61bd7f824efa924f831044c627552cdc6feb30b`).
 
@@ -32,7 +32,21 @@ Arms: A `{ v57TournamentAggression: true, holdemTournamentAggressionIsPriced: tr
 
 ## Replay
 
-- Replay: NOT RUN (offline league grade #17 passed at +1.053 +/- 0.374 bb/100; real-card audited-decision replay pending switch-on qualification)
+- Replay: NOT RUN (never graded on the committed audited-decision scorer; the read-only replay of 2026-12-22 below says it must not be graded as it stands)
+
+## Real-Hand Reading 2026-12-22 (not a grade)
+
+19,302 Horse decisions with nothing to call and 7,498 facing a bet, in NLH tournament hands with a person, Dec 1 to Dec 21 (lane worker trnagg24), with what a live decision holds (per-Horse memory, the solver open-node store, the plan carried between streets, Horses' stored profiles; the inputs of #13971), twelve random streams a decision.
+
+- **It keeps the rolls.** `v57_barrel_intent_roll` is the plan for the NEXT street; the bet it is stamped on was decided elsewhere, and this option leaves that in place. Of 328 such bets into people in the week to Dec 21, 51 (all heads-up flops) were drawn from the solver store's bet frequency; the other 277 came from the brain's own c-bet, semi-bluff and pure-bluff rules, 185 of them by a roll. Of the 227 that production rolls, 216 are still rolled with it on (36 with `horsePostflopValueIsPricedPerCaller`).
+- **Its own betting bar still rises with opponents.** The price counts one caller's chips while the equity is against the whole field: turn, 0.6 pot behind, in position with the lead, it first bets at 0.350 equity heads-up and 0.445 three ways.
+- **It prices an all-in player as one who can fold.** 96 of the 119 multiway turn spots with one pair and at most 1.5 pots behind, a person live, had a player already all in. There it bets less than production (21% against 29%, change -7.9 +/- 2.8 points).
+- **Its barrels are not qualified.** Heads-up with no pair, the continuation price bets 85% of the turns and 93% of the rivers it reaches, with no blocker or range test; at the default priors it bets any two cards.
+- **Prize money is a multiplier.** `computeTournamentIcmLossMult` scales losses by a hand-set formula, and no call site passes the bounty discount.
+- **The league pass is on older code.** The low-stack price changed after it (2026-12-07, #12873), and the evidence folder named above is no longer on disk.
+- Chips: no gain shown. Where production itself draws, the option minus the live roll is +0.018 +/- 0.007 pot with a person live and -0.007 +/- 0.005 with Horses only.
+
+It stays OFF. The successor is specified in `docs/horse-root-causes.d/a-multiway-low-stack-bet-kept-a-heads-up-bar.md`.
 
 ## Receipts
 

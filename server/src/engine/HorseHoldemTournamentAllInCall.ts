@@ -41,6 +41,7 @@
  *   - a player still to act behind the Horse may overcall: with the top half
  *     of the range he would call the jam with, so the call is priced as a
  *     mixture: nobody behind wakes up, or the widest one behind overcalls.
+ *     PLAYERS BEHIND: one over-caller at most, at half his range (measured: too few; the priced successors read measured rates).
  * Ranges are ordered, where a width is used, by the Nash caller table's own
  * order (STRENGTH_ORDER: the depth up to which each class calls a jam).
  *

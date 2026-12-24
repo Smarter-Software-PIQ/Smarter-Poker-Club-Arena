@@ -103,11 +103,12 @@ export function invalidateClubScopeIdsCache(supabaseClient?: unknown, clubId?: s
     ? cacheByClient.get(supabaseClient)
     : fallbackNonObjectState;
   if (!state) return;
-  if (typeof clubId === 'string' && clubId.length > 0) {
-    const key = normalizeClubKey(clubId);
-    state.entries.delete(key);
-    state.inFlight.delete(key);
-    state.generation += 1;
+  if (clubId !== undefined) {
+    if (typeof clubId !== 'string') return;
+    const trimmed = normalizeClubKey(clubId);
+    if (trimmed.length === 0) return;
+    state.entries.delete(trimmed);
+    state.inFlight.delete(trimmed);
     return;
   }
   state.generation += 1;
@@ -161,8 +162,14 @@ export async function readClubScopeIdsCoalesced(
     };
   }
 
-  const requestGeneration = state.generation;
+  const startGeneration = state.generation;
   const requestEpoch = state.epoch;
+  const tracked: InFlightClubScopeRead = {
+    generation: startGeneration,
+    rpcRef,
+    promise: Promise.resolve({ data: null, error: null }),
+  };
+
   const pendingPromise: Promise<ClubScopeIdsRpcResponse> = (async () => {
     const raw = await bindToProcessRoot(() => Promise.resolve(fetcher()))();
     const error = raw?.error ?? null;
@@ -170,7 +177,8 @@ export async function readClubScopeIdsCoalesced(
       const ids = Object.freeze(raw.data.filter((id): id is string => typeof id === 'string'));
       if (
         ttlMs > 0 &&
-        state.generation === requestGeneration &&
+        state.generation === startGeneration &&
+        state.inFlight.get(key) === tracked &&
         state.epoch === requestEpoch &&
         state.rpcRef === rpcRef
       ) {
@@ -192,11 +200,7 @@ export async function readClubScopeIdsCoalesced(
     return { data: raw?.data ?? null, error };
   })();
 
-  const tracked: InFlightClubScopeRead = {
-    generation: requestGeneration,
-    rpcRef,
-    promise: pendingPromise,
-  };
+  (tracked as { promise: Promise<ClubScopeIdsRpcResponse> }).promise = pendingPromise;
   state.inFlight.set(key, tracked);
 
   try {

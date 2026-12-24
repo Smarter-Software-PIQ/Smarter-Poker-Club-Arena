@@ -680,7 +680,7 @@ function TickerHost() {
               ? supabase
                   .from('tournaments')
                   .select(
-                    'format_contract, id, name, status, start_time, guaranteed_prize, prize_pool, bounty_pool, total_rake, current_players, buy_in_amount, buy_in_fee, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, started_at, current_level, max_players'
+                    'format_contract, id, name, status, start_time, guaranteed_prize, prize_pool, bounty_pool, total_rake, current_players, buy_in_amount, buy_in_fee, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, started_at, current_level, max_players'
                   )
                   .in('club_id', clubIds)
                   .eq('tournament_type', 'MTT')
@@ -703,7 +703,7 @@ function TickerHost() {
               ? supabase
                   .from('tournaments')
                   .select(
-                    'format_contract,id,name,status,start_time,started_at,ended_at,updated_at,guaranteed_prize,prize_pool,bounty_pool,current_players,late_reg_levels,late_reg_mins,rebuy_levels,prize_pool_finalized,current_level,blind_structure,level_started_at,max_players'
+                    'format_contract,id,name,status,start_time,started_at,ended_at,updated_at,guaranteed_prize,prize_pool,bounty_pool,current_players,late_reg_levels,late_reg_mins,rebuy_levels,prize_pool_finalized,add_on_available,addon_from_start,addon_period_started_at,addon_period_ends_at,current_level,blind_structure,level_started_at,max_players'
                   )
                   .in('club_id', clubIds)
                   // Completed results only render for ten minutes. Exclude older

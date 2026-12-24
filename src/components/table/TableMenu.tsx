@@ -32,9 +32,10 @@ import { reportError } from '../../utils/errorReporter';
 import { isSoundAllowed } from '../../utils/soundGate';
 import { STORAGE_KEYS } from '../../lib/storage';
 import { supabase } from '../../lib/supabase';
-import { invalidateOwnProfileCache, ownProfile } from '../../lib/ownProfile';
+import { invalidateOwnProfileCache } from '../../lib/ownProfile';
 import { masterBus } from '../../core/MasterBus';
 import { useAuthUser } from '../../hooks/useAuthUser';
+import { useVIPStatus } from '../../hooks/useVIP';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { AvatarGallery } from '../customization/AvatarGallery';
 import { useHeaderDataStore } from '../../stores/useHeaderDataStore';
@@ -536,7 +537,7 @@ export function TableMenu({
   // LAZY INITIALIZER (2026-08-28): the stored value was read one tick later
   // in an effect, so the menu's "Real Name / Username" badge flashed wrong on
   // mount. TablePage reads the very same key in its initializer — TableMenu
-  // now matches. (isVip stays async by design: entitlements are not cached
+  // now matches. (VIP stays async by design: entitlements are not cached
   // locally, see useHeaderDataStore's cosmetics note.)
   const [useRealName, setUseRealName] = useState(() => {
     try {
@@ -545,7 +546,7 @@ export function TableMenu({
       return false;
     }
   });
-  const [isVip, setIsVip] = useState(false);
+  const vip = useVIPStatus();
   const { user } = useAuthUser();
   const { settings: playerSettings, toggleSetting: togglePlayerSetting } = useUserTableSettings(
     user?.id
@@ -562,20 +563,7 @@ export function TableMenu({
   useEffect(() => {
     const useReal = localStorage.getItem(STORAGE_KEYS.USE_REAL_NAME);
     if (useReal !== null) setUseRealName(useReal === 'true');
-    // Fetch VIP status once
-    if (user?.id) {
-      ownProfile(user.id)
-        .select('is_vip, tier')
-        .maybeSingle()
-        .then(({ data, error }) => {
-          if (error) {
-            reportError(error, 'TableMenu.vipRead');
-            return;
-          }
-          if (data) setIsVip(data.is_vip || data.tier === 'vip' || false);
-        });
-    }
-  }, [user?.id]);
+  }, []);
 
   const handleUseRealNameToggle = () => {
     const newValue = !useRealName;
@@ -583,7 +571,6 @@ export function TableMenu({
 
     // Optimistic local storage update
     localStorage.setItem(STORAGE_KEYS.USE_REAL_NAME, String(newValue));
-    masterBus.emit('SETTINGS_CHANGED', { setting: 'useRealName', value: newValue });
 
     if (user?.id) {
       const updateRealName = async () => {
@@ -593,14 +580,19 @@ export function TableMenu({
             .update({ use_real_name: newValue } as any)
             .eq('id', user.id);
           if (error) throw error;
-          invalidateOwnProfileCache(user.id);
+          if (typeof invalidateOwnProfileCache === 'function') {
+            invalidateOwnProfileCache(user.id);
+          }
+          masterBus.emit('SETTINGS_CHANGED', { setting: 'useRealName', value: newValue });
         } catch (err: any) {
           reportError(err, 'TableMenu.Error_updating_use_real_name');
           localStorage.setItem(STORAGE_KEYS.USE_REAL_NAME, String(!newValue));
           setUseRealName(!newValue);
         }
       };
-      updateRealName();
+      void updateRealName();
+    } else {
+      masterBus.emit('SETTINGS_CHANGED', { setting: 'useRealName', value: newValue });
     }
   };
 
@@ -938,12 +930,7 @@ export function TableMenu({
         showTableStudio &&
         createPortal(
           <Suspense fallback={null}>
-            <TableStudio
-              isOpen
-              onClose={() => setShowTableStudio(false)}
-              userId={user.id}
-              isVip={isVip}
-            />
+            <TableStudio isOpen onClose={() => setShowTableStudio(false)} userId={user.id} />
           </Suspense>,
           document.body
         )}
@@ -955,7 +942,8 @@ export function TableMenu({
           onClose={() => setShowAvatarGallery(false)}
           userId={user.id}
           currentAvatarUrl={arenaAvatarUrl || DEFAULT_POKER_AVATAR_URL}
-          isVip={isVip}
+          isVip={vip.isMember}
+          vipUnknown={!vip.known}
         />
       )}
     </div>

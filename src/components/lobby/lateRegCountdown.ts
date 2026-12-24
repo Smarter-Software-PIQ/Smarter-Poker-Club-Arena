@@ -19,8 +19,8 @@
  *  - An ordinary event closes entry at whichever comes first of its last entry
  *    level ending and its configured minutes (fn_tournament_late_registration_open).
  *  - An ADD-ON event ignores its minutes. When the last entry level ends the
- *    engine finishes the hands in play, then opens a fixed 60-second add-on
- *    window (TournamentManagerBase.addOnBreakDurationMs, owner 2026-10-31), and
+ *    engine finishes the hands in play, then opens the add-on window (60
+ *    seconds, or 90 from a 35 chip buy-in: server addOnBreakLength.ts), and
  *    entry stays open until that window ends. Its end is stamped in
  *    `addon_period_ends_at` only when the window opens.
  *  - The hourly synchronized break (from :55 UTC, eligible MTTs only) and the
@@ -43,10 +43,12 @@ import { tournamentEntryWindow } from '../../utils/tournamentEntryWindow';
 import { levelClockNow } from '../../utils/maintenanceLevelClock';
 import { blindLevelMinutes, parseBlindStructure } from './tournamentFigures';
 import { mayTakeSynchronizedBreak } from '../../../server/src/tournament/breakEligibility';
+import { ADD_ON_BREAK_MS, addOnBreakMs } from '../../../server/src/tournament/addOnBreakLength';
+import { tournamentRowUnitCents } from '../tournament/details/types';
 import type { LobbyTournamentRow } from './lobbyEntries';
 
-/** Mirrors TournamentManagerBase.addOnBreakDurationMs (owner 2026-10-31). */
-export const ADD_ON_WINDOW_MS = 60_000;
+/** The shortest add-on break; an event's own length comes from addOnBreakMs. */
+export const ADD_ON_WINDOW_MS = ADD_ON_BREAK_MS;
 /** The hourly synchronized break: starts :55 UTC; stops the level clock ~10 min (measured). */
 const SYNC_BREAK_START_MINUTE = 55;
 export const SYNC_BREAK_PAUSE_MS = 10 * 60_000;
@@ -220,6 +222,7 @@ export function lateRegCountdown(t: LobbyTournamentRow, now: number): LateRegCou
   if (!Number.isFinite(begun)) return null;
 
   if (row.add_on_available === true) {
+    const breakMs = addOnBreakMs(row, tournamentRowUnitCents(row));
     const end = Date.parse(row.addon_period_ends_at ?? '');
     const start = Date.parse(row.addon_period_started_at ?? '');
     // A legacy early offer is not the closing minute; the engine replaces it
@@ -234,11 +237,11 @@ export function lateRegCountdown(t: LobbyTournamentRow, now: number): LateRegCou
       // opens about now, and the boundary was the current level's anchor.
       const boundary = Date.parse(row.level_started_at ?? '');
       if (!Number.isFinite(boundary)) return null;
-      const estimate = boundary + ADD_ON_WINDOW_MS;
+      const estimate = boundary + breakMs;
       return estimate > now ? { endMs: estimate, phase: 'late_reg' } : null;
     }
     const levels = estimatedLevelWindowEndMs(row, window.cap, window.current, now);
-    return levels === null ? null : { endMs: levels + ADD_ON_WINDOW_MS, phase: 'late_reg' };
+    return levels === null ? null : { endMs: levels + breakMs, phase: 'late_reg' };
   }
 
   const clock =

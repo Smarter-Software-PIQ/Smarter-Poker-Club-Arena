@@ -1190,10 +1190,18 @@ export async function logHandHistory(params: {
   const inserted = await insertHandHistoryRow(row, bombUnits, params.atomicCommit);
   const handId = inserted.id;
   if (inserted.settlementCommitted && publicMemoryDomainIsValid(params.publicMemoryDomain)) {
-    const committedActorIds = acceptedActions
-      .map((a) => a.userId)
-      .filter((id): id is string => typeof id === 'string' && id.length > 0);
-    if (committedActorIds.length > 0) {
+    const committedActorIds = new Set<string>();
+    for (const action of acceptedActions) {
+      if (typeof action.userId === 'string' && action.userId.length > 0) {
+        committedActorIds.add(action.userId);
+      }
+    }
+    for (const player of params.players ?? []) {
+      if (typeof player?.userId === 'string' && player.userId.length > 0) {
+        committedActorIds.add(player.userId);
+      }
+    }
+    if (committedActorIds.size > 0) {
       invalidateExactHorseOpponentProfilesCache(committedActorIds);
     }
   }
@@ -1405,21 +1413,35 @@ export async function logHandHistory(params: {
   // their legacy non-blocking writer until the protocol is fully retired.
   if (handId && factsInput) {
     if (!params.atomicCommit.acceptedPostCommitFacts?.stats_facts) {
-      void writeHandFacts({ ...factsInput, handId });
+      if (typeof bindToProcessRoot === 'function' && typeof runInBackgroundDbLane === 'function') {
+        void bindToProcessRoot(() =>
+          runInBackgroundDbLane('hand_facts', () => writeHandFacts({ ...factsInput, handId }))
+        )().catch(() => undefined);
+      } else {
+        void writeHandFacts({ ...factsInput, handId });
+      }
     }
     // (V16 deep-read observation moved ABOVE the handId gate — V28 audit.)
 
     // HORSE HAND REVIEW 2026-08-26 (Dan): every horse that won or lost 20bb+
     // in this hand gets a review row with leak tags — same exact in-memory
     // inputs as the fact write above, same fire-and-forget contract.
-    if (horseReviewInput)
-      void recordHorseHandReviews({
+    if (horseReviewInput) {
+      const reviewPayload = {
         ...horseReviewInput,
         handId,
         rollupsInAcceptedFacts: Boolean(
           params.atomicCommit.acceptedPostCommitFacts?.stats_facts?.horse_rollups
         ),
-      });
+      };
+      if (typeof bindToProcessRoot === 'function' && typeof runInBackgroundDbLane === 'function') {
+        void bindToProcessRoot(() =>
+          runInBackgroundDbLane('horse_hand_reviews', () => recordHorseHandReviews(reviewPayload))
+        )().catch(() => undefined);
+      } else {
+        void recordHorseHandReviews(reviewPayload);
+      }
+    }
   }
 
   // PER-HAND OPTION RECEIPTS (2026-11-25): one row per receipt, only for a committed hand a person was dealt

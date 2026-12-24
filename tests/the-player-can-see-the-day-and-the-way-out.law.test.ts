@@ -137,7 +137,7 @@ describe('the one blocker with a way out', () => {
     // its bonus hold and navigates. A plain navigate from the setup ran into
     // that hold while a won game waited, and the door opened nothing.
     expect(setup).toContain("exit('/marketplace?tab=diamonds')");
-    expect(setup).toMatch(/if \(!disabled\) leave\(to\);/);
+    expect(setup).toMatch(/if \(!disabled && !held\) leave\(to\);/);
     expect(setup).toContain('Buy More');
     expect(setup).toContain('disabled={disabled}');
     for (const page of ['src/pages/DiamondPlinkoPage.tsx', 'src/pages/DiamondChoicePage.tsx'])

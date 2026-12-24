@@ -6,6 +6,7 @@
  * to be a fixed sentence and six separate reads, which could not agree.
  */
 import { supabase } from './supabase';
+import { campaignIsReady, normaliseCampaigns, type PromoCampaign } from './promoCampaigns';
 
 export type ReferralState =
   | 'paid'
@@ -13,6 +14,7 @@ export type ReferralState =
   | 'waiting_phone'
   | 'waiting_email'
   | 'waiting_app'
+  | 'waiting_join'
   | 'not_counted';
 
 export interface ReferralFriend {
@@ -40,6 +42,8 @@ export interface ClubPromoReady {
   bonusSpin: boolean;
   bankrollChallenge: boolean;
   referral: ReferralStatus | null;
+  /** The promo engine's offers, in the order the server ranks them. */
+  campaigns: PromoCampaign[];
   /** The parts the server could not read. Never folded into "nothing here". */
   failed: string[];
 }
@@ -52,6 +56,7 @@ const STATES: ReadonlySet<string> = new Set([
   'waiting_phone',
   'waiting_email',
   'waiting_app',
+  'waiting_join',
   'not_counted',
 ]);
 
@@ -91,6 +96,7 @@ export function normaliseReady(raw: unknown): ClubPromoReady {
     bonusSpin: raw.bonus_spin === true,
     bankrollChallenge: raw.bankroll_challenge === true,
     referral: normaliseReferral(raw.referral),
+    campaigns: normaliseCampaigns(raw.campaigns),
     failed: Array.isArray(raw.failed) ? raw.failed.map(String) : [],
   };
 }
@@ -108,6 +114,7 @@ export function keepUnread(
     kept.verifyEmail = prior.verifyEmail;
   }
   if (next.failed.includes('referral')) kept.referral = prior.referral;
+  if (next.failed.includes('campaigns')) kept.campaigns = prior.campaigns;
   if (next.failed.includes('wheel')) {
     kept.welcomeSpin = prior.welcomeSpin;
     kept.bonusSpin = prior.bonusSpin;
@@ -128,7 +135,10 @@ export function readyOffers(ready: ClubPromoReady, native: boolean): ReadyOffer[
 
 /** The number on the lobby button and beside Ready For You. Verifying an email finishes a signup; it is not a reward. */
 export function readyRewardCount(ready: ClubPromoReady, native: boolean): number {
-  return readyOffers(ready, native).filter((offer) => offer !== 'verify_email').length;
+  return (
+    readyOffers(ready, native).filter((offer) => offer !== 'verify_email').length +
+    ready.campaigns.filter(campaignIsReady).length
+  );
 }
 
 /** How long the lobby may reuse an answer. The page always reads fresh. */
@@ -185,6 +195,7 @@ const WAITING: Partial<Record<ReferralFriend['state'], string>> = {
   waiting_phone: 'Waiting On Phone',
   waiting_email: 'Waiting On Email',
   waiting_app: 'Waiting For Them To Open Club Arena',
+  waiting_join: 'Waiting For Them To Join The Club',
 };
 const REFUSED: Record<string, string> = {
   shared_phone: 'Not Counted. You Share A Phone Number.',
@@ -195,6 +206,7 @@ const REFUSED: Record<string, string> = {
   existing_player: 'Not Counted. They Already Had An Account.',
   blocked: 'Not Counted. This Invite Was Blocked.',
   not_eligible: 'Not Counted. You Are Not An Active Player In This Club.',
+  players_only: 'Not Counted. This Promo Is For Players Only.',
   another_inviter: 'Not Counted. Someone Else Invited Them First.',
 };
 const HELD: Record<string, string> = {
@@ -216,7 +228,7 @@ export function referLine(r: ReferralStatus): string {
   const n = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 2 });
   return [
     `${n(r.amount)} Chips When They Join And Verify Phone And Email`,
-    r.playThrough ? `${n(r.playThrough)}x Play Through` : null,
+    r.playThrough ? `Pay ${n(r.amount * r.playThrough)} In Fees To Cash Them Out` : null,
     r.closed === 'bankroll_challenge'
       ? 'Paid After Your Bankroll Challenge Ends'
       : r.closed === 'monthly_limit'

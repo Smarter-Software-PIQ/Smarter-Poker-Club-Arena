@@ -841,7 +841,7 @@ describe('Lightning cheap entry: the source reads no own-participation input', (
     );
     expect(pre.match(/lightningCheapEntry\(/g)!.length).toBe(1);
     expect(pre).toMatch(
-      /lightningCheapEntry\(ctx\.lightningCheapEntry,[\s\S]{0,900}?tightness:\s*ctx\.unflooredTightness\s*\?\?\s*ctx\.tightness,[\s\S]{0,300}?\)\s*\)\s*return \{ a: 'call' \};\s*return \{ a: 'fold' \};/
+      /lightningCheapEntry\(ctx\.lightningCheapEntry,[\s\S]{0,900}?tightness:\s*ctx\.unflooredTightness\s*\?\?\s*ctx\.tightness,[\s\S]{0,300}?\)\s*\)\s*return decidedAt\('p\.lightning_cheap_entry', \{ a: 'call' \}\);\s*return decidedAt\('p\.open_fold', \{ a: 'fold' \}\);/
     );
   });
 

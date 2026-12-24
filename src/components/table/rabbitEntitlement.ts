@@ -35,7 +35,8 @@
  *      refresh no longer collapse to the paid tile.
  *
  * What it deliberately does NOT do: tell an ordinary VIP "Free" from the
- * store's flag alone. Their 100 free hunts a month are finite and the 101st
+ * store's flag alone. Their free hunts a month are finite (500 since
+ * 2026-12-22, src/constants/vipMonthlyAllowances.ts) and the next one
  * costs 5 Diamonds; "Free" before the count is known would be a promise the
  * server does not keep. Without a confirmed count they see the price until
  * the lookup answers, exactly as before. A non-VIP is unchanged in every case.

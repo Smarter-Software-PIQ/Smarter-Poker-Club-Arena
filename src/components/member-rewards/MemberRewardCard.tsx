@@ -6,6 +6,7 @@ import { publicOrigin } from '../../lib/appBase';
 import { readClubContextParam, withClubContext } from '../../utils/clubScopedPath';
 import {
   assetRoot,
+  diamondsCopy,
   titleCopy,
   type Action,
   type Award,
@@ -89,7 +90,11 @@ export function MemberRewardCard({
   const hero = (state.claimed ? earned : undefined) || (mission ? badge : chosen);
   const dayNumber = state.day.toLocaleString('en-US');
   const tasks = state.tasks || [];
-  const credited = (state.diamonds || receipt?.diamonds || 0) > 0;
+  const terms = state.terms;
+  const paid = state.diamonds || receipt?.diamonds || 0;
+  const credited = paid > 0;
+  // Every amount and limit shown here is read from the server's reward terms. None is spelled in this file.
+  const missionOffer = terms?.offer || terms?.mission || 0;
   const reason = receipt?.date === state.date ? receipt.fundingReason : null;
   const pending = mission && !credited && reason === 'issuer_unavailable';
   let receiptStatus = '';
@@ -99,11 +104,29 @@ export function MemberRewardCard({
   else if (reason && reason !== 'funded')
     receiptStatus = 'Mission Progress Saved · Diamond Funding Unavailable';
   const fundingStatus = credited
-    ? 'Daily Mission Payout Recorded · 4 Diamonds'
+    ? 'Daily Mission Payout Recorded · ' + diamondsCopy(paid)
     : receiptStatus ||
       (state.funded
-        ? 'Eligible Mission Payout · 4 Diamonds'
+        ? 'Eligible Mission Payout' + (missionOffer ? ' · ' + diamondsCopy(missionOffer) : '')
         : 'Diamond Funding Is Unavailable For This Reward Date');
+  const checkIn = terms?.checkIn;
+  const ladderToday = terms?.ladder?.[(terms.streakDay || 1) - 1] || 0;
+  let checkInStatus = '';
+  if (!mission && terms) {
+    if ((checkIn?.diamonds || 0) > 0)
+      checkInStatus = 'Check-In Diamonds Recorded · ' + diamondsCopy(checkIn?.diamonds || 0);
+    else if (checkIn?.fundingReason === 'issuer_unavailable')
+      checkInStatus = 'Check-In Saved · Diamond Payout Pending';
+    else if (checkIn?.fundingReason === 'rolling_cap')
+      checkInStatus = 'Check-In Saved · Diamond Limit Reached';
+    else if (checkIn?.fundingReason && checkIn.fundingReason !== 'funded')
+      checkInStatus = 'Check-In Saved · Diamond Funding Unavailable';
+    else if (terms.offer > 0)
+      checkInStatus =
+        'Day ' + terms.streakDay + ' Of 7 · Check-In Pays ' + diamondsCopy(terms.offer);
+    else if (ladderToday > 0)
+      checkInStatus = 'Day ' + terms.streakDay + ' Of 7 · Diamond Limit Reached';
+  }
   const sealOnly = tasks.some((t) => t.completed && t.source && t.source !== 'daily_v1');
   const active = tasks.find((t) => t.index === objective && !t.completed);
   const closeArt = () => setDetails(null);
@@ -133,16 +156,21 @@ export function MemberRewardCard({
     if (!active || !answer.trim()) return;
     await act('answer', { p_objective: active.index, p_answer: answer.trim() });
   }
+  const meter = (label: string, left: number | null | undefined, limit?: number | null) => (
+    <div>
+      <small>{label}</small>
+      <b>
+        {(left ?? 0).toLocaleString('en-US')}
+        {limit != null ? ' Of ' + limit.toLocaleString('en-US') : ''} Left
+      </b>
+    </div>
+  );
   const funding = (
     <div className="mr-meters" aria-label="Mission Funding Limits">
-      <div>
-        <small>Rolling 7 Days</small>
-        <b>{state.remaining7 ?? 0} Of 12 Left</b>
-      </div>
-      <div>
-        <small>Rolling 30 Days</small>
-        <b>{state.remaining30 ?? 0} Of 48 Left</b>
-      </div>
+      {terms && terms.window7Limit == null
+        ? meter('Today', terms.remainingToday, terms.dailyLimit)
+        : meter('Rolling 7 Days', state.remaining7, terms?.window7Limit)}
+      {meter('Rolling 30 Days', state.remaining30, terms?.window30Limit)}
     </div>
   );
   const content = (
@@ -180,10 +208,16 @@ export function MemberRewardCard({
               <strong>Daily Mission Allowance</strong>
               <p>
                 {credited
-                  ? 'Your 4 Daily Mission Diamonds Have Been Recorded.'
+                  ? 'Your ' +
+                    paid.toLocaleString('en-US') +
+                    ' Daily Mission ' +
+                    (paid === 1 ? 'Diamond Has' : 'Diamonds Have') +
+                    ' Been Recorded.'
                   : receiptStatus ||
                     (state.funded
-                      ? 'A Qualifying Mission Completion Can Earn 4 Diamonds Today.'
+                      ? 'A Qualifying Mission Completion Can Earn ' +
+                        (missionOffer ? diamondsCopy(missionOffer) : 'Diamonds') +
+                        ' Today.'
                       : 'Your Seal And Collection Progress Are Available On Eligible Activities.')}
               </p>
             </div>
@@ -282,6 +316,7 @@ export function MemberRewardCard({
                   </button>
                 </>
               )}
+              {checkInStatus && <p className="mr-caption">{checkInStatus}</p>}
               {mission && (
                 <>
                   {funding}

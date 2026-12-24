@@ -486,3 +486,45 @@ run_game_probe daily-bonus-progressive-ladder 'NOTICE:  PASS Daily Bonus progres
 "${diamond_psql[@]}" -At -f "$diamond/snapshot.sql" > "$fixture/diamond-before.jsonl"
 run_game_probe diamond-spins-never-overpay 'NOTICE:  PASS Diamond Spins never overpay:'
 bash "$root/scripts/dev/test-diamond-wheel-single-spin-race.sh" "$fixture" diamond_games_probe fn_wheel_spin_v6
+
+# Diamond Spins contract 7 (owner rulings 2026-12-22): production's own bodies, the
+# 24 hour rule it settles against, then the sealed games, the prize pool and the
+# returns rows. It installs switched off; the probe turns it on inside its own
+# transaction. The race commits thousands of spins on one pool from many players.
+"${diamond_psql[@]}" -f "$diamond/production-doors-20261223.sql"
+"${diamond_psql[@]}" -c "SET cron.timezone='GMT'" \
+  -f "$root/supabase/migrations/20261223021500_an_unplayed_diamond_spins_game_pays_its_guarantee_after_24h.sql"
+"${diamond_psql[@]}" -f "$root/supabase/migrations/20261223102051_diamond_spins_contract_seven_seals_games_and_keeps_a_pool.sql"
+"${diamond_psql[@]}" -At -f "$diamond/snapshot.sql" > "$fixture/diamond-before.jsonl"
+run_game_probe diamond-spins-contract-seven 'NOTICE:  PASS Diamond Spins contract 7:'
+DIAMOND_HISTORICAL_ROUNDS="$diamond/historical-rounds-20261223.json" \
+  "${diamond_psql[@]}" -f "$root/tests/sql/diamond-spins-historical-rounds.sql"
+# A game starts only from a won wheel prize (2026-12-23). The first run proves
+# the hole on the bodies production had; the migration closes it; contract 7's
+# own probe then plays every prize again and the historical rounds still replay.
+# This estate never loaded the standalone Plinko door or the first wheel's table
+# activation: take each one's latest declaration from the migrations.
+python3 - "$root/supabase/migrations" > "$fixture/closed-doors.sql" <<'PY'
+import pathlib, re, sys
+want = {'fn_plinko_drop_result': None, 'fn_plinko_drop': None, 'fn_wheel_activate_segments': None}
+for path in sorted(pathlib.Path(sys.argv[1]).glob('*.sql')):
+    if path.name >= '20261223140842':
+        break
+    sql = path.read_text(errors='replace')
+    for name in want:
+        for m in re.finditer(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.' + name + r'\s*\(', sql):
+            tag = re.compile(r'\$[A-Za-z_]*\$').search(sql, m.start())
+            want[name] = sql[m.start():sql.index(tag.group(0), tag.end()) + len(tag.group(0))]
+for name, sql in want.items():
+    assert sql, name
+    print(re.sub(r'^CREATE\s+(OR\s+REPLACE\s+)?', 'CREATE OR REPLACE ', sql) + ';')
+PY
+"${diamond_psql[@]}" -f "$fixture/closed-doors.sql"
+"${diamond_psql[@]}" -v stage=before -f "$root/tests/sql/diamond-game-starts-only-from-a-won-prize.sql"
+"${diamond_psql[@]}" -f "$root/supabase/migrations/20261223140842_a_diamond_game_starts_only_from_a_won_wheel_prize.sql"
+"${diamond_psql[@]}" -At -f "$diamond/snapshot.sql" > "$fixture/diamond-before.jsonl"
+run_game_probe diamond-game-starts-only-from-a-won-prize 'NOTICE:  PASS Diamond game starts only from a won prize:'
+run_game_probe diamond-spins-contract-seven 'NOTICE:  PASS Diamond Spins contract 7:'
+DIAMOND_HISTORICAL_ROUNDS="$diamond/historical-rounds-20261223.json" \
+  "${diamond_psql[@]}" -f "$root/tests/sql/diamond-spins-historical-rounds.sql"
+bash "$root/scripts/dev/test-diamond-spins-pool-race.sh" "$fixture/socket" 55487 diamond_games_probe 8 400

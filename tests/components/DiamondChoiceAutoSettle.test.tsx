@@ -531,12 +531,14 @@ describe('the exit guard holds money in flight, not a won game that cannot start
     }
   );
 
-  it('lets the player leave while the ticket cannot be dealt, and holds once it is', async () => {
+  it('holds the won game while its ticket is dealt again, and still holds once it is (owner ruling 2026-12-22)', async () => {
     backend.rpc.mockRejectedValueOnce(new Error('The Network Dropped'));
     render(<DiamondChoicePage game="crossing" />);
     await settle();
     expect(dealt).toHaveLength(0);
-    expect(guardHolds()).toBe(false);
+    // A ticket being dealt again is the page mending itself, not a game that
+    // cannot be played: the player is not offered a way out of it.
+    expect(guardHolds()).toBe(true);
     await advance(1000);
     expect(dealt).toHaveLength(1);
     // Dealt, the won game can start, so the guard holds it.

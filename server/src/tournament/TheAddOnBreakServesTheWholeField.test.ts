@@ -235,6 +235,20 @@ it('caps a captured large-field operation at the existing sweep lifetime', async
   expect(f.load.calls).toBe(2400);
 });
 
+it('a 90 second break is served in one pass, not cut at 60 seconds', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-23T02:53:00Z'));
+  const f = field(1600, 400);
+  const m = new Harness(90_000, 'addon_break');
+  Object.assign((m as any).tournamentCache, { buy_in_amount: 31.5, buy_in_fee: 3.5 });
+  const pass = m.offer();
+  await vi.runAllTimersAsync();
+  await pass;
+  const perSecond = TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY / 0.4;
+  expect(f.receipts.size).toBeGreaterThan(60 * perSecond);
+  expect(f.receipts.size).toBe(1600);
+});
+
 it('refuses every purchase while play is running', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-26T13:30:00Z'));

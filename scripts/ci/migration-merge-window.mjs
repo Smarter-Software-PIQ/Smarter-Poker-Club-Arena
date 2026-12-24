@@ -56,6 +56,7 @@ import {
   RELEASE_FREEZE_OVERRIDE_MIN_LENGTH,
 } from './release-freeze-admission.mjs';
 import { windowDeclaration } from './maintenance-window-migrations.mjs';
+import { isNonEngineMigration } from './non-engine-migration.mjs';
 import { controlLists, releaseControlChanges } from './release-control-paths.mjs';
 
 export const MERGE_WINDOW_CONTEXT = 'Migration merge window';
@@ -177,10 +178,12 @@ export function outageOverride(labels, body) {
 }
 
 /**
- * The ordinary migrations among a pull request's files. `files` are
- * { path, changeType, sql } where sql is the head's text (undefined when it
- * could not be read). A file that cannot be read or classified counts as
- * ordinary: unknown is held.
+ * The engine-affecting ordinary migrations among a pull request's files.
+ * `files` are { path, changeType, sql } where sql is the head's text
+ * (undefined when it could not be read). A file that cannot be read or
+ * classified counts as engine-affecting (fail closed). Verified non-engine
+ * migrations (isNonEngineMigration) do not wait for engine cutovers
+ * (2026-12-22 owner direction).
  */
 export function ordinaryMigrations(files) {
   return (files ?? [])
@@ -188,9 +191,26 @@ export function ordinaryMigrations(files) {
     .filter((f) => {
       if (typeof f.sql !== 'string') return true;
       try {
-        return windowDeclaration(f.sql) !== 'daily-maintenance';
+        if (windowDeclaration(f.sql) === 'daily-maintenance') return false;
+        if (isNonEngineMigration(f.sql)) return false;
+        return true;
       } catch {
         return true;
+      }
+    })
+    .map((f) => f.path);
+}
+
+/** The verified non-engine migrations among a pull request's files. */
+export function nonEngineMigrations(files) {
+  return (files ?? [])
+    .filter((f) => MIGRATION_PATH.test(f.path) && f.changeType !== 'DELETED')
+    .filter((f) => {
+      if (typeof f.sql !== 'string') return false;
+      try {
+        return windowDeclaration(f.sql) !== 'daily-maintenance' && isNonEngineMigration(f.sql);
+      } catch {
+        return false;
       }
     })
     .map((f) => f.path);
@@ -204,6 +224,13 @@ export function mergeWindowVerdict({ nowMs, cadence, baseRef, files, labels, bod
   const ordinary = ordinaryMigrations(files);
   const controls = releaseControlChanges(files, lists);
   if (ordinary.length === 0 && controls.length === 0) {
+    const nonEngine = nonEngineMigrations(files);
+    if (nonEngine.length > 0) {
+      return {
+        state: 'success',
+        description: 'Non-engine migration(s): does not wait for engine cutover',
+      };
+    }
     return { state: 'success', description: 'No ordinary migration in this pull request' };
   }
   // A DRAFT IS NEVER OPENED (2026-11-27). GitHub refuses to merge a draft, so a
@@ -314,6 +341,27 @@ export function migrationIdentityHolds(prepared, { nowMs, baseMigrations, subjec
     if (why) holds.set(number, cut(`${why}: reissue it with node scripts/new-migration.mjs`));
   }
   return holds;
+}
+
+/**
+ * THE WINDOW DOES NOT OPEN FOR A MIGRATION THAT FAILS A LAW ON THE MERGE
+ * (2026-12-23). #14120 merged at 07:10 with a list function written against
+ * the day before's main. "Laws pass on the merge with current main" had named
+ * the conflict four minutes earlier, but nothing read it: the status is not
+ * required and auto-merge was armed. The installer refused the file on
+ * @replaces-md5, and the drain stops at a refusal, so other lanes' migrations
+ * waited behind it. Only a FAILURE holds: pending, error or no verdict say
+ * nothing about the merge. An outage override still opens.
+ */
+export const LAWS_ON_MERGE_CONTEXT = 'Laws pass on the merge with current main';
+export function failedLawHold({ pr, files }) {
+  if (!(files ?? []).some((f) => MIGRATION_PATH.test(f.path) && f.changeType !== 'DELETED')) return null;
+  const labels = (pr.labels?.nodes ?? []).map((l) => l.name);
+  if (outageOverride(labels, pr.body)) return null;
+  const contexts = pr.commits?.nodes?.[0]?.commit?.status?.contexts ?? [];
+  const laws = contexts.find((c) => c.context === LAWS_ON_MERGE_CONTEXT);
+  if (String(laws?.state).toUpperCase() !== 'FAILURE') return null;
+  return `Held, a law fails on the merge: ${laws.description ?? 'see that status'}`.slice(0, 140);
 }
 
 // -- GitHub runner ------------------------------------------------------------
@@ -588,6 +636,8 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
       // the second file would merge and never install.
       const held = holdsAt(nowMs).get(pr.number);
       if (held) verdict = { state: 'failure', description: held };
+      const lawHold = verdict.state === 'success' ? failedLawHold({ pr, files }) : null;
+      if (lawHold) verdict = { state: 'failure', description: lawHold };
     } catch (e) {
       verdict = { state: 'failure', description: `Merge window could not be computed: ${String(e?.message ?? e).slice(0, 90)}` };
     }

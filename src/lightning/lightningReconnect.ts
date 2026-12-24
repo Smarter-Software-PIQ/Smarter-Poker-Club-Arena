@@ -112,7 +112,7 @@ export function lightningReconnectHandoffHint(
   if (reason === LIGHTNING_ANCHOR_SEAT_LEFT_EXIT_REASON && !state.seatTableId) {
     return {
       kind: 'anchor_seat_left',
-      hint: 'Your Table Seat Closed. Rejoin The Lightning Pool In One Tap.',
+      hint: 'Your Table Seat Closed. Rejoin Lightning In One Tap.',
       ctaLabel: 'Rejoin Lightning',
     };
   }
