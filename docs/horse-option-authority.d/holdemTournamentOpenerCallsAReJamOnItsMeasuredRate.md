@@ -42,3 +42,7 @@ Not graded. Development numbers on seen hands are in "Why". Known limits: agains
 ## Tests
 
 `server/src/engine/anOpenerCallsAReJamOnItsMeasuredRate.law.test.ts` (the width against an independent calculation on every cell and depth, thin cells, the own record both ways, fold to call heads-up in a Spin with its RED arm, the Sit & Go folding more, unmeasured formats and other pots untouched, off equal to absent, seeds, receipts, cost).
+
+## Off Status
+
+- Off status: booked 2027-01-20. spinsfix26/RUN-GRADE.sh (option A): one build, one grade, on its hashed bars; the date is the estimate of when the window holds enough changed decisions, and the lane lead sets the end.

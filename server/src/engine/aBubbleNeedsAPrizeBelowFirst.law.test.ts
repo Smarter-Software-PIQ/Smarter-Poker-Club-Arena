@@ -197,15 +197,21 @@ describe('every format the engine can run', () => {
       }
   });
 
-  it('the context states it from its own payout rows through the one function', () => {
+  it('the fact is read from the fields the context already carries, and the context file adds nothing for it', () => {
+    // TournamentBrainContext.ts is graded code of a switched-on option (the knockout head): this option must not
+    // change it. The decision's frame reads nearBubble, spotsPaid and playersLeft, which the context always stated.
     const src = readFileSync(
       new URL('../services/TournamentBrainContext.ts', import.meta.url),
       'utf8'
     );
-    expect(src).toContain(
-      'bubbleFromPayout: tournamentBubbleFromPayout({ nearBubble, spotsPaid, playersLeft })'
-    );
-    expect(src).toContain("from '../engine/TournamentBubbleFromPayout.js'");
+    expect(src).not.toContain('bubbleFromPayout');
+    expect(src).not.toContain('TournamentBubbleFromPayout');
+    for (const field of ['nearBubble,', 'spotsPaid,', 'playersLeft,']) expect(src).toContain(field);
+    const context = { nearBubble: true, spotsPaid: 1, playersLeft: 2, inMoney: false };
+    const read = withBubbleFromPayout({ tournament: context });
+    expect(read.tournament).toEqual({ ...context, nearBubble: false });
+    const real = { tournament: { nearBubble: true, spotsPaid: 2, playersLeft: 3 } };
+    expect(withBubbleFromPayout(real)).toBe(real);
   });
 });
 

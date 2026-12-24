@@ -10,8 +10,9 @@
  * prize equity is each stack's share of the chips, whatever the field. Two players left split what is still unpaid the
  * same way, whatever the payout. Neither has a bubble.
  *
- * This is the one statement of that fact. The context (services/TournamentBrainContext) states it as data from the
- * event's real payout rows; the decision reads it through the frame below when the option is on.
+ * This is the one statement of that fact. It is computed from three fields the context (services/
+ * TournamentBrainContext) already carries from the event's real payout rows; the context file is not changed. The
+ * decision reads it through the frame below when the option is on.
  * Pure: no clock, no random draw, no identity.
  */
 export interface BubbleFromPayoutInput {

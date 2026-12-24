@@ -12,7 +12,7 @@ What the flag did: the Hold'em bubble overlay (`x.bubble_medium_check`) checks o
 
 ## What It Does
 
-One statement of the fact, `tournamentBubbleFromPayout` (`TournamentBubbleFromPayout.ts`): the context's near-bubble line AND a paid place below first AND more than two players left. `TournamentBrainContext` states it as `bubbleFromPayout` from its own payout rows (data only: nothing reads the field with the option off). With the option on, the outer frame of `HorseLogic.decide` hands the whole decision a tournament context whose `nearBubble` is that statement, so every reader inside the decision gets the same answer: the Hold'em overlay, the preflop charts, the Omaha first-in rule, the risk terms, in every game. Nothing else of the context changes. A Spin that pays second place (10x and up) keeps its real bubble three-handed. An incomplete context (unknown paid places or field) keeps the flag it was told.
+One statement of the fact, `tournamentBubbleFromPayout` (`TournamentBubbleFromPayout.ts`): the context's near-bubble line AND a paid place below first AND more than two players left. It is computed from three fields `TournamentBrainContext` already carries (`nearBubble`, `spotsPaid`, `playersLeft`); the context file itself is not changed (it is graded code of a switched-on option). With the option on, the outer frame of `HorseLogic.decide` hands the whole decision a tournament context whose `nearBubble` is that statement, so every reader inside the decision gets the same answer: the Hold'em overlay, the preflop charts, the Omaha first-in rule, the risk terms, in every game. Nothing else of the context changes. A Spin that pays second place (10x and up) keeps its real bubble three-handed. An incomplete context (unknown paid places or field) keeps the flag it was told.
 
 Receipts: `tournament_bubble_from_payout_seen` (occurrence counter), `tournament_bubble_from_payout_decided` (per hand: the option read the hand).
 
@@ -34,3 +34,7 @@ Not graded. The cost of the false flag is not measured: the grade plays each cha
 ## Tests
 
 `server/src/engine/aBubbleNeedsAPrizeBelowFirst.law.test.ts` (the statement at every paid / left pair, Malmuth-Harville linearity computed in the test, every Spin multiplier's real payout, the context's own line, the decision with its RED arm, a real bubble kept, off equal to absent, receipts, cost).
+
+## Off Status
+
+- Off status: booked 2027-01-16. spinsfix26/RUN-GRADE.sh (option B): one build, one grade, on its hashed bars; the date is the estimate of when the window holds enough changed decisions, and the lane lead sets the end.

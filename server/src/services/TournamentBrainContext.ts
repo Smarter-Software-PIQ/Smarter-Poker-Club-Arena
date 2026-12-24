@@ -3,7 +3,6 @@ import {
   type CommittedPoolCounts,
 } from '../engine/HorseTournamentCommittedPool.js';
 import { finalPoolCentsPerChip } from '../engine/HorseHoldemTournamentExactHead.js';
-import { tournamentBubbleFromPayout } from '../engine/TournamentBubbleFromPayout.js';
 import {
   dueAddOnPricingPoolCents,
   dueAddOns,
@@ -90,10 +89,6 @@ export interface TournamentBrainContext extends HorseTournamentPayoutTerms {
   inMoney: boolean;
   /** stone bubble / approaching-bubble flag (playersLeft within 15% of paid) */
   nearBubble: boolean;
-  /** Whether the event's real payout HAS a bubble here: nearBubble, and a place below first is paid, and more than two
-   *  players are left (engine/TournamentBubbleFromPayout). Data only: read by a Horse decision under
-   *  tournamentBubbleNeedsAPrizeBelowFirst (default OFF); nothing else reads it. */
-  bubbleFromPayout: boolean;
   /** average live stack in CHIPS (0 = unknown) */
   avgStackChips: number;
   /** median live stack in chips (0 = unknown). */
@@ -1230,7 +1225,6 @@ export function deriveContext(
     spotsPaid,
     inMoney,
     nearBubble,
-    bubbleFromPayout: tournamentBubbleFromPayout({ nearBubble, spotsPaid, playersLeft }),
     avgStackChips: playersLeft > 0 ? chipSum / playersLeft : 0,
     medianStackChips,
     seatsPerTable,
