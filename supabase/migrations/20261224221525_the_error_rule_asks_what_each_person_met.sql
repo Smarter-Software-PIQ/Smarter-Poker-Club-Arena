@@ -136,6 +136,11 @@ BEGIN
         md5(pg_get_functiondef(r.signature::regprocedure));
     END IF;
   END LOOP;
+  -- The horse fleet law (tests/the-horse-fleet-measures-its-stuck-horses.law.test.ts):
+  -- the max_degraded_run rule survives this edit.
+  IF position('max_degraded_run' IN pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'error-rule-20261224: the max_degraded_run rule was lost';
+  END IF;
 END $post$;
 
 COMMIT;
