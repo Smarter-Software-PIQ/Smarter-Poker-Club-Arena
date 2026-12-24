@@ -51,6 +51,12 @@ import {
   type OmahaFacingBetEvRead,
   type OmahaFacingBetEvSpot,
 } from './HorseOmahaFacingBetEv.js';
+import {
+  OMAHA_BET_RAISE_REPLY_MAX_FRAC,
+  omahaBetRaiseReplyShareAtSize,
+  type OmahaBetRaiseReplyBand,
+  type OmahaBetRaiseReplyCell,
+} from './HorseOmahaBetRaiseReplyAtSize.js';
 import { omahaRaisedOwnBetSpotOf } from './HorseOmahaRaisedOwnBetRecord.js';
 import { OMAHA_RERAISED_FLOP_FOLD_RIVERS } from './HorseOmahaReraisedFlopFoldPriced.js';
 
@@ -96,13 +102,22 @@ export interface OmahaSmallBetRaiseReplyDeps {
     game: 'plo4' | 'plo5',
     street: 'flop' | 'turn'
   ) => OmahaSmallBetRaiseReplyRecord | null;
+  /**
+   * omahaBetRaiseReplyReadsRateAtBetSize: the same record, cell by cell. Present = the rate is read at the bet's own size
+   * (HorseOmahaBetRaiseReplyAtSize.ts) the node reaches to 75% of the pot and is the flop alone; absent = the small cell alone, under 40%.
+   */
+  recordAtSize?: (
+    raiserId: string,
+    game: 'plo4' | 'plo5',
+    band: OmahaBetRaiseReplyBand
+  ) => OmahaBetRaiseReplyCell | null;
   rake: number;
   inPosition: boolean;
   /** the turn facing-bet verdict on a spot with this read (HorseLogic's context: rake, the position's realization) */
   turnVerdict: (
     spot: OmahaFacingBetEvSpot,
     read: OmahaFacingBetEvRead
-  ) => { call: boolean; ev: number } | null;
+  ) => { call: boolean; ev: number; margin: number } | null;
 }
 
 /**
@@ -126,7 +141,15 @@ export function omahaSmallBetRaiseReplyRule(
   const outside = { decision, outcome: 'outside' as const };
   if (decision.action !== 'fold') return outside;
   const spot = omahaRaisedOwnBetSpotOf(player, gs);
-  if (!spot || spot.band !== 's' || !spot.raiserId) return outside;
+  if (!spot || !spot.raiserId) return outside;
+  const recordAtSize = deps.recordAtSize;
+  // read at the bet's own size: the flop only (the turn has no evidence for it), up to 75% of the pot
+  if (
+    recordAtSize
+      ? spot.street !== 'flop' || !(spot.frac < OMAHA_BET_RAISE_REPLY_MAX_FRAC)
+      : spot.band !== 's'
+  )
+    return outside;
   const flopSpot = spot.street === 'flop' ? omahaFlopFacingBetEvSpot(player, gs) : null;
   const turnSpot = spot.street === 'turn' ? omahaFacingBetEvSpot(player, gs) : null;
   const s = flopSpot ?? turnSpot;
@@ -134,34 +157,48 @@ export function omahaSmallBetRaiseReplyRule(
   // a call for the whole stack stays with the rules
   if (s.allIn) return outside;
   // THE RECORD IS CONSULTED HERE: every fold at this node, the bet-time plan's fold included, asks for it.
-  const share = omahaSmallBetRaiseReplyShare(
-    deps.record(spot.raiserId, spot.game, spot.street),
-    s.priorBluff
-  );
+  const { raiserId, game, street } = spot;
+  const share = recordAtSize
+    ? omahaBetRaiseReplyShareAtSize(
+        {
+          s: recordAtSize(raiserId, game, 's'),
+          m: recordAtSize(raiserId, game, 'm'),
+        },
+        spot.frac,
+        s.priorBluff
+      )
+    : omahaSmallBetRaiseReplyShare(deps.record(raiserId, game, street), s.priorBluff);
   if (!share) return { decision, outcome: 'stand_down' };
-  const read = {
-    measured: false,
-    betCheckedToRatio: null,
-    pricedShare: share.q,
-  } as OmahaFacingBetEvRead;
-  let calls: boolean | null = null;
-  if (flopSpot) {
-    const v = omahaFlopFacingBetEvVerdict(
-      flopSpot,
-      player.cards ?? [],
-      gs.communityCards ?? [],
-      player.knownDeadCards ?? [],
-      read,
-      {
-        rake: deps.rake,
-        inPosition: deps.inPosition,
-        riversPerTurn: OMAHA_RERAISED_FLOP_FOLD_RIVERS,
-      }
-    );
-    calls = v ? v.call : null;
-  } else if (turnSpot) {
-    const v = deps.turnVerdict(turnSpot, read);
-    calls = v ? v.call : null;
+  const price = (q: number): { call: boolean; ev: number; margin: number } | null => {
+    const read = {
+      measured: false,
+      betCheckedToRatio: null,
+      pricedShare: q,
+    } as OmahaFacingBetEvRead;
+    if (flopSpot)
+      return omahaFlopFacingBetEvVerdict(
+        flopSpot,
+        player.cards ?? [],
+        gs.communityCards ?? [],
+        player.knownDeadCards ?? [],
+        read,
+        {
+          rake: deps.rake,
+          inPosition: deps.inPosition,
+          riversPerTurn: OMAHA_RERAISED_FLOP_FOLD_RIVERS,
+        }
+      );
+    return turnSpot ? deps.turnVerdict(turnSpot, read) : null;
+  };
+  const priced = price(share.q);
+  let calls = priced ? priced.call : null;
+  if (priced && calls && recordAtSize) {
+    // What the raiser's record ADDS must carry the call: the price at his rate, less what the same price already finds at
+    // the population rate, has to beat the margin. Where it calls at the population rate too, the rules folded for a reason
+    // that is not his raise rate, and a record a hair above the population must not overturn it.
+    const atPopulation = price(s.priorBluff);
+    if (!atPopulation) calls = null;
+    else calls = priced.ev - Math.max(0, atPopulation.ev) > priced.margin;
   }
   if (calls === null) return { decision, outcome: 'stand_down' };
   if (!calls) return { decision, outcome: 'fold' };

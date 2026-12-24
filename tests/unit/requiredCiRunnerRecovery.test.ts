@@ -1068,6 +1068,20 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       });
       steps.splice(at, 2);
     }
+    {
+      // 2026-12-24: the browser jobs keep the Android SDK from 40 GiB free (it
+      // was 100, which a standard runner's 85 GiB never met). Pin that one
+      // number and its message, then normalize them away.
+      const reserve = normalized.jobs['css-beats-e2e'].steps.filter(
+        (step: { name?: string }) => step.name === 'Reserve disk for browser checks'
+      );
+      expect(reserve).toHaveLength(1);
+      expect(reserve[0].run.split('10#$FREE_KB >= 40 * 1024 * 1024')).toHaveLength(2);
+      expect(reserve[0].run.split('At least 40 GiB is free;')).toHaveLength(2);
+      reserve[0].run = reserve[0].run
+        .replace('10#$FREE_KB >= 40 * 1024 * 1024', '10#$FREE_KB >= 100 * 1024 * 1024')
+        .replace('At least 40 GiB is free;', 'At least 100 GiB is free;');
+    }
     normalizeDomainRegistrationAddition(normalized.jobs.typecheck_compile);
     {
       const compilerSteps = normalized.jobs.typecheck_compile.steps.filter(
@@ -1616,6 +1630,28 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
         'Local dependency preflight refuses incomplete or stale installs'
       );
       expect(steps[index + 1].name).toBe('Money-trigger CI caller preserves independent authority');
+      steps.splice(index, 1);
+    }
+    // A change to the graded code of an option is named early (2026-12-24): one
+    // exact added step, pinned here and by tests/unit/gradedCodeTouch.test.ts.
+    // It recomputes the Graded-Code hash in the compile job and names the
+    // option, its switch state and the author's choices; the law it mirrors
+    // runs late in the client suite.
+    {
+      const gradedCodeStep = {
+        name: 'A change to the graded code of an option is named early',
+        env: {
+          CI_BASE_SHA:
+            '${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}',
+          CI_HEAD_SHA: '${{ github.sha }}',
+        },
+        run: 'node scripts/ci/graded-code-touch.mjs',
+      };
+      const steps = normalized.jobs.typecheck_compile.steps;
+      const index = steps.findIndex((s: { name: string }) => s.name === gradedCodeStep.name);
+      expect(steps.filter((s: { name: string }) => s.name === gradedCodeStep.name)).toHaveLength(1);
+      expect(steps[index]).toStrictEqual(gradedCodeStep);
+      expect(steps[index - 1].name).toBe('A docs change runs the tests that read it');
       steps.splice(index, 1);
     }
     // Pin the entire reviewed producer and transfer pair before reconstructing

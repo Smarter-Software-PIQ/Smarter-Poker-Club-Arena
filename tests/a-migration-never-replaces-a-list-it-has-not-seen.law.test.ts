@@ -44,6 +44,7 @@ function verdict({
   body = '',
   isDraft = false,
   headTree = true,
+  retired = [] as string[] | null,
 } = {}) {
   const path = `${DIR}/${LATER}`;
   const blob = (name: string, text: string) => ({ type: 'blob', path: name, sha: gitBlobId(text) });
@@ -72,6 +73,10 @@ function verdict({
     if (target.endsWith(`trees/${HEAD}:${DIR}`)) {
       if (!headTree) throw new Error('gh: Not Found (HTTP 404)');
       return JSON.stringify({ tree: [...(seen ? onMain : []), blob(LATER, sql)] });
+    }
+    if (target.endsWith(`trees/${HEAD}:supabase/retired-unapplied`)) {
+      if (!retired) throw new Error('gh: Not Found (HTTP 404)');
+      return JSON.stringify({ tree: retired.map((name) => blob(name, 'retired')) });
     }
     if (target.includes('/contents/')) return sql;
     return '{}';
@@ -114,6 +119,25 @@ describe('1. the merge window holds a body main changed unseen', () => {
     const other = 'CREATE OR REPLACE FUNCTION public.fn_other() RETURNS int AS $$ SELECT 1 $$;';
     expect(hold(new Map(), [{ ...files[0]!, sql: other }])).toBeNull();
     expect(hold(new Map(), [{ ...files[0]!, path: `${DIR}/${FIRST}` }])).toBeNull();
+  });
+
+  it('opens when the branch retired that migration, and only that one', () => {
+    // 2026-12-24, #14259: moved to supabase/retired-unapplied, it read as unseen for good.
+    expect(verdict({ retired: [FIRST] }).state).toBe('success');
+    expect(verdict({ retired: ['20260101000000_another.sql'] }).description).toContain(
+      'Merge main'
+    );
+    expect(verdict({ retired: null }).description).toContain('Could not compare');
+    // Main's file corrected in place, and still active on the branch: unseen, retired or not.
+    const path = `${DIR}/${FIRST}`;
+    const hold = unseenBodyHold({
+      files: [{ path: `${DIR}/${LATER}`, changeType: 'ADDED', sql: asMerged }],
+      main: new Map([[path, 'one']]),
+      head: new Map([[path, 'older']]),
+      text: () => read(FIRST),
+      retired: () => new Set([FIRST]),
+    });
+    expect(hold).toContain('Merge main');
   });
 
   it('is not opened by an outage override, and a reading that fails holds', () => {

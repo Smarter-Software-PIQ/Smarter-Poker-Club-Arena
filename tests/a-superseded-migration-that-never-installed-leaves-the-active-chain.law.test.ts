@@ -24,6 +24,10 @@
  * 20261109151859, whose live function digest equals the postimage 152550
  * demanded; every other statement is carried by 20261109163346.
  *
+ * Fourth case, 2026-12-24: 20261224105002 (#14230, #14232) was never sent, because
+ * files ahead of it in the queue were refused. The same function body was installed
+ * directly as 20261224141724, recorded here byte for byte.
+ *
  * The disposition is the repository's own for never-installed migrations
  * (supabase/retired-unapplied/, as for the Stage-B chain): the exact bytes
  * move out of the active chain into the archive and are sealed here by
@@ -45,6 +49,10 @@ const manifestPath = resolve(archive, 'SUPERSEDED-UNINSTALLED.sha256');
 const SLUG = 'the_bbj_promo_sweep_label_states_the_allocation_actually_use.sql';
 const SUPERSEDING = `20261109073642_${SLUG}`;
 const retired = new Map([
+  [
+    '20261224105002_the_database_accepts_the_dec_24_terms_revision.sql',
+    'ec7a979028168c100f13ce7bc6dfa88a7b9474e38869866c0846a5f3318bc6bc',
+  ],
   [
     '20261109152550_settle_capped_satellites_and_resolve_nov08_digest_attention.sql',
     'c8c10ed9b8a14d04eaa1dcd5019fb7c23b87f8d666e715458544354ec6dc2661',
@@ -80,7 +88,9 @@ describe('a superseded migration that never installed leaves the active chain', 
         ? '20261109140919'
         : file.startsWith('20261109152550_')
           ? '20261109163346'
-          : '20261109073642';
+          : file.startsWith('20261224105002_')
+            ? '20261224141724'
+            : '20261109073642';
       expect(bytes.toString('utf8').split('\n')[0]).toBe(`-- SUPERSEDED BY ${successor}`);
       expect(readdirSync(active).filter((f) => f.startsWith(`${successor}_`))).toHaveLength(1);
     }

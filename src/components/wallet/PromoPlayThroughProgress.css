@@ -42,6 +42,12 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+/* The app's bare p rule is dark; this copy sits on black. */
+.promo-progress__copy p {
+  margin: 0 0 6px;
+  color: #e4e7ec;
+  opacity: 1;
+}
 .promo-progress__retry {
   display: inline-flex;
   align-items: center;

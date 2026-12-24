@@ -283,7 +283,16 @@ describe('CashoutRequestModal Track C UX', () => {
 
     const futureCooldown = new Date(Date.now() + 3 * 3_600_000).toISOString();
     mocks.rpc.mockImplementation((fn: string) => {
-      if (fn === 'fn_ca_my_promo_play_through_refresh') return makeRpcQuery(makePromoPayload());
+      if (fn === 'fn_ca_my_promo_play_through_refresh')
+        return makeRpcQuery(
+          makePromoPayload({
+            locked: 0,
+            wallet_locked: 0,
+            open_grants: 0,
+            fee_remaining: 0,
+            cashable: 450,
+          })
+        );
       if (fn === 'fn_ca_my_cashout_timeline')
         return makeRpcQuery(makeTimelinePayload({ cooldown_next_eligible_at: futureCooldown }));
       return makeRpcQuery({ success: true });
@@ -317,7 +326,7 @@ describe('CashoutRequestModal Track C UX', () => {
     expect(screen.getByTestId('checklist-min-balance').textContent).toContain('Pass');
     expect(screen.getByTestId('checklist-cooldown').textContent).toContain('Blocked');
     expect(screen.getByTestId('checklist-pending').textContent).toContain('Pass');
-    expect(screen.getByTestId('checklist-promo').textContent).toContain('50.00 Promo Locked');
+    expect(screen.getByTestId('checklist-promo').textContent).toContain('No Active Promo Lock');
     expect(screen.getByTestId('checklist-rakeback').textContent).toContain('22.50 Weekly Rakeback');
     expect(screen.getByTestId('checklist-caps').textContent).toContain(
       '24h Remaining: 250.00 Of 400.00'
@@ -331,7 +340,7 @@ describe('CashoutRequestModal Track C UX', () => {
     const copiedText = writeText.mock.calls[0][0] as string;
     expect(copiedText).toContain(`Club: ${CLUB_ID}`);
     expect(copiedText).toContain('Cashable Balance: 450.00 Chips');
-    expect(copiedText).toContain('Promo Locked: 50.00 Chips');
+    expect(copiedText).toContain('Promo Locked: 0.00 Chips');
     expect(copiedText).not.toMatch(/Bearer|token|secret|password/i);
 
     // Collapsible Recent Cash-Out Timeline
@@ -342,6 +351,77 @@ describe('CashoutRequestModal Track C UX', () => {
     expect(timelinePanel.textContent).toContain('Agent Note: Paid via transfer');
     expect(timelinePanel.textContent).toContain('Requested -> Under Review -> Returned (Declined)');
     expect(timelinePanel.textContent).toContain('Agent Note: Verify handle first');
+  });
+
+  it('blocks every cashout for a promo-only player until promo play-through is 100% met', async () => {
+    mocks.rpc.mockImplementation((fn: string) => {
+      if (fn === 'fn_ca_my_promo_play_through_refresh') return makeRpcQuery(makePromoPayload());
+      if (fn === 'fn_ca_my_cashout_timeline')
+        return makeRpcQuery(
+          makeTimelinePayload({ is_promo_only: true, promo_only_remaining_cap: 120 })
+        );
+      return makeRpcQuery({ success: true });
+    });
+
+    render(
+      <MemoryRouter>
+        <CashoutRequestModal
+          isOpen
+          onClose={vi.fn()}
+          playerId={PLAYER_ID}
+          clubId={CLUB_ID}
+          currentBalance={500}
+          minCashout={50}
+        />
+      </MemoryRouter>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('checklist-promo').textContent).toContain(
+        'Cashouts Locked Until 100% Met'
+      )
+    );
+    expect(screen.getByTestId('checklist-promo').textContent).toContain('Blocked');
+    expect((screen.getByTestId('cashout-max-cashable-btn') as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect(
+      (screen.getByRole('button', { name: 'Check Or Request Cashout' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+    expect(screen.getByTestId('checklist-promo-cap').textContent).toContain('120.00 Chips Left');
+  });
+
+  it("never blocks a depositor's own chips over a promo that is still locked", async () => {
+    mocks.rpc.mockImplementation((fn: string) => {
+      if (fn === 'fn_ca_my_promo_play_through_refresh') return makeRpcQuery(makePromoPayload());
+      if (fn === 'fn_ca_my_cashout_timeline') return makeRpcQuery(makeTimelinePayload());
+      return makeRpcQuery({ success: true });
+    });
+
+    render(
+      <MemoryRouter>
+        <CashoutRequestModal
+          isOpen
+          onClose={vi.fn()}
+          playerId={PLAYER_ID}
+          clubId={CLUB_ID}
+          currentBalance={500}
+          minCashout={50}
+        />
+      </MemoryRouter>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('checklist-promo').textContent).toContain(
+        'Your Own Chips Can Be Cashed Out'
+      )
+    );
+    expect(screen.getByTestId('checklist-promo').textContent).not.toContain('Blocked');
+    expect(screen.queryByTestId('checklist-promo-cap')).toBeNull();
+    expect((screen.getByTestId('cashout-max-cashable-btn') as HTMLButtonElement).disabled).toBe(
+      false
+    );
   });
 
   it('disables Max Cashable with tooltip when available cashable is below club minimum', async () => {

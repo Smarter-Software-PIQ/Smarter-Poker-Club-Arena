@@ -21,7 +21,7 @@ A person therefore met Horses that held his whole record, and a Horse met Horses
 
 Only while switched on (`everyHandMemoryArming.ts`): the worker loads, off the decision path and inside one 60 s budget, the hands no person was dealt into (`services/HorseEveryHandBoot.ts`).
 
-- **A.** Hold'em cash hands of the boot rebuild's own 72 hours that reached the turn (at most 20,000, newest first) go into a layer beside the bet record, by the learner's own arithmetic at weight 1. A decision's cash reads add the layer. A hand the record already holds is never counted twice.
+- **A.** Hold'em cash hands of the boot rebuild's own 72 hours that reached the turn (at most 20,000, newest first) go into a layer beside the bet record, by the learner's own arithmetic at weight 1. A decision's cash reads add the layer. A hand is counted once: the layer never takes a hand the record already holds, and it gives a hand up, whole, the moment the record learns it (a hand of before the boot that the worker is told again after it; fixed 2026-12-24, `aHandTheBootLayerHoldsIsCountedOnceWhenToldAgain`). The record itself learns exactly as it does with the option off.
 - **B.** The newest 12,000 hands of any game, and from then on every such hand the worker's own tables complete, go into a second reference. A decision's style read adds it to today's.
 
 Switched on at boot it loads before READY; switched on later it loads then, and until it is there decisions read what they read today (`opponent_memory_every_hand_not_ready_seen`). Switched off, a decision reads neither. With the option off a worker reads, learns and keeps nothing new.
@@ -30,7 +30,7 @@ Unchanged: every learner, threshold, prior and price; each Horse's own memory (`
 
 ## Receipts
 
-Per hand: `opponent_memory_every_hand_changed` (the action differs from the same decision with the option off, same random position). Counters: `opponent_memory_every_hand_bets_read`, `_reference_read`, `_not_ready_seen`, `_boot_loaded`, `_boot_stopped_budget` / `_query` / `_page` / `_cap`, `_store_replaced`, `_boot_failed`. `_reference_read` fires when a raise signal took another side or had a reference at all because of these hands; a smaller move of the same signal is not counted.
+Per hand: `opponent_memory_every_hand_changed` (the action differs from the same decision with the option off, same random position). Counters: `opponent_memory_every_hand_bets_read`, `_reference_read`, `_not_ready_seen`, `_boot_loaded`, `_boot_stopped_budget` / `_query` / `_page` / `_cap`, `_store_replaced`, `_boot_failed`, `_told_again` (a hand the boot layer held was told to the worker again and left the layer). `_reference_read` fires when a raise signal took another side or had a reference at all because of these hands; a smaller move of the same signal is not counted.
 
 ## Evidence
 
@@ -53,4 +53,4 @@ Not graded. Seen before the bars, so not evidence: on Horse-only Hold'em cash ha
 
 ## Off Status
 
-- Off status: booked 2026-12-28. adapt26/job/RUN-GRADE.sh, window from 2026-12-24. Before any switch: a hand played before the boot and delivered again after it is counted twice in the bet record (stack27, 2026-12-24).
+- Off status: booked 2026-12-29. adapt26/job/RUN-GRADE.sh, re-pinned on the build that carries the told-again fix of 2026-12-24 (a hand of before the boot delivered again after it was counted twice in the bet record; fixed by fix28): window from 2026-12-25, four full days. The lane lead moves the pin and this date.
