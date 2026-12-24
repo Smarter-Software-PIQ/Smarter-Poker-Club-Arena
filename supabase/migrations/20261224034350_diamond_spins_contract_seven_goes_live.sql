@@ -12,6 +12,7 @@
 --
 -- @live-proof: (SELECT enabled AND contract_version>=7 FROM public.diamond_wheel_release WHERE singleton)
 -- @live-proof: public.fn_diamond_sealed_live() AND public.fn_diamond_sealed_worst_return()<=1
+-- @rehearsal-schema-only-exempt: reads the live release row and the 39 approved prize rows and refuses without them; a schema-only restore holds neither, so it refuses there by design
 BEGIN;
 SET LOCAL lock_timeout='4s';
 SET LOCAL statement_timeout='10s';
