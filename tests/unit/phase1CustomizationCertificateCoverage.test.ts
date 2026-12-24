@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   contracts,
+  incompleteIsNonVerdict,
   inspectPhase1CustomizationReports,
 } from '../../scripts/ci/phase1-customization-certificate-coverage.mjs';
 
@@ -290,6 +291,69 @@ describe('the Phase 1 customization cutover certificate', () => {
       }
     }
   );
+});
+
+describe('a journey a release change interrupted is not a second red (runs 51624313742, 51654896706)', () => {
+  const cut = (...reports: string[]) => ({
+    complete: false,
+    missing: reports.map((r) => `${r} did not contain its one exact first-attempt pass`),
+  });
+  const judge = (result: { complete: boolean; missing: string[] }, listed: string) => {
+    const directory = mkdtempSync(join(tmpdir(), 'phase1-non-verdict-'));
+    try {
+      if (listed) writeFileSync(join(directory, 'superseded-non-verdicts.txt'), listed);
+      return incompleteIsNonVerdict(result, directory);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  };
+  const [first, second] = contracts.map((c) => c.report);
+
+  it('needs every incomplete journey to be a proved non-verdict', () => {
+    expect(judge(cut(first, second), `${first}\n${second}\n`)).toBe(true);
+    expect(judge(cut(first, second), `${first}\n`)).toBe(false);
+    expect(judge(cut(first), '')).toBe(false);
+    expect(
+      judge({ complete: false, missing: [`${first} is missing or unreadable`] }, `${first}\n`)
+    ).toBe(false);
+    expect(judge({ complete: true, missing: [] }, `${first}\n`)).toBe(false);
+  });
+
+  it.each([
+    { nonVerdict: 'true', cleanup: 'success', window: 'success', status: 0 },
+    { nonVerdict: 'false', cleanup: 'success', window: 'success', status: 1 },
+    { nonVerdict: '', cleanup: 'success', window: 'success', status: 1 },
+    { nonVerdict: 'true', cleanup: 'failure', window: 'success', status: 1 },
+    { nonVerdict: 'true', cleanup: 'success', window: 'failure', status: 1 },
+  ])('ends $status and never seals for %o', ({ nonVerdict, cleanup, window, status }) => {
+    const body = workflowStep('Classify the Phase 1 customization certificate').split(
+      '\n        run: |\n'
+    )[1];
+    const directory = mkdtempSync(join(tmpdir(), 'phase1-non-verdict-step-'));
+    try {
+      const output = join(directory, 'output.txt');
+      writeFileSync(output, '');
+      const result = spawnSync('bash', ['-e', '-c', body.replace(/^ {10}/gm, '')], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          CUSTOMIZATION_COVERAGE_COMPLETE: 'false',
+          CUSTOMIZATION_COVERAGE_OUTCOME: 'success',
+          CUSTOMIZATION_COVERAGE_NON_VERDICT: nonVerdict,
+          ACCOUNT_CLEANUP_OUTCOME: cleanup,
+          PHASE1_RELEASE_CERTIFIED: 'true',
+          PHASE1_RELEASE_OUTCOME: 'success',
+          RELEASE_WINDOW_OUTCOME: window,
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: join(directory, 'summary.md'),
+        },
+      });
+      expect(result.status).toBe(status);
+      expect(readFileSync(output, 'utf8')).toBe('certified=false\n');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the Phase 1 seal is owed exactly when its own condition holds', () => {

@@ -1424,7 +1424,10 @@ BEGIN
       RAISE EXCEPTION 'promo ledger conservation guard drift';
     END IF;
 
-    SELECT prosrc INTO v_promo_exit_source
+    -- What the guard says, not how it is spaced: migration 20261224141921 only
+    -- reformatted this body and every client run went red. Compare without
+    -- whitespace, which also stops a respaced forbidden list from passing.
+    SELECT regexp_replace(prosrc, '\s+', '', 'g') INTO v_promo_exit_source
       FROM pg_proc
      WHERE oid = to_regprocedure('public.fn_ca_promo_play_through_on_exit()');
     IF v_promo_exit_source IS NULL
