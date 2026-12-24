@@ -410,15 +410,6 @@ supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS`, and each
     `tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts`;
     native proof `scripts/ci/test-manual-ddl-is-refused-postgres.py`;
     `docs/changelog/2026-12-17-manual-ddl-is-refused-outside-the-protected-route.md`.
-13. **A BULK HISTORY READ GIVES WAY WHEN THE DISK IS STARVED (2026-12-24).**
-    Read `hand_history` (49 GB) and `ca_horse_decision_records` in short
-    `created_at` slices, one read at a time, and never raise
-    `statement_timeout` to fit a bigger one: several such reads at once stopped
-    a satellite for 189 s. While the disk is starved,
-    `smarter_private.fn_ca_bulk_read_gives_way` cancels a direct read of them
-    after 20 s (`canceling statement due to user request`). Narrow the range
-    and wait; do not retry in a loop.
-    `docs/changelog/2026-12-24-agents-own-reads-starved-live-play.md`.
 
 ---
 
