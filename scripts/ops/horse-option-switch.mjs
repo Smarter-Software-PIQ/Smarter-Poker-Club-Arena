@@ -77,6 +77,11 @@ import {
 } from './horse-option-switch-readers.mjs';
 import { boundedReadTimeoutMs } from './read-only-query-lib.mjs';
 import {
+  buildEvidenceRowsSql,
+  buildReadyReport,
+  formatReadyReport,
+} from './horse-option-ready-lib.mjs';
+import {
   SOURCE_FIXES_FILE,
   gradePredatesFixReason,
   parseSourceFixes,
@@ -124,6 +129,12 @@ export const USAGE = `Usage:
   that reads docs/horse-option-switch-state.json runs against the snapshot as the write will leave it (the tree of
   origin/main in a scratch folder; no database, no network, about a minute) and a failing test refuses the switch by
   name; tests that could not be run refuse too. off and --rollback never wait for a test
+
+  node scripts/ops/horse-option-switch.mjs ready <option> [on|on_shadow] [--json]
+      read-only: the five things a switch to on needs (the authority file states "Evidence MET", carries a Replay RUN
+      row and a Graded-Code line; its sha256 is recorded with an independent ACCEPT; the serving engine registers the
+      option), each MET, MISSING or UNKNOWN, with the file to edit or the exact command for what is missing. Exit 0
+      when all five are met, 2 otherwise. The same list is printed under every refused preflight or set to on / on_shadow
 
 Legal states: ${LEGAL_STATES.join(', ')}
 `;
@@ -711,6 +722,66 @@ export function formatPreflightWarning(w) {
   return `WARN: ${w}`;
 }
 
+/**
+ * The ready report of one option, from this checkout's files and two read-only queries. A query that cannot be read
+ * makes its item UNKNOWN (never met); nothing here writes.
+ */
+export function readyReportOf(option, targetState, deps) {
+  const safeOpt = assertSafeOptionName(option);
+  const file = `docs/horse-option-authority.d/${safeOpt}.md`;
+  let docBytes = null;
+  try {
+    docBytes = deps.readFileBuffer(file);
+  } catch {
+    docBytes = null;
+  }
+  const tryRows = (fn) => {
+    try {
+      return fn();
+    } catch (e) {
+      return { unreadable: String(e?.message ?? e).slice(0, 200) };
+    }
+  };
+  const evidenceRows = tryRows(() => deps.queryDb(buildEvidenceRowsSql(safeOpt)));
+  const servingRegistries = tryRows(() => deps.queryDb(buildStatusQueries().servingRegistries));
+  const refusal = tryRows(() => deps.queryDb(buildRegistryRefusalSql(safeOpt, targetState)));
+  return buildReadyReport({
+    option: safeOpt,
+    docBytes,
+    read: deps.readFile,
+    evidenceRows,
+    servingRegistries,
+    registryRefusal: Array.isArray(refusal) ? (refusal[0]?.refusal ?? null) : null,
+    targetState,
+  });
+}
+
+/** The ready list under a refused preflight or set to on / on_shadow; never changes the verdict, never throws. */
+function readyLinesAfterRefusal(option, targetState, result, deps) {
+  if (result.ok || !EVIDENCE_REQUIRED_STATES.includes(targetState) || result.isStyleOption)
+    return [];
+  try {
+    const report = readyReportOf(option, targetState, deps);
+    return [
+      `   WHAT ${option} NEEDS FOR ${targetState} (ready ${option}): ${report.items.filter((i) => i.met === true).length} of 5 met`,
+      ...formatReadyReport(report, { heading: false }),
+    ];
+  } catch (e) {
+    return [`   (the ready list could not be built: ${String(e?.message ?? e).slice(0, 160)})`];
+  }
+}
+
+async function handleReady(positionals, flags, deps) {
+  if (positionals.length < 1) throw new Error('ready requires <option>');
+  const [option, state = 'on'] = positionals;
+  if (!EVIDENCE_REQUIRED_STATES.includes(state))
+    throw new Error(`ready reads what on or on_shadow needs; "${state}" needs no evidence`);
+  const report = readyReportOf(option, state, deps);
+  if (flags.json) deps.stdout(JSON.stringify({ command: 'ready', ...report }, null, 2));
+  else deps.stdout(formatReadyReport(report).join('\n'));
+  return { exitCode: report.ready ? 0 : 2, data: { command: 'ready', ...report } };
+}
+
 async function handlePreflight(positionals, flags, deps) {
   if (positionals.length < 2) {
     throw new Error('preflight requires <option> <targetState>');
@@ -746,6 +817,7 @@ async function handlePreflight(positionals, flags, deps) {
         : []),
       ...result.failures.map((f) => `   REFUSE [${f.code}]: ${f.reason}`),
       `   VERDICT: ${result.ok ? 'PASS' : 'REFUSED'}`,
+      ...readyLinesAfterRefusal(option, targetState, result, deps),
     ];
     deps.stdout(lines.join('\n'));
   }
@@ -795,6 +867,7 @@ async function handleSet(positionals, flags, deps) {
         [
           `== SET REFUSED (${option} -> ${targetState})`,
           ...result.failures.map((f) => `   REFUSE [${f.code}]: ${f.reason}`),
+          ...readyLinesAfterRefusal(option, targetState, result, deps),
         ].join('\n')
       );
     }
@@ -1201,13 +1274,14 @@ export async function runCli(argv, injectedDeps = {}) {
   }
   if (command === 'status') return handleStatus(flags, deps);
   if (command === 'preflight') return handlePreflight(positionals, flags, deps);
+  if (command === 'ready') return handleReady(positionals, flags, deps);
   if (command === 'set') return handleSet(positionals, flags, deps);
   if (command === 'verify-pickup') return handleVerifyPickup(positionals, flags, deps);
   if (command === 'snapshot') return handleSnapshot(flags, deps);
   if (command === 'records') return handleRecords(flags, deps);
 
   throw new Error(
-    `Unknown subcommand "${command}". Expected: status, preflight, set, verify-pickup, snapshot, records`
+    `Unknown subcommand "${command}". Expected: status, preflight, ready, set, verify-pickup, snapshot, records`
   );
 }
 
