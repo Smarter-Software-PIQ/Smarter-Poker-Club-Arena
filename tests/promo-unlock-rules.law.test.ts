@@ -11,13 +11,20 @@
  * PostgreSQL. The last one plays random players and checks what must hold after
  * every single step, whatever they do.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PromoStory } from './helpers/promoStory';
 
 const fixture = (name: string) =>
   readFileSync(join(__dirname, 'fixtures/promo-scenarios', name), 'utf8');
+const DIR = join(__dirname, '../supabase/migrations');
+const migration = (part: string) =>
+  readFileSync(join(DIR, readdirSync(DIR).find((f) => f.includes(part))!), 'utf8');
+const pick = (sql: string, name: string) =>
+  new RegExp(
+    `CREATE (?:OR REPLACE )?FUNCTION ${name}\\([\\s\\S]*?AS (\\$\\w*\\$)[\\s\\S]*?\\1;`
+  ).exec(sql)![0];
 const RULES = [
   '_a_fee_that_paid_for_a_promo_is_never_counted_again_toward_it.sql',
   '_a_promo_unlocks_a_quarter_at_a_time_and_an_entry_fee_counts_.sql',
@@ -31,6 +38,14 @@ let s: PromoStory;
 beforeAll(() => {
   s = PromoStory.start(RULES, fixture('neighbours.sql') + fixture('staff-card.sql'));
   s.play(fixture('events-story.sql'));
+  s.play(
+    'CREATE SCHEMA IF NOT EXISTS smarter_private;' +
+      pick(
+        migration('_promo_deposits_are_asked_for_reloaded'),
+        'smarter_private.promo_winnings_play_through'
+      ) +
+      migration('_promo_notices_name_the_quarters')
+  );
 }, 240_000);
 afterAll(() => s?.stop());
 
@@ -200,6 +215,32 @@ describe('leftovers, giving up, tiny prizes', () => {
       )
     ).toBe('1.00,1.40');
     expect(s.play(`select fn_ca_promo_untracked_leak_check()->>'leak_count';`)).toBe('0');
+  });
+});
+
+describe('a Plinko game of small balls', () => {
+  it('is one promo for the day and one notice for the whole game', () => {
+    const game = '00000000-0000-0000-0000-0000000000a1';
+    s.play(`select l_new('pk');
+      insert into wheel_plinko_sessions(award_id,user_id,club_id,complete) values('${game}',lu('pk'),cl(),true);`);
+    for (const [ball, amount] of [0.2, 0.4, 0.4, 3].entries())
+      s.play(`update club_members set chip_balance=chip_balance+${amount} where user_id=lu('pk');
+        insert into chip_ledger(id,from_type,from_entity_id,to_type,to_entity_id,category,amount,club_id,performed_by,status,created_at,idempotency_key)
+        values(gen_random_uuid(),'promo_wallet',cl(),'player_wallet',lu('pk'),'plinko_prize',${amount},cl(),lu('pk'),'posted',clock_timestamp(),'plinko-drop:${game}:${ball + 1}');`);
+    expect(
+      s.play(
+        `select string_agg(round(amount,2)::text,',' order by amount) from ca_promo_play_through_grants where user_id=lu('pk');`
+      )
+    ).toBe('1.00,3.00');
+    expect(s.play(`select fn_ca_promo_plinko_notice('${game}','received');`)).toBe('t');
+    expect(
+      s.play(
+        `select message from notifications where user_id=lu('pk') and data->>'plinko_award_id'='${game}';`
+      )
+    ).toBe(
+      'You Got 4 Free Chips From Plinko. Every 4 In Fees Unlocks 1. Pay 16 In Fees To Cash Them All Out, Then 2x In Fees On What You Win With Them.'
+    );
+    expect(s.play(`select fn_ca_promo_plinko_notice('${game}','received');`)).toBe('f');
   });
 });
 
