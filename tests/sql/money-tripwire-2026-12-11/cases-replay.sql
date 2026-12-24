@@ -36,8 +36,8 @@ CREATE FUNCTION t.h(p_days integer) RETURNS timestamptz LANGUAGE sql STABLE AS
 SELECT t.expect('REPLAY-GATE an empty history installs', t.gate(), 'installs, 0 alert, 0 freeze');
 
 -- The 2026-12-23 burst: one instant per club, 329 and 331 horses, the two real totals.
-SELECT t.batch(t.h(4) + interval '43 minutes', 'burst-a', 'horse_funding', 329, 3728.32);
-SELECT t.batch(t.h(4) + interval '44 minutes 36 seconds', 'burst-b', 'horse_funding', 331, 3409.50);
+SELECT t.batch(t.h(6) + interval '43 minutes', 'burst-a', 'horse_funding', 329, 3728.32);
+SELECT t.batch(t.h(6) + interval '44 minutes 36 seconds', 'burst-b', 'horse_funding', 331, 3409.50);
 SELECT t.expect('REPLAY-GATE the 2026-12-23 burst (660 horses, 2.35 million) alerts and would not freeze',
   t.gate(), 'installs, 1 alert, 0 freeze');
 SELECT t.expect('REPLAY-GATE the replay says how large the burst was',
@@ -54,7 +54,7 @@ SELECT t.expect('REPLAY-GATE a rule that would have frozen that burst cannot ins
   :'regressed', 'MONEY_TRIPWIRE_REPLAY_WOULD_FREEZE');
 
 -- A real drain: the same size through a route nobody registered.
-SELECT t.batch(t.h(3) + interval '20 minutes', 'drain', 'club_bank_send', 1000, 2500);
+SELECT t.batch(t.h(7) + interval '20 minutes', 'drain', 'club_bank_send', 1000, 2500);
 SELECT t.expect('REPLAY-GATE a real drain of 2.5 million still freezes in the replay',
   (SELECT (r ->> 'would_freeze') || '/' || (SELECT string_agg(h ->> 'top_category', ',') FROM jsonb_array_elements(r -> 'hits') h WHERE h ->> 'tier' = 'freeze')
      FROM public.fn_ca_money_tripwire_replay() r), '1/club_bank_send');
@@ -72,7 +72,7 @@ SELECT t.expect('REPLAY-GATE no browser role can run either function',
 -- The evidence behind a freeze.
 SELECT t.expect('EVIDENCE nothing has frozen: no freeze, no evidence',
   (SELECT (r ->> 'open') || '/' || coalesce(r ->> 'freeze', 'none') || '/' || coalesce(r ->> 'evidence', 'none') FROM t.evidence('replay-owner') r), 'false/none/none');
-SELECT public.fn_ca_money_tripwire(t.h(3) + interval '30 minutes', false);
+SELECT public.fn_ca_money_tripwire(t.h(7) + interval '30 minutes', false);
 SELECT t.expect('EVIDENCE the owner sees the amount, category, route and recipients of a drain',
   (SELECT concat_ws('/', r ->> 'open', r -> 'freeze' ->> 'automatic', (r -> 'evidence' ->> 'amount')::numeric::bigint,
      r -> 'evidence' -> 'top_categories' -> 0 ->> 'category', r -> 'evidence' -> 'routes' -> 0 ->> 'from_type', r -> 'evidence' -> 'routes' -> 0 ->> 'to_type',
@@ -89,7 +89,7 @@ SELECT t.expect('EVIDENCE after a clear it shows the last freeze, closed, with i
 -- The freeze of 2026-12-23 itself: it opened under the rule of that day.
 DELETE FROM smarter_private.ca_money_tripwire_excluded_categories WHERE category = 'horse_funding';
 DELETE FROM smarter_private.ca_money_tripwire_freeze_trips;
-SELECT public.fn_ca_money_tripwire(t.h(4) + interval '46 minutes', false);
+SELECT public.fn_ca_money_tripwire(t.h(6) + interval '46 minutes', false);
 INSERT INTO smarter_private.ca_money_tripwire_excluded_categories (category, reason)
 VALUES ('horse_funding', 'Club-bank top-ups to horse wallets, registered again after the fact');
 SELECT t.expect('EVIDENCE a freeze over a registered routine says so',

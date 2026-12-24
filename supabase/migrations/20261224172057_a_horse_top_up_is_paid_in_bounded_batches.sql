@@ -36,7 +36,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '20s';
+SET LOCAL statement_timeout = '10s';
 
 CREATE TABLE smarter_private.horse_top_up_runs (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),

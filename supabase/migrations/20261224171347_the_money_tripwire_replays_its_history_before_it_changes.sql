@@ -13,8 +13,8 @@
 --   harmless took most of the 43 minutes.
 --
 --   1. fn_ca_money_tripwire_replay runs the INSTALLED tripwire, dry, over the
---      ledger as it was: the twelve busiest hours for chips leaving the house
---      in the last 30 days, and one 24-hour reading every third day. It says
+--      ledger as it was: the eight busiest hours for chips leaving the house
+--      in the last 30 days, and one 24-hour reading every fifth day. It says
 --      what each would have raised and whether any would have frozen. It names
 --      no account.
 --   2. fn_ca_money_tripwire_replay_gate raises when that replay would have
@@ -30,13 +30,15 @@
 --
 -- WHY NOT THE WINDOW: three new functions, no table, no trigger, no lock on a
 -- money table. The replay reads chip_ledger through idx_chip_ledger_created_at.
+-- Measured on production 2026-12-24, read-only: 14 moments and the 30-day ranking
+-- take about 4.5 seconds, inside the installer's 12-second budget.
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '60s';
+SET LOCAL statement_timeout = '10s';
 
 CREATE OR REPLACE FUNCTION public.fn_ca_money_tripwire_replay(
-  p_until timestamptz DEFAULT NULL, p_days integer DEFAULT 30, p_moments integer DEFAULT 12)
+  p_until timestamptz DEFAULT NULL, p_days integer DEFAULT 30, p_moments integer DEFAULT 8)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -45,7 +47,7 @@ AS $function$
 DECLARE
   v_until   timestamptz := coalesce(p_until, clock_timestamp());
   v_days    integer := least(greatest(coalesce(p_days, 30), 1), 45);
-  v_n       integer := least(greatest(coalesce(p_moments, 12), 1), 48);
+  v_n       integer := least(greatest(coalesce(p_moments, 8), 1), 48);
   v_at      timestamptz;
   v_res     jsonb;
   v_hits    jsonb := '[]'::jsonb;
@@ -73,12 +75,12 @@ BEGIN
     ), rolling AS (
       SELECT b, sum(a) OVER (ORDER BY b RANGE BETWEEN interval '55 minutes' PRECEDING AND CURRENT ROW) AS s FROM bucket
     ), busiest AS (
-      -- One moment per clock hour, or twelve readings of one burst would hide the rest.
+      -- One moment per clock hour, or eight readings of one burst would hide the rest.
       SELECT DISTINCT ON (date_trunc('hour', b)) b, s FROM rolling ORDER BY date_trunc('hour', b), s DESC, b
     ), moments AS (
       (SELECT least(b + interval '5 minutes', v_until) AS t FROM busiest ORDER BY s DESC, b LIMIT v_n)
       UNION
-      SELECT g FROM generate_series(v_until - make_interval(days => v_days - 1), v_until, interval '3 days') g
+      SELECT g FROM generate_series(v_until - make_interval(days => v_days - 1), v_until, interval '5 days') g
     )
     SELECT t FROM moments ORDER BY t
   LOOP

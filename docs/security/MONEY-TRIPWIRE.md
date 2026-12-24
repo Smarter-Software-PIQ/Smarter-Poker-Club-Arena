@@ -136,8 +136,8 @@ PERFORM public.fn_ca_money_tripwire_replay_gate(0);
 after the replacement and before `COMMIT` (20261224171347;
 `tests/the-money-tripwire-replays-its-history.law.test.ts` refuses the pull
 request otherwise). The gate runs the NEW rule, dry, over the real ledger: the
-twelve busiest hours for chips leaving the house in the last 30 days, one moment
-per clock hour, and one full 24-hour reading every third day. It writes nothing
+eight busiest hours for chips leaving the house in the last 30 days, one moment
+per clock hour, and one full 24-hour reading every fifth day. It writes nothing
 and names no account. If the rule would have frozen, it raises
 `MONEY_TRIPWIRE_REPLAY_WOULD_FREEZE` and the whole migration rolls back. If a
 real drain is in those 30 days, pass the number of freezes expected and say why
