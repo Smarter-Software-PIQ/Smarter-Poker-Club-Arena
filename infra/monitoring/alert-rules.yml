@@ -3484,6 +3484,31 @@ groups:
             public.engine_maintenance_thaws (announced_at, release_target_at).
           runbook: 'docs/runbooks/client-errors.md'
 
+      # PLAYERS CANNOT ACCEPT THE TERMS (2026-12-24). A client that sends a
+      # revision the database refuses stops every player it asks. Measured over
+      # the 14 days the sink holds, by clock hour: two or more different players
+      # in one hour happened only in the lockouts of December 23 (3) and
+      # December 24 (4 to 8, five hours running). Every other hour had at most
+      # one player. ClientErrorSpike needs ten in ten minutes and stayed silent.
+      - alert: TermsAcceptanceRefused
+        expr: poker_client_terms_refused_users_60m >= 2
+        for: 0m
+        labels:
+          severity: warning
+          component: client
+        annotations:
+          summary: '{{ $value }} players could not accept the Club Arena terms in the last hour'
+          description: |
+            Players are asked for the terms and their acceptance fails, so they
+            cannot enter Club Arena. Compare TERMS_REVISION in the published
+            client with the revisions public.fn_ca_accept_terms_revision names,
+            and with the ones a player already holds
+            (profiles.club_arena_tos_revision). Read the refusals with
+            SELECT received_at, user_id, app_version, message FROM
+            public.client_error_events WHERE source =
+            'TOSAcceptanceModal.onAccept_error' ORDER BY received_at DESC LIMIT 50;
+          runbook: 'docs/runbooks/client-errors.md'
+
   # ═══════════════════════════════════════════════════════════════════════
   # HORSE BRAIN PHASE 15: OUT-OF-DOMAIN AND SILENCE ALARMS (2026-10-16)
   # ═══════════════════════════════════════════════════════════════════════

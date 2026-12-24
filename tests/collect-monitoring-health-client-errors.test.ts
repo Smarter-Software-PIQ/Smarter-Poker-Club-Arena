@@ -5,10 +5,11 @@
  * client half is best-effort. Runs the real script with a stand-in `curl`.
  */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 
 const SCRIPT = resolve(__dirname, '..', 'server/scripts/collect-monitoring-health.sh');
 const dir = mkdtempSync(join(tmpdir(), 'collect-health-'));
@@ -48,6 +49,9 @@ case "$*" in
   *fn_client_error_health*)
     if [ -n "\${CLIENT_FAILS:-}" ]; then echo 'curl: (22) 404' >&2; exit 22; fi
     printf '%s' '${CLIENT}' ;;
+  *client_error_events*TOSAcceptanceModal.onAccept_error*automated=is.false*)
+    if [ -n "\${TERMS_FAILS:-}" ]; then echo 'curl: (22) 503' >&2; exit 22; fi
+    printf '%s' "\${TERMS_ROWS:-[]}" ;;
   *) exit 7 ;;
 esac
 `
@@ -85,5 +89,37 @@ describe('collect-monitoring-health client error gauges', () => {
     expect(out).toMatch(/^poker_health_collected_timestamp_seconds \d+$/m);
     expect(out).not.toMatch(/^poker_client_error_top_code_users_10m/m);
     expect(out).toMatch(/^poker_client_error_collect_ok 0$/m);
+  });
+
+  // 2026-12-24: 21 players were refused at the terms over four hours and no
+  // alert named it.
+  it('counts different players refused at the terms, not their attempts', () => {
+    expect(collect()).toMatch(/^poker_client_terms_refused_users_60m 0$/m);
+    const rows = ['a', 'a', 'a', 'b', null].map((user_id) => ({ user_id }));
+    const out = collect({ TERMS_ROWS: JSON.stringify(rows) });
+    expect(out).toMatch(/^poker_client_terms_refused_users_60m 2$/m);
+    expect(out).toMatch(/^poker_client_terms_collect_ok 1$/m);
+  });
+
+  it.each([{ TERMS_FAILS: '1' }, { TERMS_ROWS: '{"message":"denied"}' }])(
+    'an unreadable terms answer is never a zero: %j',
+    (env) => {
+      const out = collect(env);
+      expect(out).not.toMatch(/^poker_client_terms_refused_users_60m/m);
+      expect(out).toMatch(/^poker_client_terms_collect_ok 0$/m);
+      expect(out).toMatch(/^poker_client_error_top_code_users_10m 5$/m);
+      expect(out).toMatch(/^poker_money_undeclared_triggers 0$/m);
+    }
+  );
+
+  it('two refused players fire TermsAcceptanceRefused', () => {
+    const { groups } = parse(
+      readFileSync(resolve(__dirname, '..', 'infra/monitoring/alert-rules.yml'), 'utf8')
+    );
+    const rule = groups
+      .flatMap((group: any) => group.rules)
+      .find((entry: any) => entry.alert === 'TermsAcceptanceRefused');
+    expect(rule.expr).toBe('poker_client_terms_refused_users_60m >= 2');
+    expect(rule.labels.severity).toBe('warning');
   });
 });

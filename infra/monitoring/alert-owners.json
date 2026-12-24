@@ -1021,6 +1021,16 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "client_errors"
     },
+    "TermsAcceptanceRefused": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "src/components/legal/legalDates.ts",
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "client_health"
+    },
     "HorseBrainDecisionRecordsLost": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [

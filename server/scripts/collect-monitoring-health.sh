@@ -724,6 +724,47 @@ PY
 RENDERED="$RENDERED
 $CLIENT_RENDERED"
 
+# ── Players refused at the terms (2026-12-24) ────────────────────────────
+# On December 23 and 24 every player asked to accept the terms was refused, for
+# four hours on the second day, and no alert named it: ClientErrorSpike needs ten
+# players in ten minutes. This counts the different players refused in the last
+# hour for TermsAcceptanceRefused. Best effort, like the client half above: a
+# failed read drops the gauge and sets poker_client_terms_collect_ok to 0.
+TERMS_SINCE=$(python3 -c 'from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))')
+TERMS_BODY=$(curl -sS --fail --max-time "$TIMEOUT_SEC" \
+  "$SUPABASE_URL/rest/v1/client_error_events?select=user_id&source=eq.TOSAcceptanceModal.onAccept_error&automated=is.false&received_at=gte.$TERMS_SINCE" \
+  -H "apikey: $SERVICE_KEY" \
+  -H "Authorization: Bearer $SERVICE_KEY" \
+  -H 'Accept: application/json' 2>&1) || TERMS_BODY=''
+TERMS_RENDERED=$(python3 - "$TERMS_BODY" <<'PY'
+import json, sys
+
+lines = []
+collected = 1
+try:
+    rows = json.loads(sys.argv[1])
+    if not isinstance(rows, list):
+        raise ValueError("the answer is not a list of rows")
+    users = len({row["user_id"] for row in rows if row["user_id"]})
+    lines += [
+        "# HELP poker_client_terms_refused_users_60m Different players whose acceptance of the Club Arena terms failed in the last hour (automated sessions excluded).",
+        "# TYPE poker_client_terms_refused_users_60m gauge",
+        f"poker_client_terms_refused_users_60m {users}",
+    ]
+except Exception as exc:
+    sys.stderr.write(f"collect-monitoring-health: terms refusal gauge skipped: {exc}\n")
+    collected = 0
+lines += [
+    "# HELP poker_client_terms_collect_ok 1 when the terms refusal gauge was read this run, else 0.",
+    "# TYPE poker_client_terms_collect_ok gauge",
+    f"poker_client_terms_collect_ok {collected}",
+]
+print("\n".join(lines))
+PY
+) || TERMS_RENDERED='poker_client_terms_collect_ok 0'
+RENDERED="$RENDERED
+$TERMS_RENDERED"
+
 # ── Repeatedly failing pg_cron jobs (2026-11-07) ─────────────────────────
 # pg_cron job 117 failed every run for hours while the fleet gauge above only
 # said "N failures in the last hour". public.fn_cron_failing_jobs() names each
