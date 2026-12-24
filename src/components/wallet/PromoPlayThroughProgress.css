@@ -101,21 +101,29 @@
 .promo-progress__next {
   color: #cfe9ff;
 }
+.promo-progress__next-line,
+.promo-progress__give-up p {
+  margin: 0 0 12px;
+  color: #e4e7ec;
+  font-family: Inter, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  opacity: 1;
+}
+.promo-progress__next-line strong {
+  color: #75caff;
+}
 .promo-progress__give-up {
-  display: grid;
-  gap: 8px;
-  margin-top: 8px;
-  padding-top: 8px;
+  padding-top: 12px;
   border-top: 1px solid rgba(117, 202, 255, 0.24);
 }
-.promo-progress__give-up p {
-  margin: 0;
+.promo-progress__keys {
+  margin: 0 0 12px;
 }
-.promo-progress__give-up-keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.promo-progress__key {
+  min-height: 44px;
+  cursor: pointer;
 }
-.promo-progress__retry--danger {
-  color: #ff8a8f;
+.promo-progress__key--danger {
+  color: #ff8a8f !important;
 }

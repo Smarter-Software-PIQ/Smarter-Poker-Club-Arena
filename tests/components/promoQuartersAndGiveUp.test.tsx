@@ -64,6 +64,13 @@ describe('promo quarters and Give Up Promo', () => {
     expect(screen.getByText('25.00 Unlocked So Far')).toBeInTheDocument();
   });
 
+  it('shows the next unlock on the wallet without opening the help', () => {
+    show();
+    expect(screen.getByTestId('promo-next-unlock-line')).toHaveTextContent(
+      '70.00 More In Fees Unlocks 25.00'
+    );
+  });
+
   it('says what goes and what stays before anything is sent, and can be backed out of', () => {
     show();
     fireEvent.click(screen.getByRole('button', { name: 'Give Up Promo' }));

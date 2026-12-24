@@ -310,9 +310,11 @@ function GiveUpPromo({
   if (locked <= 0 && winnings <= 0) return null;
   if (!asking)
     return (
-      <button className="promo-progress__retry" type="button" onClick={() => setAsking(true)}>
-        Give Up Promo
-      </button>
+      <div className="arena-switch promo-progress__keys">
+        <button className="promo-progress__key" type="button" onClick={() => setAsking(true)}>
+          Give Up Promo
+        </button>
+      </div>
     );
   const giveUp = async () => {
     setBusy(true);
@@ -337,9 +339,9 @@ function GiveUpPromo({
         Be Undone.
       </p>
       {error && <p role="alert">{error}</p>}
-      <div className="promo-progress__give-up-keys">
+      <div className="arena-switch promo-progress__keys">
         <button
-          className="promo-progress__retry"
+          className="promo-progress__key"
           type="button"
           disabled={busy}
           onClick={() => setAsking(false)}
@@ -347,7 +349,7 @@ function GiveUpPromo({
           Keep My Promo
         </button>
         <button
-          className="promo-progress__retry promo-progress__retry--danger"
+          className="promo-progress__key promo-progress__key--danger"
           type="button"
           disabled={busy}
           onClick={() => void giveUp()}
@@ -443,7 +445,15 @@ export function PromoPlayThroughProgress({
   return (
     <div>
       {hasPromoRestrictionDetails(summary) ? (
-        <PromoPlayThroughFigure summary={summary} />
+        <>
+          <PromoPlayThroughFigure summary={summary} />
+          {(summary.next_unlock_chips ?? 0) > 0 && (
+            <p className="promo-progress__next-line" data-testid="promo-next-unlock-line">
+              <strong>{formatWalletChips(summary.next_unlock_fees ?? 0)}</strong> More In Fees
+              Unlocks <strong>{formatWalletChips(summary.next_unlock_chips ?? 0)}</strong>
+            </p>
+          )}
+        </>
       ) : (
         <p role="status">No Current Promo Restrictions.</p>
       )}
