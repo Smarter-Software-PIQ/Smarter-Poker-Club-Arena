@@ -37,6 +37,13 @@
       "equity": "none read at the table: the value of the raise is measured, each stored fold of the small blind raised to two big blinds and played out on random boards (1,156 folds, 80 events), by game (PLO4, PLO5, PLO6) and the hand's Omaha percentile",
       "realization": "inside the measured value: every later street is played by the engine for both seats",
       "price": "value(game) less one standard error + .309 x (percentile - .30), in big blinds over the fold (0); the fold becomes the raise to two big blinds only above zero, at 20 to 60 big blinds"
+    },
+    "omaha_tournament_hu_first_in_priced_seen": {
+      "kind": "priced",
+      "range": "no range model: the big blind's first answer to the small blind's raise is measured on people (heads-up Omaha tournaments at 20 big blinds and deeper: fold .30, re-raise .24, 90 answers), his hand dealt at random",
+      "equity": "none read at the table: the value of the raise is measured, each stored fold of the small blind raised to two big blinds and played out on random boards (1,156 folds, 80 events), by game (PLO4, PLO5, PLO6) and the hand's Omaha percentile",
+      "realization": "inside the measured value: every later street is played by the engine for both seats",
+      "price": "value(game) less one standard error + .309 x (percentile - .30), in big blinds over the fold (0); the fold becomes the raise to two big blinds only above zero, at 20 to 60 big blinds"
     }
   },
   "omahaClass": {
