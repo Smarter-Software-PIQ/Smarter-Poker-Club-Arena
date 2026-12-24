@@ -30,8 +30,7 @@
 -- COST. The new read covers only runs after a job's last success, by the
 -- (job_name, started_at) index: nothing at all for a healthy job.
 --
--- Columns, types, owner and security_invoker are unchanged. Every reader keeps
--- SELECT; service_role loses only write privileges, which a grouped view cannot use.
+-- Columns, types, owner, grants and security_invoker are unchanged.
 -- last_success_at still means the last success. The preimage is pinned.
 --
 -- Regression: scripts/ci/test-a-check-that-found-a-problem-is-not-silent.py,
@@ -149,8 +148,7 @@ CREATE OR REPLACE VIEW public.v_openclaw_job_staleness WITH (security_invoker = 
    FROM m
      LEFT JOIN p ON p.job_name = m.job_name;
 
-REVOKE ALL ON TABLE public.v_openclaw_job_staleness FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT ON TABLE public.v_openclaw_job_staleness TO anon, authenticated, service_role;
+-- Replacing a view keeps its grants, so none is written here; checked below.
 
 DO $post$
 DECLARE b record;
