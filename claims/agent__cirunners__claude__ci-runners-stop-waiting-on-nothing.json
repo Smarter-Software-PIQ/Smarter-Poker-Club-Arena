@@ -1,8 +1,0 @@
-{
-  "branch": "agent/cirunners/claude/ci-runners-stop-waiting-on-nothing",
-  "feature": "CI runners stop waiting on nothing",
-  "holder": "claude-cloud-ci-speed",
-  "claimedAt": "2026-12-24T16:49:11.655Z",
-  "renewedAt": "2026-12-24T16:49:11.655Z",
-  "expiresAt": "2026-12-24T20:49:11.655Z"
-}
