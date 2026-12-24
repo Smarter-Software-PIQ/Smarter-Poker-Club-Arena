@@ -21,8 +21,15 @@ interface HostView {
  *  this panel and refuses a switch with no number behind it. */
 const PromoDepositSetup = forwardRef<
   HTMLElement,
-  { clubId: string; round: number; onRead: (unread: boolean) => void; onSaved: () => void }
->(function PromoDepositSetup({ clubId, round, onRead, onSaved }, ref) {
+  {
+    clubId: string;
+    round: number;
+    onRead: (unread: boolean) => void;
+    /** Whether the server showed this person the panel. */
+    onAllowed?: (allowed: boolean) => void;
+    onSaved: () => void;
+  }
+>(function PromoDepositSetup({ clubId, round, onRead, onAllowed, onSaved }, ref) {
   const [view, setView] = useState<HostView | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
   const [most, setMost] = useState<string | null>(null);
@@ -52,6 +59,7 @@ const PromoDepositSetup = forwardRef<
       (answer) => {
         if (!current) return;
         onRead(false);
+        onAllowed?.(answer !== null);
         setView(answer);
       },
       () => current && onRead(true)
@@ -59,7 +67,7 @@ const PromoDepositSetup = forwardRef<
     return () => {
       current = false;
     };
-  }, [call, onRead, round]);
+  }, [call, onAllowed, onRead, round]);
   if (!view) return null;
 
   // What the host is typing is theirs until they save it.

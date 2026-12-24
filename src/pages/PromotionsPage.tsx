@@ -489,6 +489,7 @@ function PromotionsAccount({
           onTournament={(id) => navigate(withClubContext('/tournaments/' + id, offerClub.id))}
           onSummary={setMemberOffers}
           view={view}
+          onView={setView}
           playerNumber={profileOwner === user.id ? playerNumber : null}
         />
       )}

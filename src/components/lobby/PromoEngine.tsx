@@ -32,11 +32,14 @@ export default function PromoEngine({
   clubId,
   round,
   onRead,
+  onAllowed,
   onSaved,
 }: {
   clubId: string;
   round: number;
   onRead: (unread: boolean) => void;
+  /** Whether the server showed this person the panel. */
+  onAllowed?: (allowed: boolean) => void;
   onSaved: () => void;
 }) {
   const [view, setView] = useState<EngineView | null>(null);
@@ -69,6 +72,7 @@ export default function PromoEngine({
       (answer) => {
         if (!current) return;
         onRead(false);
+        onAllowed?.(answer !== null);
         setView(answer);
       },
       () => current && onRead(true)
@@ -76,7 +80,7 @@ export default function PromoEngine({
     return () => {
       current = false;
     };
-  }, [call, onRead, round]);
+  }, [call, onAllowed, onRead, round]);
   if (!view) return null;
 
   const funds = (['union', 'club'] as const).filter((f) => view.funds[f] !== undefined);
