@@ -302,6 +302,14 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: timeout 45s node scripts/ci/check-terms-revision-publication.mjs
 
+      # While sign-in, registration or the cashier is failing for players, only
+      # a client that names its fix goes out (ops/live-check-fixes.json).
+      - name: Hold unrelated work while a live entry check is failing
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GH_TOKEN: ${{ github.token }}
+        run: timeout 90s node scripts/ci/hold-publish-while-entry-is-failing.mjs
+
       - name: Download the dist built by the previous job
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:

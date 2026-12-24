@@ -166,6 +166,12 @@ export default function ClubPromotions({
         (feed.status === 'fulfilled' && feed.value.status === 'error'),
     }));
   }, [clubId, userId]);
+  /* A task being waited on asks every minute, so it re-reads the tasks alone. */
+  const reloadTasks = useCallback(async () => {
+    const feed = await readEarnDiamondsFeed({ expectedUserId: userId });
+    if (feed.status === 'error') return;
+    setData((held) => (held ? { ...held, feed } : held));
+  }, [userId]);
   useVisibilityRefresh(reload);
   useEffect(() => {
     void reload();
@@ -334,19 +340,21 @@ export default function ClubPromotions({
       >
         <PromoArt banner="fallback" icon="free-buy-ticket" />
         <span className="promo-card__name">Club Trivia Freerolls</span>
-        <small>Private 5-Minute Games</small>
+        <small>Private Club Trivia Nights, Free To Enter</small>
       </a>
     ),
     <button
       key="daily_bonus"
       type="button"
       className="promo-card"
-      data-action="Claim"
+      data-action="Check In"
       onClick={go('daily_bonus', withClubContext('/bonuses', clubId))}
     >
       <PromoArt banner="daily-bonus" icon="daily-bonus" />
-      <span className="promo-card__name">Daily Bonus</span>
-      <small>Claim Your Daily Streak Reward, Milestone Chests And 10-Day Bonus Spin</small>
+      <span className="promo-card__name">Daily Check-In</span>
+      <small>
+        Check In Every Day For Diamonds That Build Over 7 Days, Plus A Club Arena Reward
+      </small>
     </button>,
     <button
       key="challenges"
@@ -397,12 +405,12 @@ export default function ClubPromotions({
       key="rakeback"
       type="button"
       className="promo-card"
-      data-action="Open"
+      data-action="View"
       onClick={go('rakeback', withClubContext('/rakeback', clubId))}
     >
       <PromoArt banner="weekly-rakeback" icon="rakeback" />
       <span className="promo-card__name">Weekly Rakeback</span>
-      <small>Track And Claim Your Weekly Rakeback Rewards</small>
+      <small>Track Your Rakeback. Paid Automatically Every Monday</small>
     </button>,
     <button
       key="achievements"
@@ -413,7 +421,7 @@ export default function ClubPromotions({
     >
       <PromoArt banner="fallback" icon="claim-reward" />
       <span className="promo-card__name">Achievements &amp; Badges</span>
-      <small>Unlock Milestone Badges, Streaks And Rewards</small>
+      <small>Unlock Badges And Streak Milestones. Select Badges Pay Diamonds</small>
     </button>,
     <button
       key="leaderboards"
@@ -608,7 +616,7 @@ export default function ClubPromotions({
                 feed={feed}
                 extraCount={tasks.length}
                 onOfferTap={() => recordOfferTap(clubId, 'micro_task')}
-                onRefresh={reload}
+                onRefresh={reloadTasks}
               />
             )}
           {tasks.map(card)}
