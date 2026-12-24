@@ -21,6 +21,8 @@ import {
   readClubPromoReady,
   readyOffers,
   readyRewardCount,
+  recordCampaignOpened,
+  recordDepositRequest,
   recordOfferTap,
   referLine,
   type ClubPromoReady,
@@ -37,6 +39,7 @@ import {
   campaignIsReady,
   campaignShows,
   claimWords,
+  isDepositKind,
   type PromoCampaign,
 } from '../../lib/promoCampaigns';
 import { freeBuyBanner } from '../../lib/promoArt';
@@ -255,7 +258,7 @@ export default function ClubPromotions({
   const campaigns = (ready?.campaigns ?? [])
     .filter(campaignShows)
     .filter((c) => c.kind !== 'micro_task' || !IS_NATIVE_BUILD);
-  const lead = campaigns.filter((c) => c.kind === 'deposit_match' && c.state !== 'soon');
+  const lead = campaigns.filter((c) => isDepositKind(c.kind) && c.state !== 'soon');
   const tasks = campaigns.filter((c) => c.kind === 'micro_task');
   const feed = data?.feed ?? {
     status: 'loading' as const,
@@ -282,6 +285,8 @@ export default function ClubPromotions({
         recordOfferTap(clubId, 'jackpot');
         setShowBBJInfo(true);
       }}
+      onOpened={() => recordCampaignOpened(clubId, c.id)}
+      onText={() => recordDepositRequest(clubId, c.id)}
       playerNumber={playerNumber}
       onSetup={() => {
         hostSwitch.current?.scrollIntoView({ block: 'center' });

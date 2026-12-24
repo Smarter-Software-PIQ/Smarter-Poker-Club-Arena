@@ -489,3 +489,34 @@ it('tells the owner when their controls could not be read, and reads them again'
   );
   await waitFor(() => expect(screen.queryByText('Some Offers Could Not Be Checked')).toBeNull());
 });
+
+it('opens the text at once and tells the host, even when the request door is down', async () => {
+  answers.fn_club_promo_ready = () => ({
+    data: {
+      ...ready,
+      campaigns: [
+        {
+          id: 'dep',
+          kind: 'deposit_match',
+          title: 'First Deposit Bonus',
+          state: 'deposit',
+          match_percent: 25,
+          max_bonus: 250,
+          contact_phone: '+17085550100',
+        },
+      ],
+    },
+  });
+  answers.fn_club_promo_deposit_request = () => {
+    throw new Error('down');
+  };
+  page();
+  const link = (await screen.findByText('25% First Deposit Bonus')).closest('a')!;
+  expect(link.getAttribute('href')).toMatch(/^sms:\+17085550100/);
+  // True means nothing on the press stopped the link from opening.
+  expect(fireEvent.click(link)).toBe(true);
+  expect(mock.rpc).toHaveBeenCalledWith('fn_club_promo_deposit_request', {
+    p_club_id: 'club',
+    p_campaign_id: 'dep',
+  });
+});
