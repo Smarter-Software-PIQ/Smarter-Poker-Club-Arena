@@ -8,6 +8,7 @@ import DiamondsToChipsButton from '../games/DiamondsToChipsButton';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useDialogEscape } from '../../hooks/useDialogEscape';
 import { PurchaseConsole, PurchaseText } from './PurchaseConsole';
+import { formatEntryRefusalCopy } from '../../lib/entryRefusalCopy';
 import './RebuyModal.css';
 
 interface RebuyModalProps {
@@ -38,6 +39,8 @@ interface RebuyModalProps {
   isProcessing: boolean;
   /** A prior submission needs its original receipt, not a new purchase. */
   purchaseUnconfirmed?: boolean;
+  /** Visible refusal or failure message so a denied rebuy never bounces silently. */
+  errorMessage?: string | null;
   /**
    * The club whose host runs the Diamond Games (Dan 2026-09-10: a player who
    * cannot cover a rebuy is offered the diamonds-to-chips door rather than a
@@ -59,6 +62,7 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
   onClose,
   isProcessing,
   purchaseUnconfirmed = false,
+  errorMessage = null,
   diamondGamesClubId,
   onPlayDiamonds,
 }) => {
@@ -167,6 +171,7 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
           closeDisabled={isProcessing || purchaseUnconfirmed}
           messages={
             <>
+              {errorMessage && <p role="alert">{formatEntryRefusalCopy(errorMessage)}</p>}
               {purchaseUnconfirmed && (
                 <p role="alert">Rebuy Not Confirmed. Retry To Check The Same Purchase.</p>
               )}

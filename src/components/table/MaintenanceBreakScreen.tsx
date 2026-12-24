@@ -17,10 +17,13 @@
  * it is Title Case and contains no em dashes.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { serverNow } from '../../utils/serverClock';
+import { BREAK_EXPIRED_RESYNC_EVENT } from '../../hooks/useEntryFreeze';
 import './MaintenanceBreakScreen.css';
 import type { MaintenanceBreakState } from '../../hooks/useMaintenanceBreak';
+
+export const BREAK_EXPIRED_RECOVERY_MS = 3_000;
 
 export interface MaintenanceBreakScreenProps {
   isVisible: boolean;
@@ -35,6 +38,8 @@ export interface MaintenanceBreakScreenProps {
    */
   minimized: boolean;
   onMinimize: () => void;
+  /** Optional callback triggered 3s after the countdown reaches 0:00 to resync without manual refresh. */
+  onBreakExpiredSync?: () => void;
 }
 
 function formatTime(totalSeconds: number): string {
@@ -121,11 +126,30 @@ export function MaintenanceBreakScreen({
   reason = 'Scheduled Engine Maintenance',
   minimized,
   onMinimize,
+  onBreakExpiredSync,
 }: MaintenanceBreakScreenProps) {
   const countingDown = phase === 'counting_down' && !!breakEndsAtMs;
   const waitingLabel = waitingLabelFor(phase);
   /* The countdown reads `breakEndsAtMs - serverNow()` every tick (one server clock). */
   const remaining = useBreakRemaining(isVisible && countingDown, breakEndsAtMs);
+
+  const onBreakExpiredSyncRef = useRef(onBreakExpiredSync);
+  onBreakExpiredSyncRef.current = onBreakExpiredSync;
+
+  useEffect(() => {
+    if (!isVisible || !countingDown || remaining > 0) return;
+    const timer = setTimeout(() => {
+      onBreakExpiredSyncRef.current?.();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(BREAK_EXPIRED_RESYNC_EVENT, {
+            detail: { source: 'maintenance-break-screen' },
+          })
+        );
+      }
+    }, BREAK_EXPIRED_RECOVERY_MS);
+    return () => clearTimeout(timer);
+  }, [isVisible, countingDown, remaining]);
 
   const progressPercent = useMemo(() => {
     if (!countingDown) return 100;
