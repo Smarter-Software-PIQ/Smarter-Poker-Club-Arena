@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS public.ca_promo_only_policy (
   profit_inactivity_counts_from timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.ca_promo_only_policy ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.ca_promo_only_policy FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.ca_promo_only_policy FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.ca_promo_only_policy TO service_role;
 INSERT INTO public.ca_promo_only_policy (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
 
