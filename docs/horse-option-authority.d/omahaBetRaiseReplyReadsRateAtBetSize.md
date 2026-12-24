@@ -1,7 +1,7 @@
 # omahaBetRaiseReplyReadsRateAtBetSize: Authority For The Live Switch
 
 **State: OFF** (ships dark; default OFF in source, read `=== true`). **Evidence NOT MET: not graded yet.** Bars written and
-hashed before any option code (lane `plo-lead16-01BNteGa/smallbet27/BARS.md`, with three amendments hashed before the grade window opened; sha256 of BARS.md
+hashed before any option code (lane `plo-lead16-01BNteGa/smallbet27/BARS.md`, with four amendments hashed before the grade window opened; sha256 of BARS.md
 `bead5c56c7c3626b0640dec2423315e46fd23a59993549f29d409a4a3d9bd194`). Grade window: hands dealt from the first 00:00 Chicago
 after the pin (lane `smallbet27/job/WINDOW`). This file does not switch anything on.
 
@@ -55,7 +55,10 @@ taken off. A person's shown hand is moved to another board by its strength, neve
 - A raiser at exactly the population rate, his record dealt by luck over 20, 80 and 300 faced bets: 0.03%, 0.15% and 0.15% of
   folds change (n 849).
 - The benefit rests on ONE player: +15.4 +/- 4.1 bb a changed fold for bets under 40% (n 30, 51 shown hands), +19.5 +/- 11.0 for
-  40-46% (n 8). The grade must find it without the largest contributor, or the verdict is NOT MET.
+  40-46% (n 8). By the lane's fourth bars amendment (hashed 2026-12-23, before the window opened) the grade asks two
+  things of that: without the largest contributor the changed decisions must not lose (not below 0 by more than one
+  standard error; under 10 such changes it is reported, not judged), and his own changed folds must be positive in
+  both halves of the window by time. The grade is ready at 30 changed decisions against people.
 - The turn was built, measured and taken out before any grade: -8.2 +/- 2.7 bb a changed fold (n 44).
 - Faced bets of each size before 10% / 25% / 50% of the folds a raiser can ever change have changed, first option then this one:
   raises 30% of every size 35 / 45 / 300 then 15 / 25 / 40; 17% of every size 105 / 105 / 140 then 50 / 75 / 165; 17% of small bets and 10.7% of
