@@ -152,6 +152,15 @@ export interface OwnerUpcomingPayoutRow {
   heldUnverified: number;
 }
 
+export interface OwnerEligibleFourPlusCandidate {
+  userId: string;
+  username: string;
+  verifiedReferrals: number;
+  totalReferrals: number;
+  activeReferralsWithTxs: number;
+  hasPendingRequest: boolean;
+}
+
 export interface ClubReferralOwnerOverview {
   clubId: string;
   clubTreasury: number;
@@ -159,7 +168,9 @@ export interface ClubReferralOwnerOverview {
   treasuryShortfall: number;
   unverifiedHeldTotal: number;
   totalPaidToDate: number;
+  pendingRequestCount: number;
   pendingRequests: OwnerPendingAgentRequest[];
+  eligibleFourPlusCandidates: OwnerEligibleFourPlusCandidate[];
   upcomingPayouts: OwnerUpcomingPayoutRow[];
 }
 
@@ -497,6 +508,9 @@ export async function getClubReferralOwnerOverview(
     }
     const raw = data as Record<string, unknown>;
     const rawReqs = Array.isArray(raw.pending_requests) ? raw.pending_requests : [];
+    const rawCandidates = Array.isArray(raw.eligible_four_plus_candidates)
+      ? raw.eligible_four_plus_candidates
+      : [];
     const rawUpcoming = Array.isArray(raw.upcoming_payouts) ? raw.upcoming_payouts : [];
     return {
       clubId: String(raw.club_id ?? clubId),
@@ -505,6 +519,10 @@ export async function getClubReferralOwnerOverview(
       treasuryShortfall: toNumber(raw.treasury_shortfall),
       unverifiedHeldTotal: toNumber(raw.unverified_held_total),
       totalPaidToDate: toNumber(raw.total_paid_to_date),
+      pendingRequestCount:
+        typeof raw.pending_request_count === 'number'
+          ? Math.trunc(raw.pending_request_count)
+          : rawReqs.length,
       pendingRequests: rawReqs.map((r: Record<string, unknown>) => ({
         id: String(r.id ?? ''),
         userId: String(r.user_id ?? ''),
@@ -513,6 +531,14 @@ export async function getClubReferralOwnerOverview(
         requestedCommissionRate: toNumber(r.requested_commission_rate) || 0.4,
         status: String(r.status ?? 'pending'),
         createdAt: String(r.created_at ?? ''),
+      })),
+      eligibleFourPlusCandidates: rawCandidates.map((c: Record<string, unknown>) => ({
+        userId: String(c.user_id ?? ''),
+        username: String(c.username ?? 'Player'),
+        verifiedReferrals: Math.trunc(toNumber(c.verified_referrals)),
+        totalReferrals: Math.trunc(toNumber(c.total_referrals)),
+        activeReferralsWithTxs: Math.trunc(toNumber(c.active_referrals_with_txs)),
+        hasPendingRequest: Boolean(c.has_pending_request),
       })),
       upcomingPayouts: rawUpcoming.map((u: Record<string, unknown>) => ({
         referrerId: String(u.referrer_id ?? ''),

@@ -135,6 +135,12 @@ export function ReferralOwnerPanel({ clubId, onApproved }: ReferralOwnerPanelPro
                   </span>
                 </div>
                 <div className="rfc__owner-actions">
+                  <a
+                    className="rfc-word sc-ink--blue"
+                    href={`/hub/messenger?to=${encodeURIComponent(req.userId)}`}
+                  >
+                    Message
+                  </a>
                   <button
                     type="button"
                     className="rfc-word sc-ink--green"
@@ -151,6 +157,35 @@ export function ReferralOwnerPanel({ clubId, onApproved }: ReferralOwnerPanelPro
                   >
                     Decline
                   </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {(overview.eligibleFourPlusCandidates ?? []).length > 0 && (
+        <div className="rfc__owner-requests">
+          <span className="sc-label sc-ink--gold">
+            Hit 4+ Verified Referrals ({(overview.eligibleFourPlusCandidates ?? []).length})
+          </span>
+          <ul className="rfc__ref-list" aria-label="Players With 4+ Verified Referrals">
+            {(overview.eligibleFourPlusCandidates ?? []).map((cand) => (
+              <li key={cand.userId} className="rfc__ref-item">
+                <div className="rfc__ref-top">
+                  <span className="rfc__ref-name">
+                    {cand.username}
+                    <span className="rfc__badge rfc__badge--ok">
+                      {cand.verifiedReferrals}/{cand.totalReferrals} Verified
+                    </span>
+                    <span className="rfc__badge">{cand.activeReferralsWithTxs} Active Play</span>
+                  </span>
+                  <a
+                    className="rfc-word sc-ink--blue"
+                    href={`/hub/messenger?to=${encodeURIComponent(cand.userId)}`}
+                  >
+                    Message Player
+                  </a>
                 </div>
               </li>
             ))}
