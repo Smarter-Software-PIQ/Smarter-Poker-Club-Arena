@@ -10,7 +10,10 @@
  *  B  every declared pooling test holds up: the statistic is recomputed from its groups, "pooled" needs p >= 0.05,
  *     "kept apart" needs p < 0.05, and a pooling the test refutes names the option that replaces it;
  *  C  a new measured table of an option declares `pools` in the table (tables declared before the law are frozen);
- *  D  the check itself refuses each of those defects.
+ *  D  the check itself refuses each of those defects;
+ *  E  a pooling the data refute and nothing replaces yet is on record as REFUTED (openRefutations), never as valid, and
+ *     every option that reads the table stays off: by its release default, in the recorded switch state, and in the
+ *     switch tool, which refuses any state but off. The list may only shrink.
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -31,6 +34,8 @@ const UNTESTED = [
   'V68_AIR_SHADE_SCALE',
 ];
 const LEGACY_TABLES = 3;
+/** Tables on main before this law whose pooling the data refute. No new one: a new table must not pool what differs. */
+const OPEN_REFUTATIONS = ['src/engine/HorseOmahaRiverWhoContinuesTables.json'];
 
 interface Group {
   name: string;
@@ -55,6 +60,9 @@ function sameMean(groups: readonly Group[]): number {
   const x = groups.reduce((a, g, i) => a + w[i]! * (g.mean! - mu) ** 2, 0) / 2;
   const a = (groups.length - 1) / 2;
   if (!(x > 0)) return 1;
+  // far out in the tail exp(-x) is 0 and the series below reads 1 - 0 = 1: the strongest refutation would pass as a
+  // perfect pooling (found 2026-12-23 on a table whose groups differ by dozens of standard errors)
+  if (x > 200) return 0;
   // regularised lower incomplete gamma by its series; gamma(a + 1) from gamma(1/2) or gamma(1)
   let g = Number.isInteger(a) ? 1 : Math.sqrt(Math.PI);
   for (let k = Number.isInteger(a) ? 1 : 0.5; k <= a; k++) g *= k;
@@ -97,6 +105,10 @@ const sources = (dir: string): string[] =>
 const registry = JSON.parse(readFileSync(join(ROOT, 'docs/horse-fitted-shades.json'), 'utf8')) as {
   untestedFrozen: string[];
   legacyTables: string[];
+  openRefutations: Record<
+    string,
+    { options: string[]; found: string; closes: string; pools: Pool[] }
+  >;
   shades: Record<string, { pools?: Pool[]; untested?: string }>;
 };
 const options = new Set(
@@ -135,6 +147,8 @@ describe('LAW: a fitted shade declares what it pools', () => {
       };
       for (const [path, rec] of Object.entries(d.measuredTables ?? {})) {
         if (registry.legacyTables.includes(path) || rec.notMeasured) continue;
+        // refuted and not replaced: on record as such, and its options held off (E)
+        if (registry.openRefutations[path]) continue;
         const file = join(ROOT, 'server', path);
         expect(existsSync(file), path).toBe(true);
         const pools = path.endsWith('.json')
@@ -147,11 +161,61 @@ describe('LAW: a fitted shade declares what it pools', () => {
     expect(checked).toBeGreaterThan(0);
   });
 
+  it('E: a refuted pooling nothing replaces is on record as refuted and its options stay off', () => {
+    const state = JSON.parse(
+      readFileSync(join(ROOT, 'docs/horse-option-switch-state.json'), 'utf8')
+    ) as { rows: Record<string, { state: string }> };
+    const dir = join(ENGINE, 'horseOptions/declared');
+    const declared = readdirSync(dir)
+      .filter((x) => x.endsWith('.json'))
+      .map(
+        (x) =>
+          JSON.parse(readFileSync(join(dir, x), 'utf8')) as {
+            name: string;
+            releaseDefault: string;
+            measuredTables?: Record<string, { options?: string[] }>;
+          }
+      );
+    for (const [path, open] of Object.entries(registry.openRefutations)) {
+      expect(OPEN_REFUTATIONS, `${path}: a new table must not pool what differs`).toContain(path);
+      expect(registry.legacyTables).not.toContain(path);
+      expect(open.found && open.closes, path).toBeTruthy();
+      // the record is of a real refutation, and is not dressed up as a valid pooling
+      expect(open.pools.length).toBeGreaterThan(0);
+      for (const x of open.pools) {
+        expect(x.pooled && x.refuted, x.what).toBe(true);
+        expect(x.replacedBy, x.what).toBeUndefined();
+        expect(sameMean(x.groups), x.what).toBeLessThan(0.05);
+        expect(poolProblems(path, [x], options), 'never passes as a pooling').toHaveLength(1);
+      }
+      // every option that reads the table is named, off by default and off in the recorded switch state
+      const readers = declared.flatMap((d) =>
+        d.measuredTables?.[path] ? [d.name, ...(d.measuredTables[path].options ?? [])] : []
+      );
+      expect([...new Set(readers)].sort(), path).toEqual([...open.options].sort());
+      for (const name of open.options) {
+        expect(declared.find((d) => d.name === name)?.releaseDefault, name).toBe('off');
+        expect(state.rows[name]?.state ?? 'off', name).toBe('off');
+      }
+    }
+  });
+
   it('D: the check refuses a refuted pooling, a false p, a split without evidence and a missing test', () => {
     const v66 = registry.shades.V66_RAISE_SHADE!.pools![0]!;
     expect(sameMean(v66.groups)).toBeLessThan(0.05);
     expect(poolProblems('x', [{ ...v66, replacedBy: undefined }], options)).toHaveLength(1);
     expect(poolProblems('x', [{ ...v66, p: 0.5 }], options)).toHaveLength(1);
+    // the further apart the groups, the smaller p: never 1 again however far
+    let last = 1;
+    for (const gap of [0, 1, 2, 5, 10, 19, 21, 40, 100, 1000]) {
+      const p = sameMean([
+        { name: 'a', n: 9, mean: 0, se: 1 },
+        { name: 'b', n: 9, mean: gap, se: 1 },
+      ]);
+      expect(p, `gap ${gap}`).toBeLessThanOrEqual(last);
+      last = p;
+    }
+    expect(last).toBe(0);
     const alike = v66.groups.map((g) => ({ ...g, mean: 5 }));
     expect(poolProblems('x', [{ ...v66, groups: alike, pooled: false }], options)).toHaveLength(1);
     expect(

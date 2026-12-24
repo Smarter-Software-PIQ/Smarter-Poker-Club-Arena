@@ -43,7 +43,11 @@ import { isSeatFirstTournament } from './lobbyEntries';
 import { parseTableSettings, seatsTakenLabel, seatFirstJoinable } from './lobbyEntries';
 import { cashBuyInRange } from '../../lib/cashBuyIn';
 import { tournamentService, type TournamentWithArena } from '../../services/TournamentService';
-import { fetchCashGameLobby, waitingListRows } from '../../services/cashGameLobby';
+import {
+  fetchCashGameLobby,
+  waitingListRows,
+  withPassiveCashGameLobbyScope,
+} from '../../services/cashGameLobby';
 import { waitlistService } from '../../services/WaitlistService';
 import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { tableService } from '../../services/TableService';
@@ -136,10 +140,13 @@ interface DrawerQueue {
 
 async function readDrawerQueue(
   tableId: string,
-  gameId: string | null
+  gameId: string | null,
+  viewerId?: string | null
 ): Promise<DrawerQueue | null> {
   if (gameId) {
-    const { waitlist } = await fetchCashGameLobby(gameId);
+    const { waitlist } = await withPassiveCashGameLobbyScope(viewerId, () =>
+      fetchCashGameLobby(gameId)
+    );
     if (!Number.isSafeInteger(waitlist?.waiting) || waitlist.waiting < 0) return null;
     return {
       count: waitlist.waiting,
@@ -506,7 +513,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
     let cancelled = false;
     const stop = refreshVisibleCashDetail(async () => {
       try {
-        const result = await readDrawerQueue(entry.id, gameId);
+        const result = await readDrawerQueue(entry.id, gameId, currentUserId);
         if (cancelled) return;
         waitlistSnapshotRef.current = result
           ? { tableId: entry.id, gameId, count: entry.waitingCount, waitlisted }
@@ -523,7 +530,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
       cancelled = true;
       stop();
     };
-  }, [entry.id, entry.waitingCount, gameId, isCash, isLightning, busy, waitlisted]);
+  }, [entry.id, entry.waitingCount, gameId, currentUserId, isCash, isLightning, busy, waitlisted]);
 
   // ── Seat map (cash only; table_seats is public-read). Keyed on
   //    entry.players so a realtime seat change refreshes the map without

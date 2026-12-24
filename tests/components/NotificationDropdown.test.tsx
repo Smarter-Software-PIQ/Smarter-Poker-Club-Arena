@@ -30,6 +30,7 @@ vi.mock('../../src/core/MasterBus', () => ({
 
 vi.mock('../../src/lib/openExternal', () => ({
   leaveForHub: vi.fn(),
+  openInBrowser: vi.fn(),
 }));
 
 vi.mock('../../src/lib/supabase', () => ({
@@ -354,5 +355,313 @@ describe('NotificationDropdown hardening', () => {
     fireEvent.click(await screen.findByText('Sibling Hub Page'));
     expect(leaveForHub).toHaveBeenCalledWith('/hub/club-arena-guide');
     expect(onNavigate).not.toHaveBeenCalledWith('-guide');
+  });
+
+  it('CA-P4-6: renders Resolved vs Active operational status pills and routes expanded in-app Club Arena destinations', async () => {
+    const { leaveForHub } = await import('../../src/lib/openExternal');
+    vi.mocked(leaveForHub).mockClear();
+    const onNavigate = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('/api/notifications/mark-read')) {
+          return { ok: true, json: async () => ({ success: true }) };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            notifications: [
+              makeRow(
+                'ops-resolved',
+                'Hand Gap Watch [tournament 18f7c294-1111-4222-8333-444444444444]',
+                {
+                  type: 'system',
+                  read: true,
+                  is_read: true,
+                  message:
+                    'Recovered phase=deal_retain_start [table 7a8db697-8592-4c7e-8588-99ad001fb5f7]',
+                  link: '/engine',
+                  operational_resolution: { status: 'resolved' },
+                }
+              ),
+              makeRow('ops-open', 'Financial Incident', {
+                type: 'financial_incident',
+                read: true,
+                is_read: true,
+                message: 'Investigating Tournament.final_table_count_unavailable',
+                link: null,
+                action_url: '/financial-incidents',
+                data: { operational_resolution: { status: 'open' } },
+              }),
+            ],
+          }),
+        };
+      })
+    );
+
+    render(<NotificationDropdown onNavigate={onNavigate} />);
+    fireEvent.click(screen.getByRole('button'));
+
+    expect(await screen.findByTestId('ca-dropdown-resolution-resolved')).toHaveTextContent(
+      'Resolved'
+    );
+    expect(screen.getByTestId('ca-dropdown-resolution-open')).toHaveTextContent('Active');
+
+    // Internal [tournament ...] and [table ...] tokens are stripped and =/. snake_case telemetry is humanised.
+    expect(screen.getByText('Hand Gap Watch')).toBeInTheDocument();
+    expect(screen.getByText('Recovered phase=Deal Retain Start')).toBeInTheDocument();
+    expect(
+      screen.getByText('Investigating Tournament.Final Table Count Unavailable')
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Hand Gap Watch'));
+    expect(onNavigate).toHaveBeenCalledWith('/engine');
+
+    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(await screen.findByText('Financial Incident'));
+    expect(onNavigate).toHaveBeenCalledWith('/financial-incidents');
+    expect(leaveForHub).not.toHaveBeenCalled();
+  });
+
+  it('CA-P5-8: subscribes to Realtime *, updates operational rows in place, coalesces background feed refresh, and silently refetches on open/visibility without flashing Loading...', async () => {
+    const { useMasterBusChannel } = await import('../../src/hooks/useMasterBusChannel');
+    const channelMock = vi.mocked(useMasterBusChannel);
+    channelMock.mockClear();
+
+    let feedVersion = 1;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes('/api/notifications/push-types')) {
+        return { ok: true, json: async () => ({ prefs: {} }) };
+      }
+      if (String(url).includes('/api/notifications/feed')) {
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            notifications:
+              feedVersion === 1
+                ? [
+                    makeRow('ops-live-1', 'Unpaid VIP Signup', {
+                      type: 'operational_alert',
+                      read: false,
+                      is_read: false,
+                      message:
+                        'Paid VIP signup left unpaid. It is still open and waiting for your review.',
+                      data: {
+                        source: 'owner-attention',
+                        alert_store: 'financial_alerts',
+                        action_url: '/financial-alerts',
+                      },
+                      operational_resolution: { status: 'open' },
+                    }),
+                  ]
+                : [
+                    makeRow('ops-live-1', 'Unpaid VIP Signup', {
+                      type: 'operational_alert',
+                      read: true,
+                      is_read: true,
+                      message:
+                        'Paid VIP signup left unpaid. It is still open and waiting for your review.',
+                      data: {
+                        source: 'owner-attention',
+                        alert_store: 'financial_alerts',
+                        action_url: '/financial-alerts',
+                      },
+                      operational_resolution: { status: 'resolved' },
+                    }),
+                  ],
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ success: true }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    let nowMs = 1_766_448_500_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => nowMs);
+
+    render(<NotificationDropdown />);
+    expect(await screen.findByText('1')).toBeInTheDocument();
+
+    const channelCall = channelMock.mock.calls.find(
+      ([opts]) => opts.table === 'notifications'
+    )?.[0];
+    expect(channelCall?.event).toBe('*');
+
+    // Open within 10s of initial fetch -> throttled (no extra /api/notifications/feed call, no Loading... flash).
+    const feedCallsAfterMount = fetchMock.mock.calls.filter(([u]) =>
+      String(u).includes('/api/notifications/feed')
+    ).length;
+    expect(feedCallsAfterMount).toBe(1);
+
+    fireEvent.click(screen.getByRole('button'));
+    expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('ca-dropdown-resolution-open')).toHaveTextContent('Active');
+    expect(
+      screen.getByText('Paid VIP signup left unpaid. It is still open and waiting for your review.')
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(([u]) => String(u).includes('/api/notifications/feed')).length
+    ).toBe(1);
+
+    // Realtime UPDATE marks row read + updates operational state and triggers coalesced background feed refresh -> Active becomes Resolved live!
+    feedVersion = 2;
+    await act(async () => {
+      channelCall!.onPayload({
+        eventType: 'UPDATE',
+        new: {
+          id: 'ops-live-1',
+          type: 'operational_alert',
+          title: 'Unpaid VIP Signup',
+          message: 'Paid VIP signup left unpaid. It is still open and waiting for your review.',
+          read: true,
+          is_read: true,
+          data: {
+            source: 'owner-attention',
+            alert_store: 'financial_alerts',
+            action_url: '/financial-alerts',
+          },
+        },
+      });
+    });
+    // Badge immediately drops to 0 from in-place UPDATE before background refresh completes!
+    expect(screen.queryByText('1')).not.toBeInTheDocument();
+
+    // Wait >150ms for coalesced operational feed refresh to complete -> pill flips to Resolved & trailing open copy becomes "Resolved."!
+    await waitFor(() =>
+      expect(screen.getByTestId('ca-dropdown-resolution-resolved')).toHaveTextContent('Resolved')
+    );
+    expect(screen.getByText('Paid VIP signup left unpaid. Resolved.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
+
+    // Close, advance >= 10,000 ms, reopen -> silent refetch runs without flashing Loading...!
+    const feedCallsBeforeReopen = fetchMock.mock.calls.filter(([u]) =>
+      String(u).includes('/api/notifications/feed')
+    ).length;
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
+    nowMs += 15_000;
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(([u]) => String(u).includes('/api/notifications/feed')).length
+      ).toBeGreaterThan(feedCallsBeforeReopen)
+    );
+  });
+
+  it('CA-P5-9: classifies operational_alert, admin_alert, owner-attention, and alert_store as steel system alerts, aliases mute targets, and routes www.smarter.poker vs external browser URLs consistently', async () => {
+    const { leaveForHub, openInBrowser } = await import('../../src/lib/openExternal');
+    const {
+      categoriseNotification,
+      formatNotificationDisplayText,
+      isOperationalTelemetryNotification,
+      isSameSmarterPokerHost,
+      isSystemAlertNotification,
+    } = await import('../../src/lib/notificationDisplay');
+    const { resolveNotificationMuteTarget } = await import('../../src/lib/notificationTypeMute');
+    const { navigateFromNotificationCenter } = await import('../../src/pages/NotificationCenter');
+
+    vi.mocked(leaveForHub).mockClear();
+    vi.mocked(openInBrowser).mockClear();
+
+    // System & operational telemetry parity
+    expect(isSystemAlertNotification('operational_alert')).toBe(true);
+    expect(isSystemAlertNotification('admin_alert')).toBe(true);
+    expect(isSystemAlertNotification('custom_notice', { source: 'owner-attention' })).toBe(true);
+    expect(
+      isSystemAlertNotification('custom_notice', { alert_store: 'operational_alert_events' })
+    ).toBe(true);
+    expect(
+      isSystemAlertNotification('custom_notice', {
+        operational_resolution: { status: 'open' },
+      })
+    ).toBe(true);
+    expect(isOperationalTelemetryNotification('operational_alert')).toBe(true);
+    expect(isOperationalTelemetryNotification('admin_alert')).toBe(true);
+    expect(
+      categoriseNotification('operational_alert', 'Tournament seat open check').dropdownIcon
+    ).toBe('◆');
+    expect(resolveNotificationMuteTarget({ type: 'operational_alert' })?.key).toBe('system');
+    expect(resolveNotificationMuteTarget({ type: 'admin_alert' })?.key).toBe('system');
+
+    // Resolved trailing sentence replacement matching World Hub
+    expect(
+      formatNotificationDisplayText(
+        'Alert vip_signup_promo_chips delayed. It is still open and waiting for your review.',
+        'custom_notice',
+        { source: 'owner-attention', operational_resolution: { status: 'resolved' } }
+      )
+    ).toBe('Alert Vip Signup Promo Chips delayed. Resolved.');
+
+    // Host recognition & routing parity across NotificationDropdown and NotificationCenter
+    expect(isSameSmarterPokerHost('smarter.poker', 'localhost')).toBe(true);
+    expect(isSameSmarterPokerHost('www.smarter.poker', 'localhost')).toBe(true);
+    expect(isSameSmarterPokerHost('ca-static.smarter.poker', 'ca-static.smarter.poker')).toBe(true);
+    expect(isSameSmarterPokerHost('stripe.com', 'smarter.poker')).toBe(false);
+
+    const centerNav = vi.fn();
+    const centerHub = vi.fn();
+    expect(
+      navigateFromNotificationCenter(
+        {
+          title: 'WWW Arena Link',
+          type: 'operational_alert',
+          link: 'https://www.smarter.poker/hub/club-arena/financial-alerts?tab=1',
+        },
+        centerNav,
+        centerHub
+      )
+    ).toBe(true);
+    expect(centerNav).toHaveBeenCalledWith('/financial-alerts?tab=1');
+
+    expect(
+      navigateFromNotificationCenter(
+        {
+          title: 'External Runbook',
+          type: 'admin_alert',
+          link: 'https://dashboard.stripe.com/payments/pi_123',
+        },
+        centerNav,
+        centerHub
+      )
+    ).toBe(true);
+    expect(openInBrowser).toHaveBeenCalledWith('https://dashboard.stripe.com/payments/pi_123');
+
+    vi.mocked(openInBrowser).mockClear();
+    const onNavigate = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          success: true,
+          notifications: [
+            makeRow('www-arena', 'WWW Smarter Poker Alert', {
+              type: 'operational_alert',
+              read: true,
+              is_read: true,
+              link: 'https://www.smarter.poker/hub/club-arena/engine?view=gap',
+            }),
+            makeRow('ext-url', 'External Incident Link', {
+              type: 'admin_alert',
+              read: true,
+              is_read: true,
+              link: null,
+              data: { action_url: 'https://status.supabase.com/incidents/abc' },
+            }),
+          ],
+        }),
+      }))
+    );
+
+    render(<NotificationDropdown onNavigate={onNavigate} />);
+    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(await screen.findByText('WWW Smarter Poker Alert'));
+    expect(onNavigate).toHaveBeenCalledWith('/engine?view=gap');
+
+    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(await screen.findByText('External Incident Link'));
+    expect(openInBrowser).toHaveBeenCalledWith('https://status.supabase.com/incidents/abc');
   });
 });

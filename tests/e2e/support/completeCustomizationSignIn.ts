@@ -27,6 +27,18 @@ export async function seedCustomizationAccountSession(
   );
 }
 
+/**
+ * A seeded session that lands on sign-in was lost, and that is the finding.
+ * Never recover by typing the account's password: a page records what is typed
+ * into it, and the form used to hide the lost session behind a passing run.
+ */
+export function assertStillSignedIn(page: Page, accountId: string) {
+  const { pathname } = new URL(page.url());
+  if (pathname.includes('/auth')) {
+    throw new Error(`Disposable account ${accountId} was sent to ${pathname} with a live session.`);
+  }
+}
+
 /** Reach Arena before asking its server-backed Terms gate for a decision. */
 export async function completeCustomizationSignIn(page: Page, protectedURL: string) {
   const destination = new URL(protectedURL);

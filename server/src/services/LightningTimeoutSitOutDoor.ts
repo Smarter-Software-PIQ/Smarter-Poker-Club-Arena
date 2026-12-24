@@ -23,7 +23,16 @@ import {
 } from '../lightning/LightningConsecutiveTimeouts.js';
 
 export interface LightningTimeoutAnchorEngine {
-  sitOut(userId: string, sittingOut: boolean): { success: boolean; error?: string };
+  sitOutAndWait?(
+    userId: string,
+    sittingOut: boolean,
+    proof?: { completedLightningOccupancyId?: string; requestedByClient?: boolean }
+  ): Promise<{ success: boolean; error?: string; code?: string }>;
+  sitOut(
+    userId: string,
+    sittingOut: boolean,
+    proof?: { completedLightningOccupancyId?: string; requestedByClient?: boolean }
+  ): { success: boolean; error?: string; code?: string };
 }
 
 export interface LightningTimeoutSitOutDoorDeps {
@@ -63,7 +72,20 @@ export async function executeLightningTimeoutSitOut(
   if (!engine?.sitOut) return 'deferred';
 
   try {
-    const result = engine.sitOut(req.playerId, true);
+    // Wave 3 fix: parked Lightning anchor tables never deal physical hands, so
+    // direct Lightning entrants are never in engine.dealtInUserIds. Passing the
+    // verified anchor occupancy proof satisfies ServerTableEngineSeating's
+    // completedLightningHand gate instead of failing with SITOUT_HAND_REQUIRED.
+    const proof = anchor.occupancyId
+      ? { completedLightningOccupancyId: anchor.occupancyId }
+      : undefined;
+    const result = engine.sitOutAndWait
+      ? await (proof
+          ? engine.sitOutAndWait(req.playerId, true, proof)
+          : engine.sitOutAndWait(req.playerId, true))
+      : proof
+        ? engine.sitOut(req.playerId, true, proof)
+        : engine.sitOut(req.playerId, true);
     if (!result?.success) return 'failed';
     try {
       deps.emitRoomEvent?.(req.poolSessionId, {

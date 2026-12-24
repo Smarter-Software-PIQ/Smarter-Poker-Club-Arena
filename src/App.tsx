@@ -9,7 +9,7 @@ import { DIAMOND_GAME_TITLES } from './utils/diamondGameTitles';
  */
 
 import { Suspense, useState, useEffect } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import ClubBrandRedirect from './components/common/ClubBrandRedirect';
 const SessionSummaryHost = lazyWithRetry(() => import('./components/session/SessionSummaryHost'));
@@ -79,6 +79,11 @@ import PersistentTableLayer from './components/table/PersistentTableLayer';
 import BusToastBridge from './components/common/BusToastBridge';
 import { ConfirmHost } from './components/common/confirmDialog';
 import { SignUpHost } from './components/tournament/signUpDialog';
+const MaintenanceBreakDialogHost = lazyWithRetry(() =>
+  import('./components/tournament/maintenanceBreakDialog').then((m) => ({
+    default: m.MaintenanceBreakDialogHost,
+  }))
+);
 import { GlobalBalanceSync } from './core/useGlobalBalanceSync';
 import { HeaderAppearanceSync } from './hooks/useHeaderAppearanceSync';
 const ProfileAccountSync = lazyWithRetry(() =>
@@ -395,6 +400,18 @@ function LoadingSpinner() {
  */
 function TableRouteSurface() {
   return null;
+}
+
+/**
+ * The legacy `/clubs/:clubId/jackpot` page ("The Pools" / promo-slice breakdown)
+ * is removed from all public forward-facing routes (owner direction, 2026-12-23).
+ * Any direct link or bookmark redirects to the club lobby and opens the live
+ * Bad Beat Jackpot modal (current pool, previous winners, qualifying hands).
+ */
+function ClubJackpotModalRedirect() {
+  const { clubId } = useParams<{ clubId: string }>();
+  if (!clubId) return <Navigate to="/" replace />;
+  return <Navigate to={`/clubs/${clubId}?bbj=1`} replace />;
 }
 
 // Imported from centralized storage keys
@@ -733,6 +750,9 @@ function FullApp() {
           and it must be reachable from the club lobby, the tournament page, XMTT
           and union games alike, not only from the tournament details route. */}
         <SignUpHost />
+        <Suspense fallback={null}>
+          <MaintenanceBreakDialogHost />
+        </Suspense>
         {/* Dan 2026-08-18: Session Complete now pops in the LOBBY, so its host
           lives outside <Routes> - it has to survive the navigate() off the
           table, and "the lobby" is HomePage OR ClubHomePage (which now serves
@@ -1938,10 +1958,20 @@ function FullApp() {
                   element={
                     <AuthGuard>
                       <ClubMemberGuard>
+                        <ClubJackpotModalRedirect />
+                      </ClubMemberGuard>
+                    </AuthGuard>
+                  }
+                />
+                <Route
+                  path="admin/clubs/:clubId/jackpot"
+                  element={
+                    <AuthGuard>
+                      <PlatformStaffGuard>
                         <PageErrorBoundary pageName="Bad Beat Jackpot">
                           <BadBeatJackpotPage />
                         </PageErrorBoundary>
-                      </ClubMemberGuard>
+                      </PlatformStaffGuard>
                     </AuthGuard>
                   }
                 />
@@ -2056,7 +2086,7 @@ function FullApp() {
                 <Route
                   path="invite"
                   element={
-                    <AuthGuard>
+                    <AuthGuard publicFallback={<InviteSignupRedirect />}>
                       <PageErrorBoundary pageName="Invite">
                         <LegacyClubToolRedirect destination="invite" toolName="Club Invite" />
                       </PageErrorBoundary>

@@ -854,4 +854,7 @@ if [ "$REMOTE_SHA" != "$HEAD_SHA" ]; then
 fi
 
 say "VERIFIED: $REMOTE refs/heads/$BRANCH = $HEAD_SHA"
+if [ -f "$SCRIPT_DIR/ci/pr-metadata-advisory.mjs" ] && command -v node >/dev/null 2>&1; then
+  node "$SCRIPT_DIR/ci/pr-metadata-advisory.mjs" "$REMOTE/main" || true
+fi
 exit 0

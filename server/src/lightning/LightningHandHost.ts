@@ -1,3 +1,4 @@
+import { SUPERSEDED } from '../lib/abortedWork.js';
 import { ownTurnArmRefusal } from '../engine/PreActionOnOwnTurn.js';
 import { confirmedHuman } from '../engine/HorseConfirmedSeatRole.js';
 import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
@@ -29,6 +30,7 @@ import { bindLightningHorseObservationIdentity } from '../engine/HorseObservatio
 import { captureLightningHorseJournalCoordinate } from '../engine/HorseDecisionHandBinding.js';
 import { cashRakeScope } from '../config/cashRakePolicy.js';
 import { handRowEngineBuild } from '../releaseIdentity.js';
+import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
  *  ONE LIGHTNING HAND, DEALT (Lightning Phase 6, 2026-09-27)
@@ -111,7 +113,11 @@ import {
   horseUpgradeEvidenceArmed,
   noteHorseUpgradeEvent,
 } from '../engine/HorseUpgradeEvidence.js';
-import { TimeBankEngine, type TimeBankEvent } from '../engine/TimeBankEngine.js';
+import {
+  TimeBankEngine,
+  VIP_MONTHLY_TIME_BANKS,
+  type TimeBankEvent,
+} from '../engine/TimeBankEngine.js';
 import { DisconnectEngine } from '../engine/DisconnectEngine.js';
 import { playerActionContext } from '../engine/PlayerActionContext.js';
 import { PreActionEngine, type PreActionType } from '../engine/PreActionEngine.js';
@@ -274,13 +280,24 @@ export interface LightningFormedHand {
 /** The slice of TableStateHub a host publishes through. */
 export interface LightningHub {
   publish(roomId: string, payload: Record<string, unknown>): unknown;
-  publishLazy?(roomId: string, buildState: () => Record<string, unknown> | null): unknown;
+  publishLazy?(
+    roomId: string,
+    buildState: () => Record<string, unknown> | null,
+    owner?: object,
+    lazyToken?: object
+  ): unknown;
   emitEvent(roomId: string, payload: Record<string, unknown>): void;
   sendToUser(roomId: string, userId: string, payload: Record<string, unknown>): number;
   /** Anonymous pool: open the room's alias book and register this hand's players (F4.3). */
   registerSeatUsers?(roomId: string, userIds: Iterable<unknown>, anonymousRoom?: boolean): void;
   /** True when at least one WebSocket subscriber is attached to this room. */
   hasSubscribers?(roomId: string): boolean;
+  /** True when a subscriber recently detached within the short delta-replay window. */
+  hasActiveReplayWindow?(roomId: string): boolean;
+  /** Release a deferred lazy provider still owned by `owner` and prune if empty. */
+  clearLazyProviderIfOwner?(roomId: string, owner: object): boolean;
+  /** Reclaim cached hub state and alias books when a Lightning room is pruned/closed. */
+  dropTable?(tableId: string): void;
 }
 
 /** The host table's engine lease, which settlement fences on. */
@@ -307,6 +324,8 @@ export interface LightningLease {
  */
 export class LightningTimeBankLedger {
   static readonly BASE_SECONDS = 40;
+  /** Refresh depleted entries after this TTL so newly purchased time-bank/VIP takes effect. */
+  static readonly DEPLETED_REFRESH_MS = 30 * 60_000;
   private readonly banks = new Map<
     string,
     {
@@ -315,6 +334,7 @@ export class LightningTimeBankLedger {
       unlimited: boolean;
       initialSeconds: number;
       consumedSeconds: number;
+      fetchedAtMs: number;
     }
   >();
 
@@ -329,12 +349,32 @@ export class LightningTimeBankLedger {
         const t = setTimeout(r, ms);
         (t as { unref?: () => void }).unref?.();
       }),
-    private readonly logger: LightningWorkerLogger = defaultLogger
+    private readonly logger: LightningWorkerLogger = defaultLogger,
+    private readonly now: () => number = Date.now
   ) {}
+
+  /** Evict a player's cached time bank when their Lightning pool session ends. */
+  forget(userId: string): boolean {
+    return this.banks.delete(userId);
+  }
+
+  /** Number of players currently cached in this cluster's ledger. */
+  get size(): number {
+    return this.banks.size;
+  }
 
   /** Make sure every player has a bank; unknown allowances fall back to the base. */
   async ensure(userIds: string[]): Promise<void> {
-    const missing = userIds.filter((u) => !this.banks.has(u));
+    const nowMs = this.now();
+    const missing = userIds.filter((u) => {
+      const existing = this.banks.get(u);
+      if (!existing) return true;
+      const depleted =
+        !existing.unlimited && (existing.remainingSeconds <= 0 || existing.usesRemaining <= 0);
+      return (
+        depleted && nowMs - existing.fetchedAtMs >= LightningTimeBankLedger.DEPLETED_REFRESH_MS
+      );
+    });
     if (missing.length === 0) return;
     // A NEW PLAYER'S FIRST HAND (2026-10-26): the allowance and the durable
     // bank answer different questions and neither needs the other, so they
@@ -368,11 +408,28 @@ export class LightningTimeBankLedger {
       })(),
     ]);
     for (const u of missing) {
-      if (this.banks.has(u)) continue;
+      const existing = this.banks.get(u);
       const a = allowance.get(u);
       const total = LightningTimeBankLedger.BASE_SECONDS + (a?.extraSeconds ?? 0);
       const seed = durable.get(u);
       const uses = Math.ceil(total / 20);
+      if (existing) {
+        // Refreshing a depleted entry: never refill free base seconds, but
+        // pick up newly purchased extra seconds or unlimited activations.
+        const addedSeconds = Math.max(0, total - existing.initialSeconds);
+        existing.fetchedAtMs = nowMs;
+        if (a?.unlimitedActivations === true) {
+          existing.unlimited = true;
+          existing.initialSeconds = Math.max(existing.initialSeconds, total);
+          existing.remainingSeconds = Math.max(existing.remainingSeconds, total);
+          existing.usesRemaining = Math.max(existing.usesRemaining, uses);
+        } else if (addedSeconds > 0) {
+          existing.initialSeconds = total;
+          existing.remainingSeconds += addedSeconds;
+          existing.usesRemaining += Math.ceil(addedSeconds / 20);
+        }
+        continue;
+      }
       this.banks.set(u, {
         remainingSeconds:
           seed?.remainingSeconds != null ? Math.min(total, seed.remainingSeconds) : total,
@@ -380,6 +437,7 @@ export class LightningTimeBankLedger {
         unlimited: a?.unlimitedActivations === true,
         initialSeconds: total,
         consumedSeconds: 0,
+        fetchedAtMs: nowMs,
       });
     }
   }
@@ -636,6 +694,9 @@ export class LightningHandHost {
   readonly instanceId: string;
   readonly clusterId: string;
   private state: LightningHostState = 'created';
+  private disposed = false;
+  /** Frozen pre-dispose public state captured in finish() so observers never pin or read a disposed host. */
+  private terminalPublicBase: Record<string, unknown> | null = null;
   private handId: string;
   private handNumber = 0;
   /**
@@ -688,6 +749,8 @@ export class LightningHandHost {
   /** The new table's arrival window this hand waited before its deal (2026-11-10). */
   private arrivalMs = 0;
   private startedAtMs = 0;
+  private lastKeepaliveExtendedAtMs = 0;
+  private inFlightFastFolds = 0;
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
   private horseTimer: ReturnType<typeof setTimeout> | null = null;
   /** The horse turn in flight: aborted when the turn moves on (one lane job per turn). */
@@ -1027,6 +1090,7 @@ export class LightningHandHost {
       this.state = 'dealing';
       this.deps.onDealing?.(this);
       this.startedAtMs = this.now();
+      this.lastKeepaliveExtendedAtMs = this.startedAtMs;
       this.metrics.observeLatency(
         'match_to_hand',
         this.startedAtMs - this.formed.formedAtMs,
@@ -1183,8 +1247,8 @@ export class LightningHandHost {
 
   private configureClocks(rules: LightningHostRules): void {
     this.timeBank.configure(this.timerKey, {
-      totalBankSeconds: (rules.time_bank_max_uses ?? 120) * 20,
-      maxUses: rules.time_bank_max_uses ?? 120,
+      totalBankSeconds: (rules.time_bank_max_uses ?? VIP_MONTHLY_TIME_BANKS) * 20,
+      maxUses: rules.time_bank_max_uses ?? VIP_MONTHLY_TIME_BANKS,
       secondsPerUse: 20,
       autoActivate: rules.time_bank_enabled ?? true,
     });
@@ -1237,7 +1301,7 @@ export class LightningHandHost {
     if (!this.participants.get(userId)?.isHorse) return;
     if (this.horseTimer) clearTimeout(this.horseTimer);
     this.horseTimer = null;
-    this.horseAbort?.abort();
+    this.horseAbort?.abort(SUPERSEDED);
     this.horseAbort = null;
     this.announceDecision(userId);
   }
@@ -1375,13 +1439,23 @@ export class LightningHandHost {
     };
   }
 
+  /** Frozen pre-dispose public state snapshot for observer retention without pinning this host. */
+  terminalPublicSnapshot(): Record<string, unknown> | null {
+    return this.terminalPublicBase;
+  }
+
   private publishState(): void {
-    if (!this.hc || !this.rules) return;
+    if (!this.hc || !this.rules || this.disposed) return;
     const rooms = this.rooms();
     const hub = this.deps.hub;
     const canLazy =
       typeof hub.publishLazy === 'function' && typeof hub.hasSubscribers === 'function';
-    const anyRoomSubscribed = canLazy ? rooms.some(([, room]) => hub.hasSubscribers!(room)) : true;
+    // Rooms with an active subscriber OR inside the 15s short-reconnect delta
+    // replay window stay on the eager publish() path so mobile clients can
+    // delta-resume without losing buffered DELTAs. Unwatched 0-human rooms stay lazy.
+    const needsEager = (room: string): boolean =>
+      hub.hasSubscribers!(room) || hub.hasActiveReplayWindow?.(room) === true;
+    const anyRoomSubscribed = canLazy ? rooms.some(([, room]) => needsEager(room)) : true;
     const publicWatching =
       this.deps.onPublicStateLazy !== undefined
         ? (this.deps.hasPublicObservers?.(this.clusterId) ?? true)
@@ -1393,16 +1467,23 @@ export class LightningHandHost {
     // subscriber still receives an up-to-the-moment SNAPSHOT on demand.
     if (canLazy && !anyRoomSubscribed && !publicWatching) {
       this.deps.onPublicStateLazy?.(this, () => {
+        if (this.disposed) return this.terminalPublicBase;
         const projected = this.projectBaseState();
         return projected ? { ...projected.base, hand_id: this.handId } : null;
       });
       for (const [playerId, room] of rooms) {
-        hub.publishLazy!(room, () => {
-          const projected = this.projectBaseState();
-          return projected
-            ? this.roomStatePayload(playerId, room, projected.base, projected.state)
-            : null;
-        });
+        hub.publishLazy!(
+          room,
+          () => {
+            if (this.disposed) return null;
+            const projected = this.projectBaseState();
+            return projected
+              ? this.roomStatePayload(playerId, room, projected.base, projected.state)
+              : null;
+          },
+          undefined,
+          this
+        );
       }
       return;
     }
@@ -1412,11 +1493,17 @@ export class LightningHandHost {
     const { state, base } = projected;
     this.deps.onPublicState?.(this, { ...base, hand_id: this.handId });
     for (const [playerId, room] of rooms) {
-      if (canLazy && !hub.hasSubscribers!(room)) {
-        hub.publishLazy!(room, () => {
-          const live = this.projectBaseState();
-          return live ? this.roomStatePayload(playerId, room, live.base, live.state) : null;
-        });
+      if (canLazy && !needsEager(room)) {
+        hub.publishLazy!(
+          room,
+          () => {
+            if (this.disposed) return null;
+            const live = this.projectBaseState();
+            return live ? this.roomStatePayload(playerId, room, live.base, live.state) : null;
+          },
+          undefined,
+          this
+        );
         continue;
       }
       hub.publish(room, this.roomStatePayload(playerId, room, base, state));
@@ -1552,6 +1639,13 @@ export class LightningHandHost {
   private publishIdle(): void {
     if (!this.rules) return;
     for (const [playerId, room] of this.rooms()) {
+      if (
+        typeof this.deps.hub.hasSubscribers === 'function' &&
+        !this.deps.hub.hasSubscribers(room)
+      ) {
+        this.deps.hub.clearLazyProviderIfOwner?.(room, this);
+        continue;
+      }
       // The hand is voided: the owner holds what they brought to it.
       const before = this.participants.get(playerId)?.stackBefore;
       const owner = typeof before === 'number' ? { userId: playerId, stack: before } : null;
@@ -1955,7 +2049,7 @@ export class LightningHandHost {
     }
     if (this.horseTimer) clearTimeout(this.horseTimer);
     this.horseTimer = null;
-    this.horseAbort?.abort();
+    this.horseAbort?.abort(SUPERSEDED);
     this.horseAbort = null;
     this.turnUser = null;
     this.turnLookFirst = null;
@@ -2004,6 +2098,13 @@ export class LightningHandHost {
       );
       if (folded.success) {
         this.pendingFolds.delete(userId);
+        // The fold is in the hand's ordered action list now: a Horse's record and receipt pointers for it are
+        // written here, not when the fold was asked for (executeHorseFastFold).
+        try {
+          pending.afterLanded?.();
+        } catch {
+          /* evidence only */
+        }
         if (this.preActionFolds.has(userId))
           this.notePreAction(userId, 'executed', 'fast_fold', 'held_fold_published');
         return;
@@ -2095,7 +2196,7 @@ export class LightningHandHost {
     // An open early look (with the lane, or a fold waiting out its press) is
     // superseded: the turn's own decision is that look, and it keeps the
     // moment the horse started looking and its press time.
-    prior?.abort?.abort();
+    prior?.abort?.abort(SUPERSEDED);
     const toCall = hc.getAuthoritativeActionState(userId)?.toCall ?? 0;
     if (!(toCall > 0.005)) {
       if (prior) this.horseLooks.delete(userId);
@@ -2163,7 +2264,7 @@ export class LightningHandHost {
     const me = hc.getState().players.find((p) => p.user_id === userId);
     if (!me) return;
     const abort = new AbortController();
-    this.horseLooks.get(userId)?.abort?.abort();
+    this.horseLooks.get(userId)?.abort?.abort(SUPERSEDED);
     const decisionAt = this.now();
     const reactionMs = lightningHorseFastFoldReactionMs({
       userId,
@@ -2324,19 +2425,31 @@ export class LightningHandHost {
       }
     );
     if (!out.success) return false;
-    // PER-HAND OPTION RECEIPTS: this decision's fold landed. An in-memory count, total.
-    countHandOptionReceipts(this.optionReceipts, decision.fast?.optionReceipts);
-    this.noteOptionReceiptPointers(userId, decision.fast?.optionReceipts);
-    // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): this fold's record. Total.
-    this.noteDecisionRecord(
-      userId,
-      decision.fast?.decisionRecord,
-      'fold',
-      false,
-      decision.fast?.optionReceipts,
-      decision.hudReadInstants,
-      decision.ownVpip
-    );
+    const noteLandedFold = () => {
+      // PER-HAND OPTION RECEIPTS: this decision's fold landed. An in-memory count, total.
+      countHandOptionReceipts(this.optionReceipts, decision.fast?.optionReceipts);
+      this.noteOptionReceiptPointers(userId, decision.fast?.optionReceipts);
+      // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): this fold's record. Total.
+      this.noteDecisionRecord(
+        userId,
+        decision.fast?.decisionRecord,
+        'fold',
+        false,
+        decision.fast?.optionReceipts,
+        decision.hudReadInstants,
+        decision.ownVpip,
+        decision.knowledgeHeld
+      );
+    };
+    // A FOLD PRESSED OFF THE TURN IS NOT IN THE ACTION LIST YET (2026-12-22, bugtrace25). requestFold only queues
+    // it (pendingFolds); the fold action is appended when the seat's turn comes. The record and the receipt pointers
+    // find their action as "this player's latest entry", so written here they found no entry (the fold kept no
+    // record: every recordless Horse fold since December 18) or the Horse's EARLIER action of the hand (that action
+    // then carried two records and the fold none). They are written when the queued fold lands; a queued fold the
+    // hand ends before (a walk) never became an action and keeps none.
+    const queued = this.pendingFolds.get(userId);
+    if (queued) queued.afterLanded = noteLandedFold;
+    else noteLandedFold();
     // Receipt (#7958, #7993): an already-folding horse pressed Lightning Fold
     // at a person's look-and-press time.
     noteFire('lightning_horse_fast_fold');
@@ -2402,7 +2515,9 @@ export class LightningHandHost {
     receipts: unknown,
     hudReadInstants?: unknown,
     /** RECORD ONLY (2026-12-21): the pool floor read the decision received (`ov`) */
-    ownVpip?: unknown
+    ownVpip?: unknown,
+    /** RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`) */
+    knowledgeHeld?: unknown
   ): void {
     try {
       for (let i = this.actions.length - 1; i >= 0 && i >= this.actions.length - 8; i--) {
@@ -2423,6 +2538,7 @@ export class LightningHandHost {
           hudReadInstants,
           workerShard: this.decisionRecordWorkerShard(),
           ownVpip,
+          knowledgeHeld,
         });
         return;
       }
@@ -2433,7 +2549,7 @@ export class LightningHandHost {
 
   /** The hand is over: no early look may act on it. */
   private abortHorseLooks(): void {
-    for (const look of this.horseLooks.values()) look.abort?.abort();
+    for (const look of this.horseLooks.values()) look.abort?.abort(SUPERSEDED);
     this.horseLooks.clear();
   }
 
@@ -2851,7 +2967,7 @@ export class LightningHandHost {
     const rules = this.rules!;
     const me = hc.getState().players.find((p) => p.user_id === userId);
     if (!me) return;
-    this.horseAbort?.abort();
+    this.horseAbort?.abort(SUPERSEDED);
     const abort = new AbortController();
     this.horseAbort = abort;
     const generation = ++this.horseGeneration;
@@ -3256,7 +3372,8 @@ export class LightningHandHost {
           !intended,
           fast?.optionReceipts,
           decision.hudReadInstants,
-          decision.ownVpip
+          decision.ownVpip,
+          decision.knowledgeHeld
         );
     } finally {
       settleHorseExecutionWitness(decision.fast?.decision.executionWitness, {
@@ -3366,6 +3483,8 @@ export class LightningHandHost {
       origin: 'player' | 'pre_action' | 'horse_policy';
       onAccepted?: (record: Readonly<ActionRecord>) => void;
       onAbandoned?: () => void;
+      /** Evidence only: run once the queued fold has landed in the hand's action list (a Horse fold's record). */
+      afterLanded?: () => void;
     }
   >();
 
@@ -3530,7 +3649,16 @@ export class LightningHandHost {
       // The folder's chips behind them: no more can leave their stack this hand.
       const behind = this.hc?.getState().players.find((p) => p.user_id === userId)?.stack;
       const owner = typeof behind === 'number' ? { userId, stack: behind } : null;
-      if (room && this.rules) this.deps.hub.publish(room, this.idleShape(room, owner));
+      if (room && this.rules) {
+        if (
+          typeof this.deps.hub.hasSubscribers === 'function' &&
+          !this.deps.hub.hasSubscribers(room)
+        ) {
+          this.deps.hub.clearLazyProviderIfOwner?.(room, this);
+        } else {
+          this.deps.hub.publish(room, this.idleShape(room, owner));
+        }
+      }
       this.watching.delete(userId);
     }
     const ackAt = this.now();
@@ -3545,6 +3673,7 @@ export class LightningHandHost {
       this.hc?.getState().players.find((p) => p.user_id === userId)?.totalInvested ?? 0
     );
     const foldRequestId = lightningRequestId(this.handId, `fold/${userId}`);
+    this.inFlightFastFolds++;
     void traceLightningFold(foldRequestId, () =>
       this.withRetry(async () => {
         const out = await this.deps.backend.fastFold(
@@ -3576,7 +3705,10 @@ export class LightningHandHost {
           `[LightningHost:${this.instanceId}] fast fold not recorded for ${userId}`,
           err
         )
-      );
+      )
+      .finally(() => {
+        this.inFlightFastFolds = Math.max(0, this.inFlightFastFolds - 1);
+      });
   }
   private releasedOrRecorded = new Set<string>();
   /** When each player asked to fold this hand (engine clock): the fold-to-next-hand legs start here. */
@@ -4006,35 +4138,37 @@ export class LightningHandHost {
     const rules = this.rules!;
     const lane = this.deps.horseLane ?? getLiveHorseDecisionWorker;
     const custom = this.deps.horseObservation ?? {};
-    void observeLightningHand(
-      {
-        hostTableId: this.hostTableId,
-        handNumber: this.handNumber,
-        leaseGeneration,
-        handHistoryId,
-        publicMemoryDomain: publicMemoryDomainFromRules(
-          'lightning',
-          this.hc?.getBlindSnapshot().ante,
-          this.hc?.getBlindSnapshot().bigBlindAnte
-        ),
-        variant: String(rules.game_variant || 'nlh'),
-        bigBlind: Number(rules.big_blind) || 2,
-        dealtCount: state.players.length,
-        dealtHorseIds: [...this.participants.values()]
-          .filter((p) => p.isHorse)
-          .map((p) => p.playerId),
-        hasHuman: this.hasHumanParticipant(),
-        actions: acceptedActions,
-        showdown: this.showdown,
-        ...this.betReadReveal(),
-        ...(results ? { results } : {}),
-      },
-      {
-        lane,
-        schema: custom.schema ?? horseOpponentMemorySchema,
-        readProfiles: custom.readProfiles ?? readHorseOpponentProfiles,
-        report: custom.report ?? reportError,
-      }
+    void runInBackgroundDbLane('horse_completed_hand_observation', () =>
+      observeLightningHand(
+        {
+          hostTableId: this.hostTableId,
+          handNumber: this.handNumber,
+          leaseGeneration,
+          handHistoryId,
+          publicMemoryDomain: publicMemoryDomainFromRules(
+            'lightning',
+            this.hc?.getBlindSnapshot().ante,
+            this.hc?.getBlindSnapshot().bigBlindAnte
+          ),
+          variant: String(rules.game_variant || 'nlh'),
+          bigBlind: Number(rules.big_blind) || 2,
+          dealtCount: state.players.length,
+          dealtHorseIds: [...this.participants.values()]
+            .filter((p) => p.isHorse)
+            .map((p) => p.playerId),
+          hasHuman: this.hasHumanParticipant(),
+          actions: acceptedActions,
+          showdown: this.showdown,
+          ...this.betReadReveal(),
+          ...(results ? { results } : {}),
+        },
+        {
+          lane,
+          schema: custom.schema ?? horseOpponentMemorySchema,
+          readProfiles: custom.readProfiles ?? readHorseOpponentProfiles,
+          report: custom.report ?? reportError,
+        }
+      )
     );
   }
 
@@ -4091,10 +4225,18 @@ export class LightningHandHost {
       });
       if (out.ok) {
         this.state = 'complete';
-        const committedActorIds = (handRow.actions as ReadonlyArray<{ userId?: unknown }>)
-          .map((a) => a.userId)
-          .filter((id): id is string => typeof id === 'string' && id.length > 0);
-        if (committedActorIds.length > 0) {
+        const committedActorIds = new Set<string>();
+        for (const action of handRow.actions as ReadonlyArray<{ userId?: unknown }>) {
+          if (typeof action.userId === 'string' && action.userId.length > 0) {
+            committedActorIds.add(action.userId);
+          }
+        }
+        for (const participantId of this.participants.keys()) {
+          if (typeof participantId === 'string' && participantId.length > 0) {
+            committedActorIds.add(participantId);
+          }
+        }
+        if (committedActorIds.size > 0) {
           invalidateExactHorseOpponentProfilesCache(committedActorIds);
         }
         const publicFrame = publicHandStatsFrame({
@@ -4500,11 +4642,25 @@ export class LightningHandHost {
   private async keepalive(): Promise<void> {
     if (this.state !== 'dealing') return;
     if (!this.deps.leaseFor(this.hostTableId)) return void (await this.abandon('host_lease_lost'));
+    const nowMs = this.now();
+    const leaseDurationMs = this.deps.keepaliveIntervalMs * 3;
+    const anchorMs = this.lastKeepaliveExtendedAtMs || this.startedAtMs;
+    const remainingLeaseMs = anchorMs > 0 ? anchorMs + leaseDurationMs - nowMs : 0;
+    if (
+      (this.pendingFolds.size > 0 || this.inFlightFastFolds > 0) &&
+      remainingLeaseMs > this.deps.keepaliveIntervalMs * 1.5
+    ) {
+      return;
+    }
     const out = await this.deps.backend.keepalive(
       this.instanceId,
-      this.deps.keepaliveIntervalMs * 3,
-      new Date(this.now())
+      leaseDurationMs,
+      new Date(nowMs)
     );
+    if (out.ok) {
+      this.lastKeepaliveExtendedAtMs = nowMs;
+      return;
+    }
     if (!out.ok && !out.transport && this.state === 'dealing')
       await this.abandon(`keepalive_refused:${out.reason}`);
   }
@@ -4536,6 +4692,16 @@ export class LightningHandHost {
     if (this.keepaliveTimer) clearInterval(this.keepaliveTimer);
     this.keepaliveTimer = null;
     this.clearTurn();
+    // Capture a clean pre-dispose public snapshot for observer retention
+    // BEFORE disposing timeBank/disconnect engines so late-joining observers
+    // never read zeroed post-dispose state or pin this host in memory.
+    if (!this.terminalPublicBase && this.hc && this.rules) {
+      const finalProjected = this.projectBaseState();
+      if (finalProjected) {
+        this.terminalPublicBase = { ...finalProjected.base, hand_id: this.handId };
+      }
+    }
+    const ownedRooms = [...this.participants.values()].map((p) => p.poolSessionId);
     for (const pending of this.pendingFolds.values()) pending.onAbandoned?.();
     this.pendingFolds.clear();
     for (const p of this.participants.values()) {
@@ -4552,7 +4718,14 @@ export class LightningHandHost {
       if (armed) this.notePreAction(p.playerId, 'cleared', armed, 'hand_end');
     }
     this.preActions.dispose(this.timerKey);
+    this.disposed = true;
     this.watching.clear();
+    // Release any deferred lazy providers still owned by THIS finished host so
+    // unwatched pool rooms never retain finished LightningHandHost object graphs
+    // in TableStateHub.rooms (safe if a newer hand already took over the room).
+    for (const room of ownedRooms) {
+      this.deps.hub.clearLazyProviderIfOwner?.(room, this);
+    }
     this.telemetry.handEnded(this.clusterId, this.handId, this.now());
     this.resolveFinished();
     this.deps.onFinished?.(this);

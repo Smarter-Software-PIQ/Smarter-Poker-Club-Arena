@@ -31,6 +31,7 @@
  *            behind the deadline) the clock stays where it stopped, so it
  *            never dips and jumps back.
  */
+import { ADD_ON_BREAK_MS } from '../../server/src/tournament/addOnBreakLength';
 import { tournamentEntryClockDeadlineMs, tournamentEntryWindow } from './tournamentEntryWindow';
 
 export interface AddOnClockRow {
@@ -49,8 +50,8 @@ export interface AddOnClockRow {
   addon_period_ends_at?: string | null;
 }
 
-/** The paid minute; the engine's addOnBreakDurationMs. */
-export const ADD_ON_MINUTE_MS = 60_000;
+/** The longest a Free Buy's closing break can be; a longer window is its early offer. */
+export const ADD_ON_MINUTE_MS = ADD_ON_BREAK_MS;
 /** How long an ended minute is waited on for the engine's re-anchor. */
 export const ADD_ON_REANCHOR_GRACE_MS = 10_000;
 

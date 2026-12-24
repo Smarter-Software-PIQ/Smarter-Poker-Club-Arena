@@ -174,8 +174,8 @@ describe('Round 2 Slice 4 — Player Hub & Account Pages Hardening', () => {
     expect(pubProfileSrc).toContain('setLoadError');
 
     const settingsSrc = readFileSync('src/pages/SettingsPage.tsx', 'utf8');
-    expect(settingsSrc).toContain("select('is_vip, vip_tier, vip_expires_at')");
-    expect(settingsSrc).toContain('resolveVipStatus(data)');
+    // Table Studio asks the server itself since 2026-12-23 (services/vipEntitlement).
+    expect(settingsSrc).not.toMatch(/is_vip|resolveVipStatus/);
     expect(settingsSrc).toContain('const exportError =');
     expect(settingsSrc).toContain('holdUnsavedWork()');
 

@@ -76,7 +76,8 @@
  * a profile that is not loaded yet is simply not used on this request.
  *
  * THE READ PATH WRITES NOTHING ITSELF. No database write, no broadcast. Its database reads are the viewer's
- * membership row (is_vip, vip_tier, vip_expires_at, role), at most once a minute per viewer and one at a time, and
+ * membership row (is_vip, vip_tier, vip_expires_at, role) with its entitlement (fn_vip_entitlement), at most once a
+ * minute per viewer and one at a time, and
  * (inside the entitlement) the viewer's stored trial count, once per engine process.
  */
 import type { IncomingMessage, ServerResponse } from 'http';
@@ -84,6 +85,7 @@ import { sendJSON } from '../http/respond.js';
 import { authenticateRequest } from '../http/auth.js';
 import { readBody } from '../http/body.js';
 import { reportError } from '../services/errorReporter.js';
+import { readVipEntitlement, vipEntitlementIncludes } from '../services/vipEntitlement.js';
 import type { HudPriors } from '../engine/opponentHud/OpponentHud.js';
 import {
   isHudFamily,
@@ -746,16 +748,27 @@ export async function playerHudProductionDeps(
     formatStore.playerHudAlsoPersist(() => meter.flush());
     const entitlement = new PlayerHudEntitlement({
       now,
-      // one row, one read: the membership fields
+      // the membership fields, and the one entitlement answer beside them
       async readMembership(userId, signal): Promise<PlayerHudMembershipRow | null> {
-        const { data, error } = await supabase
-          .from('profiles')
-          .select('is_vip, vip_tier, vip_expires_at')
-          .eq('id', userId)
-          .abortSignal(signal)
-          .maybeSingle();
+        const [{ data, error }, included] = await Promise.all([
+          supabase
+            .from('profiles')
+            .select('is_vip, vip_tier, vip_expires_at')
+            .eq('id', userId)
+            .abortSignal(signal)
+            .maybeSingle(),
+          // gives up inside the membership read's own time, so a slow answer leaves the row to decide
+          readVipEntitlement(userId, signal).then(
+            (answer) => vipEntitlementIncludes(answer, 'player_hud'),
+            (err: unknown) => {
+              if (!signal.aborted) reportError(err, 'PlayerHud.entitlement_read_failed');
+              return undefined;
+            }
+          ),
+        ]);
         if (error) throw error;
-        return (data as PlayerHudMembershipRow | null) ?? null;
+        if (!data) return null;
+        return { ...(data as PlayerHudMembershipRow), included };
       },
       // the trial count's durable home: batched, summed across months, read once per viewer per process
       trialPersistence: meter.trialPersistence(),

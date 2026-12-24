@@ -17,6 +17,7 @@ import {
   subscribePlayerSessionRevocations,
   subscribePlayerAccessRevocations,
 } from './services/PlayerSessionAccess.js';
+import { invalidateHttpAuthCacheForUser } from './http/auth.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * SMARTER POKER GAME SERVER — 24/7 Server-Side Game Engine (bootstrap only)
@@ -196,12 +197,12 @@ const engineWs = new EngineWebSocketServer({
   // milliseconds; before this the engine waited up to 30s for the HTTP
   // heartbeat to go stale, burning a full action clock on a player who was
   // already gone (and giving reconnects a laggy, frozen-feeling re-entry).
-  onConnect: (tableId, userId, platform) => {
+  onConnect: (tableId, userId, platform, meta) => {
     // Socket admission proves transport life; foreground app presence clears explicit absence.
     gameServer.getTableEngine(tableId)?.heartbeat(userId, { transportOnly: true });
-    // Lightning Phase 8: the device class rides along for the matcher's
-    // per-platform Cluster limit (only a Lightning room records it).
-    gameServer.lightningRooms.connect(tableId, userId, platform ?? null);
+    // Lightning Phase 8: the device class and transport identity metadata ride
+    // along for per-platform limits and player-agnostic anti-collusion telemetry.
+    gameServer.lightningRooms.connect(tableId, userId, platform ?? null, meta);
   },
   // A PONG or RESYNC refreshes ordinary transport presence, never strikes.
   // Explicit app absence is cleared only by a foreground app heartbeat.
@@ -215,7 +216,7 @@ const engineWs = new EngineWebSocketServer({
   },
   onDisconnect: (tableId, userId) => {
     gameServer.getTableEngine(tableId)?.notifyTransportDisconnect(userId);
-    gameServer.lightningRooms.disconnect(tableId, userId);
+    gameServer.lightningRooms.disconnect(tableId, userId, { lastSocket: true });
   },
   // Lightning Phase 12: the client rendered its room's hand (hand_to_first_render).
   onRenderAck: (tableId, userId, handId, resumed) => {
@@ -277,6 +278,7 @@ if (gameServer.getRollingHandoff()) {
 }
 const unsubscribePlayerRevocations = subscribePlayerSessionRevocations(
   (userId) => {
+    invalidateHttpAuthCacheForUser(userId);
     void Promise.all([
       engineWs.revokePlayerSessions(userId),
       channelWs.revokePlayerSessions(userId),
@@ -291,6 +293,7 @@ const unsubscribePlayerRevocations = subscribePlayerSessionRevocations(
 );
 const unsubscribePlayerAccessRevocations = subscribePlayerAccessRevocations({
   onClubAccessRevoked: (userId, clubId) => {
+    invalidateHttpAuthCacheForUser(userId);
     engineWs.recheckUserTableAccess(userId);
     channelWs.revokeClubAccess(userId, clubId);
   },

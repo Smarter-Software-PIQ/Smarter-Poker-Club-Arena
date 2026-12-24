@@ -18,8 +18,8 @@ import {
 } from '../../services/readTournamentStandings';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import {
-  tournamentEntryWindow,
   tournamentEntryWindowOpen,
+  tournamentLateRegAction,
   type TournamentEntryWindowRow,
 } from '../../utils/tournamentEntryWindow';
 import { readClubContextParam, withClubContext } from '../../utils/clubScopedPath';
@@ -98,7 +98,12 @@ import './TournamentDetailsArena.css';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { MttArtwork } from '@/components/tournament/MttArtwork';
 import { MttEventHeader } from '../../components/tournament/details/MttEventHeader';
-import { TournamentRegisterButton } from '../../components/tournament/TournamentRegisterButton';
+import {
+  TournamentEntryButton,
+  TournamentRegisterButton,
+} from '../../components/tournament/TournamentRegisterButton';
+import { freezeRefusalText } from '../../hooks/useEntryFreeze';
+import { showMaintenanceBreakDialog } from '../../components/tournament/maintenanceBreakDialog';
 import { useToast } from '../../components/common/Toast';
 import PageErrorBoundary from '../../components/common/PageErrorBoundary';
 import { FinalTableOverlay } from '../../components/tournament/FinalTableOverlay';
@@ -127,7 +132,6 @@ import { blindLevelMinutes } from '../../components/lobby/tournamentFigures';
 import { reportError } from '../../utils/errorReporter';
 import { reportSlowLoadIfNeeded } from '../../utils/slowLoadMonitor';
 import { warmTable } from '../../services/tableWarmup';
-import { platformFrozenMessage } from '../../utils/platformFrozen';
 import { formatBuyIn, lobbyBuyInLabel } from '../../utils/buyIn';
 import { useTournamentRegistration, isLateStatus } from '../../hooks/useTournamentRegistration';
 import { useTournamentStartHold } from '../../hooks/useTournamentStartHold';
@@ -320,7 +324,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
      modal, and that modal is gone (see handleRegister). SignUpHost reads the
      balance itself, when the dialog opens, so the figure a player is shown is
      never one this page happened to fetch minutes earlier. */
-  const [lateRegCountdown, setLateRegCountdown] = useState<string>('');
+  const [lateRegNowMs, setLateRegNowMs] = useState<number>(() => serverNow());
   const [isProcessing, setIsProcessing] = useState(false);
 
   const lateRegTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -491,101 +495,49 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
   }, [tournamentId, user?.id]);
 
   /**
-   * ── Late-reg countdown. Drives the footer's Late Register button. ──
+   * ── Late-reg action state. Drives the header & footer Late Register button. ──
    *
-   * LEVELS AND MINUTES ARE DIFFERENT UNITS (fixed 2026-08-26).
-   *
-   * This read `late_reg_levels || late_reg_mins` into one variable called
-   * `lateRegLevels` and then subtracted `current_level` from it. For a
-   * minutes-configured event (no `late_reg_levels`, `late_reg_mins: 30`) the
-   * footer therefore announced **"Late Register (30 levels remaining)"** — a
-   * sentence that is simply false — and because `current_level` will never
-   * climb to 30, the button never retired: it kept offering late registration
-   * long after the server had closed the window, and the buy-in it offered
-   * would be rejected.
-   *
-   * The rest of the codebase keeps these apart. DetailOverviewTab renders them
-   * separately (`Lv ${levels}` vs `${mins}m`), the engine's level cutoff reads
-   * only `late_reg_levels ?? rebuy_levels ?? 0`, and the server's minutes
-   * window is an interval measured from the start:
-   * `make_interval(mins => v_t.late_reg_mins)`. Mirror that here.
+   * Derived synchronously from `tournamentLateRegAction(tournament, lateRegNowMs)`
+   * so there is never an initial empty-string frame that hides the Late Register
+   * button behind "In Progress", and every entry-window column (including
+   * `addon_from_start`) is read directly from the tournament row.
    */
+  const lateRegAction = useMemo(
+    () =>
+      tournamentLateRegAction(
+        tournament as unknown as TournamentEntryWindowRow | null,
+        lateRegNowMs
+      ),
+    [tournament, lateRegNowMs]
+  );
+  const lateRegOpen = lateRegAction.open;
+  const lateRegCountdown = lateRegAction.subline;
+
   useEffect(() => {
     if (lateRegTimerRef.current) {
       clearInterval(lateRegTimerRef.current);
       lateRegTimerRef.current = null;
     }
+    const now = serverNow();
+    setLateRegNowMs(now);
     const t = tournament as unknown as TournamentEntryWindowRow | null;
-    setLateRegCountdown('');
-    if (!t || !isLateStatus(tournament?.status)) return;
-    const window = tournamentEntryWindow(t);
-    if (window.mode === 'closed' && t.add_on_available !== true) return;
-    const lateRegLevels = window.mode === 'levels' ? window.cap : 0;
-    const lateRegMins = window.mode === 'minutes' ? window.minutes : 0;
-
-    let active = true;
-    const stop = () => {
-      active = false;
-      setLateRegCountdown('');
-      if (lateRegTimerRef.current) {
+    if (!t || !isVisible || !tournamentEntryWindowOpen(t, now)) return;
+    // Every 10 seconds: fast enough for a level flip or clock cutoff, cheap enough to ignore.
+    lateRegTimerRef.current = setInterval(() => {
+      const nextNow = serverNow();
+      setLateRegNowMs(nextNow);
+      if (!tournamentEntryWindowOpen(t, nextNow) && lateRegTimerRef.current) {
         clearInterval(lateRegTimerRef.current);
         lateRegTimerRef.current = null;
       }
-    };
-
-    const tick = () => {
-      // Entry requires both configured bounds, just like the database and lobby.
-      if (!tournamentEntryWindowOpen(t, serverNow())) return stop();
-      if (t.add_on_available === true) {
-        setLateRegCountdown('Open Through Add-On');
-        return;
-      }
-      if (!lateRegLevels) {
-        // Minutes window, measured from started_at — the same span the server
-        // closes on.
-        const startedMs = Date.parse(String(t?.started_at ?? ''));
-        if (!Number.isFinite(startedMs)) return setLateRegCountdown('');
-        const minsLeft = Math.ceil((startedMs + lateRegMins * 60_000 - serverNow()) / 60_000);
-        if (minsLeft <= 0) return stop();
-        setLateRegCountdown(`${minsLeft} Min${minsLeft !== 1 ? 's' : ''} Remaining`);
-        return;
-      }
-      /* `current_level` is a 0-BASED INDEX; so is the level cutoff the engine
-         compares it against (`current_level >= late_reg_levels`), so these two
-         are in the same unit and subtract cleanly. Do not "helpfully" add one
-         to either — see tests/unit/currentLevelIsAnIndex.test.ts. */
-      const currentLevel = Math.max(0, Number(t?.current_level) || 0);
-      if (currentLevel >= lateRegLevels) return stop();
-      const levelsRemaining = lateRegLevels - currentLevel;
-      setLateRegCountdown(`${levelsRemaining} Level${levelsRemaining !== 1 ? 's' : ''} Remaining`);
-    };
-    tick();
-    // Only arm the interval while visible and the window is still open.
-    if (active && isVisible) {
-      // Every 10 seconds: fast enough for a level flip, cheap enough to ignore.
-      lateRegTimerRef.current = setInterval(tick, 10000);
-    }
+    }, 10000);
     return () => {
-      active = false;
       if (lateRegTimerRef.current) {
         clearInterval(lateRegTimerRef.current);
         lateRegTimerRef.current = null;
       }
     };
-  }, [
-    tournamentId,
-    isVisible,
-    tournament?.status,
-    (tournament as unknown as { current_level?: number } | null)?.current_level,
-    (tournament as unknown as { late_reg_levels?: number } | null)?.late_reg_levels,
-    (tournament as unknown as { late_reg_mins?: number } | null)?.late_reg_mins,
-    (tournament as unknown as TournamentEntryWindowRow | null)?.rebuy_levels,
-    (tournament as unknown as TournamentEntryWindowRow | null)?.prize_pool_finalized,
-    (tournament as unknown as TournamentEntryWindowRow | null)?.add_on_available,
-    (tournament as unknown as TournamentEntryWindowRow | null)?.addon_period_started_at,
-    (tournament as unknown as TournamentEntryWindowRow | null)?.addon_period_ends_at,
-    (tournament as unknown as { started_at?: string | null } | null)?.started_at,
-  ]);
+  }, [tournamentId, isVisible, tournament]);
 
   /**
    * Dan 2026-08-19: registering for a tournament must TAKE YOU TO IT the moment
@@ -1749,11 +1701,14 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     } catch (error) {
       if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reportError(error, 'TournamentDetails.reentry_failed');
-      toast.error(
-        // Maintenance break refusal is definitive (2026-10-16).
-        platformFrozenMessage(error) ??
-          `Re-Entry Failed: ${(error as Error).message || 'Unknown Error'}`
-      );
+      // Maintenance break refusal is definitive (2026-10-16).
+      const frozen = await freezeRefusalText(error);
+      if (frozen) {
+        toast.warning(frozen);
+        showMaintenanceBreakDialog({ tournamentName: tournament.name });
+      } else {
+        toast.error(`Re-Entry Failed: ${(error as Error).message || 'Unknown Error'}`);
+      }
     } finally {
       if (owner?.active && snapshotOwnerRef.current === owner) setIsReEntering(false);
     }
@@ -2047,15 +2002,26 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       />
     );
 
-  /* The way out of the popup. Drawn in EVERY state the shell can be in - a
+  /* The way out, on every mount. Drawn in EVERY state the shell can be in - a
      full screen popup that is still loading, or failed to load, with no
      visible way to leave it is a trap on a phone, where there is no Escape
      key and no backdrop left to tap. */
-  const closeButton = onClose ? (
+  /* On its own page the X is a step back to wherever the event was opened
+     from, or its club's lobby when a shared link opened it (Dan 2026-12-22:
+     "there is no way to close it out"). In a "+" tab, navigate(-1) is the
+     tab's own Back. */
+  const linkedClub = viewerLinkClub ?? tournament?.club_id;
+  const closeLobby =
+    onClose ??
+    (() => {
+      if (inLobbyTab || window.history.state?.idx > 0) navigate(-1);
+      else navigate(linkedClub ? `/clubs/${linkedClub}` : '/clubs', { replace: true });
+    });
+  const closeButton = (
     <button
       className="details-close"
       type="button"
-      onClick={onClose}
+      onClick={closeLobby}
       aria-label="Close Tournament Lobby"
     >
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
@@ -2068,7 +2034,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         />
       </svg>
     </button>
-  ) : null;
+  );
 
   if (isLoading) {
     return (
@@ -2161,7 +2127,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     if (closingStatus)
       return { label: closingStatus, tone: closingStatus === 'Cancelled' ? 'cancelled' : 'done' };
     if (isWatchable) {
-      return { label: lateRegCountdown ? 'Late Registration' : 'Running', tone: 'live' };
+      return { label: lateRegOpen ? 'Late Registration' : 'Running', tone: 'live' };
     }
     if (raw === 'REGISTERING' || raw === 'OPEN' || raw === 'PENDING') {
       return { label: 'Registering', tone: 'open' };
@@ -2307,21 +2273,21 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           </>
         );
       }
-      if (!isRegistered && lateRegCountdown) {
+      if (!isRegistered && lateRegOpen) {
         return (
           <>
-            <RegisterButton
+            <TournamentEntryButton
               className={`${registerClass} late-reg`}
               type="button"
               onClick={() => handleRegister(true)}
-              subline={titleCase(lateRegCountdown)}
+              subline={lateRegCountdown ? titleCase(lateRegCountdown) : undefined}
               disabled={
                 isRegisteringMtt ||
                 isTournamentEntryUnavailable(tournament, tournament.current_players)
               }
             >
               Late Register
-            </RegisterButton>
+            </TournamentEntryButton>
             {watchBtn}
           </>
         );
@@ -2421,7 +2387,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     }
 
     return (
-      <RegisterButton
+      <TournamentEntryButton
         className={registerClass}
         type="button"
         onClick={() => handleRegister(false)}
@@ -2434,7 +2400,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           : isRegisteringMtt
             ? 'Processing...'
             : 'Register'}
-      </RegisterButton>
+      </TournamentEntryButton>
     );
   };
 
@@ -2544,7 +2510,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           !isRegistered &&
           !closingStatus &&
           !isBaggedStatus(tournament.status) &&
-          (!isWatchable || !!lateRegCountdown) && (
+          (!isWatchable || lateRegOpen) && (
             <MttEntryAccess
               key={JSON.stringify([tournament.id, user.id])}
               ref={entryAccess}

@@ -1,84 +1,64 @@
 /**
- * WAVE 2 LIGHTNING IN-POOL SESSION HUD (2026-12-22).
+ * LIGHTNING TABLE CONTROLS.
  *
- * Mounts in TablePage hudUpperRight (empty in Lightning rooms) and provides:
- *  1. Live pool count, session hands, hands/hr pace.
- *  2. 1-tap seamless Auto-Top-Up toggle (wired to TablePage isAutoRebuyEnabled).
- *  3. 1-tap non-blocking Last Hand mini-replayer drawer (close X, never leaves pool).
- *  4. 1-tap cross-pool sibling quick-add (NLH <-> PLO4 within multi-table limit).
- *  5. One-time 4s Lightning onboarding tip (persisted via usePlayerPreference).
- *  6. Post-5-hand 5 PM Peak Alert opt-in prompt (persisted via usePlayerPreference).
+ * Mounts in TablePage hudUpperRight (empty in Lightning rooms) and holds only
+ * the seated player's own controls:
+ *  1. Auto Top-Up toggle (wired to TablePage isAutoRebuyEnabled).
+ *  2. Last Hand mini-replayer drawer (close X, never leaves the table).
+ *  3. One-time 4s Fast Fold tip (persisted via usePlayerPreference).
+ *
+ * OWNER RULING 2026-12-22/23: Lightning pools are INTERNAL. No pool count,
+ * pace, other-pool offer or pool alert prompt is ever shown to a player.
+ * tests/lightning/lightning-pools-are-never-shown-to-players.law.test.tsx
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
-import {
-  fetchLightningPrimeTime,
-  setLightningPrimeTimeEveningAlerts,
-  type PrimeTimeGame,
-} from '../../lightning/lightningPrimeTime';
 import {
   fetchLightningRecentHands,
   type LightningRecentHand,
 } from '../../lightning/lightningSessionApi';
-import { titleCase } from '../../utils/titleCase';
-import { useLightningPoolHealth, useLightningSessionStats } from './useLightningSessionData';
 import './LightningInPoolHud.css';
 
 export interface LightningInPoolHudProps {
-  clusterId: string;
   poolSessionId: string;
-  clubId: string | null | undefined;
-  handCountRefreshKey: number;
   autoTopUpEnabled: boolean;
   onToggleAutoTopUp: () => void;
-  onOpenSiblingPool: (gameId: string) => void;
-  canAddAnotherTable?: boolean;
 }
 
 export function LightningInPoolHud({
-  clusterId,
   poolSessionId,
-  clubId,
-  handCountRefreshKey,
   autoTopUpEnabled,
   onToggleAutoTopUp,
-  onOpenSiblingPool,
-  canAddAnotherTable = true,
 }: LightningInPoolHudProps) {
-  const { stats } = useLightningSessionStats(poolSessionId, String(handCountRefreshKey), true);
-  const health = useLightningPoolHealth(clusterId, true);
-
   const [onboardingSeen, setOnboardingSeen] = usePlayerPreference<boolean>(
     'TablePage:lightningOnboardingSeen',
     false
   );
-  const [eveningPromptSeen, setEveningPromptSeen] = usePlayerPreference<boolean>(
-    'Lightning:eveningAlertPromptSeen',
-    false
-  );
-  const [eveningAlertsEnabled, setEveningAlertsEnabled] = useState<boolean | null>(null);
-  const [savingEveningAlert, setSavingEveningAlert] = useState(false);
-  const [siblings, setSiblings] = useState<PrimeTimeGame[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [recentHands, setRecentHands] = useState<LightningRecentHand[]>([]);
   const [loadingHands, setLoadingHands] = useState(false);
   const [tipVisible, setTipVisible] = useState(false);
+  const mountedRef = useRef(true);
+  const recentHandsReqRef = useRef(0);
 
-  // Fetch sibling live pools & current evening-alert state once per club/cluster.
   useEffect(() => {
-    if (!clubId) return undefined;
-    let live = true;
-    void fetchLightningPrimeTime(clubId).then((pt) => {
-      if (!live) return;
-      setEveningAlertsEnabled(pt.eveningAlerts);
-      setSiblings(pt.games.filter((g) => g.gameId !== clusterId && g.liveTables > 0));
-    });
+    mountedRef.current = true;
     return () => {
-      live = false;
+      mountedRef.current = false;
+      recentHandsReqRef.current += 1;
     };
-  }, [clubId, clusterId]);
+  }, []);
 
-  // Show one-time onboarding tip briefly on first Lightning session only.
+  // Reset drawer & stale hands when switching pool sessions.
+  useEffect(() => {
+    recentHandsReqRef.current += 1;
+    setDrawerOpen(false);
+    setRecentHands([]);
+    setLoadingHands(false);
+  }, [poolSessionId]);
+
+  // Show one-time onboarding tip briefly on first Lightning session only, and
+  // persist seen=true on auto-dismiss so it never re-shows on reload.
   useEffect(() => {
     if (onboardingSeen) {
       setTipVisible(false);
@@ -87,9 +67,10 @@ export function LightningInPoolHud({
     setTipVisible(true);
     const t = setTimeout(() => {
       setTipVisible(false);
+      setOnboardingSeen(true);
     }, 4500);
     return () => clearTimeout(t);
-  }, [onboardingSeen]);
+  }, [onboardingSeen, setOnboardingSeen]);
 
   const dismissOnboarding = useCallback(() => {
     setTipVisible(false);
@@ -99,49 +80,22 @@ export function LightningInPoolHud({
   const toggleLastHandDrawer = useCallback(async () => {
     const next = !drawerOpen;
     setDrawerOpen(next);
-    if (!next) return;
+    if (!next) {
+      recentHandsReqRef.current += 1;
+      setLoadingHands(false);
+      return;
+    }
+    const reqId = ++recentHandsReqRef.current;
     setLoadingHands(true);
     const rows = await fetchLightningRecentHands({ limit: 5, poolSessionId }).catch(() => []);
+    if (!mountedRef.current || recentHandsReqRef.current !== reqId) return;
     setRecentHands(rows);
     setLoadingHands(false);
   }, [drawerOpen, poolSessionId]);
 
-  const acceptEveningAlert = useCallback(async () => {
-    if (savingEveningAlert) return;
-    setSavingEveningAlert(true);
-    const saved = await setLightningPrimeTimeEveningAlerts(true);
-    setSavingEveningAlert(false);
-    if (saved === true) setEveningAlertsEnabled(true);
-    setEveningPromptSeen(true);
-  }, [savingEveningAlert, setEveningPromptSeen]);
-
-  const handsPlayed = stats?.hands ?? 0;
-  const handsPerHour = stats?.handsPerHour ?? null;
-  const poolPlayers = health?.players ?? null;
-  const primarySibling = useMemo(
-    () => (canAddAnotherTable && siblings.length > 0 ? siblings[0] : null),
-    [canAddAnotherTable, siblings]
-  );
-
-  const showEveningPrompt =
-    handsPlayed >= 5 && eveningAlertsEnabled === false && !eveningPromptSeen;
-
   return (
     <div className="lightning-hud" data-testid="lightning-in-pool-hud">
       <div className="lightning-hud__bar">
-        {poolPlayers !== null ? (
-          <span className="lightning-hud__stat" data-testid="lightning-hud-players">
-            {`${poolPlayers} Playing`}
-          </span>
-        ) : null}
-        <span className="lightning-hud__stat" data-testid="lightning-hud-hands">
-          {`${handsPlayed} ${handsPlayed === 1 ? 'Hand' : 'Hands'}`}
-        </span>
-        {handsPerHour !== null && handsPerHour >= 10 ? (
-          <span className="lightning-hud__stat" data-testid="lightning-hud-pace">
-            {`${Math.round(handsPerHour)}/Hr`}
-          </span>
-        ) : null}
         <button
           type="button"
           className={`lightning-hud__btn${autoTopUpEnabled ? ' lightning-hud__btn--on' : ''}`}
@@ -160,16 +114,6 @@ export function LightningInPoolHud({
         >
           Last Hand
         </button>
-        {primarySibling ? (
-          <button
-            type="button"
-            className="lightning-hud__btn"
-            data-testid="lightning-hud-sibling-add"
-            onClick={() => onOpenSiblingPool(primarySibling.gameId)}
-          >
-            {`+ ${titleCase(primarySibling.label)}`}
-          </button>
-        ) : null}
       </div>
 
       {drawerOpen ? (
@@ -198,12 +142,18 @@ export function LightningInPoolHud({
             <ul className="lightning-hud__hand-list">
               {recentHands.map((h) => (
                 <li key={h.handId} className="lightning-hud__hand-row">
-                  <span>{`Hand #${h.handNumber}`}</span>
+                  <span>
+                    {h.handNumber !== null && h.handNumber !== undefined
+                      ? `Hand #${h.handNumber}`
+                      : 'Recent Hand'}
+                  </span>
                   <span>
                     {h.net !== null && h.net !== undefined
-                      ? h.net >= 0
+                      ? h.net > 0
                         ? `+${h.net.toFixed(2)} Chips`
-                        : `${h.net.toFixed(2)} Chips`
+                        : h.net < 0
+                          ? `${h.net.toFixed(2)} Chips`
+                          : '0.00 Chips'
                       : 'Settled'}
                   </span>
                 </li>
@@ -221,33 +171,6 @@ export function LightningInPoolHud({
             className="lightning-hud__close"
             aria-label="Dismiss Onboarding Tip"
             onClick={dismissOnboarding}
-          >
-            &times;
-          </button>
-        </div>
-      ) : null}
-
-      {showEveningPrompt ? (
-        <div
-          className="lightning-hud__prompt"
-          role="status"
-          data-testid="lightning-evening-alert-prompt"
-        >
-          <span>Want A 5 PM Peak Alert When Lightning Pools Hit 24 Players?</span>
-          <button
-            type="button"
-            className="lightning-hud__btn lightning-hud__btn--on"
-            disabled={savingEveningAlert}
-            data-testid="lightning-evening-alert-accept"
-            onClick={() => void acceptEveningAlert()}
-          >
-            Turn On
-          </button>
-          <button
-            type="button"
-            className="lightning-hud__close"
-            aria-label="Dismiss Peak Alert Prompt"
-            onClick={() => setEveningPromptSeen(true)}
           >
             &times;
           </button>

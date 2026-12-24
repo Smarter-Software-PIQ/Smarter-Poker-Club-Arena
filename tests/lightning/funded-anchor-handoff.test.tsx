@@ -68,8 +68,10 @@ function consumer(
     ? evaluate(fundingSource, { table: { id: ANCHOR }, userId: fundingOwner, existingSeats: rows })
     : undefined;
   const followIntoRoom = vi.fn();
+  const carryTableScene = vi.fn();
   const input = evaluate(inputSource, {
     finalLightningDeal: { followIntoRoom },
+    carryTableScene,
     tableId: ANCHOR,
     userId: USER,
     tableState: { clusterId: CLUSTER, heroSeat: 3, players: Array(6).fill(null) },
@@ -85,7 +87,7 @@ function consumer(
     navigate,
     onTableInfoUpdate,
   });
-  return { input, navigate, onTableInfoUpdate, followIntoRoom };
+  return { input, navigate, onTableInfoUpdate, followIntoRoom, carryTableScene };
 }
 beforeEach(() => {
   sessionStorage.clear();
@@ -118,6 +120,7 @@ it.each([false, true])(
     expect(c.followIntoRoom).toHaveBeenCalledExactlyOnceWith(POOL);
     if (embedded) {
       expect(c.onTableInfoUpdate).toHaveBeenCalledWith({ movedToTableId: POOL });
+      expect(c.carryTableScene).toHaveBeenCalledWith(ANCHOR, POOL, { clusterId: CLUSTER });
       expect(c.navigate).not.toHaveBeenCalled();
     } else expect(c.navigate).toHaveBeenCalledWith(`/table/${POOL}`, { replace: true });
   }
@@ -162,8 +165,10 @@ it('known empty anchor truth refuses conversion even if a stale public roster st
 it('a locally confirmed departure overrides an earlier funded anchor lookup', async () => {
   const c = consumer([{ user_id: USER, stack: 200, leave_pending: false }]);
   const followIntoRoom = vi.fn();
+  const carryTableScene = vi.fn();
   const input = evaluate(inputSource, {
     finalLightningDeal: { followIntoRoom },
+    carryTableScene,
     tableId: ANCHOR,
     userId: USER,
     tableState: { clusterId: CLUSTER, heroSeat: 0 },

@@ -54,6 +54,10 @@ import type { LightningHandBackend } from './LightningHandBackend.js';
 import type { LightningAutoRebuyReport } from './LightningAutoRebuy.js';
 import type { LightningConfig } from './LightningConfig.js';
 import { lightningMetrics, type LightningMetrics } from './LightningMetrics.js';
+import {
+  findCollusionConflicts,
+  type LightningSeatIdentityMeta,
+} from './LightningCollusionConstraint.js';
 
 interface RoomInfo {
   userId: string;
@@ -61,6 +65,9 @@ interface RoomInfo {
   sockets: number;
   /** The device class the room's latest socket reported (Lightning Phase 8). */
   platform?: LightningDevicePlatform | null;
+  /** Transport public IP & device fingerprint for live player-agnostic collusion audit (cleared on last disconnect). */
+  clientIp?: string | null;
+  deviceFingerprint?: string | null;
   /**
    * The room owner's own client claimed the seat in this socket session (a
    * RENDER_ACK, an action, a pre-action or a time bank request through the
@@ -285,6 +292,8 @@ export class LightningRegistry {
     roomId: string
   ) => Promise<{ playerId: string; clusterId: string } | null>;
   private closeRoom: ((roomId: string, reason: string) => void) | null;
+  private pruneRoomSink: ((roomId: string) => void) | null = null;
+  private timeBankEvictor: ((clusterId: string, userId: string) => void) | null = null;
   private readonly presenceReport: LightningPresenceReport | null;
   private readonly anchorPresence: LightningPresence | null;
   private sweeping: Promise<number> | null = null;
@@ -453,6 +462,16 @@ export class LightningRegistry {
     this.closeRoom = close;
   }
 
+  /** Boot wiring: reclaim TableStateHub state when a Lightning room is pruned/closed. */
+  setRoomPruner(prune: ((roomId: string) => void) | null): void {
+    this.pruneRoomSink = prune;
+  }
+
+  /** Boot wiring: evict a player's per-cluster time bank entry once their pool session ends. */
+  setTimeBankEvictor(evict: ((clusterId: string, userId: string) => void) | null): void {
+    this.timeBankEvictor = evict;
+  }
+
   // ─── HOSTS ──────────────────────────────────────────────────────────────
 
   register(host: LightningHandHost): void {
@@ -584,7 +603,12 @@ export class LightningRegistry {
     return { allowed: true, reason: 'seated', clubId: null, banned: false, ipRestricted: false };
   }
 
-  connect(roomId: string, userId: string, platform: LightningDevicePlatform | null = null): void {
+  connect(
+    roomId: string,
+    userId: string,
+    platform: LightningDevicePlatform | null = null,
+    meta?: { clientIp?: string | null; deviceFingerprint?: string | null }
+  ): void {
     const info = this.rooms.get(roomId);
     if (!info || info.userId !== userId) return;
     const controlledBefore = this.isClientControlling(userId, roomId);
@@ -602,6 +626,8 @@ export class LightningRegistry {
       info.lastAwaySeq = undefined;
     }
     if (platform) info.platform = platform;
+    if (meta?.clientIp !== undefined) info.clientIp = meta.clientIp;
+    if (meta?.deviceFingerprint !== undefined) info.deviceFingerprint = meta.deviceFingerprint;
     this.hostByRoom.get(roomId)?.notePresence(userId, true);
     if (!controlledBefore && this.isClientControlling(userId, roomId))
       this.hostByRoom.get(roomId)?.noteClientControl(userId);
@@ -659,11 +685,11 @@ export class LightningRegistry {
       .catch(() => undefined /* still unknown: the next socket session asks again */);
   }
 
-  disconnect(roomId: string, userId: string): void {
+  disconnect(roomId: string, userId: string, opts?: { lastSocket?: boolean }): void {
     const info = this.rooms.get(roomId);
     if (!info || info.userId !== userId) return;
     const had = info.sockets;
-    info.sockets = Math.max(0, info.sockets - 1);
+    info.sockets = opts?.lastSocket === true ? 0 : Math.max(0, info.sockets - 1);
     if (had > 0) {
       info.lastResumeSeq = undefined;
       info.lastAwaySeq = undefined;
@@ -673,6 +699,9 @@ export class LightningRegistry {
       info.awayGen = (info.awayGen ?? 0) + 1;
       info.away = false;
       info.clientClaimed = false;
+      info.clientIp = null;
+      info.deviceFingerprint = null;
+      info.platform = null;
       this.hostByRoom.get(roomId)?.notePresence(userId, false);
       // After the ordinary disconnect handling: a horse seat its own client
       // was driving goes back to the brain.
@@ -1334,6 +1363,11 @@ export class LightningRegistry {
       this.rooms.delete(roomId);
       this.proxies.delete(roomId);
       this.renderPending.delete(roomId);
+      try {
+        this.pruneRoomSink?.(roomId);
+      } catch {
+        /* hub cleanup must never take the registry down */
+      }
     }
   }
 
@@ -1398,6 +1432,18 @@ export class LightningRegistry {
     this.clearStampedPlayer(info.clusterId, info.userId);
     this.vpipJudge.resetSession(roomId);
     lightningConsecutiveTimeouts.resetSession(roomId);
+    if (info.clusterId) {
+      try {
+        this.timeBankEvictor?.(info.clusterId, info.userId);
+      } catch {
+        /* time bank cleanup must never take the registry down */
+      }
+    }
+    try {
+      this.pruneRoomSink?.(roomId);
+    } catch {
+      /* hub cleanup must never take the registry down */
+    }
     try {
       this.closeRoom?.(roomId, reason);
     } catch {
@@ -1596,6 +1642,38 @@ export class LightningRegistry {
     }
   }
 
+  /**
+   * Player-agnostic anti-collusion check over the currently connected room
+   * identities of a formed Lightning hand (CLAUDE.md 10.5: zero horse flags,
+   * zero risk scores, read-only audit — never alters matcher formation).
+   */
+  checkFormedHandCollusion(
+    hand: Pick<LightningFormedHand, 'clusterId' | 'players'>
+  ): Array<[string, string]> {
+    const identities: LightningSeatIdentityMeta[] = [];
+    const seenPlayers = new Set<string>();
+    for (const playerId of hand.players) {
+      if (seenPlayers.has(playerId)) continue;
+      seenPlayers.add(playerId);
+      let clientIp: string | null = null;
+      let deviceFingerprint: string | null = null;
+      for (const info of this.rooms.values()) {
+        if (info.userId !== playerId || info.sockets <= 0) continue;
+        if (info.clusterId !== null && info.clusterId !== hand.clusterId) continue;
+        if (!clientIp && info.clientIp) clientIp = info.clientIp;
+        if (!deviceFingerprint && info.deviceFingerprint) {
+          deviceFingerprint = info.deviceFingerprint;
+        }
+        if (clientIp && deviceFingerprint) break;
+      }
+      if (clientIp || deviceFingerprint) {
+        identities.push({ playerId, clientIp, deviceFingerprint });
+      }
+    }
+    if (identities.length < 2) return [];
+    return findCollusionConflicts(identities);
+  }
+
   private sendUserEvent(roomId: string, userId: string, payload: Record<string, unknown>): void {
     try {
       this.userEventSink?.(roomId, userId, payload);
@@ -1619,6 +1697,17 @@ export interface LightningHostingDeps {
    * database does all money movement and validation - the engine only asks.
    */
   autoRebuy?: LightningAutoRebuyReport | null;
+  /**
+   * Optional structured audit sink invoked when two connected players in a
+   * newly formed Lightning hand share a verified public IP or device
+   * fingerprint (player-agnostic, non-blocking, zero matcher mutation).
+   */
+  onCollusionConflict?: (event: {
+    clusterId: string;
+    handId: string;
+    instanceId: string;
+    conflicts: Array<[string, string]>;
+  }) => void;
   /** Injected for tests (and the Phase 12 load suite's in-memory world). */
   hostOptions?: Partial<
     Pick<
@@ -1643,6 +1732,10 @@ export class LightningHosting {
     deps.registry.setUserEventSink((room, user, payload) =>
       deps.hub.sendToUser(room, user, payload)
     );
+    deps.registry.setRoomPruner?.((room) => deps.hub.dropTable?.(room));
+    deps.registry.setTimeBankEvictor?.((clusterId, userId) => {
+      this.timeBanks.get(clusterId)?.forget(userId);
+    });
   }
 
   /**
@@ -1738,6 +1831,23 @@ export class LightningHosting {
       this.timeBanks.set(hand.clusterId, ledger);
     }
     const registry = this.deps.registry;
+    const collusionConflicts = registry.checkFormedHandCollusion(hand);
+    if (collusionConflicts.length > 0) {
+      const log = this.deps.hostOptions?.logger ?? console;
+      log.warn(
+        `[LightningHosting] collusion identity overlap in cluster=${hand.clusterId} hand=${hand.handId} pairs=${collusionConflicts.length}`
+      );
+      try {
+        this.deps.onCollusionConflict?.({
+          clusterId: hand.clusterId,
+          handId: hand.handId,
+          instanceId: hand.instanceId,
+          conflicts: collusionConflicts,
+        });
+      } catch {
+        /* audit telemetry must never block dealing */
+      }
+    }
     const host: LightningHandHost = new LightningHandHost(hand, {
       backend: this.deps.backend,
       hub: this.deps.hub,
@@ -1821,9 +1931,11 @@ export class LightningHosting {
   async abortCluster(clusterId: string, reason: string): Promise<void> {
     const hosts = [...this.pending].filter((h) => h.clusterId === clusterId);
     await Promise.allSettled(hosts.map((h) => h.abort(reason)));
+    this.timeBanks.delete(clusterId);
   }
 
   async abortAll(reason: string): Promise<void> {
     await Promise.allSettled([...this.pending].map((h) => h.abort(reason)));
+    this.timeBanks.clear();
   }
 }

@@ -67,7 +67,11 @@
  */
 import { supabase } from '../services/supabase.js';
 import { isLightningLaneFunction, lightningLaneCall } from '../services/lightningLaneSession.js';
-import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
+import {
+  isMaintenanceFrozen,
+  onMaintenanceFreeze,
+  onMaintenanceThaw,
+} from '../maintenance/freezeState.js';
 import {
   LIGHTNING_DISCOVERY_INTERVAL_MS,
   LIGHTNING_FAILURE_LOG_INTERVAL_MS,
@@ -92,6 +96,7 @@ import { RateLimitedLog } from './RateLimitedLog.js';
 import type { LightningHosting } from './LightningRegistry.js';
 import { lightningFrontTable } from '../services/supabase/lightningAnchor.js';
 import { lightningPoolVpipJudge, type LightningPoolVpipJudge } from './LightningPoolVpipJudge.js';
+import { lightningConsecutiveTimeouts } from './LightningConsecutiveTimeouts.js';
 
 export interface LightningSupervisorDeps {
   /** This process's anchor-table presence (GameServer's engines). */
@@ -333,6 +338,8 @@ export class LightningSupervisor {
   private readonly logger: LightningWorkerLogger;
   private readonly frozen: () => boolean;
   private roomSweepTimer: ReturnType<typeof setInterval> | null = null;
+  private unsubFreeze: (() => void) | null = null;
+  private unsubThaw: (() => void) | null = null;
   private readonly frontTables = new Map<string, { tableId: string | null; at: number }>();
   /** LIGHTNING PHASE 13: the room status each Cluster was last told. */
   private readonly statusTold = new Map<string, LightningClusterStatus>();
@@ -428,6 +435,24 @@ export class LightningSupervisor {
       `[LightningSupervisor] running - discovery every ${LIGHTNING_DISCOVERY_INTERVAL_MS / 1000}s on the leader`
     );
     this.arm(generation, 0);
+    // Wave 3: react immediately on freeze/thaw edges instead of waiting up to
+    // LIGHTNING_DISCOVERY_INTERVAL_MS (15 s) so rooms see 'paused' on freeze
+    // and clear 'paused' before the first post-thaw hand deals.
+    if (!this.deps.frozen) {
+      this.unsubFreeze = onMaintenanceFreeze(() => {
+        if (!this.running || generation !== this.generation) return;
+        for (const clusterId of this.workers.keys()) {
+          this.tellStatus(clusterId, 'paused');
+        }
+      });
+      this.unsubThaw = onMaintenanceThaw(() => {
+        if (!this.running || generation !== this.generation) return;
+        for (const [clusterId, worker] of this.workers) {
+          this.tellStatus(clusterId, lightningClusterStatusOf(worker.currentHold));
+        }
+        this.discoverSoon();
+      });
+    }
     if (this.deps.sweepRooms && !this.roomSweepTimer) {
       const sweep = this.deps.sweepRooms;
       this.roomSweepTimer = setInterval(() => {
@@ -452,6 +477,10 @@ export class LightningSupervisor {
     if (this.stopOperation) return this.stopOperation;
     this.running = false;
     this.generation++;
+    this.unsubFreeze?.();
+    this.unsubFreeze = null;
+    this.unsubThaw?.();
+    this.unsubThaw = null;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
@@ -584,6 +613,21 @@ export class LightningSupervisor {
       const out = await lightningConfig(this.rpc, clusterId);
       if (!this.running || generation !== this.generation) return;
       if (out.status !== 'ok') {
+        if (out.status === 'error') {
+          const existing = this.workers.get(clusterId);
+          if (existing) {
+            // Transient RPC/DB error reading config must never tear down an
+            // already-running worker and void live hands in flight.
+            qualifying.set(clusterId, existing.currentConfig);
+            if (this.failureLog.shouldLog('config:' + clusterId)) {
+              this.logger.error(
+                `[LightningSupervisor] config for ${clusterId} transiently unreadable (error); keeping running worker`,
+                out.error
+              );
+            }
+            continue;
+          }
+        }
         if (out.status !== 'unavailable' && this.failureLog.shouldLog('config:' + clusterId)) {
           this.logger.error(
             `[LightningSupervisor] config for ${clusterId} unreadable (${out.status}); treated as off`,
@@ -614,6 +658,7 @@ export class LightningSupervisor {
       );
       this.tellStatus(clusterId, null);
       this.vpipJudge.resetCluster(clusterId);
+      lightningConsecutiveTimeouts.resetCluster(clusterId);
       await worker.stop();
       // After LIGHTNING -> MUST_MOVE nothing is left to abandon: the commit
       // waited for every hand to settle. Lightning switched off never lands
@@ -669,6 +714,7 @@ export class LightningSupervisor {
     const onFrozen = (id: string): void => {
       if (this.workers.get(id) === worker) this.workers.delete(id);
       this.vpipJudge.resetCluster(id);
+      lightningConsecutiveTimeouts.resetCluster(id);
       this.metrics.setWorkers(this.workers.size);
       void worker.stop().catch(() => undefined);
       void hosting?.abortCluster(id, 'cluster_frozen').catch(() => undefined);
@@ -741,7 +787,10 @@ export class LightningSupervisor {
     const workers = [...this.workers.values()];
     this.workers.clear();
     this.statusTold.clear();
-    for (const clusterId of clusterIds) this.vpipJudge.resetCluster(clusterId);
+    for (const clusterId of clusterIds) {
+      this.vpipJudge.resetCluster(clusterId);
+      lightningConsecutiveTimeouts.resetCluster(clusterId);
+    }
     await Promise.allSettled(workers.map((w) => w.stop()));
     // Leadership is gone: no hand this process formed may be settled under it.
     await this.deps.hosting?.abortAll('leadership_lost');

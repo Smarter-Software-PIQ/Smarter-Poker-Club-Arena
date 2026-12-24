@@ -136,6 +136,18 @@ const CLASS_COMBOS: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = HO
   }
 );
 
+/** Combos of each class that hold a card: [card * 169 + class]. */
+const COMBOS_WITH = (() => {
+  const out = new Uint8Array(52 * 169);
+  CLASS_COMBOS.forEach((combos, v) => {
+    for (const [a, b] of combos) {
+      out[a * 169 + v]++;
+      out[b * 169 + v]++;
+    }
+  });
+  return out;
+})();
+const COMBOS_IN = Uint8Array.from(CLASS_COMBOS, (combos) => combos.length);
 /**
  * The Horse's equity against a range: the table equity of its class against each class, weighted by the range
  * weight times the combos of that class its two cards leave possible (exact card removal by combo count). Null
@@ -154,8 +166,9 @@ export function equityVsRange(hero: readonly Card[], range: HoldemClassRange): n
   for (let v = 0; v < 169; v++) {
     const w = range[v];
     if (!(w > 0)) continue;
-    let n = 0;
-    for (const [a, b] of CLASS_COMBOS[v]) if (a !== k0 && a !== k1 && b !== k0 && b !== k1) n++;
+    // the combos of the class without either own card (the one combo that holds both is in the own class, counted twice)
+    const n =
+      COMBOS_IN[v] - COMBOS_WITH[k0 * 169 + v] - COMBOS_WITH[k1 * 169 + v] + (v === h ? 1 : 0);
     if (n === 0) continue;
     num += w * n * classVsClassEquity(h, v);
     den += w * n;

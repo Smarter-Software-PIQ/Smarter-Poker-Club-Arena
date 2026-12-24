@@ -67,6 +67,12 @@ import {
   fetchPlayerCashoutVerification,
   type PlayerCashoutVerification,
 } from '../../lib/clubMinCashout';
+import { escalateCashoutUnionRescue } from '../../services/CashoutSettingsService';
+import {
+  readFreerollSharedInfraFlags,
+  type FreerollSharedInfraFlag,
+} from '../../services/PromoOperatorAnalyticsService';
+import PlayerPromoForensicDrawer from '../promo/PlayerPromoForensicDrawer';
 import { titleCase } from '../../utils/titleCase';
 import './AgentCashoutPanel.css';
 import { reportError } from '../../utils/errorReporter';
@@ -183,6 +189,10 @@ function AgentCashoutContent({
   const [verificationData, setVerificationData] = useState<
     Record<string, PlayerCashoutVerification | null>
   >({});
+  const [infraFlags, setInfraFlags] = useState<Record<string, FreerollSharedInfraFlag>>({});
+  const [forensicTarget, setForensicTarget] = useState<{ clubId: string; userId: string } | null>(
+    null
+  );
   const staggerTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   /**
@@ -241,6 +251,9 @@ function AgentCashoutContent({
           if (current()) setVisibleItems((prev) => new Set(prev).add(i));
         }, i * 60)
       );
+      if (pending.length === 0) {
+        setInfraFlags({});
+      }
     } catch (err) {
       reportError(err, 'AgentCashoutPanel.Failed_to_load_cashouts');
       if (current()) {
@@ -293,30 +306,35 @@ function AgentCashoutContent({
     let cancelled = false;
     let acquiredChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
     const setupRealtime = async () => {
+      if (!user?.id) return;
       const resolved = clubId ? await resolveClubUUID(clubId) : null;
-      if (cancelled || !isMounted.current) return;
+      if (cancelled || !isMounted.current || (clubId && !resolved)) return;
 
       const changeFilter: {
         event: '*';
         schema: 'public';
         table: 'cashout_requests';
-        filter?: string;
-      } = { event: '*', schema: 'public', table: 'cashout_requests' };
-      if (resolved) changeFilter.filter = `club_id=eq.${resolved}`;
+        filter: string;
+      } = {
+        event: '*',
+        schema: 'public',
+        table: 'cashout_requests',
+        filter: resolved ? `club_id=eq.${resolved}` : `agent_id=eq.${user.id}`,
+      };
 
       const channel = masterBus.getOrCreateChannel(channelKey);
       acquiredChannel = channel;
-      channel
-        .on('postgres_changes', changeFilter, () => {
-          loadCashouts();
-        })
-        .on(
+      channel.on('postgres_changes', changeFilter, () => {
+        loadCashouts();
+      });
+      if (resolved) {
+        channel.on(
           'postgres_changes',
           {
             event: '*',
             schema: 'public',
             table: 'club_notice_board',
-            ...(resolved ? { filter: `club_id=eq.${resolved}` } : {}),
+            filter: `club_id=eq.${resolved}`,
           },
           (payload: { new?: { cashout_id?: string } }) => {
             // Escalation leaves the financial request and its timestamps intact.
@@ -329,14 +347,16 @@ function AgentCashoutContent({
             if (inFlightRef.current.size === 0) rowsCurrent.current = null;
             void loadCashouts();
           }
-        )
+        );
+      }
+      channel
         .on(
           'postgres_changes',
           {
             event: '*',
             schema: 'public',
             table: 'club_notice_access_events',
-            filter: `user_id=eq.${user?.id}`,
+            filter: `user_id=eq.${user.id}`,
           },
           (payload: { new: { club_id?: string; can_access?: boolean } }) => {
             if (resolved && payload.new.club_id !== resolved) return;
@@ -546,6 +566,59 @@ function AgentCashoutContent({
     }
   };
 
+  const handleRescueEscalate = async (cashout: CashoutRequest) => {
+    if (
+      !user?.id ||
+      !isCurrent() ||
+      !rowsCurrent.current?.() ||
+      cashout.isEscalated ||
+      inFlightRef.current.has(cashout.id)
+    )
+      return;
+    const current = rowsCurrent.current;
+    inFlightRef.current.add(cashout.id);
+    decisions.invalidate();
+    setProcessing((prev) => new Set(prev).add(cashout.id));
+    setError(null);
+    try {
+      const res = await escalateCashoutUnionRescue(
+        cashout.clubId,
+        cashout.id,
+        'Overdue cashout escalated to club bank rescue lane'
+      );
+      if (!current()) return;
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setCashouts((rows) =>
+        rows.map((row) =>
+          row.id === cashout.id
+            ? {
+                ...row,
+                isEscalated: true,
+                canEscalate: false,
+                noticeId: res.noticeId,
+                approvalDestination: 'club_bank',
+              }
+            : row
+        )
+      );
+      onCashoutProcessed?.();
+    } finally {
+      inFlightRef.current.delete(cashout.id);
+      if (isCurrent()) {
+        setProcessing((prev) => {
+          const next = new Set(prev);
+          next.delete(cashout.id);
+          return next;
+        });
+        queuedCashoutReload.current = false;
+        void loadCashouts();
+      }
+    }
+  };
+
   const handleApprove = (cashout: CashoutRequest) => processCashout(cashout, 'approve');
   const handleReject = (cashout: CashoutRequest, reason?: string) =>
     processCashout(cashout, 'reject', reason);
@@ -569,9 +642,16 @@ function AgentCashoutContent({
     }
     setVerificationLoading((prev) => new Set(prev).add(cashout.id));
     try {
-      const result = await fetchPlayerCashoutVerification(cashout.clubId, cashout.playerId);
+      const [result, flags] = await Promise.all([
+        fetchPlayerCashoutVerification(cashout.clubId, cashout.playerId),
+        readFreerollSharedInfraFlags(cashout.clubId, [cashout.playerId]),
+      ]);
       if (isCurrent()) {
         setVerificationData((prev) => ({ ...prev, [cashout.id]: result }));
+        const flag = flags[cashout.playerId];
+        if (flag) {
+          setInfraFlags((prev) => ({ ...prev, [`${cashout.clubId}:${cashout.playerId}`]: flag }));
+        }
       }
     } finally {
       if (isCurrent()) {
@@ -615,6 +695,13 @@ function AgentCashoutContent({
             and were injected into the document on every render of the loading
             state for nothing. Deleted, not renamed: the real ones already
             exist. */}
+        {forensicTarget && (
+          <PlayerPromoForensicDrawer
+            clubId={forensicTarget.clubId}
+            userId={forensicTarget.userId}
+            onClose={() => setForensicTarget(null)}
+          />
+        )}
       </Frame>
     );
   }
@@ -648,6 +735,13 @@ function AgentCashoutContent({
             </button>
           </div>
         </div>
+        {forensicTarget && (
+          <PlayerPromoForensicDrawer
+            clubId={forensicTarget.clubId}
+            userId={forensicTarget.userId}
+            onClose={() => setForensicTarget(null)}
+          />
+        )}
       </Frame>
     );
   }
@@ -717,6 +811,67 @@ function AgentCashoutContent({
                   <span className="acp-time">
                     {titleCase(formatRelativeShort(cashout.createdAt))}
                   </span>
+                  {(() => {
+                    const createdMs = Date.parse(cashout.createdAt);
+                    const ageHours = Number.isFinite(createdMs)
+                      ? Math.max(0, (Date.now() - createdMs) / 3_600_000)
+                      : 0;
+                    const flag = infraFlags[`${cashout.clubId}:${cashout.playerId}`];
+                    const showSla = ageHours > 4;
+                    const slaCritical = ageHours > 24;
+                    const showFlag = flag && flag.riskLevel !== 'none';
+                    if (!showSla && !showFlag) return null;
+                    return (
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          gap: '6px',
+                          flexWrap: 'wrap',
+                          marginTop: '3px',
+                        }}
+                      >
+                        {showSla && (
+                          <span
+                            data-testid={`acp-sla-badge-${cashout.id}`}
+                            title={`Pending ${Math.floor(ageHours)} Hours`}
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: '3px',
+                              background: slaCritical
+                                ? 'rgba(250, 56, 62, 0.22)'
+                                : 'rgba(245, 158, 11, 0.22)',
+                              color: slaCritical ? '#FA383E' : '#FBBF24',
+                              border: `1px solid ${slaCritical ? 'rgba(250, 56, 62, 0.5)' : 'rgba(245, 158, 11, 0.5)'}`,
+                            }}
+                          >
+                            {slaCritical ? 'SLA >24h' : 'SLA >4h'}
+                          </span>
+                        )}
+                        {showFlag && (
+                          <span
+                            data-testid={`acp-infra-flag-${cashout.id}`}
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: '3px',
+                              background:
+                                flag.riskLevel === 'high'
+                                  ? 'rgba(250, 56, 62, 0.22)'
+                                  : 'rgba(245, 158, 11, 0.22)',
+                              color: flag.riskLevel === 'high' ? '#FA383E' : '#FBBF24',
+                              border: `1px solid ${flag.riskLevel === 'high' ? 'rgba(250, 56, 62, 0.5)' : 'rgba(245, 158, 11, 0.5)'}`,
+                            }}
+                            title={`Shared Devices: ${flag.sharedDeviceAccounts}, Shared IPs: ${flag.sharedIpAccounts}, Open Abuse Flags: ${flag.openAbuseFlags}`}
+                          >
+                            Shared Device/IP ({flag.riskLevel === 'high' ? 'High' : 'Watch'})
+                          </span>
+                        )}
+                      </span>
+                    );
+                  })()}
                 </span>
                 {/* The exact figure that is about to move between two wallets:
                     separators, never an abbreviation. */}
@@ -792,6 +947,21 @@ function AgentCashoutContent({
                               </span>
                             </span>
                           )}
+                          <span className="acp-verify-cell">
+                            <button
+                              type="button"
+                              className={arena ? 'acp-key' : 'acp-word acp-word-blue'}
+                              data-testid={`acp-forensic-btn-${cashout.id}`}
+                              onClick={() =>
+                                setForensicTarget({
+                                  clubId: cashout.clubId,
+                                  userId: cashout.playerId,
+                                })
+                              }
+                            >
+                              Forensic View
+                            </button>
+                          </span>
                         </div>
                       );
                     })()
@@ -847,6 +1017,22 @@ function AgentCashoutContent({
                     </button>
                   </div>
                 )}
+              {!cashout.isEscalated &&
+                !blockedDecisions.current.has(cashout.id) &&
+                Number.isFinite(Date.parse(cashout.createdAt)) &&
+                Date.now() - Date.parse(cashout.createdAt) > 12 * 3_600_000 && (
+                  <div className={arena ? 'acp-keys arena-switch arena-ops-keys' : 'acp-keys'}>
+                    <button
+                      type="button"
+                      className={arena ? 'acp-key' : 'acp-word acp-word-blue'}
+                      data-testid={`acp-rescue-escalate-${cashout.id}`}
+                      disabled={processing.has(cashout.id)}
+                      onClick={() => void handleRescueEscalate(cashout)}
+                    >
+                      {processing.has(cashout.id) ? 'Escalating...' : 'Union/Admin Rescue Escalate'}
+                    </button>
+                  </div>
+                )}
               <div className={`acp-escrow${painted('sc-copy')}`}>
                 {cashout.isEscalated
                   ? 'Sent To Notice Board. Only The Owner, CO-Owner Or Admin Can Decide This Request. Approval Transfers The Held Chips To The Club Bank.'
@@ -855,6 +1041,13 @@ function AgentCashoutContent({
             </div>
           ))}
         </div>
+      )}
+      {forensicTarget && (
+        <PlayerPromoForensicDrawer
+          clubId={forensicTarget.clubId}
+          userId={forensicTarget.userId}
+          onClose={() => setForensicTarget(null)}
+        />
       )}
     </Frame>
   );

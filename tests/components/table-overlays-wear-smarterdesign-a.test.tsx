@@ -40,8 +40,8 @@ describe('table overlays wear #SmarterDesign (A)', () => {
   it('Must Move lobby: chrome case, chrome keys at 44px, no gold ink', () => {
     const css = read('src/components/table/MustMoveLobbyModal.css');
     const sd = css.slice(css.indexOf('#SMARTERDESIGN'));
-    expect(sd).toMatch(/\.tlm-panel\.mml-panel\.mml-panel::before \{[\s\S]*?chrome-case\.webp/);
-    const keys = block(sd, '.mml-panel.mml-panel :is(.tlm-close, .mml-btn, .mml-join) {');
+    expect(sd).toMatch(/\.mml-panel\.mml-panel\.mml-panel::before \{[\s\S]*?chrome-case\.webp/);
+    const keys = block(sd, '.mml-panel.mml-panel :is(.mml-close, .mml-btn, .mml-join) {');
     expect(keys).toMatch(/min-height: 44px;/);
     expect(keys).toMatch(/border-image: [^;]*chrome-stat\.webp[^;]*!important;/);
     expect(block(sd, '.mml-panel.mml-panel .mml-btn--small {')).toMatch(/min-height: 44px;/);

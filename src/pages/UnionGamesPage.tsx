@@ -6,8 +6,10 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { fetchAllRows } from '../utils/fetchAllRows';
 import {
   getTournamentEntryCapacity,
+  isTournamentEntryUnavailable,
   tournamentStartsWhenFull,
 } from '../utils/tournamentPresentation';
+import { tournamentEntryWindowOpen } from '../utils/tournamentEntryWindow';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  CLUB ENGINE — Union Games Page
@@ -18,6 +20,7 @@ import {
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useReturnToPlace } from '../hooks/useReturnToPlace';
 import { useUnionRouteId } from '../hooks/useUnionRouteId';
 import { supabase } from '../lib/supabase';
 import { useAuthUser } from '../hooks/useAuthUser';
@@ -32,6 +35,7 @@ import { fmt, fmtChips } from '../utils/format';
 import { jackpotChips } from '../utils/jackpotExact';
 import { reportError } from '../utils/errorReporter';
 import { useTournamentRegistration } from '../hooks/useTournamentRegistration';
+import { useEntryFreeze } from '../hooks/useEntryFreeze';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { ArenaReadings } from '../components/ops/ArenaOps';
 import GameCreationActions from '../components/club/GameCreationActions';
@@ -85,6 +89,16 @@ interface UnionTournament {
   is_rebuy?: boolean;
   is_reentry?: boolean;
   add_on_available?: boolean;
+  addon_from_start?: boolean | null;
+  addon_period_started_at?: string | null;
+  addon_period_ends_at?: string | null;
+  late_reg_levels?: number | null;
+  late_reg_mins?: number | null;
+  rebuy_levels?: number | null;
+  started_at?: string | null;
+  current_level?: number | null;
+  prize_pool_finalized?: boolean | null;
+  free_buy?: boolean | null;
   current_players?: number;
   max_players: number | null;
   tournament_type?: string | null;
@@ -119,7 +133,9 @@ interface BBJPool {
 }
 
 export default function UnionGamesPage() {
+  useReturnToPlace();
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration();
+  const { label: entryHeld } = useEntryFreeze();
 
   const { user } = useAuthUser();
   const toast = useToast();
@@ -232,7 +248,7 @@ export default function UnionGamesPage() {
                   supabase
                     .from('tournaments')
                     .select(
-                      'id, name, status, format_contract, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, buy_in_amount, buy_in_fee, guaranteed_prize, starting_chips, current_players, max_players, start_time, prize_pool, club_id, is_xmtt, is_bounty, is_pko, is_mystery_bounty, bounty_amount, is_rebuy, is_reentry, add_on_available, union_id, game_type, clubs(name)' +
+                      'id, name, status, format_contract, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, free_buy, buy_in_amount, buy_in_fee, guaranteed_prize, starting_chips, current_players, max_players, start_time, started_at, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, prize_pool, club_id, is_xmtt, is_bounty, is_pko, is_mystery_bounty, bounty_amount, is_rebuy, is_reentry, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, union_id, game_type, clubs(name)' +
                         extra
                     )
                     .eq('union_id', targetUnion)
@@ -258,7 +274,7 @@ export default function UnionGamesPage() {
               supabase
                 .from('tournaments')
                 .select(
-                  'id, name, status, format_contract, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, buy_in_amount, buy_in_fee, guaranteed_prize, starting_chips, current_players, max_players, start_time, prize_pool, club_id, is_xmtt, is_bounty, is_pko, is_mystery_bounty, bounty_amount, is_rebuy, is_reentry, add_on_available, union_id, game_type, clubs(name)' +
+                  'id, name, status, format_contract, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, free_buy, buy_in_amount, buy_in_fee, guaranteed_prize, starting_chips, current_players, max_players, start_time, started_at, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, prize_pool, club_id, is_xmtt, is_bounty, is_pko, is_mystery_bounty, bounty_amount, is_rebuy, is_reentry, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, union_id, game_type, clubs(name)' +
                     extra
                 )
                 .eq('union_id', targetUnion)
@@ -443,6 +459,8 @@ export default function UnionGamesPage() {
         name: t.name,
         buy_in_amount: Number((t as any).buy_in_amount ?? (t as any).buy_in ?? 0),
         buy_in_fee: Number((t as any).buy_in_fee ?? 0),
+        free_buy: t.free_buy ?? null,
+        tournament_type: t.tournament_type ?? null,
         start_time: (t as any).start_time ?? null,
         startsWhenFull: tournamentStartsWhenFull(t),
         /* Deliberately NOT `t.club_id`. A union-owned tournament carries the
@@ -650,14 +668,16 @@ export default function UnionGamesPage() {
                     <Link to={`/tournaments/${t.id}`} className={styles.btnGhost}>
                       View Details
                     </Link>
-                    {t.status?.toLowerCase() === 'registering' && (
+                    {t.status?.toLowerCase() === 'registering' ? (
                       <>
                         <button
                           onClick={() => handleRegister(t.id)}
-                          disabled={isRegisteringMtt || unregisteringId === t.id}
+                          disabled={
+                            isRegisteringMtt || unregisteringId === t.id || entryHeld !== undefined
+                          }
                           className={styles.btnRegister}
                         >
-                          {isRegisteringMtt ? 'Registering...' : 'Register'}
+                          {isRegisteringMtt ? 'Registering...' : (entryHeld ?? 'Register')}
                         </button>
                         <button
                           onClick={() => handleUnregister(t.id)}
@@ -667,7 +687,20 @@ export default function UnionGamesPage() {
                           {unregisteringId === t.id ? 'Unregistering...' : 'Unregister'}
                         </button>
                       </>
-                    )}
+                    ) : tournamentEntryWindowOpen(t, Date.now()) ? (
+                      <button
+                        onClick={() => handleRegister(t.id)}
+                        disabled={
+                          isRegisteringMtt ||
+                          unregisteringId === t.id ||
+                          entryHeld !== undefined ||
+                          isTournamentEntryUnavailable(t, t.current_players ?? 0)
+                        }
+                        className={styles.btnRegister}
+                      >
+                        {isRegisteringMtt ? 'Registering...' : (entryHeld ?? 'Late Register')}
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               ))}

@@ -376,6 +376,11 @@
       "functions": ["fn_ca_horse_*", "fn_horse_*", "horse_*", "fn_gto_*", "fn_training_*"]
     },
     {
+      "lane": "diamond",
+      "paths": ["tests/fixtures/diamond-spins-unplayed/**"],
+      "functions": ["fn_choice_round_moved"]
+    },
+    {
       "lane": "lightning",
       "paths": [
         "server/src/lightning/**",
@@ -456,8 +461,45 @@
     },
     {
       "lane": "diamond",
-      "paths": ["docs/DIAMOND-*"],
-      "functions": ["fn_poker_diamond_*", "fn_ca_diamond_*", "fn_diamond_*"]
+      "paths": [
+        "docs/DIAMOND-*",
+        "docs/audits/2026-12-22-diamond-spins-dead-versions.md",
+        "tests/a-diamond-game-starts-only-from-a-won-prize.law.test.ts",
+        "tests/sql/diamond-game-starts-only-from-a-won-prize.sql",
+        "docs/laws.d/a-diamond-game-starts-only-from-a-won-prize.md",
+        "supabase/migrations/*_a_diamond_game_starts_only_from_a_won_wheel_prize.sql",
+        "scripts/ci/diamond-spins-version-register.json",
+        "scripts/ops/diamond-spins-version-evidence.sql",
+        "scripts/dev/test-diamond-spins-dead-versions-postgres.sh",
+        "tests/fixtures/diamond-spins-dead-versions/**",
+        "tests/helpers/diamondSpinsVersionRegister.ts",
+        "tests/the-diamond-spins-dead-versions-are-dropped.law.test.ts",
+        "tests/a-new-diamond-spins-contract-version-clears-the-dead-ones.law.test.ts",
+        "docs/laws.d/the-diamond-spins-dead-versions-are-dropped.md",
+        "docs/laws.d/a-new-diamond-spins-contract-version-clears-the-dead-ones.md",
+        "supabase/migrations/*_diamond_spins_dead_versions_are_dropped.sql",
+        "supabase/migrations/*_the_lucky_wheel_spin_counter_table_is_dropped.sql"
+      ],
+      "functions": [
+        "fn_poker_diamond_*",
+        "fn_ca_diamond_*",
+        "fn_diamond_*",
+        "fn_choice_round_moved"
+      ]
+    },
+    {
+      "lane": "diamond",
+      "paths": [
+        "supabase/migrations/*_diamond_spins_contract_seven_*.sql",
+        "tests/sql/diamond-spins-contract-seven.sql",
+        "tests/sql/diamond-spins-historical-rounds.sql",
+        "scripts/dev/test-diamond-spins-pool-race.sh",
+        "tests/fixtures/diamond-spins-contract-7.json",
+        "tests/diamond-spins-contract-seven-sends-no-odds.law.test.ts",
+        "docs/laws.d/diamond-spins-contract-seven-sends-no-odds.md",
+        "src/utils/sealedGame.ts"
+      ],
+      "functions": ["fn_wheel_spin_v7", "fn_wheel_spin_v7_core"]
     },
     {
       "lane": "money-and-accounting",

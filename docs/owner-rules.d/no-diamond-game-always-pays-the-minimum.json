@@ -1,0 +1,9 @@
+{
+  "id": "no-diamond-game-always-pays-the-minimum",
+  "rule": "No Diamond Spins game always pays 1.5x: that is the minimum, and every game is random up to its top prize",
+  "words": "no game should ever 'always pay 1.5x' thats the minimum, all the games needs to be truly random and pay 1.5x to there max possible payout.",
+  "wordsKind": "verbatim",
+  "date": "2026-12-22",
+  "dateSource": "stated in the law",
+  "law": "tests/diamond-spins-never-return-more-than-they-take-in.law.test.ts"
+}

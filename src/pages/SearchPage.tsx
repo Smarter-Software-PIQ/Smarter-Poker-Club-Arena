@@ -7,6 +7,7 @@ import {
   getTournamentEntryCapacity,
   tournamentStartsWhenFull,
 } from '../utils/tournamentPresentation';
+import { tournamentInPlay } from '../utils/tournamentEntryWindow';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  COMMUNITY SEARCH — /search
@@ -40,6 +41,7 @@ import {
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useReturnToPlace } from '../hooks/useReturnToPlace';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import PageBar from '../components/help/PageBar';
 import '../components/ops/ArenaOps.css';
@@ -376,6 +378,7 @@ export function asPayload(data: unknown): CommunitySearchPayload {
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function SearchPage() {
+  useReturnToPlace();
   const navigate = useNavigate();
   const toast = useToast();
   const { user } = useAuthUser();
@@ -1438,11 +1441,15 @@ export default function SearchPage() {
                           >
                             {tournament.is_registered
                               ? 'Open Lobby'
-                              : tournament.status === 'RUNNING'
-                                ? 'Watch'
-                                : isBaggedStatus(tournament.status)
-                                  ? 'View Schedule'
-                                  : 'Register'}
+                              : ['LATE_REG', 'LATE_REGISTRATION'].includes(
+                                    String(tournament.status || '').toUpperCase()
+                                  )
+                                ? 'Late Register'
+                                : tournamentInPlay(tournament.status)
+                                  ? 'Open Lobby'
+                                  : isBaggedStatus(tournament.status)
+                                    ? 'View Schedule'
+                                    : 'Register'}
                           </button>
                         </div>
                       </article>

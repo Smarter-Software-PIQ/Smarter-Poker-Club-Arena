@@ -132,6 +132,7 @@ import {
   RERAISED_OPENER_BY_CLASS_SIZE_EDGES,
   RERAISED_OPENER_BY_CLASS_SPR_EDGES,
 } from './HorseHoldemTournamentReraisedOpenerByClass.data.js';
+import { deadSmallBlindPostsOf, deadSmallBlindRing } from './HorseSeatRoles.js';
 
 export const OPENER_RERAISE_OPTION = 'holdemTournamentOpenerFacingReraiseIsPriced' as const;
 /** The successor: every priced node answered with the best priced action, whatever the option-off answer was. */
@@ -682,6 +683,9 @@ export function openerReraiseOwns(d: HorseDecision): boolean {
 /** Postflop order: the first dealt seat after the dealer acts first; true when `hero` acts after `other`. */
 function actsAfterPostflop(gs: HorseGameStateV2, hero: number, other: number): boolean {
   const seats = (gs.dealtSeatIds ?? gs.players.map((p) => p.seat)).slice().sort((a, b) => a - b);
+  // a dead small blind can leave the button's own seat empty too: the big blind then opens every later street
+  const deadRing = deadSmallBlindRing(deadSmallBlindPostsOf(gs), seats);
+  if (deadRing) return deadRing.indexOf(hero) > deadRing.indexOf(other);
   const d = gs.dealerSeat;
   if (d === undefined || !seats.includes(d)) return false;
   const rank = (s: number) => {

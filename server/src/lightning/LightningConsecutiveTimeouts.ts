@@ -66,7 +66,9 @@ export class LightningConsecutiveTimeouts {
     private readonly getHandler: () => LightningTimeoutSitOutHandler | null = () => globalHandler
   ) {}
 
-  /** Record a voluntary action on this pool sitting; resets the timeout streak. */
+  /** Record a voluntary action on this pool sitting; resets the timeout streak
+   *  and invalidates any in-flight async sit-out ask so a late callback cannot
+   *  mark the player satOut after they resumed acting. */
   recordVoluntaryAction(poolSessionId: string | null | undefined): void {
     if (!poolSessionId) return;
     const existing = this.sessions.get(poolSessionId);
@@ -74,6 +76,8 @@ export class LightningConsecutiveTimeouts {
     existing.consecutiveTimeouts = 0;
     existing.satOut = false;
     existing.cooldownUntilMs = null;
+    existing.askedAtMs = null;
+    existing.askToken = ++this.nextToken;
   }
 
   /**
@@ -167,6 +171,20 @@ export class LightningConsecutiveTimeouts {
   /** Clear state when a Lightning room closes. */
   resetSession(poolSessionId: string): void {
     this.sessions.delete(poolSessionId);
+  }
+
+  /**
+   * Reset a player's consecutive-timeout streak when they explicitly sit back in
+   * ("I'm Back" via `POST /sitout` with `sitOut: false`), so the tracker does not
+   * stay permanently latched `satOut = true` across a sit-back-in without an action.
+   */
+  resetPlayer(clusterId: string | null | undefined, playerId: string): void {
+    if (!playerId) return;
+    for (const [key, state] of this.sessions) {
+      if (state.playerId !== playerId) continue;
+      if (clusterId && state.clusterId !== clusterId) continue;
+      this.sessions.delete(key);
+    }
   }
 
   /** Clear all tracked sessions for a cluster (e.g. switch-off or restart). */

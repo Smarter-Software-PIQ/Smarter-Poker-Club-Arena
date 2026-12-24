@@ -35,6 +35,7 @@ import {
   type PublicCountEventSinkPort,
   type PublicCountFlagContext,
 } from './PublicCountEventSink.js';
+import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
 import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 
 /**
@@ -183,7 +184,7 @@ export class IntegrityFeed {
       bindToProcessRoot(() => {
         this.scheduledHandle = null;
         if (this.disposed) return;
-        void this.drainScheduledAnalyze();
+        void runInBackgroundDbLane('integrity_feed', () => this.drainScheduledAnalyze());
       })
     );
   }

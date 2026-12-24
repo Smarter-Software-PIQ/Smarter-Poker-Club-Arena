@@ -299,6 +299,9 @@ describe('every process that counts applies the same value', () => {
       // worker's completed-hand learner and boot seed (workerRuntime), so it counts with the worker's process switch
       'engine/horseDecision/entryReadFloor.ts',
       'engine/horseDecision/observerReads.ts',
+      // horseHoldsOneMemoryOfAnOpponent: the one-memory store's per-hand delta, filed only by the decision worker's
+      // completed-hand learner and boot seed (workerRuntime), so it counts with the worker's process switch
+      'engine/horseDecision/oneOpponentMemory.ts',
       'engine/horseDecision/workerRuntime.ts',
       'services/HorseMindHydrator.ts',
     ]);

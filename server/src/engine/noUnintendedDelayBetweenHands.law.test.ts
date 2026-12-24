@@ -58,7 +58,7 @@ import {
   handCompletionHoldMs,
   owedBetweenHandsMs,
 } from '../config/handCompletionSpec.js';
-import { REBUY_PAUSE_MAX_MS, RIT_REVEAL_MAX_MS } from './handCadenceSpec.js';
+import { REBUY_PAUSE_MAX_MS, RIT_REVEAL_MAX_MS, RULE_HOLD_MAX_MS } from './handCadenceSpec.js';
 import { ServerTableEngineBase } from './ServerTableEngineBase.js';
 import { ServerTableEngineDealing } from './ServerTableEngineDealing.js';
 import { disposeEngines, fixture } from './f06RestDealFixture.test-support.js';
@@ -104,6 +104,11 @@ describe('the owed beats are the whole cadence', () => {
       'cash bust with the full rebuy pause',
       { wentToShowdown: false, rebuyPauseMs: 5000 },
       push + Math.max(rest, 5000),
+    ],
+    [
+      'tournament post-rule-hold hand clamped to RULE_HOLD_MAX_MS',
+      { wentToShowdown: false, ruleHoldMs: 90000 },
+      push + rest + RULE_HOLD_MAX_MS,
     ],
   ] as const)('%s', (_shape, opts, expected) => {
     expect(owedBetweenHandsMs(opts as never)).toBe(expected);
@@ -371,6 +376,7 @@ describe('the production grade reads the same numbers', () => {
     ['engine_between_hands_budget_ms', ENGINE_BETWEEN_HANDS_BUDGET_MS],
     ['rebuy_pause_max_ms', REBUY_PAUSE_MAX_MS],
     ['rit_reveal_max_ms', RIT_REVEAL_MAX_MS],
+    ['rule_hold_max_ms', RULE_HOLD_MAX_MS],
   ])('%s', (name, value) => {
     expect(SQL).toMatch(new RegExp(`\\b${value} AS ${name}\\b`));
   });

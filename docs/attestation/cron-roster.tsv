@@ -4,8 +4,23 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-16T11:45:00Z
-# active: 202
+# active: 207
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
+# 2026-12-23: 208 -> 207. lightning-prime-time-live-alert-5m retired by migration
+# 20261223173500: Lightning pools are internal and are never announced to players
+# (Dan, 2026-12-23).
+# 2026-12-23: 207 -> 208. diamond-spins-unplayed-games-24h (2-59/10 * * * *) scheduled by
+# migration 20261223021500. It is the owner's rule itself (Dan, 2026-12-22: an unplayed
+# Diamond Spins game ends by itself after 24 hours), not compensation for another path.
+# 2026-12-22: 205 -> 207. ca-club-referral-rake-monday-auto (20 10 * * 1)
+# and ca-referral-unverified-phone-notice-hourly (37 * * * *) scheduled by migration
+# 20261222191200_club_referral_rake_monday_auto_downline_rb_and_agent_goal.sql.
+# 2026-12-22: 204 -> 205. collusion-horse-rows-close-once (6-48/2 * * * *) scheduled by
+# migration 20261222195000. Temporary: it unschedules itself when no open
+# collusion row names a Horse, and the count then returns to 204.
+# 2026-12-22: 202 -> 204. lightning-orphan-session-reap-15m (4,19,34,49 * * * *)
+# and lightning-morning-digest-daily (18 14 * * *) scheduled by migration
+# 20261222061318_lightning_wave3_audit_fixes_and_crons.sql.
 # 2026-09-20: 135 -> 132. union-seat-provenance-heal, ca-bbj-repair-unbanked-15m
 # and reconcile-club-table-counts-nightly were retired by migration
 # three_watchers_whose_defects_were_fixed_stop_running, because the writer that
@@ -339,7 +354,7 @@ ca-cron-health-30m	7,37 * * * *
 ca-currency-meter-nightly	20 7 * * *
 ca-cutover-readiness-watch-3am	0,15,25 8,9 * * *
 ca-daily-attestation	10 6 * * *
-ca-daily-window-lobby-close-page-5m	*/5 8-11 * * *
+ca-daily-window-lobby-close-page-5m	*/5 8-12 * * *
 ca-diamond-cash-rake-sweep-hourly	14 * * * *
 ca-diamond-economy-watch-daily	25 6 * * *
 ca-diamond-health-watch-hourly	35 * * * *
@@ -364,7 +379,7 @@ ca-freeze-mark-pre	0 * * * *
 ca-guarantee-funding-variance-15m	7,22,37,52 * * * *
 ca-guard-defs-hourly	25 * * * *
 ca-guard-integrity-daily	15 * * * *
-ca-hand-fact-projection-receipts-retention	1-56/5 * * * *
+ca-hand-fact-projection-receipts-retention	2-57/5 * * * *
 ca-hand-facts-prune-daily	40 5 * * *
 ca-hetzner-network-watch-1m	* * * * *
 ca-horse-claim-due-minute	1-59/2 * * * *
@@ -405,13 +420,14 @@ ca-tournament-dark-while-running-5m	3-59/5 * * * *
 ca-tournament-finished-not-completed-5m	3-59/5 * * * *
 ca-trial-balance-hourly	20 * * * *
 ca-uncollected-entry-check-hourly	47 * * * *
-ca-union-treasury-log-5m	1-56/5 * * * *
+ca-union-treasury-log-5m	3-58/5 * * * *
 ca-writer-lock-sentinel-5s	5 seconds
 cashout-overdue-owner-notify	4-59/5 * * * *
 cleanup-hole-cards	23 */6 * * *
 client-error-events-prune	16 * * * *
 club-rake-rollup-catchup	25 * * * *
 club-tournament-leaderboard-fold	12,42 * * * *
+collusion-horse-rows-close-once	6-48/2 * * * *
 commander-audit-chain-nightly	35 4 * * *
 commander-purge-expired-exports	23 * * * *
 commander-test-week-auto-runner	1-59/2 * * * *
@@ -419,13 +435,14 @@ cron-history-retention-daily	35 6 * * *
 daily-missions-outbox-minute	0-58/2 * * * *
 daily-missions-outbox-minute-s1	1-59/2 * * * *
 daily-missions-outbox-minute-s2	0-58/2 * * * *
-daily-missions-outbox-minute-s3	1-59/2 * * * *
+daily-missions-outbox-minute-s3	0-58/2 * * * *
 daily-missions-reset-alerts-0002-utc	2 0 * * *
 daily-missions-retention-daily	23 5 * * *
 daily-missions-reward-expiry	7 0 * * *
 daily-window-lobby-watchdog	*/5 9-10 * * *
 db-saturation-selftest	48 * * * *
 diamond-spin-daily-settlement	5 5,6 * * *
+diamond-spins-unplayed-games-24h	2-59/10 * * * *
 flag-garbage-tournaments	15 3 * * *
 game-management-events-retention	7,17,27,37,47 * * * *
 gto-v31-round-stall-check-hourly	17 * * * *
@@ -456,8 +473,9 @@ invoice-unpaid-reminders-daily	0 15,16 * * *
 leaderboard-payout-waterfall-daily	0 7,8 * * 1
 lightning-alert-sweep-1m	* * * * *
 lightning-experience-rollup-5m	3-58/5 * * * *
-lightning-prime-time-check-5m	1-56/5 * * * *
-lightning-prime-time-live-alert-5m	*/5 14-17,21-23 * * *
+lightning-morning-digest-daily	18 14 * * *
+lightning-orphan-session-reap-15m	4,19,34,49 * * * *
+lightning-prime-time-check-5m	0-55/5 * * * *
 managed-game-schedules-minute	* * * * *
 monthly-club-pnl	15 * 1-7 * *
 pgrst-reload-watchdog	6,21,36,51 * * * *
@@ -478,7 +496,7 @@ reconcile-club-member-daily-profit	35 0 * * *
 reconcile-ledger-integrity-6h	55 */6 * * *
 reconcile-tournament-denormals	* * * * *
 refresh-player-stats-hourly	13 * * * *
-reliability-controller-runbooks	1-59/2 * * * *
+reliability-controller-runbooks	0-58/2 * * * *
 reliability-controller-tick	* * * * *
 resolve-friend-challenges	4,19,34,49 * * * *
 retention-sweep	33 * * * *
@@ -491,7 +509,7 @@ sp-prune-rabbit-hunt-offers	9,39 * * * *
 sp-relaunch-award-15m	12,27,42,57 * * * *
 sp_prune_ca_settlements_10m	13,43 * * * *
 sp_prune_hand_history_10m	1-51/10 * * * *
-sp_prune_hand_state_snapshots_2m	1-59/2 * * * *
+sp_prune_hand_state_snapshots_2m	0-58/2 * * * *
 sp_refresh_pending_families	17 9 * * *
 sp_resolve_settled_prize_alerts_15m	9,24,39 * * * *
 sp_upcoming_tournament_pushes	* * * * *
@@ -501,7 +519,7 @@ spin_unpaid_check	27 * * * *
 tournament_rake_settlement_check_hourly	11 * * * *
 tourney_money_conservation_deep_daily	25 3 * * *
 tourney_money_conservation_hourly	12 * * * *
-tourney_payout_sweep_detect_daily	31 2 * * *
+tourney_payout_sweep_detect_daily	11 6 * * *
 training_leaderboard_refresh_every_5m	7-57/10 * * * *
 ungated-money-rpc-check	15 4 * * *
 union-integrity-sweep	6 * * * *
@@ -519,3 +537,5 @@ weekly-prep-shard-1	* 6-23 * * 1
 weekly-prep-shard-2	* 6-23 * * 1
 weekly-prep-shard-3	* 6-23 * * 1
 weekly-union-books	*/2 * * * *
+ca-club-referral-rake-monday-auto	20 10 * * 1
+ca-referral-unverified-phone-notice-hourly	37 * * * *

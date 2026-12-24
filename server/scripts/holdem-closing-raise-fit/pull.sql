@@ -18,12 +18,12 @@ select c.id, extract(epoch from c.created_at)::bigint t, c.has_human hh, c.big_b
  (select a->'publicNode'->'deductions'->'rake' from jsonb_array_elements(c.actions) x(a) where a ? 'publicNode' limit 1) rk,
  (select a->'publicNode'->'seats' from jsonb_array_elements(c.actions) with ordinality x(a,o) where a ? 'publicNode' order by o limit 1) s0,
  (select jsonb_agg(sd->>'user_id') from jsonb_array_elements(case when jsonb_typeof(c.showdown)='array' then c.showdown else '[]'::jsonb end) sd
-    where not coalesce((sd->>'mucked')::boolean,false)) shown,
+    where sd->>'mucked' = 'false') shown,
  (select jsonb_object_agg(f.user_id, (select string_agg((q->>'rank')||left(q->>'suit',1),'') from jsonb_array_elements(f.hole_cards) q))
     from ca_hand_facts f join profiles p on p.id = f.user_id
     where f.hand_id = c.id and jsonb_typeof(f.hole_cards) = 'array' and jsonb_array_length(f.hole_cards) = 2
-      and (p.is_horse or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(c.showdown)='array' then c.showdown else '[]'::jsonb end) sd
-            where sd->>'user_id' = f.user_id::text and not coalesce((sd->>'mucked')::boolean,false)))) hole,
+      and (p.is_horse or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(c.showdown) = 'array' then c.showdown else '[]'::jsonb end) sd
+            where sd->>'user_id' = f.user_id::text and sd->>'mucked' = 'false'))) hole,
  c.community_cards board,
  (select jsonb_agg(jsonb_build_array(w->>'userId', w->'amount')) from jsonb_array_elements(coalesce(c.winners,'[]'::jsonb)) w) aw
 from c join k on k.id = c.id;

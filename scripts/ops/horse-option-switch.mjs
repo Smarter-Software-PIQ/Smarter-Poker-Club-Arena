@@ -353,6 +353,26 @@ export function resolveStaleTables(option, { readFile, queryDb, listDeclared, ac
   return { rows: staleTablesOfOption(option, { tables, auditNewest, sourceFixes: fixes }), ack };
 }
 
+/** check 11e: the tables this option prices on whose pooling is refuted and not replaced (docs/horse-fitted-shades.json). */
+export function resolveRefutedPooling(option, { readFile }) {
+  try {
+    const open = JSON.parse(readFile('docs/horse-fitted-shades.json')).openRefutations;
+    if (!open || typeof open !== 'object') throw new Error('no openRefutations');
+    return {
+      rows: Object.entries(open).flatMap(([table, r]) =>
+        r.options.includes(option)
+          ? r.pools.map((x) => ({ table, what: x.what, found: r.found, closes: r.closes }))
+          : []
+      ),
+    };
+  } catch (e) {
+    return {
+      rows: [],
+      unreadable: `the refuted poolings could not be read (${String(e?.message ?? e).slice(0, 120)})`,
+    };
+  }
+}
+
 function defaultListDeclared() {
   const dir = 'server/src/engine/horseOptions/declared';
   return readdirSync(resolve(REPO_ROOT, dir))
@@ -604,6 +624,8 @@ async function runPreflightCore(option, targetState, flags, deps) {
             listDeclared: deps.listDeclared ?? defaultListDeclared,
             ack: flags.ackStaleTable ?? [],
           }),
+    refutedPooling:
+      safeState === 'off' ? null : resolveRefutedPooling(safeOpt, { readFile: deps.readFile }),
     preemption: resolvePreemption(safeOpt, safeState, {
       isRollback: flags.rollback,
       currentRows: switchRows,

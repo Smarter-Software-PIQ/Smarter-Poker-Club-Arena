@@ -57,13 +57,16 @@ import { useAuthUser } from '../../hooks/useAuthUser';
 import { useBridgeRate } from '../../hooks/useBridgeRate';
 import { masterBus } from '../../core/MasterBus';
 import { useToast } from '../common/Toast';
+import { formatDateTime } from '../../lib/date';
 import { reportError } from '../../utils/errorReporter';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { classifyCashierRpcFailure } from '../../services/CashierResilience';
 import {
+  readChipMintReceipts,
   reserveChipMint,
   settleChipMint,
   unresolvedChipMints,
+  type ChipMintReceipt,
 } from '../../services/ChipMintRecovery';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { SpadeConsole } from '../console/SpadeConsole';
@@ -144,6 +147,9 @@ function ChipMintForm({ isOpen, onClose, clubId, scope = 'club', onMinted }: Chi
    * that settles the mint.
    */
   const [unresolved, setUnresolved] = useState<number[]>([]);
+  /** The ledger's own record of this account's mints here, any device. */
+  const [lastMint, setLastMint] = useState<ChipMintReceipt | null>(null);
+  const [landed, setLanded] = useState<ChipMintReceipt[]>([]);
 
   /** Same unmount guard the cashier uses: setState after await, never blind. */
   const isMounted = useRef(true);
@@ -181,8 +187,10 @@ function ChipMintForm({ isOpen, onClose, clubId, scope = 'club', onMinted }: Chi
   const panelRef = useFocusTrap<HTMLDivElement>(isOpen, '.cmm-input');
 
   /** The player's own diamonds, through the owner door (ruling 25). */
-  const readBalance = useCallback(async (userId: string, live: () => boolean) => {
-    const { data: prof, error: profError } = await ownProfile(userId)
+  const readBalance = useCallback(async (userId: string, live: () => boolean, fresh = false) => {
+    const { data: prof, error: profError } = await (
+      fresh ? ownProfile(userId, { fresh: true }) : ownProfile(userId)
+    )
       .select('diamonds')
       .maybeSingle();
     if (profError) reportError(profError, 'ChipMintModal');
@@ -194,7 +202,22 @@ function ChipMintForm({ isOpen, onClose, clubId, scope = 'club', onMinted }: Chi
   const targetClub =
     target.state === 'club' || target.state === 'union' ? target.clubUuid : undefined;
   useEffect(() => {
-    if (user?.id && targetClub) setUnresolved(unresolvedChipMints(user.id, targetClub));
+    if (!user?.id || !targetClub) return;
+    const userId = user.id;
+    let live = true;
+    setUnresolved(unresolvedChipMints(userId, targetClub));
+    readChipMintReceipts(userId, targetClub)
+      .then((answer) => {
+        if (!live) return;
+        setLastMint(answer.latest);
+        setLanded(answer.landed);
+        setUnresolved(unresolvedChipMints(userId, targetClub));
+      })
+      // The unanswered notice stays up: nothing was settled.
+      .catch((e) => reportError(e, 'ChipMintModal.receipts'));
+    return () => {
+      live = false;
+    };
   }, [user?.id, targetClub]);
 
   useEffect(() => {
@@ -400,7 +423,7 @@ function ChipMintForm({ isOpen, onClose, clubId, scope = 'club', onMinted }: Chi
       reportError(e, 'ChipMintModal.mint');
       if (isMounted.current) toast?.error?.(safeErrorMessage(e, 'Mint Failed'));
       // The burn may have landed: the figure on screen is re-read, not trusted.
-      await readBalance(userId, () => isMounted.current);
+      await readBalance(userId, () => isMounted.current, true);
     } finally {
       busyRef.current = false;
       if (isMounted.current) setBusy(false);
@@ -510,6 +533,23 @@ function ChipMintForm({ isOpen, onClose, clubId, scope = 'club', onMinted }: Chi
 
           {canMintHere && (
             <>
+              {lastMint && (
+                <div className="cmm-rows">
+                  <div className="cmm-row">
+                    <span className="cmm-label sc-label sc-ink--blue">Your Last Mint</span>
+                    <span className="cmm-value sc-ink--silver">
+                      {fmt(lastMint.diamonds)} Diamonds, {formatDateTime(lastMint.at)}
+                    </span>
+                  </div>
+                </div>
+              )}
+              {landed.length > 0 && (
+                <div className="cmm-blocked sc-ink--green" role="status">
+                  Your Unanswered Mint Of {landed.map((mint) => fmt(mint.diamonds)).join(' And ')}{' '}
+                  Diamonds Went Through.
+                </div>
+              )}
+
               {/* The amount: a groove cut in the glass, no well and no rim. */}
               <input
                 className="cmm-input"

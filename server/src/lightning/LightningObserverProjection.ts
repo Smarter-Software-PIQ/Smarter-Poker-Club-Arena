@@ -2,6 +2,7 @@ import type { TableStateHub } from '../transport/TableStateHub.js';
 
 interface PublicHost {
   readonly clusterId: string;
+  terminalPublicSnapshot?(): Record<string, unknown> | null;
 }
 
 /** Public physical rooms follow one complete virtual hand, never a player's room. */
@@ -42,9 +43,17 @@ export class LightningObserverProjection {
   }
 
   event(host: PublicHost, event: Record<string, unknown>): void {
+    // Always forward `hand_history_saved` even when zero viewers remain so
+    // TableStateHub.observedHands.take() drains completed receipts and never
+    // leaks ObservedHands.finished entries when the last observer leaves mid-hand.
+    const mustForwardForReceiptDrain = event.type === 'hand_history_saved';
     for (const table of this.anchors(host.clusterId)) {
       if (this.selected.get(table) !== host) continue;
-      if (typeof this.hub.hasSubscribers === 'function' && !this.hub.hasSubscribers(table)) {
+      if (
+        !mustForwardForReceiptDrain &&
+        typeof this.hub.hasSubscribers === 'function' &&
+        !this.hub.hasSubscribers(table)
+      ) {
         continue;
       }
       this.hub.emitEvent(table, { ...event, table_id: table }, host);
@@ -63,14 +72,42 @@ export class LightningObserverProjection {
   }
 
   finished(host: PublicHost): void {
+    const prevBuilder = this.states.get(host);
     this.active.delete(host);
     this.states.delete(host);
     const next = [...this.states].find(([candidate]) => candidate.clusterId === host.clusterId);
-    for (const table of this.anchors(host.clusterId)) {
+    const currentAnchors = new Set(this.anchors(host.clusterId));
+    // Wave 4 P2 fix: iterate EVERY table currently mapped to `host` (including
+    // anchors removed mid-hand during taper/shrink) so removed anchors never
+    // leak in `this.selected` or pin finished host graphs in TableStateHub.
+    const ownedTables = new Set<string>(currentAnchors);
+    for (const [table, selectedHost] of this.selected) {
+      if (selectedHost === host) ownedTables.add(table);
+    }
+    for (const table of ownedTables) {
       if (this.selected.get(table) !== host) continue;
+      if (!currentAnchors.has(table)) {
+        this.selected.delete(table);
+        this.hub.clearLazyProviderIfOwner?.(table, host);
+        continue;
+      }
       // Keep the terminal public frame while waiting, instead of resurrecting
       // the cash anchor's pre-conversion hand. The next hand takes ownership.
-      if (next) this.show(table, next[0], next[1]);
+      if (next) {
+        this.show(table, next[0], next[1]);
+        continue;
+      }
+      // Freeze a static plain snapshot behind a lightweight placeholder owner
+      // so TableStateHub never retains a closure pinning the finished host.
+      const terminal = host.terminalPublicSnapshot?.() ?? prevBuilder?.() ?? null;
+      if (terminal) {
+        const frozenCopy = { ...terminal };
+        const frozenOwner: PublicHost = { clusterId: host.clusterId };
+        this.show(table, frozenOwner, () => frozenCopy);
+      } else {
+        this.selected.delete(table);
+        this.hub.clearLazyProviderIfOwner?.(table, host);
+      }
     }
   }
 

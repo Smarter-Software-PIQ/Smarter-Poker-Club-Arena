@@ -80,91 +80,62 @@ function stripComments(sql: string): string {
     .join('\n');
 }
 
+function extractFnBodies(cleaned: string, fnPattern: string): string[] {
+  const re = new RegExp(
+    `CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+${fnPattern}\\s*\\([\\s\\S]*?AS\\s+(\\$(?:[A-Za-z_][A-Za-z0-9_]*)?\\$)([\\s\\S]*?)\\1`,
+    'gi'
+  );
+  return [...cleaned.matchAll(re)].map((m) => m[2]);
+}
+
 export function findWave2RoutineRegressionViolations(sql: string): string[] {
   const cleaned = stripComments(sql);
   const hits: string[] = [];
 
-  if (
-    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?fn_publish_member_record_user\b/i.test(
-      cleaned
-    )
-  ) {
-    if (!/ca\.member_record_signaled_users/i.test(cleaned)) {
+  for (const body of extractFnBodies(cleaned, '(?:public\\.)?fn_publish_member_record_user')) {
+    if (!/ca\.member_record_signaled_users/i.test(body)) {
       hits.push(
         'fn_publish_member_record_user drops ca.member_record_signaled_users intra-tx dedup'
       );
     }
   }
-  if (
-    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?fn_publish_club_roster\b/i.test(cleaned)
-  ) {
-    const unionPos = cleaned.search(/\bUNION\s+SELECT\b/i);
-    const guardPos = cleaned.search(/IF\s+sent\s*\?\s*p_club::text\s+THEN\s+RETURN/i);
+  for (const body of extractFnBodies(cleaned, '(?:public\\.)?fn_publish_club_roster')) {
+    const unionPos = body.search(/\bUNION\s+SELECT\b/i);
+    const guardPos = body.search(/IF\s+sent\s*\?\s*p_club::text\s+THEN\s+RETURN/i);
     if (guardPos === -1 || (unionPos !== -1 && guardPos > unionPos)) {
       hits.push(
         'fn_publish_club_roster omits pre-query `IF sent ? p_club::text THEN RETURN` guard'
       );
     }
   }
-  if (
-    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?fn_get_user_conversations\b/i.test(
-      cleaned
-    )
-  ) {
+  for (const body of extractFnBodies(cleaned, '(?:public\\.)?fn_get_user_conversations')) {
     if (
-      !/LEFT\s+JOIN\s+LATERAL[\s\S]*?social_conversation_participants[\s\S]*?LIMIT\s+1/i.test(
-        cleaned
-      )
+      !/LEFT\s+JOIN\s+LATERAL[\s\S]*?social_conversation_participants[\s\S]*?LIMIT\s+1/i.test(body)
     ) {
       hits.push(
         'fn_get_user_conversations drops LATERAL LIMIT 1 counterpart join (causes N-1 group row explosion)'
       );
     }
   }
-  if (
-    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+smarter_private\.fn_smarter_data_api_pre_request\b/i.test(
-      cleaned
-    )
-  ) {
-    if (!/position\(\s*'x-smarter-'\s+in\s+lower\(\s*v_raw_headers\s*\)\s*\)/i.test(cleaned)) {
+  for (const body of extractFnBodies(
+    cleaned,
+    'smarter_private\\.fn_smarter_data_api_pre_request'
+  )) {
+    if (!/position\(\s*'x-smarter-'\s+in\s+lower\(\s*v_raw_headers\s*\)\s*\)/i.test(body)) {
       hits.push('fn_smarter_data_api_pre_request drops unmarked header JSONB fast-skip');
     }
   }
   return hits;
 }
 
+import { scanUnindexedParentFks } from './helpers/sqlCpuHygieneParsers';
+
 export function findUnindexedWave2ParentFkViolations(sql: string): string[] {
-  if (/^--\s*@fk-index-exists:\s*\S.{9,}/m.test(sql)) return [];
-  const cleaned = stripComments(sql);
-  const hits: string[] = [];
-  const indexed = new Map<string, Set<string>>();
-
-  const createIdxRe =
-    /CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?[A-Za-z0-9_"]+\s+ON\s+(?:ONLY\s+)?([A-Za-z0-9_."]+)\s*(?:USING\s+\w+\s*)?\(\s*([A-Za-z0-9_"]+)/gi;
-  for (const m of cleaned.matchAll(createIdxRe)) {
-    const tbl = m[1]
-      .replace(/^public\./i, '')
-      .replace(/"/g, '')
-      .toLowerCase();
-    const col = m[2].replace(/"/g, '').trim().split(/\s+/)[0].toLowerCase();
-    if (!indexed.has(tbl)) indexed.set(tbl, new Set());
-    indexed.get(tbl)!.add(col);
-  }
-
-  const alterFkRe =
-    /ALTER\s+TABLE\s+(?:ONLY\s+)?([A-Za-z0-9_."]+)[\s\S]*?FOREIGN\s+KEY\s*\(\s*([A-Za-z0-9_"]+)\s*\)\s*REFERENCES\s+(?:public\.)?(cash_games|ca_promo_profit_event_generations|accounting_notifications)\b/gi;
-  for (const m of cleaned.matchAll(alterFkRe)) {
-    const child = m[1]
-      .replace(/^public\./i, '')
-      .replace(/"/g, '')
-      .toLowerCase();
-    const col = m[2].replace(/"/g, '').toLowerCase();
-    const parent = m[3].toLowerCase();
-    if (!indexed.get(child)?.has(col)) {
-      hits.push(`${child}.${col} -> ${parent}: missing leading index in migration`);
-    }
-  }
-  return hits;
+  return scanUnindexedParentFks(sql, [
+    'cash_games',
+    'ca_promo_profit_event_generations',
+    'accounting_notifications',
+  ]);
 }
 
 describe('LAW: Supabase CPU Wave 2 - triggers, pre-request hook, RPCs, work_mem & index hygiene', () => {

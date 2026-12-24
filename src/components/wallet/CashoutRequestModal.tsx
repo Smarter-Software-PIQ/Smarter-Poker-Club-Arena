@@ -1,7 +1,13 @@
-import { formatCashierAmountInput, cashierAmountInputValue } from '../../utils/cashierAmount';
+import {
+  chipCents,
+  formatCashierAmountInput,
+  cashierAmountInputValue,
+  sumChips,
+} from '../../utils/cashierAmount';
 import { formatWalletChips } from '../../utils/format';
 import { CASHOUT_NOTE_LIMIT } from '../../utils/cashoutNote';
 import { CASHOUT_AMOUNT_LIMIT, validateCashoutAmount } from '../../utils/cashoutAmount';
+import { copyText } from '../../lib/share';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  CASHOUT REQUEST MODAL — Player Chip Cashout UI
@@ -31,7 +37,12 @@ import {
 import { formatRelativeShort } from '@/lib/date';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { PromoPlayThroughProgress } from './PromoPlayThroughProgress';
-import type { PromoPlayThroughSummary } from '../../services/PromoPlayThroughService';
+import * as PromoPlayThroughService from '../../services/PromoPlayThroughService';
+import type {
+  CashoutTimelineItem,
+  PlayerCashoutTimeline,
+  PromoPlayThroughSummary,
+} from '../../services/PromoPlayThroughService';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import './CashoutRequestModal.css';
 import { reportError } from '../../utils/errorReporter';
@@ -129,6 +140,58 @@ function CashoutStepTracker({ status }: { status: string }) {
   );
 }
 
+function formatCooldownCountdown(nextEligibleAt: string | null): string | null {
+  if (!nextEligibleAt) return null;
+  const targetMs = Date.parse(nextEligibleAt);
+  if (!Number.isFinite(targetMs)) return null;
+  const remainingMs = targetMs - Date.now();
+  if (remainingMs <= 0) return null;
+  const totalMinutes = Math.ceil(remainingMs / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0 && minutes > 0) return `${hours}h ${minutes}m`;
+  if (hours > 0) return `${hours}h`;
+  return `${minutes}m`;
+}
+
+function formatTimelineStageLabel(item: CashoutTimelineItem): {
+  trail: string;
+  ink: 'sc-ink--green' | 'sc-ink--blue' | 'sc-ink--red';
+} {
+  switch (item.status) {
+    case 'approved':
+    case 'completed':
+      return { trail: 'Requested -> Under Review -> Paid', ink: 'sc-ink--green' };
+    case 'pending':
+      return { trail: 'Requested -> Under Review', ink: 'sc-ink--blue' };
+    case 'rejected':
+      return { trail: 'Requested -> Under Review -> Returned (Declined)', ink: 'sc-ink--red' };
+    case 'cancelled':
+      return { trail: 'Requested -> Returned (Cancelled)', ink: 'sc-ink--red' };
+    case 'expired':
+      return { trail: 'Requested -> Expired', ink: 'sc-ink--red' };
+    default:
+      return { trail: `Requested -> ${titleCase(item.status)}`, ink: 'sc-ink--blue' };
+  }
+}
+
+function formatTimelineTimestamp(iso: string | null): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function formatFillAmountString(value: number): string {
+  const normalized = chipCents(value);
+  return Number.isInteger(normalized) ? String(normalized) : normalized.toFixed(2);
+}
+
 interface CashoutRequestModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -171,6 +234,11 @@ function CashoutRequestContent({
   const rowsScope = useRef<(() => boolean) | null>(null);
   const [pendingCashouts, setPendingCashouts] = useState<CashoutRequest[]>([]);
   const [promoSummary, setPromoSummary] = useState<PromoPlayThroughSummary | null>(null);
+  const [timeline, setTimeline] = useState<PlayerCashoutTimeline | null>(null);
+  const [timelineOpen, setTimelineOpen] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
+  const copyResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timelineGeneration = useRef(0);
   const visiblePendingCashouts = rowsScope.current?.() ? pendingCashouts : [];
   const [loadingPending, setLoadingPending] = useState(true);
   const autoCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -222,6 +290,24 @@ function CashoutRequestContent({
     }
     if (current()) setLoadingPending(false);
   }, [playerId, clubId, isCurrent]);
+
+  const loadCashoutTimeline = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!playerId || !clubId || !isCurrent()) return;
+      const generation = ++timelineGeneration.current;
+      try {
+        const readTimeline = PromoPlayThroughService.readMyCashoutTimeline;
+        if (typeof readTimeline !== 'function') return;
+        const snapshot = await readTimeline(clubId, 10, signal);
+        if (!signal?.aborted && isCurrent() && generation === timelineGeneration.current) {
+          setTimeline(snapshot);
+        }
+      } catch {
+        // Non-blocking diagnostic timeline; never interfere with cashout submission.
+      }
+    },
+    [playerId, clubId, isCurrent]
+  );
 
   const preparedAmount = validateCashoutAmount(amount);
   const requestFormError = !amount ? null : !preparedAmount.ok ? preparedAmount.error : null;
@@ -278,6 +364,10 @@ function CashoutRequestContent({
       if (autoCloseTimer.current) {
         clearTimeout(autoCloseTimer.current);
         autoCloseTimer.current = null;
+      }
+      if (copyResetTimer.current) {
+        clearTimeout(copyResetTimer.current);
+        copyResetTimer.current = null;
       }
     };
   }, []);
@@ -363,12 +453,16 @@ function CashoutRequestContent({
     }
   }, [isOpen]);
 
-  // Load pending cashouts
+  // Load pending cashouts and recent cashout timeline
   useEffect(() => {
-    if (isOpen && playerId && clubId) {
-      loadPendingCashouts();
-    }
-  }, [isOpen, playerId, clubId, loadPendingCashouts]);
+    if (!isOpen || !playerId || !clubId) return;
+    loadPendingCashouts();
+    const controller = new AbortController();
+    void loadCashoutTimeline(controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [isOpen, playerId, clubId, loadPendingCashouts, loadCashoutTimeline]);
 
   // Pending requests load on open and after this user's completed command.
   // Background status/balance events never refresh a working Cashier form.
@@ -405,6 +499,7 @@ function CashoutRequestContent({
       setNote('');
       triggerHaptic([20, 100, 20]);
       void loadPendingCashouts();
+      void loadCashoutTimeline();
       onComplete?.();
       autoCloseTimer.current = setTimeout(() => {
         if (!isCurrent()) return;
@@ -464,6 +559,7 @@ function CashoutRequestContent({
       assertCashoutStartCurrent(start);
       triggerHaptic(15);
       void loadPendingCashouts();
+      void loadCashoutTimeline();
       onComplete?.();
     } catch (err) {
       if (checkingOutcome && start && isCurrent() && outcomeNeedsReceiptCheck(err))
@@ -504,10 +600,12 @@ function CashoutRequestContent({
   const effectiveMinCashout =
     typeof minCashout === 'number' && Number.isFinite(minCashout) && minCashout > 0
       ? minCashout
-      : null;
+      : timeline && Number.isFinite(timeline.minCashout) && timeline.minCashout > 0
+        ? timeline.minCashout
+        : null;
   const promoLocked = promoSummary
     ? promoSummary.wallet_locked !== undefined || promoSummary.wallet_profit_locked !== undefined
-      ? (promoSummary.wallet_locked ?? 0) + (promoSummary.wallet_profit_locked ?? 0)
+      ? sumChips([promoSummary.wallet_locked ?? 0, promoSummary.wallet_profit_locked ?? 0])
       : typeof promoSummary.locked === 'number' && Number.isFinite(promoSummary.locked)
         ? promoSummary.locked
         : 0
@@ -526,10 +624,92 @@ function CashoutRequestContent({
     effectiveMinCashout !== null &&
     availableCashable !== null &&
     availableCashable < effectiveMinCashout
-      ? Math.round((effectiveMinCashout - availableCashable) * 100) / 100
+      ? chipCents(effectiveMinCashout - availableCashable)
       : null;
   const hasPendingRakeback =
     typeof pendingRakeback === 'number' && Number.isFinite(pendingRakeback) && pendingRakeback > 0;
+  const maxPerRequest = timeline?.maxCashoutPerRequest ?? null;
+  const maxDailyCashout = timeline?.maxDailyCashout ?? null;
+  const used24h = timeline?.used24h ?? 0;
+  const dailyRemaining =
+    maxDailyCashout !== null ? Math.max(0, chipCents(maxDailyCashout - used24h)) : null;
+  const hasCapsConfigured = maxPerRequest !== null || maxDailyCashout !== null;
+  const maxCashableFill = (() => {
+    if (
+      availableCashable === null ||
+      !Number.isFinite(availableCashable) ||
+      availableCashable <= 0
+    ) {
+      return null;
+    }
+    let cap = chipCents(availableCashable);
+    if (maxPerRequest !== null) cap = Math.min(cap, chipCents(maxPerRequest));
+    if (dailyRemaining !== null) cap = Math.min(cap, dailyRemaining);
+    return cap > 0 ? chipCents(cap) : 0;
+  })();
+  const maxFillBelowMin =
+    effectiveMinCashout !== null &&
+    maxCashableFill !== null &&
+    maxCashableFill < effectiveMinCashout;
+  const canFillMaxCashable =
+    !isSubmitting && maxCashableFill !== null && maxCashableFill > 0 && !maxFillBelowMin;
+  const maxCashableTooltip =
+    maxCashableFill === null || maxCashableFill <= 0
+      ? 'No Cashable Chips Available To Fill'
+      : maxFillBelowMin && effectiveMinCashout !== null
+        ? `Available (${formatWalletChips(maxCashableFill)}) Is Below The ${formatWalletChips(effectiveMinCashout)} Minimum`
+        : `Fill Maximum Eligible Amount (${formatWalletChips(maxCashableFill)} Chips)`;
+  const cooldownCountdown = formatCooldownCountdown(timeline?.cooldownNextEligibleAt ?? null);
+  const cooldownActive = cooldownCountdown !== null;
+  const hasPendingBlock = heldCount > 0 || timeline?.hasPendingRequest === true;
+  const balanceMeetsMin =
+    availableCashable !== null &&
+    (effectiveMinCashout === null
+      ? availableCashable > 0
+      : availableCashable >= effectiveMinCashout);
+  const capsPass =
+    !hasCapsConfigured ||
+    (dailyRemaining === null
+      ? true
+      : effectiveMinCashout !== null
+        ? dailyRemaining >= effectiveMinCashout
+        : dailyRemaining > 0);
+  const handleCopySupportSummary = async () => {
+    const lines = [
+      'Smarter Poker Cash-Out Support Summary',
+      `Club: ${clubId}`,
+      `Timestamp UTC: ${new Date().toISOString()}`,
+      `Wallet Balance: ${balanceAvailable ? `${formatWalletChips(currentBalance)} Chips` : 'Unavailable'}`,
+      `Cashable Balance: ${availableCashable !== null ? `${formatWalletChips(availableCashable)} Chips` : 'Unavailable'}`,
+      `Promo Locked: ${formatWalletChips(promoLocked)} Chips`,
+      `Promo Fee Remaining: ${promoSummary ? `${formatWalletChips(promoSummary.fee_remaining)} Chips` : 'Unavailable'}`,
+      `Club Minimum Cash-Out: ${effectiveMinCashout !== null ? `${formatWalletChips(effectiveMinCashout)} Chips` : 'None'}`,
+      `Cooldown Status: ${cooldownActive ? `Active (${cooldownCountdown} remaining, next eligible ${timeline?.cooldownNextEligibleAt ?? ''})` : 'Clear'}`,
+      `Pending Cash-Out: ${hasPendingBlock ? 'Yes (Open Request)' : 'None'}`,
+      `Pending Weekly Rakeback: ${hasPendingRakeback ? `${formatWalletChips(pendingRakeback)} Chips (Not Yet Credited)` : 'None'}`,
+    ];
+    if (maxPerRequest !== null) {
+      lines.push(`Per-Request Cap: ${formatWalletChips(maxPerRequest)} Chips`);
+    }
+    if (maxDailyCashout !== null && dailyRemaining !== null) {
+      lines.push(
+        `24h Daily Cap: ${formatWalletChips(dailyRemaining)} Remaining Of ${formatWalletChips(maxDailyCashout)} Chips`
+      );
+    }
+    const text = lines.join('\n');
+    try {
+      const ok = await copyText(text, 'cashout_support_summary');
+      if (!ok) return;
+      setCopiedSummary(true);
+      if (copyResetTimer.current) clearTimeout(copyResetTimer.current);
+      copyResetTimer.current = setTimeout(() => {
+        setCopiedSummary(false);
+        copyResetTimer.current = null;
+      }, 2500);
+    } catch (err) {
+      reportError(err, 'CashoutRequestModal.copySupportSummary');
+    }
+  };
   const belowMinHint =
     effectiveMinCashout !== null && preparedAmount.ok && preparedAmount.amount < effectiveMinCashout
       ? `Minimum Cash Out Is ${formatWalletChips(effectiveMinCashout)} Chips.`
@@ -660,10 +840,7 @@ function CashoutRequestContent({
                 )}
               {hasPromoLocked && (
                 <p className="sc-copy sc-copy--center cro-note">
-                  <PromoRulesInlineLink
-                    label="View Promo Play-Through Rules"
-                    className="cro-promo-link"
-                  />
+                  <PromoRulesInlineLink label="How Promo Chips Work" className="cro-promo-link" />
                 </p>
               )}
             </div>
@@ -687,6 +864,121 @@ function CashoutRequestContent({
               Wallet)
             </p>
           )}
+
+          {/* 5-Point Live Eligibility Checklist (+ automatic 6th cap row when configured) */}
+          <div className="cro-checklist" data-testid="cashout-eligibility-checklist">
+            <div className="cro-checklist__header">
+              <span className="sc-label sc-ink--blue">Cash-Out Eligibility Checklist</span>
+              <button
+                type="button"
+                className="cro-support-btn sc-ink--blue"
+                data-testid="cashout-copy-support-btn"
+                onClick={() => void handleCopySupportSummary()}
+              >
+                {copiedSummary ? 'Copied!' : 'Copy Support Summary'}
+              </button>
+            </div>
+            <ul className="cro-checklist__list">
+              <li className="cro-checklist__item" data-testid="checklist-min-balance">
+                <span
+                  className={`cro-checklist__badge ${balanceMeetsMin ? 'sc-ink--green' : 'sc-ink--red'}`}
+                >
+                  {balanceMeetsMin ? 'Pass' : 'Blocked'}
+                </span>
+                <span className="cro-checklist__text">
+                  {effectiveMinCashout !== null
+                    ? availableCashable !== null
+                      ? `Cashable ${formatWalletChips(availableCashable)} Vs ${formatWalletChips(effectiveMinCashout)} Club Minimum`
+                      : `Cashable Balance Unavailable (${formatWalletChips(effectiveMinCashout)} Minimum)`
+                    : availableCashable !== null
+                      ? `Cashable ${formatWalletChips(availableCashable)} (No Club Minimum)`
+                      : 'Cashable Balance Unavailable'}
+                </span>
+              </li>
+              <li className="cro-checklist__item" data-testid="checklist-cooldown">
+                <span
+                  className={`cro-checklist__badge ${cooldownActive ? 'sc-ink--red' : 'sc-ink--green'}`}
+                >
+                  {cooldownActive ? 'Blocked' : 'Pass'}
+                </span>
+                <span className="cro-checklist__text">
+                  {cooldownActive
+                    ? `Cooldown Active: ${cooldownCountdown} Remaining${
+                        formatTimelineTimestamp(timeline?.cooldownNextEligibleAt ?? null)
+                          ? ` (${formatTimelineTimestamp(timeline?.cooldownNextEligibleAt ?? null)})`
+                          : ''
+                      }`
+                    : timeline && timeline.cooldownHours > 0
+                      ? `Cooldown Clear (${timeline.cooldownHours}h Club Window)`
+                      : 'Cooldown Clear'}
+                </span>
+              </li>
+              <li className="cro-checklist__item" data-testid="checklist-pending">
+                <span
+                  className={`cro-checklist__badge ${hasPendingBlock ? 'sc-ink--red' : 'sc-ink--green'}`}
+                >
+                  {hasPendingBlock ? 'Blocked' : 'Pass'}
+                </span>
+                <span className="cro-checklist__text">
+                  {hasPendingBlock
+                    ? 'Pending Cash-Out Already Open'
+                    : 'No Pending Cash-Out Already Open'}
+                </span>
+              </li>
+              <li className="cro-checklist__item" data-testid="checklist-promo">
+                <span
+                  className={`cro-checklist__badge ${
+                    hasPromoLocked
+                      ? balanceMeetsMin
+                        ? 'sc-ink--blue'
+                        : 'sc-ink--red'
+                      : 'sc-ink--green'
+                  }`}
+                >
+                  {hasPromoLocked ? (balanceMeetsMin ? 'Active' : 'Blocked') : 'Pass'}
+                </span>
+                <span className="cro-checklist__text">
+                  {hasPromoLocked && promoSummary
+                    ? `${formatWalletChips(promoLocked)} Promo Locked (${formatWalletChips(promoSummary.fee_remaining)} Fees Remaining)`
+                    : 'No Active Promo Lock'}{' '}
+                  <PromoRulesInlineLink label="Promo Rules" className="cro-promo-link" />
+                </span>
+              </li>
+              <li className="cro-checklist__item" data-testid="checklist-rakeback">
+                <span
+                  className={`cro-checklist__badge ${hasPendingRakeback ? 'sc-ink--blue' : 'sc-ink--green'}`}
+                >
+                  {hasPendingRakeback ? 'Pending' : 'Pass'}
+                </span>
+                <span className="cro-checklist__text">
+                  {hasPendingRakeback
+                    ? `${formatWalletChips(pendingRakeback)} Weekly Rakeback Pending Settlement`
+                    : 'Weekly Rakeback Separated Until Settlement'}
+                </span>
+              </li>
+              {hasCapsConfigured && (
+                <li className="cro-checklist__item" data-testid="checklist-caps">
+                  <span
+                    className={`cro-checklist__badge ${capsPass ? 'sc-ink--green' : 'sc-ink--red'}`}
+                  >
+                    {capsPass ? 'Pass' : 'Blocked'}
+                  </span>
+                  <span className="cro-checklist__text">
+                    {[
+                      maxPerRequest !== null
+                        ? `Max Per Request: ${formatWalletChips(maxPerRequest)}`
+                        : null,
+                      maxDailyCashout !== null && dailyRemaining !== null
+                        ? `24h Remaining: ${formatWalletChips(dailyRemaining)} Of ${formatWalletChips(maxDailyCashout)}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </li>
+              )}
+            </ul>
+          </div>
 
           {/* LOADING STATE. `loadingPending` was declared, set true, set false,
               and never read once - so on a slow connection the sheet showed a
@@ -752,7 +1044,7 @@ function CashoutRequestContent({
                 <label className="sc-label sc-ink--blue" htmlFor="cashout-amount">
                   Amount
                 </label>
-                <div className="cro-amount">
+                <div className="cro-amount cro-amount--with-max">
                   <input
                     id="cashout-amount"
                     className="cro-input cro-input--amount"
@@ -767,9 +1059,28 @@ function CashoutRequestContent({
                     inputMode="decimal"
                   />
                   <span className="sc-label sc-ink--muted cro-unit">Chips</span>
+                  <button
+                    type="button"
+                    className="cro-max-btn sc-ink--blue"
+                    data-testid="cashout-max-cashable-btn"
+                    aria-label={
+                      canFillMaxCashable
+                        ? `Fill Max Cashable (${formatWalletChips(maxCashableFill!)} Chips)`
+                        : maxFillBelowMin
+                          ? 'Fill Max Cashable (Below Minimum)'
+                          : 'Fill Max Cashable (Unavailable)'
+                    }
+                    title={maxCashableTooltip}
+                    disabled={!canFillMaxCashable}
+                    onClick={() => {
+                      if (!canFillMaxCashable || maxCashableFill === null) return;
+                      editAmount(formatFillAmountString(maxCashableFill));
+                      triggerHaptic(10);
+                    }}
+                  >
+                    Max Cashable
+                  </button>
                 </div>
-                {/* Dan 2026-10-23: no suggested amounts. The player types the
-                    figure into the framed field; nothing is prefilled for them. */}
                 {belowMinHint && (
                   <p
                     className="sc-copy sc-copy--center sc-ink--red cro-note"
@@ -818,6 +1129,70 @@ function CashoutRequestContent({
                 Your Chips Will Be Locked Until Your Agent Approves The Cashout. You Can Cancel
                 Anytime Before Approval.
               </p>
+
+              {/* Collapsible Recent Cash-Out Timeline */}
+              <div className="cro-timeline">
+                <button
+                  type="button"
+                  className="cro-timeline__toggle sc-ink--blue"
+                  data-testid="cashout-timeline-toggle"
+                  aria-expanded={timelineOpen}
+                  onClick={() => setTimelineOpen((open) => !open)}
+                >
+                  Recent Cash-Out Timeline
+                  {timeline ? ` (${timeline.items.length})` : ''}
+                </button>
+                {timelineOpen && (
+                  <div className="cro-timeline__body" data-testid="cashout-recent-timeline">
+                    {!timeline || timeline.items.length === 0 ? (
+                      <p className="sc-copy sc-copy--center sc-ink--muted cro-note">
+                        No Recent Cash-Out Requests In This Club.
+                      </p>
+                    ) : (
+                      <ul className="cro-timeline__list">
+                        {timeline.items.map((item) => {
+                          const stage = formatTimelineStageLabel(item);
+                          const createdLabel = formatTimelineTimestamp(item.createdAt);
+                          const terminalTs =
+                            item.completedAt || item.cancelledAt || item.acknowledgedAt;
+                          const terminalLabel = formatTimelineTimestamp(terminalTs);
+                          return (
+                            <li
+                              key={item.id}
+                              className="cro-timeline__item"
+                              data-testid="cashout-timeline-item"
+                            >
+                              <div className="cro-timeline__row">
+                                <strong className="cro-timeline__amount sc-ink--silver">
+                                  {formatWalletChips(item.amount)} Chips
+                                </strong>
+                                {createdLabel && (
+                                  <span className="cro-timeline__time sc-ink--muted">
+                                    {createdLabel}
+                                  </span>
+                                )}
+                              </div>
+                              <div className={`cro-timeline__stage ${stage.ink}`}>
+                                {stage.trail}
+                              </div>
+                              {terminalLabel && terminalTs !== item.createdAt && (
+                                <div className="cro-timeline__meta sc-ink--muted">
+                                  Updated: {terminalLabel}
+                                </div>
+                              )}
+                              {item.agentNote && (
+                                <div className="cro-timeline__note sc-ink--silver">
+                                  Agent Note: {item.agentNote}
+                                </div>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </SpadeConsole>

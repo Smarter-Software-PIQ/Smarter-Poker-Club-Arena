@@ -30,10 +30,20 @@
  */
 import type { Card, CardRank, CardSuit, SeatPlayer } from '../types.js';
 import { HorseLogic, type HorseGameStateV2, type HorseProfileMods } from '../engine/HorseLogic.js';
-import { HorseMind, readScopeOf, type HorseMindSandbox } from '../engine/HorseMind.js';
+import {
+  HorseMind,
+  readScopeOf,
+  type HorseMindDecisionEffect,
+  type HorseMindSandbox,
+} from '../engine/HorseMind.js';
 import { seedFastRandom } from '../engine/HorseEval.js';
 import { harnessStreamSeedFor } from '../engine/harnessStreamSeed.js';
-import { drainFires, enableBrainTelemetry } from '../engine/BrainTelemetry.js';
+import {
+  drainFires,
+  enableBrainTelemetry,
+  withDecisionFireScope,
+} from '../engine/BrainTelemetry.js';
+import { handOptionReceiptText, handOptionReceiptsOf } from '../engine/HorseHandOptionReceipts.js';
 import { horseMindHandFromHistory } from '../engine/HorseMindHandIdentity.js';
 import { completedHandActionsForMind } from '../engine/horseDecision/completedHandActions.js';
 import { bigBlindFromForcedPosts, type ExploitHandAction } from '../engine/HorseOpponentExploit.js';
@@ -386,7 +396,9 @@ export function replayAtWithMemory(
   st: ReturnType<typeof stateAt>,
   profile: ReplayProfile,
   seeds: readonly number[],
-  opts: Record<string, unknown> = {}
+  opts: Record<string, unknown> = {},
+  /** receives each seed's captured intent effects, in seed order (ReplayHandPlans carries them to the next street) */
+  onEffects?: (effects: readonly HorseMindDecisionEffect[]) => void
 ): ProfileReplay {
   if (!telemetryArmed) {
     enableBrainTelemetry();
@@ -406,22 +418,32 @@ export function replayAtWithMemory(
   for (const seed of seeds) {
     seedFastRandom(harnessStreamSeedFor(seeds, nodeKey, seed));
     drainFires();
-    const d = HorseMind.runInSandbox(memory.sandbox, () =>
-      HorseMind.captureDecisionEffects(() =>
-        HorseLogic.decide(
-          st.hero,
-          st.gs,
-          profile.style,
-          profile.mods as HorseProfileMods,
-          {
-            telemetry: true,
-            ...opts,
-            mind: true,
-            observeMind: false,
-          } as never
+    const scoped = withDecisionFireScope(() =>
+      HorseMind.runInSandbox(memory.sandbox, () =>
+        HorseMind.captureDecisionEffects(() =>
+          HorseLogic.decide(
+            st.hero,
+            st.gs,
+            profile.style,
+            profile.mods as HorseProfileMods,
+            {
+              telemetry: true,
+              ...opts,
+              mind: true,
+              observeMind: false,
+            } as never
+          )
         )
       )
-    ).value;
+    );
+    const captured = scoped.value;
+    (out.handReceipts ??= []).push(
+      [
+        ...new Set((handOptionReceiptsOf(scoped.ruleReceipts) ?? []).map(handOptionReceiptText)),
+      ].filter((x): x is string => x !== null)
+    );
+    const d = captured.value;
+    onEffects?.(captured.effects);
     for (const f of drainFires())
       out.receipts[f.feature] = (out.receipts[f.feature] ?? 0) + f.fires;
     const k = actionKind(d.action, d.amount, st.pn);

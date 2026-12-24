@@ -25,6 +25,7 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { jamReferenceCells, jamReferenceRecent } from './holdem-cash-preflop-jam-fit.mjs';
 import { observedCells } from './measured-table-observations.mjs';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -72,6 +73,22 @@ const foldShares = (cells) =>
       .filter(([, c]) => c && Number(c.n) > 0)
       .map(([k, c]) => [k, { value: Number(c.fold) / Number(c.n), n: Number(c.n) }])
   );
+/** The river who-continues table as one number per cell: the share when answered (n = answered bets), the fold share
+ *  (n = bets), the check's part of the pot (n = checks) and the population fold (n = bets of every hand). */
+export const whoContinuesCells = (t) => {
+  const out = {};
+  for (const [k, c] of Object.entries(t.bets ?? {})) {
+    if (Number(c.ans) > 0) out[`bets|${k}#w`] = { value: Number(c.w), n: Number(c.ans) };
+    if (Number(c.n) > 0)
+      out[`bets|${k}#fold`] = { value: 1 - Number(c.ans) / Number(c.n), n: Number(c.n) };
+  }
+  for (const [k, c] of Object.entries(t.checks ?? {}))
+    if (Number(c.n) > 0) out[`checks|${k}#v`] = { value: Number(c.v), n: Number(c.n) };
+  for (const [k, c] of Object.entries(t.pop ?? {}))
+    if (Number(c.n) > 0)
+      out[`pop|${k}#fold`] = { value: Number(c.folds) / Number(c.n), n: Number(c.n) };
+  return out;
+};
 const notTopOfRegions = (cells, top = 3) =>
   Object.fromEntries(
     Object.entries(cells ?? {})
@@ -258,6 +275,47 @@ export function reshoveOcCells(m) {
   return out;
 }
 
+/** HorseHoldemTournamentReraisedOpenerAllIn.data.ts as one number per cell: each range weight, each realisation rate, the
+ *  answer's coefficients, beta and the people's fold rate (count 1: one fitted number for the whole table). */
+export function reraisedAllInCells(m) {
+  const out = {};
+  for (const [k, c] of Object.entries(m.RERAISED_OPENER_ALL_IN_RANGES ?? {}))
+    (c.w ?? []).forEach((v, i) => {
+      out[`range:${k}#${m.RERAISED_OPENER_ALL_IN_CLASSES[i]}`] = { value: v, n: c.hands };
+    });
+  for (const [k, c] of Object.entries(m.RERAISED_OPENER_ALL_IN_REALISATION ?? {}))
+    out[`realisation:${k}`] = { value: c.r, n: c.calls };
+  (m.RERAISED_OPENER_ALL_IN_ANSWER ?? []).forEach((v, i) => {
+    out[`answer:${i}`] = { value: v, n: 1 };
+  });
+  out['beta:0'] = { value: m.RERAISED_OPENER_ALL_IN_BETA, n: 1 };
+  out['people:0'] = { value: m.RERAISED_OPENER_ALL_IN_PEOPLE_FOLD, n: 1 };
+  return out;
+}
+
+/** Each refitted cell's error: the realisation's own (a bootstrap over openers, fit7.json); a class weight and a table-wide
+ *  coefficient carry none (the range is read as a whole: the calibration law of the option checks it). */
+export function reraisedAllInRecent(cells, fit) {
+  return Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const [part, rest] = k.split(':');
+      const r = part === 'realisation' ? fit.realisation[rest] : null;
+      const cell = part === 'range' ? fit.ranges[rest.split('#')[0]] : null;
+      return [
+        k,
+        {
+          n: c.n,
+          players: r?.players ?? cell?.players ?? 0,
+          value: c.value,
+          se: r?.se ?? null,
+          unit: 'person',
+          ...(r ? {} : { why: 'no per-number error: read as a whole table' }),
+        },
+      ];
+    })
+  );
+}
+
 /** Each refitted cell's error from the refit's fit22.json: the per-player SE and players the fit measured (each player
  *  once), its largest player's share (top) and the one-player rule; range shares and the computed multiway cells carry
  *  no per-cell SE (a range's error is on its mean strength place; a multiway share is not measured). */
@@ -306,6 +364,76 @@ export function reshoveOcRecent(cells, fit) {
   }
   return out;
 }
+
+// ------------------------------------------------------- the all-in answer table (shortcalls24, 2026-12-21)
+/** HorseHoldemTournamentAllInAnswers.data.ts as one number per cell (a rate; count: its answers). */
+export function allInAnswerCells(m) {
+  const out = {};
+  for (const [part, cellsOf] of [
+    ['answer', m.ALL_IN_ANSWER_RATES],
+    ['called', m.ALL_IN_CALLED_SHARE],
+  ])
+    for (const [k, c] of Object.entries(cellsOf ?? {}))
+      out[`${part}:${k}`] = { value: Number(c.rate), n: Number(c.events) };
+  return out;
+}
+/** Each cell's own error: the table holds it (standard error over players, each player once; the fit refuses a cell
+ *  where one player holds over 30% of the answers). */
+export const allInAnswerRecent = (cells, m) =>
+  Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const cut = k.indexOf(':');
+      const t = (k.startsWith('answer:') ? m.ALL_IN_ANSWER_RATES : m.ALL_IN_CALLED_SHARE)?.[
+        k.slice(cut + 1)
+      ];
+      return [
+        k,
+        {
+          n: c.n,
+          players: Number(t?.players) || 0,
+          value: c.value,
+          se: t ? Number(t.se) : null,
+          topShare: null,
+          dominated: false,
+          unit: 'person',
+        },
+      ];
+    })
+  );
+
+// ------------------------------------------------------- the first call's players behind (coldcall24, 2026-12-22)
+/** HorseHoldemTournamentColdCallBehind.data.ts as one number per cell: an answer's call and shove rates, a jam's band. */
+export function coldCallBehindCells(m) {
+  const out = {};
+  for (const [k, c] of Object.entries(m.COLD_CALL_ANSWERS ?? {})) {
+    out[`call:${k}`] = { value: Number(c[0]), n: Number(c[7]) };
+    out[`shove:${k}`] = { value: Number(c[2]), n: Number(c[7]) };
+  }
+  for (const [k, c] of Object.entries(m.COLD_CALL_JAMS ?? {}))
+    out[`jam:${k}`] = { value: Number(c[2]), n: Number(c[5]) };
+  return out;
+}
+/** Each cell's own error: the table holds it (over players, each once; the fit refuses a one-player cell). */
+export const coldCallBehindRecent = (cells, m) =>
+  Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const [part, key] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)];
+      const t = part === 'jam' ? m.COLD_CALL_JAMS?.[key] : m.COLD_CALL_ANSWERS?.[key];
+      const se = part === 'jam' ? t?.[3] : part === 'call' ? t?.[1] : t?.[3];
+      return [
+        k,
+        {
+          n: c.n,
+          players: Number(part === 'jam' ? t?.[4] : t?.[6]) || 0,
+          value: c.value,
+          se: t ? Number(se) : null,
+          topShare: null,
+          dominated: false,
+          unit: 'person',
+        },
+      ];
+    })
+  );
 
 // --------------------------------------------------------------------------------------------------- the fits
 const pagesOf = (dir) =>
@@ -833,6 +961,34 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     notReproduced:
       'straddle (the row of a straddling hand inside the band) is measured by a replay of the built code (the lane\u2019s defend-v2 straddle.py), not by this fit; the refit carries cells and record only',
   },
+  'holdem-cash-preflop-jam-ranges': {
+    table: 'src/engine/HorseHoldemCashPreflopJamRanges.json',
+    kind: 'nlh-cash-preflop',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-cash-preflop-jam-fit.mjs',
+    originalWindow: {
+      from: '2026-10-19T05:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'the window the table was pulled on (Oct 19 00:00 to Dec 21 end, Chicago); source.from / source.to are the first and last hand read',
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      nodeTsx([
+        '../scripts/ops/holdem-cash-preflop-jam-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => jamReferenceCells(t),
+    recent: (ctx, refit, cells) => jamReferenceRecent(cells, refit),
+  },
   'holdem-tournament-short-stack-reshove-over-calls': {
     table: 'src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts',
     kind: 'nlh-tournament-reshove',
@@ -893,6 +1049,126 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     output: 'out.json',
     cells: (m) => closingRaiseCells(m),
     recent: (ctx, refit) => closingRaiseCells(refit),
+  },
+  'holdem-tournament-reraised-opener-all-in': {
+    table: 'src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts',
+    kind: 'nlh-tournament-reraise',
+    unit: "person (each Horse counted once in a cell, the 30% one-player rule); the people's fold rate is a declared count",
+    generator: 'server/scripts/holdem-tournament-reraised-opener-fit/refit7.py',
+    originalWindow: {
+      from: '2026-12-04T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'the stored table is the output of this fit on this window (Dec 4 .. Dec 22 00:00 Chicago; its header records the window); hand_history holds no Horse-only hand before 2026-12-04',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-tournament-reraised-opener-fit/refit7.py',
+          '--pages',
+          ctx.pages,
+          '--work',
+          ctx.work,
+          '--from',
+          ctx.from,
+          '--to',
+          ctx.to,
+          '--repo',
+          REPO_ROOT,
+        ],
+      },
+    ],
+    output: 'out.data.ts',
+    cells: (m) => reraisedAllInCells(m),
+    recent: (ctx, refit, cells) =>
+      reraisedAllInRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit7.json'), 'utf8'))),
+  },
+  'holdem-tournament-all-in-answers': {
+    table: 'src/engine/HorseHoldemTournamentAllInAnswers.data.ts',
+    kind: 'nlh-tournament-all-in-answers',
+    unit: 'person (each player once; no cell with one player above 30% of its answers)',
+    generator: 'server/scripts/holdem-tournament-all-in-answer-fit/fit.mjs',
+    originalWindow: {
+      from: '2026-12-04T06:00:00Z',
+      to: '2026-12-21T17:40:00Z',
+      how: 'declared at the fit (its generated header records both ends): Dec 4 00:00 to Dec 21 11:40 AM Chicago, the hands the lane bars were settled on',
+    },
+    steps: (ctx) => [
+      node([
+        'server/scripts/holdem-tournament-all-in-answer-fit/fit.mjs',
+        '--pages',
+        ctx.pages,
+        '--out',
+        join(ctx.work, 'answers.data.ts'),
+        '--from',
+        ctx.from,
+        '--to',
+        ctx.to,
+      ]),
+    ],
+    output: 'answers.data.ts',
+    cells: (m) => allInAnswerCells(m),
+    recent: (ctx, refit, cells) => allInAnswerRecent(cells, refit),
+  },
+  'holdem-tournament-cold-call-behind': {
+    table: 'src/engine/HorseHoldemTournamentColdCallBehind.data.ts',
+    kind: 'nlh-tournament-first-in-all-in',
+    unit: 'person (each player once; no cell with one player above 30% of it)',
+    generator: 'server/scripts/holdem-tournament-cold-call-behind-fit/fit.ts',
+    originalWindow: {
+      from: '2026-12-16T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'declared at the fit (its generated header records both ends): Dec 16 to Dec 21 2026, whole Chicago days, the hands the lane bars were settled on',
+    },
+    steps: (ctx) => [
+      tsx([
+        'scripts/holdem-tournament-cold-call-behind-fit/fit.ts',
+        '--pages',
+        ctx.pages,
+        '--out',
+        join(ctx.work, 'behind.data.ts'),
+        '--from',
+        ctx.from,
+        '--to',
+        ctx.to,
+      ]),
+    ],
+    output: 'behind.data.ts',
+    cells: (m) => coldCallBehindCells(m),
+    recent: (ctx, refit, cells) => coldCallBehindRecent(cells, refit),
+  },
+  // omahabluff25 (2026-12-22): what a Horse's heads-up Omaha cash river opening bet returned when answered, how often
+  // it was folded to and what a check returned, by the hand's band, size and position (every opponent, no label), read
+  // by the default-off omahaRiverOpeningBetIsPricedOnWhoContinues. ROLLING: the next refit is this fit on the newest
+  // two weeks (hand_history keeps Horse-only hands about 14 days).
+  'omaha-river-who-continues': {
+    table: 'src/engine/HorseOmahaRiverWhoContinuesTables.json',
+    kind: 'plo-river-openings',
+    unit: 'hand',
+    generator: 'server/scripts/omaha-river-who-continues-fit.ts',
+    originalWindow: {
+      from: '2026-12-09T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: "declared in the option's bars before the fit (lane record omahabluff25/BARS.md, amendment A1): the 13 Chicago days Dec 9 - Dec 21; the table's fitWindow records it",
+    },
+    steps: (ctx) => [
+      nodeTsx([
+        'scripts/omaha-river-who-continues-fit.ts',
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+        '--from',
+        new Date(ctx.from).toISOString(),
+        '--to',
+        new Date(ctx.to).toISOString(),
+        ...pagesOf(ctx.pages),
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => whoContinuesCells(t),
+    recent: (ctx, refit, cells) => byHand(cells),
   },
 });
 

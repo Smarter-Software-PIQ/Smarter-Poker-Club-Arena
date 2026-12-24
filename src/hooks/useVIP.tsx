@@ -22,6 +22,12 @@ import {
   FeatureAccess,
   FEATURE_PRICING,
 } from '../services/VIPService';
+import {
+  heldVipEntitlement,
+  readVipEntitlement,
+  vipEntitlementNow,
+  type VipEntitlement,
+} from '../services/vipEntitlement';
 import { useAuthUser } from './useAuthUser';
 import { reportError } from '../utils/errorReporter';
 import { masterBus } from '../core/MasterBus';
@@ -159,67 +165,50 @@ export function useVIP(): VIPContextValue {
 // SIMPLE HOOK (No provider required - for standalone use)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export function useVIPStatus() {
+/**
+ * The signed-in player's entitlement (services/vipEntitlement).
+ *
+ *   isVIP      the VIP table features are open: VIP, Lifetime, the free first
+ *              week or a pass. An expired VIP is not a VIP.
+ *   isMember   a paid or Lifetime membership, for what only members have.
+ *   known      the server has answered for this player. While false, nothing
+ *              is granted and no "Get VIP" is shown.
+ *   isLoading  the first answer is still on its way.
+ *
+ * `enabled` false reads nothing.
+ */
+export function useVIPStatus(enabled = true) {
   const { user } = useAuthUser();
-  const [isVIP, setIsVIP] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [stateUserId, setStateUserId] = useState(user?.id);
-  const activeUserIdRef = useRef(user?.id);
+  const userId = enabled ? user?.id : undefined;
+  const [answer, setAnswer] = useState<{ userId?: string; entitlement: VipEntitlement | null }>({
+    userId,
+    entitlement: heldVipEntitlement(userId),
+  });
+  const [settledFor, setSettledFor] = useState<string | undefined>(undefined);
+  const activeUserIdRef = useRef(userId);
   const requestRef = useRef(0);
 
-  if (activeUserIdRef.current !== user?.id) {
-    activeUserIdRef.current = user?.id;
+  if (activeUserIdRef.current !== userId) {
+    activeUserIdRef.current = userId;
     requestRef.current += 1;
   }
 
-  useEffect(() => {
-    let mounted = true;
-    const requestedUserId = user?.id;
-
-    setStateUserId(requestedUserId);
-    setIsVIP(false);
-    setIsLoading(true);
-
-    const check = async () => {
+  /**
+   * A FAILED READ IS NOT A DOWNGRADE (2026-09-05). One retry on a short
+   * backoff; if the answer still never arrives, keep what was already known.
+   * The first value is unknown, so a first read that fails grants nothing, and
+   * a player confirmed once is not un-confirmed by a dropped packet.
+   */
+  const check = useCallback(
+    async (fresh = false) => {
+      if (!userId) return;
       const requestId = ++requestRef.current;
       const isCurrent = () =>
-        mounted && activeUserIdRef.current === requestedUserId && requestRef.current === requestId;
-      if (!requestedUserId) {
-        setIsVIP(false);
-        setIsLoading(false);
-        return;
-      }
-
-      /**
-       * A FAILED READ IS NOT A DOWNGRADE (2026-09-05), and this hook was the
-       * one place still saying it was.
-       *
-       * `vipService.checkVIPStatus` goes out of its way to THROW rather than
-       * answer "not VIP" when the query errors - its own header explains why,
-       * citing the two times this repo has already ruled against that shape
-       * (`WalletService.getPlayerBalance`, `useWalletStore.loadDiamonds`): a
-       * read that never happened is not an answer. This catch then threw that
-       * intent away and wrote `false`, so ONE transient blip stripped a paying
-       * member of every VIP-gated perk for the rest of the session, silently,
-       * with no retry.
-       *
-       * It cost a real feature: the VIP all-in squeeze reads this hook, and a
-       * member who lost the read simply never saw the perk again and had no
-       * way to know why.
-       *
-       * So: one retry on a short backoff, and if the answer still never
-       * arrives, KEEP WHAT WE ALREADY KNEW rather than inventing a downgrade.
-       * The initial value is `false`, so a first read that fails still grants
-       * nothing - fail closed on a perk we have never been able to confirm -
-       * but a member confirmed once is not un-confirmed by a dropped packet.
-       */
+        activeUserIdRef.current === userId && requestRef.current === requestId;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          const vip = await vipService.isVIP(requestedUserId);
-          if (isCurrent()) {
-            setStateUserId(requestedUserId);
-            setIsVIP(vip);
-          }
+          const entitlement = await readVipEntitlement(userId, { fresh });
+          if (isCurrent()) setAnswer({ userId, entitlement });
           break;
         } catch (e) {
           if (attempt === 0) {
@@ -228,26 +217,46 @@ export function useVIPStatus() {
             continue;
           }
           if (isCurrent()) reportError(e, 'useVIP.check');
-          /* No setIsVIP here, deliberately. See above. */
         }
       }
-      if (isCurrent()) setIsLoading(false);
-    };
+      if (isCurrent()) setSettledFor(userId);
+    },
+    [userId]
+  );
 
-    check();
+  useEffect(() => {
+    if (!userId) return undefined;
+    void check();
     const unsubscribe = masterBus.subscribe('ENTITLEMENTS_CHANGED', (event) => {
-      if (event.payload.userId === user?.id && event.payload.category === 'vip') void check();
+      if (event.payload.userId === userId && event.payload.category === 'vip') void check(true);
     });
     return () => {
-      mounted = false;
       requestRef.current += 1;
       unsubscribe();
     };
-  }, [user?.id]);
+  }, [check, userId]);
 
-  const stateBelongsToUser = stateUserId === user?.id;
+  const entitlement =
+    (answer.userId === userId ? answer.entitlement : null) ?? heldVipEntitlement(userId);
+
+  // The moment it ends, ask what comes next. Until that answer the held one
+  // already includes nothing (vipEntitlementNow).
+  const endsAt = entitlement?.endsAt ?? null;
+  useEffect(() => {
+    if (endsAt === null) return undefined;
+    const wait = endsAt - Date.now();
+    if (wait <= 0 || wait > 2 ** 31 - 1) return undefined;
+    const timer = setTimeout(() => void check(true), wait);
+    return () => clearTimeout(timer);
+  }, [check, endsAt]);
+
+  const current = entitlement ? vipEntitlementNow(entitlement) : null;
+  const refresh = useCallback(() => void check(true), [check]);
   return {
-    isVIP: stateBelongsToUser ? isVIP : false,
-    isLoading: stateBelongsToUser ? isLoading : true,
+    isVIP: current !== null && current.state !== 'none',
+    isMember: current?.isMember ?? false,
+    known: current !== null,
+    isLoading: Boolean(userId) && current === null && settledFor !== userId,
+    refresh,
   };
 }

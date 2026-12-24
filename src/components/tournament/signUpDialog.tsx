@@ -456,6 +456,89 @@ export function SignUpHost() {
 
   if (!current) return null;
 
+  return (
+    <SignUpDialogCard
+      current={current}
+      wallet={wallet}
+      unitCents={unitCents}
+      cardRef={cardRef}
+      settle={settle}
+      clubId={clubId}
+      usesTournamentTicket={usesTournamentTicket}
+      pricedInDiamonds={pricedInDiamonds}
+      pricedInChips={pricedInChips}
+    />
+  );
+}
+
+function SignUpDialogCard({
+  current,
+  wallet,
+  unitCents,
+  cardRef,
+  settle,
+  clubId,
+  usesTournamentTicket,
+  pricedInDiamonds,
+  pricedInChips,
+}: {
+  current: SignUpRequest;
+  wallet: { id: number; balance: number | null } | null;
+  unitCents: number | null;
+  cardRef: React.RefObject<HTMLDivElement | null>;
+  settle: (id: number, result: boolean) => void;
+  clubId: string | null;
+  usesTournamentTicket: boolean;
+  pricedInDiamonds: boolean;
+  pricedInChips: boolean;
+}) {
+  const [entryFreeze, setEntryFreeze] = useState<{
+    frozen: boolean;
+    label: string | undefined;
+    clock: string | null;
+  }>({ frozen: false, label: undefined, clock: null });
+
+  useEffect(() => {
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+    let tick: ReturnType<typeof setInterval> | null = null;
+
+    void Promise.all([
+      import('../../hooks/useEntryFreeze'),
+      import('../../utils/entryFreeze'),
+      import('../../utils/serverClock'),
+    ])
+      .then(([freezeMod, utilMod, clockMod]) => {
+        if (cancelled) return;
+        const sync = () => {
+          const freeze = freezeMod.getEntryFreeze();
+          const now = clockMod.serverNow();
+          const secondsLeft =
+            freeze.frozen && freeze.endsAtMs !== null && freeze.endsAtMs > now
+              ? utilMod.secondsUntil(freeze.endsAtMs, now)
+              : null;
+          setEntryFreeze({
+            frozen: freeze.frozen,
+            label: utilMod.entryFreezeLabel(freeze, now),
+            clock: secondsLeft !== null ? utilMod.formatClock(secondsLeft) : null,
+          });
+        };
+        unsub = freezeMod.subscribeEntryFreeze(sync);
+        sync();
+        tick = setInterval(sync, 1000);
+      })
+      .catch(() => {
+        /* entry freeze guard is still enforced server-side */
+      });
+
+    return () => {
+      cancelled = true;
+      unsub?.();
+      if (tick) clearInterval(tick);
+    };
+  }, []);
+
+  const isMaintenanceFrozen = entryFreeze.frozen;
   const o = current.opts;
   const id = current.id;
   const balance = wallet?.id === id ? wallet.balance : null;
@@ -531,11 +614,11 @@ export function SignUpHost() {
               'aria-label': 'Cancel Sign Up',
             },
             primary: {
-              label: 'Confirm',
+              label: isMaintenanceFrozen ? (entryFreeze.label ?? 'Opening Shortly') : 'Confirm',
               ink: 'white' as const,
               className: 'btn-confirm',
               onClick: () => settle(id, true),
-              disabled: short || missingCurrency,
+              disabled: short || missingCurrency || isMaintenanceFrozen,
             },
           }}
         >
@@ -628,6 +711,17 @@ export function SignUpHost() {
             </div>
           )}
 
+          {isMaintenanceFrozen && (
+            <p
+              className="signup-note signup-note--error"
+              role="alert"
+              data-testid="signup-maintenance-break-notice"
+            >
+              {entryFreeze.clock !== null
+                ? `We Are On A 5-Minute Maintenance Break. You Can Register In ${entryFreeze.clock}.`
+                : 'We Are On A Short Maintenance Break. Registration Will Reopen Shortly.'}
+            </p>
+          )}
           {missingCurrency && (
             <p className="signup-note signup-note--error" role="alert">
               Entry Currency Unavailable. Cancel And Reopen Registration To Check Again.
