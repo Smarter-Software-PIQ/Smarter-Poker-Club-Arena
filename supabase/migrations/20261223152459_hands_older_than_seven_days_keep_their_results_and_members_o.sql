@@ -29,9 +29,10 @@
 -- NOTHING IS DELETED. Retention is unchanged. A membership opens every old hand.
 --
 -- THE SIDE DOOR: authenticated and anon hold SELECT on hand_history itself, so a
--- browser could read `actions` from the table. The table grant becomes a grant on
--- every column but that one. No client reads it there (both repositories read,
--- 2026-12-23). A column added later is not readable by a browser until granted.
+-- browser could read `actions` from the table. The signed-in grant becomes a grant
+-- on every column but that one. anon gets nothing back: no policy ever let it see
+-- a row. No client reads it there (both repositories and the statement
+-- statistics read, 2026-12-24). A column added later is not readable by a browser until granted.
 --
 -- EVERY LIST: ca_own_hand_history_by_club and, since 20261224034941,
 -- ca_own_hand_history_separated_by_club read through fn_ca_hand_for_viewer, so
@@ -133,7 +134,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_hand_receipt(uuid, jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_ca_hand_receipt(uuid, jsonb) TO authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION public.fn_ca_hand_for_viewer(h hand_history)
+CREATE OR REPLACE FUNCTION public.fn_ca_hand_for_viewer(h public.hand_history)
  RETURNS hand_history
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER COST 1000
@@ -318,9 +319,12 @@ CREATE OR REPLACE VIEW public.hand_history_for_viewer
    FROM hand_history h
   WHERE auth.uid() IS NOT NULL AND players @> jsonb_build_array(jsonb_build_object('userId', (SELECT auth.uid())::text));
 
+REVOKE ALL ON TABLE public.hand_history_for_viewer FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE public.hand_history_for_viewer TO authenticated, service_role;
+
 REVOKE SELECT ON public.hand_history FROM anon, authenticated;
 GRANT SELECT (id, winner_name, pot_size, created_at, table_id, tournament_id, hand_number, game_variant, small_blind, big_blind, rake_amount, community_cards, winners, players, summary, bbj_amount, source, hand_name, seed, version, started_at, ended_at, hole_cards, board, reported, reported_at, button_seat, has_human, community_cards2, pots, showdown, rit_boards, community_cards3, bomb_pot, daily_mission_events, winners_by_board, kill_pot, cash_rake_policy, horse_exploit_recorded, horse_exploit_dealt_count, public_memory_domain, cadence, engine_build)
-  ON public.hand_history TO anon, authenticated;
+  ON public.hand_history TO authenticated;
 
 -- @probe-for: public.fn_my_full_hand_history
 -- @probe-for: public.fn_ca_hand_receipt
