@@ -52,6 +52,19 @@ it('leaves the owner out of the Monday run, the club page and the notices', () =
   );
 });
 
+it('tells only a player referrer that a friend must verify (Dan, 2026-12-24)', () => {
+  const door = latest('smarter_private.notify_upline_verification_status');
+  const gate = door.indexOf(
+    'IF NOT smarter_private.referral_notice_is_for_player(p_upline_id) THEN RETURN false'
+  );
+  expect(gate).toBeGreaterThan(-1);
+  expect(gate).toBeLessThan(door.indexOf('INSERT INTO'));
+  // The hourly run skips them too, or they would fill its limit every hour.
+  const run = latest('smarter_private.notify_unverified_referrals_batch');
+  expect(run).toContain('referral_notice_is_for_player(cm.invited_by)');
+  expect(run).toContain('referral_notice_is_for_player(ra.inviter_id)');
+});
+
 it('sends no referral notice through the function that drops them', () => {
   const senders = [...bodies].filter(
     ([name, body]) =>

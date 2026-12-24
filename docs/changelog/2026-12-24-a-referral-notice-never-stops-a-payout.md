@@ -4,4 +4,4 @@
 
 Each notice now has its own block: a failure undoes the notice alone, with a warning. Lock conflicts and timeouts still propagate. No amount, rate or recipient changes, and no Monday payout ran in between.
 
-Migration `20261224224733`. Proof: `scripts/ci/test-owners-earn-no-referral-rake.py` section 6, which fails without it. Law: `tests/owners-earn-no-referral-rake.law.test.ts`.
+Migration `20261224224733`, built on `20261224223152` (these notices go to player referrers only), which installs first. Proof: `scripts/ci/test-owners-earn-no-referral-rake.py` section 7, which fails without it. Law: `tests/owners-earn-no-referral-rake.law.test.ts`.

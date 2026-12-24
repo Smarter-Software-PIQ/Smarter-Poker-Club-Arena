@@ -15,10 +15,13 @@
 -- The batch skips an upline whose account is gone. No amount, rate, recipient
 -- or ledger row changes. This file pays nobody and notifies nobody.
 --
--- ROLLBACK (a new migration): restore the three bodies from 20261224161734.
+-- Built on 20261224223152, which sends these notices to player referrers only;
+-- it installs first and its rule is kept.
+--
+-- ROLLBACK (a new migration): restore the bodies from 20261224161734 and 20261224223152.
 -- @replaces-md5: smarter_private.settle_one_club_referrer_rake(uuid,uuid,text,uuid)=2f3be71cfa208709699ef42bcab65989
--- @replaces-md5: smarter_private.notify_upline_verification_status(uuid,uuid,uuid,text,text)=209fd4a5f41ea3b432354e4f4a9c3e8a
--- @replaces-md5: smarter_private.notify_unverified_referrals_batch(integer,uuid)=95d2b28a54785bee385b84e55397aff4
+-- @replaces-md5: smarter_private.notify_upline_verification_status(uuid,uuid,uuid,text,text)=cee87633c058e77bcb6ceac0644151ae
+-- @replaces-md5: smarter_private.notify_unverified_referrals_batch(integer,uuid)=49ced3e5a4297467a841011477da37a4
 -- @probe-exempt: smarter_private.notify_unverified_referrals_batch Sends notices; executed in scripts/ci/test-owners-earn-no-referral-rake.py.
 -- @live-proof: position('THE_NOTICE_NEVER_DECIDES_THE_PAYMENT_20261224' in pg_get_functiondef('smarter_private.settle_one_club_referrer_rake(uuid,uuid,text,uuid)'::regprocedure)) > 0
 BEGIN;
@@ -30,8 +33,8 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('smarter_private.settle_one_club_referrer_rake(uuid,uuid,text,uuid)', '2f3be71cfa208709699ef42bcab65989'),
-    ('smarter_private.notify_upline_verification_status(uuid,uuid,uuid,text,text)', '209fd4a5f41ea3b432354e4f4a9c3e8a'),
-    ('smarter_private.notify_unverified_referrals_batch(integer,uuid)', '95d2b28a54785bee385b84e55397aff4')
+    ('smarter_private.notify_upline_verification_status(uuid,uuid,uuid,text,text)', 'cee87633c058e77bcb6ceac0644151ae'),
+    ('smarter_private.notify_unverified_referrals_batch(integer,uuid)', '49ced3e5a4297467a841011477da37a4')
   ) AS reviewed(signature, pin) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pin THEN
       RAISE EXCEPTION 'referral-notice-never-stops-a-payout: pre-image drift on %: got %',
@@ -564,6 +567,12 @@ BEGIN
     RETURN false;
   END IF;
 
+  -- REFERRAL_NOTICES_ARE_FOR_PLAYERS_20261224 (Dan): no owner, co-owner, admin
+  -- or agent of any level is told about a referral bonus.
+  IF NOT smarter_private.referral_notice_is_for_player(p_upline_id) THEN
+    RETURN false;
+  END IF;
+
   INSERT INTO public.club_referral_verification_notices (
     club_id, upline_id, downline_id, notice_kind, source, notified_at
   ) VALUES (
@@ -643,6 +652,7 @@ BEGIN
          AND cm.invited_by <> cm.user_id
          -- OWNERS_EARN_NO_REFERRAL_RAKE_20261224: nothing of theirs waits on a referral.
          AND NOT EXISTS (SELECT 1 FROM public.clubs c WHERE c.id = cm.club_id AND c.owner_id = cm.invited_by)
+         AND smarter_private.referral_notice_is_for_player(cm.invited_by)
          AND (p_club_filter IS NULL OR cm.club_id = p_club_filter)
       UNION
       -- 10-chip Midway referral attributions
@@ -652,6 +662,7 @@ BEGIN
          AND ra.inviter_id IS NOT NULL
          AND ra.inviter_id <> ra.user_id
          AND NOT EXISTS (SELECT 1 FROM public.clubs c WHERE c.id = ra.club_id AND c.owner_id = ra.inviter_id)
+         AND smarter_private.referral_notice_is_for_player(ra.inviter_id)
          AND (p_club_filter IS NULL OR ra.club_id = p_club_filter)
     ),
     evaluated AS (
@@ -710,8 +721,8 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('smarter_private.settle_one_club_referrer_rake(uuid,uuid,text,uuid)', 'dfef3b9c3bb0e2dca7878afd497b7ecd'),
-    ('smarter_private.notify_upline_verification_status(uuid,uuid,uuid,text,text)', '046e13ccae1b3c6369b0c54afc58d87d'),
-    ('smarter_private.notify_unverified_referrals_batch(integer,uuid)', '1d54d8fd754732c68044eb304bcf69b4')
+    ('smarter_private.notify_upline_verification_status(uuid,uuid,uuid,text,text)', 'e38879564259827776ccf066361dcd75'),
+    ('smarter_private.notify_unverified_referrals_batch(integer,uuid)', 'a707d749311b511c9ba7879132d4fbfa')
   ) AS reviewed(signature, pin) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pin THEN
       RAISE EXCEPTION 'referral-notice-never-stops-a-payout: post-image drift on %: got %',
