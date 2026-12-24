@@ -3224,6 +3224,13 @@ export class HorseDecisionWorkerRuntime {
       Object.entries(tournament.bountyByUser).some(
         ([userId, bounty]) => userId.length === 0 || !nonNegative(bounty)
       ) ||
+      (tournament.bountyByUserAfterKnockouts !== undefined &&
+        (!tournament.bountyByUserAfterKnockouts ||
+          typeof tournament.bountyByUserAfterKnockouts !== 'object' ||
+          Array.isArray(tournament.bountyByUserAfterKnockouts) ||
+          Object.entries(tournament.bountyByUserAfterKnockouts).some(
+            ([userId, bounty]) => userId.length === 0 || !nonNegative(bounty)
+          ))) ||
       !nonNegative(tournament.bountyFactor) ||
       !nonNegative(tournament.mysteryChestsLeft) ||
       !nonNegative(tournament.mysteryMeanCents) ||
