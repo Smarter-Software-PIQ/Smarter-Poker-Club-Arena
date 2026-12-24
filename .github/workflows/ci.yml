@@ -646,6 +646,21 @@ jobs:
           CI_HEAD_SHA: ${{ github.sha }}
         run: node scripts/ci/run-docs-readers.mjs
 
+      # A CHANGE TO THE GRADED CODE OF AN OPTION IS NAMED EARLY (2026-12-24). The
+      # law that a grade is not older than its code runs in the client unit
+      # suite, late, and says only "the graded source changed". #14042 added one
+      # line to a graded file of an option switched ON that night and learned it
+      # from a red shard hours into a merge train. This step recomputes the same
+      # hash in seconds and, where this change touches graded code that no
+      # longer matches, names the option, whether it is live, and the author's
+      # choices. It fails only where that law will. scripts/ci/graded-code-touch.mjs;
+      # tests/unit/gradedCodeTouch.test.ts.
+      - name: A change to the graded code of an option is named early
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: node scripts/ci/graded-code-touch.mjs
+
       - name: UI selection proves presentation boundaries and retains unknown readers
         run: node --test tests/operations/ui-test-selection.test.mjs tests/operations/publisher-ui-selection-base.test.mjs tests/operations/client-vitest-worker-budget.test.mjs
       - name: Actual client runtime retention refuses incomplete and changed inputs
