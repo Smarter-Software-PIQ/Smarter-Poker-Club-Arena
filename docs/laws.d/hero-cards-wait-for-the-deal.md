@@ -1,3 +1,3 @@
 # tests/hero-cards-wait-for-the-deal.law.test.ts
 
-On every table the hero's cards (and the tab pill and hand label that would give them away) stay hidden until the deal animation has completed, and the cards flying to the players are ghostly in both the CSS and WebGL renderers.
+Dan 2026-12-23 (reversing 2026-12-21): on Classic/MTT/Cash tables the hero's cards, tab pill, and hand strength label show right away without waiting for the deal animation to complete (Lightning keeps its own `lightningDealPending` gate), while dealt cards remain ghostly in both CSS and WebGL renderers.

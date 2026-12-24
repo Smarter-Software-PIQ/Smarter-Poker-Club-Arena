@@ -11,6 +11,8 @@
  */
 
 import { withFreezeTime } from '../../hooks/useEntryFreeze';
+import { showMaintenanceBreakDialog } from '../tournament/maintenanceBreakDialog';
+import { PLATFORM_FROZEN_MESSAGE } from '../../utils/platformFrozen';
 import { isFixedLimitVariant } from '../../lib/bettingStructure';
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { haptic, soundService } from '../../services/SoundService';
@@ -368,8 +370,11 @@ export function BuyInModal({
       try {
         const confirmed = await onConfirm(submitAmount, autoRebuy);
         if (confirmed && typeof confirmed === 'object' && confirmed.status === 'rejected') {
-          /* A frozen door says when it opens (Dan 2026-11-07). */
+          /* A frozen door says when it opens (Dan 2026-11-07 / 2026-12-23). */
           setConfirmError(await withFreezeTime(confirmed.message));
+          if (confirmed.message === PLATFORM_FROZEN_MESSAGE) {
+            showMaintenanceBreakDialog({ tournamentName: tableName });
+          }
         } else if (confirmed === false) {
           setConfirmError('Buy-In Not Yet Confirmed.');
           reportError(new Error('Buy-In Not Yet Confirmed.'), 'BuyInModal.buy_in_not_confirmed', {
