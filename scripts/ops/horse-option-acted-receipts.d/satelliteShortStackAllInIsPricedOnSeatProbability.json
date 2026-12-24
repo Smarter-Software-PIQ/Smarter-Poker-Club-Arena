@@ -1,0 +1,17 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of satelliteShortStackAllInIsPricedOnSeatProbability (do not edit by hand)",
+  "option": "satelliteShortStackAllInIsPricedOnSeatProbability",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "satellite_seat_price_close_seen",
+      "satellite_seat_price_declined_seen",
+      "satellite_seat_price_fold",
+      "satellite_seat_price_priced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

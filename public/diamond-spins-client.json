@@ -1,0 +1,4 @@
+{
+  "acceptsReceiptsWithoutOdds": true,
+  "readBy": "supabase/migrations: diamond_spins_send_no_odds_under_any_contract refuses to install until the live site serves this"
+}
