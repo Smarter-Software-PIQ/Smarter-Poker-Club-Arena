@@ -4689,6 +4689,20 @@ export class TournamentManager extends TournamentManagerEliminations {
               this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
             } else {
               this.isFinalTable = true;
+              if (this.isFinalTableConsolidationPending) {
+                this.isFinalTableConsolidationPending = false;
+                const completedHold = this.noteRuleHoldCompleted?.('final_table_redraw') ?? null;
+                this.seedRebuiltEnginesWithCompletedRuleHold?.(completedHold);
+                for (const engine of this.tableEngines.values()) {
+                  if (
+                    !this.isOnBreak() &&
+                    !this.handForHandActive &&
+                    !this.mysteryActivationBoundaryPending
+                  ) {
+                    engine.setTournamentRuleHoldKind?.(null);
+                  }
+                }
+              }
               if (this.tournamentCache) this.tournamentCache.final_table_triggered = true;
               if (transition.state === 'newly_persisted') {
                 console.log(
@@ -4702,6 +4716,9 @@ export class TournamentManager extends TournamentManagerEliminations {
               }
             }
           } else if (liveTables !== null && liveTables > 1) {
+            if (!this.isFinalTableConsolidationPending) {
+              this.noteRuleHoldStarted?.('final_table_redraw');
+            }
             this.isFinalTableConsolidationPending = true;
             for (const engine of this.tableEngines.values()) {
               if (!this.isOnBreak() && !this.handForHandActive) {

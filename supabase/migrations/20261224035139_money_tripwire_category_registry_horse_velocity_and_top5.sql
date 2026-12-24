@@ -1,5 +1,5 @@
--- @live-proof: to_regclass('smarter_private.ca_money_tripwire_excluded_categories') IS NOT NULL AND EXISTS (SELECT 1 FROM smarter_private.ca_money_tripwire_excluded_categories WHERE category = 'horse_funding') AND EXISTS (SELECT 1 FROM smarter_private.ca_money_tripwire_settings WHERE key = 'horse_funding_velocity_warn_chips') AND position('horse_funding_velocity' in pg_get_functiondef('public.fn_ca_money_tripwire(timestamptz, boolean)'::regprocedure)) > 0 AND position('top_categories' in pg_get_functiondef('public.fn_ca_money_tripwire(timestamptz, boolean)'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'public.fn_ca_money_tripwire(timestamptz, boolean)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_money_tripwire(timestamptz, boolean)', 'EXECUTE') AND NOT has_table_privilege('anon', 'smarter_private.ca_money_tripwire_excluded_categories', 'SELECT') AND NOT has_table_privilege('authenticated', 'smarter_private.ca_money_tripwire_excluded_categories', 'SELECT') AND has_table_privilege('service_role', 'smarter_private.ca_money_tripwire_excluded_categories', 'SELECT') AND (public.fn_ca_money_tripwire(clock_timestamp(), true) ->> 'ok')::boolean
--- @replaces-md5: public.fn_ca_money_tripwire(timestamptz, boolean)=c3dcbe20868cdb100615721b38253604
+-- @live-proof: to_regclass('smarter_private.ca_money_tripwire_excluded_categories') IS NOT NULL AND EXISTS (SELECT 1 FROM smarter_private.ca_money_tripwire_excluded_categories WHERE category = 'horse_funding') AND EXISTS (SELECT 1 FROM smarter_private.ca_money_tripwire_settings WHERE key = 'horse_funding_velocity_warn_chips') AND position('horse_funding_velocity' in pg_get_functiondef('public.fn_ca_money_tripwire(timestamptz, boolean)'::regprocedure)) > 0 AND position('outflow_with_horse_funding' in pg_get_functiondef('public.fn_ca_money_tripwire(timestamptz, boolean)'::regprocedure)) > 0 AND position('top_categories' in pg_get_functiondef('public.fn_ca_money_tripwire(timestamptz, boolean)'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'public.fn_ca_money_tripwire(timestamptz, boolean)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_money_tripwire(timestamptz, boolean)', 'EXECUTE') AND NOT has_table_privilege('anon', 'smarter_private.ca_money_tripwire_excluded_categories', 'SELECT') AND NOT has_table_privilege('authenticated', 'smarter_private.ca_money_tripwire_excluded_categories', 'SELECT') AND has_table_privilege('service_role', 'smarter_private.ca_money_tripwire_excluded_categories', 'SELECT') AND (public.fn_ca_money_tripwire(clock_timestamp(), true) ->> 'ok')::boolean
+-- @replaces-md5: public.fn_ca_money_tripwire(timestamptz, boolean)=487c9d18628cb4640469e2ada3cba926
 --
 -- 20261224035139_money_tripwire_category_registry_horse_velocity_and_top5.sql
 --
@@ -22,8 +22,18 @@
 --      `horse_funding_velocity_warn_chips` (default 5,000,000), emitting
 --      `MoneyTripwireHorseFundingVelocity` at tier `'alert'` and never
 --      opening `fn_ca_emergency_money_freeze_open`.
+--   3b. Keeps what 20261223231017 installed first: a registered category still
+--      counts toward the ALERT tier of platform_outflow, and is left out of the
+--      FREEZE tier only on its own route, club_treasury -> player_wallet. The
+--      2026-12-23 batch was 2,355,159.70, under the 5,000,000 velocity floor,
+--      so without this it would raise nothing.
 --   4. Widens `smarter_private.ca_money_tripwire_incidents_signal_check` to
 --      accept `'horse_funding_velocity'`.
+--
+-- REVISED IN PLACE 2026-12-24, before it ever installed. This file and
+-- 20261223231017 merged five seconds apart, each written over the same live
+-- body; the preimage guard refused this one and nothing of it was committed.
+-- It is now written over the body 20261223231017 left, and carries both.
 --
 -- WHY NOT THE WINDOW: creates one small private registry table, alters one
 -- tiny private tripwire incidents table's CHECK constraint (NOT VALID +
@@ -119,6 +129,8 @@ DECLARE
   v_hf_n    bigint;
   v_hf_warn numeric;
   v_out_win integer;
+  v_all_sum numeric;
+  v_all_n   bigint;
   v_top_categories jsonb;
   v_by_route jsonb;
   v_escalated boolean;
@@ -190,23 +202,24 @@ BEGIN
                                           'total', total, 'window_minutes', (s ->> 'fan_in_window_minutes')::integer))), '[]'::jsonb)
     INTO v_fan FROM g;
 
-  -- 3. platform_outflow: house to holder wallets in the window, excluding
-  --    categories registered in smarter_private.ca_money_tripwire_excluded_categories
-  --    (seeded with internal horse treasury top-ups: `horse_funding`).
-  SELECT coalesce(sum(l.amount), 0), count(*) INTO v_out_sum, v_out_n
+  -- 3. platform_outflow: house to holder wallets in the window. A category
+  --    registered in smarter_private.ca_money_tripwire_excluded_categories
+  --    (horse_funding), paid from a club bank to a player wallet, is counted
+  --    for the alert and never for the freeze.
+  SELECT coalesce(sum(l.amount) FILTER (WHERE NOT x.fund), 0), count(*) FILTER (WHERE NOT x.fund),
+         coalesce(sum(l.amount), 0), count(*)
+    INTO v_out_sum, v_out_n, v_all_sum, v_all_n
     FROM public.chip_ledger l
+    CROSS JOIN LATERAL (SELECT l.from_type = 'club_treasury' AND l.to_type = 'player_wallet'
+                               AND EXISTS (SELECT 1 FROM smarter_private.ca_money_tripwire_excluded_categories ex
+                                            WHERE ex.category = coalesce(l.category, '')) AS fund) x
    WHERE l.created_at >= v_at - make_interval(mins => v_out_win)
      AND l.created_at < v_at
-     AND l.from_type = ANY (c_house) AND l.to_type = ANY (c_holders)
-     AND NOT EXISTS (
-       SELECT 1
-         FROM smarter_private.ca_money_tripwire_excluded_categories ex
-        WHERE ex.category = coalesce(l.category, '')
-     );
+     AND l.from_type = ANY (c_house) AND l.to_type = ANY (c_holders);
   v_warn := greatest((s ->> 'outflow_warn_floor')::numeric, (s ->> 'outflow_p999')::numeric * (s ->> 'outflow_warn_multiplier')::numeric);
   v_stop := greatest((s ->> 'outflow_freeze_floor')::numeric, (s ->> 'outflow_p999')::numeric * (s ->> 'outflow_freeze_multiplier')::numeric);
   v_out := '[]'::jsonb;
-  IF v_out_sum > v_warn THEN
+  IF v_all_sum > v_warn THEN
     SELECT coalesce(jsonb_agg(tc ORDER BY (tc ->> 'total')::numeric DESC), '[]'::jsonb)
       INTO v_top_categories
       FROM (
@@ -215,14 +228,13 @@ BEGIN
                  'total', sum(l.amount)
                ) AS tc
           FROM public.chip_ledger l
+         CROSS JOIN LATERAL (SELECT l.from_type = 'club_treasury' AND l.to_type = 'player_wallet'
+                               AND EXISTS (SELECT 1 FROM smarter_private.ca_money_tripwire_excluded_categories ex
+                                            WHERE ex.category = coalesce(l.category, '')) AS fund) x
          WHERE l.created_at >= v_at - make_interval(mins => v_out_win)
            AND l.created_at < v_at
            AND l.from_type = ANY (c_house) AND l.to_type = ANY (c_holders)
-           AND NOT EXISTS (
-             SELECT 1
-               FROM smarter_private.ca_money_tripwire_excluded_categories ex
-              WHERE ex.category = coalesce(l.category, '')
-           )
+           AND (v_out_sum <= v_stop OR NOT x.fund)
          GROUP BY coalesce(l.category, 'unknown')
          ORDER BY sum(l.amount) DESC
          LIMIT 5
@@ -237,14 +249,13 @@ BEGIN
                  'recipients', count(DISTINCT l.to_entity_id)
                ) AS r
           FROM public.chip_ledger l
+         CROSS JOIN LATERAL (SELECT l.from_type = 'club_treasury' AND l.to_type = 'player_wallet'
+                               AND EXISTS (SELECT 1 FROM smarter_private.ca_money_tripwire_excluded_categories ex
+                                            WHERE ex.category = coalesce(l.category, '')) AS fund) x
          WHERE l.created_at >= v_at - make_interval(mins => v_out_win)
            AND l.created_at < v_at
            AND l.from_type = ANY (c_house) AND l.to_type = ANY (c_holders)
-           AND NOT EXISTS (
-             SELECT 1
-               FROM smarter_private.ca_money_tripwire_excluded_categories ex
-              WHERE ex.category = coalesce(l.category, '')
-           )
+           AND (v_out_sum <= v_stop OR NOT x.fund)
          GROUP BY l.from_type, l.to_type, l.category
          ORDER BY sum(l.amount) DESC
          LIMIT 10
@@ -253,10 +264,12 @@ BEGIN
     v_out := jsonb_build_array(jsonb_build_object(
       'signal', 'platform_outflow',
       'tier', CASE WHEN v_out_sum > v_stop THEN 'freeze' ELSE 'alert' END,
-      'subject', 'platform', 'observed', v_out_sum,
+      'subject', 'platform',
+      'observed', CASE WHEN v_out_sum > v_stop THEN v_out_sum ELSE v_all_sum END,
       'threshold', CASE WHEN v_out_sum > v_stop THEN v_stop ELSE v_warn END,
       'evidence', jsonb_build_object(
-        'legs', v_out_n,
+        'legs', CASE WHEN v_out_sum > v_stop THEN v_out_n ELSE v_all_n END,
+        'horse_funding_total', v_all_sum - v_out_sum,
         'warn_threshold', v_warn,
         'freeze_threshold', v_stop,
         'window_minutes', v_out_win,
@@ -323,7 +336,7 @@ BEGIN
   IF p_dry_run THEN
     RETURN jsonb_build_object(
       'ok', true, 'dry_run', true, 'at', v_at, 'hits', v_hits,
-      'outflow', v_out_sum, 'outflow_warn', v_warn, 'outflow_freeze', v_stop,
+      'outflow', v_out_sum, 'outflow_with_horse_funding', v_all_sum, 'outflow_warn', v_warn, 'outflow_freeze', v_stop,
       'horse_funding_velocity', v_hf_sum, 'horse_funding_velocity_warn', v_hf_warn
     );
   END IF;

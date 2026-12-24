@@ -125,7 +125,11 @@ import {
 } from './services/OpponentHudStore.js';
 import { persistPlayerHudBeforeExit } from './services/playerHud/PlayerHudFormatStore.js';
 import { eventDatabaseBulkhead } from './services/supabase/eventDatabaseBulkhead.js';
-import { backgroundDatabaseBulkhead } from './services/supabase/backgroundDatabaseBulkhead.js';
+import {
+  backgroundDatabaseBulkhead,
+  serviceReadBulkhead,
+} from './services/supabase/backgroundDatabaseBulkhead.js';
+import { stopF06LaneSession } from './services/lightningLaneSession.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -708,6 +712,7 @@ async function performShutdown(): Promise<void> {
   // A stopping engine's final writes are never parked behind an event's bound.
   eventDatabaseBulkhead.openForShutdown();
   backgroundDatabaseBulkhead.openForShutdown();
+  serviceReadBulkhead.openForShutdown();
 
   // One deadline owns the entire shutdown. The old 18-second pre-drain raced
   // a second 30-second timer that unconditionally exited 0 even when
@@ -742,6 +747,7 @@ async function performShutdown(): Promise<void> {
     ? beginShutdownStep('leader startup', () => leaderStartOperation)
     : Promise.resolve<ShutdownStepResult>({ step: 'leader startup', status: 'fulfilled' });
   const localStops = [
+    beginShutdownStep('f06 lane session', () => stopF06LaneSession()),
     beginShutdownStep('connection flood sweep', () => stopConnectionFloodSweep()),
     beginShutdownStep('Player Session Revocations', () => unsubscribePlayerRevocations()),
     beginShutdownStep('Player Access Revocations', () => unsubscribePlayerAccessRevocations()),

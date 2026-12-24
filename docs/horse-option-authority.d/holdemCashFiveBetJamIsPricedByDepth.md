@@ -41,4 +41,4 @@ NOT PROVEN: call against fold. The call is priced at the pooled realization (abo
 
 ## Off Status
 
-- Off status: needs a test. Its one grade is cashtwo25/RUN-GRADE.sh (bars BARS-B.md), on hands dealt from 2026-12-24; the lane lead sets the end of the window.
+- Off status: booked 2027-01-12. cashtwo25/RUN-GRADE.sh (bars BARS-B.md): one build, one grade, on hands dealt from 2026-12-24.

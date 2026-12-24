@@ -37,4 +37,4 @@ Not proven: people. A person's cards are not in the table and the calls against 
 
 ## Off Status
 
-- Off status: needs a test. Its one grade is cashtwo25/RUN-GRADE.sh (bars BARS-A.md), on hands dealt from 2026-12-24; the lane lead sets the end of the window.
+- Off status: booked 2027-01-04. cashtwo25/RUN-GRADE.sh (bars BARS-A.md): one build, one grade, on hands dealt from 2026-12-24.
