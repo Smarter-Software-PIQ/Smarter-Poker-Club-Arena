@@ -1,5 +1,7 @@
 import type { WheelCardPick, WheelSegment, WheelSpinResult } from '../services/DiamondWheelService';
-import { WHEEL_V4_TOTAL } from './wheelV4Model';
+
+/** The table a receipt that still carries its own numbers has to add up to. */
+const WEIGHT_TOTAL = 100000;
 
 const gameNames = ['plinko', 'crash', 'crossing', 'mines'] as const;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -153,6 +155,9 @@ export function assertWheelAward(receipt: WheelSpinResult): void {
   // is replayed and recovered for as long as it exists, so it keeps verifying
   // against exactly the table it was drawn from.
   const sealed = version === 7;
+  // A receipt of contracts 2 to 6 whose odds the server kept: it drew the spin again
+  // itself and says so. Its prizes and its money are held to the same rules as ever.
+  const checked = !sealed && receipt.fairness.checked === true;
   const v4 = version === 4 || version === 5 || version === 6 || sealed;
   const vip = v4 && receipt.vip === true;
   if (v4 && (receipt.model !== `wheel-v${version}` || typeof receipt.vip !== 'boolean')) fail();
@@ -203,25 +208,26 @@ export function assertWheelAward(receipt: WheelSpinResult): void {
           !Number.isSafeInteger(s.ord) ||
           s.ord < 1 ||
           s.locked ||
-          !Number.isSafeInteger(s.weight) ||
-          s.weight <= 0
+          (!checked && (!Number.isSafeInteger(s.weight) || s.weight <= 0))
       ) ||
       // The published table keeps its base weights from contract 4 on; what the
       // draw actually used is the separate `weights` row, which is what the
       // total and the eligible list have to agree with.
-      (v4
-        ? !drawn ||
-          drawn.length !== 12 ||
-          drawn.some((w) => !Number.isSafeInteger(w) || w < 0) ||
-          table.reduce((sum, s) => sum + s.weight, 0) !== WHEEL_V4_TOTAL ||
-          drawn.reduce((sum, w) => sum + w, 0) !== receipt.fairness.weight_total ||
-          drawn.filter((w) => w > 0).length !== receipt.fairness.eligible_ords.length ||
-          drawn.some((w, i) => w > 0 !== receipt.fairness.eligible_ords.includes(i + 1)) ||
-          drawn[outcome.ord - 1] <= 0 ||
-          receipt.fairness.previous === undefined
-        : table.reduce((sum, s) => sum + s.weight, 0) !== receipt.fairness.weight_total ||
-          new Set(receipt.fairness.eligible_ords).size !== 12 ||
-          table.some((s) => !receipt.fairness.eligible_ords.includes(s.ord))) ||
+      (checked
+        ? weights !== undefined
+        : v4
+          ? !drawn ||
+            drawn.length !== 12 ||
+            drawn.some((w) => !Number.isSafeInteger(w) || w < 0) ||
+            table.reduce((sum, s) => sum + s.weight, 0) !== WEIGHT_TOTAL ||
+            drawn.reduce((sum, w) => sum + w, 0) !== receipt.fairness.weight_total ||
+            drawn.filter((w) => w > 0).length !== receipt.fairness.eligible_ords.length ||
+            drawn.some((w, i) => w > 0 !== receipt.fairness.eligible_ords.includes(i + 1)) ||
+            drawn[outcome.ord - 1] <= 0 ||
+            receipt.fairness.previous === undefined
+          : table.reduce((sum, s) => sum + s.weight, 0) !== receipt.fairness.weight_total ||
+            new Set(receipt.fairness.eligible_ords).size !== 12 ||
+            table.some((s) => !receipt.fairness.eligible_ords.includes(s.ord))) ||
       !Number.isSafeInteger(receipt.fairness.roll) ||
       receipt.fairness.roll < 0 ||
       receipt.fairness.roll >= 2 ** 48 ||
@@ -294,7 +300,8 @@ export function assertWheelAward(receipt: WheelSpinResult): void {
       assertWheelUpgradeTable(
         secondary.segments,
         receipt.entry_value_diamonds!,
-        receipt.diamonds_per_chip
+        receipt.diamonds_per_chip,
+        checked
       );
       if (
         outcome.amount !== receipt.entry_value_diamonds! * 2 ||
@@ -325,24 +332,27 @@ export function assertWheelAward(receipt: WheelSpinResult): void {
           selected.weight !== secondary.outcome.weight ||
           selected.probability !== secondary.outcome.probability ||
           secondary.outcome.locked)) ||
-      secondary.segments.some((s) => !Number.isSafeInteger(s.weight) || s.weight <= 0) ||
-      (v4
-        ? !secondary.fairness.weights ||
-          secondary.fairness.weights.length !== count ||
-          secondary.fairness.weights.some((w) => !Number.isSafeInteger(w) || w < 0) ||
-          secondary.segments.reduce((sum, s) => sum + s.weight, 0) !== WHEEL_V4_TOTAL ||
-          secondary.fairness.weights.reduce((sum, w) => sum + w, 0) !==
-            secondary.fairness.weight_total ||
-          secondary.fairness.weights.filter((w) => w > 0).length !==
-            secondary.fairness.eligible_ords.length ||
-          secondary.fairness.weights.some(
-            (w, i) => w > 0 !== secondary.fairness.eligible_ords.includes(i + 1)
-          ) ||
-          secondary.fairness.weights[secondary.outcome.ord - 1] <= 0
-        : new Set(secondary.fairness.eligible_ords).size !== count ||
-          secondary.segments.some((s) => !secondary.fairness.eligible_ords.includes(s.ord)) ||
-          secondary.fairness.weight_total !==
-            secondary.segments.reduce((sum, s) => sum + s.weight, 0)) ||
+      (!checked &&
+        secondary.segments.some((s) => !Number.isSafeInteger(s.weight) || s.weight <= 0)) ||
+      (checked
+        ? secondary.fairness.checked !== true || secondary.fairness.weights !== undefined
+        : v4
+          ? !secondary.fairness.weights ||
+            secondary.fairness.weights.length !== count ||
+            secondary.fairness.weights.some((w) => !Number.isSafeInteger(w) || w < 0) ||
+            secondary.segments.reduce((sum, s) => sum + s.weight, 0) !== WEIGHT_TOTAL ||
+            secondary.fairness.weights.reduce((sum, w) => sum + w, 0) !==
+              secondary.fairness.weight_total ||
+            secondary.fairness.weights.filter((w) => w > 0).length !==
+              secondary.fairness.eligible_ords.length ||
+            secondary.fairness.weights.some(
+              (w, i) => w > 0 !== secondary.fairness.eligible_ords.includes(i + 1)
+            ) ||
+            secondary.fairness.weights[secondary.outcome.ord - 1] <= 0
+          : new Set(secondary.fairness.eligible_ords).size !== count ||
+            secondary.segments.some((s) => !secondary.fairness.eligible_ords.includes(s.ord)) ||
+            secondary.fairness.weight_total !==
+              secondary.segments.reduce((sum, s) => sum + s.weight, 0)) ||
       !Number.isSafeInteger(secondary.fairness.roll) ||
       secondary.fairness.roll < 0 ||
       secondary.fairness.roll >= 2 ** 48 ||

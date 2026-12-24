@@ -140,8 +140,10 @@ export function assertWheelReceipt(r: WheelSpinResult, a: WheelPendingSpin): voi
     !/^[0-9a-f]{64}$/i.test(r.fairness.server_seed) ||
     !Number.isInteger(r.outcome.ord) ||
     r.outcome.ord <= 0 ||
-    // Contract 7 names no eligible list: it sends no odds (assertWheelAward).
+    // A spin the server checked itself names no eligible list: no contract's odds
+    // are sent (assertWheelAward holds the prize and the money).
     (r.contract_version !== 7 &&
+      r.fairness.checked !== true &&
       (!r.fairness.eligible_ords.includes(r.outcome.ord) || r.fairness.weight_total <= 0)) ||
     !Number.isFinite(Date.parse(r.created_at))
   ) {
