@@ -33172,19 +33172,24 @@ export class HorseLogic {
       // holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen after it (both default OFF): fold, open and shove all priced
       // omahaTournamentHeadsUpFirstInFoldIsPriced / holdemTournamentHeadsUpOpenShoveIsPricedOnItsMeasuredCallRate (default
       // OFF) read what those leave, heads-up only (the price before them stands aside with two players left)
-      const shovePriced = firstInFoldPricedAgainstTheOpen(
-        shortOpenJamPricedOnPrize(
-          firstInShovePricedAgainstTheOpen(
-            namedStep(
-              'all_in_prize',
+      const d = headsUpFirstInPriced(
+        firstInFoldPricedAgainstTheOpen(
+          shortOpenJamPricedOnPrize(
+            firstInShovePricedAgainstTheOpen(
               namedStep(
-                'prize_priced',
-                namedStep('holdem_tournament_first_bet_priced', given, (stepIn) =>
-                  this.holdemTournamentFirstBetPriced(stepIn, player, gs, vi, opts)
+                'all_in_prize',
+                namedStep(
+                  'prize_priced',
+                  namedStep('holdem_tournament_first_bet_priced', given, (stepIn) =>
+                    this.holdemTournamentFirstBetPriced(stepIn, player, gs, vi, opts)
+                  ),
+                  (stepIn) => prizePricedFinal(stepIn)
                 ),
-                (stepIn) => prizePricedFinal(stepIn)
+                (stepIn) => allInPrizeFinal(stepIn)
               ),
-              (stepIn) => allInPrizeFinal(stepIn)
+              player,
+              gs,
+              opts
             ),
             player,
             gs,
@@ -33196,12 +33201,13 @@ export class HorseLogic {
         ),
         player,
         gs,
-        opts
+        vi,
+        opts,
+        (open) => {
+          const legal = this.legalize(open, player, gs, vi);
+          return { ...open, action: legal.action, amount: legal.amount };
+        }
       );
-      const d = headsUpFirstInPriced(shovePriced, player, gs, vi, opts, (open) => {
-        const legal = this.legalize(open, player, gs, vi);
-        return { ...open, action: legal.action, amount: legal.amount };
-      });
       return namedStep(
         'omaha_value_size_is_unreadable',
         namedStep('omaha_bet_size_by_public_state', d, (stepIn) =>
