@@ -30,7 +30,7 @@ const RARITY_COLORS = {
   common: '#9ca3af',
   rare: '#3b82f6',
   epic: '#a855f7',
-  legendary: '#fbbf24',
+  legendary: '#a0e6ff',
 };
 
 export default function AchievementBadge({
