@@ -1,9 +1,0 @@
-{
-  "branch": "fix/signup-chips-survive-a-freeze-and-referral-funnel-20261224",
-  "feature": "PR 14264 signup chips survive a freeze landing",
-  "holder": "claude-chat-dan-promotions-2026-12-24",
-  "claimedAt": "2026-12-24T19:50:31.432Z",
-  "renewedAt": "2026-12-24T19:50:31.432Z",
-  "expiresAt": "2026-12-24T23:50:31.432Z",
-  "pr": "14264"
-}
