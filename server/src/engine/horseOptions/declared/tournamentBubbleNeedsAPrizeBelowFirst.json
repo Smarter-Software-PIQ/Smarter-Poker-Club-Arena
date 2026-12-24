@@ -1,0 +1,105 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "tournamentBubbleNeedsAPrizeBelowFirst",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 PLO lane worker spinsfix26, on the owner's order of Dec 22 to make sure the Horses are not making mistakes in the Spins. The tournament context's near-bubble line (not in the money and players left at most max(paid + 1, ceil(paid x 1.15))) is true with one paid place and two players left: every heads-up Horse decision of a one-prize Spin (11,557 of 11,557 stored Hold'em decisions) and of a heads-up Sit & Go (2,290 of 2,290) was told it sat on the bubble, and the Hold'em bubble overlay checked one pair on the turn and river 83% of the time against 61% three-handed (n 230 / 212). One prize, or two players left, is linear in chips: no bubble exists. Default off (read === true). Where on, the whole decision reads the flag the event's payout really has (TournamentBubbleFromPayout: the context's line AND a paid place below first AND more than two players left); nothing else of the context changes, and a Spin that pays second place keeps its real bubble three-handed. Every game. Off: identical in every state of the other options.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "tournament_bubble_from_payout_seen",
+        "consumer": "HorseLogic.decide (tournamentBubbleNeedsAPrizeBelowFirst)",
+        "note": "default-off: a decision told it was near the bubble where the payout has none (one paid place or two players left) was read without the flag; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "tournament_bubble_from_payout_decided",
+        "consumer": "HorseLogic.decide (tournamentBubbleNeedsAPrizeBelowFirst)",
+        "note": "per-hand rule receipt: names the action the decision took without the false bubble flag (it says the option read the hand, not that the action moved)",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["tournament_bubble_from_payout_decided"]
+  },
+  "costLaw": "engine/aBubbleNeedsAPrizeBelowFirst.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop", "flop", "turn", "river"]
+  },
+  "league": [
+    {
+      "name": "hu_spin_bubble_needs_a_prize_below_first_25bb",
+      "seats": 2,
+      "stackBB": 25,
+      "context": {
+        "gameMode": "tournament",
+        "format": "spin",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 3,
+          "avgStackChips": 50,
+          "medianStackChips": 50,
+          "seatsPerTable": 3,
+          "nearBubble": true,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 10.0,
+            "effectiveM": 6.0,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 5.0,
+            "projectedEffectiveM": 3.0,
+            "projectedStackBB": 12.5,
+            "velocityMPerMinute": 0.3,
+            "coveringOpponentM": 10.0,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 50,
+                "realM": 10.0,
+                "effectiveM": 6.0
+              }
+            ],
+            "zone": "orange",
+            "previousZone": null
+          },
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [50, 50],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "tournamentBubbleNeedsAPrizeBelowFirst": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/TournamentBubbleFromPayout.ts": "the default-off statement of whether a payout has a bubble (PLO lane spinsfix26, 2026-12-22, tournamentBubbleNeedsAPrizeBelowFirst): the context's near-bubble line, a paid place below first and more than two players left; read by the decision's outer frame"
+  }
+}

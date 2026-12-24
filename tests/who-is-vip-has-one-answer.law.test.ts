@@ -237,6 +237,20 @@ describe('a seat never waits for the free week', () => {
     const triggers = all.filter(
       (d) => /RETURNS\s+trigger/i.test(d.text) && /vip_trial|fn_vip_entitlement/i.test(d.text)
     );
-    expect(triggers.map((d) => `${d.file}: ${d.name}`)).toEqual([]);
+    /* One reader is allowed (2026-12-23): the 26th free note is refused by a trigger on
+       player_notes, because the browser writes that table itself. It asks the read-only
+       fn_vip_entitlement, never the recorder, and is attached to no other table. */
+    const notes = triggers.filter((d) => d.name === 'fn_player_notes_enforce_allowance');
+    for (const d of notes) {
+      expect(d.text).not.toMatch(/vip_trial|fn_vip_entitlement_report|fn_my_vip_entitlement/i);
+      const attached = readFileSync(join(MIGRATIONS, d.file), 'utf8').match(
+        /CREATE TRIGGER[^;]*fn_player_notes_enforce_allowance\(\)/g
+      );
+      expect(attached).toHaveLength(1);
+      expect(attached![0]).toMatch(/BEFORE INSERT ON public\.player_notes\b/);
+    }
+    expect(triggers.filter((d) => !notes.includes(d)).map((d) => `${d.file}: ${d.name}`)).toEqual(
+      []
+    );
   });
 });
