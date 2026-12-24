@@ -80,6 +80,22 @@ describe('a cleared emergency freeze leaves no alert open', () => {
     expect(sql).toMatch(/^-- @probe-for: public\.fn_sp_digest_promo_chips$/m);
   });
 
+  it('declares what each of the three functions is after it, and checks it before commit', () => {
+    const at = sql.indexOf('DO $post$');
+    const post = sql.slice(at, sql.indexOf('END $post$;', at));
+    expect(at).toBeGreaterThan(sql.indexOf('END $probe$;'));
+    for (const pin of [
+      "('public.fn_ca_emergency_money_freeze_clear(text)', '7ee1a71a983bdb6b67b31d979d54b4cf')",
+      "('public.fn_ca_signup_bonus(uuid)', 'ce11c525a88d1ea98c695774d4b476b7')",
+      "('public.fn_sp_digest_promo_chips(date)', 'd110535d8815e3d236730620cb14d569')",
+    ]) {
+      expect(post).toContain(pin);
+    }
+    expect(post).toContain(
+      'md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post'
+    );
+  });
+
   it('keeps who may clear, the reason rule, the second factor and the notice', () => {
     for (const clause of [
       'IF NOT public.fn_caller_session_is_live() THEN',
