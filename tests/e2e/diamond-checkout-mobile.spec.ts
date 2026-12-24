@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { diamondPackCardsFixture } from './helpers/diamond-pack-cards-fixture.mjs';
 
 const checkoutCss = readFileSync('src/components/vip/DiamondTopUpModal.css', 'utf8');
 
@@ -102,3 +103,213 @@ test.describe('mobile Diamond Store', () => {
     await expect(page.locator('.diamond-modal__trust')).toBeVisible();
   });
 });
+
+/**
+ * The words on a pack card stay on the black plate. Until 2026-12-23 the art and the copy shared one
+ * row of the square shell, which left the copy about 60px on a phone, so "Diamonds" and the bonus ran
+ * over the metal frame and the blue gem. Measured on the real components, by the text itself.
+ */
+const LADDER: Array<[string, number, number]> = [
+  ['micro', 100, 1],
+  ['small', 500, 5],
+  ['medium', 1000, 10],
+  ['standard', 2500, 25],
+  ['large', 5000, 50],
+  ['value', 10000, 100],
+  ['premium', 25000, 250],
+  ['whale', 50000, 500],
+];
+const packsFor = (bonusLabel: string | undefined, bonus: (diamonds: number) => number) =>
+  LADDER.map(([id, diamonds, priceUsd]) => ({
+    id,
+    name: id[0].toUpperCase() + id.slice(1),
+    diamonds,
+    bonus: bonus(diamonds),
+    bonusLabel,
+    priceUsd,
+    priceCents: priceUsd * 100,
+    popular: id === 'standard',
+    cardCheckoutReady: true,
+    diamondCheckoutReady: false,
+  }));
+const BUYERS = {
+  'first purchase': packsFor('First Pack', (d) => (d === 50000 ? 5000 : Math.min(d, 2500))),
+  VIP: packsFor('+10% VIP', (d) => d / 10),
+  // The longest amount with the longest bonus line, on every card.
+  'longest values': packsFor('First Pack', () => 5000).map((p) => ({ ...p, diamonds: 50000 })),
+};
+const PLAN = (planKey: string, priceUsd: number) => ({
+  id: `vip-${planKey}`,
+  planKey,
+  checkoutPlan: `vip-${planKey}`,
+  cardCheckoutReady: true,
+  diamondCheckoutReady: false,
+  name: `${planKey} VIP`,
+  period: 'Per Term',
+  priceUsd,
+  priceDiamonds: priceUsd * 100,
+  features: ['VIP'],
+});
+
+async function openPackCards(page: Page, view: 'top-up' | 'vault', buyer: keyof typeof BUYERS) {
+  page.on('pageerror', (error) => {
+    throw error;
+  });
+  const fixture = await diamondPackCardsFixture();
+  await page.route('**/*', async (route) => {
+    const { hostname, pathname } = new URL(route.request().url());
+    if (hostname !== 'club-arena.test') return route.abort();
+    if (pathname.startsWith('/assets/') || pathname.startsWith('/images/'))
+      return route.fulfill({ path: resolve('public', `.${pathname}`) });
+    if (pathname === '/api/club-arena/store-catalog')
+      return route.fulfill({
+        json: {
+          success: true,
+          warnings: [],
+          diamondCatalogSource: 'database',
+          chipPackages: [],
+          diamondsPerDollar: 100,
+          diamondPackages: BUYERS[buyer],
+          vipPlans: [PLAN('monthly', 20), PLAN('yearly', 200), PLAN('lifetime', 500)],
+          shopCategories: [
+            { name: 'Time Banks', grantType: 'time_bank', grantUnit: 'uses', secondsPerUse: 20 },
+            { name: 'Throwables', grantType: 'throwable', grantUnit: 'throws' },
+          ],
+        },
+      });
+    return route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0"><div id="root"></div>',
+    });
+  });
+  await page.goto('http://club-arena.test/');
+  await page.addStyleTag({ content: fixture.css });
+  await page.evaluate((cards) => Object.assign(window, { fixtureCards: cards }), {
+    view,
+    packs: BUYERS[buyer],
+  });
+  await page.addScriptTag({ content: fixture.javascript });
+  await page.waitForLoadState('networkidle');
+}
+
+/** Every rendered line of the pack copy, against the flat black plate of the shell raster (1105 x 1133). */
+const strayCopy = (page: Page) =>
+  page.evaluate(() => {
+    const stray: string[] = [];
+    const cards = [...document.querySelectorAll('.diamond-package')];
+    for (const card of cards) {
+      const shell = [card, ...card.querySelectorAll('*')].find((node) =>
+        getComputedStyle(node).backgroundImage.includes('club-utility-shell')
+      )!;
+      const box = shell.getBoundingClientRect();
+      const badge = card.querySelector('.diamond-package__badge')?.getBoundingClientRect();
+      const art = card.querySelector('.diamond-package__art')!.getBoundingClientRect();
+      if (badge && badge.bottom > art.top + 1) stray.push(`the badge covers the art`);
+      const plate = {
+        left: box.left + (box.width * 200) / 1105,
+        right: box.left + (box.width * 905) / 1105,
+        top: box.top + (box.height * 193) / 1133,
+        bottom: box.top + (box.height * 907) / 1133,
+      };
+      for (const copy of card.querySelectorAll(
+        '.diamond-package__diamonds, .diamond-package__bonus'
+      )) {
+        const size = parseFloat(getComputedStyle(copy).fontSize);
+        const range = document.createRange();
+        range.selectNodeContents(copy);
+        for (const line of range.getClientRects())
+          if (
+            line.left < plate.left - 0.5 ||
+            line.right > plate.right + 0.5 ||
+            line.top < plate.top - 0.5 ||
+            line.bottom > plate.bottom + 0.5
+          )
+            stray.push(
+              `${copy.textContent}: ${[line.left - plate.left, plate.right - line.right, line.top - plate.top, plate.bottom - line.bottom].map((n) => n.toFixed(1)).join(' ')}`
+            );
+        if (size < 12) stray.push(`${copy.textContent}: ${size}px`);
+        for (let node: Element | null = copy; node && node !== card; node = node.parentElement)
+          if (
+            node.scrollWidth > node.clientWidth + 1 &&
+            getComputedStyle(node).display !== 'inline'
+          )
+            stray.push(`${copy.textContent}: cut off`);
+      }
+    }
+    return { cards: cards.length, stray };
+  });
+
+for (const [width, height] of [
+  [360, 740],
+  [390, 844],
+  [430, 932],
+  [1280, 900],
+])
+  for (const buyer of Object.keys(BUYERS) as Array<keyof typeof BUYERS>)
+    test(`top-up pack copy stays on the black plate at ${width}px: ${buyer}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openPackCards(page, 'top-up', buyer);
+      await expect(page.locator('.diamond-package__bonus')).toHaveCount(8);
+      expect(await strayCopy(page)).toEqual({ cards: 8, stray: [] });
+    });
+
+for (const [width, height] of [
+  [360, 740],
+  [390, 844],
+  [430, 932],
+  [1280, 900],
+])
+  for (const buyer of Object.keys(BUYERS) as Array<keyof typeof BUYERS>)
+    test(`Diamond Vault pack copy and badges keep their own space at ${width}px: ${buyer}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openPackCards(page, 'vault', buyer);
+      await expect(page.locator('[class*=bonusBadge]')).toHaveCount(8);
+      const stray = await page.evaluate(() => {
+        const found: string[] = [];
+        const lines = (node: Element) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return [...range.getClientRects()];
+        };
+        for (const badge of document.querySelectorAll('[class*=bonusBadge]')) {
+          const card = badge.closest('button')!;
+          const box = card.getBoundingClientRect();
+          const plate = badge.getBoundingClientRect();
+          const label = `${card.textContent}`;
+          if (parseFloat(getComputedStyle(badge).fontSize) < 12) found.push(`${label}: badge type`);
+          // The badge raster's chamfered chrome takes 7% at each end.
+          for (const line of lines(badge))
+            if (
+              line.left < plate.left + plate.width * 0.07 ||
+              line.right > plate.right - plate.width * 0.07 ||
+              line.top < plate.top ||
+              line.bottom > plate.bottom
+            )
+              found.push(`${label}: badge copy leaves its plate`);
+          const others = [
+            ...card.querySelectorAll(
+              '[class*=popularBadge], [class*=pkgLabel], [class*=pkgAmount]'
+            ),
+          ].flatMap((node) =>
+            node.className.includes('popularBadge') ? [node.getBoundingClientRect()] : lines(node)
+          );
+          for (const other of others)
+            if (
+              other.left < plate.right &&
+              other.right > plate.left &&
+              other.top < plate.bottom &&
+              other.bottom > plate.top
+            )
+              found.push(`${label}: badge covers other copy`);
+          // The side rails of the card's shell are 5% wide.
+          for (const node of card.querySelectorAll('[class*=pkgAmount], [class*=pkgSub]'))
+            for (const line of lines(node))
+              if (line.right > box.right - box.width * 0.05)
+                found.push(`${label}: copy on the rail`);
+        }
+        return found;
+      });
+      expect(stray).toEqual([]);
+    });
