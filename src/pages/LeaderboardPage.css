@@ -1590,6 +1590,13 @@
 
 /* ── TOURNAMENT STATS VIEW ── */
 
+/* A virtual list adds up the height of each item's own box. A row's margin
+   escapes a plain box, so fifty rows came up 400px short and the last ones were
+   drawn over the controls underneath. This keeps the margin inside the item. */
+.leaderboard-page [data-item-index] {
+  display: flow-root;
+}
+
 .leaderboard-page .tournament-stats-scroll {
   min-width: 0;
   display: grid;
