@@ -16,7 +16,8 @@
 --                    people and 15 percent of the day's reporters.
 -- Run read-only over production for Dec 13 to 24: quiet on Dec 23; Dec 15 (a
 -- failed entries read), 19, 20, 21 and 24 (the Terms lock-out) each name their
--- fault. 25 to 76 ms a day. No table is written and no other rule changes.
+-- fault. 25 to 76 ms a day. No other rule changes; one reliability class row is added for
+-- the new name.
 --
 -- @replaces-md5: public.fn_sp_digest_attention(date,jsonb)=c6959ed204cd1310cc5a029a8a8db0f1
 -- @live-proof: position('THE_ERROR_RULE_ASKS_PER_PERSON_20261224' in pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure)) > 0
@@ -99,6 +100,13 @@ BEGIN
   END IF;
 $new$ || substr(v_def, v_end + length(v_to));
 END $edit$;
+
+-- The new rule is a client health warning, as error_spike is.
+INSERT INTO smarter_private.reliability_alert_classes
+  (priority, source_pattern, alertname_pattern, severity_pattern, incident_class, default_severity, escalate_immediately, is_incident, note)
+SELECT 150, '%', 'DailyDigest.error_new_fault', '%', 'client_health', 'warning', false, true,
+       'fn_sp_digest_attention: one named client error newly reaches many people (20261224221525)'
+ WHERE NOT EXISTS (SELECT 1 FROM smarter_private.reliability_alert_classes WHERE alertname_pattern = 'DailyDigest.error_new_fault');
 
 DO $probe$
 DECLARE v_res jsonb;
