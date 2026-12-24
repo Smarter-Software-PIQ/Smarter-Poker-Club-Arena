@@ -1,0 +1,3 @@
+# server/src/engine/aSatelliteShortStackAllInIsPricedOnSeatProbability.law.test.ts
+
+With `satelliteShortStackAllInIsPricedOnSeatProbability` on (default OFF; No Limit Hold'em satellites after entry closes), a call of an all-in, a first-in jam, a re-shove or an all-in 3-bet that gives fewer seats than the fold is folded, and nothing is added. The law holds the chance of a seat to an independent solution and to the real results committed beside its fit, moves every input the price needs, keeps the all-ins of a stack that has no seat by folding, and holds the under-3-big-blind ruling, the scope, one answer on every seed and a cost of at most 1.5x.
