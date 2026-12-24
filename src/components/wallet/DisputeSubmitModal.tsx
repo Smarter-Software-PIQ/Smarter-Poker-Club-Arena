@@ -148,7 +148,11 @@ export default function DisputeSubmitModal({
       aria-label="Submit A Dispute"
       aria-labelledby="dispute-title"
     >
-      <div ref={dialogRef} className={styles.modal} onClick={(event) => event.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className={`${styles.modal} sc-held`}
+        onClick={(event) => event.stopPropagation()}
+      >
         <SpadeConsole
           title="Submit A Dispute"
           titleId="dispute-title"
