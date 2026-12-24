@@ -5895,6 +5895,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         } else if (this.running) {
           this.killForRestart('retained_original_start_unproven');
         }
+      } else if (!handStarted && this.running && unstartedCause === 'prepared_original_refused') {
+        // Another write of this table is still out, so the refused hand cannot
+        // be released here, and nothing later would: a table that kept it is
+        // never between hands again. A successor generation rebuilds it now
+        // instead of the pause reaper ten minutes later (alert 463456).
+        this.killForRestart('retained_original_start_unproven');
       }
       // A reserved number abandoned before start is not a completed boundary.
       // Keep parked banks bound to the last real hand, including every pause

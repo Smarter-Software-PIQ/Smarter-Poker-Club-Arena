@@ -3844,6 +3844,10 @@ export abstract class ServerTableEngineBase {
       this.refusedOriginalsInARow = (this.refusedOriginalsInARow ?? 0) + 1;
       if (this.refusedOriginalsInARow >= ServerTableEngineBase.MAX_REFUSED_ORIGINALS) return false;
     }
+    // The refusal answered the save: its statement rolled back, so no save is
+    // still unconfirmed. Left set, this mark reads as a write in flight and
+    // dealHand's finally skips the release (alert 463456, 2026-12-24).
+    this.preparedOriginalRetentionUnconfirmed = false;
     this.retainedPreparedOriginalController = controller;
     return true;
   }
