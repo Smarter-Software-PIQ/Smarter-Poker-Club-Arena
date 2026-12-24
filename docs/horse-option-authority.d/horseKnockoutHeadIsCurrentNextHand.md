@@ -41,3 +41,7 @@ Not graded. Bars B0 to B5 (BARS-B.md): flag-off 0 differences; the head equals t
 ## Tests
 
 `server/src/services/aKnockoutIsOnTheWinnersHeadAtTheNextDecision.law.test.ts` and `server/src/engine/aKnockoutHeadThatIsCurrentIsFast.law.test.ts` (the decision equals the one made on a ledger that already held the head; cost).
+
+## Off Status
+
+- Off status: needs a test. Its one grade (bars BARS-B.md of lane evfix25) runs on hands dealt from the first midnight after its release; the lane lead books the date.
