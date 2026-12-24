@@ -56,7 +56,7 @@ const CASHIER_SURFACES: ReadonlyArray<{
   {
     tsx: 'src/components/wallet/CashoutRequestModal.tsx',
     css: 'src/components/wallet/CashoutRequestModal.css',
-    consoles: 1,
+    consoles: 0, // a #SmarterDesign page since 2026-12-24, see tests/request-cashout-is-a-page.law.test.ts
   },
   {
     tsx: 'src/components/wallet/ChipMintModal.tsx',
