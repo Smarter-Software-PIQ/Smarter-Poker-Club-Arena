@@ -284,6 +284,33 @@ describe('the streak rules', () => {
     ).toBe('Error: expect(locator).toBeVisible() failed');
     expect(firstErrorLine('##[error]Process completed with exit code 1.')).toBeNull();
   });
+  it('never names a remote branch that checkout listed, or a line of another step', () => {
+    // The shape of runs 49631576362 and 50203032708 (alerts 457086 and 458032).
+    const branch =
+      '2026-12-18T01:40:00.1000000Z  * [new branch]            agent/x/manual-ddl-refused -> origin/agent/x/manual-ddl-refused';
+    const step = (from: string, to: string) => ({
+      started_at: `2026-12-18T01:43:${from}Z`,
+      completed_at: `2026-12-18T01:43:${to}Z`,
+    });
+    const refused =
+      '2026-12-18T01:43:26.4000000Z Club Create Capacity Refused: 100,000 Chips Available; 300,000 Required';
+    const log = [
+      branch,
+      '2026-12-18T01:41:00.0000000Z an earlier step printed Error: not this one',
+      '2026-12-18T01:43:25.9000000Z ##[group]Run node scripts/ci/check-club-create-capacity.mjs',
+      '2026-12-18T01:43:25.9000001Z \u001b[36;1m# A NEWER PUBLISH IS NOT A FAILED CERTIFICATE\u001b[0m',
+      refused,
+      '2026-12-18T01:43:26.5622478Z ##[error]Process completed with exit code 1.',
+    ].join('\n');
+    expect(firstErrorLine(log, [step('25', '26')])).toBe(refused.slice(29));
+    expect(firstErrorLine(branch)).toBeNull();
+    expect(
+      firstErrorLine(
+        `${branch}\n2026-12-18T01:43:30.0000000Z [production-e2e-account] FAILED: canceling statement due to statement timeout`,
+        [step('27', '30')]
+      )
+    ).toBe('[production-e2e-account] FAILED: canceling statement due to statement timeout');
+  });
 });
 
 /* 2026-11-25: Club Create Certification runs 45346014580 and 45499309914

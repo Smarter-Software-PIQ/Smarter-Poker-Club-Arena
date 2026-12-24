@@ -8,8 +8,11 @@
  * an exclusive lock must carry `-- @lifecycle-exclusive-lock: <reason>`.
  */
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  CLUBS_HOT_ROW_LOCK_CHECKED_FROM,
   EXTENDED_HOT_ROW_LOCK_CHECKED_FROM,
   EXTENDED_HOT_TABLES,
   checkMigrationsDir,
@@ -92,6 +95,39 @@ describe('no new hot-row lock upgrades on public.tables, table_seats, or profile
     expect(EXTENDED_HOT_ROW_LOCK_CHECKED_FROM).toBe('20261222000000');
     expect(isExtendedHotRowLockChecked('20261221235959_prior.sql')).toBe(false);
     expect(isExtendedHotRowLockChecked('20261222000000_new.sql')).toBe(true);
+  });
+
+  /*
+   * 2026-12-24 04:13Z: a one-off payment script took FOR UPDATE on club rows.
+   * Every hand save in those clubs waited on it; two hands were refused as
+   * deadlocks and their tables rebuilt (alerts 463471 to 463476).
+   */
+  it('refuses FOR UPDATE on a club row, inside a DO block too, from 20261224000000', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hot-row-'));
+    const script = (lock: string) =>
+      [
+        'DO $settle$',
+        'BEGIN',
+        `  PERFORM 1 FROM public.clubs WHERE id = v_club ${lock};`,
+        'END $settle$;',
+      ].join('\n');
+    try {
+      writeFileSync(join(dir, '20261223235959_before.sql'), script('FOR UPDATE'));
+      writeFileSync(join(dir, '20261224000000_payment.sql'), script('FOR UPDATE'));
+      writeFileSync(join(dir, '20261224000001_payment.sql'), script('FOR NO KEY UPDATE'));
+      expect(CLUBS_HOT_ROW_LOCK_CHECKED_FROM).toBe('20261224000000');
+      expect(checkMigrationsDir(dir).violations).toEqual([
+        {
+          file: 'supabase/migrations/20261224000000_payment.sql',
+          line: 3,
+          table: 'clubs',
+          lockMode: 'FOR UPDATE',
+          snippet: 'PERFORM 1 FROM public.clubs WHERE id = v_club FOR UPDATE;',
+        },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('all current migrations pass checkMigrationsDir', () => {

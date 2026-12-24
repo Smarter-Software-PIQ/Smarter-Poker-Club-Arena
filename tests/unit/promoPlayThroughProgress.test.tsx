@@ -188,7 +188,7 @@ it('keeps all explanations behind the tappable question mark and retains only th
   expect(
     document
       .getElementById(help.getAttribute('aria-controls')!)
-      ?.contains(screen.getByText(/Pay Four Times To Cash Out The Free Chips Too/))
+      ?.contains(screen.getByText(/Pay Four Times All Promo Chips Received In Fees/))
   ).toBe(true);
   expect(
     Array.from(view.container.querySelector('section')!.children)
