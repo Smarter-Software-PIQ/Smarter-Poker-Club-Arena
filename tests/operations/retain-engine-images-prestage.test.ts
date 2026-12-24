@@ -1538,12 +1538,15 @@ describe('retain-engine-images.sh prunes stale club-arena-prestage:* tags safely
           },
         });
         expect(resRo.status, `stdout=${resRo.stdout}\nstderr=${resRo.stderr}`).toBe(0);
-        expect(resRo.stderr).toContain(
-          `[retain-engine-images] WARN: skipping systemd unit hygiene: ${roUnitDir} is not writable`
-        );
-        expect(resRo.stderr).toContain(
-          `[retain-engine-images] WARN: skipping journald retention drop-in: ${roJournaldDir} is not writable`
-        );
+        // Root writes through 0555, so there is no refusal for it to report.
+        if (process.getuid?.() !== 0) {
+          expect(resRo.stderr).toContain(
+            `[retain-engine-images] WARN: skipping systemd unit hygiene: ${roUnitDir} is not writable`
+          );
+          expect(resRo.stderr).toContain(
+            `[retain-engine-images] WARN: skipping journald retention drop-in: ${roJournaldDir} is not writable`
+          );
+        }
       } finally {
         chmodSync(roUnitDir, 0o755);
         chmodSync(roJournaldDir, 0o755);

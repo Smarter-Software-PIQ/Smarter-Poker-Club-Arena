@@ -154,9 +154,18 @@ export const LIGHTNING_IDLE_DEADLINE_MARGIN_MS = 50;
 export const LIGHTNING_FORM_AA_INTERVAL_MS = 5_000;
 /** A pass the database skipped (another pass held the Cluster) is asked again this soon. */
 export const LIGHTNING_BUSY_RETRY_MS = 150;
+/**
+ * When `fn_lightning_match_and_form` authoritatively reports fewer than 2 total
+ * pool sessions in `states` (`legal_count < 2`, `formed === 0`, 0 hands in flight,
+ * `< 2` connected room sockets), pace idle background polls to 5s instead of 1s.
+ * Any arrival (`admit()`) or release (`wake()`) wakes immediately within 0-250ms.
+ */
+export const LIGHTNING_UNDERPOPULATED_IDLE_PASS_MS = 5_000;
 /** Released players are remembered this long at most (a stale entry only costs one early pass). */
 const LIGHTNING_IDLE_TRACK_MS = 60_000;
 const LIGHTNING_IDLE_TRACK_MAX = 2_000;
+/** Prune known pool players unseen in connected presence or formed hands after 10 minutes. */
+export const LIGHTNING_KNOWN_POOL_PLAYER_TTL_MS = 10 * 60_000;
 /**
  * LIGHTNING PHASE 13: why a worker is not forming. `pending_off` is the
  * automatic reversion, `switched_off` Lightning disabled on a live Cluster,
@@ -251,8 +260,9 @@ export class LightningClusterWorker {
   private inFlight: Promise<LightningWorkerPassResult> | null = null;
   /** Epoch ms before which p_player_platforms is not sent (the old signature refused it). */
   private platformsRetryAtMs = 0;
-  /** Who the last validated diagnosis named: the presence feed's memory of the pool. */
+  /** Who the last validated diagnosis or live form pass named: bounded presence memory of the pool. */
   private knownPoolPlayers: string[] = [];
+  private readonly knownPoolPlayersLastSeen = new Map<string, number>();
   private lastSummaryKey: string | null = null;
   private lastSummaryLogAtMs = 0;
   private readonly failureLog = new RateLimitedLog(LIGHTNING_FAILURE_LOG_INTERVAL_MS, 16);
@@ -285,6 +295,8 @@ export class LightningClusterWorker {
   private lastPassBusy = false;
   /** The last forming pass held somebody for their multi-table limit (MULTI_TABLE_LIMIT). */
   private multiTableHeld = false;
+  /** The last forming pass proved `< 2` pool sessions in DB + `< 2` connected room sockets + 0 hands in flight. */
+  private lastPassUnderpopulated = false;
   /** Freed players not yet seen in a formed hand: their idle moment (process clock). */
   private readonly idleSince = new Map<string, number>();
   /** Form-mode A/A read in flight (one at a time), when it started, and its state. */
@@ -391,6 +403,7 @@ export class LightningClusterWorker {
     const was = this.hold;
     this.hold = next;
     this.lastDrainLogAtMs = 0;
+    this.lastPassUnderpopulated = false;
     if (next === 'pending_off' || (next === null && was === 'pending_off')) {
       this.logger.log(
         next
@@ -513,6 +526,7 @@ export class LightningClusterWorker {
 
   /** The next pass within LIGHTNING_ADMISSION_COALESCE_MS, never later than it would have run. */
   private passSoon(): boolean {
+    this.lastPassUnderpopulated = false;
     if (!this.running || this.stopped || this.config.workerMode !== 'form') return false;
     if (this.isDraining) return false;
     if (this.inFlight) {
@@ -535,6 +549,13 @@ export class LightningClusterWorker {
     const interval = this.config.passIntervalMs;
     if (this.config.workerMode !== 'form' || this.isDraining) return interval;
     if (this.lastPassBusy) return Math.min(interval, LIGHTNING_BUSY_RETRY_MS);
+    if (
+      this.lastPassUnderpopulated &&
+      this.idleSince.size === 0 &&
+      !(this.config.shadow?.enabled === true)
+    ) {
+      return Math.max(interval, LIGHTNING_UNDERPOPULATED_IDLE_PASS_MS);
+    }
     const nowMs = Date.now();
     // The earliest deadline still ahead: one already behind us was asked about
     // by the pass that just ran (and released sizing for the whole pool).
@@ -571,6 +592,7 @@ export class LightningClusterWorker {
    * The freed player (when named) is remembered for the idle-deadline pass.
    */
   wake(playerId?: string): void {
+    this.lastPassUnderpopulated = false;
     if (playerId) this.noteIdle(playerId);
     if (!this.running || this.stopped || this.config.workerMode !== 'form') return;
     // A draining (or held) Cluster forms nothing, so a freed player is no reason to run.
@@ -626,7 +648,10 @@ export class LightningClusterWorker {
     let platforms: Record<string, LightningDevicePlatform>;
     let snap: LightningPresenceSnapshot;
     try {
+      const pruneNowMs = this.now().getTime();
+      this.pruneKnownPoolPlayers(pruneNowMs);
       snap = this.deps.presence.snapshot(this.clusterId, this.knownPoolPlayers);
+      this.rememberKnownPoolPlayers(snap.connected, pruneNowMs);
       disconnected = snap.pDisconnected;
       platforms = snap.platforms ?? {};
     } catch (err) {
@@ -800,6 +825,7 @@ export class LightningClusterWorker {
 
   /** One forming pass: match_and_form, then a host per formed hand. */
   private async formPass(): Promise<LightningWorkerPassResult> {
+    this.lastPassUnderpopulated = false;
     if (this.frozen()) return { outcome: 'frozen' };
     const backoffUntil = this.deps.formBackoffUntil?.() ?? 0;
     if (backoffUntil > this.now().getTime())
@@ -822,7 +848,10 @@ export class LightningClusterWorker {
     let platforms: Record<string, LightningDevicePlatform>;
     let snap: LightningPresenceSnapshot;
     try {
+      const pruneNowMs = this.now().getTime();
+      this.pruneKnownPoolPlayers(pruneNowMs);
       snap = this.deps.presence.snapshot(this.clusterId, this.knownPoolPlayers);
+      this.rememberKnownPoolPlayers(snap.connected, pruneNowMs);
       disconnected = snap.pDisconnected;
       platforms = snap.platforms ?? {};
     } catch (err) {
@@ -932,8 +961,7 @@ export class LightningClusterWorker {
             )
           : [],
       });
-      for (const p of players)
-        if (!this.knownPoolPlayers.includes(p)) this.knownPoolPlayers.push(p);
+      this.rememberKnownPoolPlayers(players, formedAtMs);
       this.deps.startHand!({
         clusterId: this.clusterId,
         instanceId: h.instance_id,
@@ -970,11 +998,54 @@ export class LightningClusterWorker {
       this.deps.onClusterFrozen?.(this.clusterId);
       return { outcome: 'frozen', reason: 'formation_invariant_failed', formed: started };
     }
+    this.pruneKnownPoolPlayers(formedAtMs);
     const saturated =
       started > 0 && SATURATED_STOP_REASONS.has(String(result.stopped_reason ?? ''));
+    if (
+      result.states !== null &&
+      typeof result.states === 'object' &&
+      !Array.isArray(result.states)
+    ) {
+      const poolPlayers = Object.values(result.states as Record<string, unknown>).reduce<number>(
+        (sum, val) =>
+          sum + (typeof val === 'number' && Number.isFinite(val) ? val : Number(val) || 0),
+        0
+      );
+      this.lastPassUnderpopulated =
+        started === 0 &&
+        !saturated &&
+        !this.multiTableHeld &&
+        Number(result.legal_count ?? 0) < 2 &&
+        poolPlayers < 2 &&
+        snap.connected.length < 2 &&
+        Number(this.deps.handsInFlight?.() ?? 0) === 0;
+    }
     return saturated
       ? { outcome: 'formed', formed: started, saturated: true }
       : { outcome: 'formed', formed: started };
+  }
+
+  private rememberKnownPoolPlayers(playerIds: readonly string[], nowMs: number): void {
+    let added = false;
+    for (const p of playerIds) {
+      if (!this.knownPoolPlayersLastSeen.has(p)) added = true;
+      this.knownPoolPlayersLastSeen.set(p, nowMs);
+    }
+    if (added) this.knownPoolPlayers = [...this.knownPoolPlayersLastSeen.keys()];
+  }
+
+  private pruneKnownPoolPlayers(nowMs: number): void {
+    if (this.knownPoolPlayersLastSeen.size === 0 && this.knownPoolPlayers.length > 0) {
+      for (const p of this.knownPoolPlayers) this.knownPoolPlayersLastSeen.set(p, nowMs);
+    }
+    let removed = false;
+    for (const [p, lastSeen] of this.knownPoolPlayersLastSeen) {
+      if (nowMs - lastSeen > LIGHTNING_KNOWN_POOL_PLAYER_TTL_MS) {
+        this.knownPoolPlayersLastSeen.delete(p);
+        removed = true;
+      }
+    }
+    if (removed) this.knownPoolPlayers = [...this.knownPoolPlayersLastSeen.keys()];
   }
 
   private nowMs(): number {

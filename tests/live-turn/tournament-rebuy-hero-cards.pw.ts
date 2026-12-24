@@ -913,12 +913,14 @@ test('a bust whose rebuy window has closed opens no offer and shows no cards', a
   }
 });
 
-/* Dan 2026-12-21: "the hero's cards should not appear to them until after the
-   card dealing animation is completed." A regular table, every painted frame
-   recorded, in each order the engine's frames can arrive. The hero is first to
-   act and the turn lands mid-deal: that is what used to show the hand early. */
+/* Dan 2026-12-23 (reversing 2026-12-21): "REMOVE THE DELAY THAT EXISTS WHEN
+   THE CARDS ARE BEING 'DEALT', CARDS ARE WAITING TO SHOW UNTIL THE ANIMATION
+   IS COMPLETED, REMOVE THAT DELAY AND SHOW THEM RIGHT AWAY LIKE IT USED TO BE
+   PLEASE." Verify on a regular table in every arrival order that the hero's
+   cards appear immediately without waiting for the deal animation to finish,
+   while the ghostly deal flight still plays. */
 for (const order of ['start first', 'snapshot first', 'cards first'] as const) {
-  test(`no painted frame shows the hero's hand before the deal completes (${order})`, async ({
+  test(`the hero's hand appears right away without waiting for the deal to complete (${order})`, async ({
     page,
   }) => {
     test.skip(EXPECT_DEFECT, 'a different defect');
@@ -968,19 +970,20 @@ for (const order of ['start first', 'snapshot first', 'cards first'] as const) {
       const last = frames.map((f) => f.deal).lastIndexOf(true);
       expect(first, 'the deal was played').toBeGreaterThanOrEqual(0);
       expect(last - first, 'for more than an instant').toBeGreaterThan(5);
-      const early = frames.slice(0, last + 1);
-      expect(early.filter((f) => f.hand.length)).toEqual([]);
-      expect(early.filter((f) => f.act)).toEqual([]);
-      expect(Math.max(...early.map((f) => f.ghost)), 'dealt cards stay ghostly').toBeLessThan(0.4);
-      // The locators above can see the buttons before the recorder's next frame does.
+      const duringDeal = frames.slice(first, last + 1);
+      expect(
+        duringDeal.some((f) => f.hand.length === 2),
+        'hero cards are visible without waiting for the deal animation to finish'
+      ).toBe(true);
+      expect(Math.max(...duringDeal.map((f) => f.ghost)), 'dealt cards stay ghostly').toBeLessThan(
+        0.4
+      );
       await expect
         .poll(() =>
-          page.evaluate(
-            (from) =>
-              (window as any).dealFrames
-                .slice(from)
-                .some((f: { hand: string[]; act: boolean }) => f.hand.length === 2 && f.act),
-            last + 1
+          page.evaluate(() =>
+            (window as any).dealFrames.some(
+              (f: { hand: string[]; act: boolean }) => f.hand.length === 2 && f.act
+            )
           )
         )
         .toBe(true);

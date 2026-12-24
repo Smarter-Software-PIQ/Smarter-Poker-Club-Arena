@@ -6423,7 +6423,14 @@ html.reduced-effects .table-page .seat__info,
   }
 
   .table-page.table-page--desktop-stage .table-brand__line {
-    font-size: min(1.25rem, calc(0.92rem * var(--sp-dt-scale, 1)));
+    font-size: min(1.05rem, calc(0.8rem * var(--sp-dt-scale, 1)));
+    line-height: 1.15;
+  }
+
+  /* Keep the felt watermark compact on scaled desktop laptops so the rules
+     subtitle does not collide with pot chips or hero's avatar/fold badge. */
+  .table-page.table-page--desktop-stage .table-brand__line--rules {
+    display: none;
   }
 
   .table-page.table-page--desktop-stage .lth--hud .lth__hud-label {

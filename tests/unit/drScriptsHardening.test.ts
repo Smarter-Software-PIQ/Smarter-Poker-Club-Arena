@@ -36,6 +36,19 @@ async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<bo
   return predicate();
 }
 
+/**
+ * The pid a stub wrote. `echo $$ > file` creates the file before it writes the
+ * number, so a file that exists can still be empty. Number('') is 0, and signal
+ * 0 to pid 0 asks about our own process group, which is always alive: the test
+ * then waited five seconds for itself to die and stopped the client publish
+ * (2026-12-23, run for 3a383c167b).
+ */
+async function writtenPid(file: string, detail: () => string): Promise<number> {
+  const read = () => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+  expect(await waitFor(() => /^[1-9]\d*\n$/.test(read())), detail()).toBe(true);
+  return Number(read());
+}
+
 function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -215,9 +228,7 @@ describe('scripts/dr/backup-engine-secrets.sh hardening', () => {
         (resolveExit) => child.on('exit', (code, signal) => resolveExit({ code, signal }))
       );
 
-      expect(await waitFor(() => existsSync(pidFile), 10_000), stderr).toBe(true);
-      const sshPid = Number(readFileSync(pidFile, 'utf8').trim());
-      expect(sshPid).toBeGreaterThan(0);
+      const sshPid = await writtenPid(pidFile, () => stderr);
 
       child.kill('SIGTERM');
       const res = await exited;
@@ -229,6 +240,22 @@ describe('scripts/dr/backup-engine-secrets.sh hardening', () => {
     } finally {
       rmSync(fx.dir, { recursive: true, force: true });
       rmSync(tmpBase, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the pid a stub writes', () => {
+  it('is read only once the number is there, never as the empty file before it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dr-pid-test-'));
+    const file = join(dir, 'pid');
+    try {
+      writeFileSync(file, '');
+      const pid = writtenPid(file, () => 'never written');
+      await new Promise((r) => setTimeout(r, 100));
+      writeFileSync(file, '4242\n');
+      expect(await pid).toBe(4242);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
@@ -382,9 +409,7 @@ mod.export(${JSON.stringify(stub)}, dict(os.environ), Path(${JSON.stringify(outF
         (resolveExit) => child.on('exit', (code, signal) => resolveExit({ code, signal }))
       );
 
-      expect(await waitFor(() => existsSync(pidFile), 10_000), stderr).toBe(true);
-      const pgDumpPid = Number(readFileSync(pidFile, 'utf8').trim());
-      expect(pgDumpPid).toBeGreaterThan(0);
+      const pgDumpPid = await writtenPid(pidFile, () => stderr);
 
       child.kill('SIGTERM');
       const res = await exited;
@@ -423,8 +448,7 @@ mod._run_managed([${JSON.stringify(stub)}], timeout=60)
         (resolveExit) => child.on('exit', (code, signal) => resolveExit({ code, signal }))
       );
 
-      expect(await waitFor(() => existsSync(pidFile), 10_000), stderr).toBe(true);
-      const stubPid = Number(readFileSync(pidFile, 'utf8').trim());
+      const stubPid = await writtenPid(pidFile, () => stderr);
       child.kill('SIGTERM');
       const res = await exited;
       expect(res.code, stderr).toBe(143);

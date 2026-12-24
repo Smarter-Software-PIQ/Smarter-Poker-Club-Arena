@@ -16,8 +16,10 @@ import {
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { signUpDialog } from '../components/tournament/signUpDialog';
+import { showMaintenanceBreakDialog } from '../components/tournament/maintenanceBreakDialog';
 import { useToast } from '../components/common/Toast';
 import { reportError } from '../utils/errorReporter';
+import { freezeRefusalText, getEntryFreeze, readEntryFreeze } from './useEntryFreeze';
 import {
   markTournamentEntered,
   rememberTournamentLobby,
@@ -142,6 +144,14 @@ export function useTournamentRegistration(onHold?: () => void) {
       registeringRef.current = true;
       const signal = promptOwner.current?.signal;
 
+      if (getEntryFreeze().frozen) {
+        const displayName = t.startsWhenFull ? t.name : mttTitle(t.artworkTournament, t.name);
+        void readEntryFreeze();
+        showMaintenanceBreakDialog({ tournamentName: displayName });
+        registeringRef.current = false;
+        return;
+      }
+
       const isLateReg = t.is_late_registration ?? isLateStatus(t.status);
       if (!isLateReg) {
         const holdStatus = await readTournamentStartHoldStatus({ force: true });
@@ -177,11 +187,17 @@ export function useTournamentRegistration(onHold?: () => void) {
         reportError(e, 'useTournamentRegistration.findTournamentEntryTicket', {
           tournamentId: t.id,
         });
-        toast.error(
-          e instanceof Error
-            ? e.message
-            : 'Could Not Check For A Tournament Ticket. No Chips Were Charged.'
-        );
+        const frozen = await freezeRefusalText(e);
+        if (frozen) {
+          toast.warning(frozen);
+          const displayName = t.startsWhenFull ? t.name : mttTitle(t.artworkTournament, t.name);
+          showMaintenanceBreakDialog({ tournamentName: displayName });
+        } else
+          toast.error(
+            e instanceof Error
+              ? e.message
+              : 'Could Not Check For A Tournament Ticket. No Chips Were Charged.'
+          );
         registeringRef.current = false;
         return;
       }
@@ -447,7 +463,15 @@ export function useTournamentRegistration(onHold?: () => void) {
         }
       } catch (e) {
         reportError(e, 'useTournamentRegistration.register', { tournamentId: t.id });
-        toast.error(e instanceof Error ? e.message : 'Registration Failed, Please Try Again');
+        /* THE FROZEN DOOR SAYS WHEN IT OPENS, HERE TOO (BUG-8D358E96). A player
+           was told "Try Again In A Few Minutes" and tapped Late Register again
+           and again through one five-minute break. */
+        const frozen = await freezeRefusalText(e);
+        if (frozen) {
+          toast.warning(frozen);
+          showMaintenanceBreakDialog({ tournamentName: displayName });
+        } else
+          toast.error(e instanceof Error ? e.message : 'Registration Failed, Please Try Again');
       } finally {
         registeringRef.current = false;
         if (aliveRef.current) setIsRegistering(false);

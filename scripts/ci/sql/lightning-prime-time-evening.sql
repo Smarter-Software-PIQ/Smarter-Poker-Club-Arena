@@ -105,7 +105,7 @@ DECLARE
   v_ring integer; v_spec jsonb; v_on_spec integer; v_off_spec integer;
   v_th jsonb; v_dem jsonb; v_state jsonb; v_verdict jsonb; v_chk jsonb; v_entry jsonb;
   v_n integer; v_first uuid; v_limit integer; v_unpaced boolean; v_where text;
-  v_ramp time; v_has_unpaced boolean := to_regprocedure('public.fn_cash_horse_start_unpaced(uuid,uuid)') IS NOT NULL;
+  v_ramp time; v_eff_ends time; v_has_unpaced boolean := to_regprocedure('public.fn_cash_horse_start_unpaced(uuid,uuid)') IS NOT NULL;
   v_has_targets boolean := to_regprocedure('public.fn_lightning_prime_time_targets()') IS NOT NULL;
   v_rows integer := 0;
 BEGIN
@@ -275,11 +275,18 @@ BEGIN
       RAISE NOTICE 'pte|%|peak from %: pool target %', r.label, to_jsonb(r) ->> 'peak_starts_local', to_jsonb(r) ->> 'peak_target_players';
     END IF;
 
-    -- 5d. Overnight crossing (20261219193500): when ends_local < starts_local,
-    --     the game stays active and in_window after midnight until ends_local.
-    IF r.ends_local < r.starts_local THEN
-      v_where := r.label || ' at ' || (r.ends_local - interval '15 minutes')::text || ' (post-midnight in window)';
-      PERFORM pg_temp.pte_at(r.game_id, r.ends_local - interval '15 minutes');
+    -- 5d. Overnight crossing (20261219193500) + Fri/Sat weekend_ends_local (Wave 4):
+    --     compute the effective end matching fn_lightning_prime_time_state so the
+    --     rehearsal works identically on Fridays, Saturdays, and weekdays.
+    v_eff_ends := CASE
+      WHEN (to_jsonb(r) ->> 'weekend_ends_local') IS NOT NULL
+           AND extract(dow FROM (clock_timestamp() AT TIME ZONE r.tz)::date) IN (5, 6)
+      THEN (to_jsonb(r) ->> 'weekend_ends_local')::time
+      ELSE r.ends_local
+    END;
+    IF v_eff_ends < r.starts_local THEN
+      v_where := r.label || ' at ' || (v_eff_ends - interval '15 minutes')::text || ' (post-midnight in window)';
+      PERFORM pg_temp.pte_at(r.game_id, v_eff_ends - interval '15 minutes');
       v_state := public.fn_lightning_prime_time_state(r.game_id);
       PERFORM pg_temp.pte_expect(v_where, 'prime time active', v_state ->> 'active', 'true');
       PERFORM pg_temp.pte_expect(v_where, 'in window', v_state ->> 'in_window', 'true');
@@ -287,7 +294,7 @@ BEGIN
       v_chk := public.fn_lightning_prime_time_check();
       SELECT e INTO v_entry FROM jsonb_array_elements(v_chk) e WHERE e ->> 'game_id' = r.game_id::text;
       PERFORM pg_temp.pte_expect(v_where, 'floor check ok at floor', v_entry ->> 'ok', 'true');
-      RAISE NOTICE 'pte|%|post-midnight %: active, in_window, floor check ok', r.label, (r.ends_local - interval '15 minutes')::text;
+      RAISE NOTICE 'pte|%|post-midnight %: active, in_window, floor check ok', r.label, (v_eff_ends - interval '15 minutes')::text;
     END IF;
 
     -- 5c. The taper (20261219005135): taper_minutes after the window the game
@@ -295,21 +302,33 @@ BEGIN
     --     normal) but is still listed for the fleet with a target stepping down
     --     from target_players, and its tables stay off the Horse-only cap.
     IF coalesce((to_jsonb(r) ->> 'taper_minutes')::integer, 0) > 0 THEN
-      v_where := r.label || ' at ' || (r.ends_local + interval '30 seconds')::text || ' (the taper)';
-      PERFORM pg_temp.pte_at(r.game_id, r.ends_local + interval '30 seconds');
+      -- Re-check effective end for the taper's own simulated clock day (Fri/Sat overnight).
+      PERFORM pg_temp.pte_at(r.game_id, v_eff_ends + interval '30 seconds');
+      v_state := public.fn_lightning_prime_time_state(r.game_id);
+      IF coalesce((v_state ->> 'ends_local')::time, v_eff_ends) IS DISTINCT FROM v_eff_ends THEN
+        v_eff_ends := (v_state ->> 'ends_local')::time;
+        PERFORM pg_temp.pte_at(r.game_id, v_eff_ends + interval '30 seconds');
+      END IF;
+      v_where := r.label || ' at ' || (v_eff_ends + interval '30 seconds')::text || ' (the taper)';
       PERFORM pg_temp.pte_expect(v_where, 'prime time active', public.fn_lightning_prime_time_active(r.game_id)::text, 'false');
       PERFORM pg_temp.pte_expect(v_where, 'pool target', public.fn_lightning_prime_time_target(r.game_id)::text, r.target_players::text);
       PERFORM pg_temp.pte_expect(v_where, 'listed as a prime-time target',
         EXISTS (SELECT 1 FROM public.fn_lightning_prime_time_targets() t WHERE t.game_id = r.game_id)::text, 'true');
       PERFORM pg_temp.pte_expect(v_where, 'ON line', public.fn_cash_cluster_lightning_thresholds(r.game_id) ->> 'on', v_on_spec::text);
-      RAISE NOTICE 'pte|%|taper from %: listed, target %, not active', r.label, r.ends_local, r.target_players;
+      RAISE NOTICE 'pte|%|taper from %: listed, target %, not active', r.label, v_eff_ends, r.target_players;
     END IF;
 
     -- 6. After the window and its taper: back to normal.
-    v_where := r.label || ' at ' || (r.ends_local + make_interval(mins => coalesce((to_jsonb(r) ->> 'taper_minutes')::integer, 0))
+    v_where := r.label || ' at ' || (v_eff_ends + make_interval(mins => coalesce((to_jsonb(r) ->> 'taper_minutes')::integer, 0))
                                      + interval '30 seconds')::text || ' (after the window)';
-    PERFORM pg_temp.pte_at(r.game_id, r.ends_local + make_interval(mins => coalesce((to_jsonb(r) ->> 'taper_minutes')::integer, 0))
+    PERFORM pg_temp.pte_at(r.game_id, v_eff_ends + make_interval(mins => coalesce((to_jsonb(r) ->> 'taper_minutes')::integer, 0))
                                       + interval '30 seconds');
+    v_state := public.fn_lightning_prime_time_state(r.game_id);
+    IF coalesce((v_state ->> 'ends_local')::time, v_eff_ends) IS DISTINCT FROM v_eff_ends THEN
+      v_eff_ends := (v_state ->> 'ends_local')::time;
+      PERFORM pg_temp.pte_at(r.game_id, v_eff_ends + make_interval(mins => coalesce((to_jsonb(r) ->> 'taper_minutes')::integer, 0))
+                                        + interval '30 seconds');
+    END IF;
     PERFORM pg_temp.pte_expect(v_where, 'prime time active', public.fn_lightning_prime_time_active(r.game_id)::text, 'false');
     v_dem := public.fn_cash_cluster_human_demand(r.game_id);
     PERFORM pg_temp.pte_expect(v_where, 'demand', v_dem ->> 'demand', 'false');
@@ -324,7 +343,7 @@ BEGIN
       PERFORM pg_temp.pte_expect(v_where, 'listed as a prime-time target',
         EXISTS (SELECT 1 FROM public.fn_lightning_prime_time_targets() t WHERE t.game_id = r.game_id)::text, 'false');
     END IF;
-    RAISE NOTICE 'pte|%|after %: ON %, no demand, the pool stands down', r.label, r.ends_local, v_th ->> 'on';
+    RAISE NOTICE 'pte|%|after %: ON %, no demand, the pool stands down', r.label, v_eff_ends, v_th ->> 'on';
 
     -- 7. The data rule (#13648): no Lightning game switches on at or below one table.
     BEGIN

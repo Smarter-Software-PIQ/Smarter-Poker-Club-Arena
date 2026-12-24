@@ -405,7 +405,7 @@ describe('PromoExpiryBanner 48-hour warning and session dismissal', () => {
     const banner = await screen.findByTestId('promo-expiry-banner');
     expect(banner.textContent).toContain('Promo Expiring In 20h');
     expect(banner.textContent).toContain('55.00 Promo Chips');
-    expect(banner.textContent).toContain('140.00 In Fees Remaining');
+    expect(banner.textContent).toContain('Pay 140.00 More In Fees To Cash Them Out.');
     const rulesLink = screen.getByRole('link', { name: 'Promo Rules' });
     expect(rulesLink).toHaveAttribute('href', PROMO_RULES_PATH);
 

@@ -494,7 +494,9 @@ export function ppnrJamEv(args: {
   return ev;
 }
 
-/** Chip EV (relative to folding) of calling a jam against the chart's jam range of the jammer's seat. */
+/** Chip EV (relative to folding) of calling a jam against the chart's jam range of the jammer's seat.
+ *  PLAYERS BEHIND: none are priced (the first caller, the hand over when he calls); in a tournament
+ *  holdemTournamentColdCallPricesThePlayersBehind prices the call this makes with somebody still to act. */
 export function ppnrCallJamEv(args: {
   cards: readonly Card[];
   pot: number;

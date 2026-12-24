@@ -4054,7 +4054,7 @@ test('Max desktop Cobalt keeps Last Hand and satellite wording inside the 640px 
     jsx: 'automatic',
     format: 'iife',
     platform: 'browser',
-    loader: { '.css': 'empty' },
+    loader: { '.css': 'empty', '.module.css': 'empty' },
     define: {
       'import.meta.env': JSON.stringify({
         VITE_SUPABASE_URL: 'https://dummy.supabase.co',
@@ -4339,7 +4339,7 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
     jsx: 'automatic',
     format: 'iife',
     platform: 'browser',
-    loader: { '.css': 'empty' },
+    loader: { '.css': 'empty', '.module.css': 'empty' },
     define: {
       'import.meta.env': JSON.stringify({
         VITE_SUPABASE_URL: 'https://dummy.supabase.co',
@@ -4666,7 +4666,7 @@ test('Cobalt break screen, BB/8-digit tournament stacks, and folded note-marker 
     jsx: 'automatic',
     format: 'iife',
     platform: 'browser',
-    loader: { '.css': 'empty' },
+    loader: { '.css': 'empty', '.module.css': 'empty' },
     define: {
       'import.meta.env': JSON.stringify({
         VITE_SUPABASE_URL: 'https://dummy.supabase.co',
@@ -5002,7 +5002,7 @@ test('Cobalt Phase 2 lifecycle, PKO cap parity, 9-digit/non-US stacks, 130% zoom
     jsx: 'automatic',
     format: 'iife',
     platform: 'browser',
-    loader: { '.css': 'empty' },
+    loader: { '.css': 'empty', '.module.css': 'empty' },
     define: {
       'import.meta.env': JSON.stringify({
         VITE_SUPABASE_URL: 'https://dummy.supabase.co',
@@ -6138,7 +6138,7 @@ test.describe('cold phone captions, bubbles and notice containment', () => {
           write: false,
           format: 'iife',
           // The complete real stylesheet is already loaded by fullCaptionCss.
-          loader: { '.css': 'empty' },
+          loader: { '.css': 'empty', '.module.css': 'empty' },
           define: { 'process.env.NODE_ENV': '"test"' },
         });
         await page.addScriptTag({ content: bundled.outputFiles[0].text });
@@ -6229,7 +6229,7 @@ test.describe('cold phone captions, bubbles and notice containment', () => {
         write: false,
         outfile: 'bubble.js',
         format: 'iife',
-        loader: { '.css': 'empty' },
+        loader: { '.css': 'empty', '.module.css': 'empty' },
         define: { 'process.env.NODE_ENV': '"test"' },
       });
       await page.setViewportSize({
@@ -6498,7 +6498,7 @@ test.describe('cold phone paint coverage, crowns and motion', () => {
       format: 'iife',
       jsx: 'automatic',
       // The fixture installs the real stylesheet below.
-      loader: { '.css': 'empty' },
+      loader: { '.css': 'empty', '.module.css': 'empty' },
       define: { 'process.env.NODE_ENV': '"production"' },
     });
     await page.setViewportSize({ width: 393, height: 852 });

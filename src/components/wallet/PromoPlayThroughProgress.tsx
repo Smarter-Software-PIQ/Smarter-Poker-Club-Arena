@@ -33,10 +33,7 @@ export function PromoPlayThroughFigure({
   const active = hasActivePromoPlayThrough(summary);
   const percent = activePromoPercent(summary);
   return (
-    <section
-      className="promo-progress"
-      aria-label={active ? 'Promo Play Through' : 'Chip Restrictions'}
-    >
+    <section className="promo-progress" aria-label={active ? 'Promo Chips' : 'Chip Restrictions'}>
       {active && (
         <div
           className="promo-progress__ring"
@@ -84,37 +81,36 @@ function PromoPlayThroughDetails({
       {!compact && (
         <>
           <p>
-            Promo Principal Unlocks After 4× Its Original Amount In Fees. Promo Profits Unlock After
-            2×. The Same Fees Count Toward Both Requirements.
+            Pay Rake And Tournament Fees To Unlock Promo Chips. Pay Twice The Promo Amount In Fees
+            To Cash Out What You Won. Pay Four Times To Cash Out The Free Chips Too. Every Fee
+            Counts Toward Both.
           </p>
           <p>
-            Your Own Funds And Rakeback Remain Withdrawable. A Fully Lost Promo Balance Ends Its
-            Play Through; Later Credits Do Not Restart It.
+            Your Own Chips And Rakeback Can Always Be Cashed Out. If You Lose All Of A Promo, It Is
+            Over. Adding Chips Later Does Not Restart It.
           </p>
         </>
       )}
       {active && (
         <>
-          <span className="sc-label sc-ink--blue">
-            {compact ? 'Promo Principal (4×)' : 'Promo Play Through'}
-          </span>
+          <span className="sc-label sc-ink--blue">Your Free Chips</span>
           <span>
             {formatWalletChips(summary.fee_progress)} Of {formatWalletChips(summary.fee_target)} In
             Fees
           </span>
           <span>
-            {formatWalletChips(summary.fee_remaining)} To Go · {formatWalletChips(summary.locked)}{' '}
-            Locked
+            Pay {formatWalletChips(summary.fee_remaining)} More In Fees To Cash Out{' '}
+            {formatWalletChips(summary.locked)} Free Chips
           </span>
         </>
       )}
       {hasActivePromoProfit(summary) && (
         <span>
-          {compact ? 'Promo Profit (2×):' : 'Promo Profit Fee Progress:'}{' '}
-          {activePromoProfitPercent(summary)}% ·{' '}
+          Your Winnings: {activePromoProfitPercent(summary)}% ·{' '}
           {formatWalletChips(summary.profit_fee_progress ?? 0)} Of{' '}
-          {formatWalletChips(summary.profit_fee_target ?? 0)} In Fees ·{' '}
-          {formatWalletChips(summary.profit_fee_remaining ?? 0)} To Go
+          {formatWalletChips(summary.profit_fee_target ?? 0)} In Fees · Pay{' '}
+          {formatWalletChips(summary.profit_fee_remaining ?? 0)} More In Fees To Cash Out Your
+          Winnings
         </span>
       )}
       {!compact && hasPromoWithdrawalRestriction(summary) && (
@@ -153,10 +149,7 @@ function PromoPlayThroughDetails({
         <span>Next Expiry: {new Date(summary.next_expiry_at).toLocaleDateString()}</span>
       )}
       <span className="promo-progress__freshness">{PROMO_FEE_FRESHNESS_NOTE}</span>
-      <PromoRulesInlineLink
-        label="View Promo Play-Through Rules"
-        className="promo-progress__rules-link"
-      />
+      <PromoRulesInlineLink label="How Promo Chips Work" className="promo-progress__rules-link" />
     </div>
   );
 }

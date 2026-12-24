@@ -82,8 +82,8 @@ const FEATURES = [
   },
   {
     key: 'time_bank_seconds',
-    label: 'Free Time Bank',
-    vipValue: `${VIP_MONTHLY_ALLOWANCES.timeBankSeconds}s / Mo`,
+    label: 'Free Time Banks',
+    vipValue: `${VIP_MONTHLY_ALLOWANCES.timeBanks} / Mo`,
     lifetimeValue: 'Unlimited Standard 20-Second Activations',
   },
   {

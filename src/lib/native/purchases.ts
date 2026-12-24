@@ -23,9 +23,17 @@
  */
 
 import { nativePlatform } from '../appBase';
-import { diamondProductId, vipProductId } from '../iapProducts';
+import { diamondProductId } from '../iapProducts';
 
 let configuredFor: string | null = null;
+let configuringFor: string | null = null;
+let configuringPromise: Promise<boolean> | null = null;
+
+export function __resetPurchasesForTest(): void {
+  configuredFor = null;
+  configuringFor = null;
+  configuringPromise = null;
+}
 
 async function sdk() {
   const { Purchases, LOG_LEVEL, PRODUCT_CATEGORY } =
@@ -46,23 +54,45 @@ export function storeKeyForThisPlatform(): string | undefined {
 
 /** Configure once per user. The Supabase user id is the RevenueCat app user id (the webhook needs it). */
 export async function configurePurchases(userId: string): Promise<boolean> {
+  const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+  if (!cleanUserId) return false;
   const key = storeKeyForThisPlatform();
   if (!key) return false;
-  const { Purchases, LOG_LEVEL } = await sdk();
-  if (configuredFor === userId) return true;
-  if (configuredFor === null) {
-    await Purchases.setLogLevel({ level: import.meta.env.DEV ? LOG_LEVEL.DEBUG : LOG_LEVEL.WARN });
-    await Purchases.configure({ apiKey: key, appUserID: userId });
-  } else {
-    await Purchases.logIn({ appUserID: userId });
+  if (configuredFor === cleanUserId) return true;
+  if (configuringPromise && configuringFor === cleanUserId) {
+    return configuringPromise;
   }
-  configuredFor = userId;
-  return true;
+  const run = (async () => {
+    const { Purchases, LOG_LEVEL } = await sdk();
+    if (configuredFor === cleanUserId) return true;
+    if (configuredFor === null) {
+      await Purchases.setLogLevel({
+        level: import.meta.env.DEV ? LOG_LEVEL.DEBUG : LOG_LEVEL.WARN,
+      });
+      await Purchases.configure({ apiKey: key, appUserID: cleanUserId });
+    } else {
+      await Purchases.logIn({ appUserID: cleanUserId });
+    }
+    configuredFor = cleanUserId;
+    return true;
+  })();
+  configuringFor = cleanUserId;
+  configuringPromise = run;
+  try {
+    return await run;
+  } finally {
+    if (configuringPromise === run) {
+      configuringPromise = null;
+      configuringFor = null;
+    }
+  }
 }
 
-export type NativePurchaseRequest =
-  | { kind: 'diamonds'; packageKey: string }
-  | { kind: 'vip'; tier: 'monthly' | 'yearly' | 'annual' };
+/* Diamonds only. VIP is not a store product (2026-12-22): its rows were
+   removed from public.iap_products because they were priced at $9.99 / $99.99
+   against the $1 then $20 ruling, and a store charge for a product the
+   settlement does not know would take the player's money and grant nothing. */
+export type NativePurchaseRequest = { kind: 'diamonds'; packageKey: string };
 
 export interface NativePurchaseResult {
   ok: boolean;
@@ -80,14 +110,13 @@ export async function purchaseNative(
 ): Promise<NativePurchaseResult> {
   const configured = await configurePurchases(userId);
   if (!configured) return { ok: false, error: 'store_not_configured' };
-  const productId =
-    req.kind === 'diamonds' ? diamondProductId(req.packageKey) : vipProductId(req.tier);
+  if (req.kind !== 'diamonds') return { ok: false, error: 'vip_is_not_a_store_product' };
+  const productId = diamondProductId(req.packageKey);
   const { Purchases, PRODUCT_CATEGORY } = await sdk();
   try {
     const { products } = await Purchases.getProducts({
       productIdentifiers: [productId],
-      type:
-        req.kind === 'diamonds' ? PRODUCT_CATEGORY.NON_SUBSCRIPTION : PRODUCT_CATEGORY.SUBSCRIPTION,
+      type: PRODUCT_CATEGORY.NON_SUBSCRIPTION,
     });
     const product = products.find((p) => p.identifier === productId);
     if (!product) return { ok: false, productId, error: 'product_not_in_store' };
@@ -118,7 +147,13 @@ export async function restoreNativePurchases(
 }
 
 /** The stores' own subscription management screen (App Store requirement). */
-export async function openNativeSubscriptionManagement(): Promise<void> {
+export async function openNativeSubscriptionManagement(userId?: string): Promise<void> {
+  if (userId) {
+    const configured = await configurePurchases(userId);
+    if (!configured) throw new Error('store_not_configured');
+  } else if (configuredFor === null) {
+    throw new Error('purchases_not_configured');
+  }
   const { Purchases } = await sdk();
   const info = await Purchases.getCustomerInfo();
   const url = info.customerInfo.managementURL;

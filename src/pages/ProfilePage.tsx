@@ -314,7 +314,7 @@ export default function ProfilePage() {
       return;
     }
     const { data: p, error } = await ownProfile(requestedUserId)
-      .select('diamonds, login_streak, is_vip')
+      .select('diamonds, login_streak')
       .maybeSingle();
     if (activeProfileUserIdRef.current !== requestedUserId) return;
     if (error) {
@@ -324,7 +324,6 @@ export default function ProfilePage() {
     if (p) {
       setDiamonds(p.diamonds || 0);
       setDailyStreak(p.login_streak || 0);
-      setIsVIP(p.is_vip || false);
       // stats column doesn't exist in profiles DB table — stats will be loaded separately
     }
   });
@@ -381,7 +380,6 @@ export default function ProfilePage() {
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [achievementsUnavailable, setAchievementsUnavailable] = useState(false);
   const [diamonds, setDiamonds] = useState(0);
-  const [isVIP, setIsVIP] = useState(false);
   const [dailyStreak, setDailyStreak] = useState(0);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [visibleStats, setVisibleStats] = useState<Set<number>>(new Set());
@@ -439,7 +437,6 @@ export default function ProfilePage() {
     setAchievements([]);
     setAchievementsUnavailable(false);
     setDiamonds(0);
-    setIsVIP(false);
     setDailyStreak(0);
     setTransactions([]);
     setVisibleStats(new Set());
@@ -485,7 +482,6 @@ export default function ProfilePage() {
               setUser(cp.user);
               setProfileOwnerUserId(requestedUserId);
               if (cp.diamonds != null) setDiamonds(cp.diamonds);
-              if (cp.isVIP != null) setIsVIP(cp.isVIP);
               if (cp.dailyStreak != null) setDailyStreak(cp.dailyStreak);
               setIsLoading(false); // Show this account's cached UI instantly
             }
@@ -545,7 +541,6 @@ export default function ProfilePage() {
           setUser(toUserProfile(profile));
           setProfileOwnerUserId(requestedUserId);
           setDiamonds(profile.diamonds || 0);
-          setIsVIP(profile.is_vip || false);
           setDailyStreak(profile.login_streak || 0);
           // stats not available from profiles table — loaded separately
         }
@@ -559,7 +554,6 @@ export default function ProfilePage() {
                 v: 2,
                 user: toUserProfile(profile),
                 diamonds: profile.diamonds || 0,
-                isVIP: profile.is_vip || false,
                 dailyStreak: profile.login_streak || 0,
               })
             );
@@ -708,7 +702,6 @@ export default function ProfilePage() {
                     setUser(toUserProfile(profile));
                     setProfileOwnerUserId(requestedUserId);
                     setDiamonds(profile.diamonds || 0);
-                    setIsVIP(resolveVipStatus(profile) !== 'none');
                     setDailyStreak(profile.login_streak || 0);
                   }
                 });
@@ -854,46 +847,6 @@ export default function ProfilePage() {
       },
       500
     );
-    const unsubWheelSpin = masterBus.subscribeDebounced(
-      'WHEEL_SPIN_RESULT',
-      (event: any) => {
-        if (!isMounted || isHidden()) return;
-        // Wrapper unwrap — the most insidious variant of the class: the
-        // WRAPPER has a real `.type` field holding the event NAME
-        // ('WHEEL_SPIN_RESULT'), so `payload?.type === 'diamonds'` was
-        // silently, permanently false with no undefined to trip a guard.
-        // The payload's own `type` (LuckyDrawWheel emits segment type) is
-        // what this comparison was written for.
-        const payload = event?.payload ?? event;
-        if (payload?.type === 'diamonds') setShowDiamondRain(true);
-        supabase.auth
-          .getUser()
-          .then(({ data: { user: authUser }, error: authErr }) => {
-            if (authErr) {
-              reportError(authErr, 'ProfilePage.wheelSpin.getUser');
-              return;
-            }
-            if (authUser && ownsActiveAccount(authUser.id)) {
-              const requestedUserId = authUser.id;
-              ownProfile(requestedUserId)
-                .select('diamonds')
-                .maybeSingle()
-                .then(({ data, error: profileErr }) => {
-                  if (profileErr) {
-                    reportError(profileErr, 'ProfilePage.wheelSpin.profile');
-                    return;
-                  }
-                  if (data && ownsActiveAccount(requestedUserId)) {
-                    setDiamonds(data.diamonds || 0);
-                  }
-                });
-            }
-          })
-          .catch((e) => console.warn('[Profile] Refreshing wheel spin diamonds failed:', e));
-      },
-      500
-    );
-
     return () => {
       isMounted = false;
       unsubProfile();
@@ -902,7 +855,6 @@ export default function ProfilePage() {
       unsubDiamond();
       unsubDailyReward();
       unsubMissionClaim();
-      unsubWheelSpin();
     };
   }, []);
 
@@ -1202,14 +1154,12 @@ export default function ProfilePage() {
               </li>
               <li>
                 <strong>
-                  {user.vipStatus === 'lifetime'
-                    ? 'Unlimited'
-                    : `${VIP_MONTHLY_ALLOWANCES.timeBankSeconds}s`}
+                  {user.vipStatus === 'lifetime' ? 'Unlimited' : VIP_MONTHLY_ALLOWANCES.timeBanks}
                 </strong>
                 <span>
                   {user.vipStatus === 'lifetime'
                     ? '20-Second Time Bank Activations'
-                    : 'Time Bank / Mo'}
+                    : 'Time Banks / Mo'}
                 </span>
               </li>
               <li>
@@ -1773,7 +1723,7 @@ export default function ProfilePage() {
         onClose={() => setShowAvatarGallery(false)}
         userId={user.id}
         currentAvatarUrl={user.arenaAvatarUrl || DEFAULT_POKER_AVATAR_URL}
-        isVip={isVIP}
+        isVip={user.vipStatus !== 'none'}
         onAvatarChanged={(newUrl) => {
           // The gallery also emits PLAYER_APPEARANCE_CHANGED, which the
           // header store consumes; this keeps the credential in step.

@@ -17,6 +17,8 @@ type SeatRead = {
 const state = vi.hoisted(() => ({
   lightningSession: vi.fn(),
   tabRead: vi.fn(),
+  /** Null: a move is prepared at once. Set: the test decides when. */
+  handover: null as null | ((from: string, to: string) => Promise<void>),
   tournamentRead: vi.fn(),
   user: { id: 'account-a' } as { id: string } | null,
   listeners: new Map<string, Set<(event: { payload: unknown }) => void>>(),
@@ -32,6 +34,10 @@ const state = vi.hoisted(() => ({
   toast: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
 }));
 
+vi.mock('../../src/services/seatMoveHandover', () => ({
+  prepareSeatMove: (from: string, to: string) =>
+    state.handover ? state.handover(from, to) : Promise.resolve(),
+}));
 vi.mock('../../src/services/tournamentResult', () => ({ fetchTournamentResult: state.finishRead }));
 vi.mock('../../src/components/table/PlayerFollowSubscription', () => ({
   default: (props: FollowProps) => {
@@ -329,6 +335,7 @@ async function reconnect() {
 }
 
 beforeEach(() => {
+  state.handover = null;
   state.user = { id: 'account-a' };
   resetLightningRegistryForTests();
   state.lightningSession.mockReset();
@@ -435,8 +442,41 @@ describe('Rendered MultiTable authoritative seat rebuild', () => {
     expect(state.inserts.length).toBeGreaterThan(0);
     await act(async () => state.inserts[0]({ new: { table_id: 'B', left_at: null } }));
     await waitFor(() => expect(state.moveSession).toHaveBeenCalledWith('A', 'B', 'account-a'));
-    expect(screen.getByTestId('felt-B')).toBeTruthy();
+    expect(await screen.findByTestId('felt-B')).toBeTruthy();
   });
+
+  it.each(['seat row', 'engine socket'])(
+    'keeps the old felt mounted until the new one is ready (reported by the %s)',
+    async (reporter) => {
+      let ready!: () => void;
+      const asked = vi.fn(() => new Promise<void>((done) => (ready = done)));
+      state.handover = asked;
+      await seatA();
+      const old = screen.getByTestId('felt-A');
+      if (reporter === 'seat row') {
+        state.metadataResults.push({
+          data: ['A', 'B'].map((id) => ({
+            id,
+            name: 'Event - Table ' + id,
+            tournament_id: 'event',
+            small_blind: 1,
+            big_blind: 2,
+          })),
+          error: null,
+        });
+        await act(async () => state.inserts[0]({ new: { table_id: 'B', left_at: null } }));
+      } else await act(async () => state.reports.get('A')?.({ movedToTableId: 'B' }));
+      await waitFor(() => expect(asked).toHaveBeenCalledExactlyOnceWith('A', 'B'));
+      // The tab and the address are already the new table; only the drawing waits.
+      expect(screen.getByTestId('tabs').textContent).toBe('B');
+      expect(screen.getByTestId('location').textContent).toMatch(/^\/table\/B/);
+      expect(screen.getByTestId('felt-A')).toBe(old);
+      expect(screen.queryByTestId('felt-B')).toBeNull();
+      await act(async () => ready());
+      expect(screen.getByTestId('felt-B')).toBeTruthy();
+      expect(screen.queryByTestId('felt-A')).toBeNull();
+    }
+  );
 
   it('only the selected-player assignment callback can repoint a player watch', async () => {
     const target = {

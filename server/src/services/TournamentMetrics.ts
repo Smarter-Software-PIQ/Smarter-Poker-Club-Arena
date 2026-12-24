@@ -40,6 +40,7 @@
  */
 
 import { supabase } from './supabase.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 
 export interface TournamentMetricsSnapshot {
@@ -224,75 +225,77 @@ export class TournamentMetrics {
    */
   async refresh(): Promise<void> {
     if (this.refreshing || this.stopped) return;
-    const generation = this.generation;
-    this.refreshing = true;
-    try {
-      const [countRead, progressRead, latenessRead] = await Promise.allSettled([
-        supabase.rpc('fn_tournament_metrics', {
-          p_overdue_minutes: OVERDUE_START_MINUTES,
-          p_completing_minutes: STUCK_COMPLETING_MINUTES,
-          p_unpaid_hours: UNPAID_LOOKBACK_HOURS,
-        }),
-        supabase.rpc('fn_tournament_progress_metrics', {
-          p_stalled_minutes: STALLED_MTT_MINUTES,
-          p_break_grace_minutes: OVERDUE_BREAK_GRACE_MINUTES,
-        }),
-        supabase.rpc('fn_tournament_launch_lateness_metrics', {
-          p_late_seconds: LATE_START_SECONDS,
-          p_headroom_seconds: LATE_START_HEADROOM_SECONDS,
-          p_window_minutes: LATE_START_WINDOW_MINUTES,
-        }),
-      ]);
-      if (this.stopped || generation !== this.generation) return;
-      this.absorbLateness(latenessRead);
-      if (countRead.status === 'rejected') throw countRead.reason;
-      if (progressRead.status === 'rejected') throw progressRead.reason;
-      const counts = countRead.value;
-      const progress = progressRead.value;
-      const row = Array.isArray(counts.data) ? counts.data[0] : counts.data;
-      const eventProgress = Array.isArray(progress.data) ? progress.data[0] : progress.data;
-      if (counts.error || progress.error || !row || !eventProgress) {
-        this.noteFailure(counts.error?.message ?? progress.error?.message ?? 'no row returned');
-        return;
-      }
-
-      const n = (value: unknown): number => {
-        if (
-          (typeof value !== 'number' && typeof value !== 'string') ||
-          (typeof value === 'string' && !/^[0-9]+$/.test(value))
-        )
-          throw new Error('required tournament count is missing or malformed');
-        const count = Number(value);
-        if (!Number.isSafeInteger(count) || count < 0) {
-          throw new Error('required tournament count is not a nonnegative integer');
+    return runInBackgroundDbLane('TournamentMetrics', async () => {
+      const generation = this.generation;
+      this.refreshing = true;
+      try {
+        const [countRead, progressRead, latenessRead] = await Promise.allSettled([
+          supabase.rpc('fn_tournament_metrics', {
+            p_overdue_minutes: OVERDUE_START_MINUTES,
+            p_completing_minutes: STUCK_COMPLETING_MINUTES,
+            p_unpaid_hours: UNPAID_LOOKBACK_HOURS,
+          }),
+          supabase.rpc('fn_tournament_progress_metrics', {
+            p_stalled_minutes: STALLED_MTT_MINUTES,
+            p_break_grace_minutes: OVERDUE_BREAK_GRACE_MINUTES,
+          }),
+          supabase.rpc('fn_tournament_launch_lateness_metrics', {
+            p_late_seconds: LATE_START_SECONDS,
+            p_headroom_seconds: LATE_START_HEADROOM_SECONDS,
+            p_window_minutes: LATE_START_WINDOW_MINUTES,
+          }),
+        ]);
+        if (this.stopped || generation !== this.generation) return;
+        this.absorbLateness(latenessRead);
+        if (countRead.status === 'rejected') throw countRead.reason;
+        if (progressRead.status === 'rejected') throw progressRead.reason;
+        const counts = countRead.value;
+        const progress = progressRead.value;
+        const row = Array.isArray(counts.data) ? counts.data[0] : counts.data;
+        const eventProgress = Array.isArray(progress.data) ? progress.data[0] : progress.data;
+        if (counts.error || progress.error || !row || !eventProgress) {
+          this.noteFailure(counts.error?.message ?? progress.error?.message ?? 'no row returned');
+          return;
         }
-        return count;
-      };
 
-      this.snapshot = {
-        running: n(row.running),
-        registering: n(row.registering),
-        overdueStart: n(row.overdue_start),
-        stuckCompleting: n(row.stuck_completing),
-        seatlessPhantoms: n(row.seatless_phantoms),
-        unpaidCompleted: n(row.unpaid_completed),
-        stalledRunning: n(eventProgress.stalled_running),
-        progressingRunning:
-          eventProgress.progressing_running === undefined
-            ? null
-            : n(eventProgress.progressing_running),
-        overdueBreaks: n(eventProgress.overdue_breaks),
-        seatFirstWaiting: n(row.seat_first_waiting),
-        collectedAt: Date.now(),
-      };
-      this.consecutiveFailures = 0;
-      this.reportedBlind = false;
-    } catch (err) {
-      if (this.stopped || generation !== this.generation) return;
-      this.noteFailure(err instanceof Error ? err.message : String(err));
-    } finally {
-      this.refreshing = false;
-    }
+        const n = (value: unknown): number => {
+          if (
+            (typeof value !== 'number' && typeof value !== 'string') ||
+            (typeof value === 'string' && !/^[0-9]+$/.test(value))
+          )
+            throw new Error('required tournament count is missing or malformed');
+          const count = Number(value);
+          if (!Number.isSafeInteger(count) || count < 0) {
+            throw new Error('required tournament count is not a nonnegative integer');
+          }
+          return count;
+        };
+
+        this.snapshot = {
+          running: n(row.running),
+          registering: n(row.registering),
+          overdueStart: n(row.overdue_start),
+          stuckCompleting: n(row.stuck_completing),
+          seatlessPhantoms: n(row.seatless_phantoms),
+          unpaidCompleted: n(row.unpaid_completed),
+          stalledRunning: n(eventProgress.stalled_running),
+          progressingRunning:
+            eventProgress.progressing_running === undefined
+              ? null
+              : n(eventProgress.progressing_running),
+          overdueBreaks: n(eventProgress.overdue_breaks),
+          seatFirstWaiting: n(row.seat_first_waiting),
+          collectedAt: Date.now(),
+        };
+        this.consecutiveFailures = 0;
+        this.reportedBlind = false;
+      } catch (err) {
+        if (this.stopped || generation !== this.generation) return;
+        this.noteFailure(err instanceof Error ? err.message : String(err));
+      } finally {
+        this.refreshing = false;
+      }
+    });
   }
 
   /**

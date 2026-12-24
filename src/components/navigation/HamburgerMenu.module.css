@@ -91,6 +91,11 @@
   font-size: 18px;
   line-height: 1.25;
 }
+.searchEverywhere {
+  border-color: #5b8fc4;
+  background: #06172e;
+  box-shadow: none;
+}
 .watchTutorial small {
   display: block;
   margin-top: 2px;

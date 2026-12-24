@@ -143,6 +143,8 @@ import {
   type HorseObservationWindow,
 } from './HorseObservationWindow.js';
 import {
+  hasLongParticipation,
+  type ExploitCountersWithLong,
   barrelNarrowingScale,
   callDownRespectShift,
   exploitEnvelopeFor,
@@ -345,7 +347,7 @@ export const SNAP_MS = 1500;
 /** V43: a bet this many ms or more after the previous action is a tank. */
 export const TANK_MS = 8000;
 
-const freshStats = (): OpponentStats => ({
+export const freshStats = (): OpponentStats => ({
   hands: 0,
   vpip: 0,
   pfr: 0,
@@ -3640,6 +3642,34 @@ export class HorseMind {
       opponentMemoryKey(userId, variant, this.decisionMode, size)
     );
     return row ? copyOpenerResponse(row) : null;
+  }
+
+  /**
+   * HOW OFTEN HE ENTERS A POT, FROM THE FLOOR'S RECORD (cashjam24, 2026-12-22): the decayed hands and VPIP hands of one
+   * opponent (120-hand half-life) in the decision's own game and format, from the stored floor-wide public profile this
+   * decision carries (horse_exact_profiles.long_counters): his row of this table size plus his other ring size (full and
+   * short together; heads-up alone). Never the deciding Horse's own entry. Null with no such row. The caller owns the
+   * evidence gate and the starting guess. Public actions only. Pure: no fires, no writes, no random draws.
+   */
+  static publicEntryRecordOf(userId: string): { hands: number; vpip: number } | null {
+    const scope = this.decisionScope;
+    const variant = memoryVariant(this.decisionVariant);
+    if (!scope || !variant) return null;
+    const size = scope.split(':')[1] as MemorySize;
+    let hands = 0;
+    let vpip = 0;
+    for (const [mode, sz] of [
+      [this.decisionMode, size] as const,
+      ...opponentMemoryDonors(this.decisionMode, size),
+    ]) {
+      const row = this.exploitCounters.get(opponentMemoryKey(userId, variant, mode, sz)) as
+        | ExploitCountersWithLong
+        | undefined;
+      if (!row || !hasLongParticipation(row)) continue;
+      hands += row.lHands ?? 0;
+      vpip += row.lVpip ?? 0;
+    }
+    return hands > 0 ? { hands, vpip } : null;
   }
 
   /**

@@ -136,6 +136,10 @@ const ALLOWED_ORPHANS: Record<string, string> = {
     'retired club report bookmark forwards to the report section of the guarded club data page',
   'clubs/:clubId/cashier-classic':
     'retired club wallet bookmark forwards to the wallet operations in the club cashier',
+  'clubs/:clubId/jackpot':
+    'retired legacy jackpot page bookmark (2026-12-23) forwards to the club lobby and opens the live Bad Beat Jackpot modal',
+  'admin/clubs/:clubId/jackpot':
+    'platform-staff-only Bad Beat Jackpot pool breakdown behind PlatformStaffGuard; intentionally unlinked from all public player surfaces',
   'unions/:unionId/data/advanced':
     'retired union Report bookmark redirects to the guarded house-club report',
   invite: 'LegacyClubToolRedirect - resolves a club and forwards to /invite/:clubId',
@@ -294,6 +298,7 @@ describe('every declared route is reachable, or explicitly justified', () => {
   it.each([
     ['clubs/:clubId/data/advanced', '<UnionReportRedirect />', 'clubs/:clubId/data'],
     ['clubs/:clubId/cashier-classic', '<CashierEntrance />', 'clubs/:clubId/cashier'],
+    ['clubs/:clubId/jackpot', '<ClubJackpotModalRedirect />', 'clubs/:clubId'],
   ])('keeps %s as a guarded redirect to a reachable workspace', (legacy, redirect, destination) => {
     const route = APP.split(`path="${legacy}"`)[1]?.split('<Route')[0];
     expect(route).toContain('<ClubMemberGuard>');

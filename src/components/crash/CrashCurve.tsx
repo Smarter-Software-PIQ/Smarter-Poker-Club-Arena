@@ -96,6 +96,8 @@ export interface CrashCurveProps {
   cashoutCents: number | null;
   crashCents?: number | null;
   autoCashoutCents: number | null;
+  /** A sealed game (wheel contract 7) plays itself out: the player has no move, so none is named. */
+  playOut?: boolean;
   /**
    * A multiplier the page holds still while the round is open (its cash-out
    * request is pending). The hero prints exactly this. Absent, the hero prints
@@ -148,8 +150,15 @@ export function floorCents(
 function wouldHaveGone(
   cashoutCents: number,
   crashCents: number,
-  capCents: number
+  capCents: number,
+  playOut = false
 ): { title: string; figure: string; sub: string } {
+  if (playOut)
+    return {
+      title: 'Your Flight Stopped At',
+      figure: tickerLabel(crashCents),
+      sub: crashCents >= capCents ? 'The Most This Game Pays' : 'Prize Paid',
+    };
   if (cashoutCents >= capCents)
     return {
       title: `Booked At The ${tickerLabel(capCents)} Max`,
@@ -335,14 +344,14 @@ function jet(disc: THREE.Texture) {
   const group = new THREE.Group();
   group.name = 'crash-fighter';
   const chrome = metal(0xf4f7fb, 0.28),
-    blue = metal(0xffd700, 0.24),
-    livery = metal(0xffd700, 0.24),
+    blue = metal(0x45adff, 0.24),
+    livery = metal(0x45adff, 0.24),
     dark = metal(0x141d2b, 0.22);
   chrome.metalness = 0.35;
   chrome.emissive.setHex(0xe4e7ec);
   chrome.emissiveIntensity = 0.12;
   blue.metalness = livery.metalness = 0.45;
-  blue.emissive.setHex(0xffd700);
+  blue.emissive.setHex(0x45adff);
   blue.emissiveIntensity = 0.16;
   livery.emissive.copy(blue.emissive);
   livery.emissiveIntensity = 0.16;
@@ -903,11 +912,11 @@ const BURST_PALETTE = {
     dim: new THREE.Color(0xff5b6e),
   },
   max: {
-    flash: new THREE.Color(0xfff6d0),
+    flash: new THREE.Color(0xe8f6ff),
     fire: new THREE.Color(0x369cff).multiplyScalar(1.5),
     shock: new THREE.Color(0x369cff).multiplyScalar(1.4),
-    bright: new THREE.Color(0xfff6d0),
-    dim: new THREE.Color(0xffb300),
+    bright: new THREE.Color(0xe8f6ff),
+    dim: new THREE.Color(0x2f9dff),
   },
 } as const;
 /** Writes the flight, the ribbon, the wake, the sky and the burst for one frame. Allocates nothing. */
@@ -1472,7 +1481,8 @@ export default function CrashCurve(props: CrashCurveProps) {
       ? wouldHaveGone(
           props.cashoutCents ?? 100,
           props.crashCents ?? props.finalCents ?? 100,
-          props.capCents
+          props.capCents,
+          props.playOut
         )
       : null;
   return (
@@ -1532,7 +1542,7 @@ export default function CrashCurve(props: CrashCurveProps) {
           </button>
         )}
         <div className={styles.launchLine} data-attract="launch-line" aria-hidden="true" />
-        {reveal && props.cashoutCents != null && (
+        {reveal && props.cashoutCents != null && !props.playOut && (
           <p className={styles.bookedFlight} data-booked-flight="">
             Booked At <strong>{tickerLabel(props.cashoutCents)}</strong>
           </p>

@@ -81,13 +81,12 @@ describe('a money key identifies the purchase, not the attempt', () => {
   });
 
   it('the VIP purchase holds its key across an ambiguous failure', () => {
+    // VIP is bought by Card only since 2026-12-22; the Diamond purchase and
+    // its own key are gone (tests/vip-is-bought-with-money-only.law.test.ts).
     const src = strip(read('src/pages/marketplace/MembershipTab.tsx'));
-    expect(src).toContain("marketplacePurchaseScope(userId, 'vip-diamonds', planKey)");
-    expect(src).toContain('readMarketplacePurchaseIntent(purchaseScope, payloadKey)');
-    expect(src).toContain('readOrCreateMarketplacePurchaseIntent(purchaseScope, payloadKey)');
+    expect(src).toContain("marketplacePurchaseScope(userId, 'vip-card', currentPlan.id)");
     expect(src).toContain('priceDiamonds: currentPlan.priceDiamonds');
-    expect(src).toContain('isVerifiedVipPurchasePrecommitRefusal(err, {');
-    expect(src).toContain('verifiedVipDiamondPurchaseReceipt(');
+    expect(src).not.toContain("'vip-diamonds'");
     expect(src).not.toContain('intentKeyRef');
     expect(src).not.toContain('intentPlanRef');
   });

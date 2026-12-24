@@ -202,10 +202,12 @@ export const DiamondService = {
    * Lifetime totals come from `getLifetimeStats` (fn_diamond_lifetime_totals),
    * which answers null when it could not read rather than zero.
    */
-  async getBalance(userId: string): Promise<DiamondWallet> {
+  async getBalance(userId: string, options?: { fresh?: boolean }): Promise<DiamondWallet> {
     // Read diamond balance from profiles (the actual source of truth), the
     // player's own, through the owner door (ruling 25, src/lib/ownProfile.ts).
-    const { data: profileData, error: profileError } = await ownProfile(userId)
+    const { data: profileData, error: profileError } = await (
+      options?.fresh ? ownProfile(userId, { fresh: true }) : ownProfile(userId)
+    )
       .select('diamonds')
       .maybeSingle();
     /*
