@@ -771,7 +771,6 @@ export const DESKTOP_DISPLAY_REPAIR_EVENT = 'sp:desktop-display-repair';
  */
 export function triggerDesktopDisplayRepair(): void {
   resetDesktopTableSizeMode();
-  resetDesktopZoomHintDismissed();
   if (typeof window !== 'undefined') {
     try {
       window.dispatchEvent(new CustomEvent(DESKTOP_DISPLAY_REPAIR_EVENT));

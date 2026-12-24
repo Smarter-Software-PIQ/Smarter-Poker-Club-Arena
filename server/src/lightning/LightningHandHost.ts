@@ -1,3 +1,4 @@
+import { SUPERSEDED } from '../lib/abortedWork.js';
 import { ownTurnArmRefusal } from '../engine/PreActionOnOwnTurn.js';
 import { confirmedHuman } from '../engine/HorseConfirmedSeatRole.js';
 import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
@@ -112,7 +113,11 @@ import {
   horseUpgradeEvidenceArmed,
   noteHorseUpgradeEvent,
 } from '../engine/HorseUpgradeEvidence.js';
-import { TimeBankEngine, type TimeBankEvent } from '../engine/TimeBankEngine.js';
+import {
+  TimeBankEngine,
+  VIP_MONTHLY_TIME_BANKS,
+  type TimeBankEvent,
+} from '../engine/TimeBankEngine.js';
 import { DisconnectEngine } from '../engine/DisconnectEngine.js';
 import { playerActionContext } from '../engine/PlayerActionContext.js';
 import { PreActionEngine, type PreActionType } from '../engine/PreActionEngine.js';
@@ -744,6 +749,8 @@ export class LightningHandHost {
   /** The new table's arrival window this hand waited before its deal (2026-11-10). */
   private arrivalMs = 0;
   private startedAtMs = 0;
+  private lastKeepaliveExtendedAtMs = 0;
+  private inFlightFastFolds = 0;
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
   private horseTimer: ReturnType<typeof setTimeout> | null = null;
   /** The horse turn in flight: aborted when the turn moves on (one lane job per turn). */
@@ -1083,6 +1090,7 @@ export class LightningHandHost {
       this.state = 'dealing';
       this.deps.onDealing?.(this);
       this.startedAtMs = this.now();
+      this.lastKeepaliveExtendedAtMs = this.startedAtMs;
       this.metrics.observeLatency(
         'match_to_hand',
         this.startedAtMs - this.formed.formedAtMs,
@@ -1239,8 +1247,8 @@ export class LightningHandHost {
 
   private configureClocks(rules: LightningHostRules): void {
     this.timeBank.configure(this.timerKey, {
-      totalBankSeconds: (rules.time_bank_max_uses ?? 120) * 20,
-      maxUses: rules.time_bank_max_uses ?? 120,
+      totalBankSeconds: (rules.time_bank_max_uses ?? VIP_MONTHLY_TIME_BANKS) * 20,
+      maxUses: rules.time_bank_max_uses ?? VIP_MONTHLY_TIME_BANKS,
       secondsPerUse: 20,
       autoActivate: rules.time_bank_enabled ?? true,
     });
@@ -1293,7 +1301,7 @@ export class LightningHandHost {
     if (!this.participants.get(userId)?.isHorse) return;
     if (this.horseTimer) clearTimeout(this.horseTimer);
     this.horseTimer = null;
-    this.horseAbort?.abort();
+    this.horseAbort?.abort(SUPERSEDED);
     this.horseAbort = null;
     this.announceDecision(userId);
   }
@@ -2041,7 +2049,7 @@ export class LightningHandHost {
     }
     if (this.horseTimer) clearTimeout(this.horseTimer);
     this.horseTimer = null;
-    this.horseAbort?.abort();
+    this.horseAbort?.abort(SUPERSEDED);
     this.horseAbort = null;
     this.turnUser = null;
     this.turnLookFirst = null;
@@ -2188,7 +2196,7 @@ export class LightningHandHost {
     // An open early look (with the lane, or a fold waiting out its press) is
     // superseded: the turn's own decision is that look, and it keeps the
     // moment the horse started looking and its press time.
-    prior?.abort?.abort();
+    prior?.abort?.abort(SUPERSEDED);
     const toCall = hc.getAuthoritativeActionState(userId)?.toCall ?? 0;
     if (!(toCall > 0.005)) {
       if (prior) this.horseLooks.delete(userId);
@@ -2256,7 +2264,7 @@ export class LightningHandHost {
     const me = hc.getState().players.find((p) => p.user_id === userId);
     if (!me) return;
     const abort = new AbortController();
-    this.horseLooks.get(userId)?.abort?.abort();
+    this.horseLooks.get(userId)?.abort?.abort(SUPERSEDED);
     const decisionAt = this.now();
     const reactionMs = lightningHorseFastFoldReactionMs({
       userId,
@@ -2429,7 +2437,8 @@ export class LightningHandHost {
         false,
         decision.fast?.optionReceipts,
         decision.hudReadInstants,
-        decision.ownVpip
+        decision.ownVpip,
+        decision.knowledgeHeld
       );
     };
     // A FOLD PRESSED OFF THE TURN IS NOT IN THE ACTION LIST YET (2026-12-22, bugtrace25). requestFold only queues
@@ -2506,7 +2515,9 @@ export class LightningHandHost {
     receipts: unknown,
     hudReadInstants?: unknown,
     /** RECORD ONLY (2026-12-21): the pool floor read the decision received (`ov`) */
-    ownVpip?: unknown
+    ownVpip?: unknown,
+    /** RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`) */
+    knowledgeHeld?: unknown
   ): void {
     try {
       for (let i = this.actions.length - 1; i >= 0 && i >= this.actions.length - 8; i--) {
@@ -2527,6 +2538,7 @@ export class LightningHandHost {
           hudReadInstants,
           workerShard: this.decisionRecordWorkerShard(),
           ownVpip,
+          knowledgeHeld,
         });
         return;
       }
@@ -2537,7 +2549,7 @@ export class LightningHandHost {
 
   /** The hand is over: no early look may act on it. */
   private abortHorseLooks(): void {
-    for (const look of this.horseLooks.values()) look.abort?.abort();
+    for (const look of this.horseLooks.values()) look.abort?.abort(SUPERSEDED);
     this.horseLooks.clear();
   }
 
@@ -2955,7 +2967,7 @@ export class LightningHandHost {
     const rules = this.rules!;
     const me = hc.getState().players.find((p) => p.user_id === userId);
     if (!me) return;
-    this.horseAbort?.abort();
+    this.horseAbort?.abort(SUPERSEDED);
     const abort = new AbortController();
     this.horseAbort = abort;
     const generation = ++this.horseGeneration;
@@ -3360,7 +3372,8 @@ export class LightningHandHost {
           !intended,
           fast?.optionReceipts,
           decision.hudReadInstants,
-          decision.ownVpip
+          decision.ownVpip,
+          decision.knowledgeHeld
         );
     } finally {
       settleHorseExecutionWitness(decision.fast?.decision.executionWitness, {
@@ -3660,6 +3673,7 @@ export class LightningHandHost {
       this.hc?.getState().players.find((p) => p.user_id === userId)?.totalInvested ?? 0
     );
     const foldRequestId = lightningRequestId(this.handId, `fold/${userId}`);
+    this.inFlightFastFolds++;
     void traceLightningFold(foldRequestId, () =>
       this.withRetry(async () => {
         const out = await this.deps.backend.fastFold(
@@ -3691,7 +3705,10 @@ export class LightningHandHost {
           `[LightningHost:${this.instanceId}] fast fold not recorded for ${userId}`,
           err
         )
-      );
+      )
+      .finally(() => {
+        this.inFlightFastFolds = Math.max(0, this.inFlightFastFolds - 1);
+      });
   }
   private releasedOrRecorded = new Set<string>();
   /** When each player asked to fold this hand (engine clock): the fold-to-next-hand legs start here. */
@@ -4625,11 +4642,25 @@ export class LightningHandHost {
   private async keepalive(): Promise<void> {
     if (this.state !== 'dealing') return;
     if (!this.deps.leaseFor(this.hostTableId)) return void (await this.abandon('host_lease_lost'));
+    const nowMs = this.now();
+    const leaseDurationMs = this.deps.keepaliveIntervalMs * 3;
+    const anchorMs = this.lastKeepaliveExtendedAtMs || this.startedAtMs;
+    const remainingLeaseMs = anchorMs > 0 ? anchorMs + leaseDurationMs - nowMs : 0;
+    if (
+      (this.pendingFolds.size > 0 || this.inFlightFastFolds > 0) &&
+      remainingLeaseMs > this.deps.keepaliveIntervalMs * 1.5
+    ) {
+      return;
+    }
     const out = await this.deps.backend.keepalive(
       this.instanceId,
-      this.deps.keepaliveIntervalMs * 3,
-      new Date(this.now())
+      leaseDurationMs,
+      new Date(nowMs)
     );
+    if (out.ok) {
+      this.lastKeepaliveExtendedAtMs = nowMs;
+      return;
+    }
     if (!out.ok && !out.transport && this.state === 'dealing')
       await this.abandon(`keepalive_refused:${out.reason}`);
   }

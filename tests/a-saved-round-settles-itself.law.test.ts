@@ -136,13 +136,19 @@ describe('a saved round settles itself', () => {
   });
 
   it.each(AWARD_PAGES)('%s does not hold a player on a won game that cannot start', (file) => {
+    // Owner ruling 2026-12-22: a won game holds the page from the moment it is
+    // read, and the ONE release is a game that cannot be played right now. All
+    // three pages decide it with the shared rule, never with their own terms.
     const src = code(file);
-    const from = src.indexOf('useLiveBonusGuard(');
-    expect(from).toBeGreaterThan(-1);
-    const guard = src.slice(from, src.indexOf(');', from));
-    // The award term is always joined to "and it can start".
-    expect(guard).toMatch(/Boolean\(earned\.award\)\s*&&/);
-    expect(guard).not.toMatch(/Boolean\(earned\.award\)\s*\|\|/);
+    expect(src).toMatch(/const holding = mustPlayHold\(\{/);
+    expect(src).toMatch(/useLiveBonusGuard\(holding,/);
+    expect(src).toMatch(/const cannotReason =/);
+    expect(src).toMatch(/state\.frozen\s*\?\s*'Paused For The Maintenance Break'/);
+    expect(src).toMatch(/const cannotPlay = Boolean\(cannotReason\) \|\|/);
+    const rule = code('src/utils/diamondSpinsHold.ts');
+    expect(rule).toMatch(
+      /if \(unreachable\) return false;\s*return inFlight \|\| \(owed && !cannotPlay\);/
+    );
   });
 
   it.each(AWARD_PAGES)('%s re-sends the exact refused wager, never a rebuilt one', (file) => {
@@ -156,9 +162,9 @@ describe('a saved round settles itself', () => {
   it.each(AWARD_PAGES)('%s lets go of a won game the server refused', (file) => {
     const src = code(file);
     expect(src).toMatch(/useRefusedAward\(/);
-    const from = src.indexOf('useLiveBonusGuard(');
-    const guard = src.slice(from, src.indexOf(');', from));
-    expect(guard).toMatch(/refusal\.refused/);
+    expect(src).toMatch(
+      /const cannotPlay = Boolean\(cannotReason\) \|\| refusal\.refused \|\| saved;/
+    );
   });
 
   it('a saved wager is judged by its own game', () => {
@@ -298,12 +304,15 @@ describe('a saved round settles itself', () => {
       // The page stops on the third unreadable answer and lets the player go.
       expect(src, page).toMatch(/instanceof BonusUnreadable && \w+\.final/);
       expect(src, page).toMatch(/useAutoSettle\(\s*uncertain && !saved/);
-      const from = src.indexOf('useLiveBonusGuard(');
-      expect(src.slice(from, src.indexOf(');', from)), page).toMatch(/!saved &&/);
+      // A wager the page stopped sending is not in flight and cannot hold.
+      expect(src, page).toMatch(/inFlight:[^\n]*\(uncertain && !saved\)/);
+      // It is mended, not left for a next visit: the page refreshes itself once
+      // and then keeps reading (owner ruling 2026-12-22).
+      expect(src, page).toMatch(/saved(?: \|\| unreadable)? \? HEAL_RELOAD_AFTER : 0/);
     }
     // A background tab replays nothing.
     expect(code('src/hooks/useAutoSettle.ts')).toMatch(/document\.hidden/);
-    // Crash replays nothing behind its load-error screen, where the guard is off.
+    // Crash replays nothing behind its skeleton or its reconnect screen.
     expect(code('src/pages/DiamondCrashPage.tsx')).toMatch(
       /uncertain && !saved && !loading && !loadError && Boolean\(state\)/
     );

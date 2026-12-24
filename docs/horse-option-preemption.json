@@ -105,6 +105,8 @@
             "entry_floor_read_seeding",
             "entry_floor_read",
             "entry_floor_read_differs",
+            "one_opponent_memory_seeding",
+            "one_opponent_memory_read",
             "floor_pfr_read_seeding",
             "floor_pfr_read",
             "floor_pfr_read_differs",
@@ -117,6 +119,7 @@
             "ownPublicHistoryIsAsOfItsRead",
             "styleEvidenceIsTheSameOnEveryWorker",
             "observerEntryReadsTheFloorRecordWindowed",
+            "horseHoldsOneMemoryOfAnOpponent",
             "preflopRaiseReadsTheFloorRecordWindowed",
             "omahaRecordReadsItsOwnCell",
             "holdemStyleReadsStayInBountyEvents",
@@ -275,6 +278,10 @@
         {
           "receipts": ["omaha_strong_hand_check_priced"],
           "options": ["omahaStrongHandCheckIsPriced"]
+        },
+        {
+          "receipts": ["omaha_river_bet_priced_on_who_continues_checked"],
+          "options": ["omahaRiverOpeningBetIsPricedOnWhoContinues"]
         },
         {
           "receipts": ["omaha_four_bet_fold_priced_call"],
@@ -489,6 +496,7 @@
         "ownPublicHistoryIsAsOfItsRead",
         "styleEvidenceIsTheSameOnEveryWorker",
         "observerEntryReadsTheFloorRecordWindowed",
+        "horseHoldsOneMemoryOfAnOpponent",
         "preflopRaiseReadsTheFloorRecordWindowed",
         "omahaRecordReadsItsOwnCell",
         "holdemStyleReadsStayInBountyEvents",
@@ -612,6 +620,34 @@
         "file": "server/src/engine/HorseLogic.ts",
         "function": "omahaRiverMediumBetStrongHandCalls",
         "text": "if (omahaFacingBetEvOf(player, gs, opts) !== null) return decision;"
+      }
+    },
+    {
+      "first": "holdemTournamentAllInCallIsPriced",
+      "then": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "spot": "No Limit Hold'em tournament, a cold preflop answer to an all in: where the live chip price folds, the prize price has nothing to judge (it only turns chips put in into a fold); where the live price or the chip chart calls, the prize price runs last and decides",
+      "full": false,
+      "evidence": "shortcalls24 (2026-12-21), hands Dec 4-21: 19,094 Horse cold calls and 14,104 sampled folds of all ins; the prize price folds 3,722 of the calls inside its scope and never a decision the live answer had already folded (its law, B2)",
+      "measuredAt": "2026-12-21",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "holdemAllInCallPrizeReference",
+        "text": "decision.action === 'fold' || decision.action === 'check') return decision;"
+      }
+    },
+    {
+      "first": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "then": "holdemTournamentColdCallPricesThePlayersBehind",
+      "spot": "No Limit Hold'em tournament, the first call of a lone first-in all in with players still behind: where the prize price is on and prices the call (near or in the money, entry closed, its own scope) it owns the decision and the chip price with the players behind does nothing; everywhere else (entry open, a head to win, a big stack against an all in of 3 to 8 bb, no stage record) the prize price stands aside and the chip price decides",
+      "full": false,
+      "evidence": "coldcall24 (2026-12-22): of the losing first calls about 10% are inside the prize price's scope (coldcheck24, hands Nov 22 - Dec 21); the pair is replayed on the same decisions in the option's grade (bar B11) and held by its law",
+      "measuredAt": "2026-12-22",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "coldCallGivesWay",
+        "text": "owned = prize !== null && prize !== 'unpriced';"
       }
     }
   ]

@@ -59,9 +59,30 @@ export type Pilot = {
   tasks?: Task[];
   funded?: boolean;
   diamonds?: number;
-  remaining7?: number;
+  /** Null when the reward terms in force have no seven-date limit. */
+  remaining7?: number | null;
   remaining30?: number;
+  /** The amounts and limits in force for this member today, from smarter_private.daily_v1_reward_terms. */
+  terms?: RewardTerms;
 };
+export type RewardTerms = {
+  version: number;
+  vip: boolean;
+  /** Day 1 To 7 Of The Weekly Check-In Streak For This Reward Date. */
+  streakDay: number;
+  ladder: number[];
+  mission: number;
+  dailyLimit: number;
+  window7Limit: number | null;
+  window30Limit: number;
+  remainingToday: number;
+  /** What This Lane Would Pay Now: The Amount In Force, Never More Than The Room Left. */
+  offer: number;
+  checkIn: { lane: string; diamonds: number; fundingReason: string | null } | null;
+};
+export function diamondsCopy(count: number) {
+  return count.toLocaleString('en-US') + (count === 1 ? ' Diamond' : ' Diamonds');
+}
 export type RewardProgram = Pilot | { program: 'legacy' };
 export type Award = {
   id: string;

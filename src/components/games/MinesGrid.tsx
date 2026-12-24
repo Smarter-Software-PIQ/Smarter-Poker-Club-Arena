@@ -39,8 +39,10 @@ export function minesReadouts(input: {
   prizes: readonly number[];
   betChips: number;
   payoutChips?: number;
+  /** A sealed game: the player picks nothing, so the board names its top prize instead. */
+  playOut?: boolean;
 }) {
-  const { phase, picks, prizes, betChips, payoutChips } = input;
+  const { phase, picks, prizes, betChips, payoutChips, playOut } = input;
   const reached = picks > 0 ? (prizes[picks - 1] ?? betChips) : betChips;
   const value =
     phase === 'lost' ? (payoutChips ?? 0) : phase === 'cashed' ? (payoutChips ?? reached) : reached;
@@ -49,9 +51,10 @@ export function minesReadouts(input: {
   return {
     totalLabel: `Total Profit (${multiplier.toFixed(2)}x)`,
     totalProfit: signedChips(value - betChips),
-    nextLabel: 'Profit On Next Tile',
-    nextProfit:
-      phase === 'lost'
+    nextLabel: playOut ? 'Top Prize' : 'Profit On Next Tile',
+    nextProfit: playOut
+      ? `${gameChips(prizes[prizes.length - 1])} Chips`
+      : phase === 'lost'
         ? 'Round Over'
         : phase === 'cashed'
           ? 'Win Booked'
@@ -90,7 +93,9 @@ export default function MinesGrid({
   prizes,
   betChips,
   payoutChips,
+  playOut = false,
 }: {
+  playOut?: boolean;
   pendingMine?: number | null;
   picked: number[];
   mines: number[] | null;
@@ -143,7 +148,7 @@ export default function MinesGrid({
   const speed = getAnimationSpeed();
   const readouts =
     prizes && betChips !== undefined && betChips > 0
-      ? minesReadouts({ phase, picks: picked.length, prizes, betChips, payoutChips })
+      ? minesReadouts({ phase, picks: picked.length, prizes, betChips, payoutChips, playOut })
       : null;
   const origin = picked[picked.length - 1] ?? 12;
   // Tiles a round in play can reach stay in the tab order even while they
@@ -277,14 +282,18 @@ export default function MinesGrid({
           {mines
             ? phase === 'lost'
               ? 'A Mine Ended The Round. Every Mine And Gem Is Revealed.'
-              : 'Win Booked. Every Mine And Gem Is Revealed.'
+              : `${playOut ? 'Prize Paid' : 'Win Booked'}. Every Mine And Gem Is Revealed.`
             : pendingMine !== null
               ? `Revealing Tile ${pendingMine + 1}`
-              : phase === 'open'
-                ? 'Select A Diamond'
-                : busy
-                  ? 'Preparing Your Board'
-                  : 'Select Any Diamond To Start'}
+              : playOut
+                ? phase === 'open'
+                  ? 'Your Gems Are Opening'
+                  : 'Your Board Is Sealed And Ready'
+                : phase === 'open'
+                  ? 'Select A Diamond'
+                  : busy
+                    ? 'Preparing Your Board'
+                    : 'Select Any Diamond To Start'}
         </p>
       </div>
       {/* Outside the keyed board, which a finished round rebuilds for its reveal:

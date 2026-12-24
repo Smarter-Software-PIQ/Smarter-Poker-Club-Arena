@@ -381,6 +381,7 @@ export class HandController {
   }
 
   private emit(event: HandEvent): void {
+    this.stateRevision++;
     // Late runout callbacks must not distribute an already completed pot again.
     if (event.type === 'HAND_COMPLETE') this.handCompleted = true;
     for (const handler of this.eventHandlers) {
@@ -416,6 +417,7 @@ export class HandController {
    * If invalid, logs warning but still sets stage (defensive — don't break game).
    */
   private transitionStage(newStage: HandStage): void {
+    this.stateRevision++;
     const fsmState = HandController.STAGE_TO_FSM[newStage];
     if (fsmState) {
       this.handFSM.transition(fsmState);
@@ -4129,17 +4131,77 @@ export class HandController {
     };
   }
 
+  private stateRevision = 0;
+  private cachedRecoverySerialization: {
+    readonly revision: number;
+    readonly fingerprint: string;
+    readonly json: string;
+  } | null = null;
+
+  private bumpStateRevision(): void {
+    this.stateRevision++;
+    this.cachedRecoverySerialization = null;
+  }
+
+  private recoveryPayloadHasBigInt(value: unknown): boolean {
+    if (typeof value === 'bigint') return true;
+    if (value === null || typeof value !== 'object') return false;
+    if (Array.isArray(value)) return value.some((item) => this.recoveryPayloadHasBigInt(item));
+    for (const v of Object.values(value as Record<string, unknown>)) {
+      if (this.recoveryPayloadHasBigInt(v)) return true;
+    }
+    return false;
+  }
+
   serializeRecoveryState(): string {
     if (this.boardDealtOutsideState)
       throw new Error('Hand Recovery Requires The External Runout Original');
-    const { deck: _deck, ...state } = this.state;
+    const remainingDeck = this.getRemainingDeck();
+    const s = this.state;
+    let playerFingerprint = '';
+    for (let i = 0; i < s.players.length; i++) {
+      const p = s.players[i]!;
+      playerFingerprint += `${p.stack}:${p.bet}:${p.totalInvested}:${p.is_folded ? 1 : 0}:${p.is_all_in ? 1 : 0}:${p.cards.length};`;
+    }
+    const fingerprint = [
+      this.handStarted ? 1 : 0,
+      this.handCompleted ? 1 : 0,
+      this.handFSM.state,
+      s.stage,
+      s.pot,
+      s.currentBet,
+      s.currentPlayerSeat,
+      s.dealerSeat,
+      s.actionHistory.length,
+      s.communityCards.length,
+      s.communityCards2?.length ?? 0,
+      s.communityCards3?.length ?? 0,
+      s.pots.length,
+      remainingDeck.length,
+      this.riverRecoveryWithoutDeck ? 1 : 0,
+      this.riverCalled.size,
+      this.pineappleDiscardsRemaining.size,
+      this.pineappleKnownDeadCards.size,
+      this.preparedPineappleRunoutDiscards?.flopKey ?? '',
+      this.activeBoardCount,
+      this.allInShowdownLocked ? 1 : 0,
+      this.allInRunoutWitness ? 1 : 0,
+      this.pendingWinnersByBoard ? 1 : 0,
+      this.pendingPerPotAwards ? 1 : 0,
+      playerFingerprint,
+    ].join('|');
+    const cached = this.cachedRecoverySerialization;
+    if (cached && cached.revision === this.stateRevision && cached.fingerprint === fingerprint) {
+      return cached.json;
+    }
+    const { deck: _deck, ...state } = s;
     const recoveryPayload = {
       version: 1,
       handStarted: this.handStarted,
       handCompleted: this.handCompleted,
       config: this.config,
       state,
-      deck: this.getRemainingDeck(),
+      deck: remainingDeck,
       deckAvailability: this.riverRecoveryWithoutDeck ? 'unused_after_river' : 'complete',
       riverCalled: [...this.riverCalled],
       pineappleDiscardsRemaining: [...this.pineappleDiscardsRemaining],
@@ -4164,16 +4226,29 @@ export class HandController {
     // §25.5.2.2, native JSON.stringify throws TypeError if any bigint primitive
     // is encountered (unless BigInt.prototype.toJSON was installed), falling
     // back seamlessly to the exact recoveryBigInt replacer.
+    let json: string;
     if (!('toJSON' in BigInt.prototype)) {
       try {
-        return JSON.stringify(recoveryPayload);
+        json = JSON.stringify(recoveryPayload);
       } catch {
-        // Fall through to BigInt-tagging replacer (or rethrow non-BigInt failures identically).
+        if (!this.recoveryPayloadHasBigInt(recoveryPayload)) {
+          throw new Error('Hand Recovery State Serialization Failed');
+        }
+        json = JSON.stringify(recoveryPayload, (_key, value) =>
+          typeof value === 'bigint' ? { recoveryBigInt: value.toString() } : value
+        );
       }
+    } else {
+      json = JSON.stringify(recoveryPayload, (_key, value) =>
+        typeof value === 'bigint' ? { recoveryBigInt: value.toString() } : value
+      );
     }
-    return JSON.stringify(recoveryPayload, (_key, value) =>
-      typeof value === 'bigint' ? { recoveryBigInt: value.toString() } : value
-    );
+    this.cachedRecoverySerialization = {
+      revision: this.stateRevision,
+      fingerprint,
+      json,
+    };
+    return json;
   }
 
   static fromRecoveryState(

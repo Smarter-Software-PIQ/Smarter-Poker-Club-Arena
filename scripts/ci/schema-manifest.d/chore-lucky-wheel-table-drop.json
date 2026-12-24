@@ -1,0 +1,4 @@
+{
+  "_owner": "chore/lucky-wheel-table-drop",
+  "removedTables": ["user_lucky_wheel_spins"]
+}

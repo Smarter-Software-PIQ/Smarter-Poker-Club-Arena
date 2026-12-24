@@ -7,6 +7,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useIsMounted } from '../../hooks/useIsMounted';
+import { useVisibilityRefresh } from '../../hooks/useVisibilityRefresh';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
 import { useMasterBusChannel } from '../../hooks/useMasterBusChannel';
@@ -41,6 +42,8 @@ import {
   CLUB_ARENA_BASE_PATH,
   formatNotificationDisplayText,
   isInAppClubArenaRoute,
+  isOperationalTelemetryNotification,
+  isSameSmarterPokerHost,
   resolveOperationalResolutionStatus,
   stripClubArenaBasePrefix,
 } from '../../lib/notificationDisplay';
@@ -95,6 +98,17 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   const muteBusyRef = useRef(false);
   const mutePrefsSeqRef = useRef(0);
   const muteAbortRef = useRef<AbortController | null>(null);
+  const lastCompletedFetchAtRef = useRef(0);
+  const realtimeInvalidatedRef = useRef(false);
+  const prevIsOpenRef = useRef(false);
+  const coalescedRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearCoalescedRefreshTimer = () => {
+    if (coalescedRefreshTimerRef.current) {
+      clearTimeout(coalescedRefreshTimerRef.current);
+      coalescedRefreshTimerRef.current = null;
+    }
+  };
 
   const clearLongPress = () => {
     if (longPressTimerRef.current) {
@@ -210,6 +224,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     return () => {
       clearStaggerTimers();
       clearLongPress();
+      clearCoalescedRefreshTimer();
       muteAbortRef.current?.abort();
     };
   }, []);
@@ -235,6 +250,10 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     markingReadIdsRef.current.clear();
     clearStaggerTimers();
     clearLongPress();
+    clearCoalescedRefreshTimer();
+    lastCompletedFetchAtRef.current = 0;
+    realtimeInvalidatedRef.current = false;
+    prevIsOpenRef.current = false;
     suppressNextClickRef.current = null;
     notificationsRef.current = [];
     setNotifications([]);
@@ -253,9 +272,43 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     }
   }, [user?.id]);
 
+  const triggerSilentRefetch = (force = false) => {
+    const targetUserId = activeUserIdRef.current;
+    if (!targetUserId) return;
+    const now = Date.now();
+    if (
+      !force &&
+      !realtimeInvalidatedRef.current &&
+      lastCompletedFetchAtRef.current > 0 &&
+      now - lastCompletedFetchAtRef.current < 10_000
+    ) {
+      return;
+    }
+    const nextSeq = ++loadSeqRef.current;
+    void loadNotifications(targetUserId, nextSeq, { silent: true });
+  };
+
+  const scheduleCoalescedOperationalRefresh = () => {
+    if (coalescedRefreshTimerRef.current) return;
+    coalescedRefreshTimerRef.current = setTimeout(() => {
+      coalescedRefreshTimerRef.current = null;
+      if (!isMounted.current || !activeUserIdRef.current) return;
+      triggerSilentRefetch(true);
+    }, 150);
+  };
+
+  const visibilityRefresh = useVisibilityRefresh(() => {
+    triggerSilentRefetch(false);
+  });
+
   useEffect(() => {
+    const wasOpen = prevIsOpenRef.current;
+    prevIsOpenRef.current = isOpen;
     if (isOpen && user?.id) {
       void hydrateMutedTypes();
+      if (!wasOpen) {
+        triggerSilentRefetch(false);
+      }
     }
   }, [isOpen, user?.id]);
 
@@ -297,11 +350,18 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, menuNotifId]);
 
-  const loadNotifications = async (targetUserId: string, seq: number) => {
+  const loadNotifications = async (
+    targetUserId: string,
+    seq: number,
+    options?: { silent?: boolean }
+  ) => {
     const isCurrentLoad = () =>
       isMounted.current && loadSeqRef.current === seq && activeUserIdRef.current === targetUserId;
 
-    setLoading(true);
+    const silent = options?.silent === true && notificationsRef.current.length > 0;
+    if (!silent) {
+      setLoading(true);
+    }
 
     /**
      * Read through /api/notifications/feed, not straight from Supabase.
@@ -353,7 +413,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                   n.operational_resolution ?? n.data?.operational_resolution ?? null,
                 isRead: !!(n.read || n.is_read),
                 createdAt: n.created_at,
-                link: n.link || n.action_url || null,
+                link: n.link || n.action_url || n.data?.action_url || n.data?.path || null,
               }));
           }
         }
@@ -403,31 +463,105 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     if (!isCurrentLoad()) return;
 
     if (mapped) {
+      lastCompletedFetchAtRef.current = Date.now();
+      realtimeInvalidatedRef.current = false;
+      visibilityRefresh?.markFresh?.();
       notificationsRef.current = mapped;
       setNotifications(mapped);
-      setVisibleItems(new Set());
       clearStaggerTimers();
-      staggerTimersRef.current = mapped.map((_, i) =>
-        setTimeout(() => {
-          if (!isCurrentLoad()) return;
-          setVisibleItems((prev) => new Set(prev).add(i));
-        }, i * 60)
-      );
+      if (silent) {
+        setVisibleItems(new Set(mapped.map((_, idx) => idx)));
+      } else {
+        setVisibleItems(new Set());
+        staggerTimersRef.current = mapped.map((_, i) =>
+          setTimeout(() => {
+            if (!isCurrentLoad()) return;
+            setVisibleItems((prev) => new Set(prev).add(i));
+          }, i * 60)
+        );
+      }
     }
     setLoading(false);
   };
 
-  // Real-time subscription for new notifications
+  // Real-time subscription for new and updated notifications (INSERT + UPDATE)
   useMasterBusChannel({
     channelName: user?.id ? `notifications:${user.id}` : null,
     table: 'notifications',
     filter: user?.id ? `user_id=eq.${user.id}` : null,
-    event: 'INSERT',
+    event: '*',
     onPayload: (payload) => {
-      const n = payload.new as any;
+      const rawEvent = String(
+        payload?.eventType ??
+          payload?.type ??
+          (payload?.old && Object.keys(payload.old).length > 0 ? 'UPDATE' : 'INSERT')
+      ).toUpperCase();
+      if (rawEvent === 'DELETE') {
+        const oldRow = payload?.old as any;
+        if (!oldRow?.id) return;
+        realtimeInvalidatedRef.current = true;
+        const filtered = notificationsRef.current.filter((item) => item.id !== oldRow.id);
+        if (filtered.length !== notificationsRef.current.length) {
+          notificationsRef.current = filtered;
+          setNotifications(filtered);
+        }
+        return;
+      }
+      const n = payload?.new as any;
+      if (!n?.id) return;
+      if (rawEvent === 'UPDATE') {
+        realtimeInvalidatedRef.current = true;
+        const idx = notificationsRef.current.findIndex((existing) => existing.id === n.id);
+        const existingRow = idx >= 0 ? notificationsRef.current[idx] : undefined;
+        const shouldHideOnUpdate =
+          n?.data?.turned_off === true ||
+          isChatMessageNotificationType(n?.type) ||
+          isHistoryOnlyNotificationType(n?.type) ||
+          isPushOnlyNotificationType(n?.type);
+        if (idx >= 0) {
+          const next = shouldHideOnUpdate
+            ? notificationsRef.current.filter((item) => item.id !== n.id)
+            : notificationsRef.current.map((item, i) =>
+                i !== idx
+                  ? item
+                  : {
+                      ...item,
+                      type: n.type ?? item.type,
+                      title: n.title ?? item.title,
+                      message: n.message ?? item.message,
+                      data: n.data !== undefined ? n.data : item.data,
+                      operational_resolution:
+                        n.operational_resolution ??
+                        n.data?.operational_resolution ??
+                        item.operational_resolution ??
+                        null,
+                      isRead: !!(n.read || n.is_read),
+                      link:
+                        n.link ||
+                        n.action_url ||
+                        n.data?.action_url ||
+                        n.data?.path ||
+                        item.link ||
+                        null,
+                    }
+              );
+          notificationsRef.current = next;
+          setNotifications(next);
+        }
+        if (
+          isOperationalTelemetryNotification(
+            n.type ?? existingRow?.type,
+            n.data ?? existingRow?.data
+          )
+        ) {
+          scheduleCoalescedOperationalRefresh();
+        }
+        return;
+      }
       // Chat rows, history-only Transfer Recorded receipts, push-only rows, and rows written
       // already read never enter the bell or its unread count.
       if (isKeptOutOfTheBell(n)) return;
+      realtimeInvalidatedRef.current = true;
       if (notificationsRef.current.some((existing) => existing.id === n.id)) return;
       const next = [
         {
@@ -438,9 +572,9 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
           data: n.data,
           operational_resolution:
             n.operational_resolution ?? n.data?.operational_resolution ?? null,
-          isRead: false,
+          isRead: !!(n.read || n.is_read),
           createdAt: n.created_at,
-          link: n.link || n.action_url || null,
+          link: n.link || n.action_url || n.data?.action_url || n.data?.path || null,
         },
         ...notificationsRef.current,
       ].slice(0, 20);
@@ -451,6 +585,9 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
         for (let idx = 0; idx < next.length; idx += 1) updated.add(idx);
         return updated;
       });
+      if (isOperationalTelemetryNotification(n.type, n.data)) {
+        scheduleCoalescedOperationalRefresh();
+      }
     },
     enabled: !!user?.id,
   });
@@ -696,7 +833,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
       if (path.startsWith('http://') || path.startsWith('https://')) {
         try {
           const parsed = new URL(path);
-          if (parsed.hostname === window.location.hostname || parsed.hostname === 'smarter.poker') {
+          if (isSameSmarterPokerHost(parsed.hostname)) {
             path = parsed.pathname + parsed.search + parsed.hash;
           } else {
             openInBrowser(path);
@@ -936,10 +1073,20 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                       </span>
                       <div className={styles.content}>
                         <span className={styles.title}>
-                          {formatNotificationDisplayText(n.title, n.type, n.data)}
+                          {formatNotificationDisplayText(
+                            n.title,
+                            n.type,
+                            n.data,
+                            n.operational_resolution
+                          )}
                         </span>
                         <span className={styles.message}>
-                          {formatNotificationDisplayText(n.message, n.type, n.data)}
+                          {formatNotificationDisplayText(
+                            n.message,
+                            n.type,
+                            n.data,
+                            n.operational_resolution
+                          )}
                         </span>
                       </div>
                       <div className={styles.meta}>

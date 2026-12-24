@@ -98,7 +98,12 @@ import './TournamentDetailsArena.css';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { MttArtwork } from '@/components/tournament/MttArtwork';
 import { MttEventHeader } from '../../components/tournament/details/MttEventHeader';
-import { TournamentRegisterButton } from '../../components/tournament/TournamentRegisterButton';
+import {
+  TournamentEntryButton,
+  TournamentRegisterButton,
+} from '../../components/tournament/TournamentRegisterButton';
+import { freezeRefusalText } from '../../hooks/useEntryFreeze';
+import { showMaintenanceBreakDialog } from '../../components/tournament/maintenanceBreakDialog';
 import { useToast } from '../../components/common/Toast';
 import PageErrorBoundary from '../../components/common/PageErrorBoundary';
 import { FinalTableOverlay } from '../../components/tournament/FinalTableOverlay';
@@ -127,7 +132,6 @@ import { blindLevelMinutes } from '../../components/lobby/tournamentFigures';
 import { reportError } from '../../utils/errorReporter';
 import { reportSlowLoadIfNeeded } from '../../utils/slowLoadMonitor';
 import { warmTable } from '../../services/tableWarmup';
-import { platformFrozenMessage } from '../../utils/platformFrozen';
 import { formatBuyIn, lobbyBuyInLabel } from '../../utils/buyIn';
 import { useTournamentRegistration, isLateStatus } from '../../hooks/useTournamentRegistration';
 import { useTournamentStartHold } from '../../hooks/useTournamentStartHold';
@@ -1697,11 +1701,14 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     } catch (error) {
       if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reportError(error, 'TournamentDetails.reentry_failed');
-      toast.error(
-        // Maintenance break refusal is definitive (2026-10-16).
-        platformFrozenMessage(error) ??
-          `Re-Entry Failed: ${(error as Error).message || 'Unknown Error'}`
-      );
+      // Maintenance break refusal is definitive (2026-10-16).
+      const frozen = await freezeRefusalText(error);
+      if (frozen) {
+        toast.warning(frozen);
+        showMaintenanceBreakDialog({ tournamentName: tournament.name });
+      } else {
+        toast.error(`Re-Entry Failed: ${(error as Error).message || 'Unknown Error'}`);
+      }
     } finally {
       if (owner?.active && snapshotOwnerRef.current === owner) setIsReEntering(false);
     }
@@ -2269,7 +2276,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       if (!isRegistered && lateRegOpen) {
         return (
           <>
-            <RegisterButton
+            <TournamentEntryButton
               className={`${registerClass} late-reg`}
               type="button"
               onClick={() => handleRegister(true)}
@@ -2280,7 +2287,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
               }
             >
               Late Register
-            </RegisterButton>
+            </TournamentEntryButton>
             {watchBtn}
           </>
         );
@@ -2380,7 +2387,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     }
 
     return (
-      <RegisterButton
+      <TournamentEntryButton
         className={registerClass}
         type="button"
         onClick={() => handleRegister(false)}
@@ -2393,7 +2400,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           : isRegisteringMtt
             ? 'Processing...'
             : 'Register'}
-      </RegisterButton>
+      </TournamentEntryButton>
     );
   };
 
