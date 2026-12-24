@@ -1,0 +1,33 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemThinViewBandReadsThePlatformRecord",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO/NLH lead-25 worker memread28 2026-12-24 (owner, Dec 23: Horses must remember the players they meet; bars memread28/BARS-PLATFORM-BAND.md hashed before the code; measurement memread28/ev/JOB1.txt and JOB2.txt). Default off (read === true). No Limit Hold'em cash and tournaments only; Omaha, short deck and every other game untouched. The band read (HorseMind.bandFor) took an opponent's raise rate and VPIP from the deciding Horse's own row only when that row held 8 hands; under 8 it read nothing, and since Dec 20 the own row held under 8 hands on 60% to 65% of tournament reads and 24% to 25% of cash reads of a player with 50+ hands on the platform in that game and format. On: under 8 own hands and 8+ on the platform's shared row of this game and this format (the exact table-size row with its sibling size, public counts only), the two rates are that row's through the shared opponent read (decisionOpponentKnowledge), shrunk to the population rate at the declared strength, with the live rule's own confidence and thresholds. An own row of 8+ hands answers alone, as before. The first consumer of the shared opponent read (opponentKnowledge/consumers.d). Measured before the build on 108 players (8,072 player-hands, one step ahead, each player one cluster): squared error against the population rate lower by 0.0314 +/- 0.0071 (VPIP) and 0.0053 +/- 0.0014 (raise rate). No database read, no new store, no boot work; nothing says who an opponent is.",
+    "since": "2026-12-24",
+    "consumer": "HorseMind.bandFor + opponentKnowledge/thinViewBandRead.ts (holdemThinViewBandReadsThePlatformRecord)"
+  },
+  "handReceipts": {
+    "ruleReceipts": ["thin_view_band_read", "thin_view_band_read_moved"]
+  },
+  "actedReceipts": {
+    "none": "an input option: its per-decision receipts (thin_view_band_read, thin_view_band_read_moved) are decision-record rule receipts; the read changes a band the equity estimate samples from, never an action by itself"
+  },
+  "league": [
+    {
+      "name": "{variant}_holdem_thin_view_band_reads_the_platform_record",
+      "variants": ["nlh"],
+      "pairs": 200,
+      "productionStyles": true,
+      "a": {
+        "holdemThinViewBandReadsThePlatformRecord": true
+      },
+      "b": {}
+    }
+  ],
+  "costLaw": "engine/opponentKnowledge/holdemThinViewBandReadsThePlatformRecord.law.test.ts",
+  "referenceDecisionSources": {
+    "src/engine/opponentKnowledge/thinViewBandRead.ts": "the band read of a thin own view from the platform row of this game and format, through the shared opponent read (memread28, 2026-12-24, holdemThinViewBandReadsThePlatformRecord): the raise rate and VPIP HorseMind.bandFor reads when the own row holds under 8 hands",
+    "src/engine/opponentKnowledge/thinViewBandReadReceipt.ts": "the per-hand receipt mark of holdemThinViewBandReadsThePlatformRecord; HorseLogic takes only the mark (telemetry, never the action)"
+  }
+}

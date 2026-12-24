@@ -1817,6 +1817,10 @@ import { takeStyleEvidenceFloorRead } from './horseDecision/styleEvidenceFloor.j
 import { takeEntryFloorRead } from './horseDecision/entryReadFloorReceipt.js';
 import { takeOneMemoryRead } from './horseDecision/oneOpponentMemoryReceipt.js';
 import { takeFloorPfrRead } from './horseDecision/floorPfrReadReceipt.js';
+import {
+  armThinViewBandRead,
+  takeThinViewBandRead,
+} from './opponentKnowledge/thinViewBandReadReceipt.js';
 import { liveHorsePhase8Safety } from './HorsePhase8Safety.js';
 import { performance } from 'node:perf_hooks';
 import { chipStepFor, nlhOpenRaiseTo, nlhOpenSeat } from './HorseNlhOpenSize.js';
@@ -19512,6 +19516,21 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
       else noteDecisionRuleReceipt('one_opponent_memory_read', null, final);
     }
   }
+  // holdemThinViewBandReadsThePlatformRecord PER-HAND RECEIPTS (memread28, telemetry only): a band read of this
+  // decision took an opponent's raise rate and VPIP from the platform's row because the own row held under 8 hands;
+  // whether a rate crossed one of the band rule's thresholds.
+  if (omahaDecideDepth === 1) {
+    const thinBand = takeThinViewBandRead();
+    if (
+      thinBand &&
+      thinBand.read &&
+      opts.holdemThinViewBandReadsThePlatformRecord === true &&
+      telemetryOn(opts)
+    ) {
+      noteDecisionRuleReceipt('thin_view_band_read', null, final);
+      if (thinBand.moved) noteDecisionRuleReceipt('thin_view_band_read_moved', null, final);
+    }
+  }
   // preflopRaiseReadsTheFloorRecordWindowed PER-HAND RECEIPTS (readsB2-24, telemetry only): this decision's pfr rate
   // took the seated players' windows from the worker's entry-read floor as of its own time (or, seeding, did not);
   // whether it returned a value different from today's read.
@@ -28793,6 +28812,13 @@ export class HorseLogic {
       ...(opts.opponentRecordIsOnePerPlayer === true && opts.mind !== false
         ? { opponentRecordIsOnePerPlayer: true }
         : {}),
+      // holdemThinViewBandReadsThePlatformRecord (2026-12-24, memread28, default off): No Limit Hold'em only (cash and
+      // tournaments); the key exists only when it is on, so with it off the read options are exactly what they were.
+      ...(opts.holdemThinViewBandReadsThePlatformRecord === true &&
+      opts.mind !== false &&
+      String(gameState.gameVariant ?? 'nlh').toLowerCase() === 'nlh'
+        ? { thinViewBandReadsPlatformRecord: true }
+        : {}),
       // opponentWagerFrequencyPricesTheCall (default off): plumbing only, key added only when true.
       // postflop decisions only: the maniac width also reaches preflop re-raise sites, which are under the owner's
       // preflop range hold; the option never changes a preflop decision
@@ -29978,6 +30004,12 @@ export class HorseLogic {
     if (omahaDecideDepth === 0) omahaPublicSizeUnit = null;
     // omahaRecordReadsItsOwnCell's per-hand receipt: the outermost decision owns the read mark
     if (omahaDecideDepth === 0) takeOmahaRecordOwnCellRead();
+    // holdemThinViewBandReadsThePlatformRecord's per-hand receipt: the outermost decision owns the mark (armed only
+    // with the option on; otherwise any stale mark is dropped)
+    if (omahaDecideDepth === 0) {
+      if (opts.holdemThinViewBandReadsThePlatformRecord === true) armThinViewBandRead();
+      else takeThinViewBandRead();
+    }
     omahaDecideDepth++;
     // omahaBandFallbackInBandUnit (default OFF): the equity sampler's PLO4/PLO5 band fallback unit, for this
     // decision only (restored in the finally below).
@@ -30229,6 +30261,7 @@ export class HorseLogic {
       holdemFlopFirstBetPricedCheckPending = false;
       nodeKeyedTokenEquityPending = false;
       if (omahaDecideDepth === 0) takeOmahaRecordOwnCellRead();
+      if (omahaDecideDepth === 0) takeThinViewBandRead();
       holdemTourneyFirstBetEquityPending = null;
       holdemTourneyPostflopParityPending = null;
       if (omahaDecideDepth === 0) styleReadKeptInBountyPending = false;
