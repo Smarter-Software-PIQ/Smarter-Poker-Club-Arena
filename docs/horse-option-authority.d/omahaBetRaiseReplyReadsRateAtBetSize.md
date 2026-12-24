@@ -76,3 +76,7 @@ taken off. A person's shown hand is moved to another board by its strength, neve
 - Any receipt of the option outside PLO4/PLO5 cash heads-up flop (a turn receipt included), any raise, whole-stack call or call to fold change,
   any change against a raiser whose record is not above the population rate: roll back.
 - `node scripts/ops/horse-option-switch.mjs set omahaBetRaiseReplyReadsRateAtBetSize off --rollback --reason <text> --authority <ref> --changed-by <actor>`. Off is the base brain.
+
+## Off Status
+
+- Off status: booked 2027-01-07. The first count of its window (smallbet27/RUN-GRADE.sh, hands dealt from 2026-12-24): the one grade runs when the window holds the 30 changed decisions its amended bars ask for, and not before.
