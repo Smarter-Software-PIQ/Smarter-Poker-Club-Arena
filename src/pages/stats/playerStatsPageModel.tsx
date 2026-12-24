@@ -599,6 +599,7 @@ export function normalizeFull(data: any): FullStats {
       indexed_complete: lt.indexed_complete === true,
     },
     overall: {
+      locked: !!data?.locked_sections,
       total_hands: num(o.total_hands),
       cash_hands: num(o.cash_hands),
       tourney_hands: num(o.tourney_hands),

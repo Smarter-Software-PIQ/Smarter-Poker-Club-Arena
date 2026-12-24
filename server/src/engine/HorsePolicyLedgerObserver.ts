@@ -123,14 +123,16 @@ export function countHorseTablesByVariant(
 
 /** Pure: classify one validated FAST decision. Never throws. */
 export function classifyHorsePolicyDecision(
-  gameState: { gameVariant?: unknown; gameMode?: unknown } | null | undefined,
+  gameState: { gameVariant?: unknown; gameMode?: unknown; ante?: unknown } | null | undefined,
   decision: HorseDecision | null | undefined,
   context: HorsePolicyLedgerContext = {}
 ): HorsePolicyLedgerObservation {
   const variant = horseLedgerVariant(gameState?.gameVariant ?? 'nlh');
   const format: LedgerFormat = gameState?.gameMode === 'cash' ? 'cash' : 'tournament';
-  const ownership = decision?.policyOwnership as { outcome?: unknown } | undefined;
-  const outcome = (
+  const ownership = decision?.policyOwnership as
+    | { outcome?: unknown; mode?: unknown; reason?: unknown }
+    | undefined;
+  const rawOutcome =
     ownership &&
     typeof ownership.outcome === 'string' &&
     ownership.outcome !== 'shadow_receipt_dropped' &&
@@ -138,7 +140,19 @@ export function classifyHorsePolicyDecision(
       ? ownership.outcome
       : !ownership && context.ownershipDroppedWithShadowReceipt === true
         ? 'shadow_receipt_dropped'
-        : 'unregistered'
+        : 'unregistered';
+  const reason = typeof ownership?.reason === 'string' ? ownership.reason : null;
+  const mode = typeof ownership?.mode === 'string' ? ownership.mode : null;
+  const ante = Number((gameState as { ante?: unknown } | null | undefined)?.ante ?? 0);
+  const outcome = (
+    rawOutcome === 'outside_domain' &&
+    (reason === 'multiboard_owned_by_phase13' ||
+      (mode === 'shadow' &&
+        reason === 'depth_or_ante_outside_pack' &&
+        format === 'cash' &&
+        ante > 0))
+      ? 'reference'
+      : rawOutcome
   ) as LedgerOutcome;
   const graph = decision?.policyGraph as HorsePolicyGraphReceipt | undefined;
   const transitions = Array.isArray(graph?.transitions) ? graph!.transitions : [];
@@ -159,7 +173,7 @@ export function classifyHorsePolicyDecision(
 
 /** Count one FAST decision. Telemetry must never break the decision lane. */
 export function observeHorsePolicyDecision(
-  gameState: { gameVariant?: unknown; gameMode?: unknown } | null | undefined,
+  gameState: { gameVariant?: unknown; gameMode?: unknown; ante?: unknown } | null | undefined,
   decision: HorseDecision | null | undefined,
   context: HorsePolicyLedgerContext = {}
 ): HorsePolicyLedgerObservation | null {

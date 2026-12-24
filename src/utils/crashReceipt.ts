@@ -1,11 +1,12 @@
 import type { CrashRound } from '../services/DiamondGamesService';
 import { earnedWheelMinimum, validBonusMinimum } from './diamondBonusPayout';
+import { sealedChipPrize } from './sealedChipPrize';
 import { sealedCrashHolds } from './sealedGame';
 import {
   CRASH_FLOORED_VERSION,
   crashCashoutFloorCents,
   crashPointFloorCents,
-  crashReturnPpm,
+  statedCrashFloorCents,
 } from './diamondGamesFairness';
 
 /** Read the receipt before normalization can turn absent amounts into zero. */
@@ -40,51 +41,25 @@ export function validateCrashSettlement(
   // what a round priced by the old rule would look like.
   const version = typeof value.payout_version === 'number' ? value.payout_version : undefined;
   const earnedFloor = earnedWheelMinimum(value) ?? 0;
-  // Contract 7 prices its floor from the round's own stake, minimum and guarantee.
-  let pointFloor: number;
-  try {
-    pointFloor =
-      (version ?? 0) >= 7
-        ? crashPointFloorCents(version, {
-            betChips: Number(value.bet_chips),
-            minimumPayoutChips: Number(value.minimum_payout_chips ?? 0),
-            guaranteeChips: earnedFloor,
-          })
-        : crashPointFloorCents(version);
-  } catch {
-    return reject();
-  }
+  // A contract 7 round's floor is its own: the server states it, and it is held to
+  // the round's stake, minimum and guarantee.
+  const pointFloor =
+    (version ?? 0) >= 7
+      ? statedCrashFloorCents(value.crash_floor_cents, {
+          betChips: Number(value.bet_chips),
+          minimumPayoutChips: Number(value.minimum_payout_chips ?? 0),
+          guaranteeChips: earnedFloor,
+        })
+      : crashPointFloorCents(version);
+  if (pointFloor === null) return reject();
   const cashoutFloor = crashCashoutFloorCents(version);
   const statesItsFloors =
     (version ?? 0) >= CRASH_FLOORED_VERSION
       ? value.cashout_floor_cents === cashoutFloor && value.crash_floor_cents === pointFloor
       : (value.cashout_floor_cents === undefined || value.cashout_floor_cents === cashoutFloor) &&
         (value.crash_floor_cents === undefined || value.crash_floor_cents === pointFloor);
-  // Contract 5 states the return its round plays (chosen for a 2.9x average from
-  // its own stake and floor): it must be the mirror's, or the receipt is refused.
-  // Older receipts state 0.80 or nothing.
-  let statesItsReturn = false;
-  try {
-    statesItsReturn =
-      (version ?? 0) >= 7
-        ? typeof value.bet_chips === 'number' &&
-          value.crash_return_ppm ===
-            crashReturnPpm(
-              value.bet_chips,
-              Number(value.minimum_payout_chips ?? 0),
-              version,
-              earnedFloor
-            )
-        : (version ?? 0) >= 6
-          ? value.crash_return_ppm == null
-          : (version ?? 0) >= 5
-            ? typeof value.bet_chips === 'number' &&
-              value.crash_return_ppm ===
-                crashReturnPpm(value.bet_chips, Number(value.minimum_payout_chips ?? 0), version)
-            : value.crash_return_ppm === undefined || value.crash_return_ppm === 800000;
-  } catch {
-    statesItsReturn = false;
-  }
+  // A return (crash_return_ppm) is the club's own number. A server that still states
+  // one is not asked about it, and one that keeps it back is not held to it.
   if (
     value.ok !== true ||
     !validBonusMinimum(value) ||
@@ -93,7 +68,6 @@ export function validateCrashSettlement(
     !integer(value.cap_cents) ||
     value.cap_cents < cashoutFloor ||
     !statesItsFloors ||
-    !statesItsReturn ||
     !proof ||
     typeof proof.server_seed_hash !== 'string' ||
     !/^[a-f0-9]{64}$/.test(proof.server_seed_hash) ||
@@ -149,4 +123,28 @@ export function validateCrashSettlement(
         outcome.cashout_cents > Math.min(Number(value.cap_cents), Number(outcome.crash_cents))))
   )
     reject();
+}
+
+/** Whether a finished round paid what its own result is worth: a booked flight its
+ * multiple of the stake, rounded by its sealed draw, and a lost one the greater of
+ * the minimum it sealed and the wheel guarantee that funded it. */
+export async function crashRoundPaidItsResult(r: CrashRound): Promise<boolean> {
+  const { outcome, fairness } = r;
+  const guarantee = r.wheel_minimum_payout_chips ?? 0;
+  if (!outcome || !fairness.server_seed || fairness.crash_cents === undefined) return false;
+  if (r.status === 'crashed')
+    return outcome.payout_chips === Math.max(r.minimum_payout_chips ?? 0, guarantee);
+  if (r.status !== 'cashed' || !outcome.cashout_cents) return false;
+  const prize = await sealedChipPrize({
+    serverSeed: fairness.server_seed,
+    clientSeed: fairness.client_seed,
+    nonce: fairness.nonce,
+    betChips: r.bet_chips,
+    multiplierCents: outcome.cashout_cents,
+    roundingStep: outcome.cashout_cents,
+  });
+  return (
+    Math.max(prize, guarantee) === outcome.payout_chips &&
+    outcome.cashout_cents <= Math.min(r.cap_cents, fairness.crash_cents)
+  );
 }

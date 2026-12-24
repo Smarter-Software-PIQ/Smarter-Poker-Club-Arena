@@ -50,3 +50,7 @@ Reading: the lifetime record is consistent and safe against value bettors. It ca
 ## Replay
 
 - Replay: NOT RUN (the audited node replay builds no opponent record from history, so the lifetime layer cannot act there; the grade is the memory-ON real-node replay in the Grade table: 9,341 turn/river facing-bet nodes, Nov 20-Dec 11, export from the first people PLO cash hand 2026-07-22, 41,050 record hands)
+
+## Off Status
+
+- Off status: dead. Its one grade failed B4c: -5,469 +/- 1,946 bb against the top PLO5 player on his bluff-heavy days.

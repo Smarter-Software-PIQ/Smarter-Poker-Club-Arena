@@ -513,6 +513,35 @@ export const HAND_COMMIT_RETRY_DELAYS_MS: readonly number[] = Object.freeze([
 ]);
 
 /**
+ * How long a hand save the database CONFIRMED it rolled back keeps asking
+ * (2026-12-24). The envelope proves nothing was written, so each attempt is the
+ * same request run again, never a second write.
+ *
+ * Two waits (250 ms and 1 s) were not enough. On 2026-12-24 04:13 UTC a one-off
+ * script held a club row for seven seconds; saves in that club deadlocked on it
+ * three times inside four seconds, two tables were killed, and because an
+ * unproved hand can only be settled by a new tournament generation the whole
+ * 100 Chip Mystery Bounty stopped for about a minute.
+ *
+ * `fn_ca_writer_lock_sentinel` ends a session that blocks live play once it is
+ * 15 seconds old and looks every 5 seconds, so a save has to outlast 20 seconds.
+ * These waits alone are 20.25 seconds. Only this table waits; the event plays on.
+ */
+export const HAND_ROLLBACK_RETRY_DELAYS_MS: readonly number[] = Object.freeze([
+  250, 1_000, 2_000, 3_000, 4_000, 5_000, 5_000,
+]);
+
+/**
+ * Tables that lost to the same lock must not come back in step and lose
+ * together again: every wait after the first is stretched by up to half.
+ */
+export function handRollbackRetryDelayMs(retry: number): number | undefined {
+  const base = HAND_ROLLBACK_RETRY_DELAYS_MS[retry];
+  if (base === undefined || retry === 0) return base;
+  return base + Math.floor(Math.random() * (base / 2));
+}
+
+/**
  * A tournament hand is not committed until the same transaction proves that
  * every live seat target is mirrored into tournament_players.  Keep this
  * verifier in the active atomic-hand path (not the retired standalone stack helper)
@@ -1072,6 +1101,8 @@ export async function logHandHistory(params: {
           dealtStacksAtDeal:
             params.dealtStacksAtDeal ?? dealtStacksFromAtomicCommit(params.atomicCommit),
           allInRunoutWitness: params.allInRunoutWitness,
+          // The pots the hand row stores: the denominator of the all-in EV.
+          pots: params.pots ?? null,
           winners: params.winners,
           actions: params.actions,
           roster: params.roster!,
@@ -1643,7 +1674,6 @@ async function insertHandHistoryRow(
   });
   let lastError = 'no response';
   let rollbackRetries = 0;
-  const rollbackRetryDelays = [250, 1_000] as const;
   let submission:
     | { p_submission_id: string; p_instance_id: string; p_lease_generation: string }
     | undefined;
@@ -1796,7 +1826,7 @@ async function insertHandHistoryRow(
           String(result.hand_number) === String(payload.p_hand_number) &&
           typeof result.commit_hash === 'string' &&
           /^[0-9a-f]{64}$/.test(result.commit_hash);
-        const rollbackDelay = rollbackRetryDelays[rollbackRetries];
+        const rollbackDelay = handRollbackRetryDelayMs(rollbackRetries);
         if (
           rollback &&
           rollbackDelay !== undefined &&

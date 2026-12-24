@@ -2734,15 +2734,34 @@ sys.exit(0 if isinstance(d,dict) and d.get("status")=="fail" else 1)' 2>/dev/nul
     return 1
   fi
 }
+# THE EXTRA ATTEMPT STOPS THE ENGINE INSIDE A BREAK (2026-12-23, run
+# 51256224468, 7feb7325b919). Production and trial_swap stop a serving engine
+# only after its break has parked every hand. The extra attempt sent SIGTERM to
+# an engine that was still dealing: it missed its 40 second shutdown deadline,
+# wrote a fatal shutdown_deadline row, and check_engine_lifecycle_logs refused
+# the build with lifecycle_fatal_events:1 after both directions had passed.
+# In the forward direction that engine is the candidate itself, so the extra
+# attempt could not end in a certificate (also runs 50733889950, 50563381566).
+# A break that cannot be proved changes nothing: the engine is stopped as
+# before and the lifecycle check still decides.
+stop_rehearsal_engine_inside_a_break() {
+  wait_clear_of_routine_break 900 "$(( $(date +%s) + 1800 ))"
+  if ! request_break >/dev/null; then
+    log "certify: the rehearsal engine refused a break before the extra attempt; stopping it without one"
+  elif ! capture_frozen_seats "$(( $(date +%s) + 600 ))" drained; then
+    log "certify: the rehearsal engine did not park every hand before the extra attempt; stopping it anyway: ${FROZEN_SEATS_REJECTION:-null}"
+  fi
+  docker stop -t 60 "$CONTAINER" >/dev/null 2>&1 || true
+}
 rehearse_once_more_with_a_new_witness() {  # direction, from, to, trial stdout file
   local direction="$1" from="$2" to="$3" out="$4"
   rehearsal_only_lost_its_witness "$(cat "$out")" || return 1
   log "certify: the $direction swap (${from:0:12} -> ${to:0:12}) passed, but the witness player's seat left its table, which is not evidence about the build; rehearsing the $direction once more with a new witness (the only extra attempt)"
   log "certify: database connections of the $direction attempt whose witness left: ${SWAP_PEAK_DB_CONNECTIONS:-null}"
-  # The engine now serving is stopped the way a release stops it (SIGTERM, hands
-  # parked at a boundary); certified_player_swap then boots $from, waits for it
+  # The engine now serving is stopped the way a release stops it (inside a
+  # break, hands parked); certified_player_swap then boots $from, waits for it
   # to deal and picks a new witness.
-  docker stop -t 60 "$CONTAINER" >/dev/null 2>&1 || true
+  stop_rehearsal_engine_inside_a_break
   certified_player_swap "$from" "$to" >"$out"
 }
 
@@ -2783,8 +2802,7 @@ rehearse_once_more_after_the_routine_break() {  # direction, from, to, trial std
   # The trial stopped before it stopped anything: $from still serves, inside
   # the routine break. Let that break end, then stop $from the way a release
   # stops it; certified_player_swap boots it again and picks a new witness.
-  wait_clear_of_routine_break 900 "$(( $(date +%s) + 1800 ))"
-  docker stop -t 60 "$CONTAINER" >/dev/null 2>&1 || true
+  stop_rehearsal_engine_inside_a_break
   certified_player_swap "$from" "$to" >"$out"
 }
 # One extra attempt per direction at most, for whichever of the two causes

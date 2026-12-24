@@ -657,7 +657,7 @@
 
 .mml-seat {
   display: grid;
-  grid-template-columns: 18px 1fr auto;
+  grid-template-columns: 14px 32px minmax(0, 1fr) auto;
   /* An open chair beside a taller row starts level with its neighbour. */
   align-content: start;
   align-items: center;
@@ -683,6 +683,17 @@
   color: var(--mml-muted);
 }
 
+/* The player's own portrait, whole: library busts are drawn to stand in a square. */
+.mml-avatar {
+  display: block;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: radial-gradient(circle at 50% 30%, #24415f, #07111c 75%);
+  box-shadow: 0 0 0 1px #c6cbd0;
+}
+
 .mml-seat-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -697,7 +708,7 @@
 }
 
 .mml-seat-meta {
-  grid-column: 2 / -1;
+  grid-column: 3 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -802,7 +813,7 @@
 
 .mml-list-row {
   display: grid;
-  grid-template-columns: 30px 1fr auto;
+  grid-template-columns: 26px 32px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
@@ -837,7 +848,14 @@
   white-space: nowrap;
 }
 
+.mml-list-time {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .mml-list-table {
+  text-align: right;
   font-family: var(--mml-font-label);
   font-size: 0.74rem;
   letter-spacing: 0.04em;
@@ -893,6 +911,27 @@
   /* The safe-area inset belongs to the top of the screen, not of a sheet. */
   .mml-header {
     padding: 4px 12px 8px;
+  }
+
+  /* Two chairs across a phone leave no room for a portrait, a name and a stack
+     on one line, so the stack stands under the name. */
+  .mml-seats:not(.mml-seats--with-actions) .mml-seat {
+    grid-template-columns: 14px 32px minmax(0, 1fr);
+    column-gap: 6px;
+    row-gap: 0;
+  }
+
+  .mml-seats:not(.mml-seats--with-actions) .mml-seat :is(.mml-seat-n, .mml-avatar) {
+    grid-row: 1 / span 2;
+  }
+
+  .mml-seats:not(.mml-seats--with-actions) .mml-seat .mml-seat-stack {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  .mml-seat--open .mml-seat-stack {
+    display: none;
   }
 
   .mml-seats.mml-seats--with-actions,

@@ -527,4 +527,33 @@ run_game_probe diamond-game-starts-only-from-a-won-prize 'NOTICE:  PASS Diamond 
 run_game_probe diamond-spins-contract-seven 'NOTICE:  PASS Diamond Spins contract 7:'
 DIAMOND_HISTORICAL_ROUNDS="$diamond/historical-rounds-20261223.json" \
   "${diamond_psql[@]}" -f "$root/tests/sql/diamond-spins-historical-rounds.sql"
+# A finished game paid under what it was owed is found within the hour (2026-12-24),
+# by the hourly health report production already runs: its own text, then the area added.
+"${diamond_psql[@]}" -f "$diamond/diamond-health-20261224.sql"
+"${diamond_psql[@]}" -f "$root/supabase/migrations/20261224112851_a_finished_spins_game_is_never_paid_short_unseen.sql"
+"${diamond_psql[@]}" -At -f "$diamond/snapshot.sql" > "$fixture/diamond-before.jsonl"
+run_game_probe diamond-spins-short-payments 'NOTICE:  PASS Diamond Spins short payments:'
+# The switch itself: it refuses a release that is not enabled on 6, moves it once,
+# refuses to run again, and the written way back returns it. The race then runs live.
+go_live="$root/supabase/migrations/20261224034350_diamond_spins_contract_seven_goes_live.sql"
+way_back="$root/scripts/ops/diamond-spins-contract-seven-rollback.sql"
+release_reads() {
+  [ "$("${diamond_psql[@]}" -At -c "SELECT enabled||':'||contract_version FROM public.diamond_wheel_release")" = "$1" ] || { echo "the Diamond Spins release does not read $1" >&2; exit 1; }
+}
+refuses_to_go_live() {
+  if "${diamond_psql[@]}" -f "$go_live" > "$fixture/go-live.out" 2>&1; then echo "contract 7 went live from $1" >&2; exit 1; fi
+  grep -Fq 'preimage: the release is not enabled on contract 6' "$fixture/go-live.out" || { cat "$fixture/go-live.out" >&2; exit 1; }
+}
+"${diamond_psql[@]}" -c "UPDATE public.diamond_wheel_release SET enabled=false,contract_version=6"
+refuses_to_go_live 'a closed release'
+release_reads false:6
+"${diamond_psql[@]}" -c "UPDATE public.diamond_wheel_release SET enabled=true"
+"${diamond_psql[@]}" -f "$go_live"
+release_reads true:7
+refuses_to_go_live 'contract 7'
+"${diamond_psql[@]}" -f "$way_back"
+release_reads true:6
+"${diamond_psql[@]}" -f "$go_live"
+release_reads true:7
+echo 'PASS: Diamond Spins contract 7 goes live once, from an enabled contract 6 only, and its way back returns it'
 bash "$root/scripts/dev/test-diamond-spins-pool-race.sh" "$fixture/socket" 55487 diamond_games_probe 8 400

@@ -23,7 +23,12 @@
  * every site at once, and a render test would only ever cover the one screen
  * somebody remembered to write.
  */
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { renderHook, waitFor } from '@testing-library/react';
+import { useGlobalBalanceSync } from '../../src/core/useGlobalBalanceSync';
+import { WalletService } from '../../src/services/WalletService';
+import { useUserStore } from '../../src/stores/useUserStore';
+import { useWalletStore } from '../../src/stores/useWalletStore';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -57,11 +62,34 @@ describe('the collapsing balance helper is gone', () => {
 });
 
 describe('the five recovered call sites guard on null', () => {
-  it('the global chip figure is not blanked by a refused read', () => {
-    const src = code(read('src/core/useGlobalBalanceSync.ts'));
-    expect(src).toMatch(/readPlayerBalance\(/);
-    // The store write must be behind a null check, not unconditional.
-    expect(src).toMatch(/if \(r\.balance !== null\)[\s\S]{0,120}updateTotalChips/);
+  /* THE REAL HOOK RUNS (2026-12-24): the search this replaces passed as long as
+     the null check was somewhere near the write. */
+  describe('the global chip figure', () => {
+    beforeEach(() => {
+      useUserStore.setState({ user: { id: 'user-1' } as never, totalChips: 750 });
+      vi.spyOn(useWalletStore.getState(), 'loadBalances').mockResolvedValue(undefined);
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const shownAfter = async (balance: number | null) => {
+      const read = vi
+        .spyOn(WalletService, 'readPlayerBalance')
+        .mockResolvedValue({ balance, source: balance === null ? 'failed' : 'rpc' });
+      const hook = renderHook(() => useGlobalBalanceSync());
+      await waitFor(() => expect(read).toHaveBeenCalledWith('user-1'));
+      await new Promise((done) => setTimeout(done, 20));
+      hook.unmount();
+      return useUserStore.getState().totalChips;
+    };
+
+    it('is left alone by a refused read', async () => {
+      expect(await shownAfter(null)).toBe(750);
+    });
+
+    it('takes a real answer, zero included', async () => {
+      expect(await shownAfter(320)).toBe(320);
+      expect(await shownAfter(0)).toBe(0);
+    });
   });
 
   /**

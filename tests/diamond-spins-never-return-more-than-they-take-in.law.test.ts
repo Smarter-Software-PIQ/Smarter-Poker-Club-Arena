@@ -17,21 +17,17 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { WheelPreviousOutcome } from '../src/services/DiamondWheelService';
-import { WHEEL_V4_GAME_BY_ORD, WHEEL_V4_UPGRADE_WEIGHTS } from '../src/utils/wheelV4Model';
-import { wheelV4UpgradeWeights } from '../src/utils/wheelFairness';
-import { WHEEL_V6_NON_GAME_BASE, wheelV6MainWeights } from '../src/utils/wheelV6Model';
-import { wheelV5MainWeights } from '../src/utils/wheelV5Model';
+import { WHEEL_V4_GAME_BY_ORD, WHEEL_V4_UPGRADE_WEIGHTS } from './helpers/wheelDraw/wheelV4Model';
+import { wheelV4UpgradeWeights } from './helpers/wheelDraw/receiptFairness';
+import { WHEEL_V6_NON_GAME_BASE, wheelV6MainWeights } from './helpers/wheelDraw/wheelV6Model';
+import { wheelV5MainWeights } from './helpers/wheelDraw/wheelV5Model';
 import {
   PLINKO_LIVE_TABLES,
   PLINKO_TABLES,
   diamondBonusFloor,
 } from '../src/utils/diamondBonusPayout';
-import {
-  CRASH_PAYOUT_VERSION,
-  crashPointCentsV7,
-  crashRollsReachingV7,
-  crashV7Terms,
-} from '../src/utils/diamondGamesFairness';
+import { CRASH_PAYOUT_VERSION } from '../src/utils/diamondGamesFairness';
+import { crashPointCentsV7, crashRollsReachingV7, crashV7Terms } from './helpers/crashDraw';
 
 const MIGRATIONS = join(__dirname, '..', 'supabase', 'migrations');
 const CONTRACT_SIX = '20261208213000_diamond_spins_never_return_more_than_they_take_in.sql';
@@ -329,6 +325,8 @@ describe('a later change to any payout input must re-prove this law', () => {
       .filter((f) => !(f in REVIEWED_DROPS))
       // Contract 7's own proof, at every pool full, is the last block of this law.
       .filter((f) => !f.endsWith(CONTRACT_SEVEN))
+      // Its switch deals that proved contract; the last block holds it to the one row change.
+      .filter((f) => !f.endsWith('_diamond_spins_contract_seven_goes_live.sql'))
       .filter((f) => {
         const sql = readFileSync(join(MIGRATIONS, f), 'utf8');
         return INPUTS.some((re) => re.test(sql));
@@ -444,5 +442,38 @@ describe('contract 7 returns at most 100% from every state with every pool full'
       );
     // The flip is its own migration, after the owner has approved the new pages.
     for (const f of flips) expect(f).toMatch(/_diamond_spins_contract_seven_goes_live\.sql$/);
+  });
+
+  it('goes live by one guarded row change, with a written way back that is one row change too', () => {
+    const live = readdirSync(MIGRATIONS).filter((f) =>
+      f.endsWith('_diamond_spins_contract_seven_goes_live.sql')
+    );
+    expect(live).toHaveLength(1);
+    const code = (sql: string) => sql.replace(/--.*$/gm, '');
+    const flip = code(readFileSync(join(MIGRATIONS, live[0]), 'utf8'));
+    // It moves the release row and touches nothing else.
+    expect(flip.match(/\b(?:UPDATE|INSERT|DELETE|CREATE|ALTER|DROP|GRANT|REVOKE)\b[^;]*/g)).toEqual(
+      [
+        'UPDATE public.diamond_wheel_release SET contract_version=7 WHERE singleton AND enabled AND contract_version=6',
+      ]
+    );
+    expect(flip).toContain('IF public.fn_diamond_sealed_worst_return()>1 THEN');
+    expect(flip).toContain('the prize tables are not the ones the owner approved');
+    const back = code(
+      readFileSync(
+        join(__dirname, '..', 'scripts/ops/diamond-spins-contract-seven-rollback.sql'),
+        'utf8'
+      )
+    ).trim();
+    expect(back).toBe(
+      'UPDATE public.diamond_wheel_release SET contract_version=6 WHERE singleton AND contract_version=7;'
+    );
+    // The way back is run by the database proof, on prizes won under contract 7.
+    expect(
+      readFileSync(
+        join(__dirname, '..', 'tests/sql/diamond-spins-contract-seven.sql'),
+        'utf8'
+      ).match(/diamond-spins-contract-seven-rollback\.sql/g)?.length
+    ).toBeGreaterThanOrEqual(5);
   });
 });

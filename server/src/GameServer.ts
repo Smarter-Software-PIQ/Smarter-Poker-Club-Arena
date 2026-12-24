@@ -117,7 +117,10 @@ import {
   readPersistedTournamentFormatContract,
 } from './tournament/tournamentEntryCapacity.js';
 import { horseAdaptiveJournalWorker } from './services/HorseAdaptiveJournalWorker.js';
-import { bindToProcessRoot } from './services/supabase/dataActorContext.js';
+import {
+  bindCashCriticalDbScopeMethods,
+  bindToProcessRoot,
+} from './services/supabase/dataActorContext.js';
 import {
   eventDatabaseBulkhead,
   eventDbBulkheadPrometheusLines,
@@ -125,6 +128,8 @@ import {
 import {
   backgroundDatabaseBulkhead,
   backgroundDbBulkheadPrometheusLines,
+  serviceDbBulkheadPrometheusLines,
+  serviceReadBulkhead,
 } from './services/supabase/backgroundDatabaseBulkhead.js';
 import {
   cashAndServiceDbMetrics,
@@ -266,10 +271,15 @@ import {
   lightningFoldSessionToPrometheus,
 } from './services/lightningFoldSession.js';
 import {
-  startLightningLaneSession,
-  stopLightningLaneSession,
+  f06LaneSnapshot,
+  f06LaneToPrometheus,
   lightningLaneToPrometheus,
+  startF06LaneSession,
+  startLightningLaneSession,
+  stopF06LaneSession,
+  stopLightningLaneSession,
 } from './services/lightningLaneSession.js';
+import { warmSupabaseKeepAlivePool } from './services/supabase/client.js';
 import { handProjectionWakesToPrometheus } from './services/supabase/handProjection.js';
 import {
   wsAuthRefusalPrometheusLines,
@@ -503,7 +513,6 @@ import { createLeaseHandoffStore } from './handoff/leaseHandoffStore.js';
 import {
   getSupabaseKeepAliveStats,
   supabase as rollingHandoffDatabase,
-  warmSupabaseKeepAlivePool,
 } from './services/supabase/client.js';
 import {
   launchSeatingBudgetMs,
@@ -4761,12 +4770,47 @@ export class GameServer {
     }
   }
 
+  public invalidateAndRefreshAllOperatorFloors(): Promise<PromiseSettledResult<void>[]> {
+    const seenEngines = new Set<ServerTableEngine>();
+    const refreshes: Promise<void>[] = [];
+    for (const engine of this.tableEngines?.values() ?? []) {
+      seenEngines.add(engine);
+      engine.invalidateOperatorFloorCache?.();
+      refreshes.push(engine.refreshOperatorFloor());
+    }
+    for (const tm of this.tournamentEngines?.values() ?? []) {
+      if (typeof tm.invalidateAndRefreshOperatorFloor === 'function') {
+        refreshes.push(
+          tm.invalidateAndRefreshOperatorFloor(seenEngines).then((results) => {
+            const rejected = results.find(
+              (r): r is PromiseRejectedResult => r.status === 'rejected'
+            );
+            if (rejected) throw rejected.reason;
+          })
+        );
+      } else {
+        const mockEngines = (tm as unknown as { tableEngines?: Map<string, ServerTableEngine> })
+          .tableEngines;
+        if (mockEngines) {
+          for (const engine of mockEngines.values()) {
+            engine.invalidateOperatorFloorCache?.();
+            if (!seenEngines.has(engine)) {
+              seenEngines.add(engine);
+              refreshes.push(engine.refreshOperatorFloor());
+            }
+          }
+        }
+      }
+    }
+    return Promise.allSettled(refreshes);
+  }
+
   async applyOperatorFloorCommand(command: OperatorCommand) {
     // Persisted state was committed first; each original dealer reads its own
     // hold and closes only after its settlement barrier. No second dealer.
-    const settled = await Promise.allSettled(
-      [...this.tableEngines.values()].map((engine) => engine.refreshOperatorFloor())
-    );
+    // Invalidates and refreshes BOTH registered cash/tournament tableEngines
+    // AND every TournamentManager's tableEngines (Prime-Time Phase 7, Item #5b).
+    const settled = await this.invalidateAndRefreshAllOperatorFloors();
     if (command.action === 'close_cash') {
       const { data, error } = await supabase
         .from('ca_operator_table_closes')
@@ -4949,6 +4993,12 @@ export class GameServer {
         reportError(error, 'GameServer.weekly_payout_state_unknown')
       );
     });
+    const wakeOperatorFloor = bindToProcessRoot(() => {
+      if (!this.running || generation !== this.weeklyPayoutGeneration) return;
+      void this.invalidateAndRefreshAllOperatorFloors().catch((error) =>
+        reportError(error, 'GameServer.operator_floor_notification_refresh_failed')
+      );
+    });
     const channel = supabase
       .channel(`weekly-payout-owned:${INSTANCE_ID}:${generation}`)
       .on(
@@ -4956,6 +5006,18 @@ export class GameServer {
         { event: '*', schema: 'public', table: 'weekly_accounting_payout_pauses' },
         wake
       );
+    if (typeof channel?.on === 'function') {
+      channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'ca_operator_floor_hold' },
+        wakeOperatorFloor
+      );
+      channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'ca_engine_operator_commands' },
+        wakeOperatorFloor
+      );
+    }
     this.weeklyPayoutChannel = channel;
     channel.subscribe(
       bindToProcessRoot((status: string) => {
@@ -5376,6 +5438,7 @@ export class GameServer {
     // Lightning's per-hand lane (matcher writer, dealing, settlement); until it
     // is ready those calls use PostgREST exactly as before.
     void startLightningLaneSession();
+    void startF06LaneSession();
     // E2E test mode — when set, MAINTENANCE_MODE still applies (no auto-spawn,
     // no recurring tournaments, no horse fleet) but a single table engine is
     // booted for this exact tableId so a tester can sit down and play hands
@@ -6052,6 +6115,12 @@ export class GameServer {
     return teardown;
   }
 
+  /** The last teardown step that finished, for the deadline's own row (stdout goes with the container). */
+  private lastShutdownStep: { step: string; atMs: number } | null = null;
+  getLastShutdownStep(): { step: string; atMs: number } | null {
+    return this.lastShutdownStep;
+  }
+
   private async performStop(
     tournamentManagersAtFence: Array<[string, TournamentManager]>,
     externalOwnership?: Promise<ExternalShutdownOwnershipResult>
@@ -6070,6 +6139,7 @@ export class GameServer {
         `[GameServer] shutdown step ${step} took ${now - shutdownStepStartedAt}ms (${now - shutdownStartedAt}ms since shutdown began)`
       );
       shutdownStepStartedAt = now;
+      this.lastShutdownStep = { step, atMs: now - shutdownStartedAt };
     };
     type OwnedStopResult =
       | { service: string; status: 'fulfilled' }
@@ -6602,6 +6672,7 @@ export class GameServer {
     await stopLeaseHeartbeatSessions();
     await stopLightningFoldSession();
     await stopLightningLaneSession();
+    await stopF06LaneSession();
     markShutdownStep('leadership-release');
 
     // Phase 1.1 PR-5: no Supabase Realtime channels to clean up — engine
@@ -7077,7 +7148,9 @@ export class GameServer {
       cashNextHandStart: cashDealGap.snapshot(),
       eventDbBulkhead: eventDatabaseBulkhead.snapshot(),
       backgroundDbBulkhead: backgroundDatabaseBulkhead.snapshot(),
+      serviceDbBulkhead: serviceReadBulkhead.snapshot(),
       cashAndServiceDb: cashAndServiceDbMetrics.snapshot(),
+      f06Lane: f06LaneSnapshot(),
       supabaseKeepAlive: getSupabaseKeepAliveStats(),
       // Deploy drain gate reads this. A restart voids in-flight hands, so a
       // routine server/ push waits (or is explicitly forced) while real people
@@ -7733,6 +7806,8 @@ export class GameServer {
       ...eventDbBulkheadPrometheusLines(),
       // ── BACKGROUND SWEEP DATABASE BULKHEAD (Wave 5B/6B) ──────────────
       ...backgroundDbBulkheadPrometheusLines(),
+      // ── BOUNDED SERVICE READ DATABASE BULKHEAD (Phase 7) ─────────────
+      ...serviceDbBulkheadPrometheusLines(),
       // ── CASH & SERVICE NON-BULKHEAD POSTGREST POOL SHARE (40/40) ─────
       ...cashAndServiceDbPrometheusLines(),
       // ── TOURNAMENT GAP-BALANCE PARK & BOUNDARY-PLAN TELEMETRY ────────
@@ -7765,6 +7840,7 @@ export class GameServer {
       ...leaseHeartbeatSessionsToPrometheus(),
       ...lightningFoldSessionToPrometheus(),
       ...lightningLaneToPrometheus(),
+      ...f06LaneToPrometheus(),
       ...this.handOutboxMetrics.toPrometheus(),
       // ── IS ANYBODY ACTUALLY PLAYING? (2026-09-04) ────────────────────
       //
@@ -8794,6 +8870,14 @@ export class GameServer {
    * One resume timer per tournament. A tournament is never resumed by another
    * tournament's timer, and never left with two pending.
    */
+  static readonly BREAK_RESUME_PRE_UNPARK_WARM_LEAD_MS = 4_000;
+  private tournamentBreakWarmupTimerMap?: Map<TournamentManager, NodeJS.Timeout>;
+
+  private tournamentBreakWarmupTimers(): Map<TournamentManager, NodeJS.Timeout> {
+    this.tournamentBreakWarmupTimerMap ??= new Map();
+    return this.tournamentBreakWarmupTimerMap;
+  }
+
   private scheduleTournamentBreakResume(
     tm: TournamentManager,
     countdownEndsAt: number,
@@ -8801,18 +8885,41 @@ export class GameServer {
     breakGeneration: number
   ): void {
     const timers = this.tournamentBreakResumeTimers();
+    const warmupTimers = this.tournamentBreakWarmupTimers();
     const previous = timers.get(tm);
     if (previous) clearTimeout(previous);
-    const breakResumeTimer = setTimeout(
-      () => {
-        timers.delete(tm);
-        this.launchServerLifecycleJob(
-          this.resumeTournamentBreak(tm, generation, breakGeneration),
-          'GameServer.synchronized_break_resume_failed'
-        );
-      },
-      Math.max(0, countdownEndsAt - Date.now())
-    );
+    const previousWarmup = warmupTimers.get(tm);
+    if (previousWarmup) {
+      clearTimeout(previousWarmup);
+      warmupTimers.delete(tm);
+    }
+    const remainingMs = Math.max(0, countdownEndsAt - Date.now());
+    if (remainingMs > GameServer.BREAK_RESUME_PRE_UNPARK_WARM_LEAD_MS) {
+      const warmupTimer = setTimeout(() => {
+        warmupTimers.delete(tm);
+        if (
+          !this.directAdmissionIsCurrent(generation) ||
+          this.synchronizedBreakGeneration !== breakGeneration
+        ) {
+          return;
+        }
+        void warmSupabaseKeepAlivePool().catch(() => {});
+      }, remainingMs - GameServer.BREAK_RESUME_PRE_UNPARK_WARM_LEAD_MS);
+      warmupTimer.unref?.();
+      warmupTimers.set(tm, warmupTimer);
+    }
+    const breakResumeTimer = setTimeout(() => {
+      timers.delete(tm);
+      const pendingWarmup = warmupTimers.get(tm);
+      if (pendingWarmup) {
+        clearTimeout(pendingWarmup);
+        warmupTimers.delete(tm);
+      }
+      this.launchServerLifecycleJob(
+        this.resumeTournamentBreak(tm, generation, breakGeneration),
+        'GameServer.synchronized_break_resume_failed'
+      );
+    }, remainingMs);
     breakResumeTimer.unref?.();
     timers.set(tm, breakResumeTimer);
   }
@@ -8969,6 +9076,9 @@ export class GameServer {
     const timers = this.tournamentBreakResumeTimers();
     for (const timer of timers.values()) clearTimeout(timer);
     timers.clear();
+    const warmupTimers = this.tournamentBreakWarmupTimers();
+    for (const timer of warmupTimers.values()) clearTimeout(timer);
+    warmupTimers.clear();
   }
 
   /**
@@ -16396,6 +16506,7 @@ export class GameServer {
       generation: lease.leaseGeneration,
       proofDeadlineMonotonicMs: lease.proofDeadlineMonotonicMs,
     });
+    bindCashCriticalDbScopeMethods(engine);
     engine.setHub(tableStateHub);
     this.wireDirectTableEngineRecovery(tableId, engine);
     this.tableEngines.set(tableId, engine);

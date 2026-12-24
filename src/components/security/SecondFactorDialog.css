@@ -22,8 +22,6 @@
 
 .second-factor-dialog.ac-popup {
   width: min(100%, 400px);
-  max-height: calc(100dvh - max(32px, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
-  overflow-y: auto;
   padding: 0 !important;
   border: 0 !important;
   border-radius: 0 !important;

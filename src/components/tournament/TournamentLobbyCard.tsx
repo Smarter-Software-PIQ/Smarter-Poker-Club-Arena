@@ -47,7 +47,7 @@ import {
  * lobby tab.
  */
 
-import { useState, useEffect, useRef, memo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, memo } from 'react';
 import { gameInviteText, shareLink, tournamentShareUrl } from '../../lib/share';
 import { usePrivateGameInviteLauncher } from '../../hooks/usePrivateGameInviteLauncher';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
@@ -433,12 +433,19 @@ function TournamentLobbyCardInner({
     ...tournament,
     late_reg_mins: tournament.late_reg_mins ?? tournament.lateRegMins,
   });
+  const entryOpenNow = (nowMs: number) =>
+    tournamentEntryWindowOpen(
+      { ...tournament, late_reg_mins: tournament.late_reg_mins ?? tournament.lateRegMins },
+      nowMs
+    );
   const lateRegLevels = entryWindow.mode === 'levels' ? entryWindow.cap : 0;
   const lateRegMinutes = entryWindow.mode === 'minutes' ? entryWindow.minutes : 0;
   const hasLateReg =
     tournament.add_on_available === true || lateRegLevels > 0 || lateRegMinutes > 0;
 
-  useEffect(() => {
+  // Before paint: when an event starts, its card must not offer Watch for a
+  // frame in the place Late Register is about to be.
+  useLayoutEffect(() => {
     if (tournament.status === 'running' && hasLateReg) {
       updateLateRegCountdown();
       // The countdown shows seconds, so it ticks every second for every event.
@@ -559,6 +566,15 @@ function TournamentLobbyCardInner({
       // Open with nothing to count: the entry levels are over and the engine
       // is finishing hands before the add-on minute opens.
       setLateRegCountdown(active ? 'Add-On Starting' : 'Closed');
+      return;
+    }
+    /* WHICHEVER DEADLINE PASSES FIRST CLOSES ENTRY, on the server and here. An
+       event with both a level cap and a clock fell through to the level count
+       once its clock had run out, and offered Late Register that could only be
+       refused. */
+    if (lateRegLevels > 0 && !entryOpenNow(nowMs)) {
+      setLateRegActive(false);
+      setLateRegCountdown('Closed');
       return;
     }
     const next = lateRegState({

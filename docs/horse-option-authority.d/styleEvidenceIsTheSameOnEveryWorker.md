@@ -31,3 +31,7 @@ Note, not a verdict (first grade attempt, lane `styleA23/job/grade.sh`, window e
 `server/src/engine/horseDecision/styleEvidenceIsTheSameOnEveryWorker.law.test.ts`.
 
 OFF IS MAIN (guard): `server/src/engine/horseDecision/styleEvidenceOffBoot.law.test.ts` records every database call of the `exploit_reads` boot step with the option off and requires it to equal main's step call for call (portable: the same file on origin/main writes main's own log for a byte comparison), and the floor to hold nothing; switched on, the one added read is the only addition. The runtime law requires a worker switched off to file nothing into the floor.
+
+## Off Status
+
+- Off status: booked 2026-12-28. styleA23/job/LAUNCH.txt, tried weekly; needs 200 changes in one game, at about 4 a day.

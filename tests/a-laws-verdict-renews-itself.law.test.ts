@@ -16,6 +16,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   mkdirSync,
@@ -27,15 +28,20 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import {
   CONTEXT,
   IDLE_RENEW_HOURS,
+  MAX_COMPANIONS,
   RUN_LOST_MINUTES,
+  cleanCompanions,
   cleanVerdict,
+  fetchContents,
   finalStatus,
   isReady,
   lawsStatus,
+  readCompanions,
   testEnvironment,
 } from '../scripts/ci/laws-on-current-main.mjs';
 
@@ -89,6 +95,7 @@ function fakeGitHub(options: Any = {}) {
     ...p,
   }));
   const posted: { sha: string; state: string; description: string }[] = [];
+  const links: string[] = [];
   const started: string[] = [];
   const other: string[] = [];
   const api = async (path: string, { method = 'GET', body }: Any = {}) => {
@@ -127,6 +134,7 @@ function fakeGitHub(options: Any = {}) {
       expect(body.context).toBe(CONTEXT);
       expect(body.description.length).toBeLessThanOrEqual(140);
       posted.push({ sha: m[1], state: body.state, description: body.description });
+      links.push(body.target_url);
       return {};
     }
     if (method === 'POST' && path.endsWith('/laws-on-current-main.yml/dispatches')) {
@@ -149,10 +157,19 @@ function fakeGitHub(options: Any = {}) {
         draft: p.draft,
         base: { ref: p.base },
         head: { sha: p.head, repo: p.repo && { full_name: p.repo } },
+        merged: Boolean(p.mergedAs),
+        merge_commit_sha: p.mergedAs ?? null,
       };
     }
     if (path.startsWith('repos/o/r/compare/'))
-      return { status: state.compare ?? 'ahead', files: state.changed };
+      return {
+        status: state.compare ?? 'ahead',
+        files: state.changed,
+        commits: (state.commits ?? []).map(({ sha }: Any) => ({ sha })),
+        total_commits: state.totalCommits ?? state.commits?.length ?? 1,
+      };
+    if ((m = /^repos\/o\/r\/commits\/([0-9a-f]{40})$/.exec(path)))
+      return { files: state.commits.find((c: Any) => c.sha === m![1]).files };
     if (state.unreadable && path.includes(`${state.unreadable}/check-runs?`))
       throw new Error('403');
     if (path.includes('/check-runs?')) return { check_runs: state.checkRuns };
@@ -160,8 +177,14 @@ function fakeGitHub(options: Any = {}) {
     if (path.startsWith('repos/o/r/commits?')) return [{ sha: 'c0ffee'.padEnd(40, '0') }];
     throw new Error(`unexpected GET ${path}`);
   };
-  const laws = lawsStatus({ api, repository: 'o/r', now: () => NOW, log: () => {} });
-  return { laws, posted, started, other };
+  const laws = lawsStatus({
+    api,
+    repository: 'o/r',
+    now: () => NOW,
+    log: () => {},
+    runUrl: 'https://run/1',
+  });
+  return { laws, posted, links, started, other };
 }
 
 const red = [{ id: 1, name: 'TypeScript Check', conclusion: 'failure', app: { id: 15368 } }];
@@ -224,7 +247,7 @@ describe('1. a stale verdict renews itself, and only a stale one', () => {
       ],
     });
     await due.laws.reconcile();
-    expect(due.started).toEqual(['10', '11', '12']);
+    expect(due.started.sort()).toEqual(['10', '11', '12']);
   });
 
   it('readiness reads the newest run, ignores the install window and its own status', () => {
@@ -343,6 +366,7 @@ describe('2. no path ends in a pending nobody will touch', () => {
         run: true,
         number: '10',
         head: HEAD,
+        companions: [],
       });
       expect(hub.posted[0].description).toMatch(/^Checking /);
     }
@@ -360,6 +384,120 @@ describe('2. no path ends in a pending nobody will touch', () => {
     await hub.laws.reconcile();
     await end(hub);
     expect(hub.other).toEqual([]);
+  });
+});
+
+describe('2b. pull requests that land together do not make each other stale (2026-12-24)', () => {
+  const OTHER = 'b'.repeat(40);
+  const SQUASH = 'e'.repeat(40);
+  const law = [{ status: 'added', filename: LAW }];
+  const beside = {
+    ...passed(M1),
+    targetUrl: `https://run/1#with=11-${OTHER}`,
+  };
+  const after = (options: Any = {}) =>
+    fakeGitHub({
+      commits: [{ sha: SQUASH, files: law }],
+      ...options,
+      pulls: [
+        { status: beside },
+        { head: OTHER, state: 'closed', mergedAs: SQUASH, ...options.other },
+      ],
+    });
+
+  it('a companion landing with its law leaves the verdict standing', async () => {
+    const hub = after();
+    await hub.laws.reconcile({ head: HEAD });
+    expect([hub.started, hub.posted]).toEqual([[], []]);
+  });
+
+  it.each([
+    [
+      'another law landed too',
+      {
+        commits: [
+          { sha: SQUASH, files: law },
+          { sha: M2, files: law },
+        ],
+      },
+    ],
+    ['the companion changed after the test', { other: { head: 'c'.repeat(40) } }],
+    ['the companion did not merge', { other: { mergedAs: null } }],
+    ['GitHub did not list every commit', { totalCommits: 260 }],
+    [
+      'the commit list of files is cut off',
+      { commits: [{ sha: M2, files: Array(300).fill({ filename: 'a' }) }] },
+    ],
+    ['main was rewritten', { compare: 'diverged' }],
+  ])('%s: a new run', async (_label, options) => {
+    const hub = after(options);
+    await hub.laws.reconcile({ head: HEAD });
+    expect(hub.started).toEqual(['10']);
+  });
+
+  it('a commit without a law beside the companion changes nothing', async () => {
+    const hub = after({
+      commits: [
+        { sha: M2, files: [{ status: 'modified', filename: 'src/App.tsx' }] },
+        { sha: SQUASH, files: law },
+      ],
+    });
+    await hub.laws.reconcile({ head: HEAD });
+    expect(hub.started).toEqual([]);
+  });
+
+  it('offers the ready ones only, never itself, a draft, a fork, an idle or a refused one', async () => {
+    const status = passed(M1);
+    const heads = 'bcdef0'.split('').map((c) => c.repeat(40));
+    const hub = fakeGitHub({
+      pulls: [
+        { status },
+        { head: heads[0], status },
+        { head: heads[1], status, draft: true },
+        { head: heads[2], status, repo: 'fork/r' },
+        { head: heads[3], status, updated: ago(60 * 24 * 5) },
+        { head: heads[4], status: { ...status, state: 'FAILURE' } },
+        { head: heads[5] },
+      ],
+    });
+    expect((await hub.laws.decide({ number: '10', head: HEAD })).companions).toEqual([
+      { number: 11, head: heads[0] },
+    ]);
+    const waiting = fakeGitHub({ checkRuns: red, pulls: [{ status }, { head: OTHER, status }] });
+    expect((await waiting.laws.decide({ number: '10', head: HEAD })).companions).toEqual([]);
+  });
+
+  it('claims only what was offered, and only on a pass', async () => {
+    const offered = [{ number: 11, head: OTHER }];
+    const verdict = (extra: Any = {}) =>
+      JSON.stringify({ main: M1, failing: [], companions: offered, ...extra });
+    const say = async (extra: Any) => {
+      const hub = fakeGitHub({ main: M1 });
+      await hub.laws.report({ number: '10', head: HEAD, result: 'success', ...extra });
+      return hub.links;
+    };
+    const companions = JSON.stringify(offered);
+    expect(await say({ verdict: verdict(), companions })).toEqual([beside.targetUrl]);
+    expect(await say({ verdict: verdict(), companions: '[]' })).toEqual(['https://run/1']);
+    expect(await say({ verdict: verdict({ failing: [LAW] }), companions })).toEqual([
+      'https://run/1',
+    ]);
+  });
+
+  it('reads a companion list strictly', () => {
+    expect(readCompanions(beside.targetUrl)).toEqual([{ number: 11, head: OTHER }]);
+    for (const bad of [null, '', 'https://run/1', `x#with=11-${OTHER},12`, `x#with=0-${OTHER}`])
+      expect(readCompanions(bad)).toEqual([]);
+    expect(cleanCompanions('[')).toEqual([]);
+    expect(
+      cleanCompanions([
+        { number: '1', head: OTHER },
+        { number: 1, head: '$(x)' },
+      ])
+    ).toEqual([]);
+    expect(cleanCompanions(Array(40).fill({ number: 1, head: OTHER }))).toHaveLength(
+      MAX_COMPANIONS
+    );
   });
 });
 
@@ -417,6 +555,7 @@ describe('3. a refusal names the law, main and the fix', () => {
       failing: [],
       mainFails: [LAW],
       headFails: [],
+      companions: [],
     });
     for (const bad of [
       null,
@@ -448,10 +587,11 @@ describe('the merge and the run, on a real repository', () => {
     git('commit', '-qm', 'x');
     return git('rev-parse', 'HEAD');
   };
-  const verdictOf = (head: string) => {
+  const verdictOf = (head: string, companions: Any[] = []) => {
     const env = {
       ...process.env,
       HEAD_SHA: head,
+      COMPANIONS: JSON.stringify(companions),
       LAWS_FILE: join(dir, 'laws.json'),
       GITHUB_OUTPUT: join(dir, 'output'),
       GH_TOKEN: 'a-token',
@@ -511,12 +651,50 @@ process.exit(testResults.some((t) => t.status === 'failed') ? 1 : 0);
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  const pull = (files: Record<string, string>) => {
+  const pull = (files: Record<string, string>, branch = 'pr') => {
     git('checkout', '-q', '-f', '--detach', base);
     const head = commit(files);
-    git('push', '-q', '-f', 'origin', `${head}:refs/heads/pr`);
+    git('push', '-q', '-f', 'origin', `${head}:refs/heads/${branch}`);
     return head;
   };
+
+  it('tests the pull requests that wait beside it together, and names them', () => {
+    const law = 'tests/a-hand-is-released.law.test.ts';
+    const other = pull({ [law]: 'engine.txt lacks killed' }, 'other');
+    const beside = [{ number: 7, head: other }];
+    const mine = pull({ 'mine.txt': 'fine' });
+    expect(verdictOf(mine, beside)).toMatchObject({ failing: [], companions: beside });
+  });
+
+  it('a group that fails does not refuse a pull request that passes alone, and names nobody', () => {
+    // #14226 beside #14228 on 2026-12-24: green alone, red together.
+    const law = 'tests/a-hand-is-released.law.test.ts';
+    const other = pull({ [law]: 'engine.txt lacks killed' }, 'other');
+    const mine = pull({ 'engine.txt': 'killed' });
+    expect(verdictOf(mine, [{ number: 7, head: other }])).toMatchObject({
+      failing: [],
+      companions: [],
+    });
+    // ...and once the other is on main, the merge is refused by name.
+    git('checkout', '-q', '-f', '--detach', main);
+    git('merge', '-q', '--no-edit', other);
+    const moved = git('rev-parse', 'HEAD');
+    git('push', '-q', 'origin', `${moved}:refs/heads/main`);
+    try {
+      expect(verdictOf(mine)).toMatchObject({ main: moved, failing: [law] });
+    } finally {
+      git('push', '-q', '-f', 'origin', `${main}:refs/heads/main`);
+    }
+  });
+
+  it('leaves out a companion that conflicts, changes packages or is gone, and keeps the rest', () => {
+    const good = { number: 9, head: pull({ 'good.txt': 'x' }, 'good') };
+    const clash = { number: 7, head: pull({ 'mine.txt': 'theirs' }, 'clash') };
+    const packages = { number: 8, head: pull({ 'package.json': '{}' }, 'packages') };
+    const gone = { number: 6, head: 'd'.repeat(40) };
+    const mine = pull({ 'mine.txt': 'ours' });
+    expect(verdictOf(mine, [gone, clash, packages, good]).companions).toEqual([good]);
+  });
 
   it('refuses the #13875 case: a table the law that landed after its checks refuses', () => {
     expect(verdictOf(pull({ 'table.txt': 'unfitted' }))).toEqual({
@@ -525,6 +703,7 @@ process.exit(testResults.some((t) => t.status === 'failed') ? 1 : 0);
       failing: [LAW],
       mainFails: ['tests/main-is-red.law.test.ts'],
       headFails: [],
+      companions: [],
     });
   });
 
@@ -551,6 +730,102 @@ process.exit(testResults.some((t) => t.status === 'failed') ? 1 : 0);
         CI: '1',
       }
     );
+  });
+});
+
+describe('3b. the merge never asks GitHub for a file (2026-12-23)', () => {
+  // #14036 and #14107: "git merge ended 128: upload-pack: not our ref ... could
+  // not fetch ... from promisor remote". Git 2.56.1 fails this very history by
+  // itself; an older git only shows it because this origin refuses any fetch
+  // that `git merge` starts, as GitHub refused the merge's own new file.
+  const lines = Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n');
+  const text = (n: number, top: string, end: string) => `${top} ${n}\n${lines}\n${end}\n`;
+  const blob = (s: string) =>
+    createHash('sha1')
+      .update(`blob ${Buffer.byteLength(s)}\0${s}`)
+      .digest('hex');
+  // The merged file's hash shares its first byte with a file git looked up before.
+  const history = () => {
+    for (let n = 0; ; n++) {
+      const [base, theirs] = [text(n, 'top', 'end'), text(n, 'top', 'END')];
+      const merged = text(n, 'TOP', 'END');
+      if ([base, theirs].some((s) => blob(s).slice(0, 2) === blob(merged).slice(0, 2)))
+        return { base, theirs, merged, ours: text(n, 'TOP', 'end') };
+    }
+  };
+
+  it('merges a checkout without file contents, with every fetch done beforehand', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'laws-fetch-'));
+    try {
+      const [origin, work, clone] = ['origin.git', 'work', 'clone'].map((d) => join(dir, d));
+      const who = { NAME: 'test', EMAIL: 'test@example.invalid' };
+      const env = {
+        ...process.env,
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_AUTHOR_NAME: who.NAME,
+        GIT_AUTHOR_EMAIL: who.EMAIL,
+        GIT_COMMITTER_NAME: who.NAME,
+        GIT_COMMITTER_EMAIL: who.EMAIL,
+      };
+      const git = (cwd: string, ...args: string[]) =>
+        execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+      const commit = (files: Record<string, string>) => {
+        for (const [name, body] of Object.entries(files)) writeFileSync(join(work, name), body);
+        git(work, 'add', '-A');
+        git(work, 'commit', '-q', '-m', 'x');
+        return git(work, 'rev-parse', 'HEAD');
+      };
+      const file = history();
+      git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
+      git(origin, 'config', 'uploadpack.allowFilter', 'true');
+      git(origin, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+      git(dir, 'init', '-q', '-b', 'main', work);
+      git(work, 'remote', 'add', 'origin', origin);
+      const base = commit({ 'f.txt': file.base });
+      const main = commit({ 'f.txt': file.ours });
+      git(work, 'push', '-q', 'origin', 'main');
+      git(work, 'checkout', '-q', '--detach', base);
+      const head = commit({ 'f.txt': file.theirs, 'new.txt': 'only the head has this\n' });
+      git(work, 'push', '-q', 'origin', `${head}:refs/heads/pr`);
+      git(dir, 'clone', '-q', '--filter=blob:none', pathToFileURL(origin).href, clone);
+      const pack = join(dir, 'upload-pack');
+      writeFileSync(
+        pack,
+        '#!/bin/sh\ncase "$GIT_REFLOG_ACTION" in merge*) echo "not our ref" >&2; exit 1;; esac\n' +
+          'exec git-upload-pack "$@"\n'
+      );
+      chmodSync(pack, 0o755);
+      git(clone, 'config', 'remote.origin.uploadpack', pack);
+      const run = spawnSync(process.execPath, [SCRIPT, 'merge'], {
+        cwd: clone,
+        env: { ...env, HEAD_SHA: head, LAWS_FILE: join(dir, 'laws.json'), GITHUB_OUTPUT: '' },
+        encoding: 'utf8',
+      });
+      expect(run.stdout).toContain(`main=${main}`);
+      expect(run.status).toBe(0);
+      expect(readFileSync(join(clone, 'f.txt'), 'utf8')).toBe(file.merged);
+      expect(readFileSync(join(clone, 'new.txt'), 'utf8')).toContain('only the head');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('asks again when a fetch fails, and never goes on with a file missing', () => {
+    const calls: string[] = [];
+    const answers = (lists: string[], fails = 0) => {
+      let failures = fails;
+      return (args: string[], opts: Any = {}) => {
+        if (args[0] === 'rev-list') return lists.length > 1 ? lists.shift()! : lists[0]!;
+        calls.push(opts.input);
+        if (failures-- > 0) throw new Error('HTTP 502');
+        return '';
+      };
+    };
+    const oid = 'c'.repeat(40);
+    fetchContents([M1], { run: answers([`${M1}\n?${oid}`, `${M1}\n?${oid}`, M1], 1) });
+    expect(calls).toEqual([`${oid}\n`, `${oid}\n`]);
+    expect(() => fetchContents([M1], { run: answers([`?${oid}`]) })).toThrow(oid);
+    expect(() => fetchContents([M1], { run: answers([`?${oid}`], 9) })).toThrow('HTTP 502');
   });
 });
 

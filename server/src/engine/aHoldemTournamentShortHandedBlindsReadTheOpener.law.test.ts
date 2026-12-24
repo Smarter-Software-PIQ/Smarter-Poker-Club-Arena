@@ -14,6 +14,8 @@
  *      and only classes whose solved jam beats their solved open, and only where the live jam beats folding.
  * Every decision here goes through HorseLogic.decide with the production switch snapshot and the base persona.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';

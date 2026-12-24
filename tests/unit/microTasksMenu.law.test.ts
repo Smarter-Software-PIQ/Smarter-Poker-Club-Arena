@@ -28,12 +28,7 @@ import {
 
 const ROOT = join(__dirname, '..', '..');
 
-type RealtimeHandler = (payload: { new?: Record<string, unknown> }) => void;
-
 const rtState = vi.hoisted(() => ({
-  insertHandler: null as RealtimeHandler | null,
-  removedChannels: 0,
-  lastFilter: '',
   sessionToken: 'tok-live',
   busEmit: vi.fn(),
 }));
@@ -46,27 +41,6 @@ vi.mock('../../src/lib/supabase', () => ({
         error: null,
       })),
     },
-    channel: vi.fn(() => {
-      const ch = {
-        on: vi.fn(
-          (
-            _type: string,
-            cfg: { filter?: string },
-            cb: (payload: { new?: Record<string, unknown> }) => void
-          ) => {
-            rtState.lastFilter = cfg.filter ?? '';
-            rtState.insertHandler = cb;
-            return ch;
-          }
-        ),
-        subscribe: vi.fn(() => ch),
-      };
-      return ch;
-    }),
-    removeChannel: vi.fn(async () => {
-      rtState.removedChannels += 1;
-      return 'ok';
-    }),
   },
 }));
 
@@ -85,9 +59,6 @@ function buildOffer(raw: Record<string, unknown>): EarnOffer {
 }
 
 beforeEach(() => {
-  rtState.insertHandler = null;
-  rtState.removedChannels = 0;
-  rtState.lastFilter = '';
   rtState.busEmit.mockReset();
   document.body?.removeAttribute('data-ca-live-tables');
   if (typeof window !== 'undefined' && window.localStorage) {
@@ -132,8 +103,8 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(menuSrc).not.toMatch(/<iframe\b/i);
     expect(menuSrc).toContain('useInTabLobby');
     expect(menuSrc).toContain("'OPEN_HUB_TAB'");
-    expect(menuSrc).toContain("table: 'diamond_transactions'");
-    expect(menuSrc).toContain('filter: `user_id=eq.${userId}`');
+    // Neither payment table is published to Realtime, so listening to one is a promise nobody keeps.
+    expect(menuSrc).not.toContain('postgres_changes');
 
     // Wrapping filter pills (zero horizontal scroll), single-line title over hero image,
     // description below image, and player rating badge
@@ -163,7 +134,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(cardSrc).not.toMatch(/<iframe\b/i);
   });
 
-  it('exposes all 8 required bidirectional & smart sort modes and all 8 category tabs', () => {
+  it('exposes all 9 required bidirectional & smart sort modes and all 8 category tabs', () => {
     expect(MICRO_TASK_SORT_OPTIONS).toEqual([
       { id: 'reward_desc', label: 'Earn: High To Low' },
       { id: 'reward_asc', label: 'Earn: Low To High' },
@@ -173,6 +144,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
       { id: 'rate', label: 'Best Diamonds / Min' },
       { id: 'likelihood', label: 'Highest Success Rate' },
       { id: 'recommended', label: 'Matched For You' },
+      { id: 'for_you', label: 'For You' },
     ]);
     expect(MICRO_TASK_CATEGORIES.map((c) => c.label)).toEqual([
       'All',
@@ -186,7 +158,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     ]);
   });
 
-  it('windows 120+ micro tasks at 48 per page, supports sorting/filtering/compact view, opens the in-place Kings Club Offer Detail Modal, and fires Realtime credit toast', async () => {
+  it('windows 120+ micro tasks at 48 per page, supports sorting/filtering/compact view, opens the in-place Kings Club Offer Detail Modal', async () => {
     const survey = buildOffer({
       id: 'smarter:survey',
       provider: 'smarterpoker',
@@ -328,7 +300,9 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     fireEvent.click(searchedCards[0] as HTMLElement);
     const dialog = await screen.findByRole('dialog', { name: 'Galactic Empire Quest' });
     expect(within(dialog).getByText(/Milestone Checklist \(2\)/)).toBeTruthy();
-    expect(within(dialog).getByText(/50% Screen-Out Guarantee/)).toBeTruthy();
+    // A game cannot screen anyone out, so it promises nothing about it.
+    expect(within(dialog).queryByText(/Screened Out/)).toBeNull();
+    expect(within(dialog).getByText('No Player Ratings Yet')).toBeTruthy();
     expect(onAssignOut).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close Task Drawer' }));
 
@@ -347,17 +321,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(screen.getByText('Completed Quiz')).toBeTruthy();
     expect(screen.getByText('+140 Diamonds')).toBeTruthy();
 
-    // Realtime credit celebration toast fires on offerwall_* INSERT and cleans up channel on unmount
-    expect(rtState.lastFilter).toBe('user_id=eq.player-42');
-    await act(async () => {
-      rtState.insertHandler?.({
-        new: { transaction_type: 'offerwall_reward', amount: 1250 },
-      });
-    });
-    expect(await screen.findByText('+1,250 Diamonds Credited!')).toBeTruthy();
-
     unmount();
-    expect(rtState.removedChannels).toBe(1);
   });
 
   it('launches store installs via /api/offerwall/out keeping In-Progress modal open, and routes Hub tasks through inTabLobby.openHub / OPEN_HUB_TAB / location.assign', async () => {
@@ -517,6 +481,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
       estimatedMinutes: 3,
       typicalCreditMinutes: 10,
       rating: 4.9,
+      playerRatingsCount: 6,
       paidMilestones: ['m1'],
       milestones: [
         { id: 'm1', title: 'Complete Round 1', payoutDiamonds: 500 },
@@ -528,19 +493,20 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
       id: 'admantum:slow-quest',
       provider: 'admantum',
       title: 'Long Grind Strategy',
-      image: sharedArt,
+      image: 'https://smarter.poker/images/micro-tasks/treasure-chest-open-glow.webp',
       category: 'games',
       payoutDiamonds: 400,
       estimatedMinutes: 20,
       typicalCreditMinutes: 45,
       rating: 3.9,
+      playerRatingsCount: 6,
       clickUrl: 'https://admantum.com/click/slow-quest',
     });
 
     const fetchMock = vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ ok: true, rating: 4.9, ratingCount: 12 }),
+      json: async () => ({ ok: true, rating: 4.9, playerRatingsCount: 12 }),
     }));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -656,9 +622,9 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(document.querySelectorAll('.micro-task-card').length).toBe(1);
 
     // Also verify combinable quick filters (Quick Wins < 5 Min + 1,000+ Diamonds + Top Rated 4.5+)
-    fireEvent.click(screen.getByRole('button', { name: 'Quick Wins < 5 Min' }));
-    fireEvent.click(screen.getByRole('button', { name: '1,000+ Diamonds' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Top Rated 4.5+' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Quick Wins < 5 Min \(\d+\)$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^1,000\+ Diamonds \(\d+\)$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Top Rated 4\.5\+ \(\d+\)$/ }));
     expect(document.querySelectorAll('.micro-task-card').length).toBe(1);
 
     // 7. Offer Detail Modal full parity: hero preview, Fast Credit, VPN/ad-blocker heads-up, Paid milestone checkmark
@@ -667,7 +633,6 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(modal.querySelector('img.micro-task-modal__banner')).toBeTruthy();
     expect(within(modal).getByText('Fast Credit')).toBeTruthy();
     expect(within(modal).getByText(/Disable VPNs And Ad-Blockers/i)).toBeTruthy();
-    expect(within(modal).getByText(/50% Screen-Out Guarantee/)).toBeTruthy();
     expect(within(modal).getByLabelText('Paid')).toBeTruthy();
     fireEvent.click(within(modal).getByRole('button', { name: 'Close Task Drawer' }));
 
@@ -683,5 +648,208 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(within(refCard).getByText('Pending Friends')).toBeTruthy();
     expect(within(refCard).getByText('Kings Club Chips Earned')).toBeTruthy();
     expect(within(refCard).getByText('40')).toBeTruthy();
+  });
+
+  it('v5: quick-filter pills show live counts, and an empty combo offers Reset Filters + Show All Devices', () => {
+    const offers = [
+      buildOffer({
+        id: 'a:1',
+        provider: 'offery',
+        title: 'Fast One',
+        category: 'games',
+        payoutDiamonds: 1500,
+        estimatedMinutes: 3,
+        rating: 4.8,
+        playerRatingsCount: 6,
+        devices: ['ios'],
+      }),
+      buildOffer({
+        id: 'a:2',
+        provider: 'offery',
+        title: 'Slow Two',
+        category: 'games',
+        payoutDiamonds: 200,
+        estimatedMinutes: 20,
+        rating: 3.9,
+        playerRatingsCount: 6,
+        devices: ['ios'],
+      }),
+    ];
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-42',
+          feed: { status: 'ready', offers, inProgressOffers: [], completedOffers: [], error: '' },
+          onRefresh: vi.fn(),
+        })
+      )
+    );
+    expect(screen.getByRole('button', { name: 'Quick Wins < 5 Min (1)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '1,000+ Diamonds (1)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Top Rated 4.5+ (1)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Saved (0)' })).toBeTruthy();
+    // Saved with nothing saved is an empty state with 1-tap recovery.
+    fireEvent.click(screen.getByRole('button', { name: 'Saved (0)' }));
+    const empty = screen
+      .getByText('No Micro Tasks Match Your Current Filters.')
+      .closest('div') as HTMLElement;
+    expect(within(empty).getByRole('button', { name: 'Reset Filters' })).toBeTruthy();
+    fireEvent.click(within(empty).getByRole('button', { name: 'Reset Filters' }));
+    expect(document.querySelectorAll('.micro-task-card').length).toBe(2);
+  });
+
+  it('v5: real Payout Boosted / Ending Soon / Previously Installed badges, For You sort, eligibility checklist, focus trap, Escape close and focus restore', async () => {
+    const boosted = buildOffer({
+      id: 'b:1',
+      provider: 'offery',
+      title: 'Boosted Game',
+      category: 'games',
+      payoutDiamonds: 300,
+      estimatedMinutes: 6,
+      payoutBoosted: true,
+      endingSoon: true,
+      previouslyInstalled: true,
+      eligibilityPills: ['New Users Only', 'First-Time Install'],
+    });
+    const plain = buildOffer({
+      id: 'b:2',
+      provider: 'offery',
+      title: 'Plain Game',
+      category: 'games',
+      payoutDiamonds: 900,
+      estimatedMinutes: 6,
+    });
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-42',
+          feed: {
+            status: 'ready',
+            offers: [boosted, plain],
+            inProgressOffers: [],
+            completedOffers: [],
+            error: '',
+          },
+          onRefresh: vi.fn(),
+        })
+      )
+    );
+    expect(screen.getByText('Payout Boosted')).toBeTruthy();
+    expect(screen.getByText('Ending Soon')).toBeTruthy();
+    expect(screen.getByText('Previously Installed')).toBeTruthy();
+    expect(
+      within(screen.getByLabelText('Sort Micro Tasks')).getByRole('option', { name: 'For You' })
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Sort Micro Tasks'), { target: { value: 'for_you' } });
+    const titles = Array.from(document.querySelectorAll('.micro-task-card__title')).map(
+      (n) => n.textContent
+    );
+    expect(titles[0]).toBe('Boosted Game');
+
+    const card = document.querySelectorAll('.micro-task-card')[0] as HTMLElement;
+    card.focus();
+    fireEvent.click(card);
+    const modal = await screen.findByRole('dialog', { name: 'Boosted Game' });
+    const checklist = within(modal).getByRole('list', { name: 'Eligibility Checklist' });
+    expect(within(checklist).getByText('New Users Only')).toBeTruthy();
+    expect(within(checklist).getByText('First-Time Install')).toBeTruthy();
+    expect(within(modal).getByText('Payout Boosted')).toBeTruthy();
+    // Focus trap: Tab from the last focusable wraps to the first, Shift+Tab from the first wraps to the last.
+    const focusables = Array.from(modal.querySelectorAll<HTMLElement>('button:not([disabled])'));
+    focusables[focusables.length - 1].focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(focusables[0]);
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(focusables[focusables.length - 1]);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(card);
+  });
+
+  it('v5: In Progress milestone bar, Resume banner, and a credit read from the feed while a task is open', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const onRefresh = vi.fn();
+    const steps = [
+      { id: 'm1', title: 'Install', payoutDiamonds: 100 },
+      { id: 'm2', title: 'Level 5', payoutDiamonds: 200 },
+    ];
+    const next = buildOffer({
+      id: 'n:1',
+      provider: 'offery',
+      title: 'Next Best',
+      category: 'games',
+      payoutDiamonds: 500,
+      estimatedMinutes: 4,
+    });
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-42',
+          feed: {
+            status: 'ready',
+            offers: [next],
+            inProgressOffers: [
+              {
+                id: 'offery:multi',
+                offerId: 'multi',
+                provider: 'offery',
+                title: 'Multi Step Game',
+                payoutDiamonds: 300,
+                estimatedMinutes: 10,
+                category: 'games',
+                categoryLabel: 'Games',
+                startedAt: new Date().toISOString(),
+                canClaimMissing: false,
+                claimSubmitted: false,
+                image: '',
+                clickUrl: 'https://offery.io/c',
+                startUrl: 'https://offery.io/c',
+                milestones: steps,
+                paidMilestones: ['m1'],
+              },
+            ],
+            completedOffers: [],
+            error: '',
+          },
+          onRefresh,
+        })
+      )
+    );
+    const banner = screen.getByRole('region', { name: 'Resume Your Best In-Progress Task' });
+    expect(within(banner).getByText(/1 \/ 2 Milestones Paid/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /In Progress/ }));
+    expect(screen.getByRole('progressbar', { name: '1 / 2 Milestones Paid' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /Available/ }));
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Resume Your Best In-Progress Task' })).getByRole(
+        'button',
+        { name: 'Resume' }
+      )
+    );
+    expect(await screen.findByRole('dialog', { name: 'Multi Step Game' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    // The player's own payments are read every minute while a task is open.
+    expect(onRefresh).not.toHaveBeenCalled();
+    await act(async () => void vi.advanceTimersByTime(60_000));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('v5 source laws: no Math.random, no iframes, focus trap present', () => {
+    const menuSrc = readFileSync(join(ROOT, 'src/components/lobby/MicroTasksMenu.tsx'), 'utf8');
+    const cardSrc = readFileSync(join(ROOT, 'src/components/lobby/MicroTaskCard.tsx'), 'utf8');
+    expect(menuSrc).toContain("event.key === 'Escape'");
+    expect(menuSrc).toContain('Resume Your Best In-Progress Task');
+    expect(menuSrc).toContain('Show All Devices');
+    expect(menuSrc + cardSrc).not.toContain('Math.random');
+    expect(menuSrc + cardSrc).not.toMatch(/<iframe\b/i);
+    expect(cardSrc).toContain('micro-task-card micro-task-card-v3');
   });
 });

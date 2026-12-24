@@ -299,7 +299,7 @@
 }
 
 .ach-card-wrap.rarity-legendary {
-  box-shadow: 0 0 12px rgb(255 215 0 / 30%);
+  box-shadow: 0 0 12px rgb(160 230 255 / 30%);
 }
 
 /* Recently unlocked: a lit word, not a green gradient pill. The pulse moved
@@ -378,6 +378,7 @@
   width: min(420px, calc(100vw - 32px));
   padding: 14px 18px;
   transform: translateX(-50%);
+  pointer-events: none;
   /* The cue reads on the glass the same way the consoles do: a black ground
      between two engraved rules. It was a gold gradient card with a 16px radius
      and a 40px glow box. */
@@ -416,8 +417,8 @@
 
   50% {
     box-shadow:
-      inset 0 1px 0 rgb(255 215 0 / 45%),
-      0 1px 0 rgb(255 215 0 / 30%);
+      inset 0 1px 0 rgb(160 230 255 / 45%),
+      0 1px 0 rgb(160 230 255 / 30%);
   }
 }
 
@@ -483,6 +484,7 @@
 
 .unlock-dismiss {
   appearance: none;
+  pointer-events: auto;
   flex: 0 0 44px;
   width: 44px;
   min-height: 44px;

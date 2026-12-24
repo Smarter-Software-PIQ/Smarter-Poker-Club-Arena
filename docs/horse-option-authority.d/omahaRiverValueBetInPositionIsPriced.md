@@ -61,3 +61,7 @@ Exploit probes, this option alone, on the people-only range (`plo-lead7-01TLQer8
 - Replay: fixed 2; newlyWrong 1; changed 3; unchanged 866; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer 5302af2ab3e; source placed verdict-only; arm VAL vs off; replayed 869 of 869
 - Replay: fixed 1; newlyWrong 0; changed 1; unchanged 2696; unjudged 0; set PLO-hand-audit-2026-11-20-to-24; scorer 5302af2ab3e; source placed verdict-only; arm VAL vs off; replayed 2697 of 2697
 - Note (2026-11-26, river range refit on people only, v3-2026-11-26-people): arm VAL is this option alone, the opponent's public river fold and unopened-wager records as of the decision installed for every arm (seeds 1,7,42); verdict-only. Before the refit (pooled range, arm value): 3 / 1 and 2 / 0. Real-hands river law: nodes 492c593d and ac3272e1 (both the audit's bet) are now checks; the fixture bar of at least 6 value bets is not loosened and fails at 4.
+
+## Off Status
+
+- Off status: dead. The people-only refit failed its real-hands fixture bar (4 of the 6 required bets), and the league showed no gain.

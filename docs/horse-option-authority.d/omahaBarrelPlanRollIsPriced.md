@@ -48,3 +48,7 @@ The option replaces a rolled bet size as well as a rolled bet/check: where both 
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer fb71286dad8; source placed verdict-only; arm B vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 3; unchanged 2694; unjudged 2; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm B vs off; replayed 2697 of 2697
 - Note (2026-12-01): the audited node replay holds no barrel-plan state (the plan lives in the Horse mind, not in the node), so the V7 continuation and give-up rolls are not reached there; the rows say little. The evidence is the memory-on real-node replay with the plan injected (lane BUILD.md G4) and the fixed-harness grade.
+
+## Off Status
+
+- Off status: dead. Its bet sizes fail bar Z3 (44.1% under 0.4 pot against 29.4% rolled, limit 5 points); version 2 sizing failed too.

@@ -1973,7 +1973,6 @@ function CashierTradeWorkspace() {
     setAmountModal(null);
     setAmount('');
     setActiveCashier(null);
-    setShowCashoutRequest(false);
     setClubMinCashout(null);
     setCashierPreset(null);
     setTransferFailures([]);
@@ -3061,10 +3060,29 @@ function CashierTradeWorkspace() {
   );
 
   const { addRecipient } = useRecentRecipients(user?.id, clubUuid, 'cashier');
-  const [showCashoutRequest, setShowCashoutRequest] = useState(false);
+  // Request Cashout is a page of the Cashier with its own address (Dan
+  // 2026-12-24), so the phone's Back returns here and a reload stays on it.
+  const cashoutPageRequested = new URLSearchParams(location.search).get('view') === 'cashout';
+  const openCashoutPage = () => {
+    const query = new URLSearchParams(location.search);
+    query.set('view', 'cashout');
+    navigate(
+      { pathname: location.pathname, search: query.toString() },
+      { state: { cashoutFromCashier: true } }
+    );
+  };
+  const closeCashoutPage = useCallback(() => {
+    if ((location.state as { cashoutFromCashier?: boolean } | null)?.cashoutFromCashier) {
+      navigate(-1);
+      return;
+    }
+    const query = new URLSearchParams(location.search);
+    query.delete('view');
+    navigate({ pathname: location.pathname, search: query.toString() }, { replace: true });
+  }, [location.pathname, location.search, location.state, navigate]);
   const [clubMinCashout, setClubMinCashout] = useState<number | null>(null);
   useEffect(() => {
-    if (!showCashoutRequest || !clubUuid || !user?.id) return;
+    if (!cashoutPageRequested || !clubUuid || !user?.id) return;
     let alive = true;
     void readClubMinCashoutSetting(clubUuid).then((setting) => {
       if (alive) setClubMinCashout(setting ? setting.minCashout : null);
@@ -3072,7 +3090,7 @@ function CashierTradeWorkspace() {
     return () => {
       alive = false;
     };
-  }, [showCashoutRequest, clubUuid, user?.id]);
+  }, [cashoutPageRequested, clubUuid, user?.id]);
 
   const rosterById = useMemo(() => new Map(downline.map((row) => [row.userId, row])), [downline]);
 
@@ -5665,6 +5683,21 @@ function CashierTradeWorkspace() {
   // determined separately for the selected player or agent wallet.
   const selfCanFundPlayerWallet = currentClub?.entityType === 'club' && canSeeClubBank(myRole);
 
+  if (cashoutPageRequested && clubUuid && user?.id && roleResolved && holdsPlayerWallet(myRole)) {
+    return (
+      <CashoutRequestModal
+        key={`${user.id}:${clubUuid}`}
+        isOpen
+        onClose={closeCashoutPage}
+        playerId={user.id}
+        clubId={clubUuid}
+        currentBalance={loading ? null : myBalance}
+        minCashout={clubMinCashout}
+        onComplete={() => void loadClub(true)}
+      />
+    );
+  }
+
   return (
     <div
       className={`arena-workspace arena-cashier arena-trade ${styles.page} ${styles.simple}`}
@@ -5776,7 +5809,7 @@ function CashierTradeWorkspace() {
                 className={styles.cashoutButton}
                 aria-label="Request Cash Out"
                 aria-describedby="cashier-cashout-balance"
-                onClick={() => setShowCashoutRequest(true)}
+                onClick={openCashoutPage}
               >
                 <span className={styles.cashoutLabel}>Request Cash Out</span>
                 <span id="cashier-cashout-balance" className={styles.cashoutBalance}>
@@ -5863,7 +5896,7 @@ function CashierTradeWorkspace() {
                   </button>
                 )}
                 {!managementClaims && holdsPlayerWallet(myRole) && (
-                  <button type="button" onClick={() => setShowCashoutRequest(true)}>
+                  <button type="button" onClick={openCashoutPage}>
                     Cash-Out
                   </button>
                 )}
@@ -5942,7 +5975,7 @@ function CashierTradeWorkspace() {
             </div>
             {roleResolved && managementClaims && holdsPlayerWallet(myRole) && (
               <div className="arena-switch">
-                <button type="button" onClick={() => setShowCashoutRequest(true)}>
+                <button type="button" onClick={openCashoutPage}>
                   Cash-Out
                 </button>
               </div>
@@ -7900,7 +7933,7 @@ function CashierTradeWorkspace() {
         <div className={styles.modalOverlay} onClick={() => setReceipt(null)}>
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} sc-held`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-receipt-title"
@@ -8035,7 +8068,7 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} sc-held`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-ask-title"
@@ -8110,19 +8143,6 @@ function CashierTradeWorkspace() {
         initialDestination={cashierPreset?.destination ?? null}
       />
 
-      {clubUuid && user?.id && (
-        <CashoutRequestModal
-          key={`${user.id}:${clubUuid}`}
-          isOpen={showCashoutRequest}
-          onClose={() => setShowCashoutRequest(false)}
-          playerId={user.id}
-          clubId={clubUuid}
-          currentBalance={loading ? null : myBalance}
-          minCashout={clubMinCashout}
-          onComplete={() => void loadClub(true)}
-        />
-      )}
-
       {cashoutQueueOpen && clubUuid && (
         <div
           className={styles.modalOverlay}
@@ -8133,7 +8153,7 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} sc-held`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="agent-cashout-title"
@@ -8190,7 +8210,7 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={`${styles.consoleDialog} ${amountModal !== 'diamonds' ? styles.formDialog : ''}`}
+            className={`${styles.consoleDialog} ${amountModal !== 'diamonds' ? styles.formDialog : 'sc-held'}`}
             data-popup-chassis={amountModal !== 'diamonds' ? 'none' : undefined}
             role="dialog"
             aria-modal="true"

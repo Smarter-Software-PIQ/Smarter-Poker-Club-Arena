@@ -1,0 +1,146 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "opponentMemoryCountsEveryHand",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 PLO/NLH strategy lane lead-24 worker adapt26 (owner order Dec 22: a Horse decides on everything the platform knows). Default off (read === true). Two shared memories of a decision worker were filled only from hands a person was dealt into. (A) No Limit Hold'em cash: the boot rebuild of the record of what a player's bets were shown to be read only those hands, so another Horse's record started almost empty after every three-hourly cutover; on, the hands of the same 72 hours with no person that reached the turn are loaded into a layer beside it and every cash read adds the layer. (B) Every game and format: the reference a player's raise rate is compared with counted only those hands; on, the others count too, live and from the newest 12,000 of them at boot. Same learners, same thresholds, no database read on the decision path; loaded and learned only while the option is switched on. Each Horse's own memory, the Omaha bet record, tournament bet records and the durable record rows are untouched. No input says whether an opponent is a person.",
+    "since": "2026-12-22",
+    "consumer": "HorseLogic.decide + services/HorseEveryHandBoot.ts (opponentMemoryCountsEveryHand)",
+    "receipts": [
+      {
+        "key": "opponent_memory_every_hand_changed",
+        "consumer": "HorseLogic.decide (opponentMemoryCountsEveryHand)",
+        "note": "the decision with the hands no person was dealt into counted differs in action from the same decision without them, same RNG position (opponentMemoryCountsEveryHand)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "opponent_memory_every_hand_bets_read",
+        "consumer": "HorseLogic.decide (opponentMemoryCountsEveryHand)",
+        "note": "a Hold'em cash bet-record read of the decision took counts from the every-hand layer (opponentMemoryCountsEveryHand)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "opponent_memory_every_hand_reference_read",
+        "consumer": "HorseLogic.decide (opponentMemoryCountsEveryHand)",
+        "note": "a raise signal of a style read took another side, or had a reference at all, only because the hands with no person count (opponentMemoryCountsEveryHand)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "opponent_memory_every_hand_not_ready_seen",
+        "consumer": "HorseLogic.decide (opponentMemoryCountsEveryHand)",
+        "note": "the option was on but the worker's every-hand layer was not loaded yet: the bet record was read as before (opponentMemoryCountsEveryHand)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "opponent_memory_every_hand_boot_loaded",
+        "consumer": "services/HorseEveryHandBoot.ts loadEveryHandMemory (opponentMemoryCountsEveryHand)",
+        "note": "a worker loaded the hands no person was dealt into, both reads complete (opponentMemoryCountsEveryHand)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "opponent_memory_every_hand_boot_stopped_budget",
+        "consumer": "services/HorseEveryHandBoot.ts loadEveryHandMemory (opponentMemoryCountsEveryHand)",
+        "note": "the load stopped on its 60 s budget and kept the newest hands it had read (opponentMemoryCountsEveryHand)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "opponent_memory_every_hand_boot_stopped_query",
+        "consumer": "services/HorseEveryHandBoot.ts loadEveryHandMemory (opponentMemoryCountsEveryHand)",
+        "note": "the load stopped on a query error and kept what it had read (opponentMemoryCountsEveryHand)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "opponent_memory_every_hand_boot_stopped_page",
+        "consumer": "services/HorseEveryHandBoot.ts loadEveryHandMemory (opponentMemoryCountsEveryHand)",
+        "note": "the load stopped on an invalid page and kept what it had read (opponentMemoryCountsEveryHand)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "opponent_memory_every_hand_boot_stopped_cap",
+        "consumer": "services/HorseEveryHandBoot.ts loadEveryHandMemory (opponentMemoryCountsEveryHand)",
+        "note": "the bet-record read reached its 20,000 hand cap: older hands of the 72 hours are missing (opponentMemoryCountsEveryHand)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "opponent_memory_every_hand_store_replaced",
+        "consumer": "services/HorseEveryHandBoot.ts loadEveryHandMemory (opponentMemoryCountsEveryHand)",
+        "note": "the bet record was replaced while the layer was being built, so the layer was dropped (opponentMemoryCountsEveryHand)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "opponent_memory_every_hand_told_again",
+        "consumer": "horseDecision/workerRuntime.ts completed-hand learner (opponentMemoryCountsEveryHand)",
+        "note": "a hand the boot layer of the bet record held was told to the worker again: the live record learned it and the layer gave it up, so it counts once (opponentMemoryCountsEveryHand)",
+        "since": "2026-12-24"
+      },
+      {
+        "key": "opponent_memory_every_hand_boot_failed",
+        "consumer": "horseDecision/workerRuntime.ts liveEveryHandMemoryArming (opponentMemoryCountsEveryHand)",
+        "note": "the load threw: the worker reads what it reads with the option off (opponentMemoryCountsEveryHand)",
+        "since": "2026-12-22"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["opponent_memory_every_hand_changed"]
+  },
+  "costLaw": "engine/anOpponentMemoryThatCountsEveryHandIsFast.law.test.ts",
+  "actedReceipts": {
+    "prefixes": [
+      "opponent_memory_every_hand_bets_read",
+      "opponent_memory_every_hand_reference_read",
+      "opponent_memory_every_hand_changed"
+    ]
+  },
+  "league": [
+    {
+      "name": "{variant}_opponent_memory_counts_every_hand",
+      "variants": ["nlh", "plo4"],
+      "pairs": 200,
+      "productionStyles": true,
+      "a": {
+        "opponentMemoryCountsEveryHand": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/horseDecision/everyHandMemoryArming.ts": "when that load runs (opponentMemoryCountsEveryHand): only while the option is switched on"
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "restoreFastRandom": [
+        2,
+        "the per-hand receipt counterfactual of opponentMemoryCountsEveryHand: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "saveFastRandom": [
+        1,
+        "the per-hand receipt counterfactual of opponentMemoryCountsEveryHand: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "withBrainTelemetrySuspended": [
+        1,
+        "the per-hand receipt counterfactual of opponentMemoryCountsEveryHand: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "withHorseDeepDiveCapture": [
+        1,
+        "the per-hand receipt counterfactual of opponentMemoryCountsEveryHand: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ]
+    },
+    "methods": {
+      "HorseLogic.decide": [
+        1,
+        "the per-hand receipt counterfactual of opponentMemoryCountsEveryHand: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ]
+    },
+    "assigns": {
+      "null": [
+        1,
+        "the per-hand receipt counterfactual of opponentMemoryCountsEveryHand: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "off": [
+        2,
+        "the per-hand receipt counterfactual of opponentMemoryCountsEveryHand: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ]
+    }
+  }
+}

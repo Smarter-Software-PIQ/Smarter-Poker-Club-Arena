@@ -13,7 +13,7 @@ import UnplayedGameNotice from '../components/games/UnplayedGameNotice';
  *
  * THE RULES COPY IS DERIVED, NOT TYPED (2026-09-19). Every figure in a "How It
  * Pays" panel comes from the constant the game actually plays: PLINKO_MAX_DROPS,
- * PLINKO_TABLES, ROAD_LADDERS and CHOICE_MODE. The page used to claim the
+ * PLINKO_TABLES, ROAD_LADDER_V4 and CHOICE_MODE. The page used to claim the
  * Plinko centre and a crash "pay nothing", and both were false the day the
  * guaranteed minimum shipped. A number written twice drifts; a number imported
  * cannot.
@@ -62,7 +62,7 @@ import { resolveClubUUID } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
 import { DiamondChoiceService, type ChoiceState } from '../services/DiamondChoiceService';
 import { PLINKO_MAX_DROPS, PLINKO_MIN_DROPS } from '../utils/bonusGameBudget';
-import { CHOICE_MODE, CHOICE_PAYOUT_VERSION, roadLadder } from '../utils/diamondChoiceMath';
+import { CHOICE_MODE, ROAD_LADDER_V4 } from '../utils/diamondChoiceMath';
 import { PLINKO_TABLES, diamondBonusFloor, plinkoTableForFloor } from '../utils/diamondBonusPayout';
 import { DIAMOND_GAME_TITLES } from '../utils/diamondGameTitles';
 import styles from './DiamondGamesPage.module.css';
@@ -74,7 +74,7 @@ const multiplierCopy = (cents: number) => `${(cents / 100).toFixed(2)}x`;
 /** The one ladder the road deals, under the contract every new round is sealed
  * with: twelve streets, its first rung to its last. Contract 4 made the first
  * street certain at 0.80x, where it used to be 1.10x. */
-const ROAD = roadLadder(CHOICE_MODE.crossing, CHOICE_PAYOUT_VERSION) as readonly number[];
+const ROAD = ROAD_LADDER_V4;
 /**
  * THE LIVE BOARD, NAMED BY THE RULE THAT CHOOSES IT. Nobody picks a board: the
  * stake's FLOOR does, through fn_plinko_table_for_floor, which takes the open

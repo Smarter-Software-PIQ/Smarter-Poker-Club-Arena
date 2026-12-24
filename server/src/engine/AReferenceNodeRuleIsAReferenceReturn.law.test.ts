@@ -176,6 +176,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       "holdemFlopTurnClosingRaiseCallIsPriced (default OFF): flop and turn only, heads-up NLH cash, the first raise over the Horse's own wager when a call closes the betting; returns the decision it was given unless the option is on, the decision is a fold or a call, the hand beats 85% of holdings and the price clears one standard error; never a raise (aHoldemClosingRaiseCallIsPriced.law.test.ts)",
   },
   {
+    owner: 'holdemCashWeakPairTurnCall',
+    kind: 'postflop',
+    proof:
+      "holdemCashWeakPairTurnCallIsPriced (default OFF): the turn only, heads-up NLH cash, a weak pair facing the street's first bet or a raise of the Horse's own bet; returns the decision it was given unless the option is on, the decision is a call and the call prices at or under 0, then the fold (aHoldemCashWeakPairTurnCallIsPriced.law.test.ts)",
+  },
+  {
     owner: 'holdemTournamentBluffPriced',
     kind: 'postflop',
     proof:

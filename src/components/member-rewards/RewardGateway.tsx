@@ -3,7 +3,9 @@ import { useUserStore } from '../../stores/useUserStore';
 import { useWalletStore } from '../../stores/useWalletStore';
 import { masterBus } from '../../core/MasterBus';
 import {
+  protectStreak,
   readCatalog,
+  RewardRefusal,
   rewardsRpc,
   titleCopy,
   type Action,
@@ -47,6 +49,8 @@ function SignedInRewardGateway({
   onClose?: () => void;
   initial?: RewardProgram;
 }) {
+  /* A page wears the arena workspace. The entry dialog and the wallet's Earn panel keep their own. */
+  const arena = Boolean(inline) && !onClose && !wallet;
   const [program, setProgram] = useState<RewardProgram | null>(initial || null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [error, setError] = useState('');
@@ -159,10 +163,37 @@ function SignedInRewardGateway({
       if (count === version.current) setBusy(false);
     }
   }
+  // An answer that never arrived may still have bought the shield, so its request id is kept and the
+  // next press asks about the same purchase. Any answer from the server ends that request.
+  const shieldRequest = useRef<string | null>(null);
+  async function protect() {
+    if (!program || program.program !== 'daily_v1' || writeLock.current || busy) return;
+    const count = version.current;
+    writeLock.current = true;
+    setBusy(true);
+    setError('');
+    shieldRequest.current ??= crypto.randomUUID();
+    try {
+      const next = await protectStreak(member, lane, shieldRequest.current);
+      shieldRequest.current = null;
+      if (mounted.current) void useWalletStore.getState().loadDiamonds(member, { force: true });
+      if (mounted.current && count === version.current) recordProgram(next, false);
+    } catch (e) {
+      if (e instanceof RewardRefusal) shieldRequest.current = null;
+      if (count === version.current)
+        setError(e instanceof Error ? e.message : 'Could Not Verify The Result');
+    } finally {
+      writeLock.current = false;
+      if (count === version.current) setBusy(false);
+    }
+  }
   if (program?.program === 'legacy') return children;
   if (!program || !catalog)
     return (
-      <section className="mr-panel" aria-live="polite">
+      <section
+        className={arena ? 'arena-workspace mr-arena mr-arena--state' : 'mr-panel'}
+        aria-live="polite"
+      >
         {error ? (
           <>
             <p>{titleCopy(error)}</p>
@@ -180,11 +211,13 @@ function SignedInRewardGateway({
       state={program}
       catalog={catalog}
       wallet={wallet}
+      arena={arena}
       modal={!inline && Boolean(onClose)}
       onClose={onClose}
       error={titleCopy(error)}
       busy={busy}
       act={act}
+      protect={protect}
       refresh={() => setReload((x) => x + 1)}
     />
   );

@@ -97,13 +97,16 @@ import '../../components/ops/ArenaOps.css';
 import './TournamentDetailsArena.css';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { MttArtwork } from '@/components/tournament/MttArtwork';
+import { preloadSignUpArtwork } from '@/components/tournament/signUpArtwork';
 import { MttEventHeader } from '../../components/tournament/details/MttEventHeader';
 import {
   TournamentEntryButton,
   TournamentRegisterButton,
 } from '../../components/tournament/TournamentRegisterButton';
-import { freezeRefusalText } from '../../hooks/useEntryFreeze';
+import { freezeRefusalText, useEntryFreeze } from '../../hooks/useEntryFreeze';
 import { showMaintenanceBreakDialog } from '../../components/tournament/maintenanceBreakDialog';
+import { MaintenanceBreakBanner } from '../../components/tournament/MaintenanceBreakBanner';
+import { formatEntryRefusalCopy } from '../../lib/entryRefusalCopy';
 import { useToast } from '../../components/common/Toast';
 import PageErrorBoundary from '../../components/common/PageErrorBoundary';
 import { FinalTableOverlay } from '../../components/tournament/FinalTableOverlay';
@@ -233,6 +236,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration(
     useCallback(() => setShowMttUpdateModal(true), [])
   );
+  const entryFreeze = useEntryFreeze();
   const autoShownMttHoldRef = useRef(false);
   useEffect(() => {
     if (mttStartHold.blocked && !autoShownMttHoldRef.current) {
@@ -502,6 +506,11 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
    * button behind "In Progress", and every entry-window column (including
    * `addon_from_start`) is read directly from the tournament row.
    */
+  useEffect(() => {
+    // Keyed on the event: the row object is replaced on every refresh.
+    if (tournament && !tournamentStartsWhenFull(tournament)) preloadSignUpArtwork(tournament);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tournament?.id]);
   const lateRegAction = useMemo(
     () =>
       tournamentLateRegAction(
@@ -1304,7 +1313,18 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
    */
   const handleRegister = (isLate = false) => {
     if (entryAccess.current && !entryAccess.current.allowRegistration()) return;
-    if (!tournament || isTournamentEntryUnavailable(tournament, tournament.current_players)) return;
+    if (!tournament) {
+      toast.warning(formatEntryRefusalCopy(null, 'Tournament Details Are Still Loading.'));
+      return;
+    }
+    if (isTournamentEntryUnavailable(tournament, tournament.current_players)) {
+      const atCap =
+        typeof tournament.max_players === 'number' &&
+        tournament.max_players > 0 &&
+        (tournament.current_players ?? 0) >= tournament.max_players;
+      toast.warning(formatEntryRefusalCopy(atCap ? 'TOURNAMENT_FULL' : 'LATE_REG_CLOSED'));
+      return;
+    }
     const t = tournament as unknown as {
       is_bounty?: boolean;
       bounty_amount?: number;
@@ -1344,6 +1364,9 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         if (!owner?.active || snapshotOwnerRef.current !== owner) return;
         setIsRegistered(true);
         void loadTournament(undefined, { quiet: true });
+        // A late entry goes straight to its seat. The in-game popup would be
+        // left covering it.
+        if (isLate) onClose?.();
       }
     );
   };
@@ -1688,7 +1711,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     reEntryTokenRef.current = token;
     setIsReEntering(true);
     try {
-      await tournamentService.processRebuy(tournament.id, user.id, token);
+      const seat = await tournamentService.processRebuy(tournament.id, user.id, token);
       if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reEntryTokenRef.current = null;
       setReEntryOffer(null);
@@ -1698,6 +1721,14 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           : 'Re-Entry Confirmed. Your New Seat Is Ready.'
       );
       void loadTournament(undefined, { quiet: true });
+      // Take the player to the seat the message names, as a registration does.
+      // The auto-open effect cannot: it runs once per event, and that was the
+      // seat they busted from.
+      autoOpenedTableRef.current = true;
+      markTournamentEntered(user.id, tournament.id);
+      warmTable(seat.tableId);
+      onClose?.();
+      navigate(`/table/${seat.tableId}`, tournamentSeatNavigationOptions(user.id, tournament.id));
     } catch (error) {
       if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reportError(error, 'TournamentDetails.reentry_failed');
@@ -1705,9 +1736,12 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       const frozen = await freezeRefusalText(error);
       if (frozen) {
         toast.warning(frozen);
-        showMaintenanceBreakDialog({ tournamentName: tournament.name });
+        showMaintenanceBreakDialog({
+          tournamentName: tournament.name,
+          onRetry: () => void handleReEnter(),
+        });
       } else {
-        toast.error(`Re-Entry Failed: ${(error as Error).message || 'Unknown Error'}`);
+        toast.error(formatEntryRefusalCopy(error, 'Re-Entry Failed. Please Try Again.'));
       }
     } finally {
       if (owner?.active && snapshotOwnerRef.current === owner) setIsReEntering(false);
@@ -2255,11 +2289,12 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
                 className={`${registerClass} late-reg`}
                 type="button"
                 onClick={() => void handleReEnter()}
-                disabled={isReEntering}
+                disabled={isReEntering || entryFreeze.freeze.frozen}
               >
                 {isReEntering
                   ? 'Processing...'
-                  : `${tournament.is_rebuy ? 'Rebuy' : 'Re-Enter'} (${chipsCompact(reEntryOffer.cost)})`}
+                  : (entryFreeze.label ??
+                    `${tournament.is_rebuy ? 'Rebuy' : 'Re-Enter'} (${chipsCompact(reEntryOffer.cost)})`)}
               </RegisterButton>
               {watchBtn}
             </>
@@ -2415,6 +2450,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         data-lobby-tab={inLobbyTab}
       >
         {recoveryNotice}
+        <MaintenanceBreakBanner />
         {closeButton}
         {privateInvite.element}
         {sitAndGoHold.element}

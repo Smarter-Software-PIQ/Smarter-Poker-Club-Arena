@@ -37,3 +37,7 @@ In 6-max PLO4/PLO5 cash, having a loose-aggressive opponent seated directly to h
 ## Tests
 
 `server/src/engine/anOmahaWave2AdaptationIsPriced.law.test.ts`, `server/src/engine/anOmahaWave2AdaptationIsFast.law.test.ts`.
+
+## Off Status
+
+- Off status: needs a test. A replay with memory on, on fresh hands with a person. Never graded.

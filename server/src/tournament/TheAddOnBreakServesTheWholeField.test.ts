@@ -716,3 +716,56 @@ it.each(['tournament_players', 'tables', 'table_seats'])(
     expect(f.receipts.size).toBe(0);
   }
 );
+
+class BatchHarness extends Harness {
+  protected override useBatchHorseAddOns(): boolean {
+    return true;
+  }
+}
+
+// 2026-12-24: six batches in a row hit the 8 s limit and undid what they had
+// bought, so 48 s of a 90 s break served nobody. The database now returns early
+// with what it bought (20261224145557); the rest must be asked for at once.
+it('asks again at once for the horses a batch did not reach, and never twice for one it served', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-24T14:46:04Z'));
+  const f = field(30);
+  let calls = 0;
+  vi.spyOn(supabase, 'rpc').mockImplementation((async (name: string, args: any) => {
+    expect(name).toBe('fn_process_tournament_horse_addons_batch');
+    calls++;
+    await new Promise((done) => setTimeout(done, 4_000));
+    // The database orders by paying club, so what it reached is not a prefix.
+    const reached = [...args.p_horse_ids].reverse().slice(0, 5);
+    const results = reached.map((horse_id: string) => {
+      expect(f.receipts.has(horse_id)).toBe(false);
+      f.receipts.add(horse_id);
+      return { horse_id, ok: true, success: true, result: { success: true } };
+    });
+    return { data: { ok: true, taken: 5, completed: 5, results }, error: null } as any;
+  }) as any);
+  const m = new BatchHarness(90_000, 'addon_break');
+  const pass = m.offer();
+  await vi.runAllTimersAsync();
+  const result = await pass;
+  expect(f.receipts.size).toBe(30);
+  expect(calls).toBe(6);
+  expect(result).toEqual({ offered: 30, more: false });
+});
+
+it('moves on when a batch answers with nobody, instead of asking the same horses forever', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-24T14:46:04Z'));
+  field(24);
+  let calls = 0;
+  vi.spyOn(supabase, 'rpc').mockImplementation((async () => {
+    calls++;
+    await new Promise((done) => setTimeout(done, 100));
+    return { data: { ok: true, taken: 0, completed: 0, results: [] }, error: null } as any;
+  }) as any);
+  const m = new BatchHarness(90_000, 'addon_break');
+  const pass = m.offer();
+  await vi.runAllTimersAsync();
+  await pass;
+  expect(calls).toBe(2);
+});

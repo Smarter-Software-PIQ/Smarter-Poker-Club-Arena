@@ -6,7 +6,7 @@
  * Tests VIP constants and pure lookup methods:
  * - VIP_MONTHLY_ALLOWANCES constant integrity
  * - FEATURE_PRICING constant integrity
- * - getFeaturePricing / getAllPricing / getGoldBenefits pure lookups
+ * - getGoldBenefits pure lookup
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -44,6 +44,7 @@ import {
   vipService,
   VIP_MONTHLY_ALLOWANCES,
   FEATURE_PRICING,
+  featureCost,
   normalizeVIPPurchaseError,
 } from '../../src/services/VIPService';
 import { supabase } from '../../src/lib/supabase';
@@ -67,12 +68,6 @@ describe('VIPService', () => {
       // Owner ruling 2026-12-22: the allowance is 500, still finite.
       expect(VIP_MONTHLY_ALLOWANCES.rabbitHunts).toBe(500);
       expect(Number.isFinite(VIP_MONTHLY_ALLOWANCES.rabbitHunts)).toBe(true);
-    });
-
-    it('should enable showStackBB, offlineProtection, autoTimeBank', () => {
-      expect(VIP_MONTHLY_ALLOWANCES.showStackBB).toBe(true);
-      expect(VIP_MONTHLY_ALLOWANCES.offlineProtection).toBe(true);
-      expect(VIP_MONTHLY_ALLOWANCES.autoTimeBank).toBe(true);
     });
 
     it('gives VIP 200 time banks a month, which is 4000 seconds', () => {
@@ -105,9 +100,9 @@ describe('VIPService', () => {
   // ─────────────────────────────────────────────────────────────────────────
 
   describe('FEATURE_PRICING', () => {
-    it('should have pricing for all 10 features', () => {
+    it('should have pricing for all 9 features', () => {
       const features = Object.keys(FEATURE_PRICING);
-      expect(features.length).toBe(10);
+      expect(features.length).toBe(9);
     });
 
     it('should have valid usage types', () => {
@@ -142,37 +137,18 @@ describe('VIPService', () => {
       expect(FEATURE_PRICING.rabbit_hunt.usageType).toBe('per_use');
     });
 
-    it('show_stack_bb is NOT free — it costs 5 diamonds for the session', () => {
-      // It read `cost: 0` with the description "(FREE)" while the server
-      // debited 5. A member was told free and then charged.
-      expect(FEATURE_PRICING.show_stack_bb.cost).toBe(5);
-      expect(FEATURE_PRICING.show_stack_bb.description.toLowerCase()).not.toContain('free');
-    });
-
-    it('offline_protection is NOT free — it costs 10 diamonds for the session', () => {
-      expect(FEATURE_PRICING.offline_protection.cost).toBe(10);
-      expect(FEATURE_PRICING.offline_protection.description.toLowerCase()).not.toContain('free');
+    it('costs more without VIP, and the stack in big blinds is free for everyone', () => {
+      // Owner-approved 2026-12-22. Auto time bank and offline protection are not sold.
+      expect(featureCost('rabbit_hunt', false)).toBe(10);
+      expect(featureCost('show_stack_bb', false)).toBe(0);
+      expect(FEATURE_PRICING).not.toHaveProperty('offline_protection');
+      expect(FEATURE_PRICING).not.toHaveProperty('auto_time_bank');
     });
   });
 
   // ─────────────────────────────────────────────────────────────────────────
   // PURE METHODS
   // ─────────────────────────────────────────────────────────────────────────
-
-  describe('getFeaturePricing', () => {
-    it('should return pricing for rabbit_hunt', () => {
-      const pricing = vipService.getFeaturePricing('rabbit_hunt');
-      expect(pricing.cost).toBe(5);
-      expect(pricing.description).toContain('Cards');
-    });
-  });
-
-  describe('getAllPricing', () => {
-    it('should return all pricing entries', () => {
-      const all = vipService.getAllPricing();
-      expect(Object.keys(all).length).toBe(10);
-    });
-  });
 
   describe('getGoldBenefits', () => {
     it('should return VIP_MONTHLY_ALLOWANCES', () => {
@@ -199,8 +175,6 @@ describe('VIPService', () => {
       for (const feature of [
         'rabbit_hunt',
         'show_stack_bb',
-        'offline_protection',
-        'auto_time_bank',
         'time_bank_seconds',
         'throwable',
         'emoji_pack',

@@ -28,6 +28,8 @@ import {
 } from '../utils/entryFreeze';
 
 export const UNKNOWN_END_REREAD_MS = 15_000;
+/** Custom window event dispatched when a break screen hits 0:00 and triggers resync. */
+export const BREAK_EXPIRED_RESYNC_EVENT = 'ca:break-expired-resync';
 /** Read a moment after the stated end, so the boundary has passed in the database. */
 const AFTER_END_MS = 750;
 
@@ -129,13 +131,55 @@ function attach(): () => void {
     if (document.visibilityState === 'visible') refresh();
   };
   window.addEventListener('online', refresh);
+  window.addEventListener(BREAK_EXPIRED_RESYNC_EVENT, refresh);
   document.addEventListener('visibilitychange', visible);
   const offLobby = realtimeChannelService.subscribeToLobby({ onMaintenance: refresh });
+
+  // Instant push unlock via Supabase Realtime on freeze/maintenance tables.
+  // Wrapped defensively so mocked Supabase clients or offline environments
+  // degrade cleanly to lobby broadcast + scheduled re-read with zero errors.
+  let rtChannel: ReturnType<typeof supabase.channel> | null = null;
+  try {
+    if (typeof supabase?.channel === 'function') {
+      const ch = supabase.channel('entry-freeze-realtime');
+      if (ch && typeof ch.on === 'function' && typeof ch.subscribe === 'function') {
+        ch.on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'ca_emergency_money_freeze' },
+          refresh
+        )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'maintenance_windows' },
+            refresh
+          )
+          .subscribe();
+        rtChannel = ch;
+      }
+    }
+  } catch {
+    /* Realtime unavailable; lobby broadcast and scheduled re-read remain active */
+  }
+
   refresh();
   return () => {
     window.removeEventListener('online', refresh);
+    window.removeEventListener(BREAK_EXPIRED_RESYNC_EVENT, refresh);
     document.removeEventListener('visibilitychange', visible);
     offLobby();
+    if (rtChannel) {
+      try {
+        if (typeof supabase?.removeChannel === 'function') {
+          void supabase.removeChannel(rtChannel);
+        } else if (
+          typeof (rtChannel as { unsubscribe?: () => unknown }).unsubscribe === 'function'
+        ) {
+          void (rtChannel as { unsubscribe: () => unknown }).unsubscribe();
+        }
+      } catch {
+        /* ignore channel teardown errors in mocked environments */
+      }
+    }
   };
 }
 

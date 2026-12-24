@@ -20,6 +20,8 @@
  * Bars: reraise22/BARS.md (sha256 596514fa25bc2a0197dbc17c61375ef45b075b604bf8d16fed80725edbc1bf61), reraise22/BARS-AMEND-1.md (8435d939), reraise22b/BARS-AMEND-2.md (sha256 9b9808f9f34472dee48592b52ea4aafbb9fc114ac706ff3c0d20e8038fe29698),
  * rangefix24/BARS-AMEND-3.md (proposed follow-up: the opener's position level; sha256 6d5612b6fc578fb6b148aaab41a62fc55c1980669a39ac2e82382b92f69c7c6b).
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';

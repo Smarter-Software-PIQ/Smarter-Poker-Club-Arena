@@ -76,9 +76,17 @@
  * engine does (boots from the file, else read off the hands' engine builds). meta.styleEvidence reports the hands,
  * the floor's counters and each boot's seed.
  *
+ * --style-every-hand-reference-arm <arm> (needs --style-evidence-every-hand): that arm reads the style maps of the live
+ *   four workers with the Horse reference counting every hand (opponentMemoryCountsEveryHand part B; grade bar B3).
  * --bands: the Omaha people traffic band file (scripts/ops/people-traffic-bands.mjs; kept outside the repository). Every
  * output line then carries opponentBand top1 / top3 / rest / horse (ReplayTrafficBand.ts); without it every line says
  * `unbanded` and meta.bands is "none", so a grade can split "with and without the dominant player" only with the file.
+ *
+ * --platform-rows (needs --history; memread28 2026-12-24): rebuild, as of each decision, the platform's shared row of
+ * each player's game, format and table-size class (the live worker's pooled public profile rows, which the replay
+ * otherwise lacks: its exploit rows are keyed by card family and size). Required for any grade of an option that reads
+ * the row of this game and format (holdemThinViewBandReadsThePlatformRecord): without it such an option reads nothing.
+ * Every arm reads the rows, as the live worker does. Limits: ReplayOpponentMemory.ts learnHistoryPlatformRows.
  *
  * Without --history and --betread it refuses unless --allow-memory-off is given; the first output line names the mode
  * ({"meta": {"memory": "on" | "off", "betRead": "production" | "none", ...}}). It imports the engine only from this
@@ -165,7 +173,12 @@ if (hd) {
         handTimes.set(h.id, h.settledAtMs);
       }
     }
-  history = new AsOfOpponentMemory(hands);
+  // --platform-rows (memread28, 2026-12-24): also rebuild, as of each decision, the shared row of each player's game,
+  // format and table-size class that the live worker holds (ReplayOpponentMemory.ts learnHistoryPlatformRows). Every
+  // arm reads them; without the flag the memory is exactly what it was.
+  history = new AsOfOpponentMemory(hands, { platformRows: args.includes('--platform-rows') });
+  if (history.platformRows)
+    console.error('platform rows: rebuilt per game, format and table-size class from the history');
   historyHands = hands;
   console.error(`history hands ${hands.length}`);
 }
@@ -292,9 +305,12 @@ if (se) {
       if (l.trim()) floorRows.push(JSON.parse(l) as FloorHandRow);
   if (floorRows.length === 0) throw new Error('--style-evidence-every-hand: no floor hand rows');
   const sb = opt('style-evidence-boots');
+  const refArm = opt('style-every-hand-reference-arm');
   styleEvidence = new ReplayStyleEvidenceArms(
     floorRows,
-    undefined,
+    refArm
+      ? { own: { off: 4, fallback: 4 }, floor: [], everyHandReference: { [refArm]: 4 } }
+      : undefined,
     sb ? engineBootInstantsOf(JSON.parse(readFileSync(sb, 'utf8'))) : null
   );
   console.error(

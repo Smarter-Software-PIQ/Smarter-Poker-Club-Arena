@@ -51,3 +51,7 @@ Reading:
 ## Replay
 
 - Replay: NOT RUN (the audited-decision scorer was not run; the league probes above are the grade)
+
+## Off Status
+
+- Off status: needs a test. The companion of holdemOopReraiseRangeHoldsVsReraise: graded with it, with the opener-response record filled.

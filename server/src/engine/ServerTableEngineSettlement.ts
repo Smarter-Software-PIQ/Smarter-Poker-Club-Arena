@@ -34,6 +34,8 @@ import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBu
 import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import { noteSettledTournamentKnockout } from '../services/TournamentSettledKnockoutHeads.js';
+import { attributeKnockout } from '../tournament/knockoutAttribution.js';
 /**
  * ServerTableEngine, layer 6/8 — the HAND_COMPLETE settlement pipeline and post-hand tasks.
  *
@@ -2024,6 +2026,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       if (!item) continue;
       const { horse, amount, funding } = item;
       horse.stack = funding.stack;
+      this.clearPreparedLoadSeats?.();
       this.hub?.emitEvent(this.tableId, {
         type: 'add_on_applied',
         table_id: this.tableId,
@@ -2589,6 +2592,14 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     const acceptedHandStartedAt = snap.startedAt || acceptedHandEndedAt;
     let v_handHistoryId: string | null = null;
     let authoritativeCommitSucceeded = false;
+    type EarlySizedBustCandidate = {
+      horse: SeatedPlayer;
+      currentRebuys: number;
+      rebuyAmount: number;
+    };
+    const earlyRebuyRef: { current: Promise<EarlySizedBustCandidate[] | null> | null } = {
+      current: null,
+    };
     const settlementLeaseAuthority = this.getEngineLeaseAuthority();
     const durablePostCommitObligations = settlementLeaseAuthority?.verified === true;
     // Identity of this request, not a claim that it committed or rolled back.
@@ -3141,6 +3152,74 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
                 leaseAuthority?.verified === true && leaseAuthority.scope === 'cash',
             },
           });
+        const startEarlyHorseRebuySizing = () => {
+          try {
+            if (
+              isDiamondCash ||
+              this.isTournamentTable?.() ||
+              (typeof isMaintenanceFrozen === 'function' && isMaintenanceFrozen()) ||
+              typeof atRebuyStopLoss !== 'function' ||
+              typeof horseRebuyAmount !== 'function' ||
+              !this.lifecycleCanMutate()
+            )
+              return null;
+            const bustCandidates = players
+              .filter((p) => p.is_horse && p.stack === 0)
+              .map((horse) => ({
+                horse,
+                currentRebuys: this.horseRebuys?.get?.(horse.user_id) || 0,
+              }))
+              .filter((c) => !atRebuyStopLoss(c.horse.user_id, c.currentRebuys, this.tableInfo));
+            if (!bustCandidates.length) return null;
+            const clubId = this.tableInfo?.club_id || '';
+            return (async () => {
+              let balances: Map<string, number> | null = null;
+              if (bustCandidates.length > 1 && typeof readSeatWalletBalances === 'function') {
+                const ids = bustCandidates
+                  .filter(
+                    (c) =>
+                      typeof rebuyStopLossReached !== 'function' ||
+                      !rebuyStopLossReached(c.horse.user_id, c.currentRebuys, this.tableInfo)
+                  )
+                  .map((c) => c.horse.user_id);
+                if (ids.length > 1) {
+                  balances = await readSeatWalletBalances(this.tableId, ids);
+                  if (
+                    (typeof isMaintenanceFrozen === 'function' && isMaintenanceFrozen()) ||
+                    !this.lifecycleCanMutate()
+                  )
+                    return null;
+                }
+              }
+              return Promise.all(
+                bustCandidates.map(async ({ horse, currentRebuys }) => ({
+                  horse,
+                  currentRebuys,
+                  rebuyAmount: await horseRebuyAmount({
+                    clubId,
+                    tableId: this.tableId,
+                    userId: horse.user_id,
+                    bigBlind: Number(this.tableInfo?.big_blind) || 0,
+                    smallBlind: Number(this.tableInfo?.small_blind) || 0,
+                    variant: this.tableInfo?.game_variant,
+                    minBuyIn: this.tableInfo?.min_buy_in as number | null | undefined,
+                    maxBuyIn: this.tableInfo?.max_buy_in as number | null | undefined,
+                    rebuysTaken: currentRebuys,
+                    ...(balances?.has(horse.user_id)
+                      ? {
+                          hasPrefetchedWalletBalance: true,
+                          prefetchedWalletBalance: balances.get(horse.user_id),
+                        }
+                      : {}),
+                  }),
+                }))
+              );
+            })().catch(() => null);
+          } catch {
+            return null;
+          }
+        };
+        earlyRebuyRef.current = startEarlyHorseRebuySizing();
         let result: Awaited<ReturnType<typeof commitAuthoritativeHand>>;
         try {
           // The writer proves authority before its first request and, for a
@@ -3422,12 +3501,129 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       );
     }
 
+    // Phase 7 (#21): Immediately after `commitAuthoritativeHand` succeeds, execute
+    // pre-sized cash-bust Horse auto-rebuys (`directSeatCreditsInFlight` /
+    // `directSeatCreditEpoch` guarded) so Horse reload mutations finish inside the
+    // post-hand display hold rather than queuing after post-commit obligations.
+    const earlyFundedStacks = new Map<string, number>();
+    const earlyHandledBustHorseIds = new Set<string>();
+    const earlyReloadedHorseIds = new Set<string>();
+    const earlyDeclinedBustHorseIds = new Set<string>();
+    const earlyHorseRebuySizingPromise = earlyRebuyRef.current;
+    if (
+      earlyHorseRebuySizingPromise !== null &&
+      !isDiamondCash &&
+      (typeof this.isTournamentTable !== 'function' || !this.isTournamentTable()) &&
+      (typeof isMaintenanceFrozen !== 'function' || !isMaintenanceFrozen()) &&
+      typeof autoRebuyHorse === 'function' &&
+      this.lifecycleCanMutate()
+    ) {
+      this.directSeatCreditsInFlight = (this.directSeatCreditsInFlight ?? 0) + 1;
+      try {
+        const sizedCandidates = await earlyHorseRebuySizingPromise;
+        if (
+          Array.isArray(sizedCandidates) &&
+          sizedCandidates.length > 0 &&
+          !isMaintenanceFrozen() &&
+          this.lifecycleCanMutate()
+        ) {
+          const clubId = this.tableInfo?.club_id || '';
+          const earlyOutcomes = await Promise.all(
+            sizedCandidates.map(async ({ horse, currentRebuys, rebuyAmount }) => {
+              if (isMaintenanceFrozen() || !this.lifecycleCanMutate() || horse.stack > 0) return;
+              const funding =
+                rebuyAmount > 0
+                  ? await autoRebuyHorse(
+                      this.tableId,
+                      horse.user_id,
+                      rebuyAmount,
+                      clubId,
+                      snap.handNumber
+                    )
+                  : ({ status: 'declined' } as const);
+              if (funding.status === 'unknown') {
+                earlyHandledBustHorseIds.add(horse.user_id);
+                return;
+              }
+              if (funding.status === 'pending') {
+                if (!this.lifecycleCanMutate()) return;
+                earlyHandledBustHorseIds.add(horse.user_id);
+                earlyReloadedHorseIds.add(horse.user_id);
+                this.requestPendingAddOnSweep();
+                return;
+              }
+              return { horse, currentRebuys, rebuyAmount, funding };
+            })
+          );
+          if (this.lifecycleCanMutate()) {
+            for (const outcome of earlyOutcomes) {
+              if (!outcome) continue;
+              const { horse, currentRebuys, rebuyAmount, funding } = outcome;
+              if (funding.status === 'funded') {
+                horse.stack = funding.stack;
+                earlyFundedStacks.set(horse.user_id, funding.stack);
+                earlyHandledBustHorseIds.add(horse.user_id);
+                earlyReloadedHorseIds.add(horse.user_id);
+                this.directSeatCreditEpoch = (this.directSeatCreditEpoch ?? 0) + 1;
+                this.clearPreparedLoadSeats?.();
+                this.horseRebuys.set(horse.user_id, currentRebuys + 1);
+                console.log(
+                  `[ServerTableEngine:${this.tableId}] Auto-rebuy: ${horse.username} -> ${rebuyAmount} chips (Rebuy #${currentRebuys + 1})`
+                );
+              } else {
+                earlyHandledBustHorseIds.add(horse.user_id);
+                earlyDeclinedBustHorseIds.add(horse.user_id);
+              }
+            }
+          }
+        }
+      } catch (err) {
+        reportError(err, 'ServerTableEngine.early_horse_rebuy_failed', {
+          tableId: this.tableId,
+          handNumber: snap.handNumber,
+        });
+      } finally {
+        this.directSeatCreditsInFlight = Math.max(0, (this.directSeatCreditsInFlight ?? 1) - 1);
+      }
+    }
+
     // The field's chip mirror committed with this exact hand, not with its
     // earlier animation event. Fan out to the whole MTT, including viewers
     // at other tables. This carries no cards or player-private state.
     const standingsTournamentId = this.tableInfo?.tournament_id;
     if (standingsTournamentId && this.lifecycleCanMutate()) {
       publishSettledTournamentHand(standingsTournamentId, this.tableId, snap.handNumber);
+    }
+
+    // A KNOCKOUT IS KNOWN HERE FIRST (2026-12-22, TournamentPendingKnockouts.ts). The bounty ledger is written by the
+    // elimination sweep, usually after this table has dealt again; the table names the knockout now so the next deal's
+    // decisions can read the winner's head as it is. The same attribution the ledger uses, on the same pots and awards.
+    // Memory only, never money, and it can never extend or fail the settlement. It stands BEFORE both calls of
+    // handCompleteCallback (the one at commit since 2026-12-23, and the one after the obligations): the callback wakes
+    // the sweep that collects the bounty, and a knockout named after its own collection is one the ledger already holds.
+    if (this.tableInfo?.tournament_id && v_handHistoryId) {
+      try {
+        const settledHand = {
+          winners: snap.winners,
+          pots: snap.pots.map((pot) => ({
+            ...pot,
+            awards: snap.perPotAwards.filter((award) => award.potIndex === pot.index),
+          })),
+        };
+        for (const p of players) {
+          if (Number(p.stack) > 0 || !((snap.contributions.get(p.user_id) ?? 0) > 0)) continue;
+          noteSettledTournamentKnockout(String(this.tableInfo.tournament_id), {
+            handId: String(v_handHistoryId),
+            eliminatedUserId: p.user_id,
+            claims: attributeKnockout(settledHand, p.user_id).claimants,
+          });
+        }
+      } catch (err) {
+        reportError(err, 'ServerTableEngine.settled_knockout_note_failed', {
+          tableId: this.tableId,
+          handNumber: snap.handNumber,
+        });
+      }
     }
 
     // Prime-Time Phase 6 (#18): On tournament hands where at least one seat busted
@@ -3801,7 +3997,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           );
           for (const player of players) {
             const persisted = stackByUser.get(player.user_id);
-            if (persisted !== undefined && Number.isFinite(persisted)) player.stack = persisted;
+            const earlyFunded = earlyFundedStacks.get(player.user_id);
+            if (persisted !== undefined && Number.isFinite(persisted)) {
+              player.stack = earlyFunded !== undefined && persisted <= 0 ? earlyFunded : persisted;
+            } else if (earlyFunded !== undefined) {
+              player.stack = earlyFunded;
+            }
           }
           /* The envelope resolved the frozen add-ons silently. Say what it
              did (the add_on_applied bubble, the private add_on_adjusted
@@ -4487,10 +4688,15 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
 
     // 5. Auto-rebuy busted horses (cash games only)
     // A horse that reloaded this hand is not also topped up this hand (5.1).
-    const horsesReloadedThisHand = new Set<string>();
+    const horsesReloadedThisHand = new Set<string>(earlyReloadedHorseIds);
     await runStep('horse_rebuys', false, async () => {
       if (!isDiamondCash && !this.isTournamentTable() && !isMaintenanceFrozen()) {
-        const bustHorses = players.filter((p) => p.is_horse && p.stack === 0);
+        const earlyDeclinedHorses = players.filter(
+          (p) => p.is_horse && p.stack === 0 && earlyDeclinedBustHorseIds.has(p.user_id)
+        );
+        const bustHorses = players.filter(
+          (p) => p.is_horse && p.stack === 0 && !earlyHandledBustHorseIds.has(p.user_id)
+        );
         // Wave 4B: When multiple horses bust in the same hand, batch-prefetch their seat
         // club wallet balances once instead of N sequential per-horse DB lookups.
         let prefetchedBustBalances: Map<string, number> | null = null;
@@ -4592,13 +4798,17 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         const unfundedReleases: Array<{
           horse: SeatedPlayer;
           reason: 'busted_stop_loss' | 'busted_unfunded';
-        }> = stopLossHorses.map((horse) => ({ horse, reason: 'busted_stop_loss' }));
+        }> = [
+          ...stopLossHorses.map((horse) => ({ horse, reason: 'busted_stop_loss' as const })),
+          ...earlyDeclinedHorses.map((horse) => ({ horse, reason: 'busted_unfunded' as const })),
+        ];
         for (const outcome of rebuyOutcomes) {
           if (!this.lifecycleCanMutate()) return;
           if (!outcome) continue;
           const { horse, currentRebuys, rebuyAmount, funding } = outcome;
           if (funding.status === 'funded') {
             horse.stack = funding.stack;
+            this.clearPreparedLoadSeats?.();
             horsesReloadedThisHand.add(horse.user_id);
             this.horseRebuys.set(horse.user_id, currentRebuys + 1);
             console.log(

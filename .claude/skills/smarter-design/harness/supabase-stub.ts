@@ -125,10 +125,16 @@ export const supabase: any = {
       : chain(fixtures.tables[table] ?? []);
     return b;
   },
-  rpc: (name: string) =>
-    chain(
-      name === 'fn_ca_my_second_factor_status' ? secondFactorStatus() : (rpcFixtures[name] ?? null)
-    ),
+  rpc: (name: string, args?: unknown) => {
+    const fixture = rpcFixtures[name] ?? null;
+    return chain(
+      name === 'fn_ca_my_second_factor_status'
+        ? secondFactorStatus()
+        : typeof fixture === 'function'
+          ? fixture(args)
+          : fixture
+    );
+  },
   channel,
   removeChannel: () => Promise.resolve('ok'),
   removeAllChannels: () => Promise.resolve([]),

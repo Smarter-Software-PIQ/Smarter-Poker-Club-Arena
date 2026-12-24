@@ -13,6 +13,7 @@
 import { withFreezeTime } from '../../hooks/useEntryFreeze';
 import { showMaintenanceBreakDialog } from '../tournament/maintenanceBreakDialog';
 import { PLATFORM_FROZEN_MESSAGE } from '../../utils/platformFrozen';
+import { classifyEntryRefusalCode, formatEntryRefusalCopy } from '../../lib/entryRefusalCopy';
 import { isFixedLimitVariant } from '../../lib/bettingStructure';
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { haptic, soundService } from '../../services/SoundService';
@@ -188,6 +189,9 @@ export function BuyInModal({
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const confirmInFlightRef = useRef(false);
   const autoBuyInSubmittedRef = useRef(false);
+  const handleConfirmRef = useRef<(amountOverride?: number) => Promise<void>>(
+    async () => undefined
+  );
 
   // The sheet stays mounted between seats; a previous refusal belongs only
   // to the opening that produced it. Durable purchase recovery is a parent prop.
@@ -373,7 +377,12 @@ export function BuyInModal({
           /* A frozen door says when it opens (Dan 2026-11-07 / 2026-12-23). */
           setConfirmError(await withFreezeTime(confirmed.message));
           if (confirmed.message === PLATFORM_FROZEN_MESSAGE) {
-            showMaintenanceBreakDialog({ tournamentName: tableName });
+            showMaintenanceBreakDialog({
+              tournamentName: tableName,
+              onRetry: () => void handleConfirmRef.current(submitAmount),
+            });
+          } else if (!confirmed.message?.trim() || classifyEntryRefusalCode(confirmed.message)) {
+            setConfirmError(formatEntryRefusalCopy(confirmed.message));
           }
         } else if (confirmed === false) {
           setConfirmError('Buy-In Not Yet Confirmed.');
@@ -391,7 +400,9 @@ export function BuyInModal({
       } catch (err) {
         reportError(err, 'BuyInModal.onConfirm_threw', { code: 'BUY_IN_CONFIRM_FAILED' });
         setConfirmError(
-          'Unable To Confirm Your Buy-In. Please Check Your Connection And Try Again.'
+          classifyEntryRefusalCode(err)
+            ? formatEntryRefusalCopy(err)
+            : 'Unable To Confirm Your Buy-In. Please Check Your Connection And Try Again.'
         );
       } finally {
         confirmInFlightRef.current = false;
@@ -412,8 +423,11 @@ export function BuyInModal({
       unlimitedBuyIn,
       minimumKnown,
       wholeDiamonds,
+      tableName,
     ]
   );
+
+  handleConfirmRef.current = handleConfirm;
 
   // Opt-in Auto-Buy-In On Waitlist Seat: fires once per modal open with the
   // clamped preferred BB buy-in when balance covers the effective minimum.

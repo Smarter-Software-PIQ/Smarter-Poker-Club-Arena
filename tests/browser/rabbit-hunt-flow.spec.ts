@@ -52,12 +52,12 @@ test('a slow paid response survives closing its tile and restores into hand revi
           { rank: '2', suit: 'h' },
           { rank: '9', suit: 's' },
         ],
-        diamonds_spent: 5,
+        diamonds_spent: 10,
       },
     });
   });
   try {
-    await page.getByRole('button', { name: 'Rabbit Hunt, 5 Diamonds' }).click();
+    await page.getByRole('button', { name: 'Rabbit Hunt, 10 Diamonds' }).click();
     await expect(page.getByText('Still Connecting...', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Review Hand', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Hand Detail', exact: true })).toBeVisible();
@@ -82,7 +82,7 @@ test('the next hand preserves revealed nodes and completed flips release their c
           { rank: '2', suit: 'h' },
           { rank: '9', suit: 's' },
         ],
-        diamonds_spent: 5,
+        diamonds_spent: 10,
       },
     })
   );
@@ -101,7 +101,7 @@ test('the next hand preserves revealed nodes and completed flips release their c
         requestAnimationFrame(frame);
       })
   );
-  await page.getByRole('button', { name: 'Rabbit Hunt, 5 Diamonds' }).click();
+  await page.getByRole('button', { name: 'Rabbit Hunt, 10 Diamonds' }).click();
   const cards = page.locator('.community-cards__card--rabbit');
   await expect(cards).toHaveCount(2);
   await expect
@@ -222,18 +222,18 @@ test('a stalled recovery chunk times out before billing and cannot charge when i
           { rank: '2', suit: 'h' },
           { rank: '9', suit: 's' },
         ],
-        diamonds_spent: 5,
+        diamonds_spent: 10,
       },
     });
   });
-  await page.getByRole('button', { name: 'Rabbit Hunt, 5 Diamonds' }).click();
-  await expect(page.getByRole('button', { name: 'Rabbit Hunt, 5 Diamonds' })).toBeEnabled({
+  await page.getByRole('button', { name: 'Rabbit Hunt, 10 Diamonds' }).click();
+  await expect(page.getByRole('button', { name: 'Rabbit Hunt, 10 Diamonds' })).toBeEnabled({
     timeout: 10000,
   });
   expect(purchases).toBe(0);
   release();
-  await expect(page.getByRole('button', { name: 'Rabbit Hunt, 5 Diamonds' })).toBeEnabled();
-  await page.getByRole('button', { name: 'Rabbit Hunt, 5 Diamonds' }).click();
+  await expect(page.getByRole('button', { name: 'Rabbit Hunt, 10 Diamonds' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Rabbit Hunt, 10 Diamonds' }).click();
   await expect(page.locator('.community-cards__card--rabbit')).toHaveCount(2);
   expect(purchases).toBe(1);
 });
@@ -269,7 +269,7 @@ test('a purchase accepted before expiry stays visible until its delayed result a
           { rank: '2', suit: 'h' },
           { rank: '9', suit: 's' },
         ],
-        diamonds_spent: 5,
+        diamonds_spent: 10,
       },
     });
   });

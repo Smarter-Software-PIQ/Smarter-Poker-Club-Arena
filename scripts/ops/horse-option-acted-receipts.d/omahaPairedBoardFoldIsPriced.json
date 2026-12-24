@@ -1,0 +1,23 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaPairedBoardFoldIsPriced (do not edit by hand)",
+  "option": "omahaPairedBoardFoldIsPriced",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "omaha_paired_board_fold_priced_fold",
+      "omaha_paired_board_fold_priced_no_cell_stood_aside",
+      "omaha_paired_board_fold_priced_plo6_chips_behind_fold",
+      "omaha_paired_board_fold_priced_raise_folded",
+      "omaha_paired_board_fold_priced_stood_aside",
+      "omaha_paired_board_fold_priced_thin_cell_fold",
+      "omaha_paired_board_fold_priced_vetoed_after_standing_aside"
+    ],
+    "prefixes": [
+      "omaha_paired_board_fold_priced_no_cell_stood_aside",
+      "omaha_paired_board_fold_priced_stood_aside"
+    ],
+    "unlessOn": []
+  }
+}

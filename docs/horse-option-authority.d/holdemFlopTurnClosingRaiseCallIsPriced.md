@@ -10,6 +10,10 @@ Built 2026-12-22 by the PLO / NLH strategy lane, lead-24 worker raisefold24, on 
 range of hands as well as the opponents range of hand, equity, EV etc."; 2026-12-22, to find every mistake Horses made
 against people and correct it.
 
+## Off Status
+
+- Off status: booked 2026-12-27. raisefold24/RUN-GRADE.sh (bars raisefold24/BARS.md, hashed before the code): not graded; its window opened 2026-12-23 00:00 Chicago and it needs 30 folds turned into calls, so an earlier run only counts; the last read day is 2027-01-22.
+
 ## What It Does
 
 NLH cash (table and Lightning), one board, flop or turn. The Horse made the street's first wager, the only live opponent

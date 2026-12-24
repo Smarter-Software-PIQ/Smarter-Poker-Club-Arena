@@ -1541,23 +1541,6 @@
   line-height: 1.3;
 }
 
-/* THE RULES OF THE GAME. Dan 2026-09-07, 7C: "VPIP 30% (FOR ACTION AND 50%
-   FOR MADNESS) IS ALL THAT SHOULD BE THERE (NO NEED FOR ANYTHING ELSE ABOUT
-   HANDS)". The ante moved up onto the stakes and the measurement window is
-   gone, so this row is one fact now. A shade brighter than the club line
-   because it is a rule you are being held to, not a caption. */
-.table-brand__line--rules {
-  display: inline-flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 5px;
-  font-weight: 700;
-}
-
-.table-brand__vpip {
-  white-space: normal;
-}
-
 /* THE BOMB POT CLOCK, UNDER THE BLINDS (Dan 2026-09-05): "THE 'DOUBLE BOARD
    BOMB POT NEXT HAND' DISPLAY AND COUNTDOWN CLOCK NEEDS TO BE MUCH SMALLER ...
    IT SHOULD BE UNDER THE BLINDS WHERE 'ACTION' IS LOCATED. AND SHOULD JUST BE
@@ -5654,6 +5637,7 @@ button.post-bb-overlay-button {
   font-weight: 600;
   line-height: 1.3;
   white-space: nowrap;
+  pointer-events: none;
 }
 
 .desktop-fit-hint__text {
@@ -5662,6 +5646,7 @@ button.post-bb-overlay-button {
 
 .desktop-fit-hint__action {
   appearance: none;
+  pointer-events: auto;
   border: 1px solid rgba(69, 173, 255, 0.5);
   background: rgba(69, 173, 255, 0.16);
   color: #8fd2ff;
@@ -5681,6 +5666,7 @@ button.post-bb-overlay-button {
 
 .desktop-fit-hint__dismiss {
   appearance: none;
+  pointer-events: auto;
   border: none;
   background: transparent;
   color: rgba(230, 242, 255, 0.72);
@@ -6425,12 +6411,6 @@ html.reduced-effects .table-page .seat__info,
   .table-page.table-page--desktop-stage .table-brand__line {
     font-size: min(1.05rem, calc(0.8rem * var(--sp-dt-scale, 1)));
     line-height: 1.15;
-  }
-
-  /* Keep the felt watermark compact on scaled desktop laptops so the rules
-     subtitle does not collide with pot chips or hero's avatar/fold badge. */
-  .table-page.table-page--desktop-stage .table-brand__line--rules {
-    display: none;
   }
 
   .table-page.table-page--desktop-stage .lth--hud .lth__hud-label {

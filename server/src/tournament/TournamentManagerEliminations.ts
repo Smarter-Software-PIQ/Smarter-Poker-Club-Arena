@@ -1,5 +1,9 @@
 import { isSatelliteEvent } from './isSatelliteEvent.js';
 import { emitInProcessTournamentWake } from './inProcessTournamentWakeBus.js';
+import {
+  clearTournamentTimeBankCache,
+  invalidateTournamentTimeBankUser,
+} from './tournamentLevelRegistry.js';
 import { tournamentLaneCoordinator } from '../services/supabase/tournamentLaneCoordinator.js';
 /**
  * TournamentManager, layer 2/3 — eliminations, bounties, payouts.
@@ -31,6 +35,7 @@ import {
 } from '../config/mysteryChestSpec.js';
 import { MYSTERY_BOUNTY_REVEAL_DELAY_MS, formatBountyTier } from '../config/mysteryBountySpec.js';
 import { buildRecipientClaims } from './mysteryBountyDraw.js';
+import { noteTournamentKnockoutCollected } from '../services/TournamentSettledKnockoutHeads.js';
 import { buildPrizeLadder, prizeRankOf } from './mysteryPrizeLadder.js';
 import {
   acceptedZeroStackSettlement,
@@ -2767,6 +2772,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               if (awardDepth === 0) {
                 if (this.handForHandActive) {
                   this.handForHandActive = false;
+                  const completedHold = this.noteRuleHoldCompleted?.('hand_for_hand') ?? null;
+                  this.seedRebuiltEnginesWithCompletedRuleHold?.(completedHold);
                   this.stopHandForHandSync();
                   this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
                   if (!this.isOnBreak() && !this.successorDrainRequested) {
@@ -2879,6 +2886,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               if (this.prizePoolFinalized && bountyOnlyPko) {
                 if (this.handForHandActive) {
                   this.handForHandActive = false;
+                  const completedHold = this.noteRuleHoldCompleted?.('hand_for_hand') ?? null;
+                  this.seedRebuiltEnginesWithCompletedRuleHold?.(completedHold);
                   this.stopHandForHandSync();
                   this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
                   if (!this.isOnBreak() && !this.successorDrainRequested) {
@@ -2960,6 +2969,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               : playingNow === payoutCount + 1;
             if (payoutCount > 0 && entersHandForHand && !this.handForHandActive) {
               this.handForHandActive = true;
+              this.noteRuleHoldStarted?.('hand_for_hand');
               this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
               if (!this.handForHandAnnounced) {
                 this.handForHandAnnounced = true;
@@ -2993,6 +3003,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               if (isSatellite) break handForHandStage;
               // Bubble burst — resume normal play
               this.handForHandActive = false;
+              const completedHold = this.noteRuleHoldCompleted?.('hand_for_hand') ?? null;
+              this.seedRebuiltEnginesWithCompletedRuleHold?.(completedHold);
               this.stopHandForHandSync();
               this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
               console.log(
@@ -3246,6 +3258,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
   static readonly HORSE_REBUY_SWEEP_WAIT_PARKED_MS = 350;
 
   override stop(): Promise<void> {
+    clearTournamentTimeBankCache(this.tournamentId);
     this.horseRebuyResolved?.clear();
     this.bustEvidencePrefetch.clear();
     this.bustGuardPrefetch.clear();
@@ -3876,6 +3889,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                 }
                 answered.add(h.id);
                 rebought.add(h.id);
+                invalidateTournamentTimeBankUser(this.tournamentId, h.id);
                 emitInProcessTournamentWake(
                   this.tournamentId,
                   recoveryType === 'reentry' ? 'reentry' : 'rebuy'
@@ -5527,6 +5541,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       );
       return false;
     }
+
+    // The ledger holds this knockout now: a context read that starts from here on carries it.
+    noteTournamentKnockoutCollected(this.tournamentId, String(handId), eliminatedUserId);
 
     if (res.capped) {
       reportError(
