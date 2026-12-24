@@ -125,9 +125,46 @@
       ]
     },
     {
-      "id": "server/src/engine/HorseLogic.ts#omaha_aces_measured_reraise",
+      "id": "server/src/engine/HorseLogic.ts#omaha_bet_read_lifetime_changed",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
+        {
+          "receipts": [
+            "omaha_bet_read_lifetime_changed",
+            "omaha_people_tables_per_player_changed",
+            "omaha_facing_bet_tables_per_player_changed",
+            "omaha_bettor_record_changed"
+          ],
+          "options": [
+            "omahaBetReadIsLifetime",
+            "omahaPeopleTablesArePerPlayer",
+            "omahaFacingBetTablesArePerPlayer",
+            "omahaBettorRecordCoversRaisesAndEveryHand"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "server/src/engine/HorseLogic.ts#omaha_bet_size_elasticity_changed",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "omaha_bet_size_elasticity_changed",
+            "omaha_seat_relative_aggression_changed"
+          ],
+          "options": ["omahaBetSizeReadsFoldElasticity", "omahaSeatRelativeAggressionIsPriced"]
+        }
+      ]
+    },
+    {
+      "id": "server/src/engine/HorseLogic.ts#omaha_facing_bet_equity_call",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": ["omaha_facing_bet_equity_call"],
+          "options": []
+        },
         {
           "receipts": ["omaha_aces_measured_reraise"],
           "options": ["omahaAcesReraiseIsMeasured"]
@@ -249,39 +286,6 @@
         {
           "receipts": ["holdem_cash_adaptation_parity_small_bet_changed"],
           "options": ["holdemCashAdaptationParityIsPriced"]
-        }
-      ]
-    },
-    {
-      "id": "server/src/engine/HorseLogic.ts#omaha_bet_read_lifetime_changed",
-      "file": "server/src/engine/HorseLogic.ts",
-      "steps": [
-        {
-          "receipts": [
-            "omaha_bet_read_lifetime_changed",
-            "omaha_people_tables_per_player_changed",
-            "omaha_facing_bet_tables_per_player_changed",
-            "omaha_bettor_record_changed"
-          ],
-          "options": [
-            "omahaBetReadIsLifetime",
-            "omahaPeopleTablesArePerPlayer",
-            "omahaFacingBetTablesArePerPlayer",
-            "omahaBettorRecordCoversRaisesAndEveryHand"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "server/src/engine/HorseLogic.ts#omaha_bet_size_elasticity_changed",
-      "file": "server/src/engine/HorseLogic.ts",
-      "steps": [
-        {
-          "receipts": [
-            "omaha_bet_size_elasticity_changed",
-            "omaha_seat_relative_aggression_changed"
-          ],
-          "options": ["omahaBetSizeReadsFoldElasticity", "omahaSeatRelativeAggressionIsPriced"]
         }
       ]
     },

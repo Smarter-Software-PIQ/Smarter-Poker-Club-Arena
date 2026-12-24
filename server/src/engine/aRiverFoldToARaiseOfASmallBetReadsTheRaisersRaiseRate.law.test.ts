@@ -139,7 +139,8 @@ describe('LAW: a river fold to a raise of the Horse own small bet reads the rais
   it('a fold cannot leave without it: the step is the last answer of both decision routes', () => {
     // A plan stored at bet time lives in the deciding process from the bet to the reply, so a rebuilt decision cannot
     // replay it; what is pinned is the route. Outside the policy graph the last conversion is the refused-raise rule,
-    // and this step encloses it; inside the graph's node it follows the node's outermost fold -> call answer. Every
+    // and this step encloses it; inside the graph's node it takes what every owner of the node decided, before the
+    // equity answer, which also changes only a fold. Every
     // real fold of the fixture, a refused raise's fold included, is checked through decide above.
     const src = readFileSync(join(__dirname, 'HorseLogic.ts'), 'utf8');
     expect(
@@ -149,10 +150,12 @@ describe('LAW: a river fold to a raise of the Horse own small bet reads the rais
     ).toHaveLength(1);
     expect(
       src.match(
-        /const equityPriced = omahaRiverBetRaiseReplyAfterRules\(\s*equityOnly,\s*player,\s*gs,\s*opts\s*\)/g
+        /const ownersFinal = omahaRiverBetRaiseReplyAfterRules\(\s*ownersBeforeRiverReply,\s*player,\s*gs,\s*opts\s*\)/g
       )
     ).toHaveLength(1);
-    expect(src.match(/const equityOnly = omahaFacingBetIsPricedByEquityRule\(/g)).toHaveLength(1);
+    // everything the node's owners decide is inside what the step takes, and the equity answer reads its result
+    expect(src.match(/const ownersBeforeRiverReply = publicSized\(/g)).toHaveLength(1);
+    expect(src.match(/omahaFacingBetIsPricedByEquityRule\(\s*ownersFinal,/g)).toHaveLength(1);
     const body = src.slice(src.indexOf('export function omahaRiverBetRaiseReplyAfterRules('));
     const fn = body.slice(0, body.indexOf('\nfunction ', 10));
     expect(fn).toMatch(/hudStat\(\s*raiserId,\s*game,\s*'r\.rBet\.s'/);
