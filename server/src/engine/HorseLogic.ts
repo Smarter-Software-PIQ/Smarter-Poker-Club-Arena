@@ -21869,6 +21869,11 @@ function omahaRaisedOwnBetAfterRules(
  * implies, with the out-of-position seat priced below the in-position one (HorseOmahaSmallBetRaiseReply.ts). Fold -> call
  * only; never a raise; never a whole-stack call. Who the raiser is never enters. Exported for the lane's grade replay,
  * which hands recorded decisions to this exact step.
+ *
+ * omahaBetRaiseReplyReadsRateAtBetSize (lane lead-25 worker smallbet27 2026-12-23, default off, read `=== true`) is its
+ * successor at the same step and takes its place when on, on the FLOP only (on the turn it returns the decision given): the
+ * record is weighed by how people differ and read at the bet's own size, up to 75% of the pot, with no step at 40%
+ * (HorseOmahaBetRaiseReplyAtSize.ts).
  */
 export function omahaSmallBetRaiseReplyAfterRules(
   ruled: HorseDecision,
@@ -21876,10 +21881,11 @@ export function omahaSmallBetRaiseReplyAfterRules(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): HorseDecision {
+  const atBetSize = opts.omahaBetRaiseReplyReadsRateAtBetSize === true;
   if (
-    opts.omahaSmallBetRaiseReplyReadsRaiseRate !== true ||
+    (!atBetSize && opts.omahaSmallBetRaiseReplyReadsRaiseRate !== true) ||
     ruled.action !== 'fold' ||
-    (gs.stage !== 'flop' && gs.stage !== 'turn')
+    (gs.stage !== 'flop' && (atBetSize || gs.stage !== 'turn'))
   )
     return ruled;
   const inPosition = actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []);
@@ -21894,6 +21900,17 @@ export function omahaSmallBetRaiseReplyAfterRules(
         );
         return r.source === 'lifetime' ? { p: r.p, n: r.n, k: r.k, prior: r.prior } : null;
       },
+      // the successor option: both size cells, a cell he never faced answering its population rate at n 0
+      ...(atBetSize
+        ? {
+            recordAtSize: (raiserId: string, game: 'plo4' | 'plo5', band: 's' | 'm') => {
+              const r = withHudEquilibriumAnchor(false, () =>
+                hudStat(raiserId, game, `f.rBet.${band}`, null, false)
+              );
+              return r.source === 'none' ? null : { n: r.n, hits: r.hits, prior: r.prior };
+            },
+          }
+        : {}),
       rake: isTournamentMode(gs)
         ? 0
         : rakeDrag(gs.pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)),
@@ -21914,7 +21931,16 @@ export function omahaSmallBetRaiseReplyAfterRules(
         ),
     });
     if (replied.outcome === 'outside') return ruled;
-    if (telemetryOn(opts)) {
+    if (telemetryOn(opts) && atBetSize) {
+      noteFire('omaha_bet_raise_reply_at_size_record_asked');
+      if (replied.outcome === 'stand_down') noteFire('omaha_bet_raise_reply_at_size_stand_down');
+      else if (replied.outcome === 'fold') noteFire('omaha_bet_raise_reply_at_size_fold');
+      else {
+        noteFire('omaha_bet_raise_reply_at_size_call');
+        // PER-HAND OPTION RECEIPT (telemetry only): the fold this option turned into the call.
+        noteDecisionRuleReceipt('omaha_bet_raise_reply_at_size_call', ruled, replied.decision);
+      }
+    } else if (telemetryOn(opts)) {
       noteFire('omaha_small_bet_raise_reply_record_asked');
       if (replied.outcome === 'stand_down') noteFire('omaha_small_bet_raise_reply_stand_down');
       else if (replied.outcome === 'fold') noteFire('omaha_small_bet_raise_reply_fold');
