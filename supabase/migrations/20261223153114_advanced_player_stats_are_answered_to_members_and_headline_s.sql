@@ -1133,4 +1133,20 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+DO $post$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.ca_player_cash_opportunity_stats(uuid,integer,text,text,uuid)','3274014cd5b666b223f432d354a8e053'),
+    ('public.ca_player_stats_overview_separated(uuid,integer,text,text,text)','13bffd19a9aab91792c53a1f3d7f0b01'),
+    ('public.ca_player_stats_overview_separated_by_club(uuid,integer,text,text,uuid,text)','b86e4578a6a03521110269a03773f41f'),
+    ('public.ca_player_stats_overview_v2(uuid,integer,text,text)','125d3edcf1ca5e4026ccac6954e7e4ca'),
+    ('public.ca_player_stats_overview_v2_by_club(uuid,integer,text,text,uuid)','e299064c72dfb0fbbbbea14570cb9a71')
+  ) AS installed(signature,post) LOOP
+    IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
+      RAISE EXCEPTION 'Post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
+    END IF;
+  END LOOP;
+END $post$;
+
 COMMIT;

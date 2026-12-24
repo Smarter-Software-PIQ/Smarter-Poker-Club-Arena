@@ -361,4 +361,17 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+DO $post$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.fn_ca_hand_for_viewer(public.hand_history)','3b6502ee884e8336a6fc3bf430099995'),
+    ('public.fn_hand_clip_request(uuid,text)','129675de8d010fa058072f5ce2ca5a44')
+  ) AS installed(signature,post) LOOP
+    IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
+      RAISE EXCEPTION 'Post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
+    END IF;
+  END LOOP;
+END $post$;
+
 COMMIT;
