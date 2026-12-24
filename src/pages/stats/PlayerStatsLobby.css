@@ -2,7 +2,7 @@
 @media screen {
   .stats-wolf {
     position: relative;
-    background: url('../../components/lobby/console-art/membership-silver-wolf.webp') center/100%
+    background: url('../../components/lobby/console-art/membership-midnight-yacht.webp') center/100%
       100% no-repeat;
     height: clamp(112px, 23vw, 174px);
     font:

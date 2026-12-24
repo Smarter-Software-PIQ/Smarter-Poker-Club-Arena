@@ -447,7 +447,13 @@ export function getClubOperationItems(
 ): ClubOperationItem[] {
   const base = `/clubs/${clubId}`;
   return DEFINITIONS.filter((item) => canAccess(item.access, capabilities)).map(
-    ({ suffix, ...item }) => ({ ...item, path: `${base}/${suffix}` })
+    ({ suffix, ...item }) => ({
+      ...item,
+      // Dan 2026-12-24: owner, co-owner and admin read "Club Data"; super
+      // agents, agents and sub agents read their downline as "Agent Data".
+      label: item.id === 'data' && !capabilities.canControlClub ? 'Agent Data' : item.label,
+      path: `${base}/${suffix}`,
+    })
   );
 }
 

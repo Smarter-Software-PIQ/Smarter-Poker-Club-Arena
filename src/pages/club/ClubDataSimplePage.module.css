@@ -45,9 +45,57 @@
   margin: 0;
 }
 .mast :global(.arena-workspace-mast)::before,
-.mast :global(.arena-workspace-mast)::after,
-.mast :global(.arena-mast-medallion) {
+.mast :global(.arena-workspace-mast)::after {
   display: none;
+}
+/* THE CLUB LOGO SEAT (Dan 2026-12-24: "CLUB DATA SHOULD ALWAYS HAVE THE CLUB
+   LOGO ON IT"). It covers the plaque's own left emblem at every width - the
+   plaque is stretched 100% x 100%, so the seat is sized in the same
+   percentages - and seats the club's logo in a chrome ring. */
+.mast :global(.arena-mast-medallion) {
+  position: absolute;
+  left: 1.4%;
+  top: 4%;
+  bottom: 21%;
+  width: 27%;
+  aspect-ratio: auto;
+  display: grid;
+  place-items: center;
+  z-index: 1;
+  filter: none;
+  border-radius: 14px 0 0 0;
+  background:
+    radial-gradient(ellipse 60% 70% at 46% 50%, #12305a 0%, #071427 55%, transparent 78%),
+    linear-gradient(90deg, #040b17 0%, #050d1c 72%, transparent 100%);
+}
+.mast :global(.arena-mast-medallion)::before,
+.mast :global(.arena-mast-medallion)::after {
+  content: none;
+}
+.clubLogo {
+  display: grid;
+  place-items: center;
+  height: 88%;
+  max-width: 92%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 30%, #1b3150, #07111f 70%);
+  box-shadow:
+    0 0 0 2px #c7ddf0,
+    0 0 0 4px #1d3550,
+    0 0 0 5px #8fb6d8,
+    0 0 16px #0874f266;
+  color: #ffd700;
+  font:
+    800 clamp(22px, 7cqw, 44px) / 1 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.clubLogo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .mast :global(.arena-mast-panorama) {
   inset: 0;

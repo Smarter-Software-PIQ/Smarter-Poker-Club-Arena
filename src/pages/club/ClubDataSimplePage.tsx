@@ -1,4 +1,3 @@
-import membershipSilverWolf from '../../components/lobby/console-art/membership-silver-wolf.webp';
 import membershipObsidianSpade from '../../components/lobby/console-art/membership-obsidian-spade.webp';
 import vegasStrip from '../../components/lobby/console-art/vegas-strip.webp';
 import vegasFountains from '../../components/lobby/console-art/vegas-fountains.webp';
@@ -14,6 +13,7 @@ import sitChip from '../../components/lobby/console-art/sit-chip.webp';
 import spinChip from '../../components/lobby/console-art/spin-chip.webp';
 import satelliteChip from '../../components/lobby/console-art/satellite-chip.webp';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
+import ClubDashboardAvatar from '../../components/club/ClubDashboardAvatar';
 import { clubDataRequestedRangeError } from '../../lib/clubDataRange';
 import ClubDataSourceDetails, {
   type ClubDataSourceRow,
@@ -313,7 +313,6 @@ export function isSnapshot(value: unknown): value is Snapshot {
 export default function ClubDataSimplePage({
   authorizedScope,
 }: { authorizedScope?: 'club' | 'downline' } = {}) {
-  usePageTitle('Club Data');
   const navigate = useNavigate();
   const { hash } = useLocation();
   const params = useParams<{ clubId?: string }>();
@@ -378,6 +377,9 @@ export default function ClubDataSimplePage({
   const requestRef = useRef(0);
   // "CLUB JAQK - CLUB DATA": the name stays in the header while a window loads.
   const [clubName, setClubName] = useState<string | null>(null);
+  // The club's own logo sits on the mast (Dan 2026-12-24: "CLUB DATA SHOULD
+  // ALWAYS HAVE THE CLUB LOGO ON IT").
+  const [clubLogo, setClubLogo] = useState<string | null>(null);
 
   const gameHost = useClubGameHost(clubUuid, !!userId && !isHydrating);
   const isToday = endDate >= today;
@@ -398,6 +400,12 @@ export default function ClubDataSimplePage({
   // A new filter retires the figures, but the last server authorization still
   // applies to this viewer and club until a later response supersedes it.
   const currentScope = access?.identity === identityKey ? access.scope : undefined;
+  // Owners, co-owners and admins read the whole club; agents of every rank
+  // read themselves and their downline, so their page is Agent Data.
+  const dataTitle = clubDataTitle(
+    currentScope === 'club' || currentScope === 'downline' ? currentScope : authorizedScope
+  );
+  usePageTitle(dataTitle);
   const denied = currentScope === 'denied';
   const playerSearchReady = !isHydrating && !!userId && !!currentScope && !denied;
   const activeScopeRef = useRef(scopeKey);
@@ -456,14 +464,17 @@ export default function ClubDataSimplePage({
     let dead = false;
     let read: PromiseLike<{ data: unknown }>;
     try {
-      read = supabase.from('clubs').select('name').eq('id', clubUuid).maybeSingle();
+      read = supabase.from('clubs').select('name, avatar_url').eq('id', clubUuid).maybeSingle();
     } catch {
       return undefined; // the screen read carries the name too
     }
     void Promise.resolve(read)
       .then(({ data }) => {
-        const name = (data as { name?: string | null } | null)?.name;
+        const row = data as { name?: string | null; avatar_url?: string | null } | null;
+        const name = row?.name;
         if (!dead && name) setClubName((prev) => prev ?? name);
+        const logo = row?.avatar_url?.trim();
+        if (!dead) setClubLogo(logo || null);
       })
       .catch(() => undefined);
     return () => {
@@ -703,7 +714,7 @@ export default function ClubDataSimplePage({
   if (denied) {
     return (
       <div className={`${styles.page} arena-workspace`}>
-        <Header clubName={clubName} />
+        <Header clubName={clubName} logo={clubLogo} title={dataTitle} />
         <div className={styles.empty}>
           <SpadeMark />
           <p className={styles.emptyText}>
@@ -726,7 +737,7 @@ export default function ClubDataSimplePage({
         />
       )}
       <div className={styles.mast}>
-        <Header clubName={clubName} ledger={ledger} />
+        <Header clubName={clubName} logo={clubLogo} title={dataTitle} />
         <div className={styles.liveRow}>
           <div className={styles.liveLine} role="status">
             {readMessage ? (
@@ -1272,18 +1283,44 @@ export default function ClubDataSimplePage({
 }
 
 /** "CLUB JAQK - CLUB DATA" (Dan 2026-10-17); the club's name is the part that gives way on a narrow phone. */
-export function headerTitle(clubName: string | null | undefined): string {
+export function headerTitle(
+  clubName: string | null | undefined,
+  title: ClubDataTitle = 'Club Data'
+): string {
   const name = (clubName || '').trim();
-  return name ? `${name.toUpperCase()} - CLUB DATA` : 'Club Data';
+  return name ? `${name.toUpperCase()} - ${title.toUpperCase()}` : title;
 }
 
-function Header({ clubName, ledger = false }: { clubName?: string | null; ledger?: boolean }) {
+export type ClubDataTitle = 'Club Data' | 'Agent Data';
+
+/** Dan 2026-12-24: owner, co-owner and admin read "Club Data"; super agents,
+ *  agents and sub agents (the downline scope) read "Agent Data". */
+export function clubDataTitle(scope: 'club' | 'downline' | null | undefined): ClubDataTitle {
+  return scope === 'downline' ? 'Agent Data' : 'Club Data';
+}
+
+/* The mast carries the club's own logo, never an animal plaque (Dan
+   2026-12-24). The plaque's left emblem is covered by the logo seat. */
+function Header({
+  clubName,
+  logo,
+  title,
+}: {
+  clubName?: string | null;
+  logo?: string | null;
+  title: ClubDataTitle;
+}) {
   return (
     <ArenaWorkspaceHeader
       area="data"
-      title="Club Data"
+      title={title}
       context={clubName}
-      panoramaSrc={ledger ? membershipObsidianSpade : membershipSilverWolf}
+      panoramaSrc={membershipObsidianSpade}
+      emblem={
+        <span className={styles.clubLogo} data-club-logo={logo ? 'image' : 'initial'}>
+          <ClubDashboardAvatar src={logo ?? undefined} name={(clubName || title).trim()} />
+        </span>
+      }
     />
   );
 }

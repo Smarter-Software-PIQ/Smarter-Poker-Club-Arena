@@ -6,7 +6,7 @@
     background-image: url('../../components/lobby/console-art/membership-obsidian-spade.webp');
   }
   .stats-page.stats-lobby[data-stats-section='Rake'] .stats-wolf {
-    background-image: url('../../components/lobby/console-art/membership-golden-eagle.webp');
+    background-image: url('../../components/lobby/console-art/membership-violet-diamond.webp');
   }
   .stats-page.stats-lobby[data-stats-section] .stats-wolf .arena-workspace-mast {
     display: flex;

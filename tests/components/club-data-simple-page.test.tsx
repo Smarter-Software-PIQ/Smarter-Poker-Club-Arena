@@ -21,7 +21,9 @@ const { rpcMock, authState, clubRow, unionRow, rosterMock, navigateMock, routeSt
     unionRow: {
       current: { unions: { name: 'Midway Union' } } as { unions: { name: string } } | null,
     },
-    clubRow: { current: { name: 'Club JAQK' } as { name: string } | null },
+    clubRow: {
+      current: { name: 'Club JAQK' } as { name: string; avatar_url?: string | null } | null,
+    },
     authState: { current: { user: { id: 'owner-1' }, isHydrating: false } as any },
   })
 );
@@ -514,6 +516,42 @@ describe('ClubDataSimplePage', () => {
     expect(await screen.findByRole('link', { name: 'Game Reports' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Open Club Report' })).toBeNull();
     expect(title.closest('header')!.querySelector('small')).toBeNull();
+  });
+
+  /* Dan 2026-12-24: the mast wears the club's logo, never an animal plaque,
+     and an agent's page says Agent Data. */
+  it("seats the club logo and calls an agent's page Agent Data", async () => {
+    clubRow.current = { name: 'Club JAQK', avatar_url: 'https://cdn.example/jaqk-logo.png' };
+    rpcMock.mockResolvedValue({
+      data: { ...live, club_name: 'Club JAQK', scope: 'downline' },
+      error: null,
+    });
+    render(<ClubDataSimplePage authorizedScope="downline" />);
+    const title = await screen.findByRole('heading', { level: 1 });
+    expect(title).toHaveTextContent('Agent Data');
+    expect(title).not.toHaveTextContent('Club Data');
+    const header = title.closest('header')!;
+    await waitFor(() =>
+      expect(header.querySelector('img')?.getAttribute('src')).toBe(
+        'https://cdn.example/jaqk-logo.png'
+      )
+    );
+    expect(header.innerHTML).not.toMatch(/wolf|eagle|dragon|royal/i);
+    expect(headerTitle('Club JAQK', 'Agent Data')).toBe('CLUB JAQK - AGENT DATA');
+  });
+
+  it("calls an owner's page Club Data and shows the club initial when no logo is saved", async () => {
+    clubRow.current = { name: 'Club JAQK', avatar_url: null };
+    rpcMock.mockResolvedValue({
+      data: { ...live, club_name: 'Club JAQK', scope: 'club' },
+      error: null,
+    });
+    render(<ClubDataSimplePage authorizedScope="club" />);
+    const title = await screen.findByRole('heading', { level: 1 });
+    expect(title).toHaveTextContent('Club Data');
+    const seat = title.closest('header')!.querySelector('[data-club-logo]');
+    await waitFor(() => expect(seat).toHaveTextContent('C'));
+    expect(seat).toHaveAttribute('data-club-logo', 'initial');
   });
 
   it('preserves the thirty-day reporting bookmark and filters when closing a club report', async () => {
