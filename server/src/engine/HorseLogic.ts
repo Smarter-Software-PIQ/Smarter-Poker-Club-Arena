@@ -407,6 +407,7 @@ import {
 } from './HorseOmahaBombPotFacingBetPriced.js';
 import { omahaReraisedFlopRealisedRule } from './HorseOmahaReraisedFlopRealisedPrice.js';
 import { omahaRaisedOwnBetRule } from './HorseOmahaRaisedOwnBetRecord.js';
+import { omahaRiverBetRaiseReplyRule } from './HorseOmahaRiverBetRaiseReply.js';
 import { omahaSmallBetRaiseReplyRule } from './HorseOmahaSmallBetRaiseReply.js';
 import { omahaSmallBetRangeProtectionRule } from './HorseOmahaSmallBetRangeProtection.js';
 import { omahaSizingFoldElasticity } from './HorseOmahaSizingElasticity.js';
@@ -21957,6 +21958,64 @@ export function omahaSmallBetRaiseReplyAfterRules(
   }
 }
 
+/**
+ * omahaRiverBetRaiseReplyReadsRaiseRate (PLO/NLH Strategy lane lead-25 worker leaks27 2026-12-23, default off, read
+ * `=== true`): PLO4/PLO5 cash, heads-up, the RIVER, a FOLD facing one raise of the Horse's own first wager of under 40%
+ * of the pot (a bet-time plan's fold and a refused raise's fold included) asks for the raiser's own public rate of
+ * raising such a wager (the decision HUD record r.rBet.s, shrunk to the population rate with the weight fitted on
+ * people). No record, or a record not above the population rate at its narrow side: the fold stands unpriced. Otherwise
+ * the river facing-bet verdict prices the call against the range that rate implies, and the call is made only where
+ * what the record adds beats the verdict's margin (HorseOmahaRiverBetRaiseReply.ts). Fold -> call only; never a raise;
+ * never a whole-stack call. Who the raiser is never enters. It is the last answer of both decision routes (the policy
+ * graph's node and the route outside it). Exported for the lane's grade replay, which hands recorded decisions to
+ * this exact step.
+ */
+export function omahaRiverBetRaiseReplyAfterRules(
+  ruled: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (
+    opts.omahaRiverBetRaiseReplyReadsRaiseRate !== true ||
+    ruled.action !== 'fold' ||
+    gs.stage !== 'river'
+  )
+    return ruled;
+  try {
+    const replied = omahaRiverBetRaiseReplyRule(ruled, player, gs, {
+      // the decision HUD packet the main thread attached to this decision (never the worker's own memory)
+      record: (raiserId, game) => {
+        const r = withHudEquilibriumAnchor(false, () =>
+          hudStat(raiserId, game, 'r.rBet.s', null, false)
+        );
+        return r.source === 'lifetime' ? { n: r.n, hits: r.hits, prior: r.prior } : null;
+      },
+      riverVerdict: (spot, read) =>
+        omahaFacingBetEvVerdict(
+          spot,
+          player.cards ?? [],
+          gs.communityCards ?? [],
+          player.knownDeadCards ?? [],
+          read,
+          { rake: isTournamentMode(gs) ? 0 : omahaFacingBetDeduction(player, gs, opts) }
+        ),
+    });
+    if (replied.outcome === 'outside') return ruled;
+    if (telemetryOn(opts)) {
+      noteFire('omaha_river_bet_raise_reply_record_asked');
+      if (replied.outcome === 'stand_down') noteFire('omaha_river_bet_raise_reply_stand_down');
+      else if (replied.outcome === 'fold') noteFire('omaha_river_bet_raise_reply_fold');
+      // the per-hand receipt of a call is written by the two callers, where the decision chain reads it
+      else noteFire('omaha_river_bet_raise_reply_call');
+    }
+    return replied.decision;
+  } catch {
+    if (telemetryOn(opts)) noteFire('omaha_strategy_rule_failed');
+    return ruled;
+  }
+}
+
 function omahaFacingBetEvRule(
   decision: HorseDecision,
   player: SeatPlayer,
@@ -26274,9 +26333,15 @@ function omahaRaiseNeedsNutsOutsideGraph(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): HorseDecision {
-  return decision.policyGraph === undefined
-    ? omahaTurnRiverRaiseNeedsNutsRule(decision, player, gs, opts)
-    : decision;
+  // omahaRiverBetRaiseReplyReadsRaiseRate (default off) is the last answer here: a river fold, the one a refused
+  // raise has just become included, asks for the raiser's record (omahaRiverBetRaiseReplyAfterRules).
+  if (decision.policyGraph !== undefined) return decision;
+  const refused = omahaTurnRiverRaiseNeedsNutsRule(decision, player, gs, opts);
+  const replied = omahaRiverBetRaiseReplyAfterRules(refused, player, gs, opts);
+  // PER-HAND OPTION RECEIPT (telemetry only): the fold this option turned into the call.
+  if (replied !== refused && telemetryOn(opts))
+    noteDecisionRuleReceipt('omaha_river_bet_raise_reply_call', refused, replied);
+  return replied;
 }
 
 function pairedBoardFoldOutsideGraph(
@@ -33652,7 +33717,7 @@ export class HorseLogic {
           (stepIn) => omahaMultiwayIsPricedInTournamentsRule(stepIn, player, gs, opts)
         )
       );
-      const equityPriced = omahaFacingBetIsPricedByEquityRule(
+      const equityOnly = omahaFacingBetIsPricedByEquityRule(
         ownersFinal,
         player,
         gs,
@@ -33698,10 +33763,17 @@ export class HorseLogic {
             }
           : null
       );
-      if (equityPriced !== ownersFinal && tele) {
+      if (equityOnly !== ownersFinal && tele) {
         noteFire('omaha_facing_bet_equity_call');
-        noteDecisionRuleReceipt('omaha_facing_bet_equity_call', ownersFinal, equityPriced);
+        noteDecisionRuleReceipt('omaha_facing_bet_equity_call', ownersFinal, equityOnly);
       }
+      // omahaRiverBetRaiseReplyReadsRaiseRate (default off): the node's last answer on the river. A final fold facing
+      // one raise of the Horse's own small first wager, whichever step above made it (a refused raise included), asks
+      // for the raiser's own raise record; it changes only a fold (omahaRiverBetRaiseReplyAfterRules).
+      const equityPriced = omahaRiverBetRaiseReplyAfterRules(equityOnly, player, gs, opts);
+      // PER-HAND OPTION RECEIPT (telemetry only): the fold this option turned into the call.
+      if (equityPriced !== equityOnly && tele)
+        noteDecisionRuleReceipt('omaha_river_bet_raise_reply_call', equityOnly, equityPriced);
       // EMERG lane PREFLOP-AUDIT 2026-11-20 (omahaColdCallOutsideBigBlindIsMeasured, default off):
       // preflop only, so it never meets the postflop owners above. A final cold call of one raise
       // from a seat without a big blind posted, with a hand class measured to lose against folding,
