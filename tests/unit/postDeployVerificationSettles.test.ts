@@ -5,6 +5,7 @@ import {
   ACCESS_CHECK_STATUS_TEXT,
   awaitAccessDecision,
   observeRosterDestination,
+  settledClubAddress,
   type AccessCheckPage,
 } from '../e2e/support/settledRoute';
 import { isEngineCutoverHandshake } from '../e2e/support/engineCutoverConsole';
@@ -253,4 +254,41 @@ it.each([
 ] as const)('waits for the final member destination of %s at %s', async (route, path, settled) => {
   const { memberDestinationReady } = await import('../e2e/support/settledRoute');
   expect(memberDestinationReady(route, '/hub/club-arena' + path)).toBe(settled);
+});
+
+describe('a club address is read after its id becomes its public name', () => {
+  const base = 'https://smarter.poker/hub/club-arena/clubs/';
+  const byId = `${base}a41434bb-8d0c-400a-8f0d-e8b3d65afed4`;
+  function clubPage(urls: string[]) {
+    let polls = 0;
+    return {
+      url: () => urls[Math.min(polls, urls.length - 1)],
+      waitForTimeout: async () => {
+        polls += 1;
+      },
+    } as Pick<Page, 'url' | 'waitForTimeout'>;
+  }
+
+  it('waits for the replacement and keeps the query', async () => {
+    const page = clubPage([`${byId}?game=x`, `${byId}?game=x`, `${base}kings-club?game=x`]);
+    expect(await settledClubAddress(page)).toBe(`${base}kings-club?game=x`);
+  });
+
+  it('does not wait on an address that is already public', async () => {
+    expect(await settledClubAddress(clubPage([`${base}kings-club`]), { timeoutMs: 0 })).toBe(
+      `${base}kings-club`
+    );
+  });
+
+  it('names a club that never gets its public address', async () => {
+    await expect(settledClubAddress(clubPage([byId]), { timeoutMs: 0 })).rejects.toThrow(
+      'The club address kept its id for 0 ms'
+    );
+  });
+
+  it('is what the second device is compared with', () => {
+    const spec = readFileSync('tests/e2e/production-mobile-lobby-chrome.spec.ts', 'utf8');
+    expect(spec).toContain('const exactUrl = await settledClubAddress(page);');
+    expect(spec).toContain('await expect(fresh.page).toHaveURL(exactUrl);');
+  });
 });

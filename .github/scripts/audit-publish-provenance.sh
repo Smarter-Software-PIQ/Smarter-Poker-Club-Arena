@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Read-only proof that the public Club Arena bundle is either exact protected
-# main or still inside the declared publication budget. This script cannot
+# Read-only proof that the public Club Arena bundle is exact protected main, the
+# build its publisher kept on purpose, or inside the declared publication budget. This script cannot
 # publish, retry, dispatch, open/close issues, or mutate production.
 set -euo pipefail
 
@@ -72,6 +72,21 @@ if [ "$AGE_MIN" -lt "$LAG_BUDGET_MIN" ]; then
   summary "Production serves ancestor \`$SERVED_SHA\`; main is ${AGE_MIN}m old and inside budget."
   exit 0
 fi
+
+# A PUBLISH THAT KEEPS THE LIVE BUILD IS NOT A LATE PUBLISH (2026-12-24). When
+# nothing since the served build changes the client, the publisher keeps it and
+# seals a receipt saying so; this audit called that BEHIND and went red. It now
+# asks the publisher's own read-only check: a successful run for this exact
+# main, its receipt naming this exact served build, no client input changed
+# since, and both origins still serving those bytes. Any doubt stays BEHIND.
+if RETENTION=$(node scripts/ci/client-runtime-retention.mjs focused-harness "$SERVED_SHA" "$HEAD_SHA" 2>&1); then
+  say "RETAINED — nothing in $HEAD_SHORT changes the client; production correctly keeps $SERVED_SHA."
+  summary '### Client release provenance: RETAINED'
+  summary ''
+  summary "The publisher for main \`$HEAD_SHA\` kept \`$SERVED_SHA\`: no client input changed since."
+  exit 0
+fi
+say "Not a retained build: ${RETENTION:-no reason given}"
 
 # Workflow state is diagnostic evidence only. It never authorizes a retry.
 RUN=$(gh run list --repo "$REPO" --workflow "$PUBLISH_WORKFLOW" --limit 30 \
