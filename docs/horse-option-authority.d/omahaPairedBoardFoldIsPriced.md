@@ -46,3 +46,7 @@ Every Omaha hand with a paired board, 2026-11-22 to 2026-12-22 (69,828 Horse dec
 ## Watch And Rollback
 
 If trialled: any option receipt outside an Omaha paired-board facing-bet decision, a decision over 50 ms, or changed decisions (Horse bettors, every card known) whose charged edge is below zero over 40 decisions: roll back.
+
+## Off Status
+
+- Off status: booked 2026-12-27. pairedfold25/RUN-GRADE.sh: one build, one grade, on the hands of its window from 2026-12-24.

@@ -50,3 +50,7 @@ Not graded. Seen before the bars, so not evidence: on Horse-only Hold'em cash ha
 ## Tests
 
 `server/src/engine/opponentMemoryCountsEveryHand.law.test.ts`, `server/src/engine/anOpponentMemoryThatCountsEveryHandIsFast.law.test.ts`.
+
+## Off Status
+
+- Off status: booked 2026-12-28. adapt26/job/RUN-GRADE.sh, window from 2026-12-24. Before any switch: a hand played before the boot and delivered again after it is counted twice in the bet record (stack27, 2026-12-24).

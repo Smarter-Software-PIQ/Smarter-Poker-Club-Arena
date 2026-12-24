@@ -36,3 +36,7 @@ Not graded.
 ## Tests
 
 `server/src/engine/aSatelliteHandIsNeverDealtWithoutAStage.law.test.ts` (a plan at every field size, the declared public stage, the missing input named, off unchanged, on complete with no bubble and no lock while entry is open).
+
+## Off Status
+
+- Off status: needs a test. Its grade needs hands whose record carries the provisional stage, which exist only from the release that carries the option; bars are hashed before the first of them is read.

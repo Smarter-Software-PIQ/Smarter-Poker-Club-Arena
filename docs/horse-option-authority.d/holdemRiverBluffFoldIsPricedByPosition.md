@@ -66,3 +66,7 @@ Computed by the fit (`poolsOf`) from the same answers and stored in the table as
 
 - Weekly: `node scripts/ops/holdem-fold-price-vs-actual.mjs --days 14`. A STALE cell this option bets on (exit 11) means the crowd changed again: refit (`node scripts/ops/horse-measured-table-refit.mjs --table holdem-people-river-fold-recent --window <the newest 14 days>`), new reproduction record, a new option or a new grade as the refit rules say (`docs/ops/horse-measured-table-refits.md`).
 - Rollback: `node scripts/ops/horse-option-switch.mjs set holdemRiverBluffFoldIsPricedByPosition off` returns the live price exactly.
+
+## Off Status
+
+- Off status: booked 2027-01-14. rivbluff24/RUN-GRADE.sh: one build, one grade, on the hands of its window.

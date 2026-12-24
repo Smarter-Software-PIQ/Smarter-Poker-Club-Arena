@@ -34,3 +34,7 @@ Not proven: people. A person's cards are not in the table and the calls against 
 ## Tests
 
 `server/src/engine/aHoldemCashWeakPairTurnCallIsPriced.law.test.ts`; its place in the reference node is held by `AReferenceNodeRuleIsAReferenceReturn.law.test.ts`.
+
+## Off Status
+
+- Off status: needs a test. Its one grade is cashtwo25/RUN-GRADE.sh (bars BARS-A.md), on hands dealt from 2026-12-24; the lane lead sets the end of the window.

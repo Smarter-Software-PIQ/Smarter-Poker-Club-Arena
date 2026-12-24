@@ -36,3 +36,7 @@ Table reads only; the prize model is asked only after a chip price clears the ma
 ## Tests
 
 `server/src/engine/aHoldemTournamentBigBlindCallIsPricedAtEffectiveDepth.law.test.ts`: the defect, an independent calculation to 1e-9 bb, only folds replaced, one answer per state, scope, order with the older options, the weakest hands folded, seats with a dead small blind, self-calibration, registration, cost. `server/src/engine/aPreflopDepthGateSaysWhoseStackItReads.law.test.ts`: the register of own-stack gates.
+
+## Off Status
+
+- Off status: booked 2026-12-28. Its first grade (bbcall24, 2026-12-24) was Evidence NOT MET on bar B5 alone; one last grade of the unchanged build on three whole days of unseen hands from 2026-12-25 (lead ruling of 2026-12-24).

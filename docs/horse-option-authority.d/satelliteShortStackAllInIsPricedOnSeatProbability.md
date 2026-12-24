@@ -48,3 +48,7 @@ Not graded. Seen-data development only (Dec 4-21, not a grade), 50,219 decisions
 ## Tests
 
 `server/src/engine/aSatelliteShortStackAllInIsPricedOnSeatProbability.law.test.ts` (the price against an independent solution and against the real results, every input it must read, a dead small blind, a flat caller ahead of the raiser, both directions, a call that cannot cost a seat, scope, the under-3-bb ruling, one answer on every seed, cost at most 1.5x) and `server/src/engine/everyTournamentFormatHasAShortStackPricer.law.test.ts` (every format names its pricer).
+
+## Off Status
+
+- Off status: booked 2026-12-26. satshort24/RUN-GRADE.sh: one build, one grade, on the satellites played from 2026-12-25.

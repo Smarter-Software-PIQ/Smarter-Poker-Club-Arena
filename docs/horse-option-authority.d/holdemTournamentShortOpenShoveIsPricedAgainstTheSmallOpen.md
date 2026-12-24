@@ -43,3 +43,7 @@ Not graded. Seen data only (cross-fitted: prices from half the events, decisions
 ## Tests
 
 `server/src/engine/aShortStackFirstInPricesAllThree.law.test.ts`: every first-in short-stack spot carries three finite prices or a declared reason; the engine's price equals the fit's on 48 random spots; off is off; on, only all in -> 2.2 bb raise, the receipt on exactly the changed decisions; nothing facing a raise, at a cash table, in a satellite or within 2% of the money; nothing inside two standard errors; no early seat and no covered late seat is compared where it was never played; the pair with the shove-to-fold option; determinism, no clock population, cost at most 1.5x.
+
+## Off Status
+
+- Off status: booked 2026-12-31. firstin24/job: one build, one grade, on hands dealt from 2026-12-24 with an end no earlier than this date.
