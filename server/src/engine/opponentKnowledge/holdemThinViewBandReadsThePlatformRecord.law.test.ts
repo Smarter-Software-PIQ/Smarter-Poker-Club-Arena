@@ -502,7 +502,7 @@ describe('E: whole decisions and their cost', () => {
     };
     let changed = 0;
     let asked = 0;
-    for (const n of nodes.slice(0, 400)) {
+    for (const n of nodes) {
       if ((n.gs as { gameMode?: string }).gameMode === 'tournament') continue;
       asked++;
       const absent = decide(n, base, true);
@@ -517,6 +517,46 @@ describe('E: whole decisions and their cost', () => {
     );
     expect(changed).toBeGreaterThan(0);
   }, 900_000);
+
+  it('P4: a 20+ bb stack calls an all-in under 3 bb, option on and off, even against a tight platform row', () => {
+    // the opener's raise to 2.5 bb is his whole stack; the Horse in the blinds holds 60 to 300 bb
+    const allIn = (gs: Record<string, unknown>): void => {
+      const players = gs.players as Array<Record<string, unknown>>;
+      const opener = players.find((p) => p.user_id === OOP_OPENER_ID)!;
+      opener.stack = 0;
+      opener.is_all_in = true;
+      const history = gs.actionHistory as Array<Record<string, unknown>>;
+      for (const a of history)
+        if (a.userId === OOP_OPENER_ID && a.action === 'raise') a.action = 'all_in';
+      gs.legalActions = ['fold', 'call'];
+      gs.minRaiseTo = null;
+      gs.maxRaiseTo = null;
+    };
+    let asked = 0;
+    let closing = 0;
+    for (let i = 0; i < 60; i++) {
+      const s = spot(i);
+      if (s.spec.depthBB < 20) continue;
+      asked++;
+      const off = oopAsk(s.spec as never, base, tight, s.seed, OOP_OPENER_ID, allIn);
+      const on = oopAsk(
+        s.spec as never,
+        { ...base, [OPT]: true },
+        tight,
+        s.seed,
+        OOP_OPENER_ID,
+        allIn
+      );
+      // closing the action from the big blind: always a call; anywhere: the option never turns the call into a fold
+      if (s.spec.pos.startsWith('bb_')) {
+        closing++;
+        expect(off.kind, `off ${i}`).toBe('call');
+      }
+      if (off.kind === 'call') expect(on.kind, `on ${i}`).toBe('call');
+    }
+    expect(asked).toBe(60);
+    expect(closing).toBe(45);
+  }, 600_000);
 
   it('P7: 24 decisions with the option on cost at most 1.10 times the same decisions off', () => {
     const spots = Array.from({ length: 24 }, (_, i) => spot(i));

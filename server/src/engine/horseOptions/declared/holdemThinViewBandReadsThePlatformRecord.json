@@ -28,6 +28,8 @@
   "costLaw": "engine/opponentKnowledge/holdemThinViewBandReadsThePlatformRecord.law.test.ts",
   "referenceDecisionSources": {
     "src/engine/opponentKnowledge/thinViewBandRead.ts": "the band read of a thin own view from the platform row of this game and format, through the shared opponent read (memread28, 2026-12-24, holdemThinViewBandReadsThePlatformRecord): the raise rate and VPIP HorseMind.bandFor reads when the own row holds under 8 hands",
-    "src/engine/opponentKnowledge/thinViewBandReadReceipt.ts": "the per-hand receipt mark of holdemThinViewBandReadsThePlatformRecord; HorseLogic takes only the mark (telemetry, never the action)"
+    "src/engine/opponentKnowledge/thinViewBandReadReceipt.ts": "the per-hand receipt mark of holdemThinViewBandReadsThePlatformRecord; HorseLogic takes only the mark (telemetry, never the action)",
+    "src/engine/opponentKnowledge/decisionOpponentKnowledge.ts": "the shared opponent read at decision time (adapt25, 2026-12-22; first reached by a decision through holdemThinViewBandReadsThePlatformRecord, default OFF): the tiers of one opponent and statistic, from the family packet or from the row of this game and format a consumer hands in",
+    "src/engine/opponentKnowledge/OpponentKnowledge.ts": "the shared opponent read (adapt25, 2026-12-22; first reached by a decision through holdemThinViewBandReadsThePlatformRecord, default OFF): the declared statistics and strengths and the three-tier shrinkage, no identity input"
   }
 }
