@@ -1,4 +1,5 @@
 import { detachPlain } from '../lib/detachPlain.js';
+import { packRuntimeSettings } from './runtimeSettings/packed.js';
 import { SUPERSEDED } from '../lib/abortedWork.js';
 import type { HorseVpipDecisionInputs } from './HorsePublicActionNode.js';
 import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
@@ -612,7 +613,11 @@ export abstract class ServerTableEngineBase {
         fields[k] = out;
         continue;
       }
-      fields[k] = ServerTableEngineBase.cloneContinuationValue(val);
+      // The settings cannot change during a hand: one short text per version, not every setting on every action.
+      fields[k] =
+        k === 'currentHandRuntimeSettings'
+          ? packRuntimeSettings(val)
+          : ServerTableEngineBase.cloneContinuationValue(val);
     }
     return {
       fields,
@@ -3844,6 +3849,10 @@ export abstract class ServerTableEngineBase {
       this.refusedOriginalsInARow = (this.refusedOriginalsInARow ?? 0) + 1;
       if (this.refusedOriginalsInARow >= ServerTableEngineBase.MAX_REFUSED_ORIGINALS) return false;
     }
+    // The refusal answered the save: its statement rolled back, so no save is
+    // still unconfirmed. Left set, this mark reads as a write in flight and
+    // dealHand's finally skips the release (alerts 463456 and 463541, 2026-12-24).
+    this.preparedOriginalRetentionUnconfirmed = false;
     this.retainedPreparedOriginalController = controller;
     return true;
   }

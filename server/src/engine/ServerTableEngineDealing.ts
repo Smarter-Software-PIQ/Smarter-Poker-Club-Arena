@@ -177,6 +177,7 @@ function countAwardGroups(
 }
 import { collectNitEvictions } from '../services/supabase/nitGame.js';
 import { pinEngineRuntimeSettings } from './runtimeSettings/index.js';
+import { unpackRuntimeSettings } from './runtimeSettings/packed.js';
 
 /** One pre-allocation's settled outcome: a number, an F06 failure, or nothing. */
 type PreparedHandNumberOutcome =
@@ -5895,6 +5896,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         } else if (this.running) {
           this.killForRestart('retained_original_start_unproven');
         }
+      } else if (!handStarted && this.running && unstartedCause === 'prepared_original_refused') {
+        // Another write of this table is still out, so the refused hand cannot
+        // be released here, and nothing later would: a table that kept it is
+        // never between hands again. A successor generation rebuilds it now
+        // instead of the pause reaper ten minutes later (alert 463456).
+        this.killForRestart('retained_original_start_unproven');
       }
       // A reserved number abandoned before start is not a completed boundary.
       // Keep parked banks bound to the last real hand, including every pause
@@ -6072,7 +6079,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     for (const [key, value] of Object.entries(fields)) {
       if (!key.startsWith('currentHand') || !Object.prototype.hasOwnProperty.call(self, key))
         throw new Error('Original Hand Capture Field Is Invalid');
-      self[key] = structuredClone(value);
+      self[key] =
+        key === 'currentHandRuntimeSettings'
+          ? unpackRuntimeSettings(value)
+          : structuredClone(value);
     }
     this.handCount = Number(original.original.hand_number);
     const controller = HandController.fromRecoveryState(
