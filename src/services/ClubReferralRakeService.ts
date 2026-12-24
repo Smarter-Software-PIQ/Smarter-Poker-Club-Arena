@@ -71,6 +71,8 @@ export interface ClubReferralRakeSummary {
   clubId: string;
   ratePct: number;
   isAgent: boolean;
+  /** The owner is the house: no referral rake from their own club (Dan, 2026-12-24). */
+  isClubOwner?: boolean;
   isOwnerOrAdmin?: boolean;
   isDiamondClub: boolean;
   eligible: boolean;
@@ -262,6 +264,7 @@ export async function getClubReferralRakeSummary(
       clubId: String(raw.club_id ?? clubId),
       ratePct: toNumber(raw.rate_pct) || CLUB_REFERRAL_RAKE_RATE_PCT,
       isAgent: Boolean(raw.is_agent),
+      isClubOwner: Boolean(raw.is_club_owner),
       isOwnerOrAdmin: Boolean(raw.is_owner_or_admin),
       isDiamondClub: Boolean(raw.is_diamond_club),
       eligible: Boolean(raw.eligible),

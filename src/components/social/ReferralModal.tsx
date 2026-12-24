@@ -384,7 +384,7 @@ export function ReferralModal({
             </span>
           </div>
 
-          {(!summary || !summary.isAgent) && (
+          {(!summary || (!summary.isAgent && !summary.isClubOwner)) && (
             <div className="rfc__goal" aria-label="Agent Upgrade Goal">
               <div className="rfc__goal-head">
                 <span className="sc-label sc-ink--blue">
@@ -544,7 +544,7 @@ export function ReferralModal({
                     </p>
                   )}
 
-                  {!summary.isAgent && (
+                  {!summary.isAgent && !summary.isClubOwner && (
                     <div className="rfc__ref-split">
                       <label htmlFor="default-rb-split" className="rfc__split-label">
                         Default Downline Rakeback For New Referrals:
@@ -597,6 +597,12 @@ export function ReferralModal({
                       </button>
                     )}
                   </div>
+
+                  {summary.isClubOwner && (
+                    <p className="sc-copy rfc__note">
+                      Club Owners Do Not Earn Referral Rake In Their Own Club.
+                    </p>
+                  )}
 
                   {summary.isAgent && (
                     <p className="sc-copy rfc__note">
@@ -697,32 +703,34 @@ export function ReferralModal({
                                   </button>
                                 </div>
                               )}
-                              {!summary.isAgent && !ref.sharedPhoneBlocked && (
-                                <div className="rfc__ref-split">
-                                  <label
-                                    htmlFor={`rb-split-${ref.userId}`}
-                                    className="rfc__split-label"
-                                  >
-                                    Give Rakeback (Up To 50% Of Your 20%):
-                                  </label>
-                                  <select
-                                    id={`rb-split-${ref.userId}`}
-                                    aria-label={`Downline Rakeback For ${ref.username}`}
-                                    className="rfc__split-select"
-                                    value={Math.round(ref.downlineSharePct)}
-                                    disabled={savingSplitFor === ref.userId}
-                                    onChange={(e) =>
-                                      void handleSplitChange(ref.userId, Number(e.target.value))
-                                    }
-                                  >
-                                    {DOWNLINE_RB_OPTIONS.map((pct) => (
-                                      <option key={pct} value={pct}>
-                                        {pct}% ({((pct * ratePct) / 100).toFixed(0)}% Gross Rake)
-                                      </option>
-                                    ))}
-                                  </select>
-                                </div>
-                              )}
+                              {!summary.isAgent &&
+                                !summary.isClubOwner &&
+                                !ref.sharedPhoneBlocked && (
+                                  <div className="rfc__ref-split">
+                                    <label
+                                      htmlFor={`rb-split-${ref.userId}`}
+                                      className="rfc__split-label"
+                                    >
+                                      Give Rakeback (Up To 50% Of Your 20%):
+                                    </label>
+                                    <select
+                                      id={`rb-split-${ref.userId}`}
+                                      aria-label={`Downline Rakeback For ${ref.username}`}
+                                      className="rfc__split-select"
+                                      value={Math.round(ref.downlineSharePct)}
+                                      disabled={savingSplitFor === ref.userId}
+                                      onChange={(e) =>
+                                        void handleSplitChange(ref.userId, Number(e.target.value))
+                                      }
+                                    >
+                                      {DOWNLINE_RB_OPTIONS.map((pct) => (
+                                        <option key={pct} value={pct}>
+                                          {pct}% ({((pct * ratePct) / 100).toFixed(0)}% Gross Rake)
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                )}
                             </li>
                           ))}
                         </ul>
