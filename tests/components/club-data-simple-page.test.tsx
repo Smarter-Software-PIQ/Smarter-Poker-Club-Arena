@@ -537,6 +537,11 @@ describe('ClubDataSimplePage', () => {
       )
     );
     expect(header.innerHTML).not.toMatch(/wolf|eagle|dragon|royal/i);
+    // Their own account and downline only: no club totals, no whole-club report.
+    expect(await screen.findByText('You And Your Downline')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Agent Totals' })).toBeTruthy();
+    expect(screen.queryByText('Club Totals')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Game Reports' })).toBeNull();
     expect(headerTitle('Club JAQK', 'Agent Data')).toBe('CLUB JAQK - AGENT DATA');
   });
 
@@ -639,7 +644,7 @@ describe('earned fees and direct player lookup', () => {
     });
     render(<ClubDataSimplePage />);
     expect(await screen.findByText('927.75')).toBeVisible();
-    expect(within(screen.getByLabelText('Club Totals')).getByText('Fee')).toBeVisible();
+    expect(within(screen.getByLabelText('Agent Totals')).getByText('Fee')).toBeVisible();
     expect(screen.queryByText('2,163.29')).not.toBeInTheDocument();
   });
 
@@ -1110,7 +1115,7 @@ describe('the union invoice basis', () => {
     });
     render(<ClubDataSimplePage />);
     expect(await screen.findByText('927.75')).toBeVisible();
-    expect(within(screen.getByLabelText('Club Totals')).getByText('Fee')).toBeVisible();
+    expect(within(screen.getByLabelText('Agent Totals')).getByText('Fee')).toBeVisible();
     expect(screen.getByText(/Downline Fees Are The Rake Credited For You And Your/)).toBeTruthy();
     expect(screen.queryByText('My Fees Earned')).toBeNull();
   });

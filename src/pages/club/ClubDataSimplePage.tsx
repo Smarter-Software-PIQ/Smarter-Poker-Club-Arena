@@ -406,6 +406,9 @@ export default function ClubDataSimplePage({
     currentScope === 'club' || currentScope === 'downline' ? currentScope : authorizedScope
   );
   usePageTitle(dataTitle);
+  // Read inside the load callback without re-running it when the title settles.
+  const dataTitleRef = useRef<ClubDataTitle>(dataTitle);
+  dataTitleRef.current = dataTitle;
   const denied = currentScope === 'denied';
   const playerSearchReady = !isHydrating && !!userId && !!currentScope && !denied;
   const activeScopeRef = useRef(scopeKey);
@@ -527,12 +530,12 @@ export default function ClubDataSimplePage({
           setError(null);
         } else {
           reportError(rpcError, 'ClubDataSimplePage.snapshot');
-          setError('Club Data Could Not Be Read.');
+          setError(`${dataTitleRef.current} Could Not Be Read.`);
         }
         return;
       }
       if (!isSnapshot(data)) {
-        setError('Club Data Came Back Incomplete.');
+        setError(`${dataTitleRef.current} Came Back Incomplete.`);
         return;
       }
       setSnapshot(data);
@@ -547,7 +550,7 @@ export default function ClubDataSimplePage({
     } catch (err) {
       if (!isCurrent()) return;
       reportError(err, 'ClubDataSimplePage.snapshot');
-      setError('Club Data Could Not Be Read.');
+      setError(`${dataTitleRef.current} Could Not Be Read.`);
     } finally {
       window.clearTimeout(timer);
       if (isCurrent()) setLoading(false);
@@ -638,6 +641,10 @@ export default function ClubDataSimplePage({
 
   const summary = visibleSnapshot?.summary ?? null;
   const isDownline = visibleSnapshot?.scope === 'downline';
+  // Dan 2026-12-24: an agent reads the same figures for their own account and
+  // their downline ONLY (fn_ca_club_data_downline: self plus descendants, never
+  // the upline or the rest of the club), so nothing on the page says "Club".
+  const totalsLabel = dataTitle === 'Agent Data' || isDownline ? 'Agent Totals' : 'Club Totals';
   // Every label states the basis the visible answer was given on.
   const answerBasis: ClubDataDayBasis = visibleSnapshot
     ? clubDataDayBasis(visibleSnapshot)
@@ -855,7 +862,7 @@ export default function ClubDataSimplePage({
       </section>
       <section className={`arena-case ${styles.totals}`}>
         <div className={styles.summaryHeading}>
-          <h2 className="arena-section-title">Club Totals</h2>
+          <h2 className="arena-section-title">{totalsLabel}</h2>
           {!calendarSelected && !reportRangeError && (
             <small>{clubDataSelectedDatesLabel(startDate, endDate)}</small>
           )}
@@ -917,7 +924,7 @@ export default function ClubDataSimplePage({
           className={styles.stats}
           data-wide={wideTotals}
           aria-busy={loading}
-          aria-label="Club Totals"
+          aria-label={totalsLabel}
         >
           <div className={`${styles.stat} arena-meter`}>
             <dt className={styles.statLabel}>
@@ -1203,7 +1210,7 @@ export default function ClubDataSimplePage({
         ) : !snapshot && !loading ? (
           <div className={styles.empty}>
             <SpadeMark />
-            <p className={styles.emptyText}>{readMessage ?? 'Club Data Is Unavailable.'}</p>
+            <p className={styles.emptyText}>{readMessage ?? `${dataTitle} Is Unavailable.`}</p>
             {!reportRangeError && (
               <button type="button" className={styles.retry} onClick={() => void load()}>
                 Try Again

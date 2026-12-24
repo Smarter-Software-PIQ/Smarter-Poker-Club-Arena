@@ -77,3 +77,32 @@ describe('Club Data wears the club logo and names the account', () => {
     expect(label('player')).toBeUndefined();
   });
 });
+
+describe('Agent Data is the agent and their downline, never the upline or the club', () => {
+  const migrations = readdirSync(join(ROOT, 'supabase/migrations')).sort();
+  const latest = (fn: string) => {
+    const file = [...migrations]
+      .reverse()
+      .find((name) =>
+        new RegExp(`FUNCTION (public\\.)?${fn}\\(`).test(
+          readFileSync(join(ROOT, 'supabase/migrations', name), 'utf8')
+        )
+      );
+    expect(file, fn).toBeTruthy();
+    return readFileSync(join(ROOT, 'supabase/migrations', file!), 'utf8');
+  };
+
+  it('walks the agent tree downward only, starting at the agent', () => {
+    const sql = latest('fn_ca_club_data_downline');
+    expect(sql).toContain('SELECT p_user WHERE p_user IS NOT NULL');
+    expect(sql).toContain('SELECT e.child FROM tree t JOIN edges e ON e.parent = t.uid');
+  });
+
+  it('every Data reader narrows an agent to that tree', () => {
+    for (const fn of ['ca_club_data_screen_union_basis', 'ca_club_data_player_totals']) {
+      expect(latest(fn), fn).toMatch(
+        /IF v_scope\s*=\s*'downline' THEN\s*v_users\s*:=\s*public\.fn_ca_club_data_downline\(p_club_id,\s*auth\.uid\(\)\)/
+      );
+    }
+  });
+});
