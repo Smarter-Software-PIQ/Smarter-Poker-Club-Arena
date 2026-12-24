@@ -1,4 +1,3 @@
-import { choiceLossGuarantee, roadSurvivesV5 } from '../utils/choiceProgressiveGuarantee';
 import GameStanding from '../components/games/GameStanding';
 import { useSelfHeal, HEAL_RELOAD_AFTER } from '../hooks/useSelfHeal';
 import {
@@ -62,12 +61,12 @@ import {
 } from '../utils/roadCoin';
 import {
   CHOICE_MODE,
-  CHOICE_PAYOUT_VERSION,
-  roadLadder,
-  roadRoundLadder,
-  roadSurvives,
+  checkChoiceRound,
+  choiceLossGuarantee,
+  choiceRoundHolds,
   choiceRoundVerified,
-  verifyChoiceRoundDetailed,
+  ROAD_LADDER_V4,
+  roadRoundLadder,
   type ChoiceGame,
   type ChoiceVerdict,
 } from '../utils/diamondChoiceMath';
@@ -94,7 +93,7 @@ const multiplierCopy = (cents: number) => `${(cents / 100).toFixed(2)}x`;
 /** The fixed road of contracts 4 and 5, for a quote that does not name the
  * coin contract. A round already on the board paints its own, from its receipt;
  * a contract-6 quote paints the ladder its own floor was dealt. */
-const ROAD = roadLadder(CHOICE_MODE.crossing, CHOICE_PAYOUT_VERSION) as readonly number[];
+const ROAD = ROAD_LADDER_V4;
 /** "1 Safe · 2 Safe · 3 Hit": a contract-6 road's sealed coins, in the order flipped. */
 const coinCopy = (coins: readonly boolean[]) =>
   coins.map((safe, i) => `${i + 1} ${safe ? 'Safe' : 'Hit'}`).join(' · ');
@@ -718,11 +717,11 @@ function DiamondChoiceGame({
       return;
     const id = round.id;
     autoVerified.current = id;
-    void verifyChoiceRoundDetailed(round)
+    void checkChoiceRound(round)
       .then((verdict) => {
         if (!mounted.current) return;
         setAutoVerdict({ id, verdict });
-        if (!choiceRoundVerified(verdict))
+        if (!choiceRoundHolds(verdict))
           reportError(
             new Error(`autoVerify ${JSON.stringify(verdict)}`),
             'DiamondChoicePage.autoVerify'
@@ -917,22 +916,16 @@ function DiamondChoiceGame({
   // (or, before Start, the quote) was dealt, over its stake.
   const quoteChips = state && validBonusBudget(budget) ? bet / state.diamonds_per_chip : undefined;
   const quotedCoinRoad = game === 'crossing' && isRoadCoinVersion(state?.payout_version);
-  // A coin road's first street is 0.80x (contract 7: the sure street) or, on a
-  // contract-6 quote, 1.6B - L with L from half to just under 0.80: 0.80x to 1.10x. A quote whose first prize is not that is
-  // a quote for another stake, and painting it over this one would print
-  // nonsense multipliers; the reference road stands in until the quote catches up.
+  // An award's own quote is for this exact stake. A wallet quote may still be the one
+  // for the stake just left: a first street outside 0.80x to 1.10x gives it away, and
+  // painting it would print nonsense multipliers, so the reference road stands in
+  // until the quote catches up.
   const quoteFits =
     quoteChips !== undefined &&
     state !== null &&
     state.prizes.length > 0 &&
-    state.prizes[0] / quoteChips >= 0.8 &&
-    (state.payout_version === 8 && earned.quote
-      ? Math.abs(
-          state.prizes[0] -
-            Math.max(1.05 * quoteChips, earned.quote.minimumPayoutChips + 0.05 * quoteChips)
-        ) <
-        Math.max(1, quoteChips) * 1e-10
-      : state.prizes[0] / quoteChips <= 1.1);
+    (Boolean(earned.gameState) ||
+      (state.prizes[0] / quoteChips >= 0.8 && state.prizes[0] / quoteChips <= 1.1));
   const quoteLadder: readonly number[] = quotedCoinRoad
     ? quoteFits
       ? roadCoinLadderCents(state.prizes, quoteChips)
@@ -940,27 +933,11 @@ function DiamondChoiceGame({
     : ROAD;
   const coinRoad = round ? isRoadCoinVersion(round.payout_version) : quotedCoinRoad;
   const ladder = game !== 'crossing' ? undefined : round ? roadRoundLadder(round) : quoteLadder;
+  // The round's own answer says where its road ended. One that does not say (contracts
+  // 1 to 5, answered before 2026-12-24) is shown with its result and payment alone.
   const roadEnd =
-    game === 'crossing' && round?.status !== 'open' && round?.proof && ladder
-      ? // The coin road states where it ended, and this device re-flips every
-        // coin from the revealed seed to check it (verifyChoiceRoundDetailed).
-        isRoadCoinVersion(round.payout_version)
-        ? (round.proof.road_end ?? null)
-        : ladder.filter((target) =>
-            round.payout_version === 5
-              ? roadSurvivesV5(
-                  BigInt(round.proof!.road_roll),
-                  ladder.map((multiplier) => (round.bet_chips * multiplier) / 100),
-                  ladder.indexOf(target) + 1,
-                  round.minimum_payout_chips ?? 0
-                )
-              : roadSurvives(
-                  BigInt(round.proof!.road_roll),
-                  target,
-                  round.bet_chips,
-                  round.minimum_payout_chips ?? 0
-                )
-          ).length
+    game === 'crossing' && round?.status !== 'open' && ladder
+      ? (round?.proof?.road_end ?? null)
       : null;
   const roadMultiplier = ladder && roadEnd !== null && roadEnd > 0 ? ladder[roadEnd - 1] : 0;
   const payableRoadEnd = Math.min(roadEnd ?? 0, round?.max_steps ?? 0);
@@ -1003,20 +980,27 @@ function DiamondChoiceGame({
   // with, and the fingerprint of the round being sealed for next time: all of
   // it goes into text that already exists.
   const verdict = autoVerdict && autoVerdict.id === round?.id ? autoVerdict.verdict : null;
-  const roundVerified = verdict === null ? null : choiceRoundVerified(verdict);
+  const roundHolds = verdict === null ? null : choiceRoundHolds(verdict);
   const finished = Boolean(round && round.status !== 'open');
   const sealedNow = open ? round.server_seed_hash : (ticket?.hash ?? null);
   const proofTitle =
-    roundVerified === true
+    verdict !== null && choiceRoundVerified(verdict)
       ? 'Round Proof · Verified'
       : sealedNow
         ? `Round Proof · Sealed ${sealedNow.slice(0, 8)}`
         : 'Round Proof';
-  /** The one sentence a verdict is ever said in, wherever it is said. */
+  /** What this device really checked, by name, and what the server said. */
   const checkNames = (result: ChoiceVerdict) =>
-    `Seal ${result.seal ? 'Ok' : 'Differs'}, Draw ${result.draw ? 'Ok' : 'Differs'}, Ladder ${
-      result.prizes ? 'Ok' : 'Differs'
-    }, Chips ${result.payout ? 'Ok' : 'Differs'}`;
+    [
+      `Seal ${result.seal ? 'Ok' : 'Differs'}`,
+      result.draw === null ? '' : `Draw ${result.draw ? 'Ok' : 'Differs'}`,
+      `Chips ${result.payout ? 'Ok' : 'Differs'}`,
+      result.server === null ? '' : `Server ${result.server ? 'Ok' : 'Could Not Check It'}`,
+    ]
+      .filter(Boolean)
+      .join(', ');
+  const deviceChecked = (result: ChoiceVerdict) =>
+    `The Seal${result.draw === null ? '' : game === 'mines' ? ', The Board' : ', The Roll'} And The Payout Match On This Device`;
   /** A finished round in Recent Rounds, named the way the scene named it. */
   const historyRow = (item: ChoiceRound) => {
     const upgrade =
@@ -1338,7 +1322,7 @@ function DiamondChoiceGame({
                   className={styles.back}
                   onClick={async () => {
                     try {
-                      const result = await verifyChoiceRoundDetailed(round);
+                      const result = await checkChoiceRound(round);
                       if (
                         mounted.current &&
                         !busyRef.current &&
@@ -1352,7 +1336,7 @@ function DiamondChoiceGame({
                         !busyRef.current &&
                         currentRound.current?.id === round.id
                       )
-                        setVerified({ seal: false, draw: false, prizes: false, payout: false });
+                        setVerified({ seal: false, draw: false, payout: false, server: null });
                     }
                   }}
                 >
@@ -1361,8 +1345,8 @@ function DiamondChoiceGame({
               ) : null}
               {verified !== null ? (
                 <p className="sc-copy">
-                  {choiceRoundVerified(verified)
-                    ? 'The Revealed Outcome And Chip Prize Match The Sealed Round.'
+                  {choiceRoundHolds(verified)
+                    ? `${deviceChecked(verified)}.${verified.server ? ' The Server Drew This Round Again From Its Seed, And Every Step And Prize Matched.' : ''}`
                     : `The Outcome Could Not Be Verified. ${checkNames(verified)}.`}
                 </p>
               ) : null}
@@ -1644,11 +1628,13 @@ function DiamondChoiceGame({
               : round.picked.length
           }
           proof={
-            roundVerified === null
+            verdict === null
               ? undefined
-              : roundVerified
-                ? `Sealed Before Play (${round.server_seed_hash.slice(0, 8)}) And Verified On This Device.`
-                : 'This Round Did Not Verify On This Device And Has Been Reported.'
+              : roundHolds
+                ? `Sealed Before Play (${round.server_seed_hash.slice(0, 8)})${verdict.server ? ' And Checked By The Server' : `. ${deviceChecked(verdict)}`}.`
+                : verdict.server === false
+                  ? 'The Server Could Not Check This Round. It Has Been Reported.'
+                  : 'This Round Did Not Match Its Seal On This Device And Has Been Reported.'
           }
         />
       )}

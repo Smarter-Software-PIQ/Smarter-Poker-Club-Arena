@@ -26,7 +26,7 @@ const OFFER_NAMES: Record<string, string> = {
   refer: 'Refer A Friend',
   freeroll: 'Freerolls',
   trivia: 'Club Trivia',
-  daily_bonus: 'Daily Bonus',
+  daily_bonus: 'Daily Check-In',
   challenges: 'Daily Challenges',
   bankroll_challenge: 'Bankroll Challenge',
   jackpot: 'Bad Beat Jackpot',

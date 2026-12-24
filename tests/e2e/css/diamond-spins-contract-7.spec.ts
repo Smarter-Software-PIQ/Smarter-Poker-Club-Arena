@@ -347,15 +347,19 @@ test.describe('when something fails', () => {
 /* THE WAY BACK. If the release is ever returned to contract 6, its answers carry no odds
    either, so the real pages have to open the wheel, take the spin and play the game it wins
    from exactly what the rolled back functions answered (recorded by the SQL proof diamond-spins-send-no-odds). */
-for (const [game, first] of [
-  ['mines', 'Tile 1'],
-  ['crossing', /^(Start|Cross Street 1)/],
+/* And from what they answer once an older round also says what the server checked
+   (20261224210457): the page holds no price of either game, before it or after. */
+for (const [game, first, checked] of [
+  ['mines', 'Tile 1', false],
+  ['crossing', /^(Start|Cross Street 1)/, false],
+  ['mines', 'Tile 1', true],
+  ['crossing', /^(Start|Cross Street 1)/, true],
 ] as const)
-  test(`after the way back to contract 6 a player spins, wins ${game}, plays it and is paid`, async ({
+  test(`after the way back to contract 6 a player spins, wins ${game}, plays it and is paid${checked ? ', with the round checked by the server' : ''}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await open(page, '/clubs/fixture/wheel', { wayBack: game });
+    await open(page, '/clubs/fixture/wheel', { wayBack: game, checked });
     const spin = page.getByRole('button', { name: /^Spin/ }).first();
     await expect(spin).toBeEnabled({ timeout: 30_000 });
     await spin.click();

@@ -46,7 +46,12 @@ import {
 import { handOptionReceiptText, handOptionReceiptsOf } from '../engine/HorseHandOptionReceipts.js';
 import { horseMindHandFromHistory } from '../engine/HorseMindHandIdentity.js';
 import { completedHandActionsForMind } from '../engine/horseDecision/completedHandActions.js';
-import { bigBlindFromForcedPosts, type ExploitHandAction } from '../engine/HorseOpponentExploit.js';
+import {
+  bigBlindFromForcedPosts,
+  exploitHandIncrements,
+  observeExploitRow,
+  type ExploitHandAction,
+} from '../engine/HorseOpponentExploit.js';
 import { bettingStructureFor } from '../engine/BettingStructure.js';
 import { publicMemoryDomainIsValid } from '../engine/HorsePublicMemoryDomain.js';
 import { addStreetReadEvidence, streetReadHandIncrements } from '../engine/HorseOmahaStreetRead.js';
@@ -171,7 +176,17 @@ export class AsOfOpponentMemory {
   readonly handsOf = new Map<string, number>();
   skipped = 0;
 
-  constructor(hands: readonly HistoryHand[]) {
+  /** hands whose platform rows were learned (0 unless the memory was built with `platformRows`) */
+  platformRowHands = 0;
+  /**
+   * `platformRows` (horse-memory-replay.ts --platform-rows; memread28, 2026-12-24): also keep, per player, the shared
+   * row of each GAME, FORMAT and table-size class (learnHistoryPlatformRows), which the live worker holds as the pooled
+   * public profile rows and this memory otherwise lacks.
+   */
+  readonly platformRows: boolean;
+
+  constructor(hands: readonly HistoryHand[], options: { platformRows?: boolean } = {}) {
+    this.platformRows = options.platformRows === true;
     this.hands = [...hands].sort(
       (a, b) => a.settledAtMs - b.settledAtMs || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     );
@@ -210,6 +225,7 @@ export class AsOfOpponentMemory {
       return false;
     }
     this.learned.push(h.id);
+    if (this.platformRows && learnHistoryPlatformRows(this.sandbox, h)) this.platformRowHands++;
     this.latestLearnedMs = Math.max(this.latestLearnedMs, h.settledAtMs);
     for (const u of new Set(h.players.map((p) => p.userId)))
       this.handsOf.set(u, (this.handsOf.get(u) ?? 0) + 1);
@@ -273,6 +289,41 @@ export function learnHistoryHand(sandbox: HorseMindSandbox, h: HistoryHand): boo
     scope,
     mode
   );
+  return true;
+}
+
+/**
+ * THE PLATFORM'S SHARED ROWS, AS OF THE DECISION (memread28, 2026-12-24; horse-memory-replay.ts --platform-rows).
+ * A live worker holds, for every seated player, the pooled public profile row of the decision's own game, format and
+ * table-size class (horse_exact_profiles through PooledPublicProfiles; HorseMind.blendDurableRead reads it under
+ * opponentMemoryKey). The replay does not read those rows (they are aggregates that include hands after the decision)
+ * and its own exploit rows are keyed by card family and table size, so a read of "this game and this format" found
+ * nothing and an option that reads it (holdemThinViewBandReadsThePlatformRecord) could not act in a replay. This
+ * rebuilds the row from the retained history with the store's own reducer (exploitHandIncrements, observeExploitRow:
+ * the 30-hand windows and the 120-hand participation window), keyed exactly as the live row is, so
+ * composeObserverDecisionView lays it over the deciding view with the other rows of the seated players.
+ * LIMITS: one row per game, format and size whatever the speed or ante domain (the live row is per domain); the
+ * retained history holds hands with a measured player dealt in only, so a row of a player who also plays other hands
+ * lacks them; with the rows laid, every exploit read of every arm reads them (as live does), not the family rows.
+ * False when the hand cannot be keyed; nothing is written then.
+ */
+export function learnHistoryPlatformRows(sandbox: HorseMindSandbox, h: HistoryHand): boolean {
+  const variant = memoryVariant(h.variant);
+  const projected = completedHandActionsForMind(h.actions, null);
+  const size = readScopeOf(h.variant, h.dealt).split(':')[1] as MemorySize | undefined;
+  if (!variant || !projected || !size) return false;
+  const mode: MemoryMode = h.tournament ? 'tournament' : 'cash';
+  for (const [userId, increments] of exploitHandIncrements(
+    projected.actions as unknown as ExploitHandAction[],
+    true
+  ))
+    observeExploitRow(
+      sandbox.exploit,
+      opponentMemoryKey(userId, variant, mode, size),
+      increments,
+      Number.MAX_SAFE_INTEGER,
+      true
+    );
   return true;
 }
 

@@ -1,0 +1,3 @@
+# server/src/engine/aPricedAllInAnswerStandsOverUnpricedRules.law.test.ts
+
+With `holdemPricedAllInAnswerStandsOverUnpricedRules` on (default OFF; No Limit Hold'em tournaments, preflop), the call or fold the all-in call price gave is the decision wherever the premium rule would have changed it, and the first-in all-in the knockout-head option priced with the heads behind is the all-in wherever the deep-shove rule would have made it a raise; the commit door reads the decision's own receipt and does not run those two rules on it again. Every other decision equals the option-off decision, the owner's floor still calls a short all-in, and nothing is drawn at random. Cost at most 1.1 times the option-off decision.
