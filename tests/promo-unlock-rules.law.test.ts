@@ -1,0 +1,307 @@
+/**
+ * LAW: PROMO CHIPS UNLOCK A QUARTER AT A TIME, ONLY FOR FEES REALLY PAID
+ * (2026-12-24).
+ *
+ * WHY IT IS A LAW: the old rule paid nothing until the whole 4x was in (0 of
+ * 191 promo-only players got there), counted an entry fee that could still be
+ * refunded, called one deposited chip a depositor, looked for promo only in the
+ * wallet when limiting stakes, and kept a 600 fee bill on 0.05 of promo.
+ *
+ * Every case is played through production's own functions on a scratch
+ * PostgreSQL. The last one plays random players and checks what must hold after
+ * every single step, whatever they do.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PromoStory } from './helpers/promoStory';
+
+const fixture = (name: string) =>
+  readFileSync(join(__dirname, 'fixtures/promo-scenarios', name), 'utf8');
+const RULES = [
+  '_a_fee_that_paid_for_a_promo_is_never_counted_again_toward_it.sql',
+  '_a_promo_unlocks_a_quarter_at_a_time_and_an_entry_fee_counts_.sql',
+  '_a_deposit_is_twenty_five_chips_really_bought_and_the_stake_c.sql',
+  '_crumbs_close_a_promo_can_be_given_up_and_tiny_prizes_share_a.sql',
+  '_staff_see_what_a_cashout_may_pay_and_the_dec_25_terms_accept.sql',
+  '_chips_you_bought_say_what_the_promo_still_needs.sql',
+];
+let s: PromoStory;
+
+beforeAll(() => {
+  s = PromoStory.start(RULES, fixture('neighbours.sql') + fixture('staff-card.sql'));
+  s.play(fixture('events-story.sql'));
+}, 240_000);
+afterAll(() => s?.stop());
+
+const pay = (who: string, fees: number) =>
+  s.play(`select l_fee('${who}',${fees}); select l_settle('${who}');`);
+
+describe('quarters', () => {
+  it('25 promo frees 6.25 for every 25 in fees, not a cent sooner', () => {
+    s.play(`select l_new('a'); select l_promo('a',25);`);
+    pay('a', 24.99);
+    expect(s.wallet('a')).toMatchObject({ promo: 25, cashable: 0 });
+    pay('a', 0.01);
+    expect(s.wallet('a')).toMatchObject({ promo: 18.75, cashable: 6.25 });
+    pay('a', 25);
+    expect(s.wallet('a')).toMatchObject({ promo: 12.5, cashable: 12.5 });
+    pay('a', 50);
+    expect(s.wallet('a')).toMatchObject({ promo: 0, cashable: 25, owed: 0 });
+  });
+
+  it('a new promo never re-locks an old one: 399 of 400 paid, then 25 more promo', () => {
+    s.play(`select l_new('b'); select l_promo('b',100);`);
+    pay('b', 399);
+    expect(s.wallet('b')).toMatchObject({ promo: 25, cashable: 75 });
+    s.play(`select l_promo('b',25);`);
+    expect(s.wallet('b')).toMatchObject({ promo: 50, cashable: 75 });
+    pay('b', 1);
+    expect(s.wallet('b')).toMatchObject({ promo: 25, cashable: 100 });
+  });
+
+  it('frees chips that are sitting at a table', () => {
+    s.play(`select l_new('c'); select l_promo('c',100); select l_buy('c','small',100);`);
+    pay('c', 100);
+    s.play(`select l_leave('c','small');`);
+    expect(s.wallet('c')).toMatchObject({ promo: 75, cashable: 25 });
+  });
+
+  it('no writer can unlock without fees behind it', () => {
+    s.play(`select l_new('d'); select l_promo('d',10);`);
+    const grant = `(select id from ca_promo_play_through_grants where user_id=lu('d'))`;
+    expect(
+      s.refusal(
+        `update ca_promo_play_through_grants set closed_at=now(),close_reason='met',remaining=0 where id=${grant};`
+      )
+    ).toContain('promo_unlock_without_paid_fees');
+    expect(
+      s.refusal(`update ca_promo_profit_gates set unlocked_at=now() where grant_id=${grant};`)
+    ).toContain('promo_winnings_unlock_without_paid_fees');
+    expect(
+      s.refusal(
+        `insert into ca_promo_unlock_receipts(grant_id,step,chips,fees_spent,pool_fees,pool_spent_before) values(${grant},'final',10,40,60,30);`
+      )
+    ).toContain('ca_promo_unlock_is_paid_for');
+  });
+
+  it('the ten-minute sweep pays quarters, whole promos and winnings on its own', () => {
+    s.play(`select l_new('e'); select l_promo('e',20); select l_fee('e',45);
+      select l_new('f'); select l_promo('f',20); select l_buy('f','small',20);
+      select l_hand('f','small',5,5); select l_leave('f','small'); select l_fee('f',200);`);
+    s.play(`call sp_ca_promo_profit_hourly_sweep(15);`);
+    expect(s.wallet('e')).toMatchObject({ promo: 10, cashable: 10 });
+    expect(s.wallet('f')).toMatchObject({ promo: 0, wins: 0, cashable: 25 });
+    expect(
+      s.play(`select count(*) from ca_promo_profit_sweep_state where last_error is not null;`)
+    ).toBe('0');
+  });
+
+  it('the daily report counts the quarters unlocked that day', () => {
+    const unlocked = () =>
+      Number(
+        s.play(`select coalesce(sum((c->>'unlocked')::numeric),0)
+        from jsonb_array_elements(fn_ca_promo_daily_digest()->'clubs') c;`)
+      );
+    const before = unlocked();
+    s.play(`update ca_promo_unlock_receipts set unlocked_at=unlocked_at-interval '1 day'
+      where step='quarter_1' and grant_id=(select id from ca_promo_play_through_grants where user_id=lu('e'));`);
+    expect(unlocked() - before).toBe(5);
+  });
+});
+
+describe('tournaments', () => {
+  it('registering and unregistering unlocks nothing', () => {
+    s.play(`select l_new('t1'); select l_promo('t1',100); select l_dep('t1',1000);
+      select l_enter('t1','ev1',1000,100); select l_settle('t1');`);
+    expect(s.wallet('t1')).toMatchObject({ promo: 100, paid: 0 });
+    s.play(`select l_refund('t1','ev1'); select l_settle('t1');`);
+    expect(s.wallet('t1')).toMatchObject({ wallet: 1100, promo: 100, cashable: 1000 });
+  });
+
+  it('the entry fee counts once the event starts', () => {
+    s.play(`select l_new('t2'); select l_promo('t2',100); select l_enter('t2','ev2',50,5);`);
+    pay('t2', 95);
+    expect(s.wallet('t2')).toMatchObject({ promo: 50, cashable: 0 });
+    s.play(`select l_start('ev2'); select l_settle('t2');`);
+    expect(s.wallet('t2')).toMatchObject({ paid: 100, cashable: 23.75 });
+    s.play(`select l_bust('t2','ev2');`);
+    expect(s.wallet('t2')).toMatchObject({ promo: 26.25, cashable: 23.75 });
+  });
+
+  it('a cancelled event gives the promo back locked and keeps what was unlocked', () => {
+    s.play(`select l_new('t3'); select l_promo('t3',100); select l_enter('t3','ev3',60,6);`);
+    pay('t3', 200);
+    expect(s.wallet('t3')).toMatchObject({ wallet: 40, cashable: 40 });
+    s.play(`select l_refund('t3','ev3');`);
+    expect(s.wallet('t3')).toMatchObject({ wallet: 100, promo: 60, cashable: 40 });
+  });
+});
+
+describe('who counts as a depositor', () => {
+  it('needs 25 chips really bought, and a sale taken back unplayed is no deposit', () => {
+    s.play(`select l_new('p'); select l_promo('p',50); select l_dep('p',24.99);`);
+    expect(s.wallet('p').promoOnly).toBe(true);
+    s.play(`select l_dep('p',0.01);`);
+    expect(s.wallet('p').promoOnly).toBe(false);
+    s.play(`select l_led('p','player_wallet',lu('p'),'club_treasury',cl(),'club_bank_claim',25);`);
+    expect(s.wallet('p').promoOnly).toBe(true);
+  });
+
+  it('own commission moved to the player wallet is not a deposit', () => {
+    s.play(`select l_new('q'); select l_promo('q',50); select l_dep('q',500,'agent_send','self');`);
+    expect(s.wallet('q').promoOnly).toBe(true);
+  });
+
+  it('a depositor whose winnings are claimed after play stays a depositor', () => {
+    s.play(`select l_new('r'); select l_promo('r',50); select l_dep('r',100);
+      select l_buy('r','small',100); select l_hand('r','small',50,50); select l_leave('r','small');
+      select l_led('r','player_wallet',lu('r'),'club_treasury',cl(),'club_bank_claim',150);`);
+    expect(s.wallet('r').promoOnly).toBe(false);
+  });
+
+  it('promo already on one table still limits the stakes of the next', () => {
+    s.play(
+      `select l_new('v'); select l_promo('v',50); select l_dep('v',10); select l_buy('v','small',60);`
+    );
+    expect(s.refusal(`select fn_ca_promo_assert_stake_cap(cl(),lu('v'),lt('big'));`)).toContain(
+      'Promo-Only Accounts Are Limited'
+    );
+  });
+});
+
+describe('leftovers, giving up, tiny prizes', () => {
+  it('a promo lost down to half a chip goes back; an untouched small one and a paid one stay', () => {
+    s.play(`select l_new('w'); select l_promo('w',50); select l_buy('w','small',50);
+      select l_hand('w','small',49.5,-49.5); select l_leave('w','small');
+      select l_new('x'); select l_promo('x',0.9);
+      select l_older(2); select fn_ca_promo_expire_principal(100);`);
+    expect(s.wallet('w')).toMatchObject({ wallet: 0, owed: 0 });
+    expect(s.wallet('x')).toMatchObject({ promo: 0.9 });
+  });
+
+  it('giving up returns only what is locked, and never while it is in play', () => {
+    const giveUp = (who: string) =>
+      `select set_config('lab.me',lu('${who}')::text,false); select fn_ca_give_up_promo(cl());`;
+    s.play(`select l_new('y'); select l_promo('y',100); select l_dep('y',20);`);
+    pay('y', 100);
+    s.play(giveUp('y'));
+    expect(s.wallet('y')).toMatchObject({ wallet: 45, promo: 0, cashable: 45, owed: 0 });
+    s.play(`select l_new('y2'); select l_promo('y2',100); select l_buy('y2','small',50);`);
+    expect(s.refusal(giveUp('y2'))).toContain('Leave Your Games First');
+  });
+
+  it('prizes under one chip share one promo a day; one chip or more stands alone', () => {
+    s.play(`select l_new('z'); select l_prize('z',0.2,'wheel_prize') from generate_series(1,5);
+      select l_prize('z',0.4,'crash_prize'); select l_prize('z',1,'wheel_prize');`);
+    expect(
+      s.play(
+        `select string_agg(round(amount,2)::text,',' order by amount) from ca_promo_play_through_grants where user_id=lu('z');`
+      )
+    ).toBe('1.00,1.40');
+    expect(s.play(`select fn_ca_promo_untracked_leak_check()->>'leak_count';`)).toBe('0');
+  });
+});
+
+describe('the staff card and the Terms', () => {
+  it('shows staff the rules a cashout is held to, and shows nobody else anything', () => {
+    s.play(
+      `select l_new('boss'); select l_new('card',3); select l_promo('card',100); select l_dep('card',20);`
+    );
+    pay('card', 100);
+    const read = (who: string) =>
+      JSON.parse(
+        s.play(`begin; set local lab.me='${s.play(`select lu('${who}');`)}';
+          select fn_cashier_player_cashout_verification(cl(),lu('card')); commit;`)
+      );
+    const card = read('boss');
+    expect(card).toMatchObject({
+      ok: true,
+      cashable: 45,
+      locked: 75,
+      net_deposits: 20,
+      cashouts_paid_count: 0,
+      promo_cap_remaining: 1000,
+    });
+    expect(Date.parse(card.cashout_opens_at)).toBeGreaterThan(Date.now() + 10 * 86_400_000);
+    expect(read('card')).toMatchObject({ ok: false, reason: 'not_authorized' });
+  });
+
+  it('takes the new Terms and the last ones, never an older one over a newer', () => {
+    const accept = (revision: string) =>
+      `select fn_ca_accept_terms_revision(lu('boss'),'${revision}');`;
+    s.play(accept('2026-12-24-8dec828dc0465029'));
+    s.play(accept('2026-12-25-b78e4875a8dde5a0'));
+    expect(s.refusal(accept('2026-12-24-8dec828dc0465029'))).toContain(
+      'current_terms_revision_required'
+    );
+    expect(s.refusal(accept('2026-12-25-0000000000000000'))).toContain(
+      'current_terms_revision_required'
+    );
+    expect(
+      s.refusal(`set lab.role='authenticated'; ${accept('2026-12-25-b78e4875a8dde5a0')}`)
+    ).toContain('terms_acceptance_service_role_required');
+  });
+});
+
+describe('what the player is told', () => {
+  const told = (who: string) =>
+    s.play(
+      `select title||': '||message from notifications where user_id=lu('${who}') order by ctid;`
+    );
+
+  it('that bought chips are his and go first, and what the promo still needs', () => {
+    s.play(`select l_new('msg'); select l_promo('msg',150);
+      select l_dep('msg',20);`);
+    expect(told('msg').split('\n')).toEqual([
+      '20 Chips Added: Your 20 Is Yours And Gets Used First. Your 150 Promo Still Needs 600 In Fees.',
+    ]);
+  });
+
+  it('nothing about a promo to someone who has none, or for his own transfer', () => {
+    s.play(`select l_new('msg2'); select l_dep('msg2',20);
+      select l_new('msg3'); select l_promo('msg3',10); select l_dep('msg3',20,'agent_send','self');`);
+    expect(told('msg2')).toBe('');
+    expect(told('msg3')).not.toContain('Chips Added');
+  });
+});
+
+describe('whatever players do', () => {
+  it('fees are spent once, chips are never freed twice, nobody holds less than is locked', () => {
+    let seed = 20261224;
+    const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const chips = (max: number) => (rnd() * rnd() * max + 0.01).toFixed(2);
+    for (let p = 0; p < 12; p += 1) {
+      const who = `rnd${p}`;
+      let script = `select l_new('${who}');`;
+      let seated = false;
+      for (let i = 0; i < 40; i += 1) {
+        const r = rnd();
+        if (r < 0.2) script += `select l_promo('${who}',${chips(60)});`;
+        else if (r < 0.26) script += `select l_dep('${who}',${chips(40)});`;
+        else if (r < 0.4 && !seated) {
+          script += `select l_buy('${who}','small',greatest(1,trunc(bal('${who}')*${rnd().toFixed(2)},2))) where bal('${who}')>=1;`;
+          script += `select l_promo('${who}',2);select l_buy('${who}','small',1) where not exists(select 1 from table_seats where user_id=lu('${who}') and left_at is null);`;
+          seated = true;
+        } else if (r < 0.7 && seated) {
+          const stack = `(select stack from table_seats where user_id=lu('${who}') and left_at is null)`;
+          const bet = `trunc(${stack}*${(rnd() * 0.9).toFixed(2)},2)`;
+          script += `select l_hand('${who}','small',${bet},${rnd() < 0.5 ? bet : `-${bet}`}) where ${bet}>0;`;
+        } else if (r < 0.78 && seated) {
+          script += `select l_leave('${who}','small');`;
+          seated = false;
+        } else script += `select l_fee('${who}',${chips(120)});select l_settle('${who}');`;
+      }
+      s.play(script);
+      expect(
+        s.play(`select coalesce((select sum(u.fees_spent) from ca_promo_unlock_receipts u
+            join ca_promo_play_through_grants g on g.id=u.grant_id where g.user_id=lu('${who}')),0)
+            <= coalesce((select sum(credit) from lab_fees where usr=lu('${who}')),0)
+          and not exists(select 1 from ca_promo_unlock_receipts u join ca_promo_play_through_grants g on g.id=u.grant_id
+            where g.user_id=lu('${who}') group by g.id,g.amount having sum(chips) filter(where step<>'winnings')>g.amount)
+          and bal('${who}')>=fn_ca_promo_restricted_at(cl(),lu('${who}'),'player_wallet',lu('${who}'));`),
+        who
+      ).toBe('t');
+    }
+  }, 120_000);
+});
