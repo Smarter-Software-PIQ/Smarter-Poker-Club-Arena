@@ -102,8 +102,10 @@ import {
   TournamentEntryButton,
   TournamentRegisterButton,
 } from '../../components/tournament/TournamentRegisterButton';
-import { freezeRefusalText } from '../../hooks/useEntryFreeze';
+import { freezeRefusalText, useEntryFreeze } from '../../hooks/useEntryFreeze';
 import { showMaintenanceBreakDialog } from '../../components/tournament/maintenanceBreakDialog';
+import { MaintenanceBreakBanner } from '../../components/tournament/MaintenanceBreakBanner';
+import { formatEntryRefusalCopy } from '../../lib/entryRefusalCopy';
 import { useToast } from '../../components/common/Toast';
 import PageErrorBoundary from '../../components/common/PageErrorBoundary';
 import { FinalTableOverlay } from '../../components/tournament/FinalTableOverlay';
@@ -233,6 +235,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration(
     useCallback(() => setShowMttUpdateModal(true), [])
   );
+  const entryFreeze = useEntryFreeze();
   const autoShownMttHoldRef = useRef(false);
   useEffect(() => {
     if (mttStartHold.blocked && !autoShownMttHoldRef.current) {
@@ -1304,7 +1307,18 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
    */
   const handleRegister = (isLate = false) => {
     if (entryAccess.current && !entryAccess.current.allowRegistration()) return;
-    if (!tournament || isTournamentEntryUnavailable(tournament, tournament.current_players)) return;
+    if (!tournament) {
+      toast.warning(formatEntryRefusalCopy(null, 'Tournament Details Are Still Loading.'));
+      return;
+    }
+    if (isTournamentEntryUnavailable(tournament, tournament.current_players)) {
+      const atCap =
+        typeof tournament.max_players === 'number' &&
+        tournament.max_players > 0 &&
+        (tournament.current_players ?? 0) >= tournament.max_players;
+      toast.warning(formatEntryRefusalCopy(atCap ? 'TOURNAMENT_FULL' : 'LATE_REG_CLOSED'));
+      return;
+    }
     const t = tournament as unknown as {
       is_bounty?: boolean;
       bounty_amount?: number;
@@ -1705,9 +1719,12 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       const frozen = await freezeRefusalText(error);
       if (frozen) {
         toast.warning(frozen);
-        showMaintenanceBreakDialog({ tournamentName: tournament.name });
+        showMaintenanceBreakDialog({
+          tournamentName: tournament.name,
+          onRetry: () => void handleReEnter(),
+        });
       } else {
-        toast.error(`Re-Entry Failed: ${(error as Error).message || 'Unknown Error'}`);
+        toast.error(formatEntryRefusalCopy(error, 'Re-Entry Failed. Please Try Again.'));
       }
     } finally {
       if (owner?.active && snapshotOwnerRef.current === owner) setIsReEntering(false);
@@ -2255,11 +2272,12 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
                 className={`${registerClass} late-reg`}
                 type="button"
                 onClick={() => void handleReEnter()}
-                disabled={isReEntering}
+                disabled={isReEntering || entryFreeze.freeze.frozen}
               >
                 {isReEntering
                   ? 'Processing...'
-                  : `${tournament.is_rebuy ? 'Rebuy' : 'Re-Enter'} (${chipsCompact(reEntryOffer.cost)})`}
+                  : (entryFreeze.label ??
+                    `${tournament.is_rebuy ? 'Rebuy' : 'Re-Enter'} (${chipsCompact(reEntryOffer.cost)})`)}
               </RegisterButton>
               {watchBtn}
             </>
@@ -2414,6 +2432,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         data-embedded={isEmbedded}
         data-lobby-tab={inLobbyTab}
       >
+        <MaintenanceBreakBanner />
         {recoveryNotice}
         {closeButton}
         {privateInvite.element}

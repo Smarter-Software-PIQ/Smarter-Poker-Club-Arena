@@ -23,6 +23,7 @@ import { TournamentPurchaseNotSubmittedError } from '../../services/TournamentPu
 import { PLATFORM_FROZEN_MESSAGE } from '../../utils/platformFrozen';
 import { withFreezeTime } from '../../hooks/useEntryFreeze';
 import { showMaintenanceBreakDialog } from '../tournament/maintenanceBreakDialog';
+import { formatEntryRefusalCopy } from '../../lib/entryRefusalCopy';
 import { recordAddOnFunnelEvent, recordClockSkewSample } from '../../lib/tournamentDiagnostics';
 import { FREE_BUY_ADDON_PROMO_DISCLOSURE } from '../../lib/freerollPromoDisclosure';
 
@@ -135,6 +136,7 @@ export default function AddOnModal({
   onDeclineRef.current = onDecline;
   const decidedRef = useRef(false);
   const dismissedRef = useRef(false);
+  const handleAcceptRef = useRef<() => Promise<void>>(async () => undefined);
 
   // Add-ons are currently unraked, but preserve exact cents if a historical
   // row supplies a split. Adding before formatting prevents component-wise
@@ -249,9 +251,14 @@ export default function AddOnModal({
         if (error.message === PLATFORM_FROZEN_MESSAGE) {
           const frozenText = await withFreezeTime(PLATFORM_FROZEN_MESSAGE);
           setFailureMessage(frozenText);
-          showMaintenanceBreakDialog({ tournamentName: 'Tournament Add-On' });
+          showMaintenanceBreakDialog({
+            tournamentName: 'Tournament Add-On',
+            onRetry: () => void handleAcceptRef.current(),
+          });
         } else {
-          setFailureMessage('The Purchase Was Not Submitted. Please Try Again.');
+          setFailureMessage(
+            formatEntryRefusalCopy(error, 'The Purchase Was Not Submitted. Please Try Again.')
+          );
         }
         return;
       }
@@ -270,6 +277,7 @@ export default function AddOnModal({
       setProcessing(false);
     }
   };
+  handleAcceptRef.current = handleAccept;
 
   const handleDecline = () => {
     if (processingRef.current || processing || dismissedRef.current) return;
