@@ -139,6 +139,18 @@ for (const [size, width, height] of SIZES) {
         await expect(start).toBeEnabled({ timeout: 30_000 });
         await expect(page.locator('[data-sealed-promise]')).toHaveText(`Pays 1.5x Up To ${g.top}`);
         await expect(page.getByRole('button', { name: /Book The Win|Cash Out/ })).toHaveCount(0);
+        // No lit face of the dashboard is empty, and nothing says the game is worth zero.
+        const bays = page.locator('[data-game-actions] dl > div');
+        const middle = { crossing: /^Street0 Of \d+$/, crash: /^ClimbReady$/ }[g.path];
+        await expect(bays).toHaveCount(middle ? 5 : 4);
+        if (middle) {
+          await expect(bays.nth(4)).toHaveText(middle);
+          const [bay, press] = [await bays.nth(4).boundingBox(), await start.boundingBox()];
+          expect(bay!.y + bay!.height).toBeLessThanOrEqual(press!.y + 2);
+        } else {
+          await expect(page.getByText('Pays At Least (1.50x)')).toBeVisible();
+          await expect(page.getByText(/Total Profit/)).toHaveCount(0);
+        }
         await page.waitForTimeout(1200);
         await shot(page, `${size}-${g.play}-1-ready`);
         await leave(page, '/clubs/fixture/diamond-games');
@@ -159,8 +171,20 @@ for (const [size, width, height] of SIZES) {
         }
         await page.waitForTimeout(g.path === 'crash' ? 5300 : g.play.includes('_') ? 1900 : 4500);
         await shot(page, `${size}-${g.play}-2-playing`);
+        // One frame, two readouts, one street: the dashboard never trails the scene.
+        if (g.path === 'crossing') {
+          const [said, bay] = await page.evaluate(() => [
+            document.querySelector('[data-phase] > div')?.textContent ?? '',
+            document.querySelectorAll('[data-game-actions] dl > div')[4]?.textContent ?? '',
+          ]);
+          const street = /Street (\d+)/.exec(said)?.[1] ?? '0';
+          expect(bay, said).toMatch(new RegExp(`^Street${street} Of `));
+        }
         const receipt = page.getByRole('dialog');
         await expect(receipt).toBeVisible({ timeout: 40_000 });
+        // Read before the pictures: the receipt goes back to the wheel by itself.
+        if (g.path === 'crossing') await expect(bays.nth(4)).toHaveText(/^Street[1-9]\d* Of \d+$/);
+        if (g.path === 'crash') await expect(bays.nth(4)).toHaveText(/^Climb\d+\.\d\dx$/);
         await expect(receipt).toContainText(g.chips);
         await page.waitForTimeout(900);
         await shot(page, `${size}-${g.play}-3-paid`);
