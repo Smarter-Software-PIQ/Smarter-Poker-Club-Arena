@@ -48,11 +48,15 @@ export function registerTournamentLobbyActionCases() {
   }) => {
     await page.setContent(board('<p>No Tournaments Found</p>'));
     expect(await tournamentLobbyAction(page, 'watch')).toBeNull();
+    // Every live event is still in late registration: nothing to watch, nothing broken.
+    await page.setContent(board(row('Late Register (5)') + row('Late Register (Free Buy)')));
+    expect(await tournamentLobbyAction(page, 'watch')).toBeNull();
     await page.setContent(board(row('Tournament Full') + row('Take A Seat (50)') + row('Watch')));
     expect(await tournamentLobbyAction(page, 'register')).toBeNull();
     await expect(page.locator('details[open]')).toHaveCount(0);
     await page.setContent(board(row('Entry Status Unavailable')));
     await expect(tournamentLobbyAction(page, 'register')).rejects.toThrow('Tournament row missing');
+    await expect(tournamentLobbyAction(page, 'watch')).rejects.toThrow('Tournament row missing');
     await page.setContent(board(row('Unknown Control')));
     await expect(tournamentLobbyAction(page, 'watch')).rejects.toThrow('Tournament row missing');
     await page.setContent(board('<p>The Tournament List Could Not Be Loaded</p>'));

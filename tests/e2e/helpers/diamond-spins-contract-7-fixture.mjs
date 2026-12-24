@@ -18,6 +18,8 @@ import { readFileSync } from 'node:fs';
  *        "pool":"empty"           the state that promises no 50x
  *        "entry":25               the amount this browser remembers
  *        "contract":6             the owners' panel before the switch
+ *        "wayBack":"mines"        the release returned to contract 6: its own recorded
+ *                                 answers, which carry no odds, and a spin that wins this game
  *
  * No request leaves the browser. Nothing here may use a JS template literal
  * inside a stub (they are handed to esbuild inside one).
@@ -27,6 +29,10 @@ let bundled;
 export function contract7Fixture() {
   return (bundled ??= (async () => {
     const recorded = readFileSync('tests/fixtures/diamond-spins-contract-7.json', 'utf8');
+    const wayBack = readFileSync(
+      'tests/fixtures/diamond-spins/contract-6-answers-without-odds.json',
+      'utf8'
+    );
     const stubs = {
       ClubArenaWelcomeModal: `export default()=>null;export const useClubArenaWelcome=()=>({isReady:false,showWelcome:false,acceptWelcome:()=>{}});`,
       CompleteProfileModal: `export default()=>null;export const useCompleteProfile=()=>({isReady:false,showProfileModal:false,profileStatus:'complete',finishProfile:()=>{}});`,
@@ -117,6 +123,19 @@ export function contract7Fixture() {
           const owed=complete?Math.max(paid,s.award.base_diamonds*0.015):paid;
           const r={...seal(source,a),drops,multipliers_cents:m,diamonds_per_drop:a.p_denom,drop_count:count,total_count:count,released_count:drops.length,complete,active:!complete,payout_chips:owed,released_chips:owed,operation_chips:0,guarantee_top_up_chips:Math.round((owed-paid)*100)/100};
           r.award_id=s.award.id;if(!complete)delete r.server_seed;else s.receipt=r;return r;};
+        if(cfg.wayBack){
+          const six=${wayBack};const g=six['game-'+cfg.wayBack];let round=null;s.award=null;
+          const mine=(r)=>{const c=copy(r);c.commit_id=round.commit_id;c.client_seed=round.client_seed;c.server_seed_hash=HASH;
+            if(c.proof){c.proof.client_seed=round.client_seed;c.proof.server_seed_hash=HASH}s.last=c;if(c.status!=='open')s.receipt=c;return copy(c)};
+          Object.assign(answers,{
+            fn_wheel_state_v2:()=>({...copy(six.state),pending_awards:s.award&&!s.receipt?[copy(g.spin.bonus)]:[],welcome:{...six.state.welcome,available:false,eligible:false}}),
+            fn_wheel_spin_v6:(a)=>{const r=copy(g.spin);Object.assign(r.fairness,{commit_id:a.p_commit_id,client_seed:a.p_client_seed,server_seed_hash:HASH});
+              s.award=copy(g.quote.award);s.spun=r;return copy(r)},
+            fn_wheel_bonus_state:()=>{const v=copy(g.quote);if(s.receipt){v.award.status='redeemed';v.award.result=copy(s.receipt);v.game_state=null}else if(s.last)v.game_state.open_round=copy(s.last);return v},
+            fn_wheel_bonus_start:(a)=>{if(!round){round={commit_id:a.p_commit_id,client_seed:a.p_client_seed};s.opened++}return mine(g.start)},
+            fn_choice_act:(a)=>mine(a.p_action==='cashout'?g.end:{...g.move,picked:[a.p_cell]}),
+          });
+        }
         s.play=cfg.play||(cfg.spin||'spin_crash').slice(5);
         export const supabase={rpc:async(name,args)=>{s.calls[name]=(s.calls[name]||0)+1;s.sent.push(name);
             const f=answers[name];if(!f)return {data:null,error:{message:'fixture has no '+name}};
