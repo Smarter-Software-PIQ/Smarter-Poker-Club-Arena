@@ -297,6 +297,17 @@ export default function ClubSettingsPage() {
   // uploaded only when Save runs, so the logo participates in the same
   // unsaved-changes / discard flow as every other field.
   const [currentLogoUrl, setCurrentLogoUrl] = useState<string | null>(null);
+  // A saved logo whose image no longer loads (Dan 2026-12-24): the owner is
+  // told, instead of the club quietly showing its initial everywhere.
+  const [brokenLogoUrl, setBrokenLogoUrl] = useState<string | null>(null);
+  const savedLogoProblem =
+    !pendingLogo && currentLogoUrl
+      ? !resolveClubLogoUrl(currentLogoUrl)
+        ? 'Your Saved Logo Is No Longer Offered. Upload A New One.'
+        : brokenLogoUrl === resolveClubLogoUrl(currentLogoUrl)
+          ? 'Your Saved Logo Could Not Be Loaded. Upload A New One.'
+          : null
+      : null;
   const [pendingLogo, setPendingLogo] = useState<{ file: File; preview: string } | null>(null);
 
   // Live change detection - compute which fields have been modified
@@ -875,7 +886,7 @@ export default function ClubSettingsPage() {
           supabase
             .from('clubs')
             .select(
-              'id, owner_id, club_id, logo_url, name, description, tagline, lobby_message, is_public, requires_approval, default_rake_percent, rake_cap, spins_enabled, union_id, settings'
+              'id, owner_id, club_id, logo_url, avatar_url, name, description, tagline, lobby_message, is_public, requires_approval, default_rake_percent, rake_cap, spins_enabled, union_id, settings'
             )
             .eq(clubCol, clubVal)
             .maybeSingle()
@@ -929,7 +940,9 @@ export default function ClubSettingsPage() {
         // The page even renders an "N unsaved changes" banner while doing it.
         setClubCode(typeof data.club_id === 'number' ? data.club_id : null);
         setClubNumericId(typeof data.club_id === 'number' ? data.club_id : null);
-        setCurrentLogoUrl(data.logo_url || null);
+        // Club creation writes both logo columns; the lobby, dashboard and Data
+        // read avatar_url. The newer of the two owner writes is logo_url.
+        setCurrentLogoUrl(data.logo_url || data.avatar_url || null);
         const wouldDiscardEdits = !opts?.force && hasUnsavedChangesRef.current;
         if (wouldDiscardEdits) {
           const serverMoved =
@@ -1073,7 +1086,8 @@ export default function ClubSettingsPage() {
           const { data: updated, error } = await supabase
             .from('clubs')
             .update({
-              ...(newLogoUrl ? { logo_url: newLogoUrl } : {}),
+              // Both columns: every reader of the club's logo sees the new one.
+              ...(newLogoUrl ? { logo_url: newLogoUrl, avatar_url: newLogoUrl } : {}),
               name: toSave.name,
               description: toSave.description,
               tagline: toSave.tagline || null,
@@ -1238,7 +1252,7 @@ export default function ClubSettingsPage() {
     try {
       const { data: updated, error } = await supabase
         .from('clubs')
-        .update({ logo_url: null })
+        .update({ logo_url: null, avatar_url: null })
         .eq('id', ownerClubUUID)
         .select('id');
       if (error) throw error;
@@ -1734,11 +1748,16 @@ export default function ClubSettingsPage() {
           <div className="form-group">
             <label>Club Logo</label>
             <div className="settings-inline-row">
-              {pendingLogo?.preview || resolveClubLogoUrl(currentLogoUrl) ? (
+              {pendingLogo?.preview ||
+              (resolveClubLogoUrl(currentLogoUrl) &&
+                brokenLogoUrl !== resolveClubLogoUrl(currentLogoUrl)) ? (
                 <img
                   className="settings-logo"
                   src={pendingLogo?.preview || resolveClubLogoUrl(currentLogoUrl) || undefined}
                   alt="Club Logo"
+                  onError={() => {
+                    if (!pendingLogo) setBrokenLogoUrl(resolveClubLogoUrl(currentLogoUrl));
+                  }}
                 />
               ) : (
                 <div className="settings-logo settings-logo--empty">No Logo</div>
@@ -1780,6 +1799,11 @@ export default function ClubSettingsPage() {
                 </div>
               )}
             </div>
+            {savedLogoProblem && (
+              <p className="form-hint" role="alert" data-logo-problem>
+                {savedLogoProblem}
+              </p>
+            )}
             <small className="form-hint">
               PNG, JPG, WEBP Or GIF Up To 2 MB. Applied When You Save Changes.
             </small>
