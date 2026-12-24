@@ -50,6 +50,7 @@ import { warnThrottled, _resetLeaseWarnThrottleForTests } from './leaseWarningTh
 // re-exports every submodule, so importing it from here would pull the whole
 // data layer into the module graph for one rpc() call.
 import { supabase } from './supabase/client.js';
+import { runWithCashCriticalDbScope } from './supabase/dataActorContext.js';
 import { leaseHeartbeatRpc } from './leaseHeartbeatSession.js';
 /* Counted, not merely returned: every branch below that declines to renew a
    lease used to be silent, and repeated silent declines are exactly how a
@@ -234,13 +235,15 @@ export async function claimTableLease(
   }
   const proofDeadlineMonotonicMs = tableLeaseMonotonicNow() + TABLE_LEASE_PROOF_WINDOW_MS;
   try {
-    const { data, error } = await supabase.rpc('claim_table_lease_v2', {
-      p_table_id: tableId,
-      p_instance_id: INSTANCE_ID,
-      p_version: INSTANCE_VERSION,
-      p_requested_generation: requestedGeneration,
-      p_stale_seconds: LEASE_STALE_SECONDS,
-    });
+    const { data, error } = await runWithCashCriticalDbScope(() =>
+      supabase.rpc('claim_table_lease_v2', {
+        p_table_id: tableId,
+        p_instance_id: INSTANCE_ID,
+        p_version: INSTANCE_VERSION,
+        p_requested_generation: requestedGeneration,
+        p_stale_seconds: LEASE_STALE_SECONDS,
+      })
+    );
 
     if (error) {
       return unverifiedClaimResult(
@@ -485,14 +488,16 @@ async function heartbeatTableBatch(
     /* LEASE RENEWAL CANNOT QUEUE BEHIND GAME TRAFFIC (2026-09-24): the
        dedicated session when configured, the shared client otherwise. Same
        arguments, same { data, error } answer. See leaseHeartbeatSession.ts. */
-    const { data, error } = await leaseHeartbeatRpc('table', {
-      p_instance_id: INSTANCE_ID,
-      p_claims: claims.map((claim) => ({
-        table_id: claim.tableId,
-        lease_generation: claim.leaseGeneration,
-      })),
-      p_stale_seconds: LEASE_STALE_SECONDS,
-    });
+    const { data, error } = await runWithCashCriticalDbScope(() =>
+      leaseHeartbeatRpc('table', {
+        p_instance_id: INSTANCE_ID,
+        p_claims: claims.map((claim) => ({
+          table_id: claim.tableId,
+          lease_generation: claim.leaseGeneration,
+        })),
+        p_stale_seconds: LEASE_STALE_SECONDS,
+      })
+    );
     if (error) {
       heartbeatErrors++;
       warnThrottled(
@@ -658,7 +663,9 @@ export async function releaseTables(
   };
   for (let attempt = 1; attempt <= LEASE_RELEASE_MAX_ATTEMPTS; attempt++) {
     try {
-      const { data, error } = await supabase.rpc('release_table_leases_v2', payload);
+      const { data, error } = await runWithCashCriticalDbScope(() =>
+        supabase.rpc('release_table_leases_v2', payload)
+      );
       if (error) {
         lastFailure = {
           status: 'uncertain',

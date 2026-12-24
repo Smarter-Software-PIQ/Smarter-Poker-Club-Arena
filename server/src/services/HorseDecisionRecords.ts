@@ -188,8 +188,104 @@ interface Held {
   refusals: number;
   /** True once the row has waited for any reason. */
   late: boolean;
+  /** Set after a multi-row batch hits a 4xx data refusal so each row is retried individually. */
+  singleRowRetry?: boolean;
   /** The write that is open for this row, while one is. It never rejects. */
   sending?: Promise<number>;
+}
+
+export const HORSE_DECISION_RECORDS_SURGE_BATCH_ROWS = 16;
+export const HORSE_DECISION_RECORDS_OFF_PEAK_BATCH_ROWS = 32;
+export const HORSE_DECISION_RECORDS_SURGE_IN_FLIGHT_MAX = 1;
+export const HORSE_DECISION_RECORDS_PRIME_TIME_IN_FLIGHT_MAX = 2;
+export const HORSE_DECISION_RECORDS_SURGE_MIN_GAP_MS = 1_000;
+export const HORSE_DECISION_RECORDS_PRIME_TIME_MIN_GAP_MS = 250;
+export const HORSE_DECISION_RECORDS_OCCUPANCY_STEP_UP_RATIO = 0.75;
+
+const chicagoHourMinuteFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Chicago',
+  hour12: false,
+  hour: '2-digit',
+  minute: '2-digit',
+});
+let cachedChicagoMinuteBucket = -1;
+let cachedChicagoHour = 0;
+let cachedChicagoMinute = 0;
+
+function readChicagoClock(nowMs: number): { hour: number; minute: number } {
+  const bucket = Math.floor(nowMs / 60_000);
+  if (bucket !== cachedChicagoMinuteBucket) {
+    let hour = 0;
+    let minute = 0;
+    for (const part of chicagoHourMinuteFormatter.formatToParts(new Date(nowMs))) {
+      if (part.type === 'hour') hour = Number(part.value) % 24;
+      else if (part.type === 'minute') minute = Number(part.value);
+    }
+    cachedChicagoMinuteBucket = bucket;
+    cachedChicagoHour = Number.isFinite(hour) ? hour : 0;
+    cachedChicagoMinute = Number.isFinite(minute) ? minute : 0;
+  }
+  return { hour: cachedChicagoHour, minute: cachedChicagoMinute };
+}
+
+export interface HorseDecisionRecordsFlushProfile {
+  window: 'surge_boundary' | 'prime_time' | 'off_peak' | 'high_occupancy_step_up';
+  maxInFlight: number;
+  batchMaxRows: number;
+  minDispatchGapMs: number;
+  coalesceMs: number;
+}
+
+const mkFlushProfile = (
+  window: HorseDecisionRecordsFlushProfile['window'],
+  maxInFlight: number,
+  batchMaxRows: number,
+  minDispatchGapMs = 0,
+  coalesceMs = 0
+): HorseDecisionRecordsFlushProfile => ({
+  window,
+  maxInFlight,
+  batchMaxRows,
+  minDispatchGapMs,
+  coalesceMs,
+});
+
+export function horseDecisionRecordsFlushProfile(
+  nowMs: number,
+  occupancyRatio: number
+): HorseDecisionRecordsFlushProfile {
+  if (occupancyRatio > HORSE_DECISION_RECORDS_OCCUPANCY_STEP_UP_RATIO) {
+    return mkFlushProfile(
+      'high_occupancy_step_up',
+      HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX,
+      HORSE_DECISION_RECORDS_OFF_PEAK_BATCH_ROWS
+    );
+  }
+  const { hour, minute } = readChicagoClock(nowMs);
+  const mins = hour * 60 + minute;
+  if (minute >= 54 || minute <= 10) {
+    return mkFlushProfile(
+      'surge_boundary',
+      HORSE_DECISION_RECORDS_SURGE_IN_FLIGHT_MAX,
+      HORSE_DECISION_RECORDS_SURGE_BATCH_ROWS,
+      HORSE_DECISION_RECORDS_SURGE_MIN_GAP_MS,
+      200
+    );
+  }
+  if (mins >= 19 * 60 + 45 && mins <= 22 * 60 + 30) {
+    return mkFlushProfile(
+      'prime_time',
+      HORSE_DECISION_RECORDS_PRIME_TIME_IN_FLIGHT_MAX,
+      HORSE_DECISION_RECORDS_SURGE_BATCH_ROWS,
+      HORSE_DECISION_RECORDS_PRIME_TIME_MIN_GAP_MS,
+      100
+    );
+  }
+  return mkFlushProfile(
+    'off_peak',
+    HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX,
+    HORSE_DECISION_RECORDS_OFF_PEAK_BATCH_ROWS
+  );
 }
 
 /** Oldest rows, in memory, in arrival order; `headAt` is the next to send. */
@@ -227,6 +323,13 @@ let adoption: Promise<void> | null = null;
 let adoptAgainAt = 0;
 /** Bumped by the test reset so a disk call that finishes after it touches nothing. */
 let generation = 0;
+let primeTimePacingEnabled = true;
+let lastBatchDispatchedAt = 0;
+let oldestHeadWaitStartedAt = 0;
+
+export function isHorseDecisionRecordsPrimeTimePacingEnabled(): boolean {
+  return primeTimePacingEnabled;
+}
 
 function headRows(): number {
   return head.length - headAt;
@@ -272,7 +375,10 @@ export function horseDecisionRecordsTally(): Readonly<
 }
 
 /** Tests only: put the writer back to a fresh process. `spillDirectoryForTest` is where this test's spill lives. */
-export function resetHorseDecisionRecordsWriterForTest(spillDirectoryForTest?: string): void {
+export function resetHorseDecisionRecordsWriterForTest(
+  spillDirectoryForTest?: string,
+  options?: { primeTimePacing?: boolean }
+): void {
   for (const key of Object.keys(tally) as Array<keyof typeof tally>)
     if (key === 'lastError') tally.lastError = null;
     else tally[key] = 0;
@@ -302,6 +408,10 @@ export function resetHorseDecisionRecordsWriterForTest(spillDirectoryForTest?: s
   // A test that names no directory adopts nothing (it must not read another test's leftovers).
   adoption = spillDirectoryForTest === undefined ? Promise.resolve() : null;
   adoptAgainAt = 0;
+  primeTimePacingEnabled = options?.primeTimePacing === true;
+  lastBatchDispatchedAt = 0;
+  oldestHeadWaitStartedAt = 0;
+  cachedChicagoMinuteBucket = -1;
   generation += 1;
 }
 
@@ -441,10 +551,10 @@ function moveRows(): void {
   }
 }
 
-async function send(item: Held): Promise<number> {
+async function sendBatch(batch: Held[]): Promise<number> {
   const sentUnder = stall;
   const mine = generation;
-  const row = item.row;
+  const row = batch.length === 1 ? batch[0]!.row : batch.map((entry) => entry.row);
   try {
     const { error } = await bindToProcessRoot(() =>
       runInBackgroundDbLane('horse_decision_records', () =>
@@ -456,17 +566,21 @@ async function send(item: Held): Promise<number> {
     )();
     if (error) throw error;
     if (mine !== generation) return 0;
-    tally.handsWritten += 1;
-    for (const d of row.decisions)
-      if ('cut' in d) tally.decisionsCut += d.cut;
-      else tally.decisionsWritten += 1;
-    if (item.late) tally.handsWrittenLate += 1;
+    let totalDecisions = 0;
+    for (const item of batch) {
+      tally.handsWritten += 1;
+      for (const d of item.row.decisions)
+        if ('cut' in d) tally.decisionsCut += d.cut;
+        else tally.decisionsWritten += 1;
+      if (item.late) tally.handsWrittenLate += 1;
+      totalDecisions += item.row.decisions.length;
+    }
     // The database answered a write sent after the last rest step: the stall is over.
     if (sentUnder === stall) {
       restMs = 0;
       restUntil = 0;
     }
-    return row.decisions.length;
+    return batch.length === 1 ? totalDecisions : batch[0]!.row.decisions.length;
   } catch (error) {
     if (mine !== generation) return 0;
     try {
@@ -476,13 +590,24 @@ async function send(item: Held): Promise<number> {
       const timedOut = text.startsWith('timeout');
       if (timedOut) tally.writesTimedOut += 1;
       const answered = !timedOut && !text.startsWith('network');
-      if (answered) item.refusals += 1;
       // SQLSTATE class 22 (data exception) and 23 (integrity constraint): the database is answering and will never
-      // take this row. It is lost alone and nothing rests.
+      // take the offending row. On a multi-row batch, split back into single-row retries so valid siblings still land.
       const dataRefusal = /^refused:2[23]/.test(text);
-      if (dataRefusal || item.refusals >= HORSE_DECISION_RECORDS_REFUSALS_MAX)
-        noteLost('write_failed');
-      else putBack(item);
+      if (dataRefusal && batch.length > 1) {
+        for (let idx = batch.length - 1; idx >= 0; idx -= 1) {
+          const entry = batch[idx]!;
+          entry.singleRowRetry = true;
+          putBack(entry);
+        }
+      } else {
+        for (let idx = batch.length - 1; idx >= 0; idx -= 1) {
+          const entry = batch[idx]!;
+          if (answered) entry.refusals += 1;
+          if (dataRefusal || entry.refusals >= HORSE_DECISION_RECORDS_REFUSALS_MAX)
+            noteLost('write_failed');
+          else putBack(entry);
+        }
+      }
       if (!dataRefusal && sentUnder === stall) {
         // ONE STALL, ONE REST STEP: writes sent before this step and failing after it do not step again.
         stall += 1;
@@ -528,6 +653,7 @@ function pump(): void {
   try {
     for (;;) {
       if (headRows() === 0) {
+        oldestHeadWaitStartedAt = 0;
         moveRows();
         if (headRows() === 0) break;
       }
@@ -536,13 +662,19 @@ function pump(): void {
         arm(restUntil - now);
         break;
       }
-      // After a rest one write goes out alone; a backlog drains under its own lower ceiling.
+      const totalCapacity =
+        HORSE_DECISION_RECORDS_HOLD_MEMORY_MAX + HORSE_DECISION_RECORDS_SPILL_ROWS_MAX;
+      const profile = primeTimePacingEnabled
+        ? horseDecisionRecordsFlushProfile(now, totalCapacity > 0 ? heldRows() / totalCapacity : 0)
+        : null;
       const ceiling =
         restMs > 0
           ? 1
-          : draining
-            ? HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX
-            : HORSE_DECISION_RECORDS_IN_FLIGHT_MAX;
+          : !profile || (profile.window === 'off_peak' && !draining && headRows() <= 1)
+            ? draining
+              ? HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX
+              : HORSE_DECISION_RECORDS_IN_FLIGHT_MAX
+            : profile.maxInFlight;
       if (inFlight >= ceiling) break;
       if (now - minuteStartedAt >= 60_000) {
         minuteStartedAt = now;
@@ -552,14 +684,61 @@ function pump(): void {
         arm(minuteStartedAt + 60_000 - now);
         break;
       }
-      const item = takeOldest();
-      minuteRows += 1;
+      if (!profile) {
+        const item = takeOldest();
+        minuteRows += 1;
+        inFlight += 1;
+        item.sending = sendBatch([item]);
+        continue;
+      }
+      if (profile.minDispatchGapMs > 0 && lastBatchDispatchedAt > 0) {
+        const sinceLast = now - lastBatchDispatchedAt;
+        if (sinceLast < profile.minDispatchGapMs) {
+          arm(profile.minDispatchGapMs - sinceLast);
+          break;
+        }
+      }
+      const nextHead = head[headAt];
+      const forceSingle = restMs > 0 || nextHead?.singleRowRetry === true;
+      const maxBatch = forceSingle
+        ? 1
+        : Math.min(profile.batchMaxRows, HORSE_DECISION_RECORDS_PER_MINUTE_MAX - minuteRows);
+      if (
+        !forceSingle &&
+        profile.coalesceMs > 0 &&
+        headRows() < maxBatch &&
+        (spill?.rows ?? 0) === 0 &&
+        tail.length === 0
+      ) {
+        if (oldestHeadWaitStartedAt === 0) oldestHeadWaitStartedAt = now;
+        const waited = now - oldestHeadWaitStartedAt;
+        if (waited < profile.coalesceMs) {
+          arm(profile.coalesceMs - waited);
+          break;
+        }
+      }
+      const batch: Held[] = [];
+      while (batch.length < maxBatch && headRows() > 0) {
+        if (batch.length > 0 && head[headAt]?.singleRowRetry === true) break;
+        const item = takeOldest();
+        item.singleRowRetry = undefined;
+        batch.push(item);
+        if (forceSingle) break;
+      }
+      if (batch.length === 0) break;
+      oldestHeadWaitStartedAt = headRows() > 0 ? now : 0;
+      lastBatchDispatchedAt = now;
+      minuteRows += batch.length;
       inFlight += 1;
-      // Kept on the row (send never rejects): the hand save that offered it reads its own write's result.
-      item.sending = send(item);
+      const sending = sendBatch(batch);
+      for (const entry of batch) {
+        entry.sending = sending.then(() => entry.row.decisions.length);
+      }
     }
-    if (heldRows() === 0) draining = false;
-    else moveRows();
+    if (heldRows() === 0) {
+      draining = false;
+      oldestHeadWaitStartedAt = 0;
+    } else moveRows();
   } catch {
     /* the hold never throws into a hand save */
   }

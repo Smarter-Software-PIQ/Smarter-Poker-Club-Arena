@@ -492,7 +492,7 @@ describe('Phase 5 engine, bulkhead, cash departure/top-up, and cadence hardening
     walletsSvc.invalidateHorseTopUpClusterCache();
   });
 
-  it('CA-P5-4: bounds slow cash sit_out_eviction at DEPARTURE_DEAL_WAIT_MS with unconfirmed quarantine + detached teardown and stamps apply_arrival_sitout_intents', async () => {
+  it('CA-P5-4: dispatches classic cash sit_out_eviction atomicCashout immediately off-critical-path (0 ms) with unconfirmed quarantine + pendingEvictionSeatNumbers lock + tracked settlement and stamps apply_arrival_sitout_intents', async () => {
     const fixedNow = 1_766_448_200_000;
     vi.useFakeTimers({ now: fixedNow });
 
@@ -530,25 +530,16 @@ describe('Phase 5 engine, bulkhead, cash departure/top-up, and cadence hardening
     e.handController = null;
     const trackSpy = vi.spyOn(e, 'trackSettlementInFlight');
 
+    // Off-critical-path return in 0 ms (no timer advance required!) with quarantine, seat lock, and tracked settlement!
     let evictionReturned = false;
-    const evictPromise = e.evictExpiredSitOuts({ countOrbit: false }).then(() => {
+    await e.evictExpiredSitOuts({ countOrbit: false }).then(() => {
       evictionReturned = true;
     });
-    await vi.advanceTimersByTimeAsync(1_499);
-    expect(evictionReturned).toBe(false);
-
-    // At 1,500 ms (DEPARTURE_DEAL_WAIT_MS), evictExpiredSitOuts detaches, quarantines occSlow, and tracks settlement in flight!
-    await vi.advanceTimersByTimeAsync(2);
-    await evictPromise;
     expect(evictionReturned).toBe(true);
+    expect(Date.now()).toBe(fixedNow);
     expect(e.isCashoutOutcomeUnconfirmed(occSlow)).toBe(true);
+    expect(e.isSeatLockedByPendingEviction(1)).toBe(true);
     expect(trackSpy).toHaveBeenCalledTimes(1);
-    expect(e.hub.emitEvent).not.toHaveBeenCalled();
-
-    // When the detached atomicCashout finally commits at +3,500 ms, seat teardown + seat_left complete cleanly!
-    finishSlowCashout();
-    for (let i = 0; i < 6; i++) await Promise.resolve();
-    expect(e.isCashoutOutcomeUnconfirmed(occSlow)).toBe(false);
     expect(e.seatedPlayers.map((p: any) => p.user_id)).toEqual(['stayer']);
     expect(e.hub.emitEvent).toHaveBeenCalledWith(
       TABLE_ID,
@@ -559,6 +550,12 @@ describe('Phase 5 engine, bulkhead, cash departure/top-up, and cadence hardening
       })
     );
     expect(e.disconnectEngine.unregisterPlayer).toHaveBeenCalledWith(TABLE_ID, 'slow-evict');
+
+    // When the detached atomicCashout finally commits, quarantine and seat lock clear cleanly!
+    finishSlowCashout();
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    expect(e.isCashoutOutcomeUnconfirmed(occSlow)).toBe(false);
+    expect(e.isSeatLockedByPendingEviction(1)).toBe(false);
 
     const dealingSrc = readFileSync(
       resolve(REPO_ROOT, 'server/src/engine/ServerTableEngineDealing.ts'),

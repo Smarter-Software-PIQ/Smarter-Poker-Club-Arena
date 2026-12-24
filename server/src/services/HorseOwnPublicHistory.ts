@@ -65,9 +65,13 @@ export const HORSE_OWN_PUBLIC_HISTORY_TIMEOUT_MS = 5_000;
  * hands can ever leak. Failures are never cached.
  */
 export const HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_ENTRIES = 16_384;
-export const HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+export const HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_BYTES = 192 * 1024 * 1024;
+export const HORSE_OWN_PUBLIC_HISTORY_UNCHANGED_TTL_MS = 2 * 60 * 60_000;
 export const HORSE_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS = 15 * 60_000;
 export const HORSE_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS = 10 * 60_000;
+export const HORSE_OWN_PUBLIC_HISTORY_MAX_STALE_OWN_HANDS = 8;
+export const HORSE_OWN_PUBLIC_HISTORY_FAILURE_COOLDOWN_MS = 30_000;
+const FAILURE_COOLDOWN_MAX_ENTRIES = 4_096;
 
 interface CachedRawReadEntry {
   readonly payload: Buffer;
@@ -77,7 +81,7 @@ interface CachedRawReadEntry {
   /** The instant the database was asked (the read's p_before cutoff): what the window is "as of". */
   readonly readAtMs: number;
   readonly empty: boolean;
-  readonly expiresAtMs: number;
+  expiresAtMs: number;
   /** Own hands (this observer, same read key) committed since readAtMs (noteHorseOwnHandCommitted). */
   ownHandsSinceRead: number;
 }
@@ -105,6 +109,41 @@ let rawReadCacheBytes = 0;
 const keysByObserverId = new Map<string, Set<string>>();
 const inFlightRawReads = new Map<string, InFlightRawRead>();
 const inFlightKeysByObserverId = new Map<string, Set<string>>();
+const transientFailureCooldowns = new Map<
+  string,
+  { readonly reason: HorseHistoryLoadFailure; readonly expiresAtMs: number }
+>();
+
+function recordTransientFailureCooldown(
+  key: string,
+  reason: HorseHistoryLoadFailure,
+  nowMs: number
+): void {
+  if (reason !== 'provider_deadline' && reason !== 'provider_thrown') return;
+  transientFailureCooldowns.delete(key);
+  while (transientFailureCooldowns.size >= FAILURE_COOLDOWN_MAX_ENTRIES) {
+    const oldest = transientFailureCooldowns.keys().next().value;
+    if (oldest === undefined) break;
+    transientFailureCooldowns.delete(oldest);
+  }
+  transientFailureCooldowns.set(key, {
+    reason,
+    expiresAtMs: nowMs + HORSE_OWN_PUBLIC_HISTORY_FAILURE_COOLDOWN_MS,
+  });
+}
+
+function activeTransientFailureCooldown(
+  key: string,
+  nowMs: number
+): HorseHistoryLoadFailure | null {
+  const hit = transientFailureCooldowns.get(key);
+  if (!hit) return null;
+  if (nowMs >= hit.expiresAtMs) {
+    transientFailureCooldowns.delete(key);
+    return null;
+  }
+  return hit.reason;
+}
 
 function normalizeObserverKeyId(observerId: string): string {
   return observerId.trim().toLowerCase();
@@ -183,9 +222,15 @@ function storeRawReadEntry(
     evictRawReadEntry(oldestKey);
   }
   const empty = window.hands.length === 0;
+  if (ownHandsSinceStart >= HORSE_OWN_PUBLIC_HISTORY_MAX_STALE_OWN_HANDS) {
+    return;
+  }
   const ttlMs = empty
     ? HORSE_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS
-    : HORSE_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS;
+    : ownHandsSinceStart === 0
+      ? HORSE_OWN_PUBLIC_HISTORY_UNCHANGED_TTL_MS
+      : HORSE_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS;
+  transientFailureCooldowns.delete(key);
   rawReadCache.set(key, {
     payload,
     compressed,
@@ -206,7 +251,15 @@ function lookupRawReadEntry(
 ): { window: HorseOwnPublicHistoryWindow; entry: CachedRawReadEntry } | null {
   const entry = rawReadCache.get(key);
   if (!entry) return null;
-  if (cutoffMs >= entry.expiresAtMs) {
+  const effectiveExpiresAtMs = entry.empty
+    ? entry.expiresAtMs
+    : entry.ownHandsSinceRead === 0
+      ? entry.fetchedAtMs + HORSE_OWN_PUBLIC_HISTORY_UNCHANGED_TTL_MS
+      : entry.fetchedAtMs + HORSE_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS;
+  if (
+    cutoffMs >= effectiveExpiresAtMs ||
+    entry.ownHandsSinceRead >= HORSE_OWN_PUBLIC_HISTORY_MAX_STALE_OWN_HANDS
+  ) {
     evictRawReadEntry(key);
     return null;
   }
@@ -251,7 +304,14 @@ export function noteHorseOwnHandCommitted(context: HorseObserverReadContext): vo
     const entry = rawReadCache.get(key);
     if (entry) {
       entry.ownHandsSinceRead++;
-      if (ownPublicHistoryIsAsOfItsReadOn()) evictRawReadEntry(key);
+      if (
+        ownPublicHistoryIsAsOfItsReadOn() ||
+        entry.ownHandsSinceRead >= HORSE_OWN_PUBLIC_HISTORY_MAX_STALE_OWN_HANDS
+      ) {
+        evictRawReadEntry(key);
+      } else if (!entry.empty && entry.ownHandsSinceRead === 1) {
+        entry.expiresAtMs = entry.fetchedAtMs + HORSE_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS;
+      }
     }
     const flight = inFlightRawReads.get(key);
     if (flight) flight.ownHandsSinceStart++;
@@ -277,7 +337,11 @@ export function noteHorseOwnObserverHandCommitted(observerId: string): void {
         const entry = rawReadCache.get(key);
         if (!entry) continue;
         entry.ownHandsSinceRead++;
-        if (dropNow) evictRawReadEntry(key);
+        if (dropNow || entry.ownHandsSinceRead >= HORSE_OWN_PUBLIC_HISTORY_MAX_STALE_OWN_HANDS) {
+          evictRawReadEntry(key);
+        } else if (!entry.empty && entry.ownHandsSinceRead === 1) {
+          entry.expiresAtMs = entry.fetchedAtMs + HORSE_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS;
+        }
       }
     }
     const flightKeys = inFlightKeysByObserverId.get(normalized);
@@ -326,6 +390,7 @@ export function resetHorseOwnPublicHistoryReadCache(): void {
   rawReadCacheBytes = 0;
   inFlightRawReads.clear();
   inFlightKeysByObserverId.clear();
+  transientFailureCooldowns.clear();
 }
 
 /** Read-only cache statistics for observability and unit tests. */
@@ -580,6 +645,13 @@ const readHorseOwnPublicHistoryAtRoot = bindToProcessRoot(
     }
 
     const existing = inFlightRawReads.get(baseKey);
+    if (!existing) {
+      const cooldownReason = activeTransientFailureCooldown(baseKey, cutoffMs);
+      if (cooldownReason !== null) {
+        failed(cooldownReason);
+        return null;
+      }
+    }
     let flight: InFlightRawRead;
     let joined = false;
     if (
@@ -626,6 +698,9 @@ const readHorseOwnPublicHistoryAtRoot = bindToProcessRoot(
 
     const outcome = await flight.promise;
     if (outcome.status === 'failed') {
+      if (!joined) {
+        recordTransientFailureCooldown(baseKey, outcome.reason, cutoffMs);
+      }
       failed(outcome.reason);
       return null;
     }
