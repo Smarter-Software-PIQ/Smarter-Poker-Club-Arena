@@ -26,6 +26,10 @@ Then the test: does the platform's row of that game and format predict the playe
 - `HorseMind.bandFor`: one new branch behind the option, reached only under the own-row gate.
 - Declaration, consumer file, register migration, authority file, law (16 tests), receipts `thin_view_band_read` and `thin_view_band_read_moved`.
 
+## The daily read
+
+`scripts/ops/horse-opponent-memory-by-game.mjs`: a game with no lifetime profile (PLO6) stores no platform count, so its "thin against the platform" cell printed `0.00% REPORTED`, which read as "nothing thin". It now prints `not measurable KNOWN GAP` and never changes the verdict (test `tests/unit/theOpponentMemoryByGameRead.test.ts`).
+
 ## Not changed
 
 Omaha, PLO6, fold to aggression, any gate of an own row that holds 8+ hands. Chip value: not measured; the grade's chip bar is a no-harm bar.

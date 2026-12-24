@@ -28,7 +28,9 @@
  *                    Measured: Hold'em cash 38% to 43%, Hold'em tournaments 60% to 76%, PLO4 cash 39% to 41%. It is
  *                    the measured gap that horseHoldsOneMemoryOfAnOpponent and the shared-read consumers close:
  *                    REPORTED, and judged only with --max-thin <share> (over it -> ACT; proposed 0.10 once the
- *                    one-memory option is on).
+ *                    one-memory option is on). A game family with no lifetime profile stores no platform count:
+ *                    it reads "not measurable KNOWN GAP" and never changes the verdict (it printed 0.00% before
+ *                    2026-12-24, which read as "nothing thin").
  *   The pending share (`om.h` = -2: the decision ran before the view's own history window had loaded) is printed
  *   for each game and not judged: an empty read is what it costs, and G1 judges that.
  * A game with fewer than --min decisions since the boot reads TOO FEW and does not change the verdict.
@@ -151,7 +153,15 @@ export function judgeGame(row, { min = 500, maxThin = null } = {}) {
       name: `view under ${THIN_HELD_HANDS} hands, platform ${PLATFORM_KNOWN_HANDS} or more`,
       n: c.thinReads,
       of: c.reads,
-      state: maxThin === null ? 'REPORTED' : thinRate > maxThin ? 'ACT' : 'PASS',
+      // A game with no lifetime profile stores no platform count, so "thin against the platform" cannot be
+      // measured there: it reads KNOWN GAP, never 0% (memread28, 2026-12-24: PLO6 printed 0.00% REPORTED).
+      state: knownGap
+        ? 'KNOWN GAP'
+        : maxThin === null
+          ? 'REPORTED'
+          : thinRate > maxThin
+            ? 'ACT'
+            : 'PASS',
     },
   ];
   return { ...c, name, state: worst(checks.map((k) => k.state)), checks };
@@ -192,7 +202,7 @@ export function formatText(j, { sinceMs, untilMs }) {
     }
     const st = (id) => g.checks.find((k) => k.id === id).state;
     lines.push(
-      `| ${g.name} | ${g.decisions} | ${g.heldP25} / ${g.heldP50} / ${g.heldP75} | ${pct(g.emptyRead, g.withOpponent)} ${st('G1')} | ${pct(g.noView, g.decisions)} ${st('G2')} | ${pct(g.noCount, g.decisions)} ${st('G3')} | ${pct(g.noPlatform, g.withOpponent)} ${st('G5')} | ${pct(g.thinReads, g.reads)} ${st('G6')} | ${pct(g.pending, g.decisions)} | ${g.state}${st('G4') === 'ACT' ? ' (G4: nothing held)' : ''} |`
+      `| ${g.name} | ${g.decisions} | ${g.heldP25} / ${g.heldP50} / ${g.heldP75} | ${pct(g.emptyRead, g.withOpponent)} ${st('G1')} | ${pct(g.noView, g.decisions)} ${st('G2')} | ${pct(g.noCount, g.decisions)} ${st('G3')} | ${pct(g.noPlatform, g.withOpponent)} ${st('G5')} | ${st('G6') === 'KNOWN GAP' ? 'not measurable' : pct(g.thinReads, g.reads)} ${st('G6')} | ${pct(g.pending, g.decisions)} | ${g.state}${st('G4') === 'ACT' ? ' (G4: nothing held)' : ''} |`
     );
   }
   lines.push('', `VERDICT=${j.verdict}`);
