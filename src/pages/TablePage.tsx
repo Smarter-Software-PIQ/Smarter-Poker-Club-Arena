@@ -9034,7 +9034,7 @@ function LiveTablePage({
     tournamentDockSnapshot?.tournamentId === tableState.tournamentId
       ? tournamentDockSnapshot
       : null;
-  const boundaryBreakActive = Boolean(
+  const breakActive = Boolean(
     tournamentBreak.active ||
     dockForBoundaryBanner?.isBreak === true ||
     maintenanceBreak.active ||
@@ -9049,7 +9049,7 @@ function LiveTablePage({
       tableState.handForHand
     ),
     pauseOwners: tableState.pauseOwners,
-    breakActive: boundaryBreakActive,
+    breakActive,
   });
   const boundaryHoldSlotCategory: TopBannerCategory =
     holdBanner?.kind === 'hand_for_hand' ? 'tournament-status' : 'maintenance-break';
