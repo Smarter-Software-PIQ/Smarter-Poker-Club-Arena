@@ -65,7 +65,7 @@ REVIEWED_EVENT_READERS = {
 # functions' privileges by name. Only the catalog-edit match is waived; defining,
 # altering or dropping any of them, or delivery DDL, still fails.
 REVIEWED_CALLERS = {
-    # The retry asks fn_ca_signup_bonus again after an engine break; executed by
+    # The app open asks fn_ca_signup_bonus again after an engine break; executed by
     # scripts/ci/test-signup-chips-survive-a-freeze.py.
     '20261224141647_signup_chips_survive_a_freeze_and_referral_funnel_hardening.sql',
 }
