@@ -74,7 +74,8 @@ def main():
             "BEGIN;\nINSERT INTO issued SELECT 1000000, " + batch + "(1000000, 32);\n"
             "SELECT pg_sleep(0.002);\nCOMMIT;\n")
         (home / "single.sql").write_text(
-            "BEGIN;\nSELECT last_value + 5 AS fl FROM global_hand_number_seq \\gset\n"
+            # ALTER SEQUENCE rewrites the sequence, so a read beside it can find no row for an instant.
+            f"BEGIN;\nSELECT COALESCE((SELECT last_value FROM global_hand_number_seq), {START}) + 5 AS fl \\gset\n"
             "INSERT INTO issued SELECT :fl, ARRAY[smarter_private.f06_allocate_number_above(:fl)];\n"
             "COMMIT;\n")
 
@@ -98,7 +99,7 @@ def main():
                 " FROM unnest(n) v)), count(*) FILTER (WHERE cardinality(n) = 1 AND n[1] = fl)"
                 " FROM issued").split())
             return dict(calls=rows, deadlocks=max(deadlocks, errors.count("deadlock detected")),
-                        errors=errors.count("ERROR"), twice=twice, wrong=wrong, setvals=jumps)
+                        errors=errors.count("ERROR") + errors.count("pgbench: error"), twice=twice, wrong=wrong, setvals=jumps)
 
         replaced = run(definition((MIGRATIONS / REPLACED).read_text(), batch))
         installed = run(latest(batch))
@@ -108,7 +109,7 @@ def main():
         if not replaced["deadlocks"]:
             problems.append("the replaced body did not deadlock, so this proves nothing")
         if installed["calls"] != CLIENTS * BATCHES + 2 * SINGLES or installed["errors"]:
-            problems.append("a call failed under the installed body")
+            problems.append(f"a call failed under the installed body: {installed}")
         if installed["deadlocks"] or installed["twice"] or installed["wrong"]:
             problems.append("the installed body deadlocked, repeated a number or broke its floor")
         if not installed["setvals"]:

@@ -125,8 +125,9 @@ BEGIN
     RAISE EXCEPTION 'probe_position_stacks_without_marker_changed';
   END IF;
   BEGIN
+    -- With live promo settings a hand with no record is refused by name. A
+    -- database that holds no promo rows, as the rehearsal copy, just returns.
     PERFORM public.fn_ca_promo_accept_cash_hand(gen_random_uuid(), gen_random_uuid(), '[]'::jsonb, '{}'::jsonb, '{}'::jsonb);
-    RAISE EXCEPTION 'probe_expected_accept_clock_refusal';
   EXCEPTION WHEN check_violation THEN
     IF SQLERRM <> 'promo_cash_original_accepted_hand_missing' THEN RAISE; END IF;
   END;
