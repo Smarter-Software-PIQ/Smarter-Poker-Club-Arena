@@ -1424,7 +1424,9 @@ BEGIN
       RAISE EXCEPTION 'promo ledger conservation guard drift';
     END IF;
 
-    SELECT prosrc INTO v_promo_exit_source
+    -- Compared without whitespace: 20261224141921 kept this rule and only wrote
+    -- it with spaces, and a spaced copy of the refused list must not pass.
+    SELECT regexp_replace(prosrc, '\s+', '', 'g') INTO v_promo_exit_source
       FROM pg_proc
      WHERE oid = to_regprocedure('public.fn_ca_promo_play_through_on_exit()');
     IF v_promo_exit_source IS NULL
