@@ -154,7 +154,7 @@ export interface OwnerUpcomingPayoutRow {
 
 export interface OwnerEligibleFourPlusCandidate {
   userId: string;
-  username: string;
+  playerName: string;
   verifiedReferrals: number;
   totalReferrals: number;
   activeReferralsWithTxs: number;
@@ -534,7 +534,7 @@ export async function getClubReferralOwnerOverview(
       })),
       eligibleFourPlusCandidates: rawCandidates.map((c: Record<string, unknown>) => ({
         userId: String(c.user_id ?? ''),
-        username: String(c.username ?? 'Player'),
+        playerName: String(c.username ?? 'Player'),
         verifiedReferrals: Math.trunc(toNumber(c.verified_referrals)),
         totalReferrals: Math.trunc(toNumber(c.total_referrals)),
         activeReferralsWithTxs: Math.trunc(toNumber(c.active_referrals_with_txs)),

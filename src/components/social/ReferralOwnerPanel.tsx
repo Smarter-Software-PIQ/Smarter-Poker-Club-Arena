@@ -174,7 +174,7 @@ export function ReferralOwnerPanel({ clubId, onApproved }: ReferralOwnerPanelPro
               <li key={cand.userId} className="rfc__ref-item">
                 <div className="rfc__ref-top">
                   <span className="rfc__ref-name">
-                    {cand.username}
+                    {cand.playerName}
                     <span className="rfc__badge rfc__badge--ok">
                       {cand.verifiedReferrals}/{cand.totalReferrals} Verified
                     </span>
