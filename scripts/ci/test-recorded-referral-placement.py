@@ -48,6 +48,8 @@ VIP_SIGNUP_SUCCESSORS = [
     '20261221163822_bankroll_challenge_vip_promo_1500_and_bubbaflex.sql',
     '20261222170143_a_routine_promo_record_or_a_horse_pair_is_not_chip_dumping.sql',
     '20261223203314_december_free_25_signup_chips_plus_vip_25_chips.sql',
+    # 2026-12-24: only the ledger note of the free December grant changes.
+    '20261224162943_free_december_signup_chips_say_what_they_are.sql',
 ]
 # 2026-12-22: the join reads the referrer saved on the account at signup.
 SIGNUP_RECORD = MIG / '20261222073807_a_join_reads_the_referrer_saved_at_signup.sql'
@@ -60,6 +62,14 @@ REVIEWED_EVENT_READERS = {
     # The device-receipt mint allowlist and the outbox claim; proven by
     # scripts/ci/test-push-receipt.py. No notification or outbox row is written.
     '20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql',
+}
+# Reviewed migrations that CALL one of the functions below and read their own
+# functions' privileges by name. Only the catalog-edit match is waived; defining,
+# altering or dropping any of them, or delivery DDL, still fails.
+REVIEWED_CALLERS = {
+    # The app open asks fn_ca_signup_bonus again after an engine break; executed by
+    # scripts/ci/test-signup-chips-survive-a-freeze.py.
+    '20261224141647_signup_chips_survive_a_freeze_and_referral_funnel_hardening.sql',
 }
 NOTIFICATION_FUNCTIONS = (
     'club_invite_join_notification_recipient', 'club_invite_join_upline_recipients',
@@ -305,7 +315,7 @@ def notification_writer_coverage():
         source = re.sub(r'--[^\n]*', '', path.read_text())
         catalog_edit = re.search(r'\bEXECUTE\b', source, re.I) and re.search(
             r'pg_get_functiondef|regprocedure|to_regproc', source, re.I) and any(
-            re.search(r'\b' + re.escape(name) + r'\b', source, re.I) for name in NOTIFICATION_FUNCTIONS)
+            re.search(r'\b' + re.escape(name) + r'\b', source, re.I) for name in NOTIFICATION_FUNCTIONS) and path.name not in REVIEWED_CALLERS
         event_producer = re.search(r"['\"]club_invite_joined['\"]", source, re.I) and path.name not in REVIEWED_EVENT_READERS
         delivery_ddl = table_ddl.search(source) or trigger_ddl.search(source) or index_ddl.search(source)
         if (definition.search(source) or catalog_edit or event_producer or delivery_ddl) and path.name not in covered:
@@ -1645,3 +1655,9 @@ subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-miles
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-midway-referral-verdict.py')], check=True)
 # 2026-12-22: the Diamond referral reward waits for a verified member and is paid.
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-reward-settlement.py')], check=True)
+# 2026-12-24: signup chips an engine break refused are paid afterwards, once.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-signup-chips-survive-a-freeze.py')], check=True)
+# 2026-12-24: a club owner earns no referral rake, and referral notices arrive.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-owners-earn-no-referral-rake.py')], check=True)
+# 2026-12-24: an owner approves at any percentage, can undo it, and sees growth.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-agent-approval-and-club-growth.py')], check=True)

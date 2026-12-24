@@ -359,6 +359,9 @@ export function categoriseNotification(
     t === 'cashier' ||
     t === 'bonus' ||
     t.startsWith('rakeback') ||
+    t.startsWith('referral_rakeback') ||
+    t === 'referral_verify_to_be_paid' ||
+    t === 'referral_treasury_shortfall' ||
     t.startsWith('cashout') ||
     t.startsWith('credit_') ||
     t.startsWith('diamond')
@@ -396,6 +399,8 @@ export function categoriseNotification(
   }
 
   if (
+    t.startsWith('referral_') ||
+    t.startsWith('agent_upgrade') ||
     t.startsWith('friend') ||
     t === 'member_joined' ||
     t === 'new_follow' ||

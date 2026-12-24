@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DESIGNED_RETURN, designedReturn } from '../../src/utils/diamondDesignedReturn';
+import { designedReturn } from '../../src/utils/diamondDesignedReturn';
 
 describe('designedReturn', () => {
-  it('is the house 80 percent for the games without their own table', () => {
-    expect(DESIGNED_RETURN).toBe(0.8);
-    expect(designedReturn('mines', [{ spec_rtp: 0.5, activated_at: '2026-09-01' }])).toBe(0.8);
+  it('is no figure at all for the games without their own table', () => {
+    // The operator page ships in the public files: it may hold no return of its own.
+    expect(designedReturn('mines', [{ spec_rtp: 0.5, activated_at: '2026-09-01' }])).toBeNull();
   });
 
   it('reads the Plinko table activated last, and skips one not yet live', () => {
@@ -18,9 +18,9 @@ describe('designedReturn', () => {
     ).toBe(0.78);
   });
 
-  it('falls back to the house figure when no Plinko table states one', () => {
-    expect(designedReturn('plinko', [{ spec_rtp: null, activated_at: '2026-09-20' }])).toBe(0.8);
-    expect(designedReturn('plinko', [])).toBe(0.8);
+  it('states none when no Plinko table does', () => {
+    expect(designedReturn('plinko', [{ spec_rtp: null, activated_at: '2026-09-20' }])).toBeNull();
+    expect(designedReturn('plinko', [])).toBeNull();
   });
 });
 
@@ -30,7 +30,7 @@ describe('the operator console prints what each game paid back', () => {
   it('per window, and over the life of the game, next to what it is built to pay', () => {
     expect(page).toContain('{pct(w.realized_rtp)}');
     expect(page).toContain('value={pct(metrics?.realized_rtp_lifetime)}');
-    expect(page).toContain('Built To Pay ${pct(designedReturn(game, metrics?.tables))}');
+    expect(page).toContain('Built To Pay ${pct(designed)}');
     expect(page).not.toContain('>Chips Paid</span>');
     // Crash has no one figure: its return depends on the target, and the page says so.
     expect(page).toContain("? 'Return Depends On Cash-Out Target'");
