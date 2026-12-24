@@ -1,3 +1,4 @@
+import type { TrendPoint } from '../../utils/leaderboardTrend';
 import React from 'react';
 
 export function TrophyCrestIcon({ className = '' }: { className?: string }) {
@@ -347,7 +348,7 @@ export function RankShield({
   );
 }
 
-const SPARKLINE_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 function smoothSvgPath(pts: { x: number; y: number }[]): string {
   if (pts.length < 2) return '';
@@ -366,51 +367,58 @@ function smoothSvgPath(pts: { x: number; y: number }[]): string {
   return d;
 }
 
+/**
+ * The player's own last seven days. `points` are real running totals; without
+ * them the grid stays empty and the card says so. It never draws a guess.
+ */
 export function StandingSparkline({
-  value,
-  change,
+  dates,
+  points,
   formattedValue,
-  periodTag,
+  note,
 }: {
-  value: number | null;
-  change: number | null;
+  /** The seven UTC dates on the axis, oldest first. */
+  dates: string[];
+  points: TrendPoint[] | null;
   formattedValue: string;
-  periodTag: string;
+  /** What stands beside the figure: the window, or why there is no line. */
+  note: string;
 }) {
-  const points = React.useMemo(() => {
-    const v = value ?? 0;
-    const trend = v > 0 ? 1 : v < 0 ? -1 : change && change > 0 ? 0.5 : 0;
-    const shape =
-      trend > 0
-        ? [0.14, 0.34, 0.24, 0.42, 0.72, 0.56, 0.92]
-        : trend < 0
-          ? [0.84, 0.66, 0.74, 0.52, 0.4, 0.34, 0.16]
-          : [0.46, 0.5, 0.48, 0.52, 0.49, 0.51, 0.5];
+  const plotted = React.useMemo(() => {
     const width = 168;
-    const height = 56;
     const padX = 10;
-    const padY = 8;
-    const stepX = (width - padX * 2) / (shape.length - 1);
-    return shape.map((ratio, idx) => ({
-      x: Math.round(padX + idx * stepX),
-      y: Math.round(height - padY - ratio * (height - padY * 2)),
-    }));
-  }, [value, change]);
+    const stepX = (width - padX * 2) / Math.max(1, dates.length - 1);
+    const values = (points || []).map((point) => point.value);
+    // Zero is always on the scale, so a small loss never looks like a collapse.
+    const low = Math.min(0, ...values);
+    const high = Math.max(0, ...values);
+    return dates.map((date, idx) => {
+      const value = points?.find((point) => point.date === date)?.value;
+      const ratio = value == null ? null : high === low ? 0.5 : (value - low) / (high - low);
+      return {
+        date,
+        x: Math.round(padX + idx * stepX),
+        y: ratio == null ? null : Math.round(48 - ratio * 40),
+      };
+    });
+  }, [dates, points]);
 
-  const linePath = smoothSvgPath(points);
-  const areaPath = `${linePath} L${points[points.length - 1].x} 56 L${points[0].x} 56 Z`;
-  const isPositive = (value ?? 0) >= 0;
+  const line = plotted.filter((pt): pt is { date: string; x: number; y: number } => pt.y != null);
+  const linePath = smoothSvgPath(line);
+  const areaPath =
+    line.length > 1 ? `${linePath} L${line[line.length - 1].x} 56 L${line[0].x} 56 Z` : '';
+  const latest = points?.[points.length - 1]?.value ?? 0;
 
   return (
-    <div className="lb-sparkline-box" aria-label="Performance Trend">
+    <div className="lb-sparkline-box" role="group" aria-label="Your Last Seven Days">
       <div className="lb-sparkline-head">
-        <strong className={`lb-sparkline-delta ${isPositive ? 'positive' : 'negative'}`}>
+        <strong className={`lb-sparkline-delta ${latest >= 0 ? 'positive' : 'negative'}`}>
           {formattedValue}
         </strong>
         <span className="lb-sparkline-dot-sep" aria-hidden="true">
           ·
         </span>
-        <span className="lb-sparkline-period">{periodTag}</span>
+        <span className="lb-sparkline-period">{note}</span>
       </div>
       <svg
         className="lb-sparkline-svg"
@@ -428,34 +436,29 @@ export function StandingSparkline({
         <line x1="6" y1="26" x2="162" y2="26" className="lb-spark-grid" />
         <line x1="6" y1="40" x2="162" y2="40" className="lb-spark-grid" />
         <line x1="6" y1="54" x2="162" y2="54" className="lb-spark-grid" />
-        {points.map((pt, idx) => (
-          <line
-            key={`v-${SPARKLINE_DAYS[idx]}`}
-            x1={pt.x}
-            y1="8"
-            x2={pt.x}
-            y2="54"
-            className="lb-spark-grid"
-          />
+        {plotted.map((pt) => (
+          <line key={`v-${pt.date}`} x1={pt.x} y1="8" x2={pt.x} y2="54" className="lb-spark-grid" />
         ))}
-        <path d={areaPath} fill="url(#lb-spark-area)" />
-        <path d={linePath} className="lb-spark-glow" />
-        <path d={linePath} className="lb-spark-line" />
-        {points.map((pt, idx) => (
+        {line.length > 1 && (
+          <>
+            <path d={areaPath} fill="url(#lb-spark-area)" />
+            <path d={linePath} className="lb-spark-glow" />
+            <path d={linePath} className="lb-spark-line" />
+          </>
+        )}
+        {line.map((pt, idx) => (
           <circle
-            key={SPARKLINE_DAYS[idx]}
+            key={pt.date}
             cx={pt.x}
             cy={pt.y}
-            r={idx === points.length - 1 ? 3.2 : 2.3}
-            className={
-              idx === points.length - 1 ? 'lb-spark-dot lb-spark-dot--end' : 'lb-spark-dot'
-            }
+            r={idx === line.length - 1 ? 3.2 : 2.3}
+            className={idx === line.length - 1 ? 'lb-spark-dot lb-spark-dot--end' : 'lb-spark-dot'}
           />
         ))}
       </svg>
       <div className="lb-sparkline-days" aria-hidden="true">
-        {SPARKLINE_DAYS.map((day) => (
-          <span key={day}>{day}</span>
+        {dates.map((date) => (
+          <span key={date}>{WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]}</span>
         ))}
       </div>
     </div>
