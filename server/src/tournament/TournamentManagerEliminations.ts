@@ -35,7 +35,7 @@ import {
 } from '../config/mysteryChestSpec.js';
 import { MYSTERY_BOUNTY_REVEAL_DELAY_MS, formatBountyTier } from '../config/mysteryBountySpec.js';
 import { buildRecipientClaims } from './mysteryBountyDraw.js';
-import { noteTournamentKnockoutCollected } from '../services/TournamentBrainContext.js';
+import { noteTournamentKnockoutCollected } from '../services/TournamentSettledKnockoutHeads.js';
 import { buildPrizeLadder, prizeRankOf } from './mysteryPrizeLadder.js';
 import {
   acceptedZeroStackSettlement,

@@ -33,10 +33,8 @@ import {
 import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
 import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
-import {
-  getTournamentBrainContextSnapshot,
-  noteSettledTournamentKnockout,
-} from '../services/TournamentBrainContext.js';
+import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import { noteSettledTournamentKnockout } from '../services/TournamentSettledKnockoutHeads.js';
 import { attributeKnockout } from '../tournament/knockoutAttribution.js';
 /**
  * ServerTableEngine, layer 6/8 — the HAND_COMPLETE settlement pipeline and post-hand tasks.

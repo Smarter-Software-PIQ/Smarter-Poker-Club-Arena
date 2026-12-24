@@ -83,10 +83,8 @@ import {
 import { noteValueSizeBandWager } from './HorseRiverValueAudit.js';
 import { tournamentShoveDiscipline } from './HorseTournamentShoveDiscipline.js';
 import { shortAllInCallFloor } from './HorseShortAllInCallFloor.js';
-import {
-  getTournamentBrainContextSnapshot,
-  headsAfterSettledKnockouts,
-} from '../services/TournamentBrainContext.js';
+import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import { headsAfterSettledKnockouts } from '../services/TournamentSettledKnockoutHeads.js';
 import {
   buildTournamentMState,
   TOURNAMENT_CONTEXT_INCOMPLETE,

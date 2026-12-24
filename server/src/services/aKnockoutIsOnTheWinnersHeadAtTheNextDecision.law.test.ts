@@ -9,6 +9,12 @@
  * Pinned: the split is the ledger's own; the snapshot carries the raised head from the moment the hand settles and
  * drops it only when a ledger read that STARTED after the collection is published; off, a decision's state is the
  * same object; on, only the heads differ; and the settlement, the collection and the turn are wired to it.
+ *
+ * 2026-12-24 (worker fix28): the store is its own module, TournamentSettledKnockoutHeads.ts. It was first written
+ * inside TournamentBrainContext.ts, graded source of an option that is on, and took the event's unit from that
+ * file's tournament read, so the fix could not merge without making that option's evidence stale. Pinned since: the
+ * context file holds no line of it, and the unit a head is split at is the one the tournament manager read from the
+ * event's club row (the ledger's own rule), said at every write of that row, with "not read" a named value.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -64,7 +70,11 @@ vi.mock('./supabase.js', () => ({
 }));
 vi.mock('./errorReporter.js', () => ({ reportError: vi.fn(), describeError: String }));
 
-const ctx = await import('./TournamentBrainContext.js');
+const brain = await import('./TournamentBrainContext.js');
+const store = await import('./TournamentSettledKnockoutHeads.js');
+const ctx = { ...brain, ...store };
+const { DIAMOND_UNIT_CENTS, UNIT_CENTS_ASSET_NOT_READ, tournamentUnitCents } =
+  await import('../tournament/tournamentUnit.js');
 const {
   progressiveHeadShares,
   pendingKnockoutFrom,
@@ -148,6 +158,7 @@ describe('the heads a decision can read from the moment the hand settles', () =>
   beforeEach(() => {
     vi.useFakeTimers({ now: 1_000_000 });
     ctx.__clearTournamentBrainCache();
+    ctx.__clearSettledKnockoutHeads();
     h.heads = { x: 10, a: 10, b: 10 };
     h.tournament = {
       format_contract: 'mtt-v1',
@@ -213,6 +224,108 @@ describe('the heads a decision can read from the moment the hand settles', () =>
       claims: [{ userId: 'a', weight: 1 }],
     });
     expect(ctx.headsAfterSettledKnockouts(T)).toBeNull();
+  });
+});
+
+describe('the unit a head is split at is the one the tournament manager read', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    ctx.__clearTournamentBrainCache();
+    ctx.__clearSettledKnockoutHeads();
+    // A head of 3.00: half is 1.50, which a whole-unit event cannot pay.
+    h.heads = { x: 3, a: 10 };
+    h.tournament = {
+      format_contract: 'mtt-v1',
+      tournament_type: 'MTT',
+      status: 'RUNNING',
+      game_type: 'NLH',
+      variant: 'freezeout',
+      max_players: 100,
+      table_size: 6,
+      payout_structure: [{ place: 1, percentage: 100 }],
+      prize_pool: 100,
+      bounty_pool: 100,
+      is_pko: true,
+      is_bounty: true,
+      is_mystery_bounty: false,
+      blind_structure: [
+        { level: 1, smallBlind: 50, bigBlind: 100, ante: 100, durationMinutes: 10 },
+      ],
+      current_level: 0,
+      // The context's own joined club row says Diamonds. The store must not read it: one reader of the unit.
+      payout_club: { asset: 'diamonds', is_platform: true, union_id: null },
+    };
+  });
+  afterEach(() => vi.useRealTimers());
+  const knockOut = async () => {
+    ctx.refreshTournamentBrainContext(T);
+    await settle();
+    ctx.noteSettledTournamentKnockout(T, {
+      handId: 'h1',
+      eliminatedUserId: 'x',
+      claims: [{ userId: 'a', weight: 1 }],
+    });
+    return ctx.headsAfterSettledKnockouts(T)?.a;
+  };
+
+  it('the manager\u2019s unit floors the cash half, as the ledger does', async () => {
+    const unit = tournamentUnitCents({ asset: 'diamonds', is_platform: true, union_id: null });
+    expect(unit).toBe(DIAMOND_UNIT_CENTS);
+    ctx.noteTournamentEventUnit(T, unit);
+    expect(ctx.settledKnockoutUnitCents(T)).toBe(100);
+    // 300 collected: cash floor(150) to the unit = 100, 200 onto the head.
+    expect(await knockOut()).toBe(1200);
+  });
+  it('a chip event: the cent', async () => {
+    ctx.noteTournamentEventUnit(T, tournamentUnitCents(null));
+    expect(await knockOut()).toBe(1150);
+  });
+  it('not read is the named admission, and a failed read forgets the older one', async () => {
+    expect(ctx.settledKnockoutUnitCents(T)).toBe(UNIT_CENTS_ASSET_NOT_READ);
+    ctx.noteTournamentEventUnit(T, 100);
+    ctx.noteTournamentEventUnit(T, null);
+    expect(ctx.settledKnockoutUnitCents(T)).toBe(UNIT_CENTS_ASSET_NOT_READ);
+    expect(await knockOut()).toBe(1000 + 300 - Math.floor(150 / UNIT_CENTS_ASSET_NOT_READ));
+  });
+  it('one event\u2019s unit is not another\u2019s', () => {
+    ctx.noteTournamentEventUnit('other', 100);
+    expect(ctx.settledKnockoutUnitCents(T)).toBe(UNIT_CENTS_ASSET_NOT_READ);
+  });
+});
+
+describe('where the store lives and who says the unit', () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  it('the context file holds no line of the store (it is graded source of an option that is on)', () => {
+    const context = read('./TournamentBrainContext.ts');
+    for (const word of [
+      'PendingKnockout',
+      'SettledKnockout',
+      'noteSettledTournamentKnockout',
+      'noteTournamentKnockoutCollected',
+      'headsAfterSettledKnockouts',
+      'tournamentUnitCents',
+    ])
+      expect(context.includes(word), word).toBe(false);
+  });
+  it('the store reads the context only through its public functions and never a club row', () => {
+    const src = read('./TournamentSettledKnockoutHeads.ts');
+    const imports = [...src.matchAll(/^import[\s\S]*?from '([^']+)';/gm)].map((m) => m[1]).sort();
+    expect(imports).toEqual([
+      '../tournament/tournamentUnit.js',
+      './TournamentBrainContext.js',
+      './TournamentPendingKnockouts.js',
+    ]);
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(code).not.toMatch(/payout_club|tournamentUnitCents\(|supabase/);
+  });
+  it('the manager says the unit at every write of its club row', () => {
+    const manager = read('../tournament/TournamentManagerBase.ts');
+    const writes = [...manager.matchAll(/^\s*this\.tournamentClub = [^\n]*\n([^\n]*)\n/gm)];
+    expect(writes.length).toBeGreaterThanOrEqual(3);
+    for (const w of writes) expect(w[1].trim(), w[0]).toBe('this.publishTournamentUnit();');
+    expect(manager).toMatch(
+      /private publishTournamentUnit\(\): void \{\s*noteTournamentEventUnit\(this\.tournamentId, this\.tournamentUnit\(\)\);\s*\}/
+    );
   });
 });
 

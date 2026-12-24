@@ -237,6 +237,7 @@ import {
   peekTournamentBrainContext,
   refreshTournamentBrainContextAfterClockCommit,
 } from '../services/TournamentBrainContext.js';
+import { noteTournamentEventUnit } from '../services/TournamentSettledKnockoutHeads.js';
 import { tournamentLeaseMonotonicNow } from '../services/tournamentLease.js';
 import { registerTournamentManagerFenceHandler } from '../services/supabase/tournamentManagerFence.js';
 import {
@@ -6206,6 +6207,7 @@ export abstract class TournamentManagerBase {
     if (!current()) return;
     if (clubId == null) {
       this.tournamentClub = null;
+      this.publishTournamentUnit();
       return;
     }
     try {
@@ -6217,11 +6219,24 @@ export abstract class TournamentManagerBase {
       if (error) throw error;
       if (!current()) return;
       this.tournamentClub = (data as TournamentUnitClubRow | null) ?? null;
+      this.publishTournamentUnit();
     } catch (err) {
       if (!current()) return;
       this.tournamentClub = undefined;
+      this.publishTournamentUnit();
       reportError(err, 'TournamentManagerBase.readTournamentClub');
     }
+  }
+
+  /**
+   * Every write of `tournamentClub` says the unit it now gives to the one other TypeScript reader of this event's
+   * unit: the heads a decision reads after a settled knockout (TournamentSettledKnockoutHeads.ts, default-off
+   * horseKnockoutHeadIsCurrentNextHand), which splits a head by the ledger's rule and must floor to the ledger's
+   * unit. Null (the read failed) is passed on as null: that reader then uses the named admission, never an older
+   * read. Memory only, never money; it cannot throw.
+   */
+  private publishTournamentUnit(): void {
+    noteTournamentEventUnit(this.tournamentId, this.tournamentUnit());
   }
 
   /**
