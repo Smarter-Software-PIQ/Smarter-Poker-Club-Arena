@@ -397,4 +397,19 @@ describe('Prime-Time Phase 7 closed-break credit, direct-Postgres F06 lane, aler
     expect(reconcileBlock).toContain("'root_cause_verified', false");
     expect(MIG2_SQL).toContain("interval '4500 milliseconds'");
   });
+
+  it('finds each stale alert mirror by a key, so the repair fits the install and the hourly job', () => {
+    // 2026-12-24: the ORed text join ran past 8 s, the file rolled back three
+    // times, and the migration that let players accept the terms waited behind it.
+    const block = extractFunctionBlock(
+      MIG2_SQL,
+      'CREATE OR REPLACE FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors('
+    );
+    expect(block).not.toMatch(/\bOR\s+di\.id::text\s*=/i);
+    expect(block).toMatch(/JOIN public\.ca_drift_incidents di ON di\.id::text = k\.incident_id/);
+    expect(block).not.toMatch(/fa\.id::text\s*=/i);
+    expect(block).not.toMatch(/\bOR\s+r\.payload\s*->>\s*'resolves'\s*=\s*f2\.event_key/i);
+    expect(block).toContain("r.event_key = f2.event_key || ':resolved'");
+    expect(block).toMatch(/WITH named AS MATERIALIZED/);
+  });
 });
