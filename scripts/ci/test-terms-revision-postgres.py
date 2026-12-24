@@ -16,6 +16,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT/'supabase/migrations/20261116195541_club_arena_terms_acceptance_records_the_exact_reviewed_revis.sql'
 REVISION = '2026-11-16-87a8e57589a09136'
+OVERLAP = ROOT/'supabase/migrations/20261223111445_a_terms_change_never_locks_players_out.sql'
+NEXT = '2026-12-23-18f2aacce0a36ac0'
 A = 'aaaaaaaa-1111-2222-3333-444444444444'
 B = 'bbbbbbbb-1111-2222-3333-444444444444'
 parser = argparse.ArgumentParser(description=__doc__)
@@ -116,6 +118,17 @@ INSERT INTO public.profiles VALUES('{A}','2026-11-16T19:00:00Z','First'),('{B}',
     query(f"UPDATE public.profiles SET club_arena_tos_accepted_at='infinity' WHERE id='{A}'")
     query(rpc())
     check('matching revision with a nonfinite timestamp is renewed safely', one(f"SELECT isfinite(club_arena_tos_accepted_at) FROM public.profiles WHERE id='{A}'"), 't')
+    # 2026-12-23: the revision moved in the database before the new client was
+    # published, and nobody could accept until it was.
+    query(OVERLAP.read_text())
+    query(f"UPDATE public.profiles SET club_arena_tos_revision=NULL WHERE id='{A}'")
+    check('the published client is still accepted after the revision moves', json.loads(one(rpc()))['termsRevision'], REVISION)
+    check('the new client is accepted next', json.loads(one(rpc(revision=NEXT)))['termsRevision'], NEXT)
+    stale = query(rpc(), check=False)
+    check('a stale tab cannot replace the newer acceptance', stale.returncode != 0 and '22023' in stale.stderr, True)
+    check('the newer acceptance is still recorded', one(f"SELECT club_arena_tos_revision FROM public.profiles WHERE id='{A}'"), NEXT)
+    unknown = query(rpc(revision='old-terms'), check=False)
+    check('an unknown revision is still refused', unknown.returncode != 0 and '22023' in unknown.stderr, True)
     completed = True
 finally:
     (args.output/'RESULTS.json').write_text(json.dumps({'status': 'passed' if completed else 'failed', 'production_mutations': False, 'checks': results}, indent=2)+'\n')
