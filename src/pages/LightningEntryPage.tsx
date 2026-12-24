@@ -448,7 +448,10 @@ export default function LightningEntryPage() {
        refusal the door gives, with its time, never silence (2026-12-24). */
     if (entryFreeze.freeze.frozen) {
       toast.warning(entryFreeze.message);
-      showMaintenanceBreakDialog({ tournamentName: 'Lightning' });
+      showMaintenanceBreakDialog({
+        tournamentName: 'Lightning',
+        onRetry: () => void openLightningBuyInRef.current(),
+      });
       return;
     }
     void openLightningBuyIn();
