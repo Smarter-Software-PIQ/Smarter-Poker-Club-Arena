@@ -42,5 +42,6 @@ the same association and left the choice of fix open.
 second lock sentinel started 10 to 12 times in every minute of the incident and never failed, so a job on that kind of
 schedule does run when the disk is this busy.
 
-**Proof.** `scripts/ci/test-bulk-read-gives-way-postgres.py`, PostgreSQL 16 here, 16 and 17 in CI. It shows the read
+**Proof.** `scripts/ci/test-bulk-read-gives-way-postgres.py`, PostgreSQL 16 here. The law
+test runs it in the required `Client Unit Tests (vitest)` check. It shows the read
 surviving before the migration and cancelled after it.

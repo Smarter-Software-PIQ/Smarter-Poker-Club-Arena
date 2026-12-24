@@ -7,9 +7,11 @@
  * a tournament add-on, a satellite stopped for 189 s and scheduled jobs did not
  * start.
  *
- * scripts/ci/test-bulk-read-gives-way-postgres.py runs it on PostgreSQL.
+ * The last case runs scripts/ci/test-bulk-read-gives-way-postgres.py: real
+ * sessions on a private PostgreSQL, in the required unit test check.
  */
 import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -47,14 +49,15 @@ describe('a bulk history read gives way when the disk is starved', () => {
     );
   });
 
-  it('is proven on PostgreSQL for every pull request that touches it', () => {
-    const workflow = read('.github/workflows/bulk-read-guard-proof.yml');
-    const paths = workflow.slice(workflow.indexOf('pull_request:'), workflow.indexOf('push:'));
-    expect(paths).toContain(`supabase/migrations/${LATEST}`);
-    expect(paths).toContain('scripts/ci/test-bulk-read-gives-way-postgres.py');
-    expect(workflow).toContain('python3 -B scripts/ci/test-bulk-read-gives-way-postgres.py');
-    expect(read('scripts/ci/test-bulk-read-gives-way-postgres.py')).toContain(
-      `*${LATEST.slice(14)}`
-    );
-  });
+  it('ends the read, and only that read, on PostgreSQL', () => {
+    const proof = 'scripts/ci/test-bulk-read-gives-way-postgres.py';
+    expect(read(proof)).toContain(`*${LATEST.slice(14)}`);
+    const run = spawnSync('python3', ['-B', proof], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      timeout: 150_000,
+    });
+    expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0);
+    expect(run.stdout).toContain('all passed');
+  }, 160_000);
 });
