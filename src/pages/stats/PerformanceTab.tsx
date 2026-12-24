@@ -14,6 +14,7 @@ import { Suspense } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import { StatRow } from './StatRow';
+import StatsLock from './StatsLock';
 import { NOT_YET_MEASURED, ratioOrUnmeasured, aggressionFactorLabel } from './format';
 import type { OverallStats } from './types';
 import type { StatsMetricAvailabilityContract } from '../../services/statsContract';
@@ -109,6 +110,7 @@ export default function PerformanceTab({
           />
           <StatRow
             label="3-Bet %"
+            vip={overall.locked}
             value={
               exactThreeBet
                 ? threeBetMeasured
@@ -129,6 +131,7 @@ export default function PerformanceTab({
           />
           <StatRow
             label="Fold To 3-Bet"
+            vip={overall.locked}
             value={
               metricAvailability?.fold_to_three_bet !== true
                 ? NOT_YET_MEASURED
@@ -151,6 +154,7 @@ export default function PerformanceTab({
         <div className="stats-rate-grid">
           <StatRow
             label="C-Bet Flop"
+            vip={overall.locked}
             value={
               exactCbet
                 ? cbetMeasured
@@ -171,6 +175,7 @@ export default function PerformanceTab({
           />
           <StatRow
             label="WTSD"
+            vip={overall.locked}
             value={
               metricAvailability?.wtsd !== true
                 ? NOT_YET_MEASURED
@@ -186,6 +191,7 @@ export default function PerformanceTab({
           {/* See the Overview tab: the provable empty sample is "no hands". */}
           <StatRow
             label={aggressionFactorLabel(overall.aggression_factor_basis)}
+            vip={overall.locked}
             value={
               metricAvailability?.aggression_factor !== true
                 ? NOT_YET_MEASURED
@@ -264,7 +270,8 @@ export default function PerformanceTab({
         </PanelBoundary>
       )}
 
-      {isOwnProfile && (
+      {overall.locked && <StatsLock tab="performance" />}
+      {isOwnProfile && !overall.locked && (
         <PanelBoundary name="Cash Intelligence" resetKey={panelResetKey}>
           <Suspense
             fallback={<div className="hand-empty hand-loading">Loading Cash Intelligence...</div>}
