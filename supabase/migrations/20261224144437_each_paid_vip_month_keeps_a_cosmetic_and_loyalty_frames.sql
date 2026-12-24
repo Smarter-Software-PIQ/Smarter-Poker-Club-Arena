@@ -89,7 +89,7 @@ CREATE TABLE public.vip_member_cosmetic_grants (
 CREATE UNIQUE INDEX vip_member_cosmetic_grants_once_an_invoice
   ON public.vip_member_cosmetic_grants (stripe_invoice_id) WHERE kind = 'monthly';
 ALTER TABLE public.vip_member_cosmetic_grants ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.vip_member_cosmetic_grants FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.vip_member_cosmetic_grants FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.vip_member_cosmetic_grants TO service_role;
 COMMENT ON TABLE public.vip_member_cosmetic_grants IS
   'Which cosmetic each paid VIP month and loyalty mark gave. Written only by fn_vip_grant_member_cosmetics; the ownership itself is the avatar_unlocks row.';
