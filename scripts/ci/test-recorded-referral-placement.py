@@ -1657,3 +1657,5 @@ subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-rewar
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-signup-chips-survive-a-freeze.py')], check=True)
 # 2026-12-24: a club owner earns no referral rake, and referral notices arrive.
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-owners-earn-no-referral-rake.py')], check=True)
+# 2026-12-24: an owner approves at any percentage, can undo it, and sees growth.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-agent-approval-and-club-growth.py')], check=True)

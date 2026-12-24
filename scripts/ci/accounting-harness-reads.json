@@ -624,6 +624,7 @@
     "scripts/ci/test-account-settings-contract.mjs",
     "scripts/ci/test-adaptive-journal-metadata-cover.py",
     "scripts/ci/test-adaptive-ledger-digest-probe.py",
+    "scripts/ci/test-agent-approval-and-club-growth.py",
     "scripts/ci/test-agent-data-boundary-postgres.py",
     "scripts/ci/test-agent-downline-performance-postgres.py",
     "scripts/ci/test-agent-wallet-club-journal-postgres.py",
