@@ -97,23 +97,32 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
           E2E_REQUIRE_AUTH: '1'
+          PIN_TOKEN: ${{ github.token }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/cashier-ui-proof/report.json
+        # A CLIENT PUBLISHED MID-RUN IS NOT A CASHIER FAILURE (2026-12-24). Clients
+        # publish many times a day and this takes over a minute, so a new one can
+        # arrive between the two pins. Nothing was wrong, yet the run went red (3 of
+        # 6 failures read). The cases only read, so they are repeated in full on the
+        # client that is now serving, with a fresh pin on each side. A case that
+        # fails on an unchanged client fails at once: this never retries a failure.
         run: |
           set -euo pipefail
-          npx playwright test tests/e2e/production-cashier.spec.ts \
-            --grep '(reads Transaction History through the installed feed and scopes, with real receipts|prints the existing agent credit agreement beneath member wallets without moving chips|offers reclaim return wallets and keeps promo in promo without moving chips)$' \
-            --project=chromium --workers=1 --retries=0 --trace=off --reporter=line,json \
-            --output=test-results/cashier-ui-proof \
-            2>&1 | tee e2e-report/cashier-ui-proof/browser.log
-
-      - name: Pin the published client after the scoped cases
-        id: after
-        if: always() && steps.before.outcome == 'success'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: >-
-          node scripts/verification-harness/cashier-ui-proof.mjs pin
-          e2e-report/cashier-ui-proof/after.json
+          proof=scripts/verification-harness/cashier-ui-proof.mjs
+          dir=e2e-report/cashier-ui-proof
+          for attempt in 1 2 3; do
+            [ "$attempt" = 1 ] || GITHUB_TOKEN="$PIN_TOKEN" node "$proof" pin "$dir/before.json"
+            cases=0
+            env -u PIN_TOKEN npx playwright test tests/e2e/production-cashier.spec.ts \
+              --grep '(reads Transaction History through the installed feed and scopes, with real receipts|prints the existing agent credit agreement beneath member wallets without moving chips|offers reclaim return wallets and keeps promo in promo without moving chips)$' \
+              --project=chromium --workers=1 --retries=0 --trace=off --reporter=line,json \
+              --output=test-results/cashier-ui-proof \
+              2>&1 | tee "$dir/browser.log" || cases=$?
+            GITHUB_TOKEN="$PIN_TOKEN" node "$proof" pin "$dir/after.json"
+            if node "$proof" same-client "$dir/before.json" "$dir/after.json"; then exit "$cases"; fi
+            echo "::notice::A new client was published during attempt $attempt; running the cases again on it."
+          done
+          echo '::error::A new client was published during all three attempts; no verdict on any of them.'
+          exit 1
 
       - name: Retire only the owned account and verify cleanup
         id: cleanup
