@@ -23,11 +23,12 @@ const RULES = [
   '_a_promo_unlocks_a_quarter_at_a_time_and_an_entry_fee_counts_.sql',
   '_a_deposit_is_twenty_five_chips_really_bought_and_the_stake_c.sql',
   '_crumbs_close_a_promo_can_be_given_up_and_tiny_prizes_share_a.sql',
+  '_staff_see_what_a_cashout_may_pay_and_the_dec_25_terms_accept.sql',
 ];
 let s: PromoStory;
 
 beforeAll(() => {
-  s = PromoStory.start(RULES, fixture('neighbours.sql'));
+  s = PromoStory.start(RULES, fixture('neighbours.sql') + fixture('staff-card.sql'));
   s.play(fixture('events-story.sql'));
 }, 240_000);
 afterAll(() => s?.stop());
@@ -198,6 +199,47 @@ describe('leftovers, giving up, tiny prizes', () => {
       )
     ).toBe('1.00,1.40');
     expect(s.play(`select fn_ca_promo_untracked_leak_check()->>'leak_count';`)).toBe('0');
+  });
+});
+
+describe('the staff card and the Terms', () => {
+  it('shows staff the rules a cashout is held to, and shows nobody else anything', () => {
+    s.play(
+      `select l_new('boss'); select l_new('card',3); select l_promo('card',100); select l_dep('card',20);`
+    );
+    pay('card', 100);
+    const read = (who: string) =>
+      JSON.parse(
+        s.play(`begin; set local lab.me='${s.play(`select lu('${who}');`)}';
+          select fn_cashier_player_cashout_verification(cl(),lu('card')); commit;`)
+      );
+    const card = read('boss');
+    expect(card).toMatchObject({
+      ok: true,
+      cashable: 45,
+      locked: 75,
+      net_deposits: 20,
+      cashouts_paid_count: 0,
+      promo_cap_remaining: 1000,
+    });
+    expect(Date.parse(card.cashout_opens_at)).toBeGreaterThan(Date.now() + 10 * 86_400_000);
+    expect(read('card')).toMatchObject({ ok: false, reason: 'not_authorized' });
+  });
+
+  it('takes the new Terms and the last ones, never an older one over a newer', () => {
+    const accept = (revision: string) =>
+      `select fn_ca_accept_terms_revision(lu('boss'),'${revision}');`;
+    s.play(accept('2026-12-24-8dec828dc0465029'));
+    s.play(accept('2026-12-25-b78e4875a8dde5a0'));
+    expect(s.refusal(accept('2026-12-24-8dec828dc0465029'))).toContain(
+      'current_terms_revision_required'
+    );
+    expect(s.refusal(accept('2026-12-25-0000000000000000'))).toContain(
+      'current_terms_revision_required'
+    );
+    expect(
+      s.refusal(`set lab.role='authenticated'; ${accept('2026-12-25-b78e4875a8dde5a0')}`)
+    ).toContain('terms_acceptance_service_role_required');
   });
 });
 

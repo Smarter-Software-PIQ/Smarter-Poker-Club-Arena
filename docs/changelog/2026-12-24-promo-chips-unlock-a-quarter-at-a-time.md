@@ -1,6 +1,6 @@
 # Promo chips unlock a quarter at a time (2026-12-24)
 
-Dan approved the list on 2026-12-24. Three migrations, one set of rules.
+Dan approved the list on 2026-12-24. Four migrations, one set of rules.
 
 | Rule               | Before                                                                      | Now                                                                                                                                                      |
 | ------------------ | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -11,6 +11,7 @@ Dan approved the list on 2026-12-24. Three migrations, one set of rules.
 | Small stakes limit | Looked at the wallet only.                                                  | Counts promo anywhere in play.                                                                                                                           |
 | Leftovers          | 0.05 of promo kept a 600 fee bill.                                          | One chip or less of a mostly lost promo returns to its fund within the hour.                                                                             |
 | Giving up          | Not possible.                                                               | `fn_ca_give_up_promo`: locked promo and its locked winnings go back, everything else stays.                                                              |
+| Staff cashout card | Called chips cashable that the rules refused (25 players, 391.71).          | Shows deposits, past cashouts, when cashouts open and what is left of the 10x limit.                                                                     |
 | Tiny prizes        | One promo per 0.20 prize.                                                   | Game prizes under one chip share one promo a day per fund.                                                                                               |
 
 **Checked first.** 201 real players with an open promo or locked winnings were worked out both ways
