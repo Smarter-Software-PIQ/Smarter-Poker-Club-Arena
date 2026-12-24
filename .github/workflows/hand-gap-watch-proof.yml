@@ -35,6 +35,8 @@ on:
       - server/standby/standby-engine.sh
       - scripts/sql/hand-gap-unintended-delay.sql
       - scripts/ci/test-hand-gap-watch.py
+      - scripts/ci/test-alert-mirror-reconcile-is-indexed-postgres.py
+      - supabase/migrations/20261224043100_primetime_phase7_breaks_f06_lane_alert_twins_bounty_hold.sql
       - .github/workflows/hand-gap-watch-proof.yml
 
 permissions:
@@ -55,6 +57,8 @@ jobs:
         env:
           PG_BIN: /usr/lib/postgresql/16/bin
         run: python3 scripts/ci/test-hand-gap-watch.py --output artifacts/hand-gap-watch
+      - name: The alert clean-up closes only named rows, inside its time limit
+        run: python3 scripts/ci/test-alert-mirror-reconcile-is-indexed-postgres.py --pg-bin /usr/lib/postgresql/16/bin
       - name: Retain the evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

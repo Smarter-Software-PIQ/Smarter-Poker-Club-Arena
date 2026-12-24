@@ -395,6 +395,12 @@ describe('Prime-Time Phase 7 closed-break credit, direct-Postgres F06 lane, aler
     expect(MIG2_SQL).not.toContain('verified_fixed');
     expect(twinBlock).toContain("'root_cause_verified', false");
     expect(reconcileBlock).toContain("'root_cause_verified', false");
-    expect(MIG2_SQL).toContain("interval '4500 milliseconds'");
+    // 2026-12-24: an install-time pass timed out twice and held the terms fix behind this file.
+    expect(MIG2_SQL).not.toMatch(
+      /(PERFORM|SELECT|:=)\s+smarter_private\.reconcile_stale_operational_alert_mirrors\s*\(/
+    );
+    // The two quadratic shapes: a cast of the incident key, and containment against every open alert.
+    expect(reconcileBlock).not.toContain('di.id::text');
+    expect(reconcileBlock).not.toContain('@> to_jsonb(f2.id');
   });
 });
