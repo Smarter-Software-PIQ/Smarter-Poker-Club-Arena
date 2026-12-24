@@ -252,6 +252,7 @@ function sameStamps(a: Map<string, number>, b: Map<string, number>): boolean {
   return true;
 }
 import { setShownCards } from '../services/ShowCardsService';
+import { showHandIsOffered } from '../lib/showHandOffer';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { TableRouteBoundary } from '../components/table/TableRouteBoundary';
 import { hubMarketplaceDestination } from '../utils/hubMarketplace';
@@ -36145,7 +36146,14 @@ function LiveTablePage({
                  ARE ALWAYS SHOW[N]" — an all-in tournament showdown is already
                  public, so the voluntary-show button has nothing to offer. */
               !(tableState.isTournament && handHadAllInRef.current) &&
-              getPlayerAtSeat(tableState.heroSeat)?.status !== 'folded' && (
+              getPlayerAtSeat(tableState.heroSeat)?.status !== 'folded' &&
+              showHandIsOffered({
+                heroMucked:
+                  muckedLabelSeats[tableState.heroSeat - 1] === true ||
+                  getPlayerAtSeat(tableState.heroSeat)?.isMucked === true,
+                handNumber: tableState.handNumber,
+                settlingHandNumber,
+              }) && (
                 <div className="footer-action-bar">
                   <button
                     className="footer-action-bar__btn"
