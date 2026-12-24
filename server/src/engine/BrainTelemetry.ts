@@ -482,6 +482,17 @@ export function noteDecisionSource(source: string): void {
   decisionTournamentNote.sources.push(source);
 }
 
+/**
+ * The same note for a READ that one decision may ask many times (the shared opponent read: once per range read of every
+ * live opponent). A label already on the open decision's trail is not written again, so a repeated read cannot fill the
+ * trail's DECISION_SOURCES_MAX places and push the decision's later sources out of the record (memread28, 2026-12-24).
+ */
+export function noteDecisionSourceOnce(source: string): void {
+  if (!enabled || !decisionTournamentNote) return;
+  if (decisionTournamentNote.sources.includes(source)) return;
+  noteDecisionSource(source);
+}
+
 /** The tournament record: the bubble factor an engine reader computed in the open decision (the last one read) and
  * the risk it was read at. Same gate as a rule receipt. A number copied, never computed here. */
 export function noteDecisionBubbleFactor(bubbleFactor: number, riskChips: number | null): void {

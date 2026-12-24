@@ -29,6 +29,10 @@ import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import type { Phase6ReferenceObservation } from './HorsePhase6Attribution.js';
 import { noteFire } from './BrainTelemetry.js';
+import {
+  noteBigBlindCallShareReplicatedChange,
+  priceBigBlindCallReplicated,
+} from './HorseHoldemTournamentBigBlindCallReplicated.js';
 import { exploitEnvelopeFor, type OpponentExploitRead } from './HorseOpponentExploit.js';
 import {
   HOLDEM_CLASSES,
@@ -318,7 +322,17 @@ export function holdemRaiseDefenceReference(
     effBB <= BIG_BLIND_CALL_MAX_EFF_BB + 1e-9 &&
     gs.currentBet <= BIG_BLIND_CALL_MAX_OPEN_BB * bb + 1e-9
   ) {
-    const own = bigBlindCallAnswer(decision, player, gs, tele, host, raiser, canShove, toCall);
+    const own = bigBlindCallAnswer(
+      decision,
+      player,
+      gs,
+      tele,
+      host,
+      raiser,
+      canShove,
+      toCall,
+      opts.holdemTournamentBigBlindCallShareIsReplicated === true
+    );
     if (own !== null) return own;
   }
   let kind: RaiseDefenceKind | null = null;
@@ -549,7 +563,8 @@ function bigBlindCallAnswer(
   host: RaiseDefenceHost,
   raiser: SeatPlayer,
   canShove: boolean,
-  toCall: number
+  toCall: number,
+  shareReplicated = false
 ): HorseDecision | null {
   const t = gs.tournament;
   if (!t || (t.schemaVersion === 1 && t.contextStatus !== 'complete') || t.satellite === true)
@@ -564,10 +579,10 @@ function bigBlindCallAnswer(
   const group = bigBlindOpenerGroup(raiser.seat, order, gs.blindSeats?.smallBlind ?? null);
   const heroTotal = player.stack + player.bet;
   const raiserTotal = raiser.stack + raiser.bet;
-  const price =
+  const spot =
     group === null
       ? null
-      : priceBigBlindCall({
+      : {
           cards: player.cards as Card[],
           group,
           potBB: (gs.pot ?? 0) / bb,
@@ -578,7 +593,21 @@ function bigBlindCallAnswer(
           openBB: gs.currentBet / bb,
           canShove,
           bubbleFactor: () => host.bubbleFactor(Math.min(heroTotal, raiserTotal)),
-        });
+        };
+  const parent = spot === null ? null : priceBigBlindCall(spot);
+  // holdemTournamentBigBlindCallShareIsReplicated (default OFF): the same price with the realised share read without
+  // the hand-shape term, which did not repeat from one fit week to another (HorseHoldemTournamentBigBlindCallReplicated).
+  const price =
+    shareReplicated && spot !== null && parent !== null
+      ? priceBigBlindCallReplicated(spot)
+      : parent;
+  if (shareReplicated && parent !== null && price !== null && price.action !== parent.action) {
+    if (tele) {
+      // Literal key: the ledger contract finds the receipt by its noteFire call.
+      noteFire('holdem_tournament_big_blind_call_share_replicated_changed');
+      noteBigBlindCallShareReplicatedChange(parent.action, price.action, toCall);
+    }
+  }
   if (!price) {
     if (tele) noteFire('holdem_tournament_big_blind_call_unpriced_seen');
     return null;

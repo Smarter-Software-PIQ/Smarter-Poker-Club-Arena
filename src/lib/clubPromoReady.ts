@@ -266,6 +266,7 @@ const HELD: Record<string, string> = {
   wallet: 'Verified. Waiting For The Promo Wallet To Be Funded.',
   weekly_budget: "Verified. This Week's Rewards Are Used Up.",
   monthly_limit: 'Verified. You Reached Your Monthly Limit.',
+  daily_limit: 'Verified. Paid Tomorrow, You Reached Your Daily Limit.',
   bankroll_challenge: 'Verified. Paid After Your Bankroll Challenge Ends.',
 };
 
@@ -285,7 +286,9 @@ export function referLine(r: ReferralStatus): string {
       ? 'Paid After Your Bankroll Challenge Ends'
       : r.closed === 'monthly_limit'
         ? 'Monthly Limit Reached, Paid Next Month'
-        : 'Paid Automatically',
+        : r.closed === 'daily_limit'
+          ? 'Daily Limit Reached, Paid Tomorrow'
+          : 'Paid Automatically',
     `${n(r.paidThisMonth)} Of ${n(r.monthlyLimit)} This Month`,
   ]
     .filter(Boolean)
