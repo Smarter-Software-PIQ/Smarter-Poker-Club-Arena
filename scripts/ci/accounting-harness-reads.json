@@ -2107,6 +2107,7 @@
     "supabase/migrations/20261223140842_a_diamond_game_starts_only_from_a_won_wheel_prize.sql",
     "supabase/migrations/20261223203314_december_free_25_signup_chips_plus_vip_25_chips.sql",
     "supabase/migrations/20261224034350_diamond_spins_contract_seven_goes_live.sql",
+    "supabase/migrations/20261224034514_an_agents_invite_never_pays_the_ten_chip_reward.sql",
     "supabase/tests/fixed_limit_buyin_policy.sql",
     "tests/fixtures/account-settings-contract/bootstrap.sql",
     "tests/fixtures/account-settings-contract/preimage.sql",

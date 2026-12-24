@@ -19,21 +19,22 @@ SET LOCAL statement_timeout='10s';
 DO $go$
 DECLARE item record; moved integer;
 BEGIN
- -- What was reviewed and tested is what is about to deal.
+ -- What was reviewed and tested is what is about to deal. This file edits none of
+ -- them, so each is declared to leave as it came.
  FOR item IN SELECT * FROM (VALUES
-  ('public.fn_wheel_spin_v7(uuid,uuid,text,bigint,text,uuid)','5ee27398384cc60e47e4c5d8abff3c46'),
-  ('public.fn_wheel_spin_v7_core(uuid,uuid,text,bigint,text,uuid)','64318dcfee818f99e98a3cef53e01654'),
-  ('public.fn_wheel_spin_v6(uuid,uuid,text,bigint,text,uuid)','2818d0a8a2ec5382809a1a2297e3ec05'),
-  ('public.fn_wheel_state_v2(uuid,bigint)','7a922f5ac9e0acfe31f803e0cebe521d'),
-  ('public.fn_wheel_bonus_start(uuid,uuid,text,boolean,text,bigint,integer,integer,integer)','c5abbf8c81ec5141f508d30a7aaa9963'),
-  ('public.fn_wheel_bonus_state(uuid,text,boolean,text,uuid)','e7f331c7145bf2984d301f711ba106ec'),
-  ('public.fn_diamond_sealed_live()','bfc710d84df9cff7ed58a41c3b53bd34'),
-  ('public.fn_diamond_sealed_play(wheel_bonus_awards,uuid,text,bigint)','453e7d5e9f066ffef63edb1d5a16e28a'),
-  ('public.fn_diamond_sealed_state(jsonb,uuid,bigint)','7b93fde6cecd1327f3318ba3bbb111fd'),
-  ('public.fn_diamond_spin_pool_available(uuid,text)','8c8e42c03d8eb55faafae4356d6cd965'),
-  ('public.fn_diamond_spin_returns_track()','9c1f84dc9a2d856c3ad7ef2857aaddde'),
-  ('public.fn_horse_diamond_spins(uuid,text,jsonb)','29ba06078d57f801732efdf3da02c2a9')) v(sig,md5) LOOP
-  IF to_regprocedure(item.sig) IS NULL OR md5(pg_get_functiondef(to_regprocedure(item.sig))) IS DISTINCT FROM item.md5 THEN
+  ('public.fn_wheel_spin_v7(uuid,uuid,text,bigint,text,uuid)','5ee27398384cc60e47e4c5d8abff3c46','5ee27398384cc60e47e4c5d8abff3c46'),
+  ('public.fn_wheel_spin_v7_core(uuid,uuid,text,bigint,text,uuid)','64318dcfee818f99e98a3cef53e01654','64318dcfee818f99e98a3cef53e01654'),
+  ('public.fn_wheel_spin_v6(uuid,uuid,text,bigint,text,uuid)','2818d0a8a2ec5382809a1a2297e3ec05','2818d0a8a2ec5382809a1a2297e3ec05'),
+  ('public.fn_wheel_state_v2(uuid,bigint)','7a922f5ac9e0acfe31f803e0cebe521d','7a922f5ac9e0acfe31f803e0cebe521d'),
+  ('public.fn_wheel_bonus_start(uuid,uuid,text,boolean,text,bigint,integer,integer,integer)','c5abbf8c81ec5141f508d30a7aaa9963','c5abbf8c81ec5141f508d30a7aaa9963'),
+  ('public.fn_wheel_bonus_state(uuid,text,boolean,text,uuid)','e7f331c7145bf2984d301f711ba106ec','e7f331c7145bf2984d301f711ba106ec'),
+  ('public.fn_diamond_sealed_live()','bfc710d84df9cff7ed58a41c3b53bd34','bfc710d84df9cff7ed58a41c3b53bd34'),
+  ('public.fn_diamond_sealed_play(wheel_bonus_awards,uuid,text,bigint)','453e7d5e9f066ffef63edb1d5a16e28a','453e7d5e9f066ffef63edb1d5a16e28a'),
+  ('public.fn_diamond_sealed_state(jsonb,uuid,bigint)','7b93fde6cecd1327f3318ba3bbb111fd','7b93fde6cecd1327f3318ba3bbb111fd'),
+  ('public.fn_diamond_spin_pool_available(uuid,text)','8c8e42c03d8eb55faafae4356d6cd965','8c8e42c03d8eb55faafae4356d6cd965'),
+  ('public.fn_diamond_spin_returns_track()','9c1f84dc9a2d856c3ad7ef2857aaddde','9c1f84dc9a2d856c3ad7ef2857aaddde'),
+  ('public.fn_horse_diamond_spins(uuid,text,jsonb)','29ba06078d57f801732efdf3da02c2a9','29ba06078d57f801732efdf3da02c2a9')) v(sig,before,after) LOOP
+  IF to_regprocedure(item.sig) IS NULL OR md5(pg_get_functiondef(to_regprocedure(item.sig))) IS DISTINCT FROM item.before THEN
    RAISE EXCEPTION 'preimage: % is not the text that was tested; read it again before going live',item.sig; END IF;
  END LOOP;
  IF (SELECT md5(string_agg(concat_ws(':',contract,game,tier,weight,base_cents,full_cents),',' ORDER BY contract,game,tier)) FROM public.diamond_sealed_tiers)
