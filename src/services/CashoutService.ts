@@ -659,7 +659,7 @@ async function mutateCashout(
             `This Cashout Includes Locked Promo Chips. Withdrawable Balance: ${formatWalletChips(summary.cashable)} Chips. ` +
             `Pay ${formatWalletChips(summary.profit_fee_remaining ?? 0)} More In Fees To Cash Out Your Promo Winnings. ` +
             `Pay ${formatWalletChips(summary.fee_remaining)} More In Fees To Cash Out Your Free Chips. ` +
-            '4x Fees On All Promo Chips Received Plus 2x Fees On Profit Are Required. Your Own Chips And Rakeback Can Always Be Cashed Out.';
+            'Every Fee Counts Toward Both. Your Own Chips And Rakeback Can Always Be Cashed Out.';
         } catch (readError) {
           assertCashoutCurrent(context);
           reportError(readError, 'CashoutService.PromoRefusalDetails');
