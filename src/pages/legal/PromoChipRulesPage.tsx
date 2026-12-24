@@ -150,8 +150,10 @@ export default function PromoChipRulesPage() {
                 When Do Promo-Only Players Collect Cashouts?
               </summary>
               <p>
-                Promo-Only Players Who Have Never Deposited Collect Approved Cashouts On The 15th Of
-                Every Month.
+                Promo-Only Players Who Have Never Deposited Must Wait At Least 14 Days From Signup,
+                Clear 100% Of Their Fee Requirements, Are Limited To Stakes Up To 0.25/0.50 While
+                Locked And 10x Total Free Chips Granted, And Collect Approved Cashouts On The 15th
+                Of Every Month.
               </p>
             </details>
           </section>

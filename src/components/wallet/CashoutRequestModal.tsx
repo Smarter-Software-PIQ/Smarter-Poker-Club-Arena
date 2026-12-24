@@ -622,6 +622,14 @@ function CashoutRequestContent({
   const promoIncomplete =
     hasPromoLocked ||
     (promoSummary !== null && (promoSummary.open_grants ?? 0) > 0 && promoFeesRemaining > 0);
+  const accountAgeEligibleMs = timeline?.accountAgeEligibleAt
+    ? Date.parse(timeline.accountAgeEligibleAt)
+    : Number.NaN;
+  const accountAgeBlocked =
+    Number.isFinite(accountAgeEligibleMs) && accountAgeEligibleMs > Date.now();
+  const accountAgeUnlockLabel = accountAgeBlocked
+    ? new Date(accountAgeEligibleMs).toLocaleDateString()
+    : null;
   const availableCashable =
     promoSummary &&
     typeof promoSummary.cashable === 'number' &&
@@ -665,6 +673,7 @@ function CashoutRequestContent({
   const canFillMaxCashable =
     !isSubmitting &&
     !promoIncomplete &&
+    !accountAgeBlocked &&
     maxCashableFill !== null &&
     maxCashableFill > 0 &&
     !maxFillBelowMin;
@@ -731,7 +740,10 @@ function CashoutRequestContent({
       : null;
   const combinedError = error || requests.error || cancellations.error || requestFormError;
   const canRequest =
-    !isSubmitting && !promoIncomplete && !!requests.get('request', 'cashout_request');
+    !isSubmitting &&
+    !promoIncomplete &&
+    !accountAgeBlocked &&
+    !!requests.get('request', 'cashout_request');
 
   return (
     <div
@@ -958,6 +970,14 @@ function CashoutRequestContent({
                   <PromoRulesInlineLink label="Promo Rules" className="cro-promo-link" />
                 </span>
               </li>
+              {accountAgeBlocked && accountAgeUnlockLabel && (
+                <li className="cro-checklist__item" data-testid="checklist-account-age">
+                  <span className="cro-checklist__badge sc-ink--red">Blocked</span>
+                  <span className="cro-checklist__text">
+                    14-Day Minimum From Signup Required (Eligible {accountAgeUnlockLabel})
+                  </span>
+                </li>
+              )}
               <li className="cro-checklist__item" data-testid="checklist-rakeback">
                 <span
                   className={`cro-checklist__badge ${hasPendingRakeback ? 'sc-ink--blue' : 'sc-ink--green'}`}
