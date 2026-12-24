@@ -2113,6 +2113,7 @@
     "supabase/migrations/20261224034350_diamond_spins_contract_seven_goes_live.sql",
     "supabase/migrations/20261224034514_an_agents_invite_never_pays_the_ten_chip_reward.sql",
     "supabase/migrations/20261224042900_primetime_phase7_push_outbox_indexes.sql",
+    "supabase/migrations/20261224103524_the_terms_the_next_client_sends_are_accepted_before_it_ships.sql",
     "supabase/tests/fixed_limit_buyin_policy.sql",
     "tests/fixtures/account-settings-contract/bootstrap.sql",
     "tests/fixtures/account-settings-contract/preimage.sql",
