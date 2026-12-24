@@ -220,7 +220,8 @@ export default function BankrollChallengePage() {
       } catch {
         if (readId !== latestBoardRead.current) return;
         setBoard(null);
-        setLoad({ state: 'error' });
+        // A background refresh that failed keeps the progress already read.
+        setLoad((held) => (silent && held.state === 'ready' ? held : { state: 'error' }));
       }
     },
     [readBoard]
