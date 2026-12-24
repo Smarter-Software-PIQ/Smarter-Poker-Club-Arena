@@ -53,6 +53,23 @@ describe('a monitor does not count the platform working as designed', () => {
     expect(SQL).toContain("least(m.break_ends_at, m.break_started_at + interval '12 minutes')");
   });
 
+  it("a person's own disconnect is taken off their Lightning wait, and stays off", () => {
+    const name = '20261224222043_a_persons_own_disconnect_is_not_a_lightning_wait.sql';
+    const sql = readFileSync(join(DIR, name), 'utf8');
+    expect(sql).toContain('fn_cash_lightning_excused_ms(ph.game_id, ph.player_id,');
+    expect(sql).toContain('fn_cash_lightning_excused_ms(ps.game_id, ps.player_id,');
+    for (const [file, body] of later)
+      if (
+        file > name &&
+        /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?fn_cash_lightning_experience_rollup\b/i.test(
+          body
+        )
+      )
+        expect(body, `${file} counts a disconnect as a wait`).toContain(
+          'fn_cash_lightning_excused_ms'
+        );
+  });
+
   it('each false alarm is gone and each real fault still counts, on PostgreSQL', () => {
     const res = spawnSync(
       'python3',
@@ -60,6 +77,6 @@ describe('a monitor does not count the platform working as designed', () => {
       { encoding: 'utf8', timeout: 110_000 }
     );
     expect(res.status, `${res.stdout}\n${res.stderr}`).toBe(0);
-    expect(res.stdout).toMatch(/three monitors: 1[89] named checks passed/);
+    expect(res.stdout).toMatch(/three monitors: 2[56] named checks passed/);
   }, 120_000);
 });
