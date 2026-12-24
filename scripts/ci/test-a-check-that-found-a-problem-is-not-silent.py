@@ -113,7 +113,7 @@ def fleet():
                'FROM public.v_openclaw_job_staleness')
 
 
-ACL = "SELECT reloptions::text || (has_table_privilege('anon', oid, 'SELECT') AND has_table_privilege('authenticated', oid, 'SELECT') AND has_table_privilege('service_role', oid, 'SELECT')) FROM pg_class WHERE oid = 'public.v_openclaw_job_staleness'::regclass"
+ACL = "SELECT reloptions::text || (has_table_privilege('authenticated', oid, 'SELECT') AND has_table_privilege('service_role', oid, 'SELECT')) FROM pg_class WHERE oid = 'public.v_openclaw_job_staleness'::regclass"
 # A later migration that redefines the view from an older text would bring the
 # false silence back, and this file would still pass on the migration it pins.
 for later in sorted((ROOT / 'supabase/migrations').glob('*.sql')):
@@ -141,7 +141,8 @@ try:
     acl = run(ACL)
     migration = MIGRATION.read_text()
     run(migration)
-    check('security_invoker and every reader are unchanged', run(ACL) == acl)
+    check('security_invoker and the signed-in readers are unchanged', run(ACL) == acl)
+    check('a signed-out visitor can no longer read the view', run("SELECT has_table_privilege('anon', 'public.v_openclaw_job_staleness', 'SELECT')") == 'f')
     check('the live proof holds', run('SELECT ' + re.search(r'-- @live-proof: (.*)', migration).group(1)) == 't')
     seed()
     check('after: only the finding check stops being silent', stale() == REAL, stale() ^ REAL)

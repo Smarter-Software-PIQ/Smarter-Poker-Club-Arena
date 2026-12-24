@@ -30,7 +30,8 @@
 -- COST. The new read covers only runs after a job's last success, by the
 -- (job_name, started_at) index: nothing at all for a healthy job.
 --
--- Columns, types, owner, grants and security_invoker are unchanged.
+-- Columns, types, owner and security_invoker are unchanged. Signed-in readers and
+-- service_role keep SELECT; anon loses it.
 -- last_success_at still means the last success. The preimage is pinned.
 --
 -- Regression: scripts/ci/test-a-check-that-found-a-problem-is-not-silent.py,
@@ -77,9 +78,10 @@ $fn$;
 COMMENT ON FUNCTION public.fn_ca_cron_result_is_a_finding(jsonb) IS
   'True when a scheduled check finished and reported problems it found. That run is an answer, not silence (v_openclaw_job_staleness).';
 
--- The view is security_invoker and anon/authenticated hold SELECT on it, so
+-- The view is security_invoker and authenticated holds SELECT on it, so
 -- every role that may read the view must be able to call this. It reads no table.
-GRANT EXECUTE ON FUNCTION public.fn_ca_cron_result_is_a_finding(jsonb) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_cron_result_is_a_finding(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_ca_cron_result_is_a_finding(jsonb) TO authenticated, service_role;
 
 CREATE OR REPLACE VIEW public.v_openclaw_job_staleness WITH (security_invoker = true) AS
  WITH s AS MATERIALIZED (
@@ -148,7 +150,10 @@ CREATE OR REPLACE VIEW public.v_openclaw_job_staleness WITH (security_invoker = 
    FROM m
      LEFT JOIN p ON p.job_name = m.job_name;
 
--- Replacing a view keeps its grants, so none is written here; checked below.
+-- Signed-out visitors have no use for an operations view; they could read it
+-- until now. service_role keeps SELECT, all a grouped view can be used for.
+REVOKE ALL ON TABLE public.v_openclaw_job_staleness FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE public.v_openclaw_job_staleness TO authenticated, service_role;
 
 DO $post$
 DECLARE b record;
@@ -163,9 +168,10 @@ BEGIN
               FROM pg_attribute WHERE attrelid = c.oid AND attnum > 0) = b.cols) THEN
     RAISE EXCEPTION 'v_openclaw_job_staleness changed owner, options or columns';
   END IF;
-  IF (SELECT count(*) FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r
-       WHERE has_table_privilege(r, 'public.v_openclaw_job_staleness', 'SELECT')) <> 3 THEN
-    RAISE EXCEPTION 'a reader of v_openclaw_job_staleness lost SELECT';
+  IF NOT has_table_privilege('authenticated', 'public.v_openclaw_job_staleness', 'SELECT')
+     OR NOT has_table_privilege('service_role', 'public.v_openclaw_job_staleness', 'SELECT')
+     OR has_table_privilege('anon', 'public.v_openclaw_job_staleness', 'SELECT') THEN
+    RAISE EXCEPTION 'v_openclaw_job_staleness is not readable by exactly the signed-in roles';
   END IF;
 END
 $post$;
