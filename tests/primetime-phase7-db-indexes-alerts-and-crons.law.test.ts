@@ -397,4 +397,19 @@ describe('Prime-Time Phase 7 closed-break credit, direct-Postgres F06 lane, aler
     expect(reconcileBlock).toContain("'root_cause_verified', false");
     expect(MIG2_SQL).toContain("interval '4500 milliseconds'");
   });
+
+  // 2026-12-24 13:15 UTC: production refused this file twice at its statement
+  // limit. The cleanup scanned every resolved alert to match a few dozen firing
+  // rows, and the terms fix players were locked out on waited behind it.
+  it('reconciles from the firing rows by key, never by scanning the resolved side', () => {
+    const block = extractFunctionBlock(
+      MIG2_SQL,
+      'CREATE OR REPLACE FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors('
+    );
+    expect(block).not.toMatch(/\b(fa|di)\.id::text/);
+    expect(block).toMatch(/fa\.id = CASE\s+WHEN pg_input_is_valid/);
+    expect(block).toContain('di.id = ANY (');
+    expect(block).toContain('SELECT DISTINCT source, alertname FROM firing');
+    expect(MIG2_SQL).toContain('reconcile_stale_operational_alert_mirrors(200);');
+  });
 });
