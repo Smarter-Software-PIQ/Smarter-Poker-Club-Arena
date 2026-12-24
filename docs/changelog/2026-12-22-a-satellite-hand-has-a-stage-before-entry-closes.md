@@ -1,0 +1,3 @@
+# 2026-12-22: a satellite hand has a stage before entry closes
+
+Until entry closes a satellite has no award plan, and every hand before it was dealt with an empty tournament stage. The public stage of such a hand now names the missing input and declares the plan the pool funds now (`provisional`; its status stays `unavailable`, and no decision changes). A hand running through the hourly break does the same. New dark option `satelliteContextReadsThePlanThePoolFundsNow` (default OFF, not graded) lets the Horses' decisions read that plan, with no bubble and no seat lock while entry is open. Root cause: `docs/horse-root-causes.d/a-satellite-hand-had-no-stage-until-entry-closed.md`.
