@@ -1638,8 +1638,16 @@ export abstract class ServerTableEngineBase {
       .sort((a, b) => a - b);
   }
 
-  public setFirstButtonSeat(seat: number): void {
+  /**
+   * A DRAWN FIRST BUTTON IS A FIRST BUTTON (2026-12-22). Once a hand has been
+   * dealt here the rotation owns the button. A draw that arrives after that
+   * is refused (false) and nothing is stored, so it can never move the button
+   * on hand two (TheSpinButtonIsDrawnBeforeTheFirstDeal.law.test.ts).
+   */
+  public setFirstButtonSeat(seat: number): boolean {
+    if (this.lastButtonSeat > 0) return false;
     this.forcedFirstButtonSeat = Number.isFinite(seat) && seat > 0 ? Math.floor(seat) : null;
+    return this.forcedFirstButtonSeat !== null;
   }
 
   public holdDealingUntil(atMs: number): void {
