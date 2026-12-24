@@ -77,3 +77,7 @@ Development data only (in sample, not the grade): hands with a person dealt in, 
 - Any receipt of the option outside PLO4/PLO5 cash heads-up river, any raise, whole-stack call or call to fold change, any
   change against a raiser whose record is not above the population rate: roll back.
 - `node scripts/ops/horse-option-switch.mjs set omahaRiverBetRaiseReplyReadsRaiseRate off --rollback --reason <text> --authority <ref> --changed-by <actor>`. Off is the base brain.
+
+## Off Status
+
+- Off status: booked 2027-02-15. leaks27/RUN-GRADE.sh: one build, one grade, on the hands of its window after the pin, on its hashed bars.
