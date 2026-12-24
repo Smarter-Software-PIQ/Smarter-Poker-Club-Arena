@@ -1,0 +1,10 @@
+{
+  "option": "holdemThinViewBandReadsThePlatformRecord",
+  "stats": [
+    "holdem.cash.vpip",
+    "holdem.cash.preflopRaise",
+    "holdem.tournament.vpip",
+    "holdem.tournament.preflopRaise"
+  ],
+  "files": ["server/src/engine/opponentKnowledge/thinViewBandRead.ts"]
+}

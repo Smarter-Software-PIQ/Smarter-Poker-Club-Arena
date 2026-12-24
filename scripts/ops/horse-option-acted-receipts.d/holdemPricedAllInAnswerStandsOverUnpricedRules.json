@@ -1,0 +1,15 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemPricedAllInAnswerStandsOverUnpricedRules (do not edit by hand)",
+  "option": "holdemPricedAllInAnswerStandsOverUnpricedRules",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_priced_all_in_answer_stands_over_premium_rule",
+      "holdem_priced_open_jam_stands_over_shove_discipline"
+    ],
+    "prefixes": [],
+    "unlessOn": ["holdemPremiumAggression"]
+  }
+}
