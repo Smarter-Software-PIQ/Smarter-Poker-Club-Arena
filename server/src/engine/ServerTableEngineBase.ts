@@ -700,31 +700,6 @@ export abstract class ServerTableEngineBase {
   }
 
   /**
-   * Use pre-captured detached metadata from the synchronous capture turn so
-   * live tournament action batches skip JSON.parse(batch.controller) on the
-   * main thread; fall back to JSON.parse for legacy callers and recovered
-   * batches (incident 1e532243 Phase 5).
-   */
-  private readContinuationControllerState(
-    batch: PrivateHandContinuation['batch'],
-    controllerMeta?: Readonly<HandContinuationControllerMetadata>
-  ): { handStarted: boolean | undefined; publicState: GameState } {
-    if (controllerMeta)
-      return {
-        handStarted: controllerMeta.handStarted,
-        publicState: controllerMeta.publicState as GameState,
-      };
-    const parsedController = JSON.parse(batch.controller) as {
-      handStarted?: boolean;
-      state: GameState;
-    };
-    return {
-      handStarted: parsedController.handStarted,
-      publicState: { ...parsedController.state, deck: [] } as GameState,
-    };
-  }
-
-  /**
    * Single-RTT deal fusion (Prime-Time Phase 7, Item #5c): hold seq-0 in
    * memory across the rest (0 DB RTTs if paused during rest) and commit
    * begin_hand + seq-0 + seq-1 atomically in one fn_f06_begin_and_retain_hand
@@ -746,10 +721,20 @@ export abstract class ServerTableEngineBase {
     const authority = this.getEngineLeaseAuthority();
     if (authority?.scope !== 'tournament' || !authority.verified || !authority.generation)
       throw new Error('Hand Continuation Lease Is Unproven');
-    const { handStarted, publicState } = this.readContinuationControllerState(
-      batch,
-      controllerMeta
-    );
+    // The same two sources of the prepared state as the save below.
+    let handStarted: boolean | undefined;
+    let publicState: GameState;
+    if (controllerMeta) {
+      handStarted = controllerMeta.handStarted;
+      publicState = controllerMeta.publicState as GameState;
+    } else {
+      const parsedController = JSON.parse(batch.controller) as {
+        handStarted?: boolean;
+        state: GameState;
+      };
+      handStarted = parsedController.handStarted;
+      publicState = { ...parsedController.state, deck: [] } as GameState;
+    }
     if (handStarted !== false) return false;
     this.deferredFusedSeq0 = { original, seats, batch, publicState };
     this.retainedPublicHandState = publicState;
@@ -775,10 +760,23 @@ export abstract class ServerTableEngineBase {
       throw new Error('Hand Continuation Lease Is Unproven');
     // Any other caller that reaches here with a fused seq-0 still only holds it.
     if (this.holdFusedSeq0InMemory(original, seats, batch, controllerMeta)) return;
-    const { handStarted, publicState } = this.readContinuationControllerState(
-      batch,
-      controllerMeta
-    );
+    // Use pre-captured detached metadata from the synchronous capture turn so
+    // live tournament action batches skip JSON.parse(batch.controller) on the
+    // main thread; fall back to JSON.parse for legacy callers and recovered
+    // batches (incident 1e532243 Phase 5).
+    let handStarted: boolean | undefined;
+    let publicState: GameState;
+    if (controllerMeta) {
+      handStarted = controllerMeta.handStarted;
+      publicState = controllerMeta.publicState as GameState;
+    } else {
+      const parsedController = JSON.parse(batch.controller) as {
+        handStarted?: boolean;
+        state: GameState;
+      };
+      handStarted = parsedController.handStarted;
+      publicState = { ...parsedController.state, deck: [] } as GameState;
+    }
     const prepared = batch.sequence === 0 && batch.events.length === 0 && handStarted === false;
     if (prepared) this.preparedOriginalRetentionUnconfirmed = true;
     const isCurrent = () =>
