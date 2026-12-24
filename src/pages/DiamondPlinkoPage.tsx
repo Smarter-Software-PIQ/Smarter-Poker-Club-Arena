@@ -59,7 +59,7 @@ import { resolveClubUUID } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
 import { triggerHaptic } from '../services/HapticService';
 import { multiplierLabel } from '../utils/diamondGamesFairness';
-import { roundedMinePrize } from '../utils/diamondChoiceMath';
+import { roundedCents } from '../utils/diamondChoiceMath';
 import styles from './diamondGames.module.css';
 import plinkoStyles from './diamondPlinko.module.css';
 // The real game pages install the scene-health writer; the test page never does.
@@ -750,7 +750,7 @@ function DiamondPlinkoGame() {
           result.server_seed,
           `${result.client_seed}:${result.nonce}:rounding:${ball.index}`
         );
-        const cents = roundedMinePrize(
+        const cents = roundedCents(
           BigInt(result.diamonds_per_drop) * BigInt(ball.multiplier_cents),
           BigInt(result.diamonds_per_chip),
           BigInt(`0x${rounding.slice(0, 12)}`)

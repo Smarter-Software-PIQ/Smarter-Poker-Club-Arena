@@ -71,7 +71,7 @@ import {
   minePrizeV4,
   roadLadder,
   roadSurvives,
-} from '../src/utils/diamondChoiceMath';
+} from './helpers/choiceLaw/diamondChoiceMath';
 import {
   CRASH_CAP_CENTS,
   CRASH_PAYOUT_VERSION,
@@ -97,8 +97,8 @@ import {
   roadCoinEnd,
   roadCoinPrizeFifths,
   roadCoinStopValue,
-} from '../src/utils/roadCoin';
-import { choiceNextOdds } from '../src/utils/choiceProgressiveGuarantee';
+} from './helpers/choiceLaw/roadCoin';
+import { choiceNextOdds } from './helpers/choiceLaw/choiceProgressiveGuarantee';
 
 const DIR = resolve(__dirname, '..', 'supabase/migrations');
 const files = readdirSync(DIR);

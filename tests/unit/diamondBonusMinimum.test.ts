@@ -25,7 +25,7 @@ import {
   roadSurvives,
   verifyChoiceRound,
   verifyChoiceRoundDetailed,
-} from '../../src/utils/diamondChoiceMath';
+} from '../helpers/choiceLaw/diamondChoiceMath';
 import { crashCashoutFloorCents, crashPointFloorCents } from '../../src/utils/diamondGamesFairness';
 import {
   crashPointCentsFromRoll,
