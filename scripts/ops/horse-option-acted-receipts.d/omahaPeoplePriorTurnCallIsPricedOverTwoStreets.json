@@ -1,0 +1,15 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaPeoplePriorTurnCallIsPricedOverTwoStreets (do not edit by hand)",
+  "option": "omahaPeoplePriorTurnCallIsPricedOverTwoStreets",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "omaha_people_prior_turn_call_two_street_kept",
+      "omaha_people_prior_turn_call_two_street_refused"
+    ],
+    "prefixes": ["omaha_people_prior_turn_call_two_street_refused"],
+    "unlessOn": []
+  }
+}
