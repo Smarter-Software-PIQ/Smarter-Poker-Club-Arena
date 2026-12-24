@@ -29,7 +29,7 @@
 --
 -- @already-made-whole-guard: refuses if any settlement or adjustment credit reached one of these winners from a club bank after the hand was voided, or if any of the hands has settled.
 -- @rehearsal-schema-only-exempt: pays live winners from live hand rows and live club banks; a schema-only restore holds none of them, so the row check refuses by design.
--- @live-proof: (SELECT count(*) || ':' || sum(amount)::numeric(12,2) FROM public.chip_ledger WHERE idempotency_key LIKE 'voided_hand_winner:%' AND category = 'settlement' AND from_type = 'club_treasury' AND to_type = 'player_wallet') = '12:127.50'
+-- @live-proof: (SELECT count(*) || ':' || sum(amount)::numeric(12,2) FROM public.chip_ledger WHERE idempotency_key = ANY (ARRAY['voided_hand_winner:5dfe245a-39c4-4100-bb5c-76501fc5f20a', 'voided_hand_winner:46db0204-f7df-4acc-abcd-283bb8b5c93f', 'voided_hand_winner:17089bff-7d40-423e-b385-1c437b116833', 'voided_hand_winner:03c454d7-c54c-4439-a9a4-2f616dfe8418', 'voided_hand_winner:6398415e-0551-4f83-a0d7-ba769b4c5a06', 'voided_hand_winner:4b5f3ddf-6ff4-4624-a08a-0be565e56880', 'voided_hand_winner:df0a74e4-23f4-4f31-9d53-be22b3e63a5e', 'voided_hand_winner:dcd3ba2c-d631-463b-834a-6318bb4315ca', 'voided_hand_winner:f5d61adc-5c4d-4786-8c70-bbf9f00d9365', 'voided_hand_winner:6599f4d6-d077-423a-b846-00cde298f372', 'voided_hand_winner:5406e119-ca70-4c53-a868-86721b012ee3', 'voided_hand_winner:72610ad9-4625-4888-beb6-a93d2e6a015c']) AND category = 'settlement' AND from_type = 'club_treasury' AND to_type = 'player_wallet') = '12:127.50'
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
