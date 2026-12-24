@@ -432,7 +432,8 @@ it('the metadata-only classifier checks out its scripts and workflow without the
   const workflow = parse(read('.github/workflows/ci.yml'));
   const checkout = workflow.jobs.changes.steps[0];
   expect(checkout.with['fetch-depth']).toBe(0);
-  expect(checkout.with.filter).toBe('blob:none');
+  // Commits only since 2026-12-24: the two trees its diff compares are fetched when asked.
+  expect(checkout.with.filter).toBe('tree:0');
   expect(checkout.with['sparse-checkout'].trim().split(/\s+/)).toEqual(['scripts', '.github']);
   expect(checkout.with['sparse-checkout-cone-mode']).not.toBe(false);
   expect(

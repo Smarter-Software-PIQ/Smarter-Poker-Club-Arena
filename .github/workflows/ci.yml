@@ -168,13 +168,13 @@ jobs:
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           fetch-depth: 0
-          # blob:none keeps every one of the 7,223 commits and drops the blobs of old
-          # revisions. Measured 2026-09-13, three runs each: 33-35s / 531MB against
-          # 36-43s / 766MB, for identical ancestry. Nothing in this repo's workflows
-          # reads a historical file version - they ask merge-base, rev-list, log and
-          # cat-file -e, which are all commit-graph work - so those blobs were paid
-          # for on every run and never read.
-          filter: blob:none
+          # COMMITS ONLY (2026-12-24). Every heavy job waits for this one, and this
+          # one waited 33 to 60 seconds for GitHub to work out the trees of the
+          # whole history (filter: blob:none). merge-base, rev-list and cat-file -e
+          # are commit-graph questions, and the one diff here fetches the two trees
+          # it compares. Measured on this repository, twice each way: fetch
+          # 2 s against 52 to 59 s, with the same merge base and the same files.
+          filter: tree:0
           # Classify Git paths without hydrating the full artwork/source tree.
           # Cone mode also retains root package and Playwright configuration files.
           sparse-checkout: |
@@ -4856,7 +4856,8 @@ jobs:
           # Main may advance while queued; this disposable PR build never
           # qualifies as a publishable current-main artifact.
           fetch-depth: 0
-          filter: blob:none
+          # Commits only (2026-12-24): this job asks about ancestry, never an old file.
+          filter: tree:0
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -5340,7 +5341,8 @@ jobs:
           # Main may advance while queued; this disposable PR build never
           # qualifies as a publishable current-main artifact.
           fetch-depth: 0
-          filter: blob:none
+          # Commits only (2026-12-24): this job asks about ancestry, never an old file.
+          filter: tree:0
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -5560,7 +5562,8 @@ jobs:
           # Main may advance while queued; this disposable PR build never
           # qualifies as a publishable current-main artifact.
           fetch-depth: 0
-          filter: blob:none
+          # Commits only (2026-12-24): this job asks about ancestry, never an old file.
+          filter: tree:0
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

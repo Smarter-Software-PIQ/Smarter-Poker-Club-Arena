@@ -1741,7 +1741,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     // Repinned 2026-12-17: its if now mirrors css-beats-e2e's daily-run
     // admission (still needs a server change, so main's daily run skips it).
     expect(exactHash(browserBuild)).toBe(
-      'a71a048c37f27f346bc27bf6e0a1c7a8a4b3e2306c553ac0ce3019d2bcbf99b9'
+      '45833dec6aaf6e84d3e611dbefdaf7f63c035b5908d308114ebdff8b5b8de76f'
     );
     expect(browserJob.needs).toEqual(['changes', 'css-beats-build']);
     browserJob.needs = 'changes';
@@ -1864,9 +1864,11 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // actions: write; the cancel moved to retire_superseded, which runs only
       // default-branch code on same-repository pull requests.
       // Moved 2026-11-19 (native qualification image): `changes` publishes native_image.
+      // Moved 2026-12-24: changes, build, css-beats-build and css-beats-e2e fetch
+      // commits without trees (filter: tree:0); no command changed.
       // Moved 2026-12-24: `changes` publishes engine, server_shards asks it, and
       // `server` also requires server_repository_readers.
-      changes: '8290f0938dba3e2b2e7c0773b2c056e91f8f59868fb3797db5b5f5fc6c7ae1c3',
+      changes: '1bf7f49ccf1af20748690a5538cafd9060fb98ebb9de850eee7320891e36eac9',
       retire_superseded: 'fa5219bebe82fd707e0a7f21dac8b96902727de56d63f864986b252a0720425b',
       source_windows: 'a9830648dfc81b5558d0e9a45d75307210fa1535926da65e087f6647e1fa4189',
       stub_gate: '118f1b051bd24a3616cea41a6892985553c577d67f9cb39b2120f3d5a74391ca',
@@ -1912,7 +1914,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       server: 'b71f2b90bbe83badb2a50cd8bf8798d9714f0cf31a074e06ee1b46f8c88516f0',
       verdict: '51ff5df41add022dc51ea5bcacb648971c4db7b63fd03990b47a99ece3a5c529',
       // Moved 2026-11-19: browser installs route through scripts/ci/ubuntu-apt.sh.
-      build: 'c5d7a24f2cf5699273b3aa6cb0f6314202a47bd0bf7c45106293dbc54b7d8890',
+      build: '3c2abbcf04d04b9197d74684eeba3ad1822d0b309eb700b3de015ce849140b60',
       'live-e2e': '507be6a583b15b98f631644534cb71419537dfeaea290a3a0d77bf7a747b666d',
       'post-deploy-check': '86936192ff526aab46d57a6e263e27475c3e60da754b0f04f4948ec40b8b4fcd',
       // 2026-11-28: css-beats-e2e names the table surface ink guard
@@ -1921,7 +1923,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // (tests/e2e/css/note-markers-fit-their-rows.spec.ts).
       // Repinned 2026-12-17: the three CSS Beat jobs also run on main's daily
       // run (tests/the-css-beat-runs-on-main-daily.law.test.ts).
-      'css-beats-e2e': '32fecf2c8b3d9b8ec14b42d9081ddb86a5027c4f3a994ef32bd0164e5830b0dd',
+      'css-beats-e2e': '3a8329d9477a5b582cc392dd6e3f0622234de1c5b631428466bfae16e7712f4a',
       'diamond-playfield-e2e': '4d1eeb6aebdceca8f411a52fa68c12aae92cedbeffc46a5beac0d5e46a32f5f8',
       'css-beats-gate': 'ded3b11970310b8ecfe70d649b4cf93cfcb07643477aeba682b7e8d790556d57',
       // 2026-11-19 (browser cache): build, live-e2e, css-beats-e2e and

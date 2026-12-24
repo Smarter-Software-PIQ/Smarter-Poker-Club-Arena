@@ -11,3 +11,7 @@ Law: `tests/a-database-change-runs-the-engine-tests-that-read-it.law.test.ts`.
 **How the set stays right.** It is derived from each test file, not listed: 517 of 3,208 files. A test is in it when it, or a helper it imports, names a path outside `server/`, starts a program, or imports something from outside. Every full run watches each file read, and a test that opens the repository without being in the set fails with the one comment to add, `@reads-repository`.
 
 `Server Engine (typecheck + tests)` keeps its name. It passes on skipped shards only when the diff was read, says nothing under `server/` changed, and those tests passed.
+
+## History without its trees
+
+`What changed` holds up every heavy job, and it fetched the whole history with `filter: blob:none`. GitHub spends 52 to 59 seconds working out the trees of 15,000 commits for that; commits alone (`filter: tree:0`) take 2 seconds. The job asks for a merge base and one diff, and the diff fetches the two trees it needs (1.8 seconds). Production Build, the browser harness build and the 20 CSS Beat jobs ask only about ancestry, so they use it too. Compared on a real pull request, both filters give the same merge base, the same changed files, the same commit counts and the same base files. Jobs whose tests read old files keep `blob:none`.
