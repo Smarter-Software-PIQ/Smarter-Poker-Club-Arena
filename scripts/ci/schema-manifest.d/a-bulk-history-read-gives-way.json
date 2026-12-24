@@ -1,0 +1,5 @@
+{
+  "_owner": "20261224151102_a_bulk_history_read_gives_way_when_the_disk_is_starved.sql. The guard that cancels a direct bulk read of the hand history while the disk is starved, and its record.",
+  "tables": ["smarter_private.bulk_read_cancels"],
+  "functions": ["smarter_private.fn_ca_bulk_read_gives_way"]
+}

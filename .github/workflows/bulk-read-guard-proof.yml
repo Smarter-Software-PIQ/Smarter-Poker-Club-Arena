@@ -1,0 +1,37 @@
+name: Bulk Read Guard Proof
+# A BULK HISTORY READ GIVES WAY WHEN THE DISK IS STARVED (2026-12-24, alerts
+# 463633 to 463638, 463640 and 463648). Runs the migration and real sessions on
+# PostgreSQL 16 and 17 (production's major).
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261224151102_a_bulk_history_read_gives_way_when_the_disk_is_starved.sql'
+      - 'scripts/ci/test-bulk-read-gives-way-postgres.py'
+      - 'tests/a-bulk-history-read-gives-way-when-the-disk-is-starved.law.test.ts'
+      - '.github/actions/install-postgres-17/**'
+      - '.github/workflows/bulk-read-guard-proof.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261224151102_a_bulk_history_read_gives_way_when_the_disk_is_starved.sql'
+      - 'scripts/ci/test-bulk-read-gives-way-postgres.py'
+      - 'tests/a-bulk-history-read-gives-way-when-the-disk-is-starved.law.test.ts'
+      - '.github/actions/install-postgres-17/**'
+      - '.github/workflows/bulk-read-guard-proof.yml'
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install PostgreSQL 16 and 17 from the signed PGDG source only
+        uses: ./.github/actions/install-postgres-17
+        with:
+          packages: postgresql-17 postgresql-16
+      - name: Prove the guard on PostgreSQL 16
+        run: PG_BIN=/usr/lib/postgresql/16/bin python3 -B scripts/ci/test-bulk-read-gives-way-postgres.py
+      - name: Prove the guard on PostgreSQL 17
+        run: PG_BIN=/usr/lib/postgresql/17/bin python3 -B scripts/ci/test-bulk-read-gives-way-postgres.py
