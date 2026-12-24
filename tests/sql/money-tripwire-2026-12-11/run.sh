@@ -12,6 +12,12 @@
 #   2. installs 20261211141935;
 #   3. runs cases.sql BEFORE the tripwire migration (on a copy) and AFTER it;
 #   4. prints the plans and timings of one run over a full 24-hour window.
+# The tripwire is installed as production runs it: 20261211213707, then
+# 20261223203638, then 20261223231017. cases-horse-funding.sql runs before and
+# after the last one.
+#
+# SEED=0 skips the eight days of traffic and part 4 (about ten seconds in all).
+# CI runs that; the traffic only feeds the NORMAL cases and the timings.
 #
 #   bash tests/sql/money-tripwire-2026-12-11/run.sh            (PG_BIN=... to choose binaries)
 #
@@ -25,6 +31,9 @@ export LC_ALL=${LC_ALL:-en_US.UTF-8}
 BOOT="$ROOT/supabase/bootstrap/pokeriq-20261203.sql"
 MIG="$ROOT/supabase/migrations"
 OURS="$MIG/20261211213707_a_money_drain_trips_the_wire_while_it_happens.sql"
+EXCLUDES="$MIG/20261223203638_money_tripwire_excludes_horse_funding_from_platform_outflow.sql"
+ALERTS="$MIG/20261223231017_horse_funding_raises_an_alert_and_never_freezes.sql"
+SEED=${SEED:-1}
 FREEZE_NAME=20261211141935_an_owner_can_freeze_every_chip_and_seat_movement_on_demand.sql
 WORK=$(mktemp -d /tmp/money-tripwire-proof.XXXXXX); chmod 755 "$WORK"
 AS=(); if [ "$(id -u)" = 0 ]; then chown postgres "$WORK"; AS=(runuser -u postgres --); fi
@@ -66,9 +75,11 @@ INSERT INTO smarter_private.reliability_alert_classes (priority, incident_class,
 SQL
 "${P[@]}" -d d -f "$WORK/prod_fns.sql"
 "${P[@]}" -d d -c "CREATE TRIGGER trg_ca_chip_ledger_enrich BEFORE INSERT ON public.chip_ledger FOR EACH ROW EXECUTE FUNCTION public.fn_ca_chip_ledger_enrich()"
+if [ "$SEED" = 1 ]; then
 echo "seeding eight days of normal traffic..."
 s0=$(date +%s); "${P[@]}" -d d -f "$HERE/seed.sql"
 echo "seeded $("${P[@]}" -d d -Atc 'SELECT count(*) FROM public.chip_ledger') legs in $(( $(date +%s) - s0 ))s"
+fi
 
 # 1. Without the emergency freeze the tripwire refuses to install.
 if "${P[@]}" -d d -f "$OURS" 2>"$WORK/refuse.err"; then echo "FAIL: the tripwire installed without the emergency freeze"; exit 1; fi
@@ -84,9 +95,16 @@ echo "installed: $FREEZE_NAME"
 "${P[@]}" -d dbefore -v phase=before -f "$HERE/cases.sql" >/dev/null
 "${P[@]}" -d d -f "$OURS"
 echo "installed: $(basename "$OURS")"
+"${P[@]}" -d d -f "$EXCLUDES"
+echo "installed: $(basename "$EXCLUDES")"
+"${P[@]}" -d postgres -c "CREATE DATABASE dexcludes TEMPLATE d"
+"${P[@]}" -d dexcludes -v phase=before -f "$HERE/cases-horse-funding.sql" >/dev/null
+"${P[@]}" -d d -f "$ALERTS"
+echo "installed: $(basename "$ALERTS")"
 "${P[@]}" -d d -Atc "SELECT jobname || ' ' || schedule FROM cron.job"
-s0=$(date +%s); "${P[@]}" -d d -v phase=after -f "$HERE/cases.sql" >/dev/null; echo "after cases ran in $(( $(date +%s) - s0 ))s"
+s0=$(date +%s); "${P[@]}" -d d -v phase=after -f "$HERE/cases.sql" -f "$HERE/cases-horse-funding.sql" >/dev/null; echo "after cases ran in $(( $(date +%s) - s0 ))s"
 
+if [ "$SEED" = 1 ]; then
 # 4. Cost: one run over a full 24-hour window of normal traffic, every nested plan.
 echo "--- cost: one run at 2026-12-10 18:00 UTC (full 24 hours of seeded traffic) ---"
 "${P[@]}" -d d <<'SQL'
@@ -99,11 +117,14 @@ SELECT public.fn_ca_money_tripwire('2026-12-10 18:00:00+00', true) ->> 'ok' AS d
 SQL
 "${P[@]}" -d d -c "\timing on" -c "SELECT (public.fn_ca_money_tripwire('2026-12-10 18:00:00+00', true)) ->> 'ok' AS warm_dry_run" \
   -c "SELECT (public.fn_ca_money_tripwire('2026-12-10 18:05:00+00', false)) ->> 'ok' AS warm_real_run"
+fi
 
 R=(psql -h "$WORK" -U postgres -X)
 echo "--- results ---"
 "${R[@]}" -d dbefore -c "\copy (SELECT name, got, want, ok FROM t.results) TO '$WORK/before.tsv'" >/dev/null
 "${R[@]}" -d d -c "CREATE TABLE t.before (name text, got text, want text, ok boolean)" -c "\copy t.before FROM '$WORK/before.tsv'" >/dev/null
+"${R[@]}" -d dexcludes -c "\copy (SELECT name, got, want, ok FROM t.results) TO '$WORK/excludes.tsv'" >/dev/null
+"${R[@]}" -d d -c "\copy t.before FROM '$WORK/excludes.tsv'" >/dev/null
 "${R[@]}" -d d -c "SELECT a.name, CASE WHEN b.ok THEN 'pass' ELSE 'FAIL' END AS before, CASE WHEN a.ok THEN 'pass' ELSE 'FAIL' END AS after,
   CASE WHEN a.ok THEN '' ELSE 'got ' || a.got || ' want ' || a.want END AS detail
   FROM t.results a LEFT JOIN t.before b USING (name) WHERE a.phase = 'after' ORDER BY a.name"

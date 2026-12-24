@@ -12,7 +12,8 @@
  *      fn_ca_owner_page_kind on main, and the migration proves it against production at install;
  *   3. the declared rule: windows 500 / 1,000 / 2,500 and 60 days, +2 SE on the EV-adjusted rate;
  *   4. hourly at :17, outside the :50-:03 break window;
- *   5. its native proof runs on every change to it.
+ *   5. its native proof runs on every change to it;
+ *   6. one episode is one row: an open row lends its own key to every repeat run (20261223051045).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -119,6 +120,24 @@ describe('the declared rule', () => {
     expect(code(helper)).toContain('s.n * COALESCE(h.hl_real, 0) / h.l_real');
     expect(code(helper)).toContain('s.n * COALESCE(h.hw_real, 0) / h.l_real');
     expect(code(helper)).toContain('COALESCE(f.ev_net_bb, f.net_bb)');
+  });
+});
+
+describe('one episode is one alert row', () => {
+  const FIX = '20261223051045_horse_exposure_warning_keeps_one_row_per_episode.sql';
+
+  it('a run looks for the open row first and makes a key only when there is none', () => {
+    const fixed = code(read(`supabase/migrations/${FIX}`));
+    const installed = fixed.slice(fixed.indexOf('$new$'), fixed.lastIndexOf('$new$'));
+    const open = installed.indexOf('SELECT e.event_key INTO v_key');
+    const made = installed.indexOf("v_key := 'exposure:'");
+    expect(open).toBeGreaterThan(-1);
+    expect(installed).toMatch(/e\.status = 'firing'[\s\S]*IF v_key IS NULL THEN/);
+    expect(made).toBeGreaterThan(open);
+  });
+
+  it('the native proof also runs when that migration changes', () => {
+    expect(workflow).toContain(`supabase/migrations/${FIX}`);
   });
 });
 

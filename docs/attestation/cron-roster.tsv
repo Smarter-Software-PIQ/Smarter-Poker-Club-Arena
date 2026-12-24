@@ -517,7 +517,7 @@ spin_chip_conservation_hourly	49 * * * *
 spin_fairness_check_hourly	44 * * * *
 spin_unpaid_check	27 * * * *
 tournament_rake_settlement_check_hourly	11 * * * *
-tourney_money_conservation_deep_daily	25 3 * * *
+tourney_money_conservation_deep_daily	26 11 * * *
 tourney_money_conservation_hourly	12 * * * *
 tourney_payout_sweep_detect_daily	11 6 * * *
 training_leaderboard_refresh_every_5m	7-57/10 * * * *
