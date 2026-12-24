@@ -33,7 +33,7 @@ Not graded, and NO EVIDENCE YET. Keeping the ace-high offsuit term was chosen AF
 
 Not proven: that the calls it adds earn, or that its moves between the call and the all in earn. No decision of this build has been graded.
 
-- Off status: waiting for its grade on hands from 2026-12-25 only (the kept term was selected after looking at Dec 4-23). Built 2026-12-24 (nlh28); bars hashed before the code. It is graded with its parent on; the parent's own last grade is booked on hands from 2026-12-25.
+- Off status: booked 2026-12-30. nlh28/shape2/RUN-GRADE.sh (bars nlh28/BARS-SHAPE-2.md, hashed before the code): one build, one grade, on hands dealt from 2026-12-25 only (the kept ace-high offsuit term was selected after looking at Dec 4-23); graded with its parent on; five whole days needed.
 
 ## Replay
 
