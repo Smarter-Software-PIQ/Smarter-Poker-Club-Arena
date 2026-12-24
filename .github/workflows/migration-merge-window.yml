@@ -28,6 +28,11 @@ name: Migration merge window
 # the keeper, so a run that writes "window open" also closes it, including one
 # started in a window's last minute and a hand dispatch of mode=sweep. A draft
 # is never opened (GitHub will not merge it); marking it ready is an event here.
+#
+# A FUNCTION BODY MAIN CHANGED UNSEEN (2026-12-23): the checkout also holds
+# main's migrations, so a pull request that redefines a function main redefined
+# after its branch is held (scripts/ci/unseen-function-bodies.mjs), and a push
+# that brings a migration renews the pull requests that wait for no window.
 on:
   pull_request_target:
     types:
@@ -95,6 +100,7 @@ jobs:
           sparse-checkout: |
             scripts/ci
             server/src/maintenance/maintenanceSchedulePolicy.json
+            supabase/migrations
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -106,6 +112,8 @@ jobs:
           SCHEDULE: ${{ github.event.schedule }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           MODE: ${{ inputs.mode }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
         run: |
           set -euo pipefail
           case "$EVENT" in

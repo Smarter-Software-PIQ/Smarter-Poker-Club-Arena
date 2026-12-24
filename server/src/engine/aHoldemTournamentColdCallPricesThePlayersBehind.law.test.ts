@@ -14,6 +14,8 @@
  * B12 the owner's rulings and no identity
  * HARDENING: every all-in call price states how it treats the players behind
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -1,6 +1,6 @@
 # holdemTournamentColdCallPricesThePlayersBehind: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request (`supabase/migrations/20261222080213_horse_option_register_cold_call_prices_the_players_behind.sql`). **Evidence NOT MET** (not graded yet): one build, one grade, on the hands of one day from the first Chicago midnight after its tree was pinned (lane `coldcall24/RUN-GRADE.sh`, run by the lane lead through the lane's grade guard; it refuses below 800 removed calls, 250 in events with heads and 250 without). Its bars (lane `coldcall24/BARS.md`, sha256 7e6ac017) were hashed before this wiring; the pricing model was drafted before them as the measurement's valuation model, which the bars say.
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request (`supabase/migrations/20261222080213_horse_option_register_cold_call_prices_the_players_behind.sql`). **Evidence NOT MET**: graded once (2026-12-24 12:34 AM Chicago; window 2026-12-23 00:00 to 2026-12-24 00:00 Chicago; graded tree 1861d3d8db25; lane `coldcall24/job/runs/end-2026-12-24_00-00/verdict.txt`). Every value bar passed and the verdict is NOT MET on bar B11 alone (the pair with `holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls`): 6 of 54,461 decisions as that grade read them. Those six are decisions the option-off code draws, read with one seed's note against three seeds' answers; one seed at a time none is broken (`docs/horse-root-causes.d/a-pair-was-judged-on-three-seeds-with-one-seeds-owner.md`). The verdict stands as recorded and the option stays OFF; the hands of that day never grade it again. Its bars (lane `coldcall24/BARS.md`, sha256 7e6ac017) were hashed before this wiring; the pricing model was drafted before them as the measurement's valuation model, which the bars say.
 
 Built 2026-12-22 by PLO lead-24 worker coldcall24 (branch `agent/plo-lead24/cold-call-players-behind`) on the owner's order of 2026-12-21 to find and fix the Horses' mistakes. Standing rulings it keeps: no blanket rule (a price, not a list of weak hands), Horses are not made passive, a stack of 20 bb or more facing an all in of under 3 bb calls with almost anything, identity never selects a strategy.
 
@@ -51,16 +51,22 @@ Declared with its tests as `pools` in the option's declaration (2026-12-22, work
 
 ## Evidence
 
-Not graded. Before the grade only seen-data work (hands dealt up to 2026-12-21), recorded above and in the lane log `coldcall24/LOG.md`; none of it is a grade.
+Graded once, 2026-12-24 (window: the hands of 2026-12-23 Chicago; 54,461 replayed decisions; arms off / on / offf / prize / both; seeds 1, 7, 42): **Evidence NOT MET (B11)**.
+
+- Passed: removed calls -0.855 +/- 0.122 bb (n 1,178; without the most frequent person -0.846 +/- 0.123; events without heads -0.901 +/- 0.196, n 599; with heads -0.807 +/- 0.142, n 579); kept calls +1.464 +/- 0.095 (n 3,381; covering a live head +1.949 +/- 0.170, n 1,428); not passive (the on arm keeps 77.3% of the off arm's calls; nobody behind 0 of 4,394 differ; the owner's 20+ bb rule 0 of 267 differ); explicit off = absent on all 54,461; scope 0; determinism 0; cost on / off median 1.02, p99 1.38; simulated finishes not below zero.
+- Failed as read: B11, 6 decisions. Cause: the grader's reading, not the hand-off (root-cause record above). Replayed one seed at a time, 0 of those 18 seed runs break the order.
+- A second grade on hands never seen, with B11 read one seed at a time and nothing of the option changed, is prepared by lane worker succ27 (`succ27/A/BARS.md`); whether an unchanged build is graded again is the lane lead's ruling. Until a grade is MET the option stays OFF.
+
+Before the grade only seen-data work (hands dealt up to 2026-12-21), recorded above and in the lane log `coldcall24/LOG.md`; none of it is a grade.
 
 ## Replay
 
-- Replay: NOT RUN (the one grade replays the day's first-in all ins, arms off / on / offf / prize / both, seeds 1, 7, 42)
+- Replay: NOT RUN (graded once on its own bars, 2026-12-24: Evidence NOT MET on B11 as read; no audited set of first calls with players behind exists in the repo, so no audited-decision scorer row was part of its bars)
 
 ## Tests
 
-`server/src/engine/aHoldemTournamentColdCallPricesThePlayersBehind.law.test.ts`: see `docs/laws.d/server-src-engine-aHoldemTournamentColdCallPricesThePlayersBehind.md`. `tests/unit/coldCallBehindDrift.test.ts` holds the drift check.
+`server/src/engine/aHoldemTournamentColdCallPricesThePlayersBehind.law.test.ts`: see `docs/laws.d/server-src-engine-aHoldemTournamentColdCallPricesThePlayersBehind.md`. `tests/unit/coldCallBehindDrift.test.ts` holds the drift check. `server/src/engine/aHoldemTournamentAllInCallPairHasOneOwnerPerSeed.law.test.ts` holds the pair with the prize price one seed at a time.
 
 ## Off Status
 
-- Off status: booked 2026-12-24. coldcall24/RUN-GRADE.sh; needs 800 removed calls, 250 with heads and 250 without.
+- Off status: booked 2026-12-26. Its first grade (coldcall24, 2026-12-24) was Evidence NOT MET on bar B11 alone, a fault of the grader's reading (#14224); one last grade of the unchanged build on unseen hands from 2026-12-25 (lead ruling of 2026-12-24).
