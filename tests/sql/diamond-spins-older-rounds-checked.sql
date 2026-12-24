@@ -6,13 +6,18 @@
 BEGIN;
 CREATE TEMP TABLE golden AS SELECT v,result,jsonb_populate_record(NULL::public.diamond_choice_rounds,"row") r
  FROM jsonb_to_recordset(:'rows'::jsonb) x(t text,v integer,"row" jsonb,result jsonb) WHERE t='choice';
+CREATE FUNCTION pg_temp.must(ok boolean,what text,seen jsonb DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$ BEGIN
+ IF ok IS NOT TRUE THEN RAISE EXCEPTION 'FAILED: % %',what,COALESCE(left(seen::text,1500),''); END IF; END $$;
+-- Beside the two new words, every field is what production answered before them.
+DO $$ BEGIN
+ PERFORM pg_temp.must((SELECT bool_and(result=(CASE WHEN result#>'{proof,road_end}' IS NULL THEN j#-'{proof,road_end}' ELSE j END)#-'{proof,checked}')
+  FROM (SELECT result,public.fn_choice_result(r) j FROM golden) x),'every older field is byte for byte what it was');
+END $$;
 -- A won game's guarantee lives with its award, which these rows do not carry. Their
 -- own first prize states it: that game's ladder starts at the guarantee plus a twentieth.
 CREATE TEMP TABLE funded AS SELECT (r).commit_id c,(r).prizes[1]-(r).bet_chips*.05 guarantee FROM golden
  WHERE v=9 OR (v=8 AND (r).prizes[1]>(r).bet_chips*1.05);
 CREATE OR REPLACE FUNCTION public.fn_wheel_earned_prize_floor(p_commit uuid) RETURNS numeric LANGUAGE sql STABLE STRICT SET search_path=public,pg_temp AS $$ SELECT guarantee FROM funded WHERE c=p_commit $$;
-CREATE FUNCTION pg_temp.must(ok boolean,what text,seen jsonb DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$ BEGIN
- IF ok IS NOT TRUE THEN RAISE EXCEPTION 'FAILED: % %',what,COALESCE(left(seen::text,1500),''); END IF; END $$;
 DO $$
 DECLARE g record; j jsonb; t public.diamond_choice_rounds; tries integer:=0; kinds integer; field text; ends integer; started timestamptz;
 BEGIN

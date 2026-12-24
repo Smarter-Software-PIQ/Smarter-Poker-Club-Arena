@@ -1,5 +1,0 @@
-{
-  "_owner": "fix/diamond-spins-send-no-odds",
-  "tables": [],
-  "functions": ["fn_wheel_draw_checked", "fn_wheel_spin_record"]
-}
