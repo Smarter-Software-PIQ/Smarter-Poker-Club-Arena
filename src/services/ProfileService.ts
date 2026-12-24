@@ -305,9 +305,9 @@ class ProfileServiceClass {
       }
       // A missing profile row is not an error and not consent. It is a user we
       // have no acceptance on file for.
-      const { TERMS_REVISION } = await import('../components/legal/legalDates');
+      const { coversPublishedTerms } = await import('../components/legal/legalDates');
       const acceptedAt = data?.club_arena_tos_accepted_at;
-      return data?.club_arena_tos_revision === TERMS_REVISION &&
+      return coversPublishedTerms(data?.club_arena_tos_revision) &&
         typeof acceptedAt === 'string' &&
         Number.isFinite(Date.parse(acceptedAt))
         ? 'accepted'
