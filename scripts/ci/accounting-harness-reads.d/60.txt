@@ -1,0 +1,11 @@
+scripts/ci/probes/f06-movement-opening.sql
+scripts/ci/test-book-memo-after-r3-postgres.py
+scripts/ci/test-member-transaction-history.py
+scripts/qualification/fixtures/spin-repair-evidence/original-bridge.sql
+scripts/qualification/stable-admin-floor/behavior.sql
+supabase/migrations/20261001232452_welcome_request_activation_runs_last.sql
+supabase/migrations/20261010131117_close_cash_targets_are_executable.sql
+supabase/migrations/20261108193616_a_provisional_place_two_moves_aside_for_the_final_two_close.sql
+supabase/migrations/20261224034514_an_agents_invite_never_pays_the_ten_chip_reward.sql
+tests/fixtures/ledger-invariant/stores-regression.sql
+tests/fixtures/only-staff-remove-member-db/fixture.sql

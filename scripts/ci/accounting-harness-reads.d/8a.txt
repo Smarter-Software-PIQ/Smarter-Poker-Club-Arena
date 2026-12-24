@@ -1,0 +1,12 @@
+scripts/ci/fixtures/chip-wallet-choice/fn_promo_wallet_send.sql
+scripts/ci/fixtures/original-paid-custody/hand-relations.json
+scripts/ci/fixtures/rakeback-original-deadline/installed-171556.sql
+scripts/ci/probes/satellite-cancel-current-native.sql
+scripts/deploy/phase-two-retire-unbound-cashout.sql
+scripts/dev/fixtures/lightning-private-pool-status.sql
+supabase/migrations/20260908162611_the_health_report_gets_a_reader.sql
+supabase/migrations/20260914141405_accounting_notifications_require_durable_push_receipts.sql
+supabase/migrations/20260917210401_diamond_wheel_upgrade_adds_four_instant_chip_prizes.sql
+supabase/migrations/20261222143350_referral_milestones_count_recorded_referrals.sql
+tests/fixtures/browser-period-observer/captured-preimages.sql
+tests/fixtures/union-ops-financial-admin/transaction-owned-commission-source.sql

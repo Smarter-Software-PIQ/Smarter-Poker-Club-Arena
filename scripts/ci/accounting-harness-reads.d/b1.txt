@@ -1,0 +1,8 @@
+scripts/ci/qualify-commission-club-legacy.py
+supabase/migrations/20260908181714_the_solver_score_keeps_every_decision_receipt.sql
+supabase/migrations/20260909071759_v31_input_identity_requires_json_strings.sql
+supabase/migrations/20261003035741_satellite_target_is_a_uuid_not_text_in_the_welcome_reset_gra.sql
+supabase/migrations/20261021174637_roster_club_join_date_sorting.sql
+supabase/migrations/20261027142512_zero_books_keep_historical_agent_roles.sql
+tests/fixtures/cashier-statements/db-one-move-once.sql
+tests/fixtures/member-activity-detail-before.sql

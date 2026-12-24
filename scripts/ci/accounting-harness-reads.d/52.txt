@@ -1,0 +1,11 @@
+scripts/ci/fixtures/horse-layer-outcomes.sql
+scripts/verification-harness/fixtures/horse-settlement-key/seed.sql
+supabase/components/production-alert-identity-and-rake-wording.sql
+supabase/migrations/20260901001025_ca_phase5_op_claims_record_their_actor.sql
+supabase/migrations/20260913183426_new_seat_occupant_has_no_inherited_sitout.sql
+supabase/migrations/20260918083150_pko_independent_head_watermark_admission.sql
+supabase/migrations/20261022120117_club_data_chicago_days_load_through_the_cutover.sql
+supabase/migrations/20261022120121_club_data_reads_chicago_days_and_separates_running_mtts.sql
+supabase/migrations/20261026181909_all_in_runout_witnesses_survive_the_accepted_stats_projector.sql
+tests/fixtures/dual-eco/weekly-reconciliation.sql
+tests/sql/diamond-wheel-owner-credit.sql

@@ -1,0 +1,6 @@
+scripts/ci/fixtures/satellite-qualifiers/entry-club-cancellation-cash-read.sql
+scripts/ci/fixtures/satellite-refund-admitted-club/empty-bbj-schemas.json
+scripts/ci/probes/f06-movement-admission.sql
+scripts/verification-harness/horse-adaptive-capacity.py
+supabase/migrations/20260921023215_unresolved_hand_permits_retain_their_original_hand_history.sql
+supabase/migrations/20261223140842_a_diamond_game_starts_only_from_a_won_wheel_prize.sql

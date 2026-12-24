@@ -1,0 +1,16 @@
+scripts/ci/probes/horse-commitment-audit/roster-basis.sql
+scripts/ci/test-chip-wallet-choice-postgres.py
+scripts/ci/test-deleted-weekly-routing-postgres.py
+scripts/ci/test-maintenance-promise-floor.py
+scripts/qualification/fixtures/tournament-opening-blinds/lifecycle-guard-capture.json
+scripts/qualification/spin-receipt-lane-compactor.sql
+supabase/migrations/20260909022146_certified_solver_evaluation_executes_sampled_action.sql
+supabase/migrations/20260914113838_consume_journaled_horse_opponent_models.sql
+supabase/migrations/20260925205909_a_satellite_seat_into_a_running_target_is_dealt_in.sql
+supabase/migrations/20261012170542_horse_adaptive_raw_facts_become_exact_sufficient_statistics.sql
+supabase/migrations/20261020033541_the_crash_clock_pauses_for_the_maintenance_break.sql
+supabase/migrations/20261022223439_adaptive_journal_metadata_cover.sql
+supabase/migrations/20261116044125_a_shared_mystery_chest_settles_in_its_whole_chip_split.sql
+supabase/migrations/20261213110153_verify_recorded_training_line_proof_v2_at_v4_admission.sql
+tests/fixtures/satellite-value-awards/live-field-owners.json
+tests/sql/run-diamond-controlled-play.py

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync, statSync } from 'node:fs';
+import { appendFileSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
@@ -131,7 +131,7 @@ export function accountingJobInputs(root = REPO_ROOT) {
     const named = accountingJobNamedInputs(root);
     if (!named.size) return null;
     const reads = accountingHarnessReadsManifest(root);
-    return (p) => named.has(p) || p === ACCOUNTING_HARNESS_READS || reads.files.has(p);
+    return (p) => named.has(p) || isAccountingHarnessReads(p) || reads.files.has(p);
   } catch {
     return null;
   }
@@ -154,21 +154,35 @@ export function accountingJobInputs(root = REPO_ROOT) {
 // name built at run time) admits nothing. Only widens admission; never skips a
 // job.
 //
-// Reading several hundred harnesses takes seconds on a busy disk, so the set
-// is generated into ACCOUNTING_HARNESS_READS (node
-// scripts/ci/accounting-harness-reads.mjs --write) and the classifier reads
-// that file. tests/unit/theAccountingJobNamesItsOwnInputs.test.ts regenerates
-// it and fails when it differs. That law runs wherever the unit suite runs,
-// including the daily whole-branch run; a harness-only change does not run it
-// (the routing laws keep the unit suite out of accounting-only changes), so a
-// harness that starts reading a new file is caught there, not in its own PR.
-// Only harnesses the job starts are followed: a named one, or a
+// Reading several hundred harnesses takes seconds on a busy disk, and the job that
+// asks (`changes` in ci.yml) checks out scripts/ and .github/ only: worked out there,
+// every supabase/ and tests/ input would be missing and the accounting proofs would be
+// skipped without a word. So the set is generated into ACCOUNTING_HARNESS_READS (node
+// scripts/ci/accounting-harness-reads.mjs --write) and the classifier reads that.
+// tests/unit/theAccountingJobNamesItsOwnInputs.test.ts regenerates it and fails when it
+// differs. That law runs wherever the unit suite runs, including the daily whole-branch
+// run; a harness-only change does not run it (the routing laws keep the unit suite out of
+// accounting-only changes), so a harness that starts reading a new file is caught there,
+// not in its own PR. Only harnesses the job starts are followed: a named one, or a
 // scripts/ci|dev/test-* harness one of them names.
-export const ACCOUNTING_HARNESS_READS = 'scripts/ci/accounting-harness-reads.json';
+//
+// ONE FILE PER HASH, NOT ONE LIST (2026-12-24). As one sorted list, two pull requests
+// that each added a migration of the same day changed neighbouring lines and conflicted,
+// and twice that day the one waiting for a migration window lost it. Each path now
+// lives in the file named by the first two digits of its own hash, one path to a line.
+export const ACCOUNTING_HARNESS_READS = 'scripts/ci/accounting-harness-reads.d';
+export const isAccountingHarnessReads = (path) => path.startsWith(`${ACCOUNTING_HARNESS_READS}/`);
 export function accountingHarnessReadsManifest(root = REPO_ROOT) {
   try {
-    const value = JSON.parse(readFileSync(resolve(root, ACCOUNTING_HARNESS_READS), 'utf8'));
-    return { files: new Set(value.files) };
+    const directory = resolve(root, ACCOUNTING_HARNESS_READS);
+    return {
+      files: new Set(
+        readdirSync(directory)
+          .filter((name) => name.endsWith('.txt'))
+          .flatMap((name) => readFileSync(resolve(directory, name), 'utf8').split('\n'))
+          .filter(Boolean)
+      ),
+    };
   } catch {
     return { files: new Set() };
   }

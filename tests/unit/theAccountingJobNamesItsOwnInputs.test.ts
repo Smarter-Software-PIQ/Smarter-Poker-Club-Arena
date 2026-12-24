@@ -9,14 +9,20 @@
  */
 import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   ACCOUNTING_HARNESS_READS,
   accountingJobInputs,
   classifyChangedPaths,
+  gitEnvironmentForCwd,
 } from '../../scripts/ci/classify-ci-changes.mjs';
-import { generatedAccountingHarnessReads } from '../../scripts/ci/accounting-harness-reads.mjs';
+import {
+  committedAccountingHarnessReads,
+  generatedAccountingHarnessReads,
+  shardedReads,
+} from '../../scripts/ci/accounting-harness-reads.mjs';
 
 const root = resolve(__dirname, '../..');
 const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
@@ -61,10 +67,60 @@ describe('the accounting job names its own inputs', () => {
   // proof that reads both (started by the exact-intent harness) broke on main.
   describe('what a harness reads admits the job that runs it', () => {
     it('the committed list equals what the harnesses read today', () => {
-      expect(readFileSync(join(root, ACCOUNTING_HARNESS_READS), 'utf8')).toBe(
-        generatedAccountingHarnessReads(root)
+      expect(Object.fromEntries(committedAccountingHarnessReads(root))).toEqual(
+        Object.fromEntries(generatedAccountingHarnessReads(root))
       );
     }, 180_000);
+
+    // 2026-12-24: #14259 and #14239 each lost a migration window to a conflict in the one
+    // sorted list, because another PR had added a migration of the same day beside theirs.
+    it('two branches that add neighbouring migrations merge without a conflict', () => {
+      const day = 'supabase/migrations/20261224';
+      const main = [`${day}112851_a.sql`, `${day}141724_d.sql`, 'scripts/ci/z.sql'];
+      const mine = `${day}113124_b.sql`;
+      const theirs = `${day}141647_c.sql`;
+      const repo = mkdtempSync(join(tmpdir(), 'reads-race-'));
+      const git = (...args: string[]) =>
+        spawnSync(
+          'git',
+          [
+            '-c',
+            'user.name=t',
+            '-c',
+            'user.email=t@example.invalid',
+            '-c',
+            'commit.gpgsign=false',
+            ...args,
+          ],
+          { cwd: repo, encoding: 'utf8', env: gitEnvironmentForCwd() }
+        );
+      const write = (files: string[]) => {
+        for (const [name, text] of shardedReads(files)) writeFileSync(join(repo, name), text);
+        // The list as it was, beside it: the conflict is real, and it is only there.
+        writeFileSync(
+          join(repo, 'one.json'),
+          JSON.stringify({ files: [...files].sort() }, null, 2)
+        );
+        git('add', '-A');
+        git('commit', '-qm', 'x', '--no-verify');
+      };
+      try {
+        expect(git('init', '-q', '-b', 'main').status).toBe(0);
+        write(main);
+        git('checkout', '-qb', 'mine');
+        write([...main, mine]);
+        git('checkout', '-q', 'main');
+        write([...main, theirs]);
+        git('merge', '--no-edit', 'mine');
+        expect(git('diff', '--name-only', '--diff-filter=U').stdout.trim()).toBe('one.json');
+        const merged = [...shardedReads([...main, mine, theirs]).keys()].map((name) =>
+          readFileSync(join(repo, name), 'utf8')
+        );
+        expect(merged).toEqual([...shardedReads([...main, mine, theirs]).values()]);
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    });
 
     it('admits the accounting job, not the unit suite, for the #10888 files', () => {
       for (const path of [
@@ -117,7 +173,7 @@ describe('the accounting job names its own inputs', () => {
     });
 
     it('the list itself admits the job, and an unrelated file still admits nothing', () => {
-      expect(classifyChangedPaths([ACCOUNTING_HARNESS_READS]).server).toBe(true);
+      expect(classifyChangedPaths([`${ACCOUNTING_HARNESS_READS}/00.txt`]).server).toBe(true);
       expect(classifyChangedPaths(['docs/changelog/x.md']).server).toBe(false);
       expect(accountingJobInputs()?.('src/App.tsx')).toBe(false);
     });

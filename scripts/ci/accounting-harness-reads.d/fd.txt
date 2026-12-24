@@ -1,0 +1,11 @@
+scripts/ci/probes/f06-mixed-restart-qualification.py
+scripts/dev/fixtures/lightning-phase2-domain-schema.sql
+scripts/qualification/fixtures/horse-cash-november/delayed-guarantee-proof.sql
+scripts/qualification/fixtures/spin-receipt-lane/snapshot.sql
+scripts/qualification/spin-mixed-basis-pure.hosted.manifest.json
+supabase/accounting/credit-reduction-v1/guard-lock-successor-sources.json
+supabase/migrations/20260924043239_multi_day_stage_transitions_are_lease_fenced.sql
+supabase/migrations/20260924063656_multi_day_stage_view_and_operator_doors.sql
+supabase/migrations/20261102215504_horses_fully_leave_old_clubs_and_take_their_stats.sql
+supabase/migrations/20261211142400_a_join_notice_reaches_the_agent_and_super_agent_and_reads_du.sql
+supabase/migrations/20261222202526_every_referral_reward_waits_for_a_verified_member_and_is_rea.sql

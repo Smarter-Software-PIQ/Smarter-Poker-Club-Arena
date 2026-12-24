@@ -1,0 +1,6 @@
+scripts/ci/fixtures/original-paid-custody/setup.sql
+scripts/tournament-schedules/midway-live-snapshot.sql
+supabase/migrations/20260918093004_original_paid_tournament_stack_keeps_its_custody.sql
+supabase/migrations/20260926091645_a_receipted_chip_is_movement_evidence.sql
+supabase/migrations/20261003230910_a_tournament_table_s_hand_does_not_wait_for_its_sibling_tabl.sql
+supabase/migrations/20261011190124_operations_counts_follow_membership_and_live_tables.sql

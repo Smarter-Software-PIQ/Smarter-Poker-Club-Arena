@@ -1,0 +1,12 @@
+scripts/ci/fixtures/nov30-incident-recovery/inventory-callers.json
+scripts/ci/fixtures/weekly-linked-window-proof/kind-before.txt
+scripts/ci/test-existing-transfer-discharge-postgres.py
+scripts/verification-harness/horse-snapshot-retention.py
+supabase/migrations/20260819225624_set_push_type_pref_accept_server_user_id.sql
+supabase/migrations/20260914143521_preserve_committed_tournament_payout_terms_on_recovery.sql
+supabase/migrations/20260921095012_satellite_awards_and_final_table_deals_rank_a_same_hand_bust.sql
+supabase/migrations/20261007023702_an_original_retired_hand_owns_its_exact_parked_continuation.sql
+supabase/migrations/20261017160125_club_data_counts_what_the_club_played.sql
+supabase/migrations/20261104232431_certify_scoped_eed_recovery_before_the_original_thaw.sql
+tests/fixtures/cashier-deleted-accounts/member-data.sql
+tests/fixtures/inventory-seal-committed-pages/original-6762.sql

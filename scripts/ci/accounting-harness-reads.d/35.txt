@@ -1,0 +1,11 @@
+scripts/ci/fixtures/backed-payout-scan/setup.sql
+scripts/ci/fixtures/fees-before-club-books/bootstrap.sql
+scripts/qualification/duplicate-structure-record-evidence.md
+scripts/qualification/fixtures/horse-cash-november/guarantees.sql
+scripts/qualification/spin-expiry-lock-order.authority.json
+server/scripts/phase6d-population.mjs
+supabase/migrations/20260919034436_diamond_spin_half_value_prizes_and_protected_bonus_minimums.sql
+supabase/migrations/20260930233329_horse_observation_window_persistence.sql
+supabase/migrations/20261103133529_original_abort_allows_genuine_management_rollback_proof.sql
+tests/fixtures/union-weekly-basis/accepted-document-relations.sql
+tests/sql/diamond-crossing-gross-return.sql

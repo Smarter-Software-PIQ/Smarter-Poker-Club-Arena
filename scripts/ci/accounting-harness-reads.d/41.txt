@@ -1,0 +1,7 @@
+scripts/ci/fixtures/retirement-original/aged-seat-guard-proof.sql
+scripts/ci/probes/production-alert-core/notification/provider-roles.sql
+scripts/dev/fixtures/lightning-five-ready-schema.sql
+supabase/accounting/weekly-v3/components/20260914141013_weekly_player_certificates_include_recognized_tournament_fees.sql
+supabase/accounting/weekly-v3/components/20260914161500_rakeback_history_is_private_to_its_payee.sql
+supabase/migrations/20261026143605_horse_audit_separates_outcomes_from_execution_layers.sql
+tests/sql/run-diamond-wallet-transfer.py

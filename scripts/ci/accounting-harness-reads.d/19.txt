@@ -1,0 +1,8 @@
+scripts/ci/fixtures/agent-data-boundary/roster-columns.json
+scripts/ci/fixtures/certification-retirement/qualify-protected-ledger.py
+scripts/ci/fixtures/weekly-linked-window-proof/expected-footprints.json
+scripts/dev/fixtures/agent-downline-rake-scope/candidate.sql
+scripts/dev/fixtures/lightning-phase5-conversion-schema.sql
+supabase/migrations/20261010070915_player_command_totals_have_no_direct_service_writer.sql
+supabase/migrations/20261012211046_original_posthand_escrow_retains_its_completed_financial_pro.sql
+supabase/migrations/20261210154729_digest_excludes_explicit_synthetic_drills.sql

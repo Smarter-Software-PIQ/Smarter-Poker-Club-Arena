@@ -1,0 +1,8 @@
+scripts/ci/fixtures/chip-wallet-choice/cases.sql
+scripts/ci/fixtures/discovery-privacy/rows.sql
+scripts/ci/probes/satellite-qualifier-reader.spec
+scripts/ci/probes/spin-expiry/inputs/schema.sql
+scripts/ci/test_alert_evidence_wrapper.py
+supabase/migrations/20260917230515_union_eco_terms_are_observed_at_their_original_write.sql
+supabase/migrations/20261012224150_original_retirement_evidence_certifies_finite_inventory_boun.sql
+supabase/migrations/20261015212119_a_spin_conservation_reading_counts_its_reserve_movements.sql

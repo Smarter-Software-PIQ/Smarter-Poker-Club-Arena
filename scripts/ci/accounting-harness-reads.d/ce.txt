@@ -1,0 +1,12 @@
+scripts/ci/fixtures/f06-drained-custody/installed-paid-dependency.sql
+scripts/ci/fixtures/late-registration-clock/addon-preimage.sql
+scripts/ci/probes/f06-shared-hand-lane/snapshot_retention_qualification.py
+scripts/ci/probes/production-alert-core/notification/provider-supplement.sql
+scripts/dev/verify-theme-row-versions.mjs
+supabase/migrations/20260909170749_v31_hand_key_counts_match_street.sql
+supabase/migrations/20260914005233_tournament_blind_structure_contract.sql
+supabase/migrations/20261015213440_diamond_hand_history_admits_automatic_arena_membership.sql
+supabase/migrations/20261027010432_capacity_receipt_reads_admit_seated_tournament_tables.sql
+supabase/migrations/20261116163311_legacy_club_data_reads_pacific_calendar_days.sql
+tests/fixtures/accounting-delivery/regression.sql
+tests/fixtures/dual-eco/bootstrap.sql

@@ -1,0 +1,8 @@
+scripts/ci/horse-turn-census-packet.py
+scripts/ci/probes/horse-commitment-audit/roster-identity.sql
+scripts/dev/fixtures/lightning-template-assertions.sql
+scripts/qualification/fixtures/cash-pot-failed-run-intake/writer.sql
+scripts/qualification/stable-admin-floor/fixture.mjs
+supabase/migrations/20261203223337_owner_reviews_a_refused_signup.sql
+tests/fixtures/unified-weekly-accounting/controls.sql
+tests/sql/run-diamond-accepted-hand.py

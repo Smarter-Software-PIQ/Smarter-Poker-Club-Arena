@@ -1,0 +1,13 @@
+scripts/ci/fixtures/superseded-action-preimages.json
+scripts/ci/probes/spin-expiry/inputs/access.sql
+scripts/ci/test-lightning-original-pnl-postgres.py
+scripts/qualification/fixtures/direct-operational-source-intake/state.sql
+scripts/qualification/spin-paid-terminal.py
+scripts/verification-harness/horse-request-retention-prune-preimage.sql
+supabase/migrations/20260831235991_cashier_roster_ledger_batch_performance.sql
+supabase/migrations/20261001000000_the_chip_estate_takes_its_locks_in_one_order.sql
+supabase/migrations/20261001232445_welcome_club_owner_history_runs_after_core.sql
+supabase/migrations/20261018135411_ticket_bounty_shadow_uses_recorded_entry_split.sql
+supabase/migrations/20261031212642_only_highlighted_tournaments_may_have_ten_minute_levels.sql
+supabase/migrations/20261103121914_old_event_closeout_supersedes_preservation.sql
+supabase/retired-unapplied/20261224105002_the_database_accepts_the_dec_24_terms_revision.sql

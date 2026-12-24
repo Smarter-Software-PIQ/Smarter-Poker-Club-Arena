@@ -1,0 +1,14 @@
+scripts/ci/fixtures/club-operations-overview/bomb-catchup-installed.sql
+scripts/ci/fixtures/original-paid-custody/snapshot-guard.json
+scripts/ci/fixtures/weekly-linked-window-proof/linked84-boundary-bag-cases.sql
+scripts/dev/fixtures/departure-seat-move-functions.sql
+scripts/dev/test-stats-club-scope-postgres.sh
+supabase/components/cash-failed-run-intake.rollback.sql
+supabase/migrations/20261001171339_archived_alert_contract_authority_lookup.sql
+supabase/migrations/20261002030900_welcome_certification_reads_the_authoritative_engine_lease.sql
+supabase/migrations/20261008111425_lightning_phase_10_responsible_gaming_stop_playing_auto_rebu.sql
+supabase/migrations/20261018183243_report_reader_generic_plans_retain_bounded_bitmap_scans.sql
+supabase/migrations/20261110023653_admit_single_full_wallet_spins_and_guarantee_earned_payouts.sql
+supabase/migrations/20261114001636_a_day_with_a_dropped_telemetry_batch_is_reported_incomplete.sql
+supabase/migrations/20261224162943_free_december_signup_chips_say_what_they_are.sql
+tests/fixtures/union-statement-availability/reader-settings-after.sql
