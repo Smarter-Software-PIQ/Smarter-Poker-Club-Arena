@@ -330,3 +330,7 @@ Dan approved the VIP and diamond rewards plan on 2026-12-22. Its earning section
 5. The monthly 2,000-diamond lifetime grant stops for horses and continues for every other lifetime member. This is the owner's listed exception to `CLAUDE.md` 10.5.
 
 Ruling 21 stands: a budget shared between players refuses nobody.
+
+## Monthly reward plans from measured issuance (2026-12-23; docs/changelog/2026-12-23-a-reward-budget-line-shows-what-was-spent.md)
+
+`diamond_reward_budgets.spent_diamonds` is now `issued_before_ledger`: the figure from before the append-only ledger, never the spending. The spending is `fn_ca_diamond_engine_spent`. The December and January plans are set from what the engines issued in October, November and December. Ruling 21 is unchanged: a line over its plan reports and refuses nobody.
