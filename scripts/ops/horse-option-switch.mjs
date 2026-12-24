@@ -70,6 +70,11 @@ import {
   summarizeStyleConfigReceipts,
 } from './horse-option-switch-lib.mjs';
 import { declaredReleaseDefault } from './horse-option-declarations.mjs';
+import {
+  defaultRunSnapshotReaders,
+  evaluateSnapshotReaders,
+  readersRequired,
+} from './horse-option-switch-readers.mjs';
 import { boundedReadTimeoutMs } from './read-only-query-lib.mjs';
 import {
   SOURCE_FIXES_FILE,
@@ -115,6 +120,10 @@ export const USAGE = `Usage:
   ON option it pre-empts (it wakes at once) and refuses when a woken option prices on a table 11c flags, until
   --ack-wake <option>[,<option>] names it; switching one on names the ON options it will fully pre-empt
   node scripts/ops/horse-option-switch.mjs verify-pickup <option> <off|shadow|on_shadow|on> [--baseline <n>] [--min-workers <n>] [--alarm-baseline <json>]
+  preflight / set to shadow, on_shadow or on (check 13, scripts/ops/horse-option-switch-readers.mjs): every server test
+  that reads docs/horse-option-switch-state.json runs against the snapshot as the write will leave it (the tree of
+  origin/main in a scratch folder; no database, no network, about a minute) and a failing test refuses the switch by
+  name; tests that could not be run refuse too. off and --rollback never wait for a test
 
 Legal states: ${LEGAL_STATES.join(', ')}
 `;
@@ -614,6 +623,34 @@ async function runPreflightCore(option, targetState, flags, deps) {
     }),
   });
 
+  // check 13 (2026-12-24): the tests that read the committed snapshot run against the TARGET state before any write.
+  // A knockout option went live at audit #297 and its records PR then failed 18 law tests; nothing had run them first.
+  if (
+    readersRequired(safeState, flags.rollback) &&
+    result.failures.every((f) => f.code !== 'INVALID_OPTION_NAME')
+  ) {
+    const outcome = deps.runSnapshotReaders
+      ? await deps.runSnapshotReaders({
+          option: safeOpt,
+          targetState: safeState,
+          nowIso: nowUtc.toISOString(),
+        })
+      : { ran: false, reason: 'this caller gave the tool no way to run them' };
+    result.snapshotReaders = {
+      ran: outcome?.ran === true,
+      commit: outcome?.commit ?? null,
+      files: outcome?.files?.length ?? 0,
+      tests: outcome?.total ?? 0,
+      failed: outcome?.failed ?? [],
+      durationMs: outcome?.durationMs ?? null,
+    };
+    const refusal = evaluateSnapshotReaders(outcome, { option: safeOpt, targetState: safeState });
+    if (refusal) {
+      result.failures.push(refusal);
+      result.ok = false;
+    }
+  }
+
   return {
     option: safeOpt,
     targetState: safeState,
@@ -702,6 +739,11 @@ async function handlePreflight(positionals, flags, deps) {
       `== PREFLIGHT ${option} -> ${targetState} (${nowUtc.toISOString()})`,
       `   current state: ${result.currentState ?? 'default (no row)'}`,
       ...result.warnings.map((w) => `   ${formatPreflightWarning(w)}`),
+      ...(result.snapshotReaders?.ran
+        ? [
+            `   snapshot readers: ${result.snapshotReaders.tests} tests in ${result.snapshotReaders.files} files against ${option} = ${targetState}, ${result.snapshotReaders.failed.length} file(s) failing (tree ${String(result.snapshotReaders.commit).slice(0, 11)}, ${Math.round((result.snapshotReaders.durationMs ?? 0) / 1000)} s)`,
+          ]
+        : []),
       ...result.failures.map((f) => `   REFUSE [${f.code}]: ${f.reason}`),
       `   VERDICT: ${result.ok ? 'PASS' : 'REFUSED'}`,
     ];
@@ -1144,6 +1186,9 @@ export async function runCli(argv, injectedDeps = {}) {
     // Likewise only a direct CLI run opens the records PR (git worktree, push, gh pr create).
     openRecordsPr: null,
     readAuthorityDocs: defaultReadAuthorityDocs,
+    // Only a direct CLI run lays out a tree and runs the snapshot readers (check 13); a caller that injects none is
+    // refused on shadow, on_shadow and on, never passed.
+    runSnapshotReaders: null,
     now: () => new Date(),
     stdout: (msg) => console.log(msg),
     stderr: (msg) => console.error(msg),
@@ -1173,6 +1218,7 @@ if (isDirectRun) {
   runCli(process.argv.slice(2), {
     writeStateFile: defaultWriteStateFile,
     openRecordsPr: defaultOpenRecordsPr,
+    runSnapshotReaders: defaultRunSnapshotReaders,
   })
     .then(({ exitCode }) => {
       process.exit(exitCode);
