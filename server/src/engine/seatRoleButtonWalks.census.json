@@ -264,7 +264,7 @@
     },
     "services/supabase/handFacts.ts": {
       "walks": 3,
-      "why": "OPEN GAP: the stored position of a hand with a dead small blind is one seat wrong"
+      "why": "the stored position reads the recorded posts first (deadSmallBlindRing); the walk names the seats of every other hand, and postflop position is an acting order from the button"
     }
   }
 }

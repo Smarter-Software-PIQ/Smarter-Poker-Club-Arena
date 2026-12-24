@@ -1,6 +1,29 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { build } from 'esbuild';
 import { resolve } from 'node:path';
+
+/**
+ * Let a held read answer. The page paints its loading line before the effect
+ * that asks for the data has run (WebKit shows the gap), so wait for the ask.
+ */
+async function release(page: Page, name: 'releaseMemberships' | 'releaseRankings') {
+  await page.waitForFunction((key) => typeof (window as any)[key] === 'function', name);
+  await page.evaluate((key) => (window as any)[key](), name);
+}
+
+/** Where the controls under the board stand, read until they stop moving. */
+async function settledControls(page: Page): Promise<number[]> {
+  return page.evaluate(async () => {
+    const tops: number[] = [];
+    for (let reading = 0; reading < 60; reading += 1) {
+      const deck = document.querySelector('.lb-secondary-deck')!;
+      tops.push(Math.round(deck.getBoundingClientRect().top + window.scrollY));
+      if (tops.length >= 5 && new Set(tops.slice(-5)).size === 1) return tops;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error(`the controls never settled: ${tops.join(', ')}`);
+  });
+}
 
 export function registerLeaderboardLoadingLayoutCases() {
   test.describe('leaderboard loading layout', () => {
@@ -12,7 +35,7 @@ export function registerLeaderboardLoadingLayoutCases() {
         useAuthUser: `const user={id:'layout-viewer'};export const useAuthUser=()=>({user,isHydrating:false});`,
         useVisibilityRefresh: `export const useVisibilityRefresh=()=>({isRefreshing:false});`,
         ClubsService: `export const getUserMemberships=()=>new Promise(resolve=>{window.releaseMemberships=()=>resolve([1,2,3].map(i=>({club_id:'club-'+i,role:'player',club:{id:'club-'+i,name:'Club '+i,club_id:'10000'+i}})));});`,
-        LeaderboardService: `const rows=[1,2,3].map(i=>({rank:i,userId:'viewer-'+i,username:'Player '+i,value:100-i,metric:'profit',change:null,totalRanked:100,baselineDate:'2026-10-19'}));export const LeaderboardService={getClubLeaderboard:async()=>rows,getGlobalLeaderboard:async()=>rows,getClubTournamentStats:async()=>[],getUserRank:async()=>({rank:1,total:100,value:100}),getGlobalUserRank:async()=>null,getPeriodWindow:async()=>({start_date:'2026-10-19',end_date:'2026-10-26'}),getLeaderboardSettlementStatus:async()=>({program:null}),getManageableRewardContexts:async()=>[],getLeaderboardRewardSetup:async()=>({club_id:'club-1',can_manage:true,setup_complete:false}),getRewardProgramHistory:async()=>[]};`,
+        LeaderboardService: `const rows=Array.from({length:window.leaderboardFixtureRows||3},(_,i)=>i+1).map(i=>({rank:i,userId:'viewer-'+i,username:'Player '+i,value:100-i,metric:'profit',change:null,totalRanked:100,baselineDate:'2026-10-19'}));export const LeaderboardService={getClubLeaderboard:()=>window.holdRankings?new Promise(resolve=>{window.releaseRankings=()=>resolve(rows);}):Promise.resolve(rows),getGlobalLeaderboard:async()=>rows,getClubTournamentStats:async()=>Array.from({length:50},(_,i)=>({userId:'viewer-'+(i+1),username:'Player '+(i+1),tournamentsPlayed:40-i%7,wins:i%4,finalTables:i%9,itmFinishes:i%12,totalPrizes:900-i*9,roi:12.5-i,biggestWin:300-i})),getUserRank:async()=>({rank:1,total:100,value:100}),getGlobalUserRank:async()=>null,getOwnWeekTotals:async()=>{const day=864e5,now=Date.now(),iso=n=>new Date(now-n*day).toISOString().slice(0,10);const row=v=>({clubId:'club-1',hands:v*10,won:Math.max(0,v),lost:Math.max(0,-v),tournamentsWon:0,bigBlinds:Math.abs(v)*5});return {today:iso(0),snapshots:[1000,1040,1015,1060,1120,1090,1150].map((v,i)=>({...row(v),date:iso(6-i)})),live:[row(1180)]};},getPeriodWindow:async()=>({start_date:'2026-10-19',end_date:'2026-10-26'}),getLeaderboardSettlementStatus:async()=>({program:null}),getManageableRewardContexts:async()=>[],getLeaderboardRewardSetup:async()=>({club_id:'club-1',can_manage:true,setup_complete:false}),getRewardProgramHistory:async()=>[]};`,
         Toast: `const toast={error(){},success(){},info(){},warning(){}};export const useToast=()=>toast;`,
         MasterBus: `export const masterBus={subscribeDebounced:()=>()=>{}};`,
         errorReporter: `export const reportError=()=>{};`,
@@ -25,7 +48,7 @@ export function registerLeaderboardLoadingLayoutCases() {
       };
       const result = await build({
         stdin: {
-          contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter} from 'react-router-dom';import Page from './src/pages/LeaderboardPage';createRoot(document.getElementById('root')).render(React.createElement(MemoryRouter,null,React.createElement(Page)));`,
+          contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter} from 'react-router-dom';import './src/styles/animations.css';import Page from './src/pages/LeaderboardPage';createRoot(document.getElementById('root')).render(React.createElement(MemoryRouter,null,React.createElement(Page)));`,
           resolveDir: process.cwd(),
           loader: 'tsx',
         },
@@ -93,7 +116,7 @@ export function registerLeaderboardLoadingLayoutCases() {
           body: await page.screenshot(),
           contentType: 'image/png',
         });
-        await page.evaluate(() => (window as any).releaseMemberships());
+        await release(page, 'releaseMemberships');
         await expect(page.getByRole('combobox', { name: 'Club' })).toBeVisible();
         await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
         const after = await positions();
@@ -110,6 +133,114 @@ export function registerLeaderboardLoadingLayoutCases() {
             Math.abs(after[selector].top - before[selector].top),
             selector
           ).toBeLessThanOrEqual(1);
+      });
+    }
+
+    // The live check (routes/leaderboard-console.spec.ts) reads the browser's
+    // own layout-shift score after publication. This reads the same score, for
+    // a full board arriving in the same stages, before the change can merge.
+    for (const width of [375, 393, 430, 1440]) {
+      test(`a full board arriving does not push the page around at ${width}px`, async ({
+        page,
+      }, info) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.setContent(
+          `<style>*{box-sizing:border-box}body{margin:0;background:#000}${css}</style><div id="root"></div>`
+        );
+        await page.evaluate(() => {
+          const w = window as any;
+          w.leaderboardFixtureRows = 50;
+          w.holdRankings = true;
+          w.shifts = [];
+          new PerformanceObserver((list) => {
+            for (const entry of list.getEntries() as any[])
+              w.shifts.push({
+                value: entry.value,
+                moved: entry.sources.map((source: any) => ({
+                  what: source.node?.className || source.node?.nodeName,
+                  from: Math.round(source.previousRect.top),
+                  to: Math.round(source.currentRect.top),
+                  height: [source.previousRect.height, source.currentRect.height].map(Math.round),
+                })),
+              });
+          }).observe({ type: 'layout-shift', buffered: true });
+        });
+        await page.addScriptTag({ content: script });
+        await expect(page.getByText('Loading Your Clubs...', { exact: true })).toBeVisible();
+        await page.waitForTimeout(250);
+        await release(page, 'releaseMemberships');
+        await expect(page.getByText('Loading Rankings...', { exact: true })).toBeVisible();
+        await page.waitForTimeout(250);
+        await release(page, 'releaseRankings');
+        await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+        await expect(page.locator('.leaderboard-entry').first()).toBeVisible();
+        await page.waitForTimeout(500);
+        const shifts = await page.evaluate(() => (window as any).shifts);
+        // On a wide screen the prizes belong directly under Your Standing. A long
+        // board once stretched the row between them and carried them off screen.
+        if (width >= 1024) {
+          const gap = await page.evaluate(() => {
+            const standing = document
+              .querySelector('.lb-sidebar-standing')!
+              .getBoundingClientRect();
+            const prizes = document.querySelector('.lb-prize-program')!.getBoundingClientRect();
+            return prizes.top - standing.bottom;
+          });
+          expect.soft(gap, 'prizes sit directly under the standing column').toBeLessThanOrEqual(24);
+        }
+        await info.attach(`leaderboard-full-board-${width}.png`, {
+          body: await page.screenshot({
+            fullPage: true,
+            path: process.env.LB_SHOTS ? `${process.env.LB_SHOTS}/${width}.png` : undefined,
+          }),
+          contentType: 'image/png',
+        });
+        await info.attach(`leaderboard-shifts-${width}.json`, {
+          body: JSON.stringify(shifts, null, 2),
+          contentType: 'application/json',
+        });
+        const total = shifts.reduce((sum: number, shift: any) => sum + shift.value, 0);
+        expect(total, JSON.stringify(shifts)).toBeLessThan(0.05);
+      });
+    }
+
+    // The views, the scope and the period stepper stand under the board. A row
+    // drawn past the end of the board covers them, and a click opens a player.
+    for (const width of [375, 1440]) {
+      test(`both views stay one press away under a full board at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.setContent(
+          `<style>*{box-sizing:border-box}body{margin:0;background:#000}${css}</style><div id="root"></div>`
+        );
+        await page.evaluate(() => {
+          (window as any).leaderboardFixtureRows = 50;
+        });
+        await page.addScriptTag({ content: script });
+        await expect(page.getByText('Loading Your Clubs...', { exact: true })).toBeVisible();
+        await release(page, 'releaseMemberships');
+        const rankings = page.getByRole('tab', { name: 'Rankings' });
+        const tournaments = page.getByRole('tab', { name: 'Tournament Stats' });
+        await expect(page.locator('.leaderboard-entry').first()).toBeVisible();
+        for (const [tab, row] of [
+          [tournaments, '.tournament-stats-entry'],
+          [rankings, '.leaderboard-entry'],
+          [tournaments, '.tournament-stats-entry'],
+        ] as const) {
+          await settledControls(page);
+          await tab.click();
+          await expect(tab).toHaveAttribute('aria-selected', 'true');
+          await expect(page.locator(row).first()).toBeVisible();
+          await settledControls(page);
+          await tab.scrollIntoViewIfNeeded();
+          await settledControls(page);
+          const overrun = await page.evaluate((selector) => {
+            const rows = [...document.querySelectorAll(selector)];
+            const last = Math.max(...rows.map((el) => el.getBoundingClientRect().bottom));
+            const deck = document.querySelector('.lb-secondary-deck')!.getBoundingClientRect();
+            return last - deck.top;
+          }, row);
+          expect(overrun, `${row} ends before the controls`).toBeLessThanOrEqual(0);
+        }
       });
     }
   });
