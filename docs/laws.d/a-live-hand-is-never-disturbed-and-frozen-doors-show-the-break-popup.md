@@ -1,0 +1,3 @@
+# tests/a-live-hand-is-never-disturbed-and-frozen-doors-show-the-break-popup.law.test.tsx
+
+2026-12-23: Hardens four UX invariants across Club Arena: (1) `bounty_collected` and `seven_deuce_bounty` announcements render as compact top-of-page banners so they never blur or cover active tables; (2) `TablePage` holds `promptLane`'s `live-hand` gate while `isActive && heroHasLiveHand` so push/consent/tutorial prompts wait until the hero folds or the hand ends; (3) `BuyInModal`, `AddOnModal`, and `LightningEntryPage` open `showMaintenanceBreakDialog` on `PLATFORM_FROZEN`; (4) Windows `os_display_scale` Auto-Fit hints auto-dismiss after 6 seconds and desktop-stage felt watermarks hide the verbose rules line to prevent chip/hero overlap.

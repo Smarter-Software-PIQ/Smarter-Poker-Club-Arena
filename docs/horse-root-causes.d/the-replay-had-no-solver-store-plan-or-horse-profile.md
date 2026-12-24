@@ -43,5 +43,16 @@ guards:
 - What the store costs or earns (for the lead, not a verdict): the store's mix is a draw, so its bets and checks are a natural experiment. 377 store-decided heads-up decisions against a person, Dec 14 to 21 (34 people in the 277 with a real draw): bet minus check +0.29 +/- 0.20 pots, and the hands' own heuristics instead of the store +0.34 +/- 0.15 pots a decision. It rests on eight days and a few big pots: not proven. The store is a mean over a class of boards and does not see what the hand made on this one (V58 takes only the strongest made hands out of it).
 - Gap (open): what is left sits in the opponent's record. PLO flop and turn: the live record's EV of checking equals the replay's within its own draws, so cards, board, pot, stacks and sampling all reproduce; the EV of betting, which reads his folds, does not always. Where the replay holds the same number of hands on him as live did, the turn reproduces (PLO +0.7% +/- 0.9, n 248; NLH -0.3% +/- 0.7, n 521). The Horse-only hands a worker learns from are not in the pull.
 - Gap (open): river openings still read +3.4% (NLH) and +2.4% (PLO). Most of the NLH ones are river bluffs near the edge of the people-priced option, which reads the fold record above. The guard's self-check still decides each time whether a river option can be judged.
-- Gap (open): the short-stack preflop charts (`gto_charts`, V27 jams and the big blind's answer to them) are also loaded by the worker and not by the replay. Not measured here: they act on short stacks, mostly in tournaments, so a tournament replay of a jam spot is not the live Horse's.
+- Closed 2026-12-22 (second pass): the push/fold charts (`memory_charts_gold`, V27) were missing too. They answer only where the pot has no ante: a Hold'em stack of 15 bb or less folded to, and a big blind facing a lone small-blind all-in of 25 bb or less. With an ante the computed table answers and no chart is read. Every Horse tournament decision of that kind Dec 18 to 21 whose cards were kept (9,968 decisions, 2,727 that a chart answered) was replayed with and without them: 682 took another action, none of them a decision no chart answers. With the charts the replay took the live action 99% to 100% of the time.
+
+| No-ante tournament decision    | Answered by a chart | Another action without them | Live action, with | Without |
+| ------------------------------ | ------------------- | --------------------------- | ----------------- | ------- |
+| First in, 6 bb or less         | 501                 | 206                         | 99%               | 59%     |
+| First in, 6 to 10 bb           | 470                 | 146                         | 99%               | 68%     |
+| First in, 10 to 15 bb          | 1,302               | 268                         | 99%               | 80%     |
+| Big blind v small-blind all-in | 304                 | 29                          | 100%              | 90%     |
+| All-In-Or-Fold tables          | 150                 | 33                          | 100%              | 78%     |
+
+The first-in and big-blind rows are ordinary tables. The Horses made 1,756,899 No Limit tournament decisions before the flop in those four days, so a grade that is not about short stacks at a table with no ante is not moved by this. Both entry points now refuse a memory-on Hold'em job without the charts (`--no-push-fold-charts` says so by name), the guard pulls them, and the law replays 80 recorded decisions.
+
 - Gap (open): a stored Horse profile is as of the pull, not of the decision.

@@ -144,16 +144,12 @@ describe('a claim records what the promotion says', () => {
     expect(PROMO_SERVICE).not.toContain("status: promo.wagerRequirement ? 'active' : 'completed'");
   });
 
-  it('stops both Claim buttons announcing a balance that did not move', () => {
-    for (const [name, src] of [
-      ['PromotionsPage', PROMO_PAGE],
-      ['PromotionDetail', PROMO_DETAIL],
-    ] as const) {
-      expect(src, `${name} no longer emits BALANCE_UPDATED on a claim`).not.toContain(
-        "'BALANCE_UPDATED', { source: 'promotion_claim'"
-      );
-      expect(src, `${name} says what actually happened`).toContain('Your Reward Is Recorded');
-    }
+  it('has no Claim on the page that cannot pay, and no balance announced for one', () => {
+    // 2026-12-22: the page's own Claim is gone; an offer a player claims is a
+    // promo engine campaign, which pays (a-promo-pays-what-it-shows.law).
+    expect(PROMO_PAGE).not.toContain('claimPromotion');
+    expect(PROMO_DETAIL).not.toContain("'BALANCE_UPDATED', { source: 'promotion_claim'");
+    expect(PROMO_DETAIL).toContain('Your Reward Is Recorded');
   });
 });
 

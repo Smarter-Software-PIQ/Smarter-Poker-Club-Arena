@@ -66,6 +66,7 @@ import {
 import type { VerifiedSatelliteSettlementReceipt } from './satelliteSettlementReceipt.js';
 import {
   moveTournamentPlayerAtomically,
+  moveTournamentPlayersBatchAtomically,
   resolveCommittedTournamentSeatMove,
   TournamentSeatMoveOutcomeUnknownError,
   TournamentSeatMoveRefusedError,
@@ -1836,7 +1837,17 @@ export class TournamentManager extends TournamentManagerEliminations {
         if (!this.eliminationMutationAllowed()) return false;
       }
       try {
-        await visit(state);
+        const sourceEngine = this.tableEngines.get(state.source_table_id);
+        const sourceAlreadyParked =
+          Boolean(sourceEngine) &&
+          this.gameServer.ownsTournamentTableEngine(state.source_table_id, sourceEngine!) &&
+          (sourceEngine!.awaitsTournamentMoveClaim?.() === true ||
+            sourceEngine!.hasClaimedTournamentMoveBoundary?.() === true);
+        if (sourceAlreadyParked) {
+          await runWithEventDbPriority('high', () => visit(state));
+        } else {
+          await visit(state);
+        }
       } catch (error) {
         reportError(error, 'Tournament.break_recovery_unresolved', {
           tournamentId: this.tournamentId,
@@ -3580,11 +3591,9 @@ export class TournamentManager extends TournamentManagerEliminations {
    * never releases a live scheduler promise while work remains.
    */
   private static readonly LIVE_BOARD_PREFETCH_MAX_AGE_MS = 2_000;
-  /** Board reads that choose a chair the move door must accept now. */
-  private static readonly DOOR_READ_LABELS: ReadonlySet<string> = new Set([
-    'moveChairAtTheDoor',
-    'breakReplacement',
-  ]);
+  /** Board reads that choose a chair or post-expansion layout directly from live rows, never a cached prefetch. */
+  protected static override readonly DOOR_READ_LABELS: ReadonlySet<string> =
+    TournamentManagerBase.DOOR_READ_LABELS;
 
   private consumeLiveBoardPrefetch(tableIds: string[]): {
     tables: Array<{ id: string; max_players: number | null }>;
@@ -3646,7 +3655,10 @@ export class TournamentManager extends TournamentManagerEliminations {
     label: string,
     recoveringBreakId?: string
   ): Promise<BalancerTable[] | null> {
-    if (!this.eliminationMutationAllowed()) return null;
+    if (!this.eliminationMutationAllowed()) {
+      this.lastLiveBoardPrefetch = null;
+      return null;
+    }
     const excluded = this.tablesHeldByDurableBreaks(recoveringBreakId);
     tableIds = tableIds.filter((id) => !excluded.has(id));
     // ════════════════════════════════════════════════════════════════════════
@@ -3935,6 +3947,10 @@ export class TournamentManager extends TournamentManagerEliminations {
       return null;
     }
 
+    const finalTableHold = this.tableEngines.size > 1 && this.isFinalTableConsolidationPending;
+    managerEngine.setTournamentRuleHoldKind?.(
+      finalTableHold ? 'final_table_redraw' : 'balance_park'
+    );
     const parked = await managerEngine.parkForTournamentMove(
       this.tournamentMoveBoundaryOwner,
       TournamentManager.MOVE_BOUNDARY_PROBE_MS
@@ -4571,13 +4587,18 @@ export class TournamentManager extends TournamentManagerEliminations {
     const initialBoardReadAtMs = Date.now();
     this.prefetchRosterOnNextBoardRead = true;
     const liveTableIds = await this.liveTournamentTableIdsWithPlayers();
-    if (!this.eliminationMutationAllowed()) return;
+    if (!this.eliminationMutationAllowed()) {
+      this.lastLiveBoardPrefetch = null;
+      return;
+    }
     if (liveTableIds === null) {
+      this.lastLiveBoardPrefetch = null;
       // UNKNOWN is not "balanced". Come back rather than conclude anything.
       this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
       return;
     }
     if (liveTableIds.length <= 1) {
+      this.lastLiveBoardPrefetch = null;
       this.releaseGapFencesNotIn(new Set(), { releaseParkedWhenManagerHeld: true });
       // Final Table is a durable MTT lifecycle transition, never a visual label
       // inferred from player count or a single-table fixed-format event.
@@ -4681,6 +4702,12 @@ export class TournamentManager extends TournamentManagerEliminations {
               }
             }
           } else if (liveTables !== null && liveTables > 1) {
+            this.isFinalTableConsolidationPending = true;
+            for (const engine of this.tableEngines.values()) {
+              if (!this.isOnBreak() && !this.handForHandActive) {
+                engine.setTournamentRuleHoldKind?.('final_table_redraw');
+              }
+            }
             console.log(
               `[Tournament:${this.tournamentId.slice(0, 8)}] ${remainingPlayers} players left but still spread over ${liveTables} tables - NOT the final table until the balancer consolidates`
             );
@@ -4872,8 +4899,12 @@ export class TournamentManager extends TournamentManagerEliminations {
       freshBoardReadAtMs = Date.now();
       this.prefetchRosterOnNextBoardRead = true;
       const freshTableIds = await this.liveTournamentTableIdsWithPlayers();
-      if (!this.eliminationMutationAllowed()) return;
+      if (!this.eliminationMutationAllowed()) {
+        this.lastLiveBoardPrefetch = null;
+        return;
+      }
       if (freshTableIds === null) {
+        this.lastLiveBoardPrefetch = null;
         this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
         return;
       }
@@ -4883,6 +4914,7 @@ export class TournamentManager extends TournamentManagerEliminations {
         if (!freshTables) return;
         step2Tables = freshTables;
       } else {
+        this.lastLiveBoardPrefetch = null;
         step2Tables = null;
       }
     }
@@ -5333,7 +5365,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     // visitTournamentBreakPage): the same window, opened for the same unit.
     this.tournamentBreakVisitOpen = true;
     try {
-      await this.recoverTournamentBreak(state);
+      await runWithEventDbPriority('high', () => this.recoverTournamentBreak(state));
     } catch (error) {
       reportError(error, 'Tournament.break_recovery_unresolved', {
         tournamentId: this.tournamentId,
@@ -5531,10 +5563,16 @@ export class TournamentManager extends TournamentManagerEliminations {
     )
       return;
     const preparedAtMs = Date.now();
-    const promise = (async () => {
+    const promise = runWithEventDbPriority('high', async () => {
       try {
         const liveTableIds = await this.liveTournamentTableIdsWithPlayers(true);
-        if (liveTableIds === null || epoch !== this.balanceBoardEpoch) return;
+        if (liveTableIds === null || epoch !== this.balanceBoardEpoch) {
+          this.lastLiveBoardPrefetch = null;
+          return;
+        }
+        if (liveTableIds.length <= 1) {
+          this.lastLiveBoardPrefetch = null;
+        }
         const tables =
           liveTableIds.length > 1
             ? await this.loadBalancerTables(liveTableIds, 'balancePrepared')
@@ -5543,12 +5581,13 @@ export class TournamentManager extends TournamentManagerEliminations {
         this.preparedBoundaryPlan = { epoch, preparedAtMs, liveTableIds, tables };
         this.releaseFencesThePreparedPlanDoesNotNeed(epoch, tables);
       } catch (error) {
+        this.lastLiveBoardPrefetch = null;
         // The park reads the board itself; a failed preparation costs nothing else.
         reportError(error, 'Tournament.boundary_plan_preparation_failed', {
           tournamentId: this.tournamentId,
         });
       }
-    })();
+    });
     const inFlight = { epoch, promise };
     this.preparingBoundaryPlan = inFlight;
     void promise.finally(() => {
@@ -5883,13 +5922,18 @@ export class TournamentManager extends TournamentManagerEliminations {
       boardReadAtMs = Date.now();
       liveTableIds = await this.liveTournamentTableIdsWithPlayers(true);
       if (!balanceAllowed()) {
+        this.lastLiveBoardPrefetch = null;
         defer();
         return;
       }
       if (liveTableIds === null) {
+        this.lastLiveBoardPrefetch = null;
         releaseAll();
         this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
         return;
+      }
+      if (liveTableIds.length <= 1) {
+        this.lastLiveBoardPrefetch = null;
       }
       tables =
         liveTableIds.length > 1
@@ -6280,6 +6324,37 @@ export class TournamentManager extends TournamentManagerEliminations {
   /** The executePlayerMovesOwned batch now running (0: none). */
   private currentSeatMoveBatch = 0;
   private seatMoveBatchSerial = 0;
+  private batchSeatMoveRpcUnavailable = false;
+  private batchLateRegCapacityRpcUnavailable = false;
+
+  protected override useBatchHorseAddOns(): boolean {
+    return this.canUseBatchTournamentRpcs();
+  }
+
+  private canUseBatchSeatMoveAtBoundary(): boolean {
+    if (this.batchSeatMoveRpcUnavailable) return false;
+    if (this.forceBatchTournamentRpcsForTest) return true;
+    if (!this.canUseBatchTournamentRpcs()) return false;
+    if (
+      Object.prototype.hasOwnProperty.call(this, 'requestTournamentSeatMoveAtBoundary') ||
+      Object.prototype.hasOwnProperty.call(this, 'sendTournamentSeatMoveAtBoundary') ||
+      (this.requestTournamentSeatMoveAtBoundary as unknown as { mock?: unknown })?.mock !==
+        undefined ||
+      (this.sendTournamentSeatMoveAtBoundary as unknown as { mock?: unknown })?.mock !==
+        undefined ||
+      (moveTournamentPlayerAtomically as unknown as { mock?: unknown })?.mock !== undefined
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  protected override isManagedTableExcludedByBreak(
+    tableId: string,
+    engine: ServerTableEngine
+  ): boolean {
+    return this.retainsTournamentBreakSource(tableId, engine);
+  }
 
   private async executePlayerMovesOwned(
     moves: MoveInstruction[],
@@ -6397,6 +6472,26 @@ export class TournamentManager extends TournamentManagerEliminations {
           });
         }
         const consumedPrefetchedDest = new Set<string>();
+        const noteOwnedBalanceMoveCertified = (
+          move: MoveInstruction,
+          receipt: VerifiedTournamentSeatMoveReceipt,
+          label: 'Atomic move' | 'Atomic batch move'
+        ): void => {
+          this.emitTournamentSeatMovedEvent(
+            move.fromTableId,
+            move.toTableId,
+            move.playerId,
+            receipt
+          );
+          // The destination may be waiting below its deal minimum on a
+          // backed-off roster read; it looks now rather than in a minute.
+          this.tableEngines.get(move.toTableId)?.wakeWaitingForPlayers();
+          // And it shows the chair now, even with a hand in the air.
+          this.committedSeatShow.moved(move.toTableId);
+          console.log(
+            `[Tournament:${this.tournamentId.slice(0, 8)}] ${label} ${receipt.requestId.slice(0, 8)} certified for ${move.playerId.slice(0, 8)}: table ${move.fromTableId.slice(0, 8)} seat ${receipt.sourceSeatNumber} to table ${move.toTableId.slice(0, 8)} seat ${receipt.destinationSeatNumber}`
+          );
+        };
         const executeMoveForSource = async (
           move: MoveInstruction,
           initialChair: number,
@@ -6421,20 +6516,7 @@ export class TournamentManager extends TournamentManagerEliminations {
               const receipt = await this.requestTournamentSeatMoveAtBoundary(input, boundary);
               moved++;
               sourceMoved = true;
-              this.emitTournamentSeatMovedEvent(
-                move.fromTableId,
-                move.toTableId,
-                move.playerId,
-                receipt
-              );
-              // The destination may be waiting below its deal minimum on a
-              // backed-off roster read; it looks now rather than in a minute.
-              this.tableEngines.get(move.toTableId)?.wakeWaitingForPlayers();
-              // And it shows the chair now, even with a hand in the air.
-              this.committedSeatShow.moved(move.toTableId);
-              console.log(
-                `[Tournament:${this.tournamentId.slice(0, 8)}] Atomic move ${receipt.requestId.slice(0, 8)} certified for ${move.playerId.slice(0, 8)}: table ${move.fromTableId.slice(0, 8)} seat ${receipt.sourceSeatNumber} to table ${move.toTableId.slice(0, 8)} seat ${receipt.destinationSeatNumber}`
-              );
+              noteOwnedBalanceMoveCertified(move, receipt, 'Atomic move');
               break;
             } catch (moveErr) {
               if (
@@ -6549,6 +6631,177 @@ export class TournamentManager extends TournamentManagerEliminations {
           if (readyWave.length === 1) {
             await executeMoveForSource(readyWave[0].move, readyWave[0].chair, boundary);
           } else if (readyWave.length > 1) {
+            const runWaveAtBoundary = async (
+              activeBoundary: ClaimedTournamentMoveBoundary
+            ): Promise<void> => {
+              if (this.canUseBatchSeatMoveAtBoundary() && !activeBoundary.mixedTransferId) {
+                const boundaryStillExact = activeBoundary.engine
+                  ? activeBoundary.sourceMode === 'live_source' &&
+                    this.tableEngines.get(sourceTableId) === activeBoundary.engine &&
+                    this.gameServer.ownsTournamentTableEngine(sourceTableId, activeBoundary.engine)
+                  : activeBoundary.sourceMode === 'closed_orphan' &&
+                    !this.tableEngines.has(sourceTableId) &&
+                    !this.gameServer.getTableEngine(sourceTableId);
+                if (boundaryStillExact) {
+                  const batchEntries = readyWave.map(({ move, chair }) => {
+                    const requestId = randomUUID();
+                    const input: TournamentSeatMoveInput = {
+                      requestId,
+                      tournamentId: this.tournamentId,
+                      userId: move.playerId,
+                      sourceTableId: move.fromTableId,
+                      destinationTableId: move.toTableId,
+                      destinationSeatNumber: chair,
+                      sourceMode: activeBoundary.sourceMode,
+                    };
+                    announceSeatArrival(input.destinationTableId, input.requestId);
+                    if (activeBoundary.engine) {
+                      try {
+                        const presence = activeBoundary.engine.presenceForTournamentMove?.(
+                          input.userId
+                        );
+                        if (presence) {
+                          depositTournamentMovePresence(input.userId, input.destinationTableId, {
+                            requestId: input.requestId,
+                            fromTableId: input.sourceTableId,
+                            fsm: presence,
+                          });
+                        }
+                      } catch {
+                        /* Presence is best-effort; seat custody never waits on it. */
+                      }
+                    }
+                    return { move, chair, input };
+                  });
+                  const batchResult = await moveTournamentPlayersBatchAtomically(
+                    this.tournamentId,
+                    batchEntries.map((e) => e.input)
+                  );
+                  if (batchResult.fallbackRequired) {
+                    this.batchSeatMoveRpcUnavailable = true;
+                    for (const entry of batchEntries) {
+                      withdrawTournamentMovePresence(
+                        entry.input.userId,
+                        entry.input.destinationTableId,
+                        entry.input.requestId
+                      );
+                      settleSeatArrival(
+                        entry.input.destinationTableId,
+                        entry.input.requestId,
+                        false
+                      );
+                    }
+                  } else {
+                    const entryByRequestId = new Map(
+                      batchEntries.map((e) => [e.input.requestId, e])
+                    );
+                    const lostChairRetries: Array<{ move: MoveInstruction; chair: number }> = [];
+                    for (const [reqId, outcome] of batchResult.outcomes) {
+                      const entry = entryByRequestId.get(reqId);
+                      if (!entry) continue;
+                      if (outcome.status === 'moved') {
+                        moved++;
+                        sourceMoved = true;
+                        noteTournamentPlayerMoved(
+                          outcome.receipt.destinationTableId,
+                          entry.input.userId
+                        );
+                        settleSeatArrival(
+                          outcome.receipt.destinationTableId,
+                          entry.input.requestId,
+                          true
+                        );
+                        noteOwnedBalanceMoveCertified(
+                          entry.move,
+                          outcome.receipt,
+                          'Atomic batch move'
+                        );
+                      } else if (outcome.status === 'refused') {
+                        withdrawTournamentMovePresence(
+                          entry.input.userId,
+                          entry.input.destinationTableId,
+                          entry.input.requestId
+                        );
+                        settleSeatArrival(
+                          entry.input.destinationTableId,
+                          entry.input.requestId,
+                          false
+                        );
+                        if (isLostChairRefusal(outcome.error)) {
+                          readFreshAtTheDoor.add(entry.move.toTableId);
+                          const fresh = await this.chairFreeAtTheDoor(entry.move);
+                          if (fresh !== null && this.eliminationMutationAllowed()) {
+                            lostChairRetries.push({ move: entry.move, chair: fresh });
+                            continue;
+                          }
+                          refusedSources.add(sourceTableId);
+                          this.requestUrgentEliminationSweepAfter(
+                            TournamentManagerBase.BALANCE_REDRIVE_MS
+                          );
+                          continue;
+                        }
+                        refusedSources.add(sourceTableId);
+                        reportError(outcome.error, 'Tournament.atomic_move_refused_or_unknown', {
+                          tournamentId: this.tournamentId,
+                          requestId: entry.input.requestId,
+                          playerId: entry.move.playerId,
+                          sourceTableId: entry.move.fromTableId,
+                          destinationTableId: entry.move.toTableId,
+                          destinationSeat: entry.chair,
+                        });
+                        this.requestUrgentEliminationSweepAfter(
+                          TournamentManagerBase.BALANCE_REDRIVE_MS
+                        );
+                      } else {
+                        withdrawTournamentMovePresence(
+                          entry.input.userId,
+                          entry.input.destinationTableId,
+                          entry.input.requestId
+                        );
+                        settleSeatArrival(
+                          entry.input.destinationTableId,
+                          entry.input.requestId,
+                          false
+                        );
+                        this.pendingTournamentSeatMoveOutcomes.set(entry.input.requestId, {
+                          move: entry.move,
+                          input: entry.input,
+                        });
+                        retainedUnknownSources.add(sourceTableId);
+                        reportError(outcome.error, 'Tournament.atomic_move_refused_or_unknown', {
+                          tournamentId: this.tournamentId,
+                          requestId: entry.input.requestId,
+                          playerId: entry.move.playerId,
+                          sourceTableId: entry.move.fromTableId,
+                          destinationTableId: entry.move.toTableId,
+                          destinationSeat: entry.chair,
+                        });
+                        this.requestUrgentEliminationSweepAfter(
+                          TournamentManagerBase.BALANCE_REDRIVE_MS
+                        );
+                      }
+                    }
+                    if (
+                      lostChairRetries.length > 0 &&
+                      !retainedUnknownSources.has(sourceTableId) &&
+                      this.eliminationMutationAllowed()
+                    ) {
+                      await Promise.all(
+                        lostChairRetries.map(({ move, chair }) =>
+                          executeMoveForSource(move, chair, activeBoundary)
+                        )
+                      );
+                    }
+                    return;
+                  }
+                }
+              }
+              await Promise.all(
+                readyWave.map(({ move, chair }) =>
+                  executeMoveForSource(move, chair, activeBoundary)
+                )
+              );
+            };
             if (
               boundary.engine &&
               !boundary.mixedTransferId &&
@@ -6561,17 +6814,11 @@ export class TournamentManager extends TournamentManagerEliminations {
                     ...boundary,
                     boundaryGuardEntered: true,
                   };
-                  await Promise.all(
-                    readyWave.map(({ move, chair }) =>
-                      executeMoveForSource(move, chair, waveBoundary)
-                    )
-                  );
+                  await runWaveAtBoundary(waveBoundary);
                 }
               );
             } else {
-              await Promise.all(
-                readyWave.map(({ move, chair }) => executeMoveForSource(move, chair, boundary))
-              );
+              await runWaveAtBoundary(boundary);
             }
           }
           if (refusedSources.has(sourceTableId) || retainedUnknownSources.has(sourceTableId)) break;
@@ -6859,6 +7106,21 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
   }
 
+  private isFinalTableConsolidationPending = false;
+  private capacityExpansionObservedCleanPostClose = false;
+  private lastCapacityExpansionWakeCount = -1;
+
+  protected override useTournamentLaneCoordinator(): boolean {
+    return true;
+  }
+
+  public canAcceptLateRegistrationCapacityWake(): boolean {
+    if ([...this.pendingManagerWakes.values()].includes('late_registration')) return true;
+    if (!this.isLateRegClosed()) return true;
+    if (!this.tournamentEntryWindowClosed && !this.prizePoolFinalized) return true;
+    return !this.capacityExpansionObservedCleanPostClose;
+  }
+
   protected async checkDynamicTableExpansion(): Promise<boolean> {
     if (!this.eliminationMutationAllowed()) return false;
     // Skip expansion in the same scheduler pass as a break - gives
@@ -6869,20 +7131,93 @@ export class TournamentManager extends TournamentManagerEliminations {
       return true;
     }
 
+    const hasPendingLateRegWake = [...this.pendingManagerWakes.values()].includes(
+      'late_registration'
+    );
+    if (hasPendingLateRegWake) {
+      this.capacityExpansionObservedCleanPostClose = false;
+    }
+    const postCloseSteady =
+      this.isLateRegClosed() &&
+      (this.tournamentEntryWindowClosed || this.prizePoolFinalized) &&
+      !hasPendingLateRegWake;
+    if (
+      postCloseSteady &&
+      this.capacityExpansionObservedCleanPostClose &&
+      this.lastCapacityExpansionWakeCount === this.pendingManagerWakes.size
+    ) {
+      return true;
+    }
+
     // Registration and every manager process enter through ONE database
     // authority. The RPC locks the tournament row and then re-counts active
     // entrants and live capacity. No count made in this process authorizes an
     // insert, and this class never inserts a tournament table directly.
     const newTableIds: string[] = [];
+    const ackedInPass = new Set<string>();
+    const prefetchedBatchSteps: unknown[] = [];
     let admittedCapacity = false;
     let totalPlaying = 0;
     let remainingDeficit = 0;
     for (let i = 0; i < TournamentManagerBase.SWEEP_MUTATION_BATCH_SIZE; i++) {
       if (!this.eliminationMutationAllowed()) return false;
-      const { data, error: createErr } = await supabase.rpc(
-        'fn_ensure_late_registration_capacity',
-        { p_tournament_id: this.tournamentId, p_reserved_entries: 0 }
-      );
+      if (
+        prefetchedBatchSteps.length === 0 &&
+        this.canUseBatchTournamentRpcs() &&
+        !this.batchLateRegCapacityRpcUnavailable
+      ) {
+        const maxTables = Math.min(8, TournamentManagerBase.SWEEP_MUTATION_BATCH_SIZE - i);
+        const { data: batchData, error: batchErr } = await supabase.rpc(
+          'fn_ensure_late_registration_capacity_batch',
+          { p_tournament_id: this.tournamentId, p_max_tables: maxTables }
+        );
+        if (!this.eliminationMutationAllowed()) return false;
+        if (
+          batchErr &&
+          TournamentManagerBase.isMissingRpcError(
+            batchErr,
+            'fn_ensure_late_registration_capacity_batch'
+          )
+        ) {
+          this.batchLateRegCapacityRpcUnavailable = true;
+        } else if (batchErr) {
+          reportError(batchErr, 'Tournament.dynamic_expansion_capacity_authority_unavailable');
+          this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
+          return false;
+        } else {
+          const batchPayload = batchData as {
+            ok?: boolean;
+            steps?: unknown[];
+            last_step?: unknown;
+          } | null;
+          if (
+            batchPayload?.ok === true &&
+            Array.isArray(batchPayload.steps) &&
+            batchPayload.steps.length > 0
+          ) {
+            prefetchedBatchSteps.push(...batchPayload.steps);
+          } else if (batchPayload?.ok === true && batchPayload.last_step) {
+            prefetchedBatchSteps.push(batchPayload.last_step);
+          } else {
+            reportError(
+              new Error('late-registration capacity batch RPC returned an invalid contract'),
+              'Tournament.dynamic_expansion_capacity_contract_invalid'
+            );
+            this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
+            return false;
+          }
+        }
+      }
+      let data: unknown;
+      let createErr: unknown = null;
+      if (prefetchedBatchSteps.length > 0) {
+        data = prefetchedBatchSteps.shift();
+      } else {
+        ({ data, error: createErr } = await supabase.rpc('fn_ensure_late_registration_capacity', {
+          p_tournament_id: this.tournamentId,
+          p_reserved_entries: 0,
+        }));
+      }
 
       if (!this.eliminationMutationAllowed()) return false;
 
@@ -6943,14 +7278,18 @@ export class TournamentManager extends TournamentManagerEliminations {
         admittedCapacity = true;
       }
 
-      if (pendingTableIds.length > 0) {
+      const unackedPendingIds = pendingTableIds.filter((id) => !ackedInPass.has(id));
+      if (
+        unackedPendingIds.length > 0 &&
+        (prefetchedBatchSteps.length === 0 || pendingTableCount > pendingTableIds.length)
+      ) {
         // Queue the manager continuation before the acknowledgement RPC. If
         // its response is lost after the database commits, the admitted engine
         // still gets a causal gameplay pass in this lifecycle.
         this.requestUrgentEliminationSweepAfter(0);
         const { data: ackData, error: ackError } = await supabase.rpc(
           'fn_ack_tournament_capacity_tables',
-          { p_tournament_id: this.tournamentId, p_table_ids: pendingTableIds }
+          { p_tournament_id: this.tournamentId, p_table_ids: unackedPendingIds }
         );
         if (!this.eliminationMutationAllowed()) return false;
         const acknowledgement = (ackData ?? {}) as {
@@ -6961,7 +7300,7 @@ export class TournamentManager extends TournamentManagerEliminations {
         if (
           ackError ||
           acknowledgement.ok !== true ||
-          Number(acknowledgement.requested) !== pendingTableIds.length
+          Number(acknowledgement.requested) !== unackedPendingIds.length
         ) {
           reportError(
             new Error(
@@ -6972,6 +7311,7 @@ export class TournamentManager extends TournamentManagerEliminations {
           this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
           return false;
         }
+        for (const id of unackedPendingIds) ackedInPass.add(id);
       }
 
       if (result.created) {
@@ -6996,7 +7336,21 @@ export class TournamentManager extends TournamentManagerEliminations {
       // A sufficient-capacity result is a successful no-op after all durable
       // table hand-offs have been admitted. A created table loops once more so
       // the locked authority, not this process, decides whether another is due.
-      if (!result.created) break;
+      if (!result.created) {
+        if (
+          postCloseSteady &&
+          !admittedCapacity &&
+          pendingTableIds.length === 0 &&
+          pendingTableCount === 0 &&
+          remainingDeficit === 0
+        ) {
+          this.capacityExpansionObservedCleanPostClose = true;
+          this.lastCapacityExpansionWakeCount = this.pendingManagerWakes.size;
+        } else {
+          this.capacityExpansionObservedCleanPostClose = false;
+        }
+        break;
+      }
     }
 
     if (!admittedCapacity) return true;

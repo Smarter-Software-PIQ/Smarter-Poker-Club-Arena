@@ -19,8 +19,8 @@ import sys
 from types import SimpleNamespace
 
 STATE = Path('/var/lib/club-arena-perf-install')
-INSTALLER = '4cfa83762ebe45e7fec31bb002f475cd9c983d0874c1d418d899ec4fed26ab7b'
-NATIVE = '020c6c74be9e6942feadb2b9b3eca80db41f8af1515deaa48f9b8ba5d6d76a72'
+INSTALLER = '9f5f2e6eedfcb90de08778ce69da0db3980a5fbaa5e07f1e92f045448fc0b874'
+NATIVE = 'ac32baccc424d2c3737cbfa2b50be71e0e0ee28641915c3c57e4640a0737d2a9'
 PLAN = '739f7ea64f41d7aa0ba421362ba200ed6fcc767a9d227351011cb5de951155ac'
 PHASES = frozenset(('prepared', 'preparing', 'installing', 'verifying', 'verified', 'refused'))
 SCHEMA = 'native-perf-terminal-diagnostics/v1'

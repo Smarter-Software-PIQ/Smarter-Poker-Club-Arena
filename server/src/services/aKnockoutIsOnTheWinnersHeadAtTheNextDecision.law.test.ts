@@ -241,11 +241,14 @@ describe('the decision', () => {
 it('settlement, collection and the turn are wired to it', () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
   const settlement = read('../engine/ServerTableEngineSettlement.ts');
-  // Named before the table is handed to the manager, so before the next deal.
-  expect(settlement.indexOf('noteSettledTournamentKnockout(String(')).toBeGreaterThan(0);
-  expect(settlement.indexOf('noteSettledTournamentKnockout(String(')).toBeLessThan(
-    settlement.indexOf('this.handCompleteCallback(this.tableId, finalStacks, acceptedHand)')
-  );
+  // Named before EVERY call that wakes the manager: the callback starts the sweep that collects the bounty. Since
+  // 2026-12-23 a hand with a bust calls it at the commit, long before the older call after the obligations.
+  const noted = settlement.indexOf('noteSettledTournamentKnockout(String(');
+  const wakes = [...settlement.matchAll(/this\.handCompleteCallback\(this\.tableId/g)];
+  expect(noted).toBeGreaterThan(0);
+  expect(settlement.lastIndexOf('noteSettledTournamentKnockout(String(')).toBe(noted);
+  expect(wakes.length).toBeGreaterThanOrEqual(2);
+  for (const wake of wakes) expect(noted).toBeLessThan(wake.index);
   expect(read('../tournament/TournamentManagerEliminations.ts')).toMatch(
     /noteTournamentKnockoutCollected\(this\.tournamentId, String\(handId\), eliminatedUserId\)/
   );

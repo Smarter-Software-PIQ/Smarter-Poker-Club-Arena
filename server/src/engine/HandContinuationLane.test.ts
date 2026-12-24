@@ -8,6 +8,12 @@ import { HandController } from './HandController.js';
 import { ServerTableEngine } from './ServerTableEngine.js';
 import { privateHorseTurnClocks, retainHorseTurnClock } from './HorseTurnClockReceipt.js';
 import type { HandEvent, SeatPlayer } from '../types.js';
+import { detachPlain } from '../lib/detachPlain.js';
+
+vi.mock('../lib/detachPlain.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/detachPlain.js')>();
+  return { ...actual, detachPlain: vi.fn(actual.detachPlain) };
+});
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -433,7 +439,7 @@ it('holds a failed original replay and never persists its queued successor batch
   expect(report).toHaveBeenCalledWith(error);
 });
 
-it('uses captureAccounting and skips redundant structuredClone when engineCaptureDetached is enabled (1e532243)', async () => {
+it('uses captureAccounting and skips redundant copies when engineCaptureDetached is enabled (1e532243)', async () => {
   let version = 1;
   const writes: Readonly<HandContinuationBatch>[] = [];
   const captureEngine = vi.fn(() => ({
@@ -448,8 +454,9 @@ it('uses captureAccounting and skips redundant structuredClone when engineCaptur
     timeBankMeta: new Map([['p1', { version }]]),
     timeBankDebits: new Map([['d1', { version }]]),
   }));
-  const cloneSpy = vi.spyOn(globalThis, 'structuredClone');
-  try {
+  const cloneSpy = vi.mocked(detachPlain);
+  cloneSpy.mockClear();
+  {
     const lane = new HandContinuationLane(
       0,
       () => 'controller-state',
@@ -491,11 +498,9 @@ it('uses captureAccounting and skips redundant structuredClone when engineCaptur
       capturedAt: 200,
       disconnectStates: { p1: 'connected' },
     });
-    // Only event cloning (enqueue + dispatch = 2 per event * 2 events = 4) invokes structuredClone;
+    // Only event cloning (enqueue + dispatch = 2 per event * 2 events = 4) copies;
     // zero redundant clones of control, fields, timeBankMeta, or timeBankDebits.
     expect(cloneSpy).toHaveBeenCalledTimes(4);
-  } finally {
-    cloneSpy.mockRestore();
   }
 });
 

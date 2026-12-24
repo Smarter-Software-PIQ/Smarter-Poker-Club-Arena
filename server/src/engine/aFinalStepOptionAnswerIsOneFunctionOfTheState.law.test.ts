@@ -22,10 +22,17 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
+import {
+  holdemAllInCallPrizeReference,
+  type HorseDecideOpts,
+  type HorseGameStateV2,
+} from './HorseLogic.js';
 import type { HorseDecision, SeatPlayer } from '../types.js';
 import { HOLDEM_CLASSES } from './HorseHoldemTournamentAllInCall.js';
+import { holdemCashPreflopAllInReference } from './HorseHoldemCashPreflopAllInCall.js';
+import { cashJamSpot } from './HorseHoldemCashPreflopAllInCall.test-support.js';
 import { holdemOpenerReraiseReference } from './HorseHoldemTournamentOpenerReraise.js';
+import { holdemReraisedOpenerAllInReference } from './HorseHoldemTournamentReraisedOpenerAllIn.js';
 import { holdemShortStackReshoveReference } from './HorseHoldemTournamentShortStackReshove.js';
 import { holdemShortStackReshoveOverCallsReference } from './HorseHoldemTournamentShortStackReshoveOverCalls.js';
 import {
@@ -137,6 +144,8 @@ interface FinalStepOption {
   reference: Reference;
   /** Probe nodes: its own node across depths and hands (and, through the other option's spots, nodes not its own). */
   spots: RaiseDefenceSpotSpec[];
+  /** Probe nodes built another way (a cash node), beside `spots`. */
+  nodes?: () => Array<{ gs: HorseGameStateV2; player: SeatPlayer }>;
 }
 const OPENER_SPOTS = RERAISE_GRID.flatMap(([d, o, op, r, to]) =>
   SAMPLE.map((c) => reraiseSpot(d, o, op, r, to, comboOf(c)))
@@ -149,12 +158,73 @@ const SHORT_HERO_RESHOVE_SPOTS = RESHOVE_SPOTS.slice(0, 60).map((s) => ({
   ...s,
   stacks: { ...s.stacks, [s.hero]: Math.round(s.stacks[s.hero] * 0.6) },
 }));
+/** A cold decision facing an all in: [depth, jammer, all in (bb), callers, hero]. */
+const ALL_IN_GRID: Array<[number, number, number, number[], number]> = [
+  [12, 1, 9, [], 3],
+  [12, 6, 10, [], 9],
+  [18, 4, 12, [5], 7],
+  [24, 2, 7, [], 8],
+];
+const ALL_IN_SPOTS = ALL_IN_GRID.flatMap(([depth, jammer, jam, callers, hero]) =>
+  SAMPLE.map((c): RaiseDefenceSpotSpec => {
+    const pre: Act[] = [];
+    for (const s of NINE) {
+      if (s === hero) break;
+      if (s === jammer) pre.push([s, 'all_in', 0]);
+      else if (callers.includes(s)) pre.push([s, 'call', jam * BB]);
+      else pre.push([s, 'fold', 0]);
+    }
+    return {
+      bb: BB,
+      seats: NINE,
+      dealer: 7,
+      hero,
+      heroCards: comboOf(c),
+      stacks: { ...stacksOf(depth), [jammer]: jam * BB },
+      preflop: pre,
+      ante: 'bba',
+      playersLeft: 40,
+      spotsPaid: 6,
+    };
+  })
+);
+/** The trusted, closed field that option reads (the engine's context carries it; these spots leave entry open). */
+const withClosedField = (gs: HorseGameStateV2): HorseGameStateV2 => {
+  const byUser: Record<string, number> = {};
+  for (const p of gs.players) byUser[p.user_id] = p.stack + p.bet + (p.deadInvested ?? 0);
+  const elsewhere = Array.from({ length: 31 }, (_, i) => BB * (6 + i));
+  Object.assign(gs.tournament as object, {
+    playersLeft: 40,
+    spotsPaid: 38,
+    payoutPct: Array.from({ length: 38 }, (_, i) => 100 / (i + 2)),
+    stacks: [...Object.values(byUser), ...elsewhere],
+    stackByUser: byUser,
+    contextStatus: 'complete',
+    satellite: false,
+    lateRegistrationOpen: false,
+    reentryOpen: false,
+    rebuyOpen: false,
+    isPko: false,
+    isBounty: false,
+    isMysteryBounty: false,
+    bountyFactor: 0,
+    prizePoolCents: 100_000,
+    bountyPoolCents: 0,
+  });
+  return gs;
+};
 const openerHost = {
   inScope: true,
   read: () => null,
   pairwiseFactor: () => null,
 };
 const FINAL_STEP_OPTIONS: FinalStepOption[] = [
+  {
+    wrapper: 'holdemAllInCallPrizeFinal',
+    option: 'holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls',
+    reference: (d, p, gs, o) => holdemAllInCallPrizeReference(d, p, withClosedField(gs), o),
+    spots: [...ALL_IN_SPOTS, ...RESHOVE_SPOTS.slice(0, 20), ...OPENER_SPOTS.slice(0, 20)],
+  },
   {
     wrapper: 'holdemOpenerReraiseFinal',
     option: 'holdemTournamentOpenerFacingReraiseIsPriced',
@@ -177,6 +247,12 @@ const FINAL_STEP_OPTIONS: FinalStepOption[] = [
     wrapper: 'holdemOpenerReraiseFinal',
     option: 'holdemTournamentReraisedOpenerIsPricedByHandClass',
     reference: (d, p, gs, o) => holdemOpenerReraiseReference(d, p, gs, o, openerHost),
+    spots: [...OPENER_SPOTS, ...RESHOVE_SPOTS.slice(0, 20)],
+  },
+  {
+    wrapper: 'holdemOpenerReraiseFinal',
+    option: 'holdemTournamentReraisedOpenerAllInIsRobustlyPriced',
+    reference: (d, p, gs, o) => holdemReraisedOpenerAllInReference(d, p, gs, o, openerHost),
     spots: [...OPENER_SPOTS, ...RESHOVE_SPOTS.slice(0, 20)],
   },
   {
@@ -236,6 +312,29 @@ const FINAL_STEP_OPTIONS: FinalStepOption[] = [
       }),
     spots: [...RESHOVE_SPOTS.slice(0, 40), ...SHORT_HERO_RESHOVE_SPOTS],
   },
+  {
+    wrapper: 'holdemCashPreflopAllInFinal',
+    option: 'holdemCashPreflopAllInCallIsPriced',
+    reference: (d, p, gs, o) =>
+      holdemCashPreflopAllInReference(d, p, gs, o, {
+        inScope: true,
+        dealt: 8,
+        recordOf: () => ({ hands: 40, vpip: 24 }),
+        priced: (answer, thinkTime) =>
+          answer === 'call'
+            ? { action: 'call', amount: Math.min(gs.currentBet - p.bet, p.stack), thinkTime }
+            : { action: 'fold', thinkTime },
+      }).decision,
+    spots: [],
+    nodes: () =>
+      (['open', 'rejam', 'over3', 'fiveBet'] as const).flatMap((role) =>
+        SAMPLE.flatMap((c) =>
+          [30, 120].map((heroBB) =>
+            cashJamSpot({ role, hero: comboOf(c), heroBB, jamBB: 50, deadBB: 4 })
+          )
+        )
+      ),
+  },
 ];
 /**
  * Fail the law today; reported to the lane lead (lead-21, reraise21 WHY.md), each default OFF. The predecessor of the
@@ -251,8 +350,8 @@ const KNOWN_SEED_PASSTHROUGH = new Set([
 function probe(o: FinalStepOption, on: boolean) {
   const out: Record<FinalStepVerdict, number> = { pass_through: 0, one_answer: 0, mixed: 0 };
   let identityKept = true;
-  for (const spec of o.spots) {
-    const { gs, player } = buildRaiseDefenceSpot(spec);
+  const nodes = [...o.spots.map((spec) => buildRaiseDefenceSpot(spec)), ...(o.nodes?.() ?? [])];
+  for (const { gs, player } of nodes) {
     const handed = possibleOffAnswers(gs, player);
     const opts = (on ? { [o.option]: true } : {}) as HorseDecideOpts;
     const answers = handed.map((d) =>

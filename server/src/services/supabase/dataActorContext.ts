@@ -1,5 +1,11 @@
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
-import { runOutsideBackgroundDbLane } from './backgroundDatabaseBulkhead.js';
+import {
+  currentBackgroundDbLaneSource,
+  isBackgroundDbContinuation,
+  runInBackgroundDbLane,
+  runOutsideBackgroundDbLane,
+  runWithBackgroundDbContinuation,
+} from './backgroundDatabaseBulkhead.js';
 
 /**
  * The server uses one service-role Supabase client.  The database still needs
@@ -30,6 +36,7 @@ interface TournamentManagerActorContext {
 }
 
 const tournamentManagerActor = new AsyncLocalStorage<TournamentManagerActorContext>();
+const serviceTournamentEventScope = new AsyncLocalStorage<string>();
 const boundAuthority = Symbol('smarter.tournament-data-authority');
 
 /**
@@ -72,9 +79,41 @@ export function bindToProcessRoot<Args extends unknown[], Result>(
 ): (...args: Args) => Result {
   return processRootScope.bind((...args: Args) =>
     tournamentManagerActor.run(undefined as unknown as TournamentManagerActorContext, () =>
-      runOutsideBackgroundDbLane(() => work(...args))
+      serviceTournamentEventScope.run(undefined as unknown as string, () =>
+        runOutsideBackgroundDbLane(() => work(...args))
+      )
     )
   ) as (...args: Args) => Result;
+}
+
+/**
+ * Bind `work` to the process root (clearing any tournament manager authority so
+ * requests execute as the service actor and bypass `EventDatabaseBulkhead`),
+ * while preserving an active `BackgroundDatabaseBulkhead` lane (and any active
+ * continuation bypass) if the caller invoked this helper from inside
+ * `runInBackgroundDbLane(...)`. Callers outside a background lane (e.g. live
+ * decision-path readers) stay outside `BackgroundDatabaseBulkhead`.
+ */
+export function bindToProcessRootPreservingBackgroundLane<Args extends unknown[], Result>(
+  work: (...args: Args) => Result
+): (...args: Args) => Result {
+  return ((...args: Args): Result => {
+    const activeSource = currentBackgroundDbLaneSource();
+    const wasContinuation = isBackgroundDbContinuation();
+    const runAtRoot = processRootScope.bind(() =>
+      tournamentManagerActor.run(undefined as unknown as TournamentManagerActorContext, () =>
+        serviceTournamentEventScope.run(undefined as unknown as string, () => {
+          if (activeSource === null) {
+            return runOutsideBackgroundDbLane(() => work(...args));
+          }
+          return runInBackgroundDbLane(activeSource, () =>
+            wasContinuation ? runWithBackgroundDbContinuation(() => work(...args)) : work(...args)
+          );
+        })
+      )
+    );
+    return runAtRoot();
+  }) as (...args: Args) => Result;
 }
 
 type Materialized<Result> = Result extends PromiseLike<infer Value> ? Promise<Value> : Result;
@@ -246,11 +285,34 @@ export function stampOwnedDataActorHeaders(headers: Headers): Headers {
   return headers;
 }
 
+/**
+ * Scope a service-role tournament operation (such as `TournamentRecurringService`
+ * Horse registration) to an event's `EventDatabaseBulkhead` key without stamping
+ * `tournament-manager` lease headers on PostgREST requests.
+ */
+export function runWithServiceTournamentEventScope<Result>(
+  tournamentId: string,
+  work: () => Result
+): Materialized<Result> {
+  const trimmed = String(tournamentId ?? '').trim();
+  const normalized = UUID_PATTERN.test(trimmed) ? trimmed.toLowerCase() : trimmed;
+  if (!normalized) return invokeAndMaterialize(work);
+  const currentManager = tournamentManagerActor.getStore();
+  if (currentManager && currentManager.tournamentId === normalized) {
+    return invokeAndMaterialize(work);
+  }
+  return serviceTournamentEventScope.run(normalized, () => invokeAndMaterialize(work));
+}
+
 /** The event whose authority this async chain runs under, or null for
  * ordinary service work. Read once per request by the event database
  * bulkhead (eventDatabaseBulkhead.ts); allocates nothing. */
 export function currentTournamentIdOrNull(): string | null {
-  return tournamentManagerActor.getStore()?.tournamentId ?? null;
+  return (
+    tournamentManagerActor.getStore()?.tournamentId ??
+    serviceTournamentEventScope.getStore() ??
+    null
+  );
 }
 
 /** Test/diagnostic read only.  Mutation still requires the run/bind helpers. */

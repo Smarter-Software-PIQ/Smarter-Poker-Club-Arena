@@ -65,7 +65,14 @@ function fixture(
   const ext: string[] = [];
   const full: string[] = [];
   const rows: string[] = [
-    JSON.stringify({ meta: { memory: 'on', ...(arm ? { memoryArm: arm } : {}) } }),
+    JSON.stringify({
+      meta: {
+        memory: 'on',
+        ...(arm ? { memoryArm: arm } : {}),
+        handReceipts: 'live-writer',
+        handReceiptOptions: [OPTION],
+      },
+    }),
   ];
   for (const s of nodes) {
     const live = s.recorded === 'raise' ? 'bet' : s.recorded;
@@ -120,6 +127,12 @@ function fixture(
       on: {
         kinds: s.onMixed ? { [s.on]: 2, check: 1 } : { [s.on]: 3 },
         receipts: s.acts ? ['decide', RECEIPT] : ['decide'],
+        ...(s.acts
+          ? {
+              seeds: Array.from({ length: 3 }, () => ({ k: s.on })),
+              handReceipts: Array.from({ length: 3 }, () => [`${OPTION}:check>bet`]),
+            }
+          : {}),
       },
     };
     if (withFallback)

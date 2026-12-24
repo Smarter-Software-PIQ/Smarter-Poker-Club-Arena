@@ -1,6 +1,7 @@
 import { verifiedSavedPresence } from './savedProfilePresence.js';
 import { clearDecisionHud, installDecisionHud } from '../opponentHud/OpponentHud.js';
 import { opponentRecordSizesBySeat } from './opponentRecordSizes.js';
+import { OpponentMemoryContinuity } from './opponentMemoryContinuity.js';
 /** record only (`or`); one reader shared with the replay (opponentRecordSizes.ts) */
 export { opponentRecordSizesBySeat };
 import {
@@ -165,6 +166,11 @@ import {
   liveEntryReadFloor,
   type HorseEntryReadFloor,
 } from './entryReadFloor.js';
+import {
+  liveOneOpponentMemory,
+  type HorseOneOpponentMemory,
+  type OneMemoryHand,
+} from './oneOpponentMemory.js';
 import { readReturnedRosterTransport } from '../../services/horseAcceptedRoster/schema.js';
 import {
   horseMindHandFromDecision,
@@ -273,6 +279,7 @@ import {
   hydrateHorseExploitReads,
   seedStyleEvidenceFromFloorHands,
   seedEntryReadFloorFromFloorHands,
+  seedOneOpponentMemoryFromFloorHands,
   styleEvidenceHandOfRow,
   type ExploitHydrationResult,
 } from '../../services/HorseExploitHydrator.js';
@@ -420,6 +427,7 @@ import {
   decisionTournamentNoteSoFar,
   noteSecondLookFires,
   withBrainTelemetrySuspended,
+  decisionBranchSoFar,
   withDecisionFireScope,
   withOncePerDecisionReceiptsSuppressed,
   withSecondLookFireCapture,
@@ -461,6 +469,9 @@ export interface HorseDecisionWorkerDependencies {
   /** observerEntryReadsTheFloorRecordWindowed: the entry-read floor arming this runtime sets from its option switch at
    *  every job (entryReadFloor.ts). Absent: the process's own (liveEntryReadFloorArming). */
   entryReadFloorArming?: EntryReadFloorArming;
+  /** horseHoldsOneMemoryOfAnOpponent: the arming of the one-memory store, set from the live switch before every job
+   *  (oneOpponentMemory.ts). Absent: the process's own (liveOneOpponentMemoryArming). */
+  oneOpponentMemoryArming?: OneOpponentMemoryArming;
   /**
    * 2026-12-03 THE TRIAL (HorseOptionTrial.ts): the running randomised split trial, delivered on its own message.
    * Absent (every test and replay that does not pass one): no trial, and nothing of it runs.
@@ -581,6 +592,8 @@ export interface HorseDecisionWorkerDependencies {
   learnPersistedMemory?(request: ObserveCompletedHandRequest, owned: boolean): void;
   noteDecision(scope: string, ms: number): void;
   noteFeature(feature: string): void;
+  /** TESTS ONLY: the opponent-memory invariant throws on a fall inside one view or another player's view. */
+  opponentMemoryContinuityStrict?: boolean;
   now(): number;
   /**
    * SHADOW STAGE BREAKER (2026-11-23): this worker thread's own CPU time in ms (process.threadCpuUsage, the calling
@@ -756,6 +769,8 @@ export async function startOwnedServices(shard?: {
           await bootExploitReadsAndStyleEvidenceFloor(liveStyleEvidenceArming);
         // observerEntryReadsTheFloorRecordWindowed: only while switched on (off: nothing read, nothing kept).
         await bootEntryReadFloor(liveEntryReadFloorArming);
+        // horseHoldsOneMemoryOfAnOpponent: the same rule for the one-memory store.
+        await bootEntryReadFloor(liveOneOpponentMemoryArming);
         return exploitFloorBootstrap;
       }),
       step('gto_charts', () => loadGtoChartsForBoot()),
@@ -1010,6 +1025,18 @@ export function entryReadFloorArmedBy(states: {
   );
 }
 
+export type OneOpponentMemoryArming = EntryReadFloorArming<OneMemoryHand, HorseOneOpponentMemory>;
+/** horseHoldsOneMemoryOfAnOpponent: a one-memory arming whose seed is the production one. */
+export function oneOpponentMemoryArming(memory: HorseOneOpponentMemory): OneOpponentMemoryArming {
+  return new EntryReadFloorArming<OneMemoryHand, HorseOneOpponentMemory>(
+    memory,
+    (learn) => seedOneOpponentMemoryFromFloorHands(learn),
+    () => noteFire('one_opponent_memory_armed_after_ready')
+  );
+}
+/** This process's one-memory arming: off until the live switch says on. */
+export const liveOneOpponentMemoryArming = oneOpponentMemoryArming(liveOneOpponentMemory);
+
 /** This process's entry-read floor arming: off until the live switch says on. */
 export const liveEntryReadFloorArming = entryReadFloorArming(liveEntryReadFloor);
 
@@ -1018,7 +1045,11 @@ export const liveEntryReadFloorArming = entryReadFloorArming(liveEntryReadFloor)
  * WHILE THE OPTION IS SWITCHED ON (peeked here; off, this reads nothing and keeps nothing, exactly main). Memory only,
  * off the decision path, before READY. Exported for the law (a late-booted worker, the off boot's reads).
  */
-export async function bootEntryReadFloor(arming: EntryReadFloorArming): Promise<void> {
+export async function bootEntryReadFloor(arming: {
+  peek(): boolean;
+  seedAtBoot(): Promise<void>;
+  bootFinished(): void;
+}): Promise<void> {
   try {
     if (arming.peek()) await arming.seedAtBoot();
   } finally {
@@ -1074,7 +1105,9 @@ export function createPersistedMemoryLearner(
   armed: () => boolean,
   /** observerEntryReadsTheFloorRecordWindowed (entryReadFloor.ts, BARS-B W1): the entry-read floor and whether its
    *  option is switched on. Off (or absent), nothing is filed. Either way after the hand was learned as before. */
-  entry?: { floor: HorseEntryReadFloor; armed: () => boolean }
+  entry?: { floor: HorseEntryReadFloor; armed: () => boolean },
+  /** horseHoldsOneMemoryOfAnOpponent (oneOpponentMemory.ts): the one-memory store, filed the same way. */
+  one?: { memory: HorseOneOpponentMemory; armed: () => boolean }
 ): (request: ObserveCompletedHandRequest, owned: boolean) => void {
   const mirror = new HorseMindMirror(undefined, {
     begin: (request) => (armed() ? floor.begin(request.handKey) : undefined),
@@ -1112,6 +1145,20 @@ export function createPersistedMemoryLearner(
       } catch {
         noteFire('entry_read_floor_learn_unavailable');
       }
+    if (one?.armed())
+      try {
+        one.memory.learn({
+          handKey: request.handKey,
+          actions: request.actions,
+          bigBlind: request.bigBlind,
+          showdown: request.showdown,
+          scope: request.scope,
+          riverCallContext: request.riverCallContext,
+          mode: styleMemoryModeOf(request),
+        });
+      } catch {
+        noteFire('one_opponent_memory_learn_unavailable');
+      }
     if (owned && armed())
       try {
         floor.learn(
@@ -1140,7 +1187,8 @@ export function createPersistedMemoryLearner(
 const learnInLivePersistedMemory = createPersistedMemoryLearner(
   liveStyleEvidenceFloor,
   () => liveStyleEvidenceArming.armed,
-  { floor: liveEntryReadFloor, armed: () => liveEntryReadFloorArming.armed }
+  { floor: liveEntryReadFloor, armed: () => liveEntryReadFloorArming.armed },
+  { memory: liveOneOpponentMemory, armed: () => liveOneOpponentMemoryArming.armed }
 );
 
 /** See HorseDecisionWorkerDependencies.learnPersistedMemory. */
@@ -1594,6 +1642,12 @@ export class HorseDecisionWorkerRuntime {
       frame: HorseDecisionReadFrame | null;
       snapshot: FastHorseDecisionRequest;
       observerReads?: HorseObserverReadReceipt | null;
+      /** RECORD ONLY (2026-12-22, membug25): the FAST look's opponent record sizes and observer view, read inside
+       * its own view, for the second look's decision record. The second look decides on this look's read frame, so
+       * these are what it had; reading HorseMind again where the second look builds its record reads the WORKER'S
+       * process mind, not the Horse's view (docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md). */
+      opponentRecords?: Array<[number, number]>;
+      observerView?: import('./observerReads.js').HorseObserverViewNote | null;
       /** SHADOW STAGE (2026-12-01): the option this decision handed to the stage and the fast answer it compares
        * against, so the second look can count when its answer moved off that answer (telemetry only). */
       staged?: StagedLook | null;
@@ -1725,6 +1779,7 @@ export class HorseDecisionWorkerRuntime {
       'styleEvidenceIsTheSameOnEveryWorker',
       'observerEntryReadsTheFloorRecordWindowed',
       'preflopRaiseReadsTheFloorRecordWindowed',
+      'horseHoldsOneMemoryOfAnOpponent',
     ] as const;
     let switched: Partial<Record<(typeof carried)[number], boolean | undefined>>;
     try {
@@ -1838,9 +1893,20 @@ export class HorseDecisionWorkerRuntime {
    * only while the switch says `on` for it or for preflopRaiseReadsTheFloorRecordWindowed (which reads the same floor's
    * pfr window; BARS-B2 R1). Read from the states applyProcessSwitches has just refreshed (no second read).
    */
+  /** THE RUNTIME INVARIANT OF A HORSE'S OPPONENT MEMORY (opponentMemoryContinuity.ts): count only, never a decision. */
+  private memoryContinuityCheck: OpponentMemoryContinuity | null = null;
+  private get memoryContinuity(): OpponentMemoryContinuity {
+    return (this.memoryContinuityCheck ??= new OpponentMemoryContinuity(
+      this.deps.opponentMemoryContinuityStrict === true
+    ));
+  }
   private applyEntryReadFloorArming(): void {
     const states = this.optionSwitch.current();
     (this.deps.entryReadFloorArming ?? liveEntryReadFloorArming).set(entryReadFloorArmedBy(states));
+    // horseHoldsOneMemoryOfAnOpponent (oneOpponentMemory.ts): the same rule for the one-memory store.
+    (this.deps.oneOpponentMemoryArming ?? liveOneOpponentMemoryArming).set(
+      states.horseHoldsOneMemoryOfAnOpponent === 'on'
+    );
   }
   private featureAuthorityAdmitted = false;
   private tournamentFlagAdmission: HorseTournamentFlagAdmission | null = null;
@@ -2317,6 +2383,8 @@ export class HorseDecisionWorkerRuntime {
           this.noteStyleEvidenceFloor();
           if (this.observerReads.takeEntryReadFloorUnavailable())
             this.deps.noteFeature('entry_read_floor_read_unavailable');
+          if (this.observerReads.takeOneMemoryUnavailable())
+            this.deps.noteFeature('one_opponent_memory_read_unavailable');
         }
       else if (request.type === 'DECIDE_DEEP') outcome = this.executeDeep(request);
       else if (request.type === 'OBSERVE_REQUEST_RETIREMENT') {
@@ -4501,6 +4569,9 @@ export class HorseDecisionWorkerRuntime {
         frame: ambiguous ? null : readFrame,
         snapshot: request,
         observerReads: this.observerReads.receipt(request),
+        opponentRecords:
+          this.observerReads.heldRecords(request) ?? opponentRecordSizesBySeat(request),
+        observerView: this.observerReads.viewNote(request),
         staged: stagedLook,
       });
       const computeMs = Math.max(0, this.deps.now() - startedAt);
@@ -4581,12 +4652,33 @@ export class HorseDecisionWorkerRuntime {
       // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, HorseDecisionRecord.ts): the deciding route and the EVs the
       // engine priced, read from the final decision and this decision's scope. Pure and total; never changes the reply's
       // decision. Evidence only.
+      // THE RUNTIME INVARIANT OF A HORSE'S OPPONENT MEMORY (2026-12-22): after the decision is final, from the counts
+      // and the view the record carries. Counted (noteFeature); in a strict test a fall inside one view or another
+      // player's view throws. Never read to decide.
+      const opponentRecords =
+        this.observerReads.heldRecords(request) ?? opponentRecordSizesBySeat(request);
+      const observerView = this.observerReads.viewNote(request);
+      const memoryFindings = this.memoryContinuity.check(
+        request,
+        opponentRecords,
+        observerView,
+        this.observerReads.receipt(request)?.context?.observerId ?? null
+      );
+      if (memoryFindings.includes('observer_memory_fell_new_view'))
+        this.deps.noteFeature('observer_memory_fell_new_view');
+      if (memoryFindings.includes('observer_memory_fell_in_view'))
+        this.deps.noteFeature('observer_memory_fell_in_view');
+      if (memoryFindings.includes('observer_memory_not_own_view'))
+        this.deps.noteFeature('observer_memory_not_own_view');
       const decisionRecord = buildHorseDecisionRecordCore(captured.value, {
         ruleReceipts: decisionRuleReceiptsSoFar(),
         tournamentNote: decisionTournamentNoteSoFar(),
         evSites: decisionEvSitesSoFar(),
+        branch: decisionBranchSoFar(),
         // WHAT THE DECISION HAD (2026-12-18): record only, read after the decision is final.
-        opponentRecords: opponentRecordSizesBySeat(request),
+        opponentRecords,
+        // WHICH VIEW IT READ (2026-12-22): record only.
+        observerView,
         governorScale,
         computeMs,
       });
@@ -6023,7 +6115,14 @@ export class HorseDecisionWorkerRuntime {
         ruleReceipts: readonly DecisionRuleReceipt[] | null;
         tournamentNote: DecisionTournamentNote | undefined;
         evSites: readonly import('../BrainTelemetry.js').DecisionEvSite[] | null;
-      } = { fired: null, ruleReceipts: null, tournamentNote: undefined, evSites: null };
+        branch: import('../BrainTelemetry.js').DecisionBranchNote | null;
+      } = {
+        fired: null,
+        ruleReceipts: null,
+        tournamentNote: undefined,
+        evSites: null,
+        branch: null,
+      };
       try {
         const player = deepFreeze(request.player);
         const gameState = deepFreeze(request.gameState);
@@ -6080,6 +6179,7 @@ export class HorseDecisionWorkerRuntime {
             secondLook.ruleReceipts = captured.ruleReceipts;
             secondLook.tournamentNote = captured.tournamentNote;
             secondLook.evSites = captured.evSites;
+            secondLook.branch = captured.branch;
             return captured.value;
           })
         );
@@ -6178,8 +6278,13 @@ export class HorseDecisionWorkerRuntime {
         ruleReceipts: secondLook.ruleReceipts,
         tournamentNote: secondLook.tournamentNote ?? null,
         evSites: secondLook.evSites,
-        // WHAT THE DECISION HAD (2026-12-18): record only.
-        opponentRecords: opponentRecordSizesBySeat(request),
+        branch: secondLook.branch,
+        // WHAT THE DECISION HAD (2026-12-18): record only. The second look decided on the FAST look's read frame,
+        // so its record carries the sizes and the view that look read inside its own view (2026-12-22, membug25).
+        // Never HorseMind here: outside a view it is the worker's process mind (147,000-231,000 hands of a Horse
+        // were stored on 710 decisions Dec 20-22).
+        opponentRecords: retained.opponentRecords,
+        observerView: retained.observerView,
       });
       this.send({
         type: 'DEEP_RESULT',

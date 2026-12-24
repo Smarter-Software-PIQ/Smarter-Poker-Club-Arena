@@ -262,20 +262,130 @@
 }
 
 .rfc__ref-item {
+  display: grid;
+  gap: 1.2cqw;
+  padding-bottom: 1.4cqw;
+  border-bottom: 1px solid rgb(255 255 255 / 6%);
+  font-size: clamp(13px, 3.2cqw, 15px);
+}
+
+.rfc__ref-top {
   display: flex;
   gap: 2cqw;
   align-items: baseline;
   justify-content: space-between;
-  font-size: clamp(13px, 3.2cqw, 15px);
 }
 
 .rfc__ref-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.2cqw;
+  align-items: center;
   min-width: 0;
   overflow: hidden;
   color: #e6e9ee;
   font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.rfc__badge {
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.rfc__badge--ok {
+  color: #7df2a8;
+  background: rgb(53 217 90 / 16%);
+}
+
+.rfc__badge--warn {
+  color: #ffd36b;
+  background: rgb(255 184 0 / 18%);
+}
+
+.rfc__ref-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.4cqw;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rfc__split-label {
+  color: #9cb2c9;
+  font-size: clamp(11px, 2.7cqw, 13px);
+}
+
+.rfc__split-select {
+  min-height: 34px;
+  padding: 2px 8px;
+  border: 1px solid rgb(94 116 134 / 52%);
+  color: #f4f7fb;
+  background-color: #05080c;
+  font-size: 13px;
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.rfc__schedule {
+  margin: 0;
+  font-size: clamp(11px, 2.8cqw, 13px);
+  opacity: 0.82;
+}
+
+.rfc__goal {
+  display: grid;
+  gap: 1.4cqw;
+  padding-top: 2.2cqw;
+  border-top: var(--rfc-rule);
+  box-shadow: var(--rfc-rule-lit);
+}
+
+.rfc__goal-head {
+  display: flex;
+  gap: 2cqw;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.rfc__goal-count {
+  font-size: clamp(13px, 3.6cqw, 17px);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.rfc__goal-bar {
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 12%);
+}
+
+.rfc__goal-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #31a8ff, #ffd700);
+}
+
+.rfc__goal-action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2cqw;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rfc__goal-status {
+  margin: 0;
+  font-weight: 700;
+}
+
+.rfc__sub-note {
+  color: #9cb2c9;
+  font-size: clamp(11px, 2.7cqw, 13px);
 }
 
 .rfc__ref-stats {
@@ -291,4 +401,46 @@
 
 .rfc__ref-earned {
   font-weight: 800;
+}
+
+/* ── v3: Downline Card, Missed Code, Nudge, History & Owner Panel ───────── */
+
+.rfc__downline-card,
+.rfc__missed-code,
+.rfc__owner-panel {
+  display: grid;
+  gap: 1.4cqw;
+  padding-top: 2.2cqw;
+  border-top: var(--rfc-rule);
+  box-shadow: var(--rfc-rule-lit);
+}
+
+.rfc__owner-requests {
+  display: grid;
+  gap: 1.2cqw;
+}
+
+.rfc__owner-actions {
+  display: flex;
+  gap: 2cqw;
+  justify-content: flex-end;
+}
+
+.rfc__nudge-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.rfc__nudge-btn {
+  min-height: 36px;
+  padding: 0.6cqw 1.2cqw;
+  font-size: clamp(11px, 2.8cqw, 13px);
+}
+
+.rfc__history-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2cqw;
+  align-items: center;
+  justify-content: space-between;
 }

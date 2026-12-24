@@ -44,7 +44,7 @@ WITH k AS (
          2200 AS showdown_read_max_ms, 1500 AS winning_cards_extra_ms,
          2000 AS all_in_showdown_extra_ms, 900 AS pot_award_stagger_ms,
          1500 AS next_hand_rest_ms, 250 AS engine_between_hands_budget_ms,
-         5000 AS rebuy_pause_max_ms, 30000 AS rit_reveal_max_ms
+         5000 AS rebuy_pause_max_ms, 30000 AS rit_reveal_max_ms, 60000 AS rule_hold_max_ms
 ),
 h AS (
   SELECT hh.id, hh.table_id, hh.tournament_id, hh.tournament_id IS NOT NULL AS tournament,
@@ -76,6 +76,11 @@ s AS (
                        WHERE coalesce((aw->>'amount')::numeric, 0) > 0)) AS award_groups,
          EXISTS (SELECT 1 FROM jsonb_array_elements(h.players) pl
                  WHERE coalesce((pl->>'stack')::numeric, 1) = 0) AS someone_busted,
+         CASE WHEN jsonb_typeof(h.next_cadence) = 'object'
+                   AND h.next_cadence->>'rule_hold_kind' IN ('addon_break', 'scheduled_break', 'hand_for_hand', 'final_table_redraw')
+                   AND coalesce(h.next_cadence->>'rule_hold_ms', '') ~ '^[0-9]+(\.[0-9]+)?$'
+              THEN (h.next_cadence->>'rule_hold_ms')::numeric
+              ELSE 0 END AS rule_hold_ms,
          (jsonb_typeof(h.next_cadence) = 'object'
           AND (h.next_cadence->>'hold_ms') ~ '^\d+(\.\d+)?$'
           AND (h.next_cadence->>'rest_ms') ~ '^\d+(\.\d+)?$'
@@ -122,7 +127,9 @@ shaped AS (
                CASE WHEN NOT s.tournament AND s.someone_busted AND s.has_cadence
                     THEN least(k.rebuy_pause_max_ms, greatest(0, (s.next_cadence->>'rebuy_pause_ms')::numeric))
                     ELSE 0 END)
-    END AS owed_ms,
+    END
+    + CASE WHEN NOT s.tournament THEN 0
+           ELSE least(k.rule_hold_max_ms, greatest(0, coalesce(s.rule_hold_ms, 0))) END AS owed_ms,
     k.engine_between_hands_budget_ms AS budget_ms
   FROM s CROSS JOIN k
 )

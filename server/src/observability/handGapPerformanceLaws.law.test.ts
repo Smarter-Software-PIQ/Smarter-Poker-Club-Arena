@@ -297,9 +297,7 @@ describe('hand-gap performance & anti-regression laws (1e532243)', () => {
     expect(tmSrc).toContain('prefetched?.roster');
     const prepFresh = sliceMethod(tmSrc, 'private async prepareFreshTableBalance(');
     expect(prepFresh).toContain('this.prefetchRosterOnNextBoardRead = true;');
-    expect(tmBaseSrc).toContain(
-      'this.prefetchRosterOnNextBoardRead && this.tableEngines.size >= 2'
-    );
+    expect(tmBaseSrc).toContain('const withRoster = includeRoster || wantRosterPrefetch;');
     expect(prepFresh.indexOf('this.liveTournamentTableIdsWithPlayers()')).toBeLessThan(
       prepFresh.indexOf("from('tournament_players')")
     );

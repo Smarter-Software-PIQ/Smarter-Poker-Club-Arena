@@ -86,10 +86,34 @@ interface InFlightSummaryEntry {
 }
 
 let rpcUnavailableUntilMs = 0;
-let summaryCacheGeneration = 0;
+let summaryGlobalGen = 0;
+const perTournamentSummaryGen = new Map<string, number>();
+const MAX_TRACKED_SUMMARY_GENERATIONS = 256;
 const transientCooldownUntil = new Map<string, number>();
 const summaryCache = new Map<string, CachedSummaryEntry>();
 const inFlightSummaries = new Map<string, InFlightSummaryEntry>();
+
+interface SummaryGenerationSnapshot {
+  globalGen: number;
+  tournamentGen: number;
+}
+
+function captureSummaryGeneration(tournamentId: string): SummaryGenerationSnapshot {
+  return {
+    globalGen: summaryGlobalGen,
+    tournamentGen: perTournamentSummaryGen.get(tournamentId) ?? 0,
+  };
+}
+
+function isSummaryGenerationCurrent(
+  tournamentId: string,
+  snapshot: SummaryGenerationSnapshot
+): boolean {
+  return (
+    summaryGlobalGen === snapshot.globalGen &&
+    (perTournamentSummaryGen.get(tournamentId) ?? 0) === snapshot.tournamentGen
+  );
+}
 
 let busWired = false;
 function hasActiveHudBusListeners(eventName: string): boolean {
@@ -113,12 +137,10 @@ function ensureHudSummaryBusInvalidators(): void {
   if (typeof masterBus?.subscribe !== 'function') return;
   busWired = true;
   masterBus.subscribe('AUTH_STATE_CHANGED', () => {
-    summaryCacheGeneration += 1;
     for (const entry of inFlightSummaries.values()) {
       entry.controller.abort();
     }
-    inFlightSummaries.clear();
-    summaryCache.clear();
+    invalidateTournamentHudSummaryCache();
     transientCooldownUntil.clear();
   });
   const onTournamentMutation = (event: { payload?: { tournamentId?: unknown } }) => {
@@ -380,7 +402,7 @@ export async function readTournamentHudSummary(
 
   const controller = new AbortController();
   const key = `${tournamentId}:${topN}`;
-  const generationAtStart = summaryCacheGeneration;
+  const generationAtStart = captureSummaryGeneration(tournamentId);
   const promise: Promise<ReadTournamentHudSummaryResult> = (async () => {
     try {
       const req = (
@@ -425,7 +447,7 @@ export async function readTournamentHudSummary(
       }
 
       transientCooldownUntil.delete(tournamentId);
-      if (summaryCacheGeneration === generationAtStart) {
+      if (isSummaryGenerationCurrent(tournamentId, generationAtStart)) {
         writeSummaryCache(tournamentId, topN, parsed, Date.now());
       }
       return { data: parsed, fallback: false, aborted: false };
@@ -467,22 +489,36 @@ export function hasWarmTournamentHudSummaryCache(
   return readReusableSummaryCache(tournamentId, minTopN, maxAgeMs, Date.now()) !== null;
 }
 
-/** Drop cached summary entries for one tournament (or all tournaments when omitted). */
+/** Drop cached summary entries and unlink pre-mutation in-flight reads for one tournament (or all when omitted). */
 export function invalidateTournamentHudSummaryCache(tournamentId?: string): void {
-  summaryCacheGeneration += 1;
   if (!tournamentId) {
+    summaryGlobalGen += 1;
+    perTournamentSummaryGen.clear();
     summaryCache.clear();
+    inFlightSummaries.clear();
     return;
   }
+  if (
+    perTournamentSummaryGen.size >= MAX_TRACKED_SUMMARY_GENERATIONS &&
+    !perTournamentSummaryGen.has(tournamentId)
+  ) {
+    const oldestKey = perTournamentSummaryGen.keys().next().value;
+    if (oldestKey !== undefined) perTournamentSummaryGen.delete(oldestKey);
+  }
+  perTournamentSummaryGen.set(tournamentId, (perTournamentSummaryGen.get(tournamentId) ?? 0) + 1);
   for (const [key, entry] of summaryCache.entries()) {
     if (entry.tournamentId === tournamentId) summaryCache.delete(key);
+  }
+  for (const [key, entry] of inFlightSummaries.entries()) {
+    if (entry.tournamentId === tournamentId) inFlightSummaries.delete(key);
   }
 }
 
 /** Test seam: clear circuit breaker, cooldowns, cache, and in-flight coalescing. */
 export function __resetTournamentHudSummaryForTests(): void {
   rpcUnavailableUntilMs = 0;
-  summaryCacheGeneration += 1;
+  summaryGlobalGen += 1;
+  perTournamentSummaryGen.clear();
   busWired = false;
   transientCooldownUntil.clear();
   summaryCache.clear();

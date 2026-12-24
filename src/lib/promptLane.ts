@@ -34,7 +34,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 
-export type PromptGate = 'terms' | 'age' | 'welcome' | 'profile' | 'notice';
+export type PromptGate = 'terms' | 'age' | 'welcome' | 'profile' | 'notice' | 'live-hand';
 
 /** The order soft asks are shown in when more than one is waiting. */
 export const SOFT_ASK_ORDER = [

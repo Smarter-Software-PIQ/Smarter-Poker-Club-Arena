@@ -57,6 +57,7 @@ export interface LightningBuyInContext {
   maxBuyIn: number;
   bigBlind: number;
   balance: number | null;
+  cashoutRestriction?: number;
   rejoinFloorExpiresAt?: number | null;
 }
 
@@ -162,6 +163,7 @@ export async function readLightningBuyInContext(
     maxBuyIn: range.unlimited ? Math.max(min, balance ?? min) : Math.max(min, range.max),
     bigBlind: Number(row.big_blind) || 0,
     balance: balance ?? null,
+    cashoutRestriction: floorApplied ? min : undefined,
     rejoinFloorExpiresAt: floorApplied ? parseRejoinFloorExpiresAt(f) : null,
   };
 }
@@ -301,7 +303,7 @@ export async function buyIntoLightning(
         return {
           kind: 'rejected',
           message:
-            'You Already Have An Active Seat In This Lightning Pool On Another Tab Or Device.',
+            'You Already Have An Active Seat In This Lightning Game On Another Tab Or Device.',
           code: 'ALREADY_SEATED_ELSEWHERE',
         };
       }

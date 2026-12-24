@@ -7,6 +7,7 @@ import {
   getTournamentEntryCapacity,
   tournamentStartsWhenFull,
 } from '../utils/tournamentPresentation';
+import { tournamentInPlay } from '../utils/tournamentEntryWindow';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  COMMUNITY SEARCH — /search
@@ -1440,11 +1441,15 @@ export default function SearchPage() {
                           >
                             {tournament.is_registered
                               ? 'Open Lobby'
-                              : tournament.status === 'RUNNING'
-                                ? 'Watch'
-                                : isBaggedStatus(tournament.status)
-                                  ? 'View Schedule'
-                                  : 'Register'}
+                              : ['LATE_REG', 'LATE_REGISTRATION'].includes(
+                                    String(tournament.status || '').toUpperCase()
+                                  )
+                                ? 'Late Register'
+                                : tournamentInPlay(tournament.status)
+                                  ? 'Open Lobby'
+                                  : isBaggedStatus(tournament.status)
+                                    ? 'View Schedule'
+                                    : 'Register'}
                           </button>
                         </div>
                       </article>

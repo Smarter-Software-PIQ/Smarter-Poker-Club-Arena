@@ -61,7 +61,6 @@ import styles from './SettingsPage.module.css';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { useToast } from '../components/common/Toast';
 import { reportError } from '../utils/errorReporter';
-import { resolveVipStatus } from '../utils/vipStatus';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import { ThemeSettingsModal } from '../components/table/ThemeSettingsModal';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
@@ -324,7 +323,6 @@ export default function SettingsPage() {
   };
   const [userEmail, setUserEmail] = useState<string>('');
   const [showThemeSettings, setShowThemeSettings] = useState(false);
-  const [isVip, setIsVip] = useState(false);
 
   // Account Action States
   const [showEmailModal, setShowEmailModal] = useState(false);
@@ -486,27 +484,6 @@ export default function SettingsPage() {
       return;
     setSettings((current) => fromTableSettings(tableSettings, current));
   }, [authUser?.id, tableSettings]);
-
-  useEffect(() => {
-    if (!authUser?.id) {
-      setIsVip(false);
-      return;
-    }
-    let mounted = true;
-    ownProfile(authUser.id)
-      .select('is_vip, vip_tier, vip_expires_at')
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (error) {
-          reportError(error, 'SettingsPage.Vip_status_load_failed');
-          return;
-        }
-        if (mounted) setIsVip(resolveVipStatus(data) !== 'none');
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [authUser?.id]);
 
   /**
    * CROSS-DEVICE HYDRATION (2026-09-04). Every save wrote profiles.settings and
@@ -2309,7 +2286,6 @@ export default function SettingsPage() {
         isOpen={showThemeSettings}
         onClose={() => setShowThemeSettings(false)}
         userId={authUser?.id || ''}
-        isVip={isVip}
       />
 
       <ConfirmModal

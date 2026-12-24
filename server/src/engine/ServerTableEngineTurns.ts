@@ -3,6 +3,7 @@ import { horseDecisionShard } from './horseDecision/shard.js';
 import { confirmedHuman } from './HorseConfirmedSeatRole.js';
 import {
   opponentHudReadInstantsBySeat,
+  opponentKnowledgeHeldBySeat,
   opponentHudSnapshotField,
   opponentRecordSnapshotField,
 } from '../services/OpponentHudStore.js';
@@ -4479,6 +4480,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // RECORD ONLY (2026-12-21, inputs24): the Horse's own judged VPIP this turn's decision read at a floored table (`ov`).
     // Read from the snapshot's game state after the key is built; never a decision input.
     let pendingOwnVpip: unknown;
+    let pendingKnowledgeHeld: unknown;
     // THE TRIAL (2026-12-03, HorseTrialHandReceipts): the fast reply's trial receipt; kept with its node on accept.
     let pendingTrialReceipt: unknown;
 
@@ -4915,6 +4917,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       (decisionSnapshot as { opponentHud?: unknown }).opponentHud !== undefined
     );
     pendingOwnVpip = horseDecisionOwnVpipOf(gameState);
+    // RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`); never a decision input.
+    pendingKnowledgeHeld = opponentKnowledgeHeldBySeat(gameState, decisionPlayer.user_id);
     try {
       const laneWorkers = (getLiveHorseDecisionWorker() as { workerCount?: unknown }).workerCount;
       pendingWorkerShard =
@@ -6363,6 +6367,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     hudReadInstants: pendingHudReadInstants,
                     workerShard: pendingWorkerShard,
                     ownVpip: pendingOwnVpip,
+                    knowledgeHeld: pendingKnowledgeHeld,
                   }
                 );
               const matchesUtilitySelection =

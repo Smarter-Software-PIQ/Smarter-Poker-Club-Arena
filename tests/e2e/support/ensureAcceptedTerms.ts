@@ -25,6 +25,30 @@ async function waitForTermsDecision(page: Page, timeout = 60_000): Promise<Terms
  * profile column again; neither a hidden DOM mutation nor a client-only state
  * flip can satisfy this preflight.
  */
+/**
+ * True when a PostgREST response carries the canonical Terms Of Service columns:
+ * either the coalesced `POST /rest/v1/rpc/get_my_full_profile` RPC introduced in
+ * `src/lib/ownProfile.ts` (PR #14013), or a `GET /rest/v1/profiles` fallback
+ * whose `select` includes both `club_arena_tos_accepted_at` and
+ * `club_arena_tos_revision`.
+ */
+export function isCanonicalTosProfileReadResponse(method: string, rawUrl: string): boolean {
+  const url = new URL(rawUrl);
+  if (method === 'POST' && url.pathname === '/rest/v1/rpc/get_my_full_profile') return true;
+  if (method !== 'GET' || url.pathname !== '/rest/v1/profiles') return false;
+  const columns = new Set(
+    (url.searchParams.get('select') ?? '')
+      .split(',')
+      .map((column) => column.trim())
+      .filter(Boolean)
+  );
+  return columns.has('club_arena_tos_accepted_at') && columns.has('club_arena_tos_revision');
+}
+
+export function isCanonicalTosProfileReadUrl(rawUrl: string): boolean {
+  return isCanonicalTosProfileReadResponse('GET', rawUrl);
+}
+
 export async function ensureAcceptedTerms(page: Page): Promise<boolean> {
   const status = await waitForTermsDecision(page);
   if (status === 'accepted') return false;
@@ -82,20 +106,7 @@ export async function ensureAcceptedTerms(page: Page): Promise<boolean> {
   const verification = await page.context().newPage();
   try {
     const canonicalRead = verification.waitForResponse(
-      (result) => {
-        const url = new URL(result.url());
-        const columns = url.searchParams
-          .get('select')
-          ?.split(',')
-          .map((column) => column.trim())
-          .sort()
-          .join(',');
-        return (
-          result.request().method() === 'GET' &&
-          url.pathname === '/rest/v1/profiles' &&
-          columns === 'club_arena_tos_accepted_at,club_arena_tos_revision'
-        );
-      },
+      (result) => isCanonicalTosProfileReadResponse(result.request().method(), result.url()),
       { timeout: remaining() }
     );
     const [, profileResponse] = await Promise.all([

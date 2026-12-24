@@ -255,18 +255,30 @@ export async function readLibraryPage(
 
   let query = supabase
     .from('player_notes')
-    .select(ROW_COLUMNS, { count: 'exact' })
+    .select(ROW_COLUMNS)
     .eq('user_id', userId)
     .not('target_user_id', 'is', null);
   if (filter) query = query.or(filter);
   if (sort === 'played') {
     query = query.order('last_seen_at', { ascending: false, nullsFirst: false });
   }
-  const { data, error, count } = await query
+  const { data, error } = await query
     .order('updated_at', { ascending: false })
     .order('id', { ascending: true })
     .range(offset, offset + limit - 1);
   if (error) throw error;
   const rows = (data ?? []) as NoteRow[];
-  return { notes: await dress(rows), matched: count ?? rows.length };
+  let matched = rows.length;
+  if (offset > 0 || rows.length >= limit) {
+    let countQuery = supabase
+      .from('player_notes')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .not('target_user_id', 'is', null);
+    if (filter) countQuery = countQuery.or(filter);
+    const { count, error: countErr } = await countQuery;
+    if (countErr) throw countErr;
+    matched = count ?? offset + rows.length;
+  }
+  return { notes: await dress(rows), matched };
 }

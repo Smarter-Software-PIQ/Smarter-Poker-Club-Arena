@@ -1,7 +1,10 @@
 import { isSatelliteEvent } from './isSatelliteEvent.js';
+import { emitInProcessTournamentWake } from './inProcessTournamentWakeBus.js';
+import { tournamentLaneCoordinator } from '../services/supabase/tournamentLaneCoordinator.js';
 import { startsFreshAfterDemandHold } from './demandHoldStarts.js';
 import { DiamondTournamentPolicyClosedError } from '../services/cashTablePlayEligibility.js';
 import { ELIMINATION_SWEEP_STUCK_MS } from './eliminationLock.js';
+import { addOnBreakMs } from './addOnBreakLength.js';
 import { TournamentAbortBoundary, type AbortBoundaryRequest } from './TournamentAbortBoundary.js';
 import { noteTerminalFinishClub } from './terminalSettlementRpc.js';
 import type { SatelliteQualifierState } from './satelliteQualifierRpc.js';
@@ -36,6 +39,31 @@ function boundedDiagnosticEntries<T>(values: Iterable<T>, limit: number): T[] {
     entries.push(next.value);
   }
   return entries;
+}
+
+class TrackedTableEnginesMap extends Map<string, ServerTableEngine> {
+  constructor(
+    private readonly tournamentId: string,
+    private readonly onSizeChanged: (count: number) => void
+  ) {
+    super();
+  }
+  override set(key: string, value: ServerTableEngine): this {
+    const prev = this.size;
+    super.set(key, value);
+    if (this.size !== prev) this.onSizeChanged(this.size);
+    return this;
+  }
+  override delete(key: string): boolean {
+    const removed = super.delete(key);
+    if (removed) this.onSizeChanged(this.size);
+    return removed;
+  }
+  override clear(): void {
+    const hadAny = this.size > 0;
+    super.clear();
+    if (hadAny) this.onSizeChanged(0);
+  }
 }
 import {
   isPersistedUnlimitedMtt,
@@ -1090,8 +1118,119 @@ export abstract class TournamentManagerBase {
    * never released while it is still mutating.
    */
   static readonly SWEEP_MUTATION_BATCH_SIZE = 20;
+  /** Chunk size for fn_process_tournament_horse_addons_batch (<= 32 SQL cap). */
+  static readonly BATCH_HORSE_ADD_ON_CHUNK_SIZE = 25;
+  /** Pool size for fn_f06_allocate_hand_numbers_batch (<= 64 SQL cap). */
+  static readonly F06_HAND_NUMBER_BATCH_SIZE = 32;
   /** Yield before one tournament can monopolize a physical scheduler slot. */
   static readonly SWEEP_WORK_BUDGET_MS = 5_000;
+  /** Test opt-in to exercise batch/fused tournament RPCs under mocked supabase.rpc. */
+  protected forceBatchTournamentRpcsForTest = false;
+  private batchHorseAddOnRpcUnavailable = false;
+  private f06BatchAllocatorRpcUnavailable = false;
+  private f06FusedBeginRetainRpcUnavailable = false;
+  private f06HandNumberPool: bigint[] = [];
+  private f06HandNumberPoolInFlight: Promise<void> | null = null;
+
+  protected static isMissingRpcError(error: unknown, rpcName: string): boolean {
+    if (!error || typeof error !== 'object') return false;
+    const code = String((error as { code?: unknown }).code ?? '').trim();
+    const message = String((error as { message?: unknown }).message ?? '');
+    return (
+      code === 'PGRST202' ||
+      code === 'PGRST203' ||
+      code === '42883' ||
+      (message.includes(rpcName) &&
+        (/Could not find the function/i.test(message) || /does not exist/i.test(message)))
+    );
+  }
+
+  protected canUseBatchTournamentRpcs(): boolean {
+    if (this.forceBatchTournamentRpcsForTest) return true;
+    const rpcFn = supabase.rpc as unknown as { mock?: unknown };
+    return rpcFn?.mock === undefined;
+  }
+
+  protected useBatchHorseAddOns(): boolean {
+    return false;
+  }
+
+  protected isManagedTableExcludedByBreak(_tableId: string, _engine: ServerTableEngine): boolean {
+    return false;
+  }
+
+  private async allocatePooledF06HandNumberAbove(floor: bigint): Promise<bigint | null> {
+    // smarter_private.f06_allocate_number_above(p_floor) returns n >= p_floor (inclusive),
+    // so pass GREATEST(1_000_000, floor + 1) to match fn_f06_allocate_hand_number.
+    const minCandidate = floor + 1n < 1_000_000n ? 1_000_000n : floor + 1n;
+    const discardBelowMinCandidate = () => {
+      while (this.f06HandNumberPool.length > 0 && this.f06HandNumberPool[0]! < minCandidate) {
+        this.f06HandNumberPool.shift();
+      }
+    };
+    discardBelowMinCandidate();
+    if (this.f06HandNumberPool.length > 0) {
+      return this.f06HandNumberPool.shift()!;
+    }
+    if (this.f06HandNumberPoolInFlight) {
+      await this.f06HandNumberPoolInFlight;
+      discardBelowMinCandidate();
+      if (this.f06HandNumberPool.length > 0) {
+        return this.f06HandNumberPool.shift()!;
+      }
+      if (this.f06BatchAllocatorRpcUnavailable) return null;
+    }
+    let refillError: unknown = null;
+    const refill = (async () => {
+      const { data, error } = await supabase.rpc('fn_f06_allocate_hand_numbers_batch', {
+        p_floor: minCandidate.toString(),
+        p_count: TournamentManagerBase.F06_HAND_NUMBER_BATCH_SIZE,
+      });
+      if (error) {
+        if (TournamentManagerBase.isMissingRpcError(error, 'fn_f06_allocate_hand_numbers_batch')) {
+          this.f06BatchAllocatorRpcUnavailable = true;
+          return;
+        }
+        refillError = error;
+        return;
+      }
+      if (!Array.isArray(data) || data.length === 0) {
+        refillError = new Error('f06_batch_allocation_empty');
+        return;
+      }
+      const parsed: bigint[] = [];
+      let prev = minCandidate - 1n;
+      for (const item of data) {
+        const str = typeof item === 'bigint' ? item.toString() : String(item ?? '');
+        if (!/^[1-9][0-9]{0,18}$/.test(str)) {
+          refillError = new Error('f06_batch_allocation_invalid');
+          return;
+        }
+        const val = BigInt(str);
+        if (val <= prev || val > BigInt(Number.MAX_SAFE_INTEGER)) {
+          refillError = new Error('f06_batch_allocation_non_monotonic');
+          return;
+        }
+        prev = val;
+        parsed.push(val);
+      }
+      const merged = [...this.f06HandNumberPool, ...parsed].sort((a, b) =>
+        a < b ? -1 : a > b ? 1 : 0
+      );
+      this.f06HandNumberPool = merged.filter((v, idx) => idx === 0 || v !== merged[idx - 1]);
+    })();
+    this.f06HandNumberPoolInFlight = refill;
+    try {
+      await refill;
+    } finally {
+      if (this.f06HandNumberPoolInFlight === refill) this.f06HandNumberPoolInFlight = null;
+    }
+    if (this.f06BatchAllocatorRpcUnavailable) return null;
+    if (refillError) throw new Error('f06_allocation_unproven');
+    discardBelowMinCandidate();
+    if (this.f06HandNumberPool.length === 0) throw new Error('f06_allocation_unproven');
+    return this.f06HandNumberPool.shift()!;
+  }
   /**
    * A SWEEP THAT CANNOT AFFORD ITS FIRST MUTATION NEVER MAKES ONE (2026-09-10).
    *
@@ -1515,6 +1654,12 @@ export abstract class TournamentManagerBase {
   ) {
     this.tournamentId = tournamentId;
     this.gameServer = gameServer;
+    this.tableEngines = new TrackedTableEnginesMap(tournamentId, (count) => {
+      eventDatabaseBulkhead.setEventActiveTables(this.tournamentId, count);
+    });
+    if (this.useTournamentLaneCoordinator()) {
+      tournamentLaneCoordinator.enableManagedTournament(tournamentId);
+    }
     this.tournamentLeaseGeneration = tournamentLeaseGeneration;
     this.tournamentLeaseProofDeadlineMonotonicMs = tournamentLeaseProofDeadlineMonotonicMs;
     if (tournamentLeaseGeneration) {
@@ -1799,6 +1944,9 @@ export abstract class TournamentManagerBase {
 
   /** Invalidate all async work synchronously before physical teardown awaits. */
   fenceForTournamentLeaseLoss(): void {
+    if (this.useTournamentLaneCoordinator()) {
+      tournamentLaneCoordinator.disableManagedTournament(this.tournamentId);
+    }
     if (this.tournamentLeaseGeneration) this.tournamentLeaseAuthorityExpired = true;
     this.clearTournamentLeaseExpiryTimer();
     for (const engine of this.tableEngines.values()) {
@@ -2611,9 +2759,11 @@ export abstract class TournamentManagerBase {
     if (this.addOnBreakActive && this.addOnBreakEndsAtMs > Date.now()) {
       // The absolute hold is independent of hand-for-hand's pause flag, so a
       // barrier resume cannot deal through an overlapping add-on break.
+      engine.setTournamentRuleHoldKind?.('addon_break');
       engine.holdDealingUntil(this.addOnBreakEndsAtMs);
     }
     if (this.onBreak) {
+      engine.setTournamentRuleHoldKind?.('scheduled_break');
       engine.pauseAfterHand(TournamentManagerBase.MAX_HEALTHY_PAUSE_MS, {
         beforeNextHand: true,
         untilResumed: true,
@@ -2621,6 +2771,7 @@ export abstract class TournamentManagerBase {
       return;
     }
     if (this.addOnBreakActive && this.addOnBreakOwnsPause) {
+      engine.setTournamentRuleHoldKind?.('addon_break');
       engine.pauseAfterHand(
         Math.max(
           1_000,
@@ -2630,6 +2781,7 @@ export abstract class TournamentManagerBase {
       );
       return;
     }
+    if (this.handForHandActive) engine.setTournamentRuleHoldKind?.('hand_for_hand');
     if (this.handForHandActive) engine.pauseAfterHand();
   }
 
@@ -3491,6 +3643,7 @@ export abstract class TournamentManagerBase {
         throw new Error('f06_startup_permit_projection_unproven');
       const tableLifecycle = state.lifecycle;
       const handHighWater = BigInt(state.used_hand_number_max);
+      let tableHandFloor = handHighWater;
       const custodyId = nodeCrypto.randomUUID();
       const handAuthority = { tournamentId: this.tournamentId, leaseGeneration };
       // fn_f06_allocate_hand_number already calls fn_f06_hand_number_state
@@ -3505,6 +3658,31 @@ export abstract class TournamentManagerBase {
         bindTournamentDataAuthority(handAuthority, async () => {
           const attempt: AllocationProjection = { startedAtMs: Date.now(), prepared: false };
           projection = attempt;
+          if (
+            typeof this.canUseBatchTournamentRpcs === 'function' &&
+            this.canUseBatchTournamentRpcs() &&
+            !this.f06BatchAllocatorRpcUnavailable
+          ) {
+            if (current() && this.isManagedTableExcludedByBreak(tableId, engine)) {
+              this.holdSourceForItsBreak(tableId, engine);
+              throw new Error('f06_source_excluded_by_break');
+            }
+            // Yield one microtask so deal preparation's synchronous prefetchF06HandState()
+            // binds attempt.prepared = true before attempt.handNumber is populated.
+            await Promise.resolve();
+            if (!current()) throw new Error('f06_allocation_unproven');
+            const pooled = await this.allocatePooledF06HandNumberAbove(tableHandFloor);
+            if (pooled !== null) {
+              if (!current()) throw new Error('f06_allocation_unproven');
+              if (this.isManagedTableExcludedByBreak(tableId, engine)) {
+                this.holdSourceForItsBreak(tableId, engine);
+                throw new Error('f06_source_excluded_by_break');
+              }
+              tableHandFloor = pooled;
+              attempt.handNumber = pooled.toString();
+              return Number(pooled);
+            }
+          }
           const { data: allocation, error: allocationError } = await supabase.rpc(
             'fn_f06_allocate_hand_number',
             {
@@ -3550,6 +3728,7 @@ export abstract class TournamentManagerBase {
             throw new Error('f06_allocation_unproven');
           // Fill only the object issued above. A late reply cannot republish
           // an invalidated projection or overwrite another allocation.
+          if (BigInt(a.hand_number) > tableHandFloor) tableHandFloor = BigInt(a.hand_number);
           attempt.handNumber = a.hand_number;
           return Number(a.hand_number);
         }),
@@ -3690,12 +3869,16 @@ export abstract class TournamentManagerBase {
               BigInt(latest.used_hand_number_max) >= BigInt(Number.MAX_SAFE_INTEGER)
             )
               throw new Error('f06_fresh_hand_projection_unproven');
+            if (BigInt(latest.used_hand_number_max) > tableHandFloor) {
+              tableHandFloor = BigInt(latest.used_hand_number_max);
+            }
             if (BigInt(handNumber) <= BigInt(latest.used_hand_number_max))
               throw new Error('f06_allocator_below_durable_floor');
           }
           if (BigInt(handNumber) <= handHighWater)
             throw new Error('f06_allocator_below_durable_floor');
-          return new F06HandPermit(
+          if (BigInt(handNumber) > tableHandFloor) tableHandFloor = BigInt(handNumber);
+          const permit = new F06HandPermit(
             {
               tournament_id: this.tournamentId,
               lease_generation: leaseGeneration,
@@ -3711,11 +3894,17 @@ export abstract class TournamentManagerBase {
               // on the same explicit no-permit refusal as F06HandPermit. Never
               // infer absence from a transport failure or an existing permit.
               if (
-                name === 'fn_f06_begin_hand' &&
-                !result.error &&
-                result.data?.ok === false &&
-                result.data.reason === 'source_excluded' &&
-                result.data.permit_id === undefined &&
+                ((name === 'fn_f06_begin_hand' &&
+                  !result.error &&
+                  result.data?.ok === false &&
+                  result.data.reason === 'source_excluded' &&
+                  result.data.permit_id === undefined) ||
+                  (name === 'fn_f06_begin_and_retain_hand' &&
+                    !result.error &&
+                    result.data?.ok === false &&
+                    result.data.stage === 'begin_hand' &&
+                    result.data.reason === 'source_excluded' &&
+                    result.data.begin?.permit_id === undefined)) &&
                 current()
               ) {
                 this.holdSourceForItsBreak(tableId, engine);
@@ -3724,6 +3913,16 @@ export abstract class TournamentManagerBase {
             },
             current
           );
+          if (
+            typeof this.canUseBatchTournamentRpcs === 'function' &&
+            this.canUseBatchTournamentRpcs() &&
+            !this.f06FusedBeginRetainRpcUnavailable
+          ) {
+            permit.enableFusedBeginAndRetain(() => {
+              this.f06FusedBeginRetainRpcUnavailable = true;
+            });
+          }
+          return permit;
         })
       );
       if (!current() || !this.gameServer.tournamentRetirementCustody.admissionAllowed(tableId))
@@ -3884,6 +4083,9 @@ export abstract class TournamentManagerBase {
     // table), so a resume inside the pre-seat minute keeps the waves too.
     const tableId = this.tableIdForManagedEngine(engine);
     const at = tableId ? firstDealWaves.assign(bookedStartMs, [tableId]).get(tableId) : undefined;
+    if (tableId) {
+      engine.setFirstDealMicroStaggerMs?.(firstDealWaves.microStaggerFor(bookedStartMs, tableId));
+    }
     if (at !== undefined && at > bookedStartMs) engine.holdDealingUntil(at);
   }
 
@@ -4584,6 +4786,16 @@ export abstract class TournamentManagerBase {
   static readonly ADD_ON_BREAK_PASS_MS = 20_000;
 
   /**
+   * Enabled on concrete `TournamentManager` in production so Priority-2 Horse
+   * purchases serialize at `concurrency = 1` per tournament behind Priority-0
+   * seat moves and Priority-1 knockouts without changing isolated
+   * `TournamentManagerBase` unit harnesses (`TheAddOnBreakServesTheWholeField`).
+   */
+  protected useTournamentLaneCoordinator(): boolean {
+    return false;
+  }
+
+  /**
    * True while the add-on offer is open AND a break holds every table: the
    * add-on break itself, or the :55 break it opened inside. No hand is dealt,
    * so nothing else in this tournament is waiting on the sweep's budget.
@@ -4629,14 +4841,20 @@ export abstract class TournamentManagerBase {
         let message: string | null = null;
         let data: unknown = null;
         try {
-          const reply = await supabase.rpc('process_tournament_rebuy', {
-            p_tournament_id: this.tournamentId,
-            p_user_id: h.id,
-            p_rebuy_type: 'addon',
-            p_cost: null,
-            p_chips: null,
-            p_current_level: this.currentLevel,
-          });
+          const runPurchase = () =>
+            supabase.rpc('process_tournament_rebuy', {
+              p_tournament_id: this.tournamentId,
+              p_user_id: h.id,
+              p_rebuy_type: 'addon',
+              p_cost: null,
+              p_chips: null,
+              p_current_level: this.currentLevel,
+            });
+          const reply = this.useTournamentLaneCoordinator()
+            ? await tournamentLaneCoordinator.run(this.tournamentId, 2, runPurchase, {
+                signal: this.eliminationSweepSignal ?? undefined,
+              })
+            : await runPurchase();
           if (reply.error) message = reply.error.message;
           else data = reply.data;
         } catch (error) {
@@ -4652,16 +4870,109 @@ export abstract class TournamentManagerBase {
         }
         this.addOnAttemptedHorseIds.add(h.id);
         completed++;
-        if ((data as { success?: boolean } | null)?.success === true) taken++;
+        if ((data as { success?: boolean } | null)?.success === true) {
+          taken++;
+          emitInProcessTournamentWake(this.tournamentId, 'addon');
+        }
       }
     };
     try {
-      await Promise.all(
-        Array.from(
-          { length: Math.min(TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY, horseRows.length) },
-          () => worker()
-        )
-      );
+      if (
+        this.useBatchHorseAddOns() &&
+        !this.batchHorseAddOnRpcUnavailable &&
+        horseRows.length > 0
+      ) {
+        while (nextIndex < horseRows.length && mayContinue()) {
+          const chunk = horseRows.slice(
+            nextIndex,
+            nextIndex + TournamentManagerBase.BATCH_HORSE_ADD_ON_CHUNK_SIZE
+          );
+          if (chunk.length === 0) break;
+          let batchError: unknown = null;
+          let batchData: unknown = null;
+          try {
+            const reply = await supabase.rpc('fn_process_tournament_horse_addons_batch', {
+              p_tournament_id: this.tournamentId,
+              p_horse_ids: chunk.map((h) => h.id),
+              p_current_level: this.currentLevel,
+            });
+            if (reply.error) batchError = reply.error;
+            else batchData = reply.data;
+          } catch (error) {
+            batchError = error;
+          }
+          if (!this.running || this.eliminationSweepSignal?.aborted) break;
+          if (
+            batchError &&
+            TournamentManagerBase.isMissingRpcError(
+              batchError,
+              'fn_process_tournament_horse_addons_batch'
+            )
+          ) {
+            this.batchHorseAddOnRpcUnavailable = true;
+            break;
+          }
+          const payload = batchData as {
+            ok?: boolean;
+            results?: Array<{
+              horse_id?: string;
+              ok?: boolean;
+              taken?: boolean;
+              result?: { success?: boolean } | null;
+              error?: string | null;
+            }>;
+          } | null;
+          if (batchError || !payload || payload.ok !== true || !Array.isArray(payload.results)) {
+            const msg =
+              batchError && typeof (batchError as { message?: unknown }).message === 'string'
+                ? String((batchError as { message: string }).message)
+                : String(batchError ?? 'batch_horse_addons_invalid_response');
+            for (const h of chunk) {
+              this.addOnBatchCursor = h.id;
+              declined.set(msg, (declined.get(msg) || 0) + 1);
+            }
+            nextIndex += chunk.length;
+            continue;
+          }
+          const byId = new Map(
+            payload.results
+              .filter(
+                (r): r is NonNullable<typeof r> & { horse_id: string } =>
+                  typeof r?.horse_id === 'string'
+              )
+              .map((r) => [r.horse_id, r])
+          );
+          for (const h of chunk) {
+            this.addOnBatchCursor = h.id;
+            const entry = byId.get(h.id);
+            if (!entry || entry.ok !== true) {
+              const errMsg =
+                typeof entry?.error === 'string' && entry.error.length > 0
+                  ? entry.error
+                  : 'batch_addon_subtransaction_failed';
+              declined.set(errMsg, (declined.get(errMsg) || 0) + 1);
+              continue;
+            }
+            this.addOnAttemptedHorseIds.add(h.id);
+            completed++;
+            if (entry.taken === true || entry.result?.success === true) taken++;
+          }
+          nextIndex += chunk.length;
+        }
+      }
+      if (nextIndex < horseRows.length && mayContinue()) {
+        await Promise.all(
+          Array.from(
+            {
+              length: Math.min(
+                TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY,
+                horseRows.length - nextIndex
+              ),
+            },
+            () => worker()
+          )
+        );
+      }
     } finally {
       releaseFieldHold();
       if (!batchWasOpen) this.closeEliminationMutationBatch();
@@ -5445,6 +5756,7 @@ export abstract class TournamentManagerBase {
         // beforeNextHand: a break means STOP. A table that was idle at :55
         // must park without dealing, and no table may open a new hand until
         // the break ends. (Hand-for-hand deliberately does NOT pass this.)
+        engine.setTournamentRuleHoldKind?.('scheduled_break');
         engine.pauseAfterHand(breakDurationMs + TournamentManagerBase.LAST_HAND_GRACE_MS, {
           beforeNextHand: true,
           untilResumed: true,
@@ -6126,6 +6438,17 @@ export abstract class TournamentManagerBase {
     this.breakCountdownStarted = false;
     this.synchronizedBreakEndsAtMs = 0;
     if (!this.running) return;
+    for (const engine of this.tableEngines.values()) {
+      engine.setTournamentRuleHoldKind?.(
+        this.onBreak
+          ? 'scheduled_break'
+          : this.mysteryActivationBoundaryPending
+            ? 'mystery_bounty_hold'
+            : this.handForHandActive
+              ? 'hand_for_hand'
+              : null
+      );
+    }
     this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
 
     console.log(`[Tournament:${this.tournamentId.slice(0, 8)}] BREAK ENDED - resuming play`);
@@ -6151,6 +6474,17 @@ export abstract class TournamentManagerBase {
     }
     // A day-ending event keeps its tables held: the break was never the
     // stage-end pause's owner and may not lift it.
+    for (const engine of this.tableEngines.values()) {
+      engine.setTournamentRuleHoldKind?.(
+        addOnBreakStillActive
+          ? 'addon_break'
+          : this.mysteryActivationBoundaryPending
+            ? 'mystery_bounty_hold'
+            : this.handForHandActive
+              ? 'hand_for_hand'
+              : null
+      );
+    }
     if (
       !this.successorDrainRequested &&
       !this.handForHandActive &&
@@ -6342,6 +6676,12 @@ export abstract class TournamentManagerBase {
    * `tableEngines` for a button seat, which defaults to 0 — an engineless
    * table has always been representable, it was simply never in the list.
    */
+  /** Board reads that choose a chair or post-expansion layout directly from live rows, never a cached prefetch. */
+  protected static readonly DOOR_READ_LABELS: ReadonlySet<string> = new Set([
+    'moveChairAtTheDoor',
+    'breakReplacement',
+    'postExpansion',
+  ]);
   protected prefetchRosterOnNextBoardRead = false;
   protected useBalancerBoardRpc: boolean = !process.env.VITEST;
   private static balancerBoardRpcUnavailableUntilMs = 0;
@@ -6431,9 +6771,8 @@ export abstract class TournamentManagerBase {
   protected async liveTournamentTableIdsWithPlayers(
     includeRoster = false
   ): Promise<string[] | null> {
-    const wantRosterPrefetch = this.prefetchRosterOnNextBoardRead;
-    const withRoster =
-      includeRoster || (this.prefetchRosterOnNextBoardRead && this.tableEngines.size >= 2);
+    const wantRosterPrefetch = this.prefetchRosterOnNextBoardRead && !this.isFinalTable;
+    const withRoster = includeRoster || wantRosterPrefetch;
     this.prefetchRosterOnNextBoardRead = false;
     const lifecycle = this.captureLifecycleToken();
     const capturedEpoch = this.balanceBoardEpoch;
@@ -6913,14 +7252,33 @@ export abstract class TournamentManagerBase {
       this.satelliteQualifierBoundaryPending
     )
       return;
-    for (const engine of engines) {
-      if (![...this.tableEngines.values()].includes(engine)) continue;
-      try {
-        if (!this.successorDrainRequested) engine.resumeDealing();
-      } catch (err) {
-        reportError(err, 'Tournament.mystery_activation_boundary_release_failed', {
-          tournamentId: this.tournamentId,
-        });
+    const activeEngines = engines.filter((engine) =>
+      [...this.tableEngines.values()].includes(engine)
+    );
+    if (typeof this.resumeTableEnginesStaggered === 'function') {
+      this.resumeTableEnginesStaggered(
+        activeEngines,
+        'Tournament.mystery_activation_boundary_release_failed',
+        {
+          canStillResume: () =>
+            !this.successorDrainRequested &&
+            !this.onBreak &&
+            !this.stageEndPause &&
+            !this.addOnDrainPending &&
+            !(this.addOnBreakActive && this.addOnBreakOwnsPause) &&
+            !this.satelliteQualifierBoundaryPending &&
+            !this.mysteryActivationBoundaryPending,
+        }
+      );
+    } else {
+      for (const engine of activeEngines) {
+        try {
+          if (!this.successorDrainRequested) engine.resumeDealing();
+        } catch (err) {
+          reportError(err, 'Tournament.mystery_activation_boundary_release_failed', {
+            tournamentId: this.tournamentId,
+          });
+        }
       }
     }
   }
@@ -8068,13 +8426,18 @@ export abstract class TournamentManagerBase {
       for (const userId of userIds) {
         attempted.add(userId);
         if (!allowed()) return false;
-        const { data: seat, error: seatError } = await supabase.rpc('fn_seat_late_registrant', {
-          p_tournament_id: this.tournamentId,
-          p_user_id: userId,
-        });
+        const runSeatLate = () =>
+          supabase.rpc('fn_seat_late_registrant', {
+            p_tournament_id: this.tournamentId,
+            p_user_id: userId,
+          });
+        const { data: seat, error: seatError } = this.useTournamentLaneCoordinator()
+          ? await tournamentLaneCoordinator.run(this.tournamentId, 1, runSeatLate)
+          : await runSeatLate();
         if (!allowed()) return false;
         const result = (seat ?? {}) as { ok?: boolean; reason?: string };
         if (!seatError && result.ok === true) {
+          emitInProcessTournamentWake(this.tournamentId, 'late_registration');
           console.log(
             `[Tournament:${this.tournamentId.slice(0, 8)}] Accepted entry ${userId.slice(0, 8)} seated (${source})`
           );
@@ -10709,6 +11072,7 @@ export abstract class TournamentManagerBase {
           );
           for (const engine of this.tableEngines.values()) {
             try {
+              engine.setTournamentRuleHoldKind?.('scheduled_break');
               engine.pauseAfterHand(remainingMs + TournamentManagerBase.LAST_HAND_GRACE_MS, {
                 beforeNextHand: true,
                 untilResumed: true,
@@ -14133,9 +14497,10 @@ export abstract class TournamentManagerBase {
   }
 
   private addOnBreakDurationMs(): number {
-    // Owner 2026-10-31: every add-on tournament owes one fully parked minute.
-    // Historical creator settings cannot lengthen or shorten that minute.
-    return 60_000;
+    // One fully parked break: 60 seconds, or 90 for a buy-in of 35 chips or
+    // more (owner 2026-10-31 and 2026-12-22, addOnBreakLength.ts). Historical
+    // creator settings cannot lengthen or shorten it.
+    return addOnBreakMs(this.tournamentCache, this.tournamentUnit() ?? undefined);
   }
 
   /** The persisted window's final segment is its one add-on break. */
@@ -14159,7 +14524,7 @@ export abstract class TournamentManagerBase {
 
   /**
    * Reconstruct the add-on break from the durable window. No second flag or
-   * entitlement is needed: breakStart = persisted end - 60 seconds.
+   * entitlement is needed: breakStart = persisted end - the break's own length.
    * Calling this after resume or thaw therefore restores the same phase rather
    * than granting a new one.
    */
@@ -14423,6 +14788,9 @@ export abstract class TournamentManagerBase {
 
     if (this.addOnBreakOwnsLevelClock && !drainHeldLevelClock) this.suspendLevelClock();
     this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
+    for (const engine of this.tableEngines.values()) {
+      engine.setTournamentRuleHoldKind?.('addon_break');
+    }
     if (this.addOnBreakOwnsPause) {
       const remainingMs = Math.max(1_000, endMs - Date.now());
       for (const engine of this.tableEngines.values()) {
@@ -14493,6 +14861,17 @@ export abstract class TournamentManagerBase {
       this.addOnBreakEndTimer = null;
     }
     if (!this.running) return;
+    for (const engine of this.tableEngines.values()) {
+      engine.setTournamentRuleHoldKind?.(
+        this.onBreak
+          ? 'scheduled_break'
+          : this.mysteryActivationBoundaryPending
+            ? 'mystery_bounty_hold'
+            : this.handForHandActive
+              ? 'hand_for_hand'
+              : null
+      );
+    }
     this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
 
     // Hand-for-hand may have ended while the add-on owned this shared gate.
@@ -14702,7 +15081,9 @@ export abstract class TournamentManagerBase {
     const heldPassEndsAt = heldOperationStartedAt + TournamentManagerBase.ADD_ON_BREAK_PASS_MS;
     const heldPurchaseEndsAt = Math.min(
       Date.parse(String(this.tournamentCache?.addon_period_ends_at ?? '')),
-      heldOperationStartedAt + ELIMINATION_SWEEP_STUCK_MS
+      // Never shorter than the break itself: a second pass would spend its
+      // first seconds reading the field again.
+      heldOperationStartedAt + Math.max(ELIMINATION_SWEEP_STUCK_MS, this.addOnBreakDurationMs())
     );
     const addOnWorkAllowed = () =>
       !isMaintenanceFrozen() &&
@@ -14961,6 +15342,7 @@ export abstract class TournamentManagerBase {
       this.addOnDrainPending = true;
       this.holdLevelClockForAddOnDrain();
       for (const engine of this.tableEngines.values()) {
+        engine.setTournamentRuleHoldKind?.('addon_break');
         engine.pauseAfterHand(TournamentManagerBase.MAX_HEALTHY_PAUSE_MS, {
           beforeNextHand: true,
           untilResumed: true,

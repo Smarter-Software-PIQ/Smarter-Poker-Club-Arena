@@ -1,0 +1,3 @@
+# tests/a-promo-pays-what-it-shows.law.test.ts
+
+Every promo engine offer (first deposit bonus, chip drop, micro task) is shown and paid from one verdict (`smarter_private.promo_campaign_verdict`), and `promo_campaign_pay` is the only function that moves its chips, through `fn_promo_disburse` with the claim id as the retry key, inside the campaign's weekly budget and one claim per player, phone, period and deposit. A deposit bonus waits for the agent's take-back window and is a percent of what the player kept. Nothing runs on a timer and no rule reads horse identity. The Promotions page carries no Claim that pays nothing, and no title or icon covers a promo picture (Dan, 2026-12-22).
