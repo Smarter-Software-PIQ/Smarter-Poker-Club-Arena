@@ -61,6 +61,14 @@ REVIEWED_EVENT_READERS = {
     # scripts/ci/test-push-receipt.py. No notification or outbox row is written.
     '20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql',
 }
+# Reviewed migrations that CALL one of the functions below and read their own
+# functions' privileges by name. Only the catalog-edit match is waived; defining,
+# altering or dropping any of them, or delivery DDL, still fails.
+REVIEWED_CALLERS = {
+    # The app open asks fn_ca_signup_bonus again after an engine break; executed by
+    # scripts/ci/test-signup-chips-survive-a-freeze.py.
+    '20261224141647_signup_chips_survive_a_freeze_and_referral_funnel_hardening.sql',
+}
 NOTIFICATION_FUNCTIONS = (
     'club_invite_join_notification_recipient', 'club_invite_join_upline_recipients',
     'club_invite_join_deliver',
@@ -305,7 +313,7 @@ def notification_writer_coverage():
         source = re.sub(r'--[^\n]*', '', path.read_text())
         catalog_edit = re.search(r'\bEXECUTE\b', source, re.I) and re.search(
             r'pg_get_functiondef|regprocedure|to_regproc', source, re.I) and any(
-            re.search(r'\b' + re.escape(name) + r'\b', source, re.I) for name in NOTIFICATION_FUNCTIONS)
+            re.search(r'\b' + re.escape(name) + r'\b', source, re.I) for name in NOTIFICATION_FUNCTIONS) and path.name not in REVIEWED_CALLERS
         event_producer = re.search(r"['\"]club_invite_joined['\"]", source, re.I) and path.name not in REVIEWED_EVENT_READERS
         delivery_ddl = table_ddl.search(source) or trigger_ddl.search(source) or index_ddl.search(source)
         if (definition.search(source) or catalog_edit or event_producer or delivery_ddl) and path.name not in covered:
@@ -1645,3 +1653,9 @@ subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-miles
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-midway-referral-verdict.py')], check=True)
 # 2026-12-22: the Diamond referral reward waits for a verified member and is paid.
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-reward-settlement.py')], check=True)
+# 2026-12-24: signup chips an engine break refused are paid afterwards, once.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-signup-chips-survive-a-freeze.py')], check=True)
+# 2026-12-24: a club owner earns no referral rake, and referral notices arrive.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-owners-earn-no-referral-rake.py')], check=True)
+# 2026-12-24: an owner approves at any percentage, can undo it, and sees growth.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-agent-approval-and-club-growth.py')], check=True)

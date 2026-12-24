@@ -1,0 +1,69 @@
+/**
+ * OWNERS EARN NO REFERRAL RAKE, AND REFERRAL NOTICES ARRIVE (Dan, 2026-12-24).
+ *
+ * KingFish owns Deep Stack Society and carried 832,681.58 chips of "held"
+ * referral share on its own players. And no referral notice had ever been
+ * delivered: each went through fn_club_invite_notify, which drops every type
+ * but a join. The behaviour is executed in
+ * scripts/ci/test-owners-earn-no-referral-rake.py; this reads the LATEST body
+ * of each function, so a later migration that drops a rule fails here.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+
+const DIR = 'supabase/migrations/';
+const sources = readdirSync(DIR)
+  .filter((f) => f.endsWith('.sql') && f >= '20261221')
+  .sort()
+  .map((f) => readFileSync(DIR + f, 'utf8'));
+
+const bodies = new Map<string, string>();
+for (const sql of sources)
+  for (const m of sql.matchAll(
+    /CREATE (?:OR REPLACE )?FUNCTION ([\w.]+)\s*\([\s\S]*?AS (\$\w*\$)[\s\S]*?\2;/g
+  ))
+    bodies.set(m[1], m[0].replace(/--[^\n]*/g, '').replace(/\s+/g, ' '));
+
+const latest = (name: string): string => {
+  const body = bodies.get(name);
+  expect(body, name).toBeDefined();
+  return body as string;
+};
+
+it('refuses the club owner inside the one function that pays', () => {
+  const pay = latest('smarter_private.settle_one_club_referrer_rake');
+  const refusal = pay.indexOf('v_club.owner_id = p_referrer_id');
+  expect(refusal).toBeGreaterThan(-1);
+  expect(refusal).toBeLessThan(pay.indexOf('UPDATE public.clubs'));
+});
+
+it('leaves the owner out of the Monday run, the club page and the notices', () => {
+  expect(latest('smarter_private.settle_club_referral_rake_monday')).toContain(
+    'cl.owner_id IS DISTINCT FROM cm.invited_by'
+  );
+  expect(latest('public.fn_club_referral_owner_overview')).toContain(
+    'cm.invited_by <> v_club.owner_id'
+  );
+  expect(latest('smarter_private.notify_upline_verification_status')).toContain(
+    'c.owner_id = p_upline_id'
+  );
+  expect(latest('public.fn_club_referral_rake_summary')).toMatch(
+    /v_club\.owner_id = v_uid THEN v_rate := 0/
+  );
+});
+
+it('sends no referral notice through the function that drops them', () => {
+  const senders = [...bodies].filter(
+    ([name, body]) =>
+      name !== 'smarter_private.notify_upline_phone_unverified' &&
+      /'referral_[a-z_]+'/.test(body) &&
+      body.includes('fn_club_invite_notify(')
+  );
+  expect(senders.map(([name]) => name)).toEqual([]);
+});
+
+it('never lets the Monday payout fail in silence', () => {
+  const run = latest('smarter_private.settle_club_referral_rake_monday');
+  expect(run).toContain('public.fn_platform_frozen()');
+  expect(run).toMatch(/IF v_failed > 0 THEN INSERT INTO public\.financial_alerts/);
+});
