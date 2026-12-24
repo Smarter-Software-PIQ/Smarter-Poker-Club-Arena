@@ -1176,6 +1176,12 @@ BEGIN
   EXECUTE replace(v_def, v_old, v_new);
 END $patch$;
 
+REVOKE ALL ON FUNCTION public.fn_club_referral_owner_overview(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_club_referral_owner_overview(uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_referral_status() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_referral_status() TO authenticated;
+REVOKE ALL ON FUNCTION public.fn_review_club_referral_agent_request(uuid,text,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_review_club_referral_agent_request(uuid,text,text) TO authenticated;
 REVOKE ALL ON FUNCTION public.fn_send_club_welcome_text(uuid,uuid,uuid,text,bigint,text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.ca_record_device_sighting(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION smarter_private.on_auth_sign_in() FROM PUBLIC, anon, authenticated;
