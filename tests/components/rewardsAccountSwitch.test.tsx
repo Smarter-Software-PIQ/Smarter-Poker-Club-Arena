@@ -328,25 +328,16 @@ describe('Rewards page account ownership', () => {
     }
   );
 
-  it('delayed claims from the old player cannot mark the new player claimed', async () => {
-    const old = deferred<any[]>();
-    fixtures.claims.mockReturnValueOnce(old.promise).mockResolvedValueOnce([]);
-    const view = render(
+  it('an announced event offers no claim, because nothing would pay it', async () => {
+    // Its Claim recorded a promotion_claims row and moved no chips. An offer a
+    // player claims is a promo engine campaign (promo-engine-pays-what-it-shows).
+    render(
       <MemoryRouter>
         <PromotionsPage />
       </MemoryRouter>
     );
     await screen.findByText('Live Offer');
-    fixtures.account = accountB;
-    view.rerender(
-      <MemoryRouter>
-        <PromotionsPage />
-      </MemoryRouter>
-    );
-    await waitFor(() => expect(fixtures.claims).toHaveBeenCalledTimes(2));
-    await act(async () => old.resolve([{ promotionId: 'offer-1' }]));
-    expect(screen.queryByText('Claimed')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Claim' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Claim' })).toBeNull();
   });
 
   it('the offers stay on screen while they are read again', async () => {

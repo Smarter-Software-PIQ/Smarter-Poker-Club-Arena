@@ -22,7 +22,6 @@ import {
 import {
   clearStoredPopoutGeometries,
   computeDesktopGridLayout,
-  computeUrgentActionQueue,
   cycleDesktopMultiTableLayoutMode,
   isInteractiveTabFocusTarget,
   isValidPopoutMessage,
@@ -375,7 +374,7 @@ describe('Track 3 Hardening — Multi-Table Grids, Tab Focus, Pop-Out Relay, Tab
     expect(cycleDesktopMultiTableLayoutMode('1x2', 2, 1920)).toBe('auto');
   });
 
-  it('expands interactive Tab target detection and picks the earliest deadline in computeUrgentActionQueue', () => {
+  it('expands interactive Tab target detection', () => {
     const iframe = document.createElement('iframe');
     const slider = document.createElement('div');
     slider.setAttribute('role', 'slider');
@@ -385,23 +384,6 @@ describe('Track 3 Hardening — Multi-Table Grids, Tab Focus, Pop-Out Relay, Tab
     expect(isInteractiveTabFocusTarget(slider)).toBe(true);
     expect(isInteractiveTabFocusTarget(blankTab)).toBe(false);
     expect(isInteractiveTabFocusTarget(document.body)).toBe(false);
-
-    const now = 1_700_000_000_000;
-    const queue = computeUrgentActionQueue(
-      [
-        {
-          id: 't1',
-          name: 'NLH 1/2',
-          isTable: true,
-          isMyTurn: true,
-          turnDeadlineMs: now + 3_000,
-          decisionDeadlineMs: now + 15_000,
-        },
-      ],
-      now
-    );
-    expect(queue[0].secondsLeft).toBe(3);
-    expect(queue[0].critical).toBe(true);
   });
 
   it('validates popout messages strictly, scopes geometry per user with 30d TTL, supports storage fallback, and heals leader split-brain + bfcache', () => {

@@ -292,6 +292,8 @@ export class LightningRegistry {
     roomId: string
   ) => Promise<{ playerId: string; clusterId: string } | null>;
   private closeRoom: ((roomId: string, reason: string) => void) | null;
+  private pruneRoomSink: ((roomId: string) => void) | null = null;
+  private timeBankEvictor: ((clusterId: string, userId: string) => void) | null = null;
   private readonly presenceReport: LightningPresenceReport | null;
   private readonly anchorPresence: LightningPresence | null;
   private sweeping: Promise<number> | null = null;
@@ -458,6 +460,16 @@ export class LightningRegistry {
   /** Boot wiring: the transport that can close a room's sockets. */
   setRoomCloser(close: (roomId: string, reason: string) => void): void {
     this.closeRoom = close;
+  }
+
+  /** Boot wiring: reclaim TableStateHub state when a Lightning room is pruned/closed. */
+  setRoomPruner(prune: ((roomId: string) => void) | null): void {
+    this.pruneRoomSink = prune;
+  }
+
+  /** Boot wiring: evict a player's per-cluster time bank entry once their pool session ends. */
+  setTimeBankEvictor(evict: ((clusterId: string, userId: string) => void) | null): void {
+    this.timeBankEvictor = evict;
   }
 
   // ─── HOSTS ──────────────────────────────────────────────────────────────
@@ -673,11 +685,11 @@ export class LightningRegistry {
       .catch(() => undefined /* still unknown: the next socket session asks again */);
   }
 
-  disconnect(roomId: string, userId: string): void {
+  disconnect(roomId: string, userId: string, opts?: { lastSocket?: boolean }): void {
     const info = this.rooms.get(roomId);
     if (!info || info.userId !== userId) return;
     const had = info.sockets;
-    info.sockets = Math.max(0, info.sockets - 1);
+    info.sockets = opts?.lastSocket === true ? 0 : Math.max(0, info.sockets - 1);
     if (had > 0) {
       info.lastResumeSeq = undefined;
       info.lastAwaySeq = undefined;
@@ -689,6 +701,7 @@ export class LightningRegistry {
       info.clientClaimed = false;
       info.clientIp = null;
       info.deviceFingerprint = null;
+      info.platform = null;
       this.hostByRoom.get(roomId)?.notePresence(userId, false);
       // After the ordinary disconnect handling: a horse seat its own client
       // was driving goes back to the brain.
@@ -1350,6 +1363,11 @@ export class LightningRegistry {
       this.rooms.delete(roomId);
       this.proxies.delete(roomId);
       this.renderPending.delete(roomId);
+      try {
+        this.pruneRoomSink?.(roomId);
+      } catch {
+        /* hub cleanup must never take the registry down */
+      }
     }
   }
 
@@ -1414,6 +1432,18 @@ export class LightningRegistry {
     this.clearStampedPlayer(info.clusterId, info.userId);
     this.vpipJudge.resetSession(roomId);
     lightningConsecutiveTimeouts.resetSession(roomId);
+    if (info.clusterId) {
+      try {
+        this.timeBankEvictor?.(info.clusterId, info.userId);
+      } catch {
+        /* time bank cleanup must never take the registry down */
+      }
+    }
+    try {
+      this.pruneRoomSink?.(roomId);
+    } catch {
+      /* hub cleanup must never take the registry down */
+    }
     try {
       this.closeRoom?.(roomId, reason);
     } catch {
@@ -1702,6 +1732,10 @@ export class LightningHosting {
     deps.registry.setUserEventSink((room, user, payload) =>
       deps.hub.sendToUser(room, user, payload)
     );
+    deps.registry.setRoomPruner?.((room) => deps.hub.dropTable?.(room));
+    deps.registry.setTimeBankEvictor?.((clusterId, userId) => {
+      this.timeBanks.get(clusterId)?.forget(userId);
+    });
   }
 
   /**
@@ -1897,9 +1931,11 @@ export class LightningHosting {
   async abortCluster(clusterId: string, reason: string): Promise<void> {
     const hosts = [...this.pending].filter((h) => h.clusterId === clusterId);
     await Promise.allSettled(hosts.map((h) => h.abort(reason)));
+    this.timeBanks.delete(clusterId);
   }
 
   async abortAll(reason: string): Promise<void> {
     await Promise.allSettled([...this.pending].map((h) => h.abort(reason)));
+    this.timeBanks.clear();
   }
 }

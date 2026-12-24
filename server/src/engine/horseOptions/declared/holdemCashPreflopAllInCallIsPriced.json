@@ -1,0 +1,99 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemCashPreflopAllInCallIsPriced",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 cashjam24: default off (read === true). No Limit Hold'em cash tables (not Lightning), one board, preflop, 3 or more dealt in, not All-In-Or-Fold, no straddle, no bomb pot: last to act against ONE player who moved all in on a full raise (an open, a first re-raise, or over a 3-bet) and whose stored public record is loose (VPIP 0.38 or more after shrinking to the table size's starting guess, on 20 straight hands or more). There the final answer is a call when the hand's equity against what loose people showed in that role, less 0.057 for the shown-only bias, beats the exact price (contestable pot, rake, jackpot share) by 3 points, else a fold; neither the fixed strength bar nor the stack cap is read. Tight, thin or unknown jammers, Lightning, a 5-bet or later, heads-up tables and pots with a third player pass through untouched. No identity, no random draw. Tournaments and every other game untouched. Off: identical.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_cash_preflop_all_in_priced_seen",
+        "consumer": "HorseLogic.holdemCashPreflopAllInFinal (holdemCashPreflopAllInCallIsPriced)",
+        "note": "the node was priced: call or fold against the measured range of loose people's all-ins; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_preflop_all_in_kept_seen",
+        "consumer": "HorseLogic.holdemCashPreflopAllInFinal (holdemCashPreflopAllInCallIsPriced)",
+        "note": "the priced answer was the answer handed in; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_preflop_all_in_not_loose_seen",
+        "consumer": "HorseLogic.holdemCashPreflopAllInFinal (holdemCashPreflopAllInCallIsPriced)",
+        "note": "stood down: the all-in player's public record is under the loose line; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_preflop_all_in_thin_record_seen",
+        "consumer": "HorseLogic.holdemCashPreflopAllInFinal (holdemCashPreflopAllInCallIsPriced)",
+        "note": "stood down: fewer than 20 straight hands of public record; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_preflop_all_in_unmeasured_seen",
+        "consumer": "HorseLogic.holdemCashPreflopAllInFinal (holdemCashPreflopAllInCallIsPriced)",
+        "note": "stood down: Lightning, a heads-up table or a 5-bet or later, not measured; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_preflop_all_in_unpriced_seen",
+        "consumer": "HorseLogic.holdemCashPreflopAllInFinal (holdemCashPreflopAllInCallIsPriced)",
+        "note": "stood down: the price or the equity could not be read; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_preflop_all_in_call",
+        "consumer": "HorseLogic.holdemCashPreflopAllInFinal (holdemCashPreflopAllInCallIsPriced)",
+        "note": "the price replaced the decision with a call",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_preflop_all_in_fold",
+        "consumer": "HorseLogic.holdemCashPreflopAllInFinal (holdemCashPreflopAllInCallIsPriced)",
+        "note": "the price replaced the decision with a fold",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_cash_preflop_all_in_call", "holdem_cash_preflop_all_in_fold"]
+  },
+  "costLaw": "engine/aHoldemCashPreflopAllInCallIsPriced.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_cash"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "nlh_holdem_cash_preflop_all_in_call_is_priced",
+      "variant": "nlh",
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "holdemCashPreflopAllInCallIsPriced": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemCashPreflopAllInCall.ts": "the default-off price of a cash preflop all-in by a loose player (cashjam24, 2026-12-22, holdemCashPreflopAllInCallIsPriced): which nodes are its own, the public looseness gate, the measured equity against the exact price",
+    "src/engine/HorseHoldemCashPreflopJamRanges.json": "the generated ranges of loose people's shown preflop all-ins in NLH cash by role (scripts/ops/holdem-cash-preflop-jam-fit.mjs, each person once) the default-off holdemCashPreflopAllInCallIsPriced reads; read only through HorseHoldemCashPreflopAllInCall.ts"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemCashPreflopJamRanges.json": {
+      "options": ["holdemCashPreflopAllInCallIsPriced"],
+      "whose": "people",
+      "measures": "the hand classes loose people (public VPIP 0.38 or more on 20+ hands) showed after an all-in raise before the flop in NLH cash, 3+ dealt, by role, each person counted once",
+      "fitWindow": {
+        "from": "2026-10-19",
+        "to": "2026-12-22",
+        "recorded": "HorseHoldemCashPreflopJamRanges.json source.from / source.to"
+      },
+      "horseShare": 0,
+      "horseShareRecorded": "the fit keeps people's jams only (profiles.is_horse false)",
+      "playChangedBy": [],
+      "fit": "holdem-cash-preflop-jam-ranges"
+    }
+  }
+}

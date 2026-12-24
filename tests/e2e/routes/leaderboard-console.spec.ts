@@ -142,7 +142,9 @@ for (const width of [375, 393, 430, 1440]) {
     });
     const firstReadyMs = Date.now() - started;
     // The normal page heading is visible before reading the loading timeline.
-    await expect(board.getByRole('heading', { name: 'Leaderboards', level: 1 })).toBeVisible();
+    await expect(
+      board.getByRole('heading', { name: 'Club Arena Leaderboard', level: 1 })
+    ).toBeVisible();
     const firstLoad = await page.evaluate(() => {
       const navigation = performance.getEntriesByType('navigation')[0] as
         | PerformanceNavigationTiming
@@ -207,7 +209,9 @@ for (const width of [375, 393, 430, 1440]) {
     expect(firstLoad.leaderboardChunks.map(([name]) => name).join(' ')).toMatch(/LeaderboardPage-/);
     await expect(board.locator('.sc')).toHaveCount(0);
     await expect(board.locator('.club-page-section')).toHaveCount(1);
-    await expect(board.getByRole('heading', { name: 'Leaderboards', level: 1 })).toBeAttached();
+    await expect(
+      board.getByRole('heading', { name: 'Club Arena Leaderboard', level: 1 })
+    ).toBeAttached();
     // Scope is a saved player preference. The two-view keyboard contract
     // belongs to My Clubs; Global intentionally exposes only Rankings.
     // Make this a real preference transition even during saved-state hydration.

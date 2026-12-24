@@ -28,7 +28,7 @@ describe('promo play-through progress', () => {
     render(<PromoPlayThroughFigure summary={parsePromoPlayThrough(progress)} />);
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('62');
     expect(screen.getByText('124.00 Of 200.00 In Fees')).toBeTruthy();
-    expect(screen.getByText('76.00 To Go · 50.00 Locked')).toBeTruthy();
+    expect(screen.getByText('Pay 76.00 More In Fees To Cash Out 50.00 Free Chips')).toBeTruthy();
     expect(screen.getByText('Withdrawable Balance: 30.00')).toBeTruthy();
   });
   it('prints integrity review holds separately from the promo fee target', () => {
@@ -188,7 +188,7 @@ it('keeps all explanations behind the tappable question mark and retains only th
   expect(
     document
       .getElementById(help.getAttribute('aria-controls')!)
-      ?.contains(screen.getByText(/Promo Principal Unlocks After 4×/))
+      ?.contains(screen.getByText(/Pay Four Times To Cash Out The Free Chips Too/))
   ).toBe(true);
   expect(
     Array.from(view.container.querySelector('section')!.children)

@@ -1,0 +1,3 @@
+# tests/vip-monthly-allowances-have-one-source.law.test.ts
+
+Owner ruling 2026-12-22: a monthly VIP gets 500 rabbit hunts, 500 throwables and 200 time banks (4,000 seconds) a month. The numbers are written once, in `public.fn_vip_monthly_allowances()` (20261223044912), and copied once for the client in `src/constants/vipMonthlyAllowances.ts`. The law fails when the newest database definition and the client copy differ or leave the ruling, when the newest definition of any of the seven metering functions stops reading `fn_vip_monthly_allowance(<feature>)` or a later migration meters VIP use against a number of its own, or when any other client file writes an allowance as a number in an object or a sentence.

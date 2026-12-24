@@ -123,12 +123,26 @@ groups:
           # 30m covers the floor refilling from 06:00. server/src/services/
           # cashDesignedClosedWindow.ts.
           unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
+          # A BIG EVENT THAT ENDED IS NOT A LOST SHARD (2026-12-23). The 2026-09-07
+          # threshold was measured on a fleet of hundreds of cash tables. The
+          # floor is now tens of tables and one large tournament is most of them,
+          # so the count fell under 0.4 every time one finished: 59 alert rows in the
+          # six days to 2026-12-23, at the same hours each day, every one but the
+          # last already cleared by itself. The schedule repeats daily, so a count
+          # that is at least 0.6 of the low end of the same two hours yesterday is
+          # the schedule. quantile 0.2, not min, so a cutover's few empty minutes
+          # cannot silence the next day. Replayed on 5-minute dealing-table counts
+          # from hand_history, 2026-12-20 to 12-23: 14 firings became 1. A
+          # simulated hour with no tables was still caught at 21 of 21 start
+          # hours, and one with a fifth of them at 18 of 21 (16 before). No series
+          # from yesterday silences nothing.
+          unless poker_active_tables >= 0.6 * quantile_over_time(0.2, poker_active_tables[2h] offset 23h)
         for: 15m
         labels:
           severity: warning
           component: engine
         annotations:
-          summary: 'Active table count dropped >60% vs 1h baseline'
+          summary: 'Active table count dropped >60% vs 1h baseline and is well below this time yesterday'
           description: |
             {{ $labels.instance }} reports {{ $value }} tables. Baseline was
             much higher. Investigate lobby.promote failures.

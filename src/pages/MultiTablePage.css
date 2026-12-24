@@ -704,7 +704,6 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
 }
 
 .multi-table-page__popout-blocked-btn:focus-visible,
-.multi-table-page__urgent-pill:focus-visible,
 .mtp-lobby-btn:focus-visible,
 .multi-table-page__quickjoin-row:focus-visible,
 .multi-table-page__way-out:focus-visible,
@@ -713,76 +712,6 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
 .multi-table-grid__slider:focus-visible {
   outline: 2px solid #8fd4ff;
   outline-offset: 2px;
-}
-
-/* Desktop Action-First Urgent Queue Strip (PR 3B — user-triggered only) */
-.multi-table-page__urgent-strip {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 5px 12px;
-  background: rgba(7, 13, 24, 0.96);
-  border-bottom: 1px solid rgba(69, 173, 255, 0.24);
-  z-index: 24;
-  overflow-x: auto;
-}
-
-.multi-table-page__urgent-kicker {
-  flex-shrink: 0;
-  font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  color: #8fd2ff;
-  white-space: nowrap;
-}
-
-.multi-table-page__urgent-list {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.multi-table-page__urgent-pill {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(69, 173, 255, 0.48);
-  background: rgba(69, 173, 255, 0.14);
-  color: #e6f0fb;
-  font-size: 0.74rem;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.multi-table-page__urgent-pill--active {
-  border-color: rgba(63, 185, 80, 0.72);
-  background: rgba(63, 185, 80, 0.2);
-  color: #f4f8fc;
-}
-
-.multi-table-page__urgent-pill--critical {
-  border-color: rgba(239, 68, 68, 0.85);
-  background: rgba(239, 68, 68, 0.24);
-  color: #fee2e2;
-}
-
-.multi-table-page__urgent-name {
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.multi-table-page__urgent-clock {
-  font-variant-numeric: tabular-nums;
-  font-weight: 800;
-  color: #ffffff;
 }
 
 /* Loading state in tile view */
@@ -1872,22 +1801,6 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   outline-offset: 2px;
 }
 
-/* PR 4C: Advisory multi-table turn-order rank badge (#1, #2, #3) — strictly advisory, zero auto-switch */
-.multi-table-grid__pane-rank {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid rgba(69, 173, 255, 0.58);
-  background: rgba(69, 173, 255, 0.22);
-  color: #eaf6ff;
-  font-size: 10px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
 /* PR 4C: WCAG 2.1 AA visually hidden live announcer & high-contrast focus rings */
 .multi-table-page .sr-only {
   position: absolute;
@@ -1902,7 +1815,6 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
 }
 
 .multi-table-grid__pane-btn:focus-visible,
-.multi-table-page__urgent-pill:focus-visible,
 .multi-table-page__popout-blocked-btn:focus-visible,
 .multi-table-page__audio-unlock-btn:focus-visible,
 .multi-table-page__pnl-chip:focus-visible {

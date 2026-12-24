@@ -202,6 +202,11 @@ const ALIASES: Record<string, string> = {
 
 const UNGATED = new Set(['admin_test', 'self_test', 'diagnostic']);
 
+const SYSTEM_ALERT_ALIASES: Record<string, string> = {
+  operational_alert: 'system',
+  admin_alert: 'system',
+};
+
 /** Ops alert kinds that have a name of their own; any other kind is title-cased. */
 const OPS_KIND_LABELS: Record<string, string> = {
   hand_delay: 'Delay Between Hands',
@@ -228,6 +233,7 @@ export function labelForNotificationKey(key: string): string | null {
 export const NOTIFICATION_TYPE_CATALOG: readonly string[] = Object.freeze([
   ...Object.keys(LABELS),
   ...Object.keys(ALIASES),
+  ...Object.keys(SYSTEM_ALERT_ALIASES),
   ...UNGATED,
 ]);
 
@@ -265,7 +271,7 @@ export function resolveNotificationMuteTarget(
   }
   const raw = typeof notification?.type === 'string' ? notification.type.trim() : '';
   if (!raw || UNGATED.has(raw)) return null;
-  const key = LABELS[raw] ? raw : ALIASES[raw];
+  const key = LABELS[raw] ? raw : (ALIASES[raw] ?? SYSTEM_ALERT_ALIASES[raw]);
   if (!key || !LABELS[key]) return null;
   return { key, label: LABELS[key] };
 }

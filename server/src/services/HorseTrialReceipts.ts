@@ -7,6 +7,8 @@
  * a lost row is also visible in the database itself (the trial's split check S2 counts people hands without rows).
  */
 import { supabase } from './supabase/client.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
+import { bindToProcessRoot } from './supabase/dataActorContext.js';
 import { reportThrottled } from './errorReporter.js';
 import { horseHandReceiptFailureText } from './HorseHandReceipts.js';
 import type { TrialReceiptRow } from '../engine/HorseTrialHandReceipts.js';
@@ -29,13 +31,17 @@ export async function writeHorseTrialReceipts(rows: readonly TrialReceiptRow[]):
   try {
     if (rows.length === 0) return 0;
     tally.handsAttempted += 1;
-    const { error } = await supabase
-      .from(HORSE_TRIAL_RECEIPTS_TABLE)
-      .upsert(rows as TrialReceiptRow[], {
-        onConflict: 'hand_id,trial_id,action_ordinal',
-        ignoreDuplicates: true,
-      })
-      .abortSignal(AbortSignal.timeout(HORSE_TRIAL_RECEIPTS_WRITE_TIMEOUT_MS));
+    const { error } = await bindToProcessRoot(() =>
+      runInBackgroundDbLane('horse_trial_receipts', () =>
+        supabase
+          .from(HORSE_TRIAL_RECEIPTS_TABLE)
+          .upsert(rows as TrialReceiptRow[], {
+            onConflict: 'hand_id,trial_id,action_ordinal',
+            ignoreDuplicates: true,
+          })
+          .abortSignal(AbortSignal.timeout(HORSE_TRIAL_RECEIPTS_WRITE_TIMEOUT_MS))
+      )
+    )();
     if (error) throw error;
     tally.rowsWritten += rows.length;
     return rows.length;

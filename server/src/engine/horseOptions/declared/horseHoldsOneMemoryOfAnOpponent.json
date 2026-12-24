@@ -1,0 +1,65 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "horseHoldsOneMemoryOfAnOpponent",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-24 worker membug25 2026-12-22 (owner order of the day: a Horse must never decide on less than it has seen of a player). Default off (read === true). Every game and format: a Horse read an opponent from an observer view keyed by the exact number of players dealt, emptied by a completion learned after the decision's snapshot, by 20 idle minutes and by a boot; Dec 20-22 on 45% of 1,291,809 decisions it read some opponent on fewer hands than it had held on him earlier in the same boot. On: the decision reads, for each seated player, every hand the Horse was dealt into with him in the card family (Hold'em, Omaha, short deck), filed once per worker from its own tables, the mirror and a boot seed of the newest floor hands of 24 h, so the memory is the same on every worker, never shrinks inside a boot and is still there after one; a late completion no longer empties the view. The plain sum was measured best on people (held-out floor hands Dec 12-20: error 5.6% lower on Hold'em cash folds, 4.1% on VPIP than today's view; moving rates by table size was worse). Learned and seeded only while the option is switched on; no estimator, threshold or label changes; no database read on the decision path.",
+    "since": "2026-12-22",
+    "consumer": "horseDecision/observerReads.ts run + horseDecision/oneOpponentMemory.ts (horseHoldsOneMemoryOfAnOpponent)",
+    "receipts": [
+      {
+        "key": "one_opponent_memory_seeded",
+        "consumer": "services/HorseExploitHydrator.ts seedOneOpponentMemoryFromFloorHands (horseHoldsOneMemoryOfAnOpponent)",
+        "note": "a worker read the newest floor hands of the last 24 h and seeded its one-memory store (horseHoldsOneMemoryOfAnOpponent, only while the option is switched on)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "one_opponent_memory_seed_stopped",
+        "consumer": "services/HorseExploitHydrator.ts seedOneOpponentMemoryFromFloorHands (horseHoldsOneMemoryOfAnOpponent)",
+        "note": "the one-memory seed read stopped on its budget, a query error or an invalid page and seeded what it had read; the log line names which (horseHoldsOneMemoryOfAnOpponent, only while the option is switched on)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "one_opponent_memory_armed_after_ready",
+        "consumer": "horseDecision/workerRuntime.ts oneOpponentMemoryArming (horseHoldsOneMemoryOfAnOpponent)",
+        "note": "the option was switched on after this worker's READY, so its one-memory seed started then; until it finished decisions read today's view (horseHoldsOneMemoryOfAnOpponent, only while the option is switched on)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "one_opponent_memory_learn_unavailable",
+        "consumer": "horseDecision/workerRuntime.ts createPersistedMemoryLearner (horseHoldsOneMemoryOfAnOpponent)",
+        "note": "filing one completed hand into the one-memory store failed; the observation itself went on (horseHoldsOneMemoryOfAnOpponent, only while the option is switched on)",
+        "since": "2026-12-22"
+      },
+      {
+        "key": "one_opponent_memory_read_unavailable",
+        "consumer": "horseDecision/workerRuntime.ts (horseHoldsOneMemoryOfAnOpponent)",
+        "note": "reading a decision's one memory failed; the decision read today's view (horseHoldsOneMemoryOfAnOpponent, only while the option is switched on)",
+        "since": "2026-12-22"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["one_opponent_memory_read", "one_opponent_memory_seeding"]
+  },
+  "actedReceipts": {
+    "none": "an input option: its per-decision receipts (one_opponent_memory_read, one_opponent_memory_seeding) are decision-record rule receipts, and its counters fire only while the option is switched on"
+  },
+  "league": [
+    {
+      "name": "{variant}_horse_holds_one_memory_of_an_opponent",
+      "variants": ["nlh", "plo4"],
+      "pairs": 200,
+      "productionStyles": true,
+      "a": {
+        "horseHoldsOneMemoryOfAnOpponent": true
+      },
+      "b": {}
+    }
+  ],
+  "costLaw": "engine/horseDecision/oneOpponentMemory.law.test.ts",
+  "referenceDecisionSources": {
+    "src/engine/horseDecision/oneOpponentMemory.ts": "the one-memory store of horseHoldsOneMemoryOfAnOpponent (membug25, 2026-12-22): per-hand counter deltas filed once per worker and a Horse's sums over the hands it was dealt into; read by HorseMind through the decision's own state",
+    "src/engine/horseDecision/oneOpponentMemoryReceipt.ts": "the per-hand receipt mark of horseHoldsOneMemoryOfAnOpponent; HorseLogic takes only the mark (telemetry, never the action)"
+  }
+}

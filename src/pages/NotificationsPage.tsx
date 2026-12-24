@@ -53,6 +53,7 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
@@ -83,6 +84,10 @@ import { flattenRepeats } from '../lib/notificationRepeats';
 import {
   categoriseNotification,
   formatNotificationDisplayText,
+  isInAppClubArenaRoute,
+  isSameSmarterPokerHost,
+  resolveOperationalResolutionStatus,
+  stripClubArenaBasePrefix,
   type NotificationGlyph,
 } from '../lib/notificationDisplay';
 import '../components/ops/ArenaOps.css';
@@ -136,6 +141,8 @@ interface FeedNotification {
   /** Destination, resolved server-side by the one canonical resolver. */
   link?: string | null;
   action_url?: string | null;
+  /** Operational incident resolution state when attached by /api/notifications/feed or row.data. */
+  operational_resolution?: { status?: string | null } | null;
   /** A join notice's club, player and CURRENT membership state (feed-read). */
   joinNotice?: unknown;
   _cache_ts?: number;
@@ -259,12 +266,6 @@ function writeCache(userId: string | null, rows: FeedNotification[]): void {
 }
 
 const isUnread = (n: FeedNotification) => !(n.read || n.is_read);
-
-/** In-app Club Arena destinations written without the /hub/club-arena web prefix. */
-const isInAppClubArenaRoute = (path: string): boolean =>
-  /^\/(table|lightning|tournaments?|clubs|wallet|settings|profile|bonuses|achievements|unions|waitlist|notifications)(\/|\?|#|$)/.test(
-    path
-  );
 
 /** The destination the server resolved, or null when there genuinely is none. */
 const destinationOf = (n: FeedNotification): string | null => {
@@ -1144,7 +1145,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
       if (path.startsWith('http://') || path.startsWith('https://')) {
         try {
           const url = new URL(path);
-          if (url.hostname === window.location.hostname || url.hostname === 'smarter.poker') {
+          if (isSameSmarterPokerHost(url.hostname)) {
             path = url.pathname + url.search + url.hash;
           } else {
             openInBrowser(path);
@@ -1160,9 +1161,10 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         return;
       }
 
-      if (path.startsWith(CA_BASE)) {
-        // Strip the basename — react-router re-applies it.
-        navigate(path.slice(CA_BASE.length) || '/');
+      const strippedArenaPath = stripClubArenaBasePrefix(path);
+      if (strippedArenaPath !== null) {
+        // Strip the basename on an exact segment boundary — react-router re-applies it.
+        navigate(strippedArenaPath);
         return;
       }
       if (isInAppClubArenaRoute(path)) {
@@ -1360,8 +1362,19 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             const clickable = !!destinationOf(n);
             const joinNotice = readJoinNotice(n.joinNotice);
             const { glyph, bg } = categorise(n.type, n.message, n.data);
-            const displayTitle = formatNotificationDisplayText(n.title, n.type, n.data);
-            const displayMessage = formatNotificationDisplayText(n.message, n.type, n.data);
+            const displayTitle = formatNotificationDisplayText(
+              n.title,
+              n.type,
+              n.data,
+              n.operational_resolution
+            );
+            const displayMessage = formatNotificationDisplayText(
+              n.message,
+              n.type,
+              n.data,
+              n.operational_resolution
+            );
+            const resolutionStatus = resolveOperationalResolutionStatus(n);
             const rowClass = [
               'ca-notif__row arena-ledger-row',
               unread ? 'ca-notif__row--unread' : '',
@@ -1495,6 +1508,14 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                       </div>
                       <div className="ca-notif__timeRow">
                         <span className="ca-notif__time">{timeAgo(n.created_at)}</span>
+                        {resolutionStatus && (
+                          <span
+                            className={`ca-notif__statusPill ca-notif__statusPill--${resolutionStatus}`}
+                            data-testid={`ca-notif-resolution-${resolutionStatus}`}
+                          >
+                            {resolutionStatus === 'resolved' ? 'Resolved' : 'Active'}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -1562,7 +1583,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           const isMuted = muteTarget ? mutedTypeKeys.has(muteTarget.key) : false;
           const busy = Boolean(muteTarget && mutingTypeKey === muteTarget.key);
           const deletingThis = deletingIds.has(actionSheetNotif.id);
-          return (
+          return renderAboveTheFooter(
             <div
               ref={actionSheetTrapRef}
               className="ca-notif__sheetBackdrop"
@@ -1581,7 +1602,8 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                     formatNotificationDisplayText(
                       actionSheetNotif.title,
                       actionSheetNotif.type,
-                      actionSheetNotif.data
+                      actionSheetNotif.data,
+                      actionSheetNotif.operational_resolution
                     ) ||
                     'Notification'}
                 </div>
@@ -1723,7 +1745,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             (t) => !mutedTypeKeys.has(t.key)
           );
           const managerBusy = mutingTypeKey !== null;
-          return (
+          return renderAboveTheFooter(
             <div
               ref={mutedManagerTrapRef}
               className="ca-notif__sheetBackdrop"
@@ -1810,6 +1832,25 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           );
         })()}
     </div>
+  );
+}
+
+/**
+ * THE SHEETS PAINT ABOVE THE FOOTER (2026-12-22). Post-deploy run 51149069106:
+ * on the live page the Poker Arena bottom nav took the click meant for the
+ * Turned Off sheet's "Turn On" button. AppLayout's `.casinoStage` is
+ * `isolation: isolate` and lifts every page only to `z-index: 1`, so a fixed
+ * sheet rendered inside the page could never rise above the nav's 1000,
+ * whatever its own z-index said. Both sheets now render into <body> (the same
+ * cure as the first-run welcome modal), inside a layer that carries the page's
+ * classes so their styles still apply. Pinned by
+ * tests/unit/notificationSheetsClearTheFooter.test.ts.
+ */
+function renderAboveTheFooter(sheet: React.ReactElement) {
+  if (typeof document === 'undefined') return sheet;
+  return createPortal(
+    <div className="ca-notif ca-notif--layer arena-workspace">{sheet}</div>,
+    document.body
   );
 }
 

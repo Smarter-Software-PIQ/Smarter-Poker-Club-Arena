@@ -208,6 +208,10 @@ export interface LightningSessionSummaryCardProps {
   poolSessionId: string;
   clusterId: string;
   name?: string | null;
+  /** Render inline inside an outer SpadeConsole without nesting a second console chrome. */
+  inline?: boolean;
+  /** Optional custom handler for Game Lobby / Close (e.g. closing an embedded multi-table tab). */
+  onLobby?: () => void;
 }
 
 /** The summary's body: the numbers, VIEW SESSION and PLAY AGAIN. */
@@ -215,20 +219,28 @@ export function LightningSessionSummaryCard({
   poolSessionId,
   clusterId,
   name = null,
+  inline = false,
+  onLobby,
 }: LightningSessionSummaryCardProps) {
   const { summary, failed } = useLightningSessionSummary(poolSessionId);
   const [viewing, setViewing] = useState(false);
   const share = useShareResult(summary, name);
   const navigate = useNavigate();
   const clubId = useUserStore((state) => state.currentClubId);
-  if (summary && !viewing) {
-    const lobby = () => navigate(clubId ? `/clubs/${clubId}` : '/');
+  const goLobby = () => {
+    if (onLobby) {
+      onLobby();
+      return;
+    }
+    navigate(clubId ? `/clubs/${clubId}` : '/');
+  };
+  if (summary && !viewing && !inline) {
     return (
       <LightningReport
         name={name}
         summary={summary}
-        onClose={lobby}
-        onLobby={lobby}
+        onClose={goLobby}
+        onLobby={goLobby}
         onView={() => setViewing(true)}
         share={share}
       />
@@ -256,7 +268,7 @@ export function LightningSessionSummaryCard({
           aria-pressed={viewing}
           onClick={() => setViewing((v) => !v)}
         >
-          VIEW SESSION
+          View Session
         </button>
         <button type="button" className="lightning-summary__btn" onClick={share.onClick}>
           {share.label}
@@ -264,7 +276,7 @@ export function LightningSessionSummaryCard({
         <button
           type="button"
           className="lightning-summary__btn lightning-summary__btn--primary"
-          onClick={() => navigate(clubId ? `/clubs/${clubId}` : '/')}
+          onClick={goLobby}
         >
           Game Lobby
         </button>

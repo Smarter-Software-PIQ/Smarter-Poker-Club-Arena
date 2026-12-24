@@ -189,7 +189,7 @@ function definitiveCashoutRefusal(
       error.hint === 'promo_winnings_play_through_locked')
   ) {
     return new CashoutRefusedError(
-      'Promo Play Through Is Still Required. Promo Chips Unlock After Four Times Their Original Amount In Fees. Promo Winnings Unlock After Two Times. Your Own Cash And Rakeback Stay Withdrawable.',
+      'This Cashout Includes Locked Promo Chips. Pay Twice The Promo Amount In Fees To Cash Out What You Won, And Four Times To Cash Out The Free Chips. Your Own Chips And Rakeback Can Always Be Cashed Out.',
       code,
       error.hint,
       context
@@ -656,10 +656,10 @@ async function mutateCashout(
           const summary = await readMyPromoPlayThrough(context.clubId);
           assertCashoutCurrent(context);
           refused.message =
-            `This Cashout Was Blocked By Promo Play Through. Current Withdrawable Balance: ${formatWalletChips(summary.cashable)} Chips. ` +
-            `Promo Chips: ${formatWalletChips(summary.fee_remaining)} More Chips In Fees To Reach Four Times. ` +
-            `Promo Winnings: ${formatWalletChips(summary.profit_fee_remaining ?? 0)} More Chips In Fees To Reach Two Times. ` +
-            'The Same Fees Count Toward Both Requirements. Your Own Cash And Rakeback Stay Withdrawable.';
+            `This Cashout Includes Locked Promo Chips. Withdrawable Balance: ${formatWalletChips(summary.cashable)} Chips. ` +
+            `Pay ${formatWalletChips(summary.profit_fee_remaining ?? 0)} More In Fees To Cash Out Your Promo Winnings. ` +
+            `Pay ${formatWalletChips(summary.fee_remaining)} More In Fees To Cash Out Your Free Chips. ` +
+            'Every Fee Counts Toward Both. Your Own Chips And Rakeback Can Always Be Cashed Out.';
         } catch (readError) {
           assertCashoutCurrent(context);
           reportError(readError, 'CashoutService.PromoRefusalDetails');

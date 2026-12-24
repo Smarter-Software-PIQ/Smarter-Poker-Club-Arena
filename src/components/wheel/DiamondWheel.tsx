@@ -584,7 +584,7 @@ export default function DiamondWheel({
                 <radialGradient key={name} id={`${id}-${name}`} cx=".25" cy=".1" r=".9">
                   <stop
                     stopColor={
-                      name === 'upgrade' ? '#ffd700' : name === 'bonus' ? '#45adff' : '#9aa5b3'
+                      name === 'upgrade' ? '#a0e6ff' : name === 'bonus' ? '#45adff' : '#9aa5b3'
                     }
                     stopOpacity={name === 'bonus' || name === 'upgrade' ? 0.75 : 0.35}
                   />

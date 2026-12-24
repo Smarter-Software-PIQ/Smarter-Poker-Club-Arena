@@ -8,6 +8,8 @@
  * horseHandReceiptPointersTally() for /health readers. No card, amount or person id can reach a row.
  */
 import { supabase } from './supabase/client.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
+import { bindToProcessRoot } from './supabase/dataActorContext.js';
 import { reportThrottled } from './errorReporter.js';
 import { horseHandReceiptFailureText } from './HorseHandReceipts.js';
 import {
@@ -37,10 +39,14 @@ export async function writeHorseHandReceiptPointers(
     const rows = horseHandReceiptPointerRows(handId, pointers);
     if (rows.length === 0) return 0;
     tally.handsAttempted += 1;
-    const { error } = await supabase
-      .from(HORSE_HAND_RECEIPT_POINTERS_TABLE)
-      .upsert(rows, { onConflict: 'hand_id,action_ordinal,receipt', ignoreDuplicates: true })
-      .abortSignal(AbortSignal.timeout(HORSE_HAND_RECEIPT_POINTERS_WRITE_TIMEOUT_MS));
+    const { error } = await bindToProcessRoot(() =>
+      runInBackgroundDbLane('horse_hand_receipt_pointers', () =>
+        supabase
+          .from(HORSE_HAND_RECEIPT_POINTERS_TABLE)
+          .upsert(rows, { onConflict: 'hand_id,action_ordinal,receipt', ignoreDuplicates: true })
+          .abortSignal(AbortSignal.timeout(HORSE_HAND_RECEIPT_POINTERS_WRITE_TIMEOUT_MS))
+      )
+    )();
     if (error) throw error;
     tally.rowsWritten += rows.length;
     return rows.length;

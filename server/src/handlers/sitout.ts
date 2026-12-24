@@ -10,6 +10,7 @@ import { sendJSON } from '../http/respond.js';
 import { authenticateRequest } from '../http/auth.js';
 import { readBody } from '../http/body.js';
 import { reportError } from '../services/errorReporter.js';
+import { lightningConsecutiveTimeouts } from '../lightning/LightningConsecutiveTimeouts.js';
 
 export interface SitoutDeps {
   gameServer: {
@@ -104,6 +105,13 @@ export async function handleSitout(
           requestedByClient: true,
         });
       }
+    }
+    if (result.success && !sitOut) {
+      if (anchorTableId) lightningConsecutiveTimeouts.resetSession(tableId);
+      lightningConsecutiveTimeouts.resetPlayer(
+        typeof result.lightningClusterId === 'string' ? result.lightningClusterId : null,
+        userId
+      );
     }
     if (
       result.success &&

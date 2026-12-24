@@ -1842,16 +1842,40 @@ function CashierTradeWorkspace() {
     setAmountModal(null);
     if (payload.new?.role) setMyRole(payload.new.role);
   };
+  const cashierMemberAuthorityChannel =
+    user?.id && clubUuid ? `cashier-member-authority:${user.id}:${clubUuid}` : null;
+  const cashierMemberAuthoritySubRef = useRef<{
+    channelName: string | null;
+    hasSubscribedOnce: boolean;
+    hadRealtimeDisconnect: boolean;
+  }>({ channelName: null, hasSubscribedOnce: false, hadRealtimeDisconnect: false });
+  if (cashierMemberAuthoritySubRef.current.channelName !== cashierMemberAuthorityChannel) {
+    cashierMemberAuthoritySubRef.current = {
+      channelName: cashierMemberAuthorityChannel,
+      hasSubscribedOnce: false,
+      hadRealtimeDisconnect: false,
+    };
+  }
   useMasterBusChannel({
-    channelName: user?.id && clubUuid ? `cashier-member-authority:${user.id}:${clubUuid}` : null,
+    channelName: cashierMemberAuthorityChannel,
     table: 'club_members',
     filter: user?.id ? `user_id=eq.${user.id}` : null,
     event: '*',
     enabled: !!user?.id && !!clubUuid,
     onPayload: refreshAuthority,
     onSubscriptionStatus: (status) => {
+      const subState = cashierMemberAuthoritySubRef.current;
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        subState.hadRealtimeDisconnect = true;
+        return;
+      }
       if (status !== 'SUBSCRIBED' || !clubUuid || !user?.id) return;
-      // Read just the authority after subscribing. Starting a second roster
+      const isInitialCleanSubscribe =
+        !subState.hasSubscribedOnce && !subState.hadRealtimeDisconnect;
+      subState.hasSubscribedOnce = true;
+      subState.hadRealtimeDisconnect = false;
+      if (isInitialCleanSubscribe) return;
+      // Read just the authority after reconnecting. Starting a second roster
       // load here invalidated page one while its continuation was pending.
       const owningView = transferView.current;
       void (async () => {

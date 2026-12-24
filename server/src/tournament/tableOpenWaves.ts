@@ -93,6 +93,8 @@ export const TABLE_OPEN_SLOT_HORIZON_MS = 30_000;
 export const FIRST_DEAL_WAVE_SIZE = 25;
 /** Gap between first-deal waves. */
 export const FIRST_DEAL_WAVE_GAP_MS = 1500;
+/** Deterministic per-slot micro-stagger inside each first-deal wave (0..1,200ms across 25 slots). */
+export const FIRST_DEAL_MICRO_STAGGER_STEP_MS = 50;
 /** Waves never exceed this: the whole field deals within (MAX - 1) * GAP. */
 export const FIRST_DEAL_MAX_WAVES = 20;
 /** The longest first-deal spread the waves can produce. */
@@ -313,12 +315,16 @@ export class TableOpenGate {
  * pushing the table to a later wave.
  */
 export class FirstDealWaves {
-  private readonly ledger = new Map<number, { next: number; at: Map<string, number> }>();
+  private readonly ledger = new Map<
+    number,
+    { next: number; at: Map<string, number>; slot: Map<string, number> }
+  >();
 
   constructor(
     private readonly waveSize = FIRST_DEAL_WAVE_SIZE,
     private readonly gapMs = FIRST_DEAL_WAVE_GAP_MS,
-    private readonly maxWaves = FIRST_DEAL_MAX_WAVES
+    private readonly maxWaves = FIRST_DEAL_MAX_WAVES,
+    private readonly microStaggerStepMs = 0
   ) {}
 
   /**
@@ -333,20 +339,47 @@ export class FirstDealWaves {
     }
     let entry = this.ledger.get(startMs);
     if (!entry) {
-      entry = { next: 0, at: new Map() };
+      entry = { next: 0, at: new Map(), slot: new Map() };
       this.ledger.set(startMs, entry);
     }
     for (const tableId of orderTablesForWaves(tableIds)) {
       let at = entry.at.get(tableId);
       if (at === undefined) {
-        const wave = Math.min(this.maxWaves - 1, Math.floor(entry.next / this.waveSize));
-        at = startMs + wave * this.gapMs;
+        const slotIndex = entry.next;
+        const wave = Math.min(this.maxWaves - 1, Math.floor(slotIndex / this.waveSize));
+        const slotInWave = slotIndex % this.waveSize;
+        const microStaggerMs =
+          this.microStaggerStepMs > 0 && slotInWave > 0
+            ? Math.min(
+                Math.max(0, this.gapMs - this.microStaggerStepMs),
+                slotInWave * this.microStaggerStepMs
+              )
+            : 0;
+        at = startMs + wave * this.gapMs + microStaggerMs;
         entry.at.set(tableId, at);
+        entry.slot.set(tableId, slotIndex);
         entry.next++;
       }
       out.set(tableId, at);
     }
     return out;
+  }
+
+  /**
+   * Deterministic per-slot Hand-1 micro-stagger (`0..1,200 ms` across 25 slots in a wave,
+   * `0 ms` for `slotInWave === 0` so single-table launches deal at exact `startMs`).
+   */
+  microStaggerFor(
+    startMs: number,
+    tableId: string,
+    stepMs = FIRST_DEAL_MICRO_STAGGER_STEP_MS
+  ): number {
+    if (!(stepMs > 0) || !Number.isFinite(startMs)) return 0;
+    const slotIndex = this.ledger.get(startMs)?.slot.get(tableId);
+    if (slotIndex === undefined) return 0;
+    const slotInWave = slotIndex % this.waveSize;
+    if (slotInWave <= 0) return 0;
+    return Math.min(Math.max(0, this.gapMs - stepMs), slotInWave * stepMs);
   }
 }
 
