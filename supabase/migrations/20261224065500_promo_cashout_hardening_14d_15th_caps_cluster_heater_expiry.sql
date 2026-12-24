@@ -968,6 +968,16 @@ GRANT EXECUTE ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) TO service_r
 REVOKE ALL ON FUNCTION public.fn_ca_promo_cashout_requests_trigger() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_cashout_requests_trigger() TO service_role;
 
+-- Explicit PUBLIC/anon revokes on redefined authenticated RPCs.
+REVOKE ALL ON FUNCTION public.fn_ca_my_cashout_timeline(uuid, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_ca_my_cashout_timeline(uuid, integer) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.fn_cashier_player_cashout_verification(uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_cashier_player_cashout_verification(uuid, uuid) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.atomic_table_buyin(uuid, uuid, integer, numeric, boolean, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.atomic_table_buyin(uuid, uuid, integer, numeric, boolean, uuid, uuid) TO authenticated, service_role;
+
 -- @probe-exempt: public.fn_ca_promo_cashout_requests_trigger trigger function cannot be invoked directly outside a row trigger context
 
 -- 12. Pre-commit execution probes (rolled back via subtransaction sentinel).
