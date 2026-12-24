@@ -150,6 +150,30 @@ describe('the records PR is computed from the live rows', () => {
     ).toEqual([]);
   });
 
+  it('a doc rewritten to off gains the Off status line once; a doc rewritten to on gains none', () => {
+    const off = snapshotFromRows(
+      [
+        {
+          option: 'holdemValueAndCallsArePriced',
+          state: 'off',
+          audit_id: 201,
+          changed_at: '2026-11-25T00:00:00Z',
+        },
+      ],
+      '2026-11-25T00:01:00Z'
+    );
+    const [c] = buildRecordsChange({
+      snapshot: off,
+      docs: { holdemValueAndCallsArePriced: PLAIN_ON_DOC },
+    }).docChanges;
+    expect(c.text.match(/^- Off status: needs a test\. Switched off/gm)).toHaveLength(1);
+    const [on] = buildRecordsChange({
+      snapshot,
+      docs: { cashDefenceTrimColdCalls: TRIM_DOC },
+    }).docChanges;
+    expect(on.text).not.toContain('- Off status:');
+  });
+
   it('keeps the literal Evidence MET / Evidence NOT MET phrase the scoreboard parses', () => {
     const on = rewriteAuthorityDocState(V2_DOC, 'on', { auditId: 200, changedAt: null });
     expect(on).toContain(
@@ -330,6 +354,16 @@ function mockDeps(opts: { refusal?: string | null } = {}) {
   return {
     deps: {
       queryDb,
+      // check 13 runs the snapshot readers on a real tree; here they are stated as run and green
+      runSnapshotReaders: vi.fn(async () => ({
+        ran: true,
+        commit: 'f'.repeat(40),
+        files: ['server/src/x.law.test.ts'],
+        total: 1,
+        passed: 1,
+        failed: [],
+        durationMs: 1,
+      })),
       fetchHealth: vi.fn(async () => ({
         status: 'ok',
         liveness: 'ok',

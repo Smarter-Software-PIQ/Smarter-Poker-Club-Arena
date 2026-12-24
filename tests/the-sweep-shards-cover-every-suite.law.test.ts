@@ -49,6 +49,7 @@ const SWEEP = [
   'tests/e2e/diamond-arena-route.spec.ts',
   'tests/e2e/an-old-bookmark-lands-somewhere-true.spec.ts',
   'tests/e2e/production-csp-violations.spec.ts',
+  'tests/e2e/live-hand-and-high-dpi-hardening.spec.ts',
   'tests/e2e/routes',
 ];
 

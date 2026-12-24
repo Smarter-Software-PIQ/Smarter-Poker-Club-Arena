@@ -116,6 +116,40 @@ it('requires a new signup, a verified phone, a verified email, an own device and
   expect(receipts).toContain('device_hash text PRIMARY KEY');
 });
 
+it('is a player only promo: no agent, staff or owner account earns it or is offered it', () => {
+  /* Owner, 2026-12-22: "AGENTS DO NOT RECIVE THE 10 CHIP BONUS FOR REFERRING
+     AND SIGNING UP PLAYERS, THAT IS A PLAYER ONLY PROMO." */
+  const verdict = latest('smarter_private.midway_referral_verdict');
+  const rule =
+    "ELSIF NOT smarter_private.midway_referral_is_player(a.inviter_id) THEN reason := 'players_only';";
+  expect(verdict).toContain(rule);
+  expect(verdict.indexOf(rule)).toBeLessThan(verdict.indexOf("'waiting_phone'"));
+  const player = latest('smarter_private.midway_referral_is_player');
+  expect(player).toContain("COALESCE(m.role, 'player') <> 'player'");
+  expect(player).toContain('u.owner_id = p_user_id');
+  expect(latest('public.fn_ca_promo_referral_status')).toMatch(
+    /IF NOT smarter_private\.midway_referral_is_player\(v_actor\) THEN RETURN jsonb_build_object\('offered', false/
+  );
+});
+
+it('never pays for a friend an agent signed up, even after the agent is a player again', () => {
+  /* Owner, 2026-12-23: "make sure they do not get 10 chips when referring a
+     player as there downline". The role is read as it was when the friend
+     signed up and joined, from the append-only history, not only as it is now. */
+  const verdict = latest('smarter_private.midway_referral_verdict');
+  const rule =
+    'ELSIF NOT smarter_private.midway_referral_was_player(a.inviter_id, a.claimed_at) ' +
+    "OR NOT smarter_private.midway_referral_was_player(a.inviter_id, a.joined_at) THEN reason := 'players_only';";
+  expect(verdict).toContain(rule);
+  expect(verdict.indexOf(rule)).toBeLessThan(verdict.indexOf("'waiting_phone'"));
+  const was = latest('smarter_private.midway_referral_was_player');
+  expect(was).toContain('public.accounting_agreement_history');
+  expect(was).toContain("COALESCE(then_was.terms ->> 'role', 'player') <> 'player'");
+  expect(readFileSync('scripts/ci/test-midway-referral-verdict.py', 'utf8')).toContain(
+    '_an_agents_invite_never_pays_the_ten_chip_reward.sql'
+  );
+});
+
 it('stops at the switch, the wallet, the weekly budget and the monthly limit', () => {
   const closed = latest('smarter_private.midway_referral_closed');
   for (const stop of ['paused', 'wallet', 'weekly_budget', 'monthly_limit'])

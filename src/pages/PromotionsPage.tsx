@@ -20,7 +20,6 @@ import { ThrowableImage } from '../components/table/ThrowableImage';
 import ReferralModal from '../components/social/ReferralModal';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
-import { promotionService } from '../services/PromotionService';
 import './PromotionsPage.css';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { resolveClubUUID } from '../utils/clubIdResolver';
@@ -96,15 +95,13 @@ function PromotionsAccount({
   const [view, setView] = usePlayerPreference<PromoView>('PromotionsPage:view', 'all');
   const filter: 'all' | 'active' | 'upcoming' = view === 'micro' ? 'all' : view;
   const [showReferral, setShowReferral] = useState(false);
-  /* The count boxes total everything on the page, not only the club's own
-     offer rows: the rewards this player can take now are Active, the free
-     events still to start are Upcoming. */
-  const [memberOffers, setMemberOffers] = useState({ ready: 0, events: 0 });
+  /* Each pill counts the cards its view shows, plus the club's announced events. */
+  const [memberOffers, setMemberOffers] = useState({ active: 0, upcoming: 0, micro: 0 });
   const [guide, setGuide] = useState<InstallPlatform>();
   useEffect(() => setGuide(undefined), [location.key]);
   const [visiblePromoCards, setVisiblePromoCards] = useState(new Set<number>());
-  const [claimedIds, setClaimedIds] = useState<Set<string>>(new Set());
-  const [claimingId, setClaimingId] = useState<string | null>(null);
+  /* A press anywhere on an offer opens it (Dan, 2026-12-22). */
+  const [openPromo, setOpenPromo] = useState<string | null>(null);
   const loadPromotionsRef = useRef(async () => {});
   const isMounted = useIsMounted();
   const accountEpoch = accountScope.current.epoch;
@@ -207,44 +204,6 @@ function PromotionsAccount({
       : clubId && referralCode
         ? `${publicOrigin()}/hub/club-arena/invite/${clubId}?ref=${referralCode}`
         : '';
-
-  // Load the user's existing claims so cards show Claimed vs claimable.
-  useEffect(() => {
-    if (!user?.id) return;
-    (async () => {
-      try {
-        const claims = await promotionService.getUserClaims(user.id);
-        if (!ownsAccount()) return;
-        setClaimedIds(new Set(claims.map((c: any) => c.promotionId).filter(Boolean)));
-      } catch (e) {
-        reportError(e, 'PromotionsPage.loadClaims');
-      }
-    })();
-  }, [user?.id, isMounted]);
-
-  const handleClaimPromo = async (promoId: string) => {
-    if (!user?.id || claimingId || claimedIds.has(promoId)) return;
-    setClaimingId(promoId);
-    try {
-      await promotionService.claimPromotion(promoId, user.id);
-      if (!ownsAccount()) return;
-      setClaimedIds((prev) => new Set(prev).add(promoId));
-      /* NO BALANCE_UPDATED HERE, AND THE MESSAGE SAYS WHAT HAPPENED.
-         Claiming records a `promotion_claims` row; it credits no wallet. Only
-         the deposit-match path calls `add_to_promo_wallet`, and that path
-         filters on a promotion type the table's own check constraint forbids
-         (`promotions_type_check` allows leaderboard, rake_race, milestone,
-         mystery, high_hand), so it can never match. Emitting BALANCE_UPDATED
-         made every surface re-read a balance that had not moved, and
-         "Promotion claimed!" beside it read as "you have been paid". */
-      toast.success('Promotion Claimed. Your Reward Is Recorded Against This Offer.');
-    } catch (err: any) {
-      if (ownsAccount()) toast.error(err?.message || 'Failed to claim promotion');
-      reportError(err, 'PromotionsPage.claim');
-    } finally {
-      if (ownsAccount()) setClaimingId(null);
-    }
-  };
 
   // Safety timeout: prevent infinite skeleton if auth/Supabase hangs
   useEffect(() => {
@@ -488,10 +447,14 @@ function PromotionsAccount({
       <div className="promo-view-pills" role="group" aria-label="Offer View">
         {(
           [
-            ['active', 'Active', countFor('active') + memberOffers.ready],
-            ['upcoming', 'Upcoming', countFor('upcoming') + memberOffers.events],
-            ['micro', 'Micro Tasks', 0],
-            ['all', 'All Offers', promotions.length + memberOffers.ready + memberOffers.events],
+            ['active', 'Active', countFor('active') + memberOffers.active],
+            ['upcoming', 'Upcoming', countFor('upcoming') + memberOffers.upcoming],
+            ['micro', 'Micro Tasks', memberOffers.micro],
+            [
+              'all',
+              'All Offers',
+              promotions.length + memberOffers.active + memberOffers.upcoming + memberOffers.micro,
+            ],
           ] as const
         ).map(([key, label, total]) => (
           <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
@@ -502,13 +465,19 @@ function PromotionsAccount({
       </div>
       <div className="arena-switch arena-ops-keys arena-ops-primary">
         <button type="button" onClick={() => navigate(withClubContext('/bonuses', clubId))}>
-          Daily Bonus
+          Daily Check-In
         </button>
         <button type="button" aria-haspopup="dialog" onClick={() => setShowReferral(true)}>
           Invite Friends
         </button>
       </div>
 
+      {!user?.id && view === 'micro' && (
+        <section className="arena-case arena-ops-case club-offers-list" aria-label="Micro Tasks">
+          <h2 className="arena-section-title">Micro Tasks</h2>
+          <ArenaState tone="empty" title="Sign In To See Micro Tasks" />
+        </section>
+      )}
       {user?.id && offerClub?.scope === inviteScope && (
         <ClubPromotions
           key={inviteScope}
@@ -520,6 +489,8 @@ function PromotionsAccount({
           onTournament={(id) => navigate(withClubContext('/tournaments/' + id, offerClub.id))}
           onSummary={setMemberOffers}
           view={view}
+          onView={setView}
+          playerNumber={profileOwner === user.id ? playerNumber : null}
         />
       )}
       {user?.id && canWatchTutorial(location.pathname) && (
@@ -538,7 +509,10 @@ function PromotionsAccount({
         </>
       )}
 
-      {view !== 'micro' && (
+      {/* Announced events only. An offer a player claims is a promo engine
+          campaign above, which pays: the Claim that stood here recorded a row
+          and moved no chips. An empty list says nothing under a full page. */}
+      {view !== 'micro' && (loading || loadError || promotions.length > 0) && (
         <section className="arena-case arena-ops-case" aria-label="Club Offers">
           <h2 className="arena-section-title">
             Club Offers
@@ -584,8 +558,6 @@ function PromotionsAccount({
                 const running = new Date(promo.end_date) > now && new Date(promo.start_date) <= now;
                 const endingSoon =
                   running && new Date(promo.end_date).getTime() - now.getTime() < 86400000;
-                const claimed = claimedIds.has(promo.id);
-                const claiming = claimingId === promo.id;
                 return (
                   /* One chrome row: the render beside the words, the figures on
                    one line, Claim a chrome key at the end. The stagger still
@@ -595,6 +567,13 @@ function PromotionsAccount({
                     className={`promo-row arena-ledger-row${visiblePromoCards.has(index) ? ' promo-row--shown' : ''}`}
                     data-type={promo.type}
                   >
+                    <button
+                      type="button"
+                      className="promo-row__open"
+                      aria-expanded={openPromo === promo.id}
+                      aria-label={`${promo.title} Details`}
+                      onClick={() => setOpenPromo(openPromo === promo.id ? null : promo.id)}
+                    />
                     <span className="promo-row__render" aria-hidden="true">
                       <ThrowableImage
                         throwableId={getTypeRender(promo.type)}
@@ -618,7 +597,7 @@ function PromotionsAccount({
                         {promo.prize_pool != null && promo.prize_pool > 0 && (
                           <span className="promo-row__fact">
                             <span className="promo-row__label">Prize</span>
-                            <span className="promo-row__figure" data-tone="gold">
+                            <span className="promo-row__figure" data-tone="blue">
                               {compactChips(promo.prize_pool)}
                             </span>
                           </span>
@@ -628,13 +607,25 @@ function PromotionsAccount({
                             <span className="promo-row__label">Left</span>
                             <span
                               className="promo-row__figure"
-                              data-tone={endingSoon ? 'red' : 'gold'}
+                              data-tone={endingSoon ? 'red' : 'blue'}
                             >
                               {getTimeRemaining(promo.end_date)}
                             </span>
                           </span>
                         )}
                       </span>
+                      {openPromo === promo.id && (
+                        <span className="promo-row__details">
+                          <span>
+                            {running
+                              ? 'Running Now'
+                              : new Date(promo.start_date) > now
+                                ? `Starts ${formatDate(promo.start_date)}`
+                                : `Ended ${formatDate(promo.end_date)}`}
+                          </span>
+                          <span>{promo.requirements || 'Open To Every Member Of This Club.'}</span>
+                        </span>
+                      )}
                       {/* Leaderboard promotions carry their standings in the same row. */}
                       {promo.type === 'leaderboard' && (
                         <span className="promo-row__board">
@@ -648,25 +639,6 @@ function PromotionsAccount({
                         </span>
                       )}
                     </span>
-                    {/* Claim: active, non-leaderboard promos (leaderboard payouts are
-                      ranked, not manually claimed). */}
-                    {promo.type !== 'leaderboard' &&
-                      running &&
-                      (claimed ? (
-                        <span className="promo-row__claimed">Claimed</span>
-                      ) : (
-                        <span className="arena-switch promo-row__action">
-                          <button
-                            type="button"
-                            className={claiming ? 'promo-word--busy' : undefined}
-                            disabled={claiming}
-                            aria-busy={claiming || undefined}
-                            onClick={() => handleClaimPromo(promo.id)}
-                          >
-                            {claiming ? 'Claiming' : 'Claim'}
-                          </button>
-                        </span>
-                      ))}
                   </li>
                 );
               })}

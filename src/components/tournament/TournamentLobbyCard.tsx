@@ -47,7 +47,7 @@ import {
  * lobby tab.
  */
 
-import { useState, useEffect, useRef, memo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, memo } from 'react';
 import { gameInviteText, shareLink, tournamentShareUrl } from '../../lib/share';
 import { usePrivateGameInviteLauncher } from '../../hooks/usePrivateGameInviteLauncher';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
@@ -62,6 +62,7 @@ import { tournamentSeatNavigationOptions } from '../../utils/tournamentEntryNavi
 import { useAppNavigate } from '../../context/InTabLobbyContext';
 import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
+import { useEntryFreeze } from '../../hooks/useEntryFreeze';
 import styles from './TournamentLobbyCard.module.css';
 import { reportError } from '../../utils/errorReporter';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
@@ -286,6 +287,8 @@ function TournamentLobbyCardInner({
   user,
 }: TournamentLobbyCardProps & { user: ReturnType<typeof useAuthUser>['user'] }) {
   const navigate = useAppNavigate();
+  /** "Opens In 2:05" while the database refuses new entries (BUG-8D358E96). */
+  const { label: entryHeld } = useEntryFreeze();
   /* Invite To Game on a Spin or Heads Up still taking seats holds the
      friend's seat (2026-11-22, usePrivateGameInviteLauncher). */
   const privateInvite = usePrivateGameInviteLauncher();
@@ -312,7 +315,9 @@ function TournamentLobbyCardInner({
    *  other. */
   const [msToStart, setMsToStart] = useState<number | null>(null);
   const [lateRegCountdown, setLateRegCountdown] = useState<string>('');
-  const [lateRegActive, setLateRegActive] = useState(false);
+  const [lateRegActive, setLateRegActive] = useState(
+    () => tournament.status === 'running' && tournamentEntryWindowOpen(tournament, Date.now())
+  );
   const [mounted, setMounted] = useState(false);
   const [inviteFeedback, setInviteFeedback] = useState<'idle' | 'copied' | 'shared'>('idle');
   const [inviteFallbackUrl, setInviteFallbackUrl] = useState('');
@@ -428,12 +433,19 @@ function TournamentLobbyCardInner({
     ...tournament,
     late_reg_mins: tournament.late_reg_mins ?? tournament.lateRegMins,
   });
+  const entryOpenNow = (nowMs: number) =>
+    tournamentEntryWindowOpen(
+      { ...tournament, late_reg_mins: tournament.late_reg_mins ?? tournament.lateRegMins },
+      nowMs
+    );
   const lateRegLevels = entryWindow.mode === 'levels' ? entryWindow.cap : 0;
   const lateRegMinutes = entryWindow.mode === 'minutes' ? entryWindow.minutes : 0;
   const hasLateReg =
     tournament.add_on_available === true || lateRegLevels > 0 || lateRegMinutes > 0;
 
-  useEffect(() => {
+  // Before paint: when an event starts, its card must not offer Watch for a
+  // frame in the place Late Register is about to be.
+  useLayoutEffect(() => {
     if (tournament.status === 'running' && hasLateReg) {
       updateLateRegCountdown();
       // The countdown shows seconds, so it ticks every second for every event.
@@ -554,6 +566,15 @@ function TournamentLobbyCardInner({
       // Open with nothing to count: the entry levels are over and the engine
       // is finishing hands before the add-on minute opens.
       setLateRegCountdown(active ? 'Add-On Starting' : 'Closed');
+      return;
+    }
+    /* WHICHEVER DEADLINE PASSES FIRST CLOSES ENTRY, on the server and here. An
+       event with both a level cap and a clock fell through to the level count
+       once its clock had run out, and offered Late Register that could only be
+       refused. */
+    if (lateRegLevels > 0 && !entryOpenNow(nowMs)) {
+      setLateRegActive(false);
+      setLateRegCountdown('Closed');
       return;
     }
     const next = lateRegState({
@@ -897,9 +918,9 @@ function TournamentLobbyCardInner({
           ? 'Entry Status Unavailable'
           : isFull
             ? 'Tournament Full'
-            : `Register (${tournament.buyInLabel ?? money(tournament.buyIn)})`,
-      ink: isFull || !entryDetailsKnown ? 'muted' : 'white',
-      disabled: registering || isFull,
+            : (entryHeld ?? `Register (${tournament.buyInLabel ?? money(tournament.buyIn)})`),
+      ink: isFull || !entryDetailsKnown || entryHeld ? 'muted' : 'white',
+      disabled: registering || isFull || entryHeld !== undefined,
       onClick: (e) => {
         e.stopPropagation();
         handleRegister();
@@ -938,6 +959,32 @@ function TournamentLobbyCardInner({
         else navigate('/tournaments/' + tournament.id);
       },
     };
+  } else if (
+    tournament.status === 'running' &&
+    lateRegActive &&
+    !isRegistered &&
+    !isSeatFirstCard &&
+    (regCheckFailed || (!isFull && entryDetailsKnown))
+  ) {
+    /* LATE REGISTRATION IS A REGISTRATION DOOR, NOT A SPECTATOR LINK.
+       Previously this fell through to the generic `running` branch below, so a
+       card wearing a gold "Late Reg" pill offered Watch (?watch=1 -> /table/:id)
+       instead of Late Register, stranding the player on a spectator felt. */
+    if (regCheckFailed) {
+      primary = { label: 'Entry Status Unavailable', ink: 'muted', disabled: true };
+    } else {
+      primary = {
+        label: registering
+          ? 'Registering...'
+          : (entryHeld ?? `Late Register (${tournament.buyInLabel ?? money(tournament.buyIn)})`),
+        ink: entryHeld ? 'muted' : 'white',
+        disabled: registering || entryHeld !== undefined,
+        onClick: (e) => {
+          e.stopPropagation();
+          handleRegister();
+        },
+      };
+    }
   } else if (tournament.status === 'running') {
     /* Dan 2026-08-25 (binding): "when I click on a tournament that's
        RUNNING I should be able to click a button and watch."

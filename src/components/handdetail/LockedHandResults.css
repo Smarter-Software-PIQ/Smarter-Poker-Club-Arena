@@ -1,0 +1,32 @@
+/* The results table of an old hand. Three columns that hold at 320px. The phone rule for
+   every table makes it a scrolling block, which would stop short of the panel's edge. */
+table.hdv-locked {
+  display: table !important;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.hdv-locked th,
+.hdv-locked td {
+  padding: 7px 10px;
+  text-align: right;
+  font-weight: 600;
+  color: #f3f9ff;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.hdv-locked th:first-child {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.hdv-locked thead th {
+  border-top: 0;
+  font-size: 0.75rem;
+  color: #b4cbe0;
+}
+.hdv-locked tr[data-you] {
+  background: rgba(116, 223, 255, 0.12);
+}
+.hdv-locked td[data-loss] {
+  color: #ff9d9d;
+}

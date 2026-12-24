@@ -4,6 +4,10 @@
 
 Built 2026-12-22 by PLO lead-24 worker aof24 (branch `agent/plo-lead24/aof-priced`) from leak 7 of the lane's tournament preflop audit (`trnpre24/REPORT.md`), under the owner's orders of 2026-12-17 (root causes, not patches) and the standing rulings: no blanket rule, identity never selects a strategy, a stack of 20 big blinds or more calls an all-in under 3.
 
+## Off Status
+
+- Off status: owner hold. Owner hold: All-In-Or-Fold widening: held off-only in the engine and in the database until the owner lifts it by name. Its one grade (aof24/RUN-GRADE.sh) reads recorded hands and lifts nothing.
+
 ## Why
 
 Measured on every All-In-Or-Fold hand on file: 90,125 hands, 720,118 decisions, 18 full daily Free Buys of Dec 4-21 (lane `aof24/STEP1.md`). Values are big blinds of prize chips, with every Horse's real cards and the answers players really give; they match 118,000 really played all-ins within 0.14.

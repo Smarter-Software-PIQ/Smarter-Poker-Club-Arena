@@ -1,4 +1,5 @@
 import { tournamentAddOnEntryBoundaryPassed } from '../utils/tournamentAddOnBoundary';
+import { ADD_ON_BREAK_MS, addOnBreakMs } from '../../server/src/tournament/addOnBreakLength';
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { subscribeTournamentStandings } from '../services/tournamentStandingsUpdates';
@@ -9,6 +10,8 @@ import { ownTurnActive, whenActionLaneClear } from '../lib/actionLane';
 export interface TournamentAddOnBreak {
   phase: 'last_hand' | 'counting_down';
   endsAtMs: number | null;
+  /** This break's own length once it is counting (60 or 90), else null. */
+  totalSeconds: number | null;
   cost: number;
   chips: number;
 }
@@ -93,7 +96,7 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
         const { data: row, error } = await supabase
           .from('tournaments')
           .select(
-            'current_level, late_reg_levels, rebuy_levels, late_reg_mins, started_at, status, add_on_available, addon_from_start, addon_period_triggered, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, addon_cost, addon_chips, buy_in_amount, starting_chips'
+            'current_level, late_reg_levels, rebuy_levels, late_reg_mins, started_at, status, add_on_available, addon_from_start, addon_period_triggered, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, addon_cost, addon_chips, buy_in_amount, buy_in_fee, starting_chips'
           )
           .eq('id', currentTournamentId)
           .maybeSingle();
@@ -150,7 +153,7 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
           cost > 0 &&
           Number.isFinite(chips) &&
           chips > 0 &&
-          !(row.addon_from_start === true && end - start > 60_000);
+          !(row.addon_from_start === true && end - start > ADD_ON_BREAK_MS);
         const paint = () => {
           if (!active) return;
           const now = serverNow();
@@ -166,6 +169,7 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
               tournamentId: currentTournamentId,
               phase: 'last_hand',
               endsAtMs: null,
+              totalSeconds: null,
               cost,
               chips,
             });
@@ -176,7 +180,8 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
             setShown(null);
             return;
           }
-          const noticeStarts = Math.max(start, end - 60_000);
+          // A window opened inside a longer hold is still only a break at its end.
+          const noticeStarts = Math.max(start, end - addOnBreakMs(row));
           if (now < noticeStarts) {
             liveCountdown = false;
             setShown(null);
@@ -188,6 +193,7 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
             tournamentId: currentTournamentId,
             phase: 'counting_down',
             endsAtMs: end,
+            totalSeconds: Math.round((end - noticeStarts) / 1000),
             cost,
             chips,
           });

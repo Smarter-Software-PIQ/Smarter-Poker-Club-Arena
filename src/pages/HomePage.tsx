@@ -17,6 +17,7 @@ import {
   useRef,
   useCallback,
   Suspense,
+  lazy,
   Component,
   useMemo,
   type ReactNode,
@@ -72,9 +73,6 @@ import { titleCase } from '../utils/titleCase';
 import { leaveClubWarning } from '../utils/leaveClubWarning';
 import { reportError } from '../utils/errorReporter';
 import PendingInviteForward from '../components/home/PendingInviteForward';
-import { LightningPrimeTimeBanner } from '../components/lobby/LightningPrimeTimeBanner';
-import { resolveLightningClubUuid } from '../lightning/lightningPrimeTime';
-import { lightningJoinRoute } from '../lightning/lightningLobby';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 
 // Lazy-load heavy components to reduce initial bundle
@@ -82,6 +80,11 @@ const CreateClubModal = lazyWithRetry(() => import('../components/modals/CreateC
 const JoinClubModal = lazyWithRetry(() => import('../components/modals/JoinClubModal'));
 const DailyBonusEntry = lazyWithRetry(() => import('../components/daily-bonus/DailyBonusEntry'));
 const FindPlayerModal = lazyWithRetry(() => import('../components/modals/FindPlayerModal'));
+/* The VIP card at the end of the free week. Optional: a chunk that will not load shows nothing,
+   and never costs the lobby a reload. */
+const VipWeekOffer = lazy(() =>
+  import('../components/vip/VipWeekOffer').catch(() => ({ default: () => null }))
+);
 
 const SWR_CACHE_TTL = 60 * 60 * 1000; // 1 hour — skip stale cache from old sessions
 
@@ -1533,21 +1536,6 @@ function HomePageInner() {
           }}
         />
 
-        {/* Wave 2+3 Lightning Prime Time compact home pill: probes all user club UUIDs. */}
-        {(() => {
-          const lightningClubIds = displayClubs
-            .map((c) => resolveLightningClubUuid(c.id))
-            .filter((id): id is string => id !== null);
-          return lightningClubIds.length > 0 ? (
-            <LightningPrimeTimeBanner
-              compact
-              clubId={lightningClubIds[0]}
-              clubIds={lightningClubIds}
-              onJoin={(gameId) => navigate(lightningJoinRoute(gameId))}
-            />
-          ) : null;
-        })()}
-
         {/* ═══════════════════════════════════════════════════════════════════════
                     CLUB CAROUSEL — Swipeable: [User Clubs ← SHARK CLUB (center) → User Clubs]
                 ═══════════════════════════════════════════════════════════════════════ */}
@@ -1772,6 +1760,9 @@ export default function HomePage() {
     <HomePageErrorBoundary>
       <PendingInviteForward />
       <HomePageInner />
+      <Suspense fallback={null}>
+        <VipWeekOffer />
+      </Suspense>
     </HomePageErrorBoundary>
   );
 }

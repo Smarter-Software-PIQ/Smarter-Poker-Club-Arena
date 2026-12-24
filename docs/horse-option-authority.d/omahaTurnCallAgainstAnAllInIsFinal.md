@@ -42,3 +42,7 @@ Reading: the option does exactly what it says (scope and speed hold), but where 
 ## Replay
 
 - Replay: NOT RUN (no placed audited PLO4/PLO5 decision set was found on the grading machine for server/scripts/audited-decision-replay.ts --row; the lane grade below is the memory-ON real-node replay of the grade slice, valued at showdown with the actual cards)
+
+## Off Status
+
+- Off status: dead. Its one grade failed: all 5 valued added calls lost, 30.1 +/- 9.9 bb each.

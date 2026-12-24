@@ -1,0 +1,423 @@
+#!/usr/bin/env node
+/**
+ * One shared answer to "how are my pull requests, and what is live?" (2026-12-24)
+ *
+ * Every agent on this Mac signs in to GitHub as the same account, and that
+ * account gets 5,000 requests an hour for all of them together. On December 24
+ * it ran out: the calls were loops asking about the SAME few pull requests, one
+ * pull request and one field at a time, from several chats at once. When it runs
+ * out nobody can push, merge or read a log.
+ *
+ * This asks once for everybody. The first agent to ask after three minutes
+ * refreshes the feed (one GraphQL query for every open pull request, one read
+ * of main's runs, one read of the live client); everyone else reads the file it
+ * left. Forty agents asking cost the same as one. It starts nothing in the
+ * background (CLAUDE.md 10.85): no question, no request.
+ *
+ *   node scripts/gh-status.mjs                  main, live client, allowance
+ *   node scripts/gh-status.mjs pr 14269 14270   those pull requests, one line each
+ *   node scripts/gh-status.mjs pr 14269 --failing   and the names of its red checks
+ *   node scripts/gh-status.mjs pr 14269 --wait 10   until it settles, up to 10 minutes
+ *   add --json for the data
+ *
+ * exit 0 answered; 1 a named pull request has a red check; 3 could not tell
+ * (CLAUDE.md 10.86). An answer read before a failed refresh is still printed,
+ * with its age and the words COULD NOT REFRESH.
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const FRESH_MS = 180_000;
+const LOCK_STALE_MS = 90_000;
+const OWNER = 'Smarter-Software-PIQ';
+const NAME = 'Smarter-Poker-Club-Arena';
+const LIVE = 'https://smarter.poker/hub/club-arena/build-info.json';
+const RED = new Set([
+  'FAILURE',
+  'ERROR',
+  'TIMED_OUT',
+  'CANCELLED',
+  'ACTION_REQUIRED',
+  'STARTUP_FAILURE',
+]);
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** Open pull requests nobody has touched for longer are read only when named. */
+const RECENT_MS = 3 * 86_400_000;
+/** The runs on main that agents ask about. */
+export const MAIN_WORKFLOWS = {
+  CI: 'ci.yml',
+  'Publish Club Arena': 'publish-club-arena.yml',
+  'Post-Deploy E2E': 'post-deploy-e2e.yml',
+};
+
+const PR_FIELDS = `number title state isDraft mergeable headRefName headRefOid updatedAt autoMergeRequest{enabledAt} mergeCommit{oid}
+  commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){totalCount
+    checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}`;
+const PR_QUERY = `query($owner:String!,$name:String!,$after:String){
+  rateLimit{cost remaining resetAt}
+  repository(owner:$owner,name:$name){
+    pullRequests(states:OPEN,first:50,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){
+      pageInfo{hasNextPage endCursor}
+      nodes{${PR_FIELDS}}}}}`;
+const ONE_QUERY = `query($owner:String!,$name:String!,$number:Int!){
+  repository(owner:$owner,name:$name){pullRequest(number:$number){${PR_FIELDS}}}}`;
+
+/** gh signs in as itself on the Mac; a cloud session only has the ambient token. */
+function ghEnv() {
+  const own = { ...process.env };
+  delete own.GH_TOKEN;
+  delete own.GITHUB_TOKEN;
+  try {
+    execFileSync('gh', ['auth', 'token'], { env: own, stdio: 'ignore', timeout: 5000 });
+    return own;
+  } catch {
+    return process.env;
+  }
+}
+
+function github() {
+  const env = ghEnv();
+  const gh = (args) =>
+    JSON.parse(
+      execFileSync('gh', ['api', ...args], {
+        env,
+        encoding: 'utf8',
+        timeout: 30_000,
+        maxBuffer: 32_000_000,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+    );
+  const graphql = (query, variables) => {
+    const args = ['graphql', '-f', `query=${query}`];
+    for (const [key, value] of Object.entries(variables))
+      if (value !== null && value !== undefined)
+        args.push(typeof value === 'number' ? '-F' : '-f', `${key}=${value}`);
+    return gh(args).data;
+  };
+  return {
+    openPrs: (after) => graphql(PR_QUERY, { owner: OWNER, name: NAME, after }),
+    lastRun: (workflow) =>
+      gh([`repos/${OWNER}/${NAME}/actions/workflows/${workflow}/runs?branch=main&per_page=1`])
+        .workflow_runs[0],
+    live: async () =>
+      (await (await fetch(LIVE, { signal: AbortSignal.timeout(10_000), cache: 'no-store' })).json())
+        .ca_sha,
+    onePr: (number) =>
+      graphql(ONE_QUERY, { owner: OWNER, name: NAME, number }).repository.pullRequest,
+    checks: (number, after) =>
+      graphql(
+        `
+          query ($owner: String!, $name: String!, $number: Int!, $after: String) {
+            repository(owner: $owner, name: $name) {
+              pullRequest(number: $number) {
+                commits(last: 1) {
+                  nodes {
+                    commit {
+                      statusCheckRollup {
+                        contexts(first: 100, after: $after) {
+                          pageInfo {
+                            hasNextPage
+                            endCursor
+                          }
+                          nodes {
+                            __typename
+                            ... on CheckRun {
+                              name
+                              conclusion
+                              detailsUrl
+                            }
+                            ... on StatusContext {
+                              context
+                              state
+                              targetUrl
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        `,
+        { owner: OWNER, name: NAME, number, after }
+      ),
+  };
+}
+
+export function readRollup(node) {
+  const rollup = node.commits?.nodes?.[0]?.commit?.statusCheckRollup;
+  const count = { red: 0, running: 0, passed: 0 };
+  for (const { state, count: n } of [
+    ...(rollup?.contexts?.checkRunCountsByState || []),
+    ...(rollup?.contexts?.statusContextCountsByState || []),
+  ]) {
+    if (RED.has(state)) count.red += n;
+    else if (['SUCCESS', 'NEUTRAL', 'SKIPPED', 'STALE'].includes(state)) count.passed += n;
+    else count.running += n;
+  }
+  return {
+    number: node.number,
+    title: node.title,
+    draft: node.isDraft,
+    state: node.state,
+    merged: node.mergeCommit?.oid ?? null,
+    mergeable: node.mergeable,
+    armed: Boolean(node.autoMergeRequest),
+    branch: node.headRefName,
+    head: node.headRefOid,
+    ...count,
+    total: rollup?.contexts?.totalCount ?? 0,
+  };
+}
+
+/** Reads GitHub once for everybody. Throws when any part cannot be read. */
+export async function refresh(api, now = Date.now) {
+  const prs = {};
+  let after = null;
+  let allowance = null;
+  let cost = 0;
+  for (let page = 0; page < 6; page += 1) {
+    const data = await api.openPrs(after);
+    allowance = data.rateLimit;
+    cost += data.rateLimit?.cost ?? 0;
+    const list = data.repository.pullRequests;
+    for (const node of list.nodes) prs[node.number] = readRollup(node);
+    const oldest = Date.parse(list.nodes.at(-1)?.updatedAt);
+    if (!list.pageInfo.hasNextPage || oldest < now() - RECENT_MS) break;
+    after = list.pageInfo.endCursor;
+  }
+  const latest = {};
+  for (const [name, workflow] of Object.entries(MAIN_WORKFLOWS)) {
+    const last = await api.lastRun(workflow);
+    if (last)
+      latest[name] = {
+        status: last.status,
+        conclusion: last.conclusion,
+        sha: last.head_sha,
+        id: last.id,
+        at: last.created_at,
+      };
+  }
+  // The live client is not GitHub; not reading it does not spoil the feed.
+  let live = null;
+  try {
+    live = await api.live();
+  } catch {
+    live = null;
+  }
+  return { readAt: now(), prs, main: latest, live, graphql: { ...allowance, cost } };
+}
+
+export function store(dir) {
+  const file = join(dir, 'status.json');
+  const lock = join(dir, 'refreshing');
+  mkdirSync(dir, { recursive: true });
+  return {
+    read() {
+      try {
+        const feed = JSON.parse(readFileSync(file, 'utf8'));
+        return Number.isFinite(feed.readAt) && feed.prs ? feed : null;
+      } catch {
+        return null;
+      }
+    },
+    write(feed) {
+      const part = `${file}.${process.pid}`;
+      writeFileSync(part, JSON.stringify(feed));
+      renameSync(part, file);
+    },
+    /** One refresher at a time; a dead one is replaced after 90 seconds. */
+    lock(now = Date.now) {
+      try {
+        mkdirSync(lock);
+        return true;
+      } catch {
+        try {
+          if (now() - statSync(lock).mtimeMs > LOCK_STALE_MS) {
+            rmSync(lock, { recursive: true, force: true });
+            mkdirSync(lock);
+            return true;
+          }
+        } catch {
+          /* another agent has it */
+        }
+        return false;
+      }
+    },
+    unlock: () => rmSync(lock, { recursive: true, force: true }),
+  };
+}
+
+/** The shared feed, read from GitHub only when nobody has in three minutes. */
+export async function feed(cache, api, { now = Date.now, pause = sleep, fresh = FRESH_MS } = {}) {
+  const current = () => {
+    const held = cache.read();
+    return held && now() - held.readAt < fresh ? held : null;
+  };
+  let held = current();
+  if (held) return { feed: held };
+  if (!cache.lock(now)) {
+    // Somebody is asking right now: their answer is ours.
+    for (let i = 0; i < 40; i += 1) {
+      await pause(1000);
+      held = current();
+      if (held) return { feed: held };
+      if (cache.lock(now)) break;
+      if (i === 39) return { feed: cache.read(), problem: 'another agent is still reading GitHub' };
+    }
+  }
+  try {
+    held = current();
+    if (held) return { feed: held };
+    const read = await refresh(api, now);
+    cache.write(read);
+    return { feed: read };
+  } catch (error) {
+    const said = String(error.stderr || error.message)
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 200);
+    return { feed: cache.read(), problem: said || 'GitHub could not be read' };
+  } finally {
+    cache.unlock();
+  }
+}
+
+/** One that is not in the feed (finished, or untouched for days): read once, then shared. */
+export async function findPr(number, held, cache, api) {
+  if (held.prs[number]) return held.prs[number];
+  const named = held.named?.[number];
+  if (named) return named;
+  const node = await api.onePr(number);
+  if (!node) throw new Error(`there is no pull request #${number}`);
+  const found = readRollup(node);
+  const latest = cache.read() ?? held;
+  latest.named = held.named = { ...latest.named, [number]: found };
+  cache.write(latest);
+  return found;
+}
+
+export function describe(pr) {
+  if (pr.state === 'MERGED')
+    return `#${pr.number} MERGED ${String(pr.merged).slice(0, 10)}  ${pr.title}`;
+  if (pr.state === 'CLOSED') return `#${pr.number} CLOSED  ${pr.title}`;
+  const checks = pr.red
+    ? `${pr.red} RED, ${pr.running} running, ${pr.passed} passed`
+    : pr.total === 0
+      ? 'no checks yet'
+      : pr.running
+        ? `${pr.running} running, ${pr.passed} passed`
+        : `all ${pr.passed} passed`;
+  const notes = [
+    pr.draft && 'draft',
+    pr.mergeable === 'CONFLICTING' && 'CONFLICTS WITH MAIN',
+    pr.armed && 'auto-merge armed',
+  ].filter(Boolean);
+  return `#${pr.number} ${String(pr.head).slice(0, 10)}  ${checks}${notes.length ? `  [${notes.join(', ')}]` : ''}  ${pr.title}`;
+}
+/** Nothing further will happen to it by waiting. */
+export const settled = (pr) =>
+  pr.state !== 'OPEN' ||
+  pr.red > 0 ||
+  pr.mergeable === 'CONFLICTING' ||
+  (pr.total > 0 && pr.running === 0);
+
+async function redChecks(number, api) {
+  const names = [];
+  let after = null;
+  for (let page = 0; page < 5; page += 1) {
+    const data = await api.checks(number, after);
+    const contexts =
+      data.repository.pullRequest.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
+    for (const c of contexts?.nodes || [])
+      if (RED.has(c.conclusion ?? c.state))
+        names.push(`${c.name ?? c.context}  ${c.detailsUrl ?? c.targetUrl ?? ''}`);
+    if (!contexts?.pageInfo.hasNextPage) break;
+    after = contexts.pageInfo.endCursor;
+  }
+  return names;
+}
+
+export async function run(argv, { cache, api, now = Date.now, pause = sleep, say = console.log }) {
+  const at = argv.indexOf('--wait');
+  const waitMs = at < 0 ? 0 : Math.min(60, Number(argv[at + 1]) || 0) * 60_000;
+  const words = argv.filter((word, i) => !word.startsWith('--') && (at < 0 || i !== at + 1));
+  const numbers = words[0] === 'pr' ? words.slice(1).map((n) => Number(n.replace('#', ''))) : [];
+  if (
+    (words[0] && words[0] !== 'pr') ||
+    numbers.some((n) => !(n > 0)) ||
+    (words[0] === 'pr' && !numbers.length)
+  ) {
+    say('usage: gh-status.mjs [pr <number> ...] [--failing] [--wait <minutes>] [--json]');
+    return 3;
+  }
+  const until = now() + waitMs;
+  for (;;) {
+    const { feed: held, problem } = await feed(cache, api, { now, pause });
+    if (!held) {
+      say(`COULD NOT TELL: ${problem}`);
+      return 3;
+    }
+    let prs;
+    try {
+      prs = [];
+      for (const number of numbers) prs.push(await findPr(number, held, cache, api));
+    } catch (error) {
+      say(
+        `COULD NOT TELL: ${String(error.stderr || error.message)
+          .trim()
+          .slice(0, 200)}`
+      );
+      return 3;
+    }
+    const left = held.readAt + FRESH_MS - now();
+    if (numbers.length && !prs.every(settled) && now() + Math.max(left, 0) < until) {
+      await pause(Math.max(left, 5000));
+      continue;
+    }
+    const age = Math.round((now() - held.readAt) / 1000);
+    if (argv.includes('--json'))
+      say(
+        JSON.stringify(
+          numbers.length ? { readAt: held.readAt, problem, prs } : { ...held, problem }
+        )
+      );
+    else {
+      say(`Read ${age} s ago${problem ? `. COULD NOT REFRESH: ${problem}` : ''}`);
+      for (const pr of prs) {
+        say(describe(pr));
+        if (pr.red && argv.includes('--failing'))
+          for (const name of await redChecks(pr.number, api)) say(`    RED  ${name}`);
+      }
+      if (!numbers.length) {
+        say(`Live client ${held.live ? held.live.slice(0, 10) : 'could not be read'}`);
+        for (const name of Object.keys(MAIN_WORKFLOWS)) {
+          const last = held.main[name];
+          say(
+            `${name} on main: ${last ? `${last.conclusion ?? last.status} at ${last.sha.slice(0, 10)} (run ${last.id})` : 'no recent run'}`
+          );
+        }
+        const open = Object.values(held.prs);
+        say(
+          `${open.length} pull requests touched in the last three days, ${open.filter((pr) => pr.red).length} with a red check`
+        );
+        say(
+          `GraphQL allowance left ${held.graphql.remaining}; this read cost ${held.graphql.cost}`
+        );
+      }
+    }
+    if (problem) return 3;
+    return prs.some((pr) => pr.red > 0) ? 1 : 0;
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const dir = process.env.CA_GH_STATUS_DIR || join(homedir(), '.cache', 'club-arena-gh-status');
+  process.exitCode = await run(process.argv.slice(2), { cache: store(dir), api: github() });
+}

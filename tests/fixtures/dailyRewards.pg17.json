@@ -588,5 +588,561 @@
       }
     ],
     "pendingChoices": []
+  },
+  "termsArenaOffer": {
+    "ok": true,
+    "day": 1,
+    "date": "2026-12-22",
+    "lane": "arena",
+    "slot": 1,
+    "notes": {},
+    "owned": [],
+    "tasks": [],
+    "terms": {
+      "vip": false,
+      "offer": 40,
+      "ladder": [
+        5,
+        5,
+        10,
+        10,
+        15,
+        15,
+        40
+      ],
+      "checkIn": null,
+      "mission": 5,
+      "version": 2,
+      "streakDay": 7,
+      "dailyLimit": 60,
+      "window7Limit": null,
+      "window30Limit": 600,
+      "remainingToday": 60
+    },
+    "funded": true,
+    "chapter": 1,
+    "choices": [
+      "arena-bank",
+      "arena-rabbit"
+    ],
+    "claimed": false,
+    "history": [],
+    "program": "daily_v1",
+    "receipt": null,
+    "resetAt": "2026-12-23T00:00:00-06:00",
+    "diamonds": 0,
+    "eligible": true,
+    "equipped": [],
+    "remaining7": null,
+    "shownToday": false,
+    "recognition": [],
+    "remaining30": 600,
+    "entitlements": [],
+    "choicePending": false,
+    "pendingChoices": []
+  },
+  "termsArenaClaim": {
+    "ok": true,
+    "day": 1,
+    "date": "2026-12-22",
+    "lane": "arena",
+    "slot": 1,
+    "notes": {},
+    "owned": [
+      "arena-bank"
+    ],
+    "tasks": [],
+    "terms": {
+      "vip": false,
+      "offer": 0,
+      "ladder": [
+        5,
+        5,
+        10,
+        10,
+        15,
+        15,
+        40
+      ],
+      "checkIn": {
+        "lane": "arena",
+        "diamonds": 40,
+        "fundingReason": "funded"
+      },
+      "mission": 5,
+      "version": 2,
+      "streakDay": 7,
+      "dailyLimit": 60,
+      "window7Limit": null,
+      "window30Limit": 600,
+      "remainingToday": 20
+    },
+    "funded": false,
+    "canShow": false,
+    "chapter": 1,
+    "choices": [],
+    "claimed": true,
+    "history": [
+      {
+        "day": 1,
+        "date": "2026-12-22",
+        "lane": "arena",
+        "items": [
+          "arena-bank"
+        ],
+        "diamonds": 40,
+        "choicePending": false,
+        "fundingReason": "funded"
+      }
+    ],
+    "program": "daily_v1",
+    "receipt": {
+      "day": 1,
+      "date": "2026-12-22",
+      "lane": "arena",
+      "items": [
+        "arena-bank"
+      ],
+      "diamonds": 40,
+      "choicePending": false,
+      "fundingReason": "funded"
+    },
+    "resetAt": "2026-12-23T00:00:00-06:00",
+    "accepted": false,
+    "diamonds": 40,
+    "eligible": true,
+    "equipped": [],
+    "newVisit": false,
+    "remaining7": null,
+    "shownToday": false,
+    "recognition": [],
+    "remaining30": 560,
+    "entitlements": [
+      {
+        "item": "arena-bank",
+        "earnedOn": "2026-12-22",
+        "expiresAt": null,
+        "activateBy": null,
+        "equippedAt": null
+      }
+    ],
+    "choicePending": false,
+    "pendingChoices": []
+  },
+  "termsHubVisit": {
+    "ok": true,
+    "day": 7,
+    "date": "2026-12-22",
+    "lane": "hub",
+    "slot": 7,
+    "notes": {},
+    "owned": [
+      "arena-bank",
+      "stamp-7"
+    ],
+    "tasks": [],
+    "terms": {
+      "vip": false,
+      "offer": 0,
+      "ladder": [
+        5,
+        5,
+        10,
+        10,
+        15,
+        15,
+        40
+      ],
+      "checkIn": {
+        "lane": "arena",
+        "diamonds": 40,
+        "fundingReason": "funded"
+      },
+      "mission": 5,
+      "version": 2,
+      "streakDay": 7,
+      "dailyLimit": 60,
+      "window7Limit": null,
+      "window30Limit": 600,
+      "remainingToday": 20
+    },
+    "funded": false,
+    "canShow": false,
+    "chapter": 1,
+    "choices": [
+      "cosmetic-rivercrest",
+      "cosmetic-midnightdeck"
+    ],
+    "claimed": true,
+    "history": [
+      {
+        "day": 7,
+        "date": "2026-12-22",
+        "lane": "hub",
+        "items": [
+          "stamp-7"
+        ],
+        "diamonds": 0,
+        "choicePending": true,
+        "fundingReason": null
+      },
+      {
+        "day": 6,
+        "date": "2026-12-21",
+        "lane": "hub",
+        "items": [
+          "stamp-1"
+        ],
+        "diamonds": 0,
+        "choicePending": false,
+        "fundingReason": null
+      },
+      {
+        "day": 5,
+        "date": "2026-12-20",
+        "lane": "hub",
+        "items": [
+          "stamp-1"
+        ],
+        "diamonds": 0,
+        "choicePending": false,
+        "fundingReason": null
+      },
+      {
+        "day": 4,
+        "date": "2026-12-19",
+        "lane": "hub",
+        "items": [
+          "stamp-1"
+        ],
+        "diamonds": 0,
+        "choicePending": false,
+        "fundingReason": null
+      },
+      {
+        "day": 3,
+        "date": "2026-12-18",
+        "lane": "hub",
+        "items": [
+          "stamp-1"
+        ],
+        "diamonds": 0,
+        "choicePending": false,
+        "fundingReason": null
+      },
+      {
+        "day": 2,
+        "date": "2026-12-17",
+        "lane": "hub",
+        "items": [
+          "stamp-1"
+        ],
+        "diamonds": 0,
+        "choicePending": false,
+        "fundingReason": null
+      },
+      {
+        "day": 1,
+        "date": "2026-12-16",
+        "lane": "hub",
+        "items": [
+          "stamp-1"
+        ],
+        "diamonds": 0,
+        "choicePending": false,
+        "fundingReason": null
+      }
+    ],
+    "program": "daily_v1",
+    "receipt": {
+      "day": 7,
+      "date": "2026-12-22",
+      "lane": "hub",
+      "items": [
+        "stamp-7"
+      ],
+      "diamonds": 0,
+      "choicePending": true,
+      "fundingReason": null
+    },
+    "resetAt": "2026-12-23T00:00:00-06:00",
+    "accepted": false,
+    "diamonds": 0,
+    "eligible": true,
+    "equipped": [],
+    "newVisit": true,
+    "remaining7": null,
+    "shownToday": false,
+    "recognition": [],
+    "remaining30": 560,
+    "entitlements": [
+      {
+        "item": "arena-bank",
+        "earnedOn": "2026-12-22",
+        "expiresAt": null,
+        "activateBy": null,
+        "equippedAt": null
+      }
+    ],
+    "choicePending": true,
+    "pendingChoices": [
+      {
+        "day": 7,
+        "date": "2026-12-22",
+        "choices": [
+          "cosmetic-rivercrest",
+          "cosmetic-midnightdeck"
+        ]
+      }
+    ]
+  },
+  "termsMissionOffer": {
+    "ok": true,
+    "day": 1,
+    "date": "2026-12-22",
+    "lane": "missions",
+    "slot": 1,
+    "notes": {},
+    "owned": [
+      "arena-bank",
+      "stamp-7"
+    ],
+    "tasks": [
+      {
+        "kind": "choice",
+        "index": 0,
+        "title": "Answer A Free Trivia Question",
+        "prompt": "Which Term Describes Consecutive Ranks All In One Suit?",
+        "source": null,
+        "options": [
+          "Full House",
+          "Straight Flush"
+        ],
+        "completed": false
+      },
+      {
+        "kind": "choice",
+        "index": 1,
+        "title": "Finish A Practice Drill",
+        "prompt": "Which Community Card Is Dealt Fourth In Hold’em?",
+        "source": null,
+        "options": [
+          "The River",
+          "The Turn"
+        ],
+        "completed": false
+      },
+      {
+        "kind": "note",
+        "index": 2,
+        "title": "Annotate A Sample Hand",
+        "prompt": "Write One Observation About A Two-Tone Turn That You Would Save In Your Hand Review.",
+        "source": null,
+        "options": [],
+        "completed": false
+      }
+    ],
+    "terms": {
+      "vip": false,
+      "offer": 5,
+      "ladder": [
+        5,
+        5,
+        10,
+        10,
+        15,
+        15,
+        40
+      ],
+      "checkIn": {
+        "lane": "arena",
+        "diamonds": 40,
+        "fundingReason": "funded"
+      },
+      "mission": 5,
+      "version": 2,
+      "streakDay": 7,
+      "dailyLimit": 60,
+      "window7Limit": null,
+      "window30Limit": 600,
+      "remainingToday": 20
+    },
+    "funded": true,
+    "chapter": 1,
+    "choices": [],
+    "claimed": false,
+    "history": [],
+    "program": "daily_v1",
+    "receipt": null,
+    "resetAt": "2026-12-23T00:00:00-06:00",
+    "diamonds": 0,
+    "eligible": true,
+    "equipped": [],
+    "remaining7": null,
+    "shownToday": false,
+    "recognition": [],
+    "remaining30": 560,
+    "entitlements": [
+      {
+        "item": "arena-bank",
+        "earnedOn": "2026-12-22",
+        "expiresAt": null,
+        "activateBy": null,
+        "equippedAt": null
+      }
+    ],
+    "choicePending": false,
+    "pendingChoices": [
+      {
+        "day": 7,
+        "date": "2026-12-22",
+        "choices": [
+          "cosmetic-rivercrest",
+          "cosmetic-midnightdeck"
+        ]
+      }
+    ]
+  },
+  "termsMissionSettlement": {
+    "ok": true,
+    "day": 1,
+    "date": "2026-12-22",
+    "lane": "missions",
+    "slot": 1,
+    "notes": {},
+    "owned": [
+      "arena-bank",
+      "mission-seal",
+      "stamp-7"
+    ],
+    "tasks": [
+      {
+        "kind": "choice",
+        "index": 0,
+        "title": "Answer A Free Trivia Question",
+        "prompt": "Which Term Describes Consecutive Ranks All In One Suit?",
+        "source": "daily_v1",
+        "options": [
+          "Full House",
+          "Straight Flush"
+        ],
+        "completed": true
+      },
+      {
+        "kind": "choice",
+        "index": 1,
+        "title": "Finish A Practice Drill",
+        "prompt": "Which Community Card Is Dealt Fourth In Hold’em?",
+        "source": "daily_v1",
+        "options": [
+          "The River",
+          "The Turn"
+        ],
+        "completed": true
+      },
+      {
+        "kind": "note",
+        "index": 2,
+        "title": "Annotate A Sample Hand",
+        "prompt": "Write One Observation About A Two-Tone Turn That You Would Save In Your Hand Review.",
+        "source": null,
+        "options": [],
+        "completed": false
+      }
+    ],
+    "terms": {
+      "vip": false,
+      "offer": 0,
+      "ladder": [
+        5,
+        5,
+        10,
+        10,
+        15,
+        15,
+        40
+      ],
+      "checkIn": {
+        "lane": "arena",
+        "diamonds": 40,
+        "fundingReason": "funded"
+      },
+      "mission": 5,
+      "version": 2,
+      "streakDay": 7,
+      "dailyLimit": 60,
+      "window7Limit": null,
+      "window30Limit": 600,
+      "remainingToday": 15
+    },
+    "funded": false,
+    "canShow": false,
+    "chapter": 1,
+    "choices": [],
+    "claimed": true,
+    "history": [
+      {
+        "day": 1,
+        "date": "2026-12-22",
+        "lane": "missions",
+        "items": [
+          "mission-seal",
+          "mission-diamonds"
+        ],
+        "diamonds": 5,
+        "choicePending": false,
+        "fundingReason": "funded"
+      }
+    ],
+    "program": "daily_v1",
+    "receipt": {
+      "day": 1,
+      "date": "2026-12-22",
+      "lane": "missions",
+      "items": [
+        "mission-seal",
+        "mission-diamonds"
+      ],
+      "diamonds": 5,
+      "choicePending": false,
+      "fundingReason": "funded"
+    },
+    "resetAt": "2026-12-23T00:00:00-06:00",
+    "accepted": true,
+    "diamonds": 5,
+    "eligible": true,
+    "equipped": [],
+    "newVisit": false,
+    "remaining7": null,
+    "shownToday": false,
+    "recognition": [],
+    "remaining30": 555,
+    "entitlements": [
+      {
+        "item": "arena-bank",
+        "earnedOn": "2026-12-22",
+        "expiresAt": null,
+        "activateBy": null,
+        "equippedAt": null
+      },
+      {
+        "item": "mission-seal",
+        "earnedOn": "2026-12-22",
+        "expiresAt": null,
+        "activateBy": null,
+        "equippedAt": null
+      }
+    ],
+    "choicePending": false,
+    "pendingChoices": [
+      {
+        "day": 7,
+        "date": "2026-12-22",
+        "choices": [
+          "cosmetic-rivercrest",
+          "cosmetic-midnightdeck"
+        ]
+      }
+    ]
   }
 }

@@ -668,11 +668,11 @@ export default function CashGameCreateFlow({
             aria-pressed={tableMode === 'must_move'}
           >
             <span className="cash-create__card-title">
-              {isLightningTemplate ? 'Lightning Pool' : 'Automated Must Move'}
+              {isLightningTemplate ? 'Lightning Tables' : 'Automated Must Move'}
             </span>
             <span className="cash-create__card-blurb">
               {isLightningTemplate
-                ? 'One Lightning Pool Per Stakes. Five Players Minimum, Three Seconds For The Sixth.'
+                ? 'One Lightning Game Per Stakes. Five Players Minimum, Three Seconds For The Sixth.'
                 : 'One Game, Many Tables. Main 1 Is Always On; Feeders Open And Close Themselves. One Per Stakes Per Club.'}
             </span>
           </button>

@@ -462,7 +462,7 @@ export function isInteractiveTabFocusTarget(target: EventTarget | null): boolean
   }
   return Boolean(
     el.closest?.(
-      '.action-panel, .pre-action-bar, .tournament-dock, .table-hud, .table-menu__dropdown, .desktop-left-dock, .desktop-fit-hint, .table-chat, .hh-panel, .table-tab-bar, .multi-table-grid__pane-bar, .multi-table-page__urgent-strip, .multi-table-page__popout-blocked, .multi-table-page__quickjoin, .multi-table-page__session-agg, .multi-table-page__take-seat, .multi-table-page__lobby-tab, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="combobox"], [role="listbox"], [role="slider"], [role="spinbutton"], [role="textbox"], [role="searchbox"], [role="treeitem"], [role="menu"], [role="tablist"], [role="toolbar"], [role="dialog"], [role="alertdialog"], [contenteditable="true"], [contenteditable=""]'
+      '.action-panel, .pre-action-bar, .tournament-dock, .table-hud, .table-menu__dropdown, .desktop-left-dock, .desktop-fit-hint, .table-chat, .hh-panel, .table-tab-bar, .multi-table-grid__pane-bar, .multi-table-page__popout-blocked, .multi-table-page__quickjoin, .multi-table-page__session-agg, .multi-table-page__take-seat, .multi-table-page__lobby-tab, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="combobox"], [role="listbox"], [role="slider"], [role="spinbutton"], [role="textbox"], [role="searchbox"], [role="treeitem"], [role="menu"], [role="tablist"], [role="toolbar"], [role="dialog"], [role="alertdialog"], [contenteditable="true"], [contenteditable=""]'
     )
   );
 }
@@ -479,76 +479,6 @@ export function isTurnFocusGuardActive(
   if (armedAtMs == null || !Number.isFinite(armedAtMs) || guardMs <= 0) return false;
   const elapsed = nowMs - armedAtMs;
   return elapsed >= 0 && elapsed < guardMs;
-}
-
-export interface UrgentQueueCandidate {
-  readonly id: string;
-  readonly name: string;
-  readonly gameCode?: string;
-  readonly stakes?: string;
-  readonly isTable: boolean;
-  readonly isMyTurn: boolean;
-  readonly turnDeadlineMs?: number;
-  /** Optional non-turn timed decision deadline in epoch ms (RIT / insurance / discard). */
-  readonly decisionDeadlineMs?: number;
-  readonly decisionKind?: string;
-}
-
-export interface UrgentQueueEntry {
-  readonly tableId: string;
-  readonly label: string;
-  readonly secondsLeft: number | null;
-  readonly deadlineMs: number;
-  readonly critical: boolean;
-  readonly isDecision: boolean;
-}
-
-/**
- * Pure urgent action queue calculator for desktop multi-tabling.
- * Strictly advisory (displayed in the user-clickable Action Queue strip and
- * triggered ONLY by explicit clicks or the user's Alt+U hotkey; NEVER drives
- * automatic table switching).
- */
-export function computeUrgentActionQueue(
-  candidates: readonly UrgentQueueCandidate[],
-  nowMs: number = Date.now()
-): UrgentQueueEntry[] {
-  const entries: UrgentQueueEntry[] = [];
-  for (const c of candidates) {
-    if (!c.isTable) continue;
-    const hasLiveDecision =
-      typeof c.decisionDeadlineMs === 'number' &&
-      Number.isFinite(c.decisionDeadlineMs) &&
-      c.decisionDeadlineMs > nowMs;
-    if (!c.isMyTurn && !hasLiveDecision) continue;
-
-    const turnDeadline =
-      c.isMyTurn && typeof c.turnDeadlineMs === 'number' && Number.isFinite(c.turnDeadlineMs)
-        ? c.turnDeadlineMs
-        : Number.POSITIVE_INFINITY;
-    const decisionDeadline = hasLiveDecision ? c.decisionDeadlineMs! : Number.POSITIVE_INFINITY;
-    const deadlineMs = Math.min(turnDeadline, decisionDeadline);
-
-    const secondsLeft = Number.isFinite(deadlineMs)
-      ? Math.max(0, Math.ceil((deadlineMs - nowMs) / 1000))
-      : null;
-
-    const cleanName = (c.name || c.gameCode || 'Table').trim();
-    const label =
-      c.stakes && !cleanName.includes(c.stakes) ? `${cleanName} ${c.stakes}` : cleanName;
-
-    entries.push({
-      tableId: c.id,
-      label,
-      secondsLeft,
-      deadlineMs,
-      critical: secondsLeft !== null && secondsLeft <= 6,
-      isDecision: hasLiveDecision,
-    });
-  }
-
-  entries.sort((a, b) => a.deadlineMs - b.deadlineMs);
-  return entries;
 }
 
 /**
@@ -959,16 +889,12 @@ export function openTablePopoutWindow(
 export interface MultiTableAltShortcutContext {
   readonly tables: readonly { readonly id: string }[];
   readonly activeIndex: number;
-  readonly urgentQueue: readonly { readonly tableId: string }[];
   readonly modalOpen: boolean;
-  readonly onSelectTable: (tableId: string) => void;
   readonly onReorder: (tableId: string, toIndex: number) => void;
 }
 
 /**
- * Handles desktop Alt-modified multi-table shortcuts:
- * - `Alt+U` (matched by `e.code === 'KeyU'` as well as `e.key` so macOS
- *   `Option+U`, which produces `e.key === 'Dead'`, triggers urgent jump).
+ * Handles the desktop Alt-modified multi-table shortcut:
  * - `Alt+Shift+ArrowLeft` / `Alt+Shift+ArrowRight` reorders the active tab
  *   when more than one tab is open (plain `Alt+ArrowLeft/Right` is never
  *   intercepted so Windows/Linux browser Back/Forward remains intact).
@@ -983,20 +909,6 @@ export function handleMultiTableAltShortcut(
   ctx: MultiTableAltShortcutContext
 ): boolean {
   if (!e.altKey || e.ctrlKey || e.metaKey) return false;
-
-  // Desktop user-triggered urgent jump (Alt+U / macOS Option+U): focuses the
-  // most urgent waiting table ONLY when the player presses Alt+U.
-  if (e.code === 'KeyU' || e.key === 'u' || e.key === 'U') {
-    if (ctx.modalOpen) return true;
-    if (ctx.urgentQueue.length > 0) {
-      e.preventDefault();
-      const activeId = ctx.tables[ctx.activeIndex]?.id;
-      const nextEntry =
-        ctx.urgentQueue.find((entry) => entry.tableId !== activeId) ?? ctx.urgentQueue[0];
-      ctx.onSelectTable(nextEntry.tableId);
-    }
-    return true;
-  }
 
   // Keyboard tab reorder (Alt+Shift+ArrowLeft / Alt+Shift+ArrowRight):
   // requires >1 open tab so single-table/lobby views never swallow navigation.

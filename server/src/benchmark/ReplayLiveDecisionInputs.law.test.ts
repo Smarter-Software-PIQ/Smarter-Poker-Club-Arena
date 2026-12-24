@@ -11,12 +11,15 @@
  *   D  the plan of the decision that chose the recorded action reaches the Horse's next street, per arm, and only then
  *   E  an opponent with a stored lifetime profile is read from it, through the live packet's own function
  *   F  the phase packs run in the mode the live worker's own admission gives
+ *   H  the same for the push/fold charts: 80 recorded short-stack decisions before the flop (checkgap24, second pass; the
+ *      charts answer only where the pot has no ante, and there the replay folded hands live Horses jam)
  *   G  both replay entry points and the guard use all of it
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { _clearGtoCharts, setGtoCharts, type GtoChartRow } from '../engine/GtoCharts.js';
 import { _clearGtoPostflop, type GtoPostflopRow } from '../engine/GtoPostflop.js';
 import {
   actionKind,
@@ -31,9 +34,11 @@ import { emptyHudProfile } from '../engine/opponentHud/OpponentHudProfile.js';
 import {
   ReplayHandPlans,
   ReplayStoredHudProfiles,
+  installReplayPushFoldCharts,
   installReplaySolverStore,
   replayPhaseModeOpts,
   replayPlanContext,
+  replayPushFoldChartsFor,
   replaySolverStoreFor,
 } from './ReplayLiveDecisionInputs.js';
 
@@ -42,18 +47,25 @@ const ROOT = join(HERE, '..', '..', '..');
 const fixture = JSON.parse(
   readFileSync(join(HERE, 'fixtures', 'live-open-node-decisions-20261220.json'), 'utf8')
 ) as { cells: GtoPostflopRow[]; hands: ExtractedHand[] };
+const chartFixture = JSON.parse(
+  readFileSync(join(HERE, 'fixtures', 'live-short-stack-chart-decisions-20261220.json'), 'utf8')
+) as { charts: GtoChartRow[]; hands: ExtractedHand[] };
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 /** Seed-to-seed agreement minus live-to-seed agreement, averaged: 0 when live and replay draw from one distribution. */
-function excess(): { mean: number; se: number; live: number; replay: number } {
+function excess(hands: readonly ExtractedHand[]): {
+  mean: number;
+  se: number;
+  live: number;
+  replay: number;
+} {
   const wager = (k: string) => k === 'raise' || k === 'jam';
   const d: number[] = [];
   let live = 0;
   let replay = 0;
-  for (const hand of fixture.hands) {
+  for (const hand of hands) {
     const node = hand.actions[hand.actions.length - 1]!;
     const st = stateAt(hand, node);
-    expect(st.pn.toCall).toBe(0);
     const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
     const bets = replayAt(st, prof, SEEDS).decisions.filter((x) => wager(x.kind)).length;
     const n = SEEDS.length;
@@ -68,16 +80,21 @@ function excess(): { mean: number; se: number; live: number; replay: number } {
   return { mean, se, live: live / d.length, replay: replay / d.length };
 }
 
-afterEach(() => _clearGtoPostflop());
+afterEach(() => {
+  _clearGtoPostflop();
+  _clearGtoCharts();
+});
 
 describe('LAW: with nothing to call the replay decides from what the live worker held', () => {
   it('A: 60 recorded live decisions are reproduced with the solver store, and are not without it', () => {
     expect(fixture.hands).toHaveLength(60);
+    for (const h of fixture.hands)
+      expect(h.actions[h.actions.length - 1]!.publicNode!.toCall).toBe(0);
     _clearGtoPostflop();
-    const without = excess();
+    const without = excess(fixture.hands);
     expect(without.mean).toBeGreaterThan(3 * without.se);
     installReplaySolverStore(fixture.cells);
-    const loaded = excess();
+    const loaded = excess(fixture.hands);
     expect(loaded.mean).toBeLessThan(2 * loaded.se);
     expect(Math.abs(loaded.live - loaded.replay)).toBeLessThan(
       Math.abs(without.live - without.replay)
@@ -96,6 +113,23 @@ describe('LAW: with nothing to call the replay decides from what the live worker
       installReplaySolverStore([fixture.cells[0]!, { ...fixture.cells[1]!, street: 'preflop' }])
     ).toThrow(/gto_postflop_malformed_cell/);
   });
+
+  it('H: 80 recorded short-stack decisions are reproduced with the push/fold charts, and are not without them', () => {
+    expect(chartFixture.hands).toHaveLength(80);
+    _clearGtoCharts();
+    const without = excess(chartFixture.hands);
+    expect(without.mean).toBeGreaterThan(3 * without.se);
+    setGtoCharts([...chartFixture.charts]);
+    const loaded = excess(chartFixture.hands);
+    expect(loaded.mean).toBeLessThan(2 * loaded.se + 0.01);
+    expect(loaded.replay).toBeGreaterThan(without.replay);
+    // a memory-on Hold'em job without them is refused, and so is a corpus that is not the live loader's whole one
+    const ask = { given: false, holdem: true, memoryOn: true, without: false };
+    expect(() => replayPushFoldChartsFor(ask)).toThrow(/push\/fold charts/);
+    expect(replayPushFoldChartsFor({ ...ask, without: true })).toBe('none');
+    expect(replayPushFoldChartsFor({ ...ask, given: true })).toBe('loaded');
+    expect(() => installReplayPushFoldCharts(chartFixture.charts)).toThrow();
+  }, 120_000);
 
   it('C: every load the worker boot waits for is in the replay or a named gap', () => {
     const src = readFileSync(
@@ -163,13 +197,13 @@ describe('LAW: with nothing to call the replay decides from what the live worker
 
   it('G: both entry points and the guard use all of it', () => {
     for (const f of ['horse-memory-replay.ts', 'audited-node-option-replay.ts'])
-      expect(readFileSync(join(ROOT, 'server/scripts', f), 'utf8'), f).toContain(
-        'replaySolverStoreFor({'
-      );
+      for (const rule of ['replaySolverStoreFor({', 'replayPushFoldChartsFor({'])
+        expect(readFileSync(join(ROOT, 'server/scripts', f), 'utf8'), f).toContain(rule);
     for (const f of ['horse-option-guard-replay.sh', 'horse-live-options-replay.sh']) {
       const sh = readFileSync(join(ROOT, 'scripts/ops', f), 'utf8');
       expect(sh, f).toContain('--solver-store');
       expect(sh, f).toContain('--hud-stored');
+      expect(sh, f).toContain('--push-fold-charts');
     }
   });
 });
@@ -182,7 +216,7 @@ const BOOT_LOADS: Record<string, string> = {
   horse_mind_db: 'ReplayObserverMemory (per-Horse views)',
   horse_mind_replay: 'ReplayObserverMemory (per-Horse views)',
   exploit_reads: 'AsOfOpponentMemory exploit rows (hands with a person only)',
-  gto_charts: 'gap: short-stack preflop jam charts (HorseLogic V27) are not loaded',
+  gto_charts: 'ReplayLiveDecisionInputs.installReplayPushFoldCharts',
   gto_postflop: 'ReplayLiveDecisionInputs.installReplaySolverStore',
   gto_postflop_v31:
     'no dataset is promoted: the live store is empty (v31_certified_skip_empty_store)',

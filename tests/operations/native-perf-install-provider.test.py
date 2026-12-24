@@ -39,7 +39,7 @@ class ProviderBoundaries(unittest.TestCase):
                 'installationVerified': True, 'productionInstallationQualified': True,
                 'wrapperKernelDispatchQualified': True, 'reason': 'install_verified',
                 'managerTerminalEvidence': 'loaded_manager_state',
-                'identityControllerSHA256': '020c6c74be9e6942feadb2b9b3eca80db41f8af1515deaa48f9b8ba5d6d76a72',
+                'identityControllerSHA256': 'ac32baccc424d2c3737cbfa2b50be71e0e0ee28641915c3c57e4640a0737d2a9',
                 'retryAllowed': False, 'nativeCauseProven': False}
             if failed_install:
                 value.update(installationVerified=False, productionInstallationQualified=False, wrapperKernelDispatchQualified=False, reason='apt_failed_unknown_partial_state')

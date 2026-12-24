@@ -21,6 +21,8 @@
  *  4. (2026-11-27) A one-shot sweep never opens a window: whatever writes
  *     "window open" also closes it, the close is confirmed by a read taken
  *     after it, one pass is bounded, and a draft is never opened.
+ *  5. (2026-12-24) A pull request event holds a runner only when the clock can
+ *     change that pull request's verdict.
  */
 import { spawnSync } from 'node:child_process';
 import {
@@ -50,6 +52,7 @@ import {
   mergeWindowOpen,
   mergeWindowVerdict,
   nextMergeWindow,
+  nothingToOpen,
   ordinaryMigrations,
   outageOverride,
   PREFETCH_LEAD_MS,
@@ -73,7 +76,9 @@ import {
   FLEET_TASK_ID,
   activeThroughWindow,
   decide as watchDecide,
+  heldForItsOwnFault,
   lastClosedWindow,
+  mergedInWindow,
   windowVerdict,
 } from '../scripts/ci/merge-window-watch.mjs';
 
@@ -515,6 +520,82 @@ describe('a missed merge window is paged (2026-11-26)', () => {
     expect(watch).toContain('nodes{ number isDraft updatedAt commits(last:1)');
     expect(watch).toContain('.filter((n) => !n.isDraft && n.commit && MIGRATION_STATUS.test(');
     expect(watch).toContain('orderBy:{field:UPDATED_AT,direction:DESC}');
+  });
+
+  it('a window whose pull requests merged is held, whatever is left open (2026-12-24, alert 463656)', () => {
+    // 07:10-07:27 Chicago: #14230 and #14232 turned green and merged at 07:10.
+    // Every pull request still open had been held in the window for its own fault.
+    const w = { open: at('2026-12-24T13:10:00Z'), close: at('2026-12-24T13:27:00Z') };
+    const waits = (iso: string) =>
+      status('failure', 'Migrations merge 10-27 min after a cycle or 4:15-4:27 AM; next', iso);
+    const open = (number: number, updatedAt: string, why: string, iso: string) => ({
+      number,
+      isDraft: false,
+      updatedAt,
+      statuses: [
+        waits('2026-12-24T10:27:02Z'),
+        status('failure', why, iso),
+        waits('2026-12-24T13:27:02Z'),
+      ],
+    });
+    const leftOpen = [
+      open(
+        13969,
+        '2026-12-23T06:05:11Z',
+        'fn_ca_horse_option_trial_refused: 20261223065841 on main redefined it after this branch. Merge main, carry its body, push',
+        '2026-12-24T13:10:04Z'
+      ),
+      open(
+        14068,
+        '2026-12-23T04:00:33Z',
+        'Held, a law fails on the merge: Conflicts with main 23a65074d1b5; merge main into this branch, fix it and push',
+        '2026-12-24T13:10:05Z'
+      ),
+      open(
+        14028,
+        '2026-12-22T23:40:45Z',
+        "Migration 20261222000001's name matches #14000's 20261221000001 in 55 characters: reissue it",
+        '2026-12-24T13:15:00Z'
+      ),
+    ];
+    expect(leftOpen.every((c) => heldForItsOwnFault(w, c))).toBe(true);
+    expect(windowVerdict(w, leftOpen)).toBe('not-needed');
+
+    const merged = {
+      number: 14230,
+      isDraft: false,
+      updatedAt: '2026-12-24T13:10:20Z',
+      statuses: [
+        waits('2026-12-24T11:41:21Z'),
+        status('success', 'Install window open: merge before 7:27 AM CST', '2026-12-24T13:10:00Z'),
+      ],
+    };
+    expect(windowVerdict(w, [merged, ...leftOpen])).toBe('held');
+
+    // The same reason written OUTSIDE the window proves nothing: still missed.
+    const untouched = { ...leftOpen[0], statuses: [waits('2026-12-24T10:27:02Z')] };
+    expect(windowVerdict(w, [...leftOpen.slice(1), untouched])).toBe('missed');
+    // Nor does a keeper that could not work the window out.
+    const broken = open(
+      7,
+      '2026-12-23T06:05:11Z',
+      'Merge window could not be computed: x',
+      '2026-12-24T13:11:00Z'
+    );
+    expect(windowVerdict(w, [broken])).toBe('missed');
+
+    const node = (number: number, mergedAt: string, description: string) => ({
+      number,
+      mergedAt,
+      commit: { status: { context: { description } } },
+    });
+    expect(
+      mergedInWindow(w, [
+        node(1, '2026-12-24T13:10:19Z', 'Install window open: merge before 7:27 AM CST'),
+        node(2, '2026-12-24T13:12:00Z', 'No ordinary migration in this pull request'),
+        node(3, '2026-12-24T14:12:00Z', 'Install window open: merge before 7:27 AM CST'),
+      ]).map((n: { number: number }) => n.number)
+    ).toEqual([1]);
   });
 
   it('fires one fleet-addressed episode for a missed window and resolves it on the next held one', () => {
@@ -1367,5 +1448,69 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
   it('names the zone in force: CST in winter, CDT in daylight time', () => {
     expect(chicagoTime(at('2026-11-26T19:27:00Z'))).toBe('1:27 PM CST');
     expect(chicagoTime(at('2026-07-01T18:27:00Z'))).toBe('1:27 PM CDT');
+  });
+});
+
+describe('a run with nothing to open holds no runner (2026-12-24)', () => {
+  // 64 of 96 held pull request runs had no migration or were drafts, and 19 of
+  // about 190 running jobs were waiting this way while 483 jobs queued.
+  const OPENS = at('2026-11-26T19:10:00Z');
+  const CLOSES = at('2026-11-26T19:27:00Z');
+  const START = OPENS - 20 * 60_000;
+  const SRC = { path: 'src/a.ts', changeType: 'MODIFIED' };
+  const one = (over: Record<string, unknown> = {}) => ({
+    pr: { number: 7, isDraft: false },
+    files: [SRC] as unknown[] | null,
+    error: null as unknown,
+    bodyHold: null as string | null,
+    ...over,
+  });
+  async function held(read: (pass: number) => unknown[], number: number | null = 7) {
+    let clock = START;
+    let passes = 0;
+    const kept = await keep({
+      repo: 'o/r',
+      number,
+      cadence: C,
+      now: () => clock,
+      sleep: async (ms: number) => {
+        clock += ms;
+      },
+      log: () => {},
+      read: () => read((passes += 1)),
+      write: (prepared: unknown[]) => prepared.map(() => ({ writeFailed: false })),
+    } as unknown as Parameters<typeof keep>[0]);
+    return { kept, passes, minutes: (clock - START) / 60_000, clock };
+  }
+
+  it('a pull request with no migration or release control is written once and let go', async () => {
+    expect(await held(() => [one()])).toMatchObject({ kept: true, passes: 1, minutes: 0 });
+  });
+
+  it('a draft is let go only after a second read; one marked ready in between is held', async () => {
+    const draft = one({ pr: { number: 7, isDraft: true }, files: [mig(ORDINARY)] });
+    const gone = await held(() => [draft]);
+    expect(gone).toMatchObject({ kept: true, passes: 2 });
+    expect(gone.minutes).toBeLessThanOrEqual(2);
+    const ready = one({ files: [mig(ORDINARY)] });
+    expect((await held((pass) => [pass === 1 ? draft : ready])).clock).toBeGreaterThanOrEqual(
+      CLOSES
+    );
+  });
+
+  it('whatever the clock, a law or main can still change is held to the close', async () => {
+    for (const p of [
+      one({ files: [mig(ORDINARY)] }),
+      one({ files: [{ path: '.github/workflows/backup-engine.yml', changeType: 'MODIFIED' }] }),
+      one({ files: null, error: new Error('HTTP 502') }),
+      one({ bodyHold: 'main changed this function' }),
+    ])
+      expect((await held(() => [p])).clock).toBeGreaterThanOrEqual(CLOSES);
+    // Any migration, whatever its verdict now, keeps the hold.
+    expect(nothingToOpen(one({ files: [mig(WINDOWED)] }), { confirmed: true })).toBe(false);
+  });
+
+  it('the keeper of every pull request is never let go early', async () => {
+    expect((await held(() => [one()], null)).clock).toBeGreaterThanOrEqual(CLOSES);
   });
 });

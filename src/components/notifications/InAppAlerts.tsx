@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { formatNotificationDisplayText } from '../../lib/notificationDisplay';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { TopNotice } from '../common/TopNotice';
 import { isRetiredNotice } from '../common/noticePolicy';
@@ -85,12 +86,20 @@ const AlertItem: React.FC<{ alert: Alert; onDismiss: () => void }> = ({ alert, o
     }
   };
 
+  const displayFormatType =
+    alert.type === 'error' || alert.type === 'warning' ? 'system' : alert.type;
+  const displayTitle = formatNotificationDisplayText(alert.title, displayFormatType);
+  const displayMessage =
+    alert.message !== undefined
+      ? formatNotificationDisplayText(alert.message, displayFormatType)
+      : undefined;
+
   return (
     <div className={`alert-item type-${alert.type} ${isExiting ? 'exiting' : ''}`}>
       <div className="alert-icon">{getTypeIcon()}</div>
       <div className="alert-content">
-        <span className="alert-title">{alert.title}</span>
-        {alert.message && <span className="alert-message">{alert.message}</span>}
+        <span className="alert-title">{displayTitle}</span>
+        {displayMessage && <span className="alert-message">{displayMessage}</span>}
       </div>
       {alert.action && (
         <button className="alert-action" onClick={alert.action.onClick}>

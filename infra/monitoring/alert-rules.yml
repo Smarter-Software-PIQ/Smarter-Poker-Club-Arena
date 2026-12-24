@@ -123,12 +123,26 @@ groups:
           # 30m covers the floor refilling from 06:00. server/src/services/
           # cashDesignedClosedWindow.ts.
           unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
+          # A BIG EVENT THAT ENDED IS NOT A LOST SHARD (2026-12-23). The 2026-09-07
+          # threshold was measured on a fleet of hundreds of cash tables. The
+          # floor is now tens of tables and one large tournament is most of them,
+          # so the count fell under 0.4 every time one finished: 59 alert rows in the
+          # six days to 2026-12-23, at the same hours each day, every one but the
+          # last already cleared by itself. The schedule repeats daily, so a count
+          # that is at least 0.6 of the low end of the same two hours yesterday is
+          # the schedule. quantile 0.2, not min, so a cutover's few empty minutes
+          # cannot silence the next day. Replayed on 5-minute dealing-table counts
+          # from hand_history, 2026-12-20 to 12-23: 14 firings became 1. A
+          # simulated hour with no tables was still caught at 21 of 21 start
+          # hours, and one with a fifth of them at 18 of 21 (16 before). No series
+          # from yesterday silences nothing.
+          unless poker_active_tables >= 0.6 * quantile_over_time(0.2, poker_active_tables[2h] offset 23h)
         for: 15m
         labels:
           severity: warning
           component: engine
         annotations:
-          summary: 'Active table count dropped >60% vs 1h baseline'
+          summary: 'Active table count dropped >60% vs 1h baseline and is well below this time yesterday'
           description: |
             {{ $labels.instance }} reports {{ $value }} tables. Baseline was
             much higher. Investigate lobby.promote failures.
@@ -3468,6 +3482,32 @@ groups:
             OR (code = 'P0001' AND message LIKE 'PLATFORM_FROZEN%') ORDER BY
             received_at DESC LIMIT 50; and the freeze that refused them in
             public.engine_maintenance_thaws (announced_at, release_target_at).
+          runbook: 'docs/runbooks/client-errors.md'
+
+      # A PLAYER WHO COULD NOT ENTER IS HEARD (2026-12-24). The Sign Up card
+      # opened with Confirm pushed off a laptop screen. No error was raised, so
+      # it was known only because the player said so. One player with a hidden
+      # Confirm is a fault whatever the count. A quick reopen can be a change of
+      # mind, so it takes three players in ten minutes. The value is how many.
+      - alert: PlayersCouldNotEnterTournament
+        expr: |
+          poker_entry_confirm_hidden_users_10m >= 1
+          or
+          poker_entry_card_reopened_users_10m >= 3
+        for: 0m
+        labels:
+          severity: warning
+          component: client
+        annotations:
+          summary: '{{ $value }} players may not have been able to enter a tournament in the last 10 minutes'
+          description: |
+            ENTRY_CONFIRM_HIDDEN: the Sign Up card was open with its Confirm
+            button out of view. ENTRY_CARD_REOPENED: the card was closed and
+            opened again within 15 seconds. Read them, with the event and the
+            screen size, with SELECT received_at, user_id, code, app_version,
+            user_agent, context FROM public.client_error_events WHERE code IN
+            ('ENTRY_CONFIRM_HIDDEN','ENTRY_CARD_REOPENED') ORDER BY received_at
+            DESC LIMIT 50; then open that card at that screen size.
           runbook: 'docs/runbooks/client-errors.md'
 
   # ═══════════════════════════════════════════════════════════════════════

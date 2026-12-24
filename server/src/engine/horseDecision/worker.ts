@@ -20,6 +20,8 @@ import {
   defaultHorseDecisionWorkerDependencies,
   liveStyleEvidenceArming,
   liveEntryReadFloorArming,
+  liveOneOpponentMemoryArming,
+  liveEveryHandMemoryArming,
   entryReadFloorArmedBy,
   startOwnedServices,
 } from './workerRuntime.js';
@@ -110,10 +112,19 @@ if (!isMainThread && parentPort) {
   liveEntryReadFloorArming.useSwitchProbe(() =>
     entryReadFloorArmedBy(styleEvidenceSwitchPeek.refresh(performance.now()))
   );
+  // horseHoldsOneMemoryOfAnOpponent (oneOpponentMemory.ts): the same peek for the one-memory store's boot seed.
+  liveOneOpponentMemoryArming.useSwitchProbe(
+    () =>
+      styleEvidenceSwitchPeek.refresh(performance.now()).horseHoldsOneMemoryOfAnOpponent === 'on'
+  );
   liveStyleEvidenceArming.useSwitchProbe(
     () =>
       styleEvidenceSwitchPeek.refresh(performance.now()).styleEvidenceIsTheSameOnEveryWorker ===
       'on'
+  );
+  // opponentMemoryCountsEveryHand (everyHandMemoryArming.ts): the same peek.
+  liveEveryHandMemoryArming.useSwitchProbe(
+    () => styleEvidenceSwitchPeek.refresh(performance.now()).opponentMemoryCountsEveryHand === 'on'
   );
   const runtime = new HorseDecisionWorkerRuntime((message) => port.postMessage(message), {
     ...deps,

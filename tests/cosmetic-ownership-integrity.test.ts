@@ -37,37 +37,28 @@ vi.mock('../src/utils/errorReporter', () => ({
 }));
 
 const VIPMod = await import('../src/services/VIPService');
-const {
-  FEATURE_PRICING,
-  vipService,
-  isPurchasable,
-  loadFeaturePricing,
-  __resetFeaturePricingCache,
-} = VIPMod;
+const { FEATURE_PRICING, vipService } = VIPMod;
+const { isPurchasable, loadFeaturePricing, __resetFeaturePricingCache } =
+  await import('../src/services/featurePricingLoader');
 const { loadEntitlements } = await import('../src/pages/marketplace/marketplaceShared');
 
 const USER = '47965354-0e56-43ef-931c-ddaab82af765';
 
 /**
- * `feature_pricing` as it stands in production kuklfnapbkmacvwxktbh, read on
- * 2026-08-25 and re-asserted by migration 20260825_feature_pricing_integrity.
- * Re-verify with:
- *   select feature, diamond_cost, usage_type from feature_pricing order by feature;
+ * `feature_pricing` as migration 20261223071430 leaves it: the member price, and the price
+ * without VIP. Re-verify with:
+ *   select feature, diamond_cost, diamond_cost_without_vip, usage_type from feature_pricing;
  */
-const PRODUCTION_PRICES: Record<string, { cost: number; usageType: string }> = {
-  auto_time_bank: { cost: 5, usageType: 'per_use' },
-  club_creation: { cost: 100, usageType: 'permanent' },
-  emoji_pack: { cost: 1, usageType: 'permanent' },
-  offline_protection: { cost: 10, usageType: 'per_session' },
-  // 5 since 20260825_rabbit_hunt_costs_five_diamonds. The row had said 1 since a
-  // January seed; nothing read it, so nothing caught that it never matched the
-  // stated price of the product.
-  rabbit_hunt: { cost: 5, usageType: 'per_use' },
-  show_stack_bb: { cost: 5, usageType: 'per_session' },
-  tag_pack: { cost: 1, usageType: 'permanent' },
-  theme_unlock: { cost: 25, usageType: 'permanent' },
-  throwable: { cost: 1, usageType: 'per_use' },
-  time_bank_seconds: { cost: 5, usageType: 'per_use' },
+const PRODUCTION_PRICES: Record<string, { cost: number; without: number; usageType: string }> = {
+  club_creation: { cost: 100, without: 100, usageType: 'permanent' },
+  emoji_pack: { cost: 200, without: 200, usageType: 'permanent' },
+  rabbit_hunt: { cost: 5, without: 10, usageType: 'per_use' },
+  show_stack_bb: { cost: 0, without: 0, usageType: 'per_session' },
+  all_in_squeeze: { cost: 0, without: 10, usageType: 'per_session' },
+  tag_pack: { cost: 200, without: 200, usageType: 'permanent' },
+  theme_unlock: { cost: 25, without: 25, usageType: 'permanent' },
+  throwable: { cost: 1, without: 2, usageType: 'per_use' },
+  time_bank_seconds: { cost: 5, without: 15, usageType: 'per_use' },
 };
 
 /** FEATURE_PRICING is patched in place by loadFeaturePricing, so restore it. */
@@ -105,6 +96,7 @@ describe('FEATURE_PRICING is the price the server actually charges', () => {
       const local = FEATURE_PRICING[feature as keyof typeof FEATURE_PRICING];
       expect(local, `${feature} is missing from FEATURE_PRICING`).toBeTruthy();
       expect(local.cost, `${feature} price`).toBe(expected.cost);
+      expect(local.costWithoutVip, `${feature} price without VIP`).toBe(expected.without);
       expect(local.usageType, `${feature} usage type`).toBe(expected.usageType);
     }
   });
@@ -122,9 +114,9 @@ describe('FEATURE_PRICING is the price the server actually charges', () => {
     // offline_protection read `cost: 0, description: "1 free per session"`
     // and charged 10. A member was told free and then debited.
     for (const [feature, price] of Object.entries(FEATURE_PRICING)) {
-      const charged = PRODUCTION_PRICES[feature]?.cost ?? 0;
+      const charged = PRODUCTION_PRICES[feature]?.without ?? 0;
       if (charged > 0) {
-        expect(price.cost, `${feature} shows 0 but costs ${charged}`).toBeGreaterThan(0);
+        expect(price.costWithoutVip, `${feature} shows 0 but costs ${charged}`).toBeGreaterThan(0);
         expect(price.description.toLowerCase(), `${feature} description claims free`).not.toMatch(
           /\bfree\b/
         );
@@ -146,9 +138,35 @@ describe('loadFeaturePricing', () => {
     expect(reported.join(' ')).toContain('theme_unlock: displayed 25, server charges 40');
   });
 
+  it('adopts the price without VIP, and reads no second price as one price for everyone', async () => {
+    pricingTable({
+      data: [
+        {
+          feature: 'rabbit_hunt',
+          diamond_cost: 5,
+          diamond_cost_without_vip: 12,
+          usage_type: 'per_use',
+        },
+        {
+          feature: 'time_bank_seconds',
+          diamond_cost: 5,
+          diamond_cost_without_vip: null,
+          usage_type: 'per_use',
+        },
+      ],
+      error: null,
+    });
+    await loadFeaturePricing(true);
+    expect(FEATURE_PRICING.rabbit_hunt.costWithoutVip).toBe(12);
+    expect(FEATURE_PRICING.time_bank_seconds.costWithoutVip).toBe(5);
+    expect(reported.join(' ')).toContain(
+      'rabbit_hunt: displayed 10 without VIP, server charges 12'
+    );
+  });
+
   it('adopts a corrected usage type', async () => {
     pricingTable({
-      data: [{ feature: 'tag_pack', diamond_cost: 1, usage_type: 'per_use' }],
+      data: [{ feature: 'tag_pack', diamond_cost: 200, usage_type: 'per_use' }],
       error: null,
     });
     await loadFeaturePricing(true);
@@ -161,7 +179,7 @@ describe('loadFeaturePricing', () => {
       error: null,
     });
     await loadFeaturePricing(true);
-    expect(reported.join(' ')).toContain('auto_time_bank: advertised at 5, not for sale');
+    expect(reported.join(' ')).toContain('time_bank_seconds: advertised at 15, not for sale');
   });
 
   it('keeps the cached table when the read fails, and says so', async () => {

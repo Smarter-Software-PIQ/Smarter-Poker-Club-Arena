@@ -62,3 +62,7 @@ What the grade says: with the lifetime packet installed, the option changes 1.20
 ## Replay
 
 - Replay: NOT RUN (no placed audited-decision node set was found on the SSD within this task; the held-out memory-ON replay above is the decision grade)
+
+## Off Status
+
+- Off status: needs a test. The bar on people with 300 or fewer hands (B3) had too few changes, and the audited row (B7) was not run; both need fresh hands with a person. Every bar that could be read passed.

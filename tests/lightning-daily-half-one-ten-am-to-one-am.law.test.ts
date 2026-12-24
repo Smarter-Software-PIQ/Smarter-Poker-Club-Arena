@@ -43,10 +43,6 @@ const CODE = MIGRATION.replace(/--[^\n]*/g, '');
 const SEEDED = JSON.parse(
   readFileSync(join(ROOT, 'server/src/services/horseUnionCashPlan.json'), 'utf8')
 ) as { lightningHorseSeeded?: Array<{ id: string }> };
-const BANNER = readFileSync(
-  join(ROOT, 'src/components/lobby/LightningPrimeTimeBanner.tsx'),
-  'utf8'
-);
 const ROSTER = readFileSync(join(ROOT, 'docs/attestation/cron-roster.tsv'), 'utf8');
 
 function newestBody(fn: string): { name: string; body: string } {
@@ -103,7 +99,11 @@ describe('daily .50/1.00 Holdem and PLO4 Lightning (10:00-01:00 Chicago, 01:00-0
     expect(state.body).toContain('r.target_players - floor(r.target_players');
 
     const demand = newestBody('fn_cash_cluster_human_demand');
-    expect([NAME, HARDENED_CONFIG_NAME]).toContain(demand.name);
+    expect([
+      NAME,
+      HARDENED_CONFIG_NAME,
+      '20261222204500_lightning_wave4_audit_hardening.sql',
+    ]).toContain(demand.name);
     // Holds demand while taper_target > OFF threshold so pool does not shut down instantly at 01:00
     expect(demand.body).toContain('AS taper_hold');
     expect(demand.body).toContain("'demand', s.prime OR s.taper_hold OR s.present OR");
@@ -141,11 +141,10 @@ describe('daily .50/1.00 Holdem and PLO4 Lightning (10:00-01:00 Chicago, 01:00-0
     expect(checkPatch).not.toMatch(/is_horse|horse_id/);
   });
 
-  it('widens the player-alert cron to 09:55-10:30 Chicago (CST+CDT) in sync with cron-roster.tsv and drops the hardcoded 5 PM banner label', () => {
+  it('widens the player-alert cron to 09:55-10:30 Chicago (CST+CDT)', () => {
     expect(CODE).toContain("PERFORM cron.alter_job(v_jobid, schedule := '*/5 14-17,21-23 * * *');");
-    expect(ROSTER).toContain('lightning-prime-time-live-alert-5m\t*/5 14-17,21-23 * * *');
-    expect(BANNER).not.toContain('Daily 5 PM Alert');
-    expect(BANNER).toContain('Daily Lightning Alert:');
+    // Retired by 20261223173500: pools are never announced to players (Dan, 2026-12-23).
+    expect(ROSTER).not.toMatch(/^lightning-prime-time-live-alert-5m\t/m);
   });
 
   it('uses two-phase NOT VALID constraints, pins all 6 pre-images, and proves fixed instants without wall-clock calls', () => {

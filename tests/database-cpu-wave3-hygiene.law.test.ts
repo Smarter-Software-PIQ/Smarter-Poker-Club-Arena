@@ -68,17 +68,21 @@ function stripComments(sql: string): string {
     .join('\n');
 }
 
+function extractWave3FnBodies(cleaned: string, bareName: string): string[] {
+  const re = new RegExp(
+    `CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+(?:public\\.)?${bareName}\\s*\\([\\s\\S]*?AS\\s+(\\$(?:[A-Za-z_][A-Za-z0-9_]*)?\\$)([\\s\\S]*?)\\1`,
+    'gi'
+  );
+  return [...cleaned.matchAll(re)].map((m) => m[2]);
+}
+
 export function findWave3SqlRegressionViolations(sql: string): string[] {
   const cleaned = stripComments(sql);
   const hits: string[] = [];
 
   // 1. fn_monitoring_health_snapshot must keep `WHERE NOT resolved` on `FROM public.financial_alerts`
-  if (
-    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?fn_monitoring_health_snapshot\b/i.test(
-      cleaned
-    )
-  ) {
-    if (!/FROM\s+(?:public\.)?financial_alerts\s+WHERE\s+NOT\s+resolved\b/i.test(cleaned)) {
+  for (const body of extractWave3FnBodies(cleaned, 'fn_monitoring_health_snapshot')) {
+    if (!/FROM\s+(?:public\.)?financial_alerts\s+WHERE\s+NOT\s+resolved\b/i.test(body)) {
       hits.push(
         'fn_monitoring_health_snapshot omits `WHERE NOT resolved` on `FROM public.financial_alerts` (causes 217 MB full-table scan every 60s)'
       );
@@ -106,43 +110,27 @@ export function findWave3SqlRegressionViolations(sql: string): string[] {
   }
 
   // 3. fn_ca_tournament_admission_snapshot must stay single-pass over public.tournaments
-  if (
-    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?fn_ca_tournament_admission_snapshot\b/i.test(
-      cleaned
-    )
-  ) {
-    const fnMatch = cleaned.match(
-      /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?fn_ca_tournament_admission_snapshot[\s\S]*?\$function\$/i
-    );
-    if (fnMatch) {
-      const bodyStart = cleaned.indexOf('$function$', cleaned.indexOf(fnMatch[0]));
-      const bodyEnd = cleaned.indexOf('$function$', bodyStart + 10);
-      const body = bodyEnd > bodyStart ? cleaned.slice(bodyStart, bodyEnd) : '';
-      const tournScans = [...body.matchAll(/\bFROM\s+(?:public\.)?tournaments\b/gi)].length;
-      if (tournScans > 1) {
-        hits.push(
-          `fn_ca_tournament_admission_snapshot scans public.tournaments ${tournScans} times instead of 1 single-pass query`
-        );
-      }
+  for (const body of extractWave3FnBodies(cleaned, 'fn_ca_tournament_admission_snapshot')) {
+    const tournScans = [...body.matchAll(/\bFROM\s+(?:public\.)?tournaments\b/gi)].length;
+    if (tournScans > 1) {
+      hits.push(
+        `fn_ca_tournament_admission_snapshot scans public.tournaments ${tournScans} times instead of 1 single-pass query`
+      );
     }
   }
 
   // 4. fn_cash_clusters_tick_all_uncapped must not eagerly evaluate `anyone_seated` in the outer FOR w IN SELECT
-  if (
-    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?fn_cash_clusters_tick_all_uncapped\b/i.test(
-      cleaned
-    )
-  ) {
+  for (const body of extractWave3FnBodies(cleaned, 'fn_cash_clusters_tick_all_uncapped')) {
     if (
       /FOR\s+w\s+IN[\s\S]*?\bJOIN\s+(?:public\.)?table_seats\b[\s\S]*?FROM\s+(?:public\.)?fn_cash_clusters_to_tick/i.test(
-        cleaned
+        body
       )
     ) {
       hits.push(
         'fn_cash_clusters_tick_all_uncapped eagerly joins table_seats inside outer `FOR w IN SELECT` instead of lazy evaluation'
       );
     }
-    if (!/interval\s+'180 seconds'/i.test(cleaned)) {
+    if (!/interval\s+'180 seconds'/i.test(body)) {
       hits.push('fn_cash_clusters_tick_all_uncapped drops 180s dormant rest interval');
     }
   }

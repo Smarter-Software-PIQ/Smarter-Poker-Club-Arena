@@ -187,8 +187,10 @@ function ChipMintForm({ isOpen, onClose, clubId, scope = 'club', onMinted }: Chi
   const panelRef = useFocusTrap<HTMLDivElement>(isOpen, '.cmm-input');
 
   /** The player's own diamonds, through the owner door (ruling 25). */
-  const readBalance = useCallback(async (userId: string, live: () => boolean) => {
-    const { data: prof, error: profError } = await ownProfile(userId)
+  const readBalance = useCallback(async (userId: string, live: () => boolean, fresh = false) => {
+    const { data: prof, error: profError } = await (
+      fresh ? ownProfile(userId, { fresh: true }) : ownProfile(userId)
+    )
       .select('diamonds')
       .maybeSingle();
     if (profError) reportError(profError, 'ChipMintModal');
@@ -421,7 +423,7 @@ function ChipMintForm({ isOpen, onClose, clubId, scope = 'club', onMinted }: Chi
       reportError(e, 'ChipMintModal.mint');
       if (isMounted.current) toast?.error?.(safeErrorMessage(e, 'Mint Failed'));
       // The burn may have landed: the figure on screen is re-read, not trusted.
-      await readBalance(userId, () => isMounted.current);
+      await readBalance(userId, () => isMounted.current, true);
     } finally {
       busyRef.current = false;
       if (isMounted.current) setBusy(false);
@@ -436,7 +438,7 @@ function ChipMintForm({ isOpen, onClose, clubId, scope = 'club', onMinted }: Chi
       aria-label="Chip Mint"
       onClick={() => !busy && onClose()}
     >
-      <div ref={panelRef} className="cmm-panel" onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} className="cmm-panel sc-held" onClick={(e) => e.stopPropagation()}>
         <SpadeConsole
           onClose={busy ? undefined : onClose}
           as="div"

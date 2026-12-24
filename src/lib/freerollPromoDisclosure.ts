@@ -7,13 +7,14 @@
  * subject to 2x profit and 4x principal play-through.
  */
 
-export const PROMO_RULES_PATH = '/legal/promotions#promo-chips-play-through';
+/** The plain-words guide. It links on to the full terms. */
+export const PROMO_RULES_PATH = '/legal/promo-chips';
 
 export const FREEROLL_PROMO_DISCLOSURE =
-  'Freeroll Winnings Are Awarded As Promo Chips (2x Profit / 4x Principal Play-Through Applies).';
+  'Freeroll Winnings Are Promo Chips. Pay 4 Times All Free Chips Received In Fees Before Cashing Out Any Chips, Plus 2 Times Your Winnings In Fees To Cash Out Profit. Promo-Only Players Collect Approved Cashouts On The 15th Of Every Month.';
 
 export const FREE_BUY_ADDON_PROMO_DISCLOSURE =
-  'All Free Buy Winnings Are Awarded As Promo Chips (2x Profit / 4x Principal Play-Through Applies).';
+  'All Free Buy Winnings Are Promo Chips. Pay 4 Times All Free Chips Received In Fees Before Cashing Out Any Chips, Plus 2 Times Your Winnings In Fees To Cash Out Profit. Promo-Only Players Collect Approved Cashouts On The 15th Of Every Month.';
 
 export const PROMO_FEE_FRESHNESS_NOTE =
   'Fee Progress Updates Hourly And Refreshes Automatically On Cash-Out.';

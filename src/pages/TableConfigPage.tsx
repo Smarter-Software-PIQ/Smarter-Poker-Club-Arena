@@ -2158,7 +2158,7 @@ export default function TableConfigPage({
                       />
                     )}
                     {/* No Add-On Break Length here (2026-09-20). A paid event's
-                        add-on window is always 60 seconds in the engine, so a
+                        add-on break is 60 or 90 seconds, set by the engine, so a
                         1 to 10 minute slider promised something that never
                         happened. buildTournamentConfig sends 1. */}
                   </>

@@ -13,6 +13,8 @@
  * of its own fit sample, and the first-answer table pooled by role x opener seat x size class is too; the predecessor's
  * table FAILS the pooled check (the defect this law guards). B10: each own cell has 10 players or more and no player over 30%.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

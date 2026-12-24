@@ -17,6 +17,7 @@ import {
   subscribePlayerSessionRevocations,
   subscribePlayerAccessRevocations,
 } from './services/PlayerSessionAccess.js';
+import { invalidateHttpAuthCacheForUser } from './http/auth.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * SMARTER POKER GAME SERVER — 24/7 Server-Side Game Engine (bootstrap only)
@@ -124,7 +125,11 @@ import {
 } from './services/OpponentHudStore.js';
 import { persistPlayerHudBeforeExit } from './services/playerHud/PlayerHudFormatStore.js';
 import { eventDatabaseBulkhead } from './services/supabase/eventDatabaseBulkhead.js';
-import { backgroundDatabaseBulkhead } from './services/supabase/backgroundDatabaseBulkhead.js';
+import {
+  backgroundDatabaseBulkhead,
+  serviceReadBulkhead,
+} from './services/supabase/backgroundDatabaseBulkhead.js';
+import { stopF06LaneSession } from './services/lightningLaneSession.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -215,7 +220,7 @@ const engineWs = new EngineWebSocketServer({
   },
   onDisconnect: (tableId, userId) => {
     gameServer.getTableEngine(tableId)?.notifyTransportDisconnect(userId);
-    gameServer.lightningRooms.disconnect(tableId, userId);
+    gameServer.lightningRooms.disconnect(tableId, userId, { lastSocket: true });
   },
   // Lightning Phase 12: the client rendered its room's hand (hand_to_first_render).
   onRenderAck: (tableId, userId, handId, resumed) => {
@@ -277,6 +282,7 @@ if (gameServer.getRollingHandoff()) {
 }
 const unsubscribePlayerRevocations = subscribePlayerSessionRevocations(
   (userId) => {
+    invalidateHttpAuthCacheForUser(userId);
     void Promise.all([
       engineWs.revokePlayerSessions(userId),
       channelWs.revokePlayerSessions(userId),
@@ -291,6 +297,7 @@ const unsubscribePlayerRevocations = subscribePlayerSessionRevocations(
 );
 const unsubscribePlayerAccessRevocations = subscribePlayerAccessRevocations({
   onClubAccessRevoked: (userId, clubId) => {
+    invalidateHttpAuthCacheForUser(userId);
     engineWs.recheckUserTableAccess(userId);
     channelWs.revokeClubAccess(userId, clubId);
   },
@@ -705,6 +712,7 @@ async function performShutdown(): Promise<void> {
   // A stopping engine's final writes are never parked behind an event's bound.
   eventDatabaseBulkhead.openForShutdown();
   backgroundDatabaseBulkhead.openForShutdown();
+  serviceReadBulkhead.openForShutdown();
 
   // One deadline owns the entire shutdown. The old 18-second pre-drain raced
   // a second 30-second timer that unconditionally exited 0 even when
@@ -712,6 +720,10 @@ async function performShutdown(): Promise<void> {
   // is deliberately fatal: a missed deadline exits 1 and lets the supervisor
   // recover; only the completed ownership-release path may exit 0.
   const hardDeadline = setTimeout(() => {
+    // Name where it stood: run 51256224468 missed this deadline and the row
+    // said only that it had, because the step times went to a lost stdout.
+    // In detail only: read-scoped-runtime-errors.py matches the message whole.
+    const last = gameServer.getLastShutdownStep();
     const error = new Error(
       `[GameServer] graceful shutdown exceeded ${SHUTDOWN_DEADLINE_MS}ms before ownership release`
     );
@@ -721,7 +733,7 @@ async function performShutdown(): Promise<void> {
       event: 'shutdown_deadline',
       message: error.message,
       error,
-      detail: { deadlineMs: SHUTDOWN_DEADLINE_MS },
+      detail: { deadlineMs: SHUTDOWN_DEADLINE_MS, lastFinishedStep: last },
     });
     console.error(error.message);
     void flushEngineLifecycleLogs(500).finally(() => process.exit(1));
@@ -735,6 +747,7 @@ async function performShutdown(): Promise<void> {
     ? beginShutdownStep('leader startup', () => leaderStartOperation)
     : Promise.resolve<ShutdownStepResult>({ step: 'leader startup', status: 'fulfilled' });
   const localStops = [
+    beginShutdownStep('f06 lane session', () => stopF06LaneSession()),
     beginShutdownStep('connection flood sweep', () => stopConnectionFloodSweep()),
     beginShutdownStep('Player Session Revocations', () => unsubscribePlayerRevocations()),
     beginShutdownStep('Player Access Revocations', () => unsubscribePlayerAccessRevocations()),

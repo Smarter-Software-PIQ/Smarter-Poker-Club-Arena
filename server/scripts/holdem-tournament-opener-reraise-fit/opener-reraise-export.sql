@@ -1,7 +1,7 @@
 -- reraise20 fit export (read-only): NLH tournament hands, 3+ dealt, folds, ONE first-in raise, folds, then a RE-RAISE (raise or all in). Compact public rows + per-seat facts. __FROM__/__TO__ replaced.
 
 with h as materialized (
-  select id, big_blind, small_blind, button_seat, created_at, actions, tournament_id
+  select id, big_blind, small_blind, button_seat, created_at, actions, tournament_id, showdown
   from hand_history
   where tournament_id is not null and game_variant = 'nlh'
     and created_at >= '__FROM__'::timestamptz and created_at < '__TO__'::timestamptz
@@ -28,7 +28,7 @@ select json_build_object(
   'acts', (select json_agg(json_build_array((v->>'seat')::int, v->>'action', (v->>'amount')::numeric, (v->'publicNode'->>'pot')::numeric, (v->'publicNode'->>'toCall')::numeric, (v->'publicNode'->>'currentBet')::numeric,
               (select e from jsonb_array_elements(v->'publicNode'->'seats') e where (e->>0)::int = (v->>'seat')::int), v->>'origin') order by o)
            from unnest(vs) with ordinality u(v, o)),
-  'facts', (select json_agg(json_build_array(f.seat, f.user_id, p.is_horse, f.hand_class, f.net, f.invested, f.saw_flop, f.position)) from ca_hand_facts f left join profiles p on p.id = f.user_id where f.hand_id = m.id)
+  'facts', (select json_agg(json_build_array(f.seat, f.user_id, p.is_horse, case when p.is_horse or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(h.showdown) = 'array' then h.showdown else '[]'::jsonb end) sd where sd->>'user_id' = f.user_id::text and sd->>'mucked' = 'false') then f.hand_class end, f.net, f.invested, f.saw_flop, f.position)) from ca_hand_facts f left join profiles p on p.id = f.user_id where f.hand_id = m.id)
 ) as j
 from m join h on h.id = m.id
 ;

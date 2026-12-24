@@ -64,6 +64,8 @@ describe('a Free Buy ticket refusal is definitive', () => {
       'FREE_BUY_TICKET_ALREADY_USED_FOR_EVENT: one Free Buy ticket per player per event',
       'free_buy_ticket_already_used_for_event',
     ],
+    // fn_enforce_booking_game_cap: a fifth game was "Could Not Confirm".
+    ['FOUR TABLE LIMIT: a player may hold four games at once', 'table_limit_reached'],
   ])(
     '%s is said in plain words, asked once, and not reported as unconfirmed',
     async (message, reason) => {
@@ -71,7 +73,8 @@ describe('a Free Buy ticket refusal is definitive', () => {
       await expect(
         tournamentService.registerPlayer('free-buy-1', 'user-1', 'Player')
       ).rejects.toThrow(registerReasonText(reason));
-      expect(registerReasonText(reason)).toMatch(/No Chips Were Charged\.$/);
+      if (reason !== 'table_limit_reached')
+        expect(registerReasonText(reason)).toMatch(/No Chips Were Charged\.$/);
       expect(mockRpc).toHaveBeenCalledTimes(1);
       expect(mockReport.mock.calls.map((c) => c[1])).not.toContain(
         'TournamentService.registration_result_unconfirmed'

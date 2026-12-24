@@ -6,7 +6,8 @@
  * Lightning, so a board with none (every board today) never asks at all.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { fetchCashGameLobby } from '../services/cashGameLobby';
+import { useUserStore } from '../stores/useUserStore';
 import { reportError } from '../utils/errorReporter';
 import {
   isClassicLobbyState,
@@ -18,16 +19,19 @@ import { fetchLightningPoolHealth } from './lightningSessionApi';
 export async function fetchLightningLobbyState(
   clusterId: string
 ): Promise<LightningLobbyState | null> {
-  const [lobby, health] = await Promise.all([
-    supabase.rpc('fn_cash_game_lobby', { p_game_id: clusterId }),
+  const viewerId =
+    typeof useUserStore?.getState === 'function'
+      ? (useUserStore.getState().user?.id ?? null)
+      : null;
+  const [lobbyData, health] = await Promise.all([
+    fetchCashGameLobby(clusterId, { passive: true, viewerId }),
     /* LIGHTNING PHASE 8: the pool's health in the database's own words. A
        database without the function yet (or a failed read) leaves the card
        on the status derived from the lobby state, as before. */
     fetchLightningPoolHealth(clusterId).catch(() => null),
   ]);
-  if (lobby.error) throw lobby.error;
   const state = parseLightningLobbyState(
-    (lobby.data as { lightning?: unknown } | null)?.lightning ?? null
+    (lobbyData as { lightning?: unknown } | null)?.lightning ?? null
   );
   if (!state || !health) return state;
   return {

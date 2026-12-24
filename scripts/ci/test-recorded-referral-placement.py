@@ -33,7 +33,8 @@ NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
                            '20261218051241_notification_snooze_phone_switch_and_ops_alert_switches.sql',
                            '20261218140843_turned_off_and_phone_off_notifications_never_queue_a_phone_p.sql',
                            '20261221125043_cpu_wave2_messenger_unread_and_push_fk_indexes.sql',
-                           '20261222002612_cpu_wave3_push_outbox_fillfactor.sql']
+                           '20261222002612_cpu_wave3_push_outbox_fillfactor.sql',
+                           '20261224042900_primetime_phase7_push_outbox_indexes.sql']
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
@@ -45,6 +46,10 @@ VIP_SIGNUP_SUCCESSORS = [
     '20261218024339_a_paid_vip_signup_always_pays_its_25_promo_chips.sql',
     '20261218143127_beating_a_horse_never_costs_a_paid_vip_reward.sql',
     '20261221163822_bankroll_challenge_vip_promo_1500_and_bubbaflex.sql',
+    '20261222170143_a_routine_promo_record_or_a_horse_pair_is_not_chip_dumping.sql',
+    '20261223203314_december_free_25_signup_chips_plus_vip_25_chips.sql',
+    # 2026-12-24: only the ledger note of the free December grant changes.
+    '20261224162943_free_december_signup_chips_say_what_they_are.sql',
 ]
 # 2026-12-22: the join reads the referrer saved on the account at signup.
 SIGNUP_RECORD = MIG / '20261222073807_a_join_reads_the_referrer_saved_at_signup.sql'
@@ -57,6 +62,14 @@ REVIEWED_EVENT_READERS = {
     # The device-receipt mint allowlist and the outbox claim; proven by
     # scripts/ci/test-push-receipt.py. No notification or outbox row is written.
     '20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql',
+}
+# Reviewed migrations that CALL one of the functions below and read their own
+# functions' privileges by name. Only the catalog-edit match is waived; defining,
+# altering or dropping any of them, or delivery DDL, still fails.
+REVIEWED_CALLERS = {
+    # The app open asks fn_ca_signup_bonus again after an engine break; executed by
+    # scripts/ci/test-signup-chips-survive-a-freeze.py.
+    '20261224141647_signup_chips_survive_a_freeze_and_referral_funnel_hardening.sql',
 }
 NOTIFICATION_FUNCTIONS = (
     'club_invite_join_notification_recipient', 'club_invite_join_upline_recipients',
@@ -302,7 +315,7 @@ def notification_writer_coverage():
         source = re.sub(r'--[^\n]*', '', path.read_text())
         catalog_edit = re.search(r'\bEXECUTE\b', source, re.I) and re.search(
             r'pg_get_functiondef|regprocedure|to_regproc', source, re.I) and any(
-            re.search(r'\b' + re.escape(name) + r'\b', source, re.I) for name in NOTIFICATION_FUNCTIONS)
+            re.search(r'\b' + re.escape(name) + r'\b', source, re.I) for name in NOTIFICATION_FUNCTIONS) and path.name not in REVIEWED_CALLERS
         event_producer = re.search(r"['\"]club_invite_joined['\"]", source, re.I) and path.name not in REVIEWED_EVENT_READERS
         delivery_ddl = table_ddl.search(source) or trigger_ddl.search(source) or index_ddl.search(source)
         if (definition.search(source) or catalog_edit or event_producer or delivery_ddl) and path.name not in covered:
@@ -693,6 +706,8 @@ try:
     q("""CREATE TABLE IF NOT EXISTS public.user_notification_preferences(user_id uuid PRIMARY KEY, tournament_reminders boolean DEFAULT true, social_mentions boolean DEFAULT true, friend_activity boolean DEFAULT false, venue_alerts boolean DEFAULT true, home_game_rsvp_confirmations boolean DEFAULT true, home_game_reminders boolean DEFAULT true, home_game_announcements boolean DEFAULT true, home_game_host_requests boolean DEFAULT true, home_game_new_game_posted boolean DEFAULT true, home_game_cancellations boolean DEFAULT true, home_game_post_likes boolean DEFAULT true, home_game_post_comments boolean DEFAULT true, live_notifications boolean DEFAULT true, messenger_alerts boolean DEFAULT true, daily_challenges boolean DEFAULT true, diamond_rewards boolean DEFAULT true, club_updates boolean DEFAULT true, daily_mission_reminders boolean DEFAULT false, updated_at timestamptz);""")
     q("""CREATE TABLE IF NOT EXISTS public.social_messages(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), conversation_id uuid, sender_id uuid, is_deleted boolean DEFAULT false, created_at timestamptz DEFAULT now()); ALTER TABLE public.social_messages ADD COLUMN IF NOT EXISTS conversation_id uuid; ALTER TABLE public.social_messages ADD COLUMN IF NOT EXISTS sender_id uuid; ALTER TABLE public.social_messages ADD COLUMN IF NOT EXISTS is_deleted boolean DEFAULT false; ALTER TABLE public.social_messages ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();""")
     for successor in NOTIFICATION_SUCCESSORS:
+        if successor == '20261223203314_december_free_25_signup_chips_plus_vip_25_chips.sql':
+            q((ROOT / 'scripts/ci/fixtures/vip-signup-dec23-preimages.sql').read_text())
         q((MIG / successor).read_text())
     check('AFTER: the recorded placement names its referrer for the attribution horizon',
           q(f"SELECT smarter_private.club_invite_join_notification_recipient('{KINGS}','{lost}')") == FRIEND)
@@ -1368,6 +1383,29 @@ try:
         if successor == '20261221163822_bankroll_challenge_vip_promo_1500_and_bubbaflex.sql':
             # World Hub added reversed_at to vip_signup_promo_awards on the shared DB.
             q("ALTER TABLE public.vip_signup_promo_awards ADD COLUMN IF NOT EXISTS reversed_at timestamptz")
+        if successor == '20261222170143_a_routine_promo_record_or_a_horse_pair_is_not_chip_dumping.sql':
+            q("ALTER TABLE public.ca_promo_integrity_cases "
+              "ADD COLUMN IF NOT EXISTS hand_id uuid, "
+              "ADD COLUMN IF NOT EXISTS source_club_id uuid, "
+              "ADD COLUMN IF NOT EXISTS club_id uuid, "
+              "ADD COLUMN IF NOT EXISTS amount numeric DEFAULT 0, "
+              "ADD COLUMN IF NOT EXISTS evidence jsonb DEFAULT '{}'::jsonb; "
+              "ALTER TABLE public.collusion_tracking "
+              "ADD COLUMN IF NOT EXISTS id uuid DEFAULT gen_random_uuid(), "
+              "ADD COLUMN IF NOT EXISTS suspicion_score numeric, "
+              "ADD COLUMN IF NOT EXISTS window_start timestamptz, "
+              "ADD COLUMN IF NOT EXISTS window_end timestamptz, "
+              "ADD COLUMN IF NOT EXISTS notes text, "
+              "ADD COLUMN IF NOT EXISTS updated_at timestamptz; "
+              "ALTER TABLE public.anti_cheat_flags "
+              "ADD COLUMN IF NOT EXISTS id uuid DEFAULT gen_random_uuid(), "
+              "ADD COLUMN IF NOT EXISTS reason text, "
+              "ADD COLUMN IF NOT EXISTS severity text, "
+              "ADD COLUMN IF NOT EXISTS review_notes text, "
+              "ADD COLUMN IF NOT EXISTS reviewed_at timestamptz; "
+              "CREATE TABLE IF NOT EXISTS public.club_invite_ticket_queue(id uuid PRIMARY KEY, user_id uuid, offer_type text, status text, auto_payout_status text, auto_payout_transaction_id uuid, awarded_at timestamptz)")
+        if successor == '20261223203314_december_free_25_signup_chips_plus_vip_25_chips.sql':
+            q((ROOT / 'scripts/ci/fixtures/vip-signup-dec23-preimages.sql').read_text())
         q((MIG / successor).read_text())
 
     def awarded(u):
@@ -1376,12 +1414,25 @@ try:
     gated = {}
     for label, function, suffix in [('bonus', 'fn_ca_signup_bonus', ''), ('promo', 'fn_sp_grant_promo_signup_chips', ',NULL')]:
         p = player('vip-gate-' + label, AGENT, verified=True)
+        # Pre-window signup (before Dec 23 2026 06:00 UTC) still requires 1 USD VIP.
+        q(f"UPDATE profiles SET created_at='2026-12-20 12:00:00+00' WHERE id='{p}'")
         res = json.loads(q(f"SELECT {function}('{p}'{suffix})"))
         check('a verified phone alone is refused the ' + label + ' chips until the 1 USD VIP signup',
               res.get('status') == 'vip_signup_required' and not res.get('success') and awarded(p) == '0', res)
         check('the ' + label + ' door still places the phone-only player and tells the inviter once',
               member(p)['status'] == 'active' and notices(p) == 1 and pushes(p) == 1)
         gated[label] = p
+    # Dec 23-31 2026 window: phone-verified signup receives 25 free chips without VIP,
+    # and another 25 chips if they also purchase 1 USD VIP.
+    dec_p = player('dec-free-plus-vip', AGENT, verified=True)
+    q(f"UPDATE profiles SET created_at='2026-12-23 18:00:00+00' WHERE id='{dec_p}'")
+    dec_free = json.loads(q(f"SELECT fn_ca_signup_bonus('{dec_p}')"))
+    check('a Dec 23-31 phone-verified signup receives 25 free chips without VIP',
+          dec_free.get('success') and float(dec_free.get('amount', 0)) == 25 and awarded(dec_p) == '1', dec_free)
+    dec_vip = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{dec_p}','sub_decvip1','in_decvip1',100,now())"))
+    check('a Dec 23-31 signup who also buys 1 USD VIP receives another 25 chips',
+          dec_vip.get('status') == 'qualified' and dec_vip.get('chips_status') == 'granted'
+          and float(dec_vip.get('chips', 0)) == 25, dec_vip)
     p = gated['bonus']
     paid = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{p}','sub_vipgate1','in_vipgate1',100,now())"))
     check('the paid 1 USD signup mints 500 Diamonds and pays the 25 chips through the same door',
@@ -1602,3 +1653,11 @@ finally:
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-milestones.py')], check=True)
 # 2026-12-22: the Midway referral reward waits for the friend to join.
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-midway-referral-verdict.py')], check=True)
+# 2026-12-22: the Diamond referral reward waits for a verified member and is paid.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-reward-settlement.py')], check=True)
+# 2026-12-24: signup chips an engine break refused are paid afterwards, once.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-signup-chips-survive-a-freeze.py')], check=True)
+# 2026-12-24: a club owner earns no referral rake, and referral notices arrive.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-owners-earn-no-referral-rake.py')], check=True)
+# 2026-12-24: an owner approves at any percentage, can undo it, and sees growth.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-agent-approval-and-club-growth.py')], check=True)

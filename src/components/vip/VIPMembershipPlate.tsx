@@ -19,12 +19,14 @@
  * server-enforced is none of them: every allowance below is metered by a
  * function named in the comment beside it.
  *
- * Membership is purchased with Diamonds. It never earns or spends points.
+ * Membership is bought with money only, never with Diamonds (Dan,
+ * 2026-12-22). It never earns or spends points.
  * The page shows benefits once beside the membership card; this summary owns
  * membership status and the ordinary VIP monthly allowances only.
  */
 import React from 'react';
 import { VIP_MONTHLY_ALLOWANCES } from '../../services/VIPService';
+import { wholeTimeBanks } from '../../constants/vipMonthlyAllowances';
 import type { VIPMonthlyLimits } from '../../services/VIPService';
 import type { VipStatus } from '../../utils/vipStatus';
 import './VIPMembershipPlate.css';
@@ -59,23 +61,33 @@ export const VIPMembershipPlate: React.FC<VIPMembershipPlateProps> = ({
 }) => {
   const isMember = status !== 'none';
   const isLifetime = status === 'lifetime';
+  const timeBankLimitSeconds =
+    limits.timeBankSeconds.limit || VIP_MONTHLY_ALLOWANCES.timeBankSeconds;
+  const timeBankLimit = wholeTimeBanks(timeBankLimitSeconds);
+  const timeBanksLeft = wholeTimeBanks(
+    Math.max(0, timeBankLimitSeconds - limits.timeBankSeconds.used)
+  );
   const allowances = [
     {
       id: 'rabbit',
       label: 'Rabbit Hunts',
-      // Ordinary VIP: fn_consume_rabbit_hunt meters 100, then charges 5 Diamonds.
+      // Ordinary VIP: fn_consume_rabbit_hunt_v2 meters the allowance, then charges 5 Diamonds.
       used: limits.rabbitHunts.used,
       limit: limits.rabbitHunts.limit || VIP_MONTHLY_ALLOWANCES.rabbitHunts,
       unit: '',
     },
     {
       id: 'timebank',
-      label: 'Time Bank',
-      // fn_time_bank_allowance returns 120 minus the month's use; the engine
-      // seeds the bank from it in ServerTableEngineDealing.
-      used: limits.timeBankSeconds.used,
-      limit: limits.timeBankSeconds.limit || VIP_MONTHLY_ALLOWANCES.timeBankSeconds,
-      unit: 's',
+      label: 'Time Banks',
+      /* fn_time_bank_allowance_v2 returns the allowance minus the month's use
+         in seconds, and the engine seeds the bank from it in
+         ServerTableEngineDealing. Players count time banks, not seconds
+         (owner ruling 2026-12-22: 200 time banks a month), so the row shows
+         whole 20-second time banks: what is left is the seconds left cut to
+         whole banks, and a part-used bank is not shown as available. */
+      used: Math.max(0, timeBankLimit - timeBanksLeft),
+      limit: timeBankLimit,
+      unit: '',
     },
     {
       id: 'emojis',
@@ -97,10 +109,10 @@ export const VIPMembershipPlate: React.FC<VIPMembershipPlateProps> = ({
       id: 'throwables',
       label: 'Throwables',
       /* fn_use_throwable counts this calendar month's rows in `throw_usage`
-         and charges 1 diamond only from the 501st. RESTORED 2026-09-05 - it
+         and charges only past the allowance. RESTORED 2026-09-05 - it
          was cut from this list the same morning on the strength of an empty
-         `feature_pricing.throwable.vip_tiers_included`, a column nothing
-         reads. The function was the enforcement all along. */
+         pricing column nothing read. The function was the enforcement all
+         along. */
       used: limits.throwables.used,
       limit: limits.throwables.limit || VIP_MONTHLY_ALLOWANCES.throwables,
       unit: '',

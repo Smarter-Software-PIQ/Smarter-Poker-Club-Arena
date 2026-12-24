@@ -1,0 +1,17 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentOpenerCallsAReJamOnItsMeasuredRate (do not edit by hand)",
+  "option": "holdemTournamentOpenerCallsAReJamOnItsMeasuredRate",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_opener_rejam_rate_call",
+      "holdem_tournament_opener_rejam_rate_fold",
+      "holdem_tournament_opener_rejam_rate_own_record_seen",
+      "holdem_tournament_opener_rejam_rate_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

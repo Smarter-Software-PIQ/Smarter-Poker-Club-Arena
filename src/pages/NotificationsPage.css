@@ -53,12 +53,21 @@
   color: white;
 }
 
+/* Three keys share one line on a phone; two and four keep two a line. */
+.arena-workspace .ca-notif__actions.arena-ops-keys > button:first-child:nth-last-child(3),
+.arena-workspace .ca-notif__actions.arena-ops-keys > button:first-child:nth-last-child(3) ~ button {
+  flex: 1 1 30%;
+  min-width: 0;
+}
+
 /* The one lit primary of the action keys. */
+.arena-workspace .ca-notif__clearKeys > .ca-notif__clearConfirm,
 .arena-workspace .ca-notif__actions > .ca-notif__markall {
   color: white;
   background: linear-gradient(#1678ec, #064da9 52%, #082d60);
 }
 
+.arena-workspace .ca-notif__clearKeys > .ca-notif__clearConfirm::after,
 .arena-workspace .ca-notif__actions > .ca-notif__markall::after {
   border-image-source: var(--arena-active);
 }
@@ -438,6 +447,56 @@
 
 .arena-workspace .ca-notif__row--unread .ca-notif__time {
   color: #74dfff;
+}
+
+/* Clear All: the question, then two chrome keys. */
+.arena-workspace .ca-notif__clearText {
+  margin: 0;
+  padding: 4px 6px;
+  color: #dce5ef;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.arena-workspace .ca-notif__clearKeys > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.arena-workspace .ca-notif__timeRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.arena-workspace .ca-notif__timeRow .ca-notif__time {
+  margin-top: 0;
+}
+
+.arena-workspace .ca-notif__statusPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font:
+    700 10px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.03em;
+}
+
+.arena-workspace .ca-notif__statusPill--resolved {
+  background: rgba(31, 143, 85, 0.22);
+  border: 1px solid #1f8f55;
+  color: #8cf0b8;
+}
+
+.arena-workspace .ca-notif__statusPill--open {
+  background: rgba(198, 48, 63, 0.22);
+  border: 1px solid #c6303f;
+  color: #ff9ba6;
 }
 
 .arena-workspace .ca-notif__dot {

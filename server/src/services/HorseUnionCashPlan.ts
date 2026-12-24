@@ -111,6 +111,31 @@ export function lightningEffectiveSeededAndTargets(
   }
   return { seeded: combinedSeeded, targets };
 }
+/**
+ * During an organic 1-2 AM taper where `fn_lightning_prime_time_targets` has
+ * stepped a ruled game's target below two rings (`LIGHTNING_SEEDED_POOL_PLAYERS`),
+ * stand down its Horse starter priority and pool target unless a playing human
+ * is present (human presence always re-boosts to 18 via
+ * `lightningEffectiveSeededAndTargets`). Prevents the Horse fleet from fighting
+ * an active taper by refilling a draining pool back up to 12. Pure.
+ */
+export function applyLightningTaperStandDown(
+  effective: { seeded: ReadonlySet<string>; targets: Map<string, number> },
+  taperingBelowTwoRings: ReadonlySet<string> | null | undefined,
+  humanGames: ReadonlySet<string> | null | undefined
+): { seeded: ReadonlySet<string>; targets: Map<string, number> } {
+  if (!taperingBelowTwoRings || taperingBelowTwoRings.size === 0) {
+    return effective;
+  }
+  const nextSeeded = new Set<string>(effective.seeded);
+  const nextTargets = new Map<string, number>(effective.targets);
+  for (const gameId of taperingBelowTwoRings) {
+    if (humanGames?.has(gameId)) continue;
+    nextSeeded.delete(gameId);
+    nextTargets.delete(gameId);
+  }
+  return { seeded: nextSeeded, targets: nextTargets };
+}
 export function lightningPoolTargetFor(
   gameId: string,
   primeTargets?: LightningPrimeTargets | null

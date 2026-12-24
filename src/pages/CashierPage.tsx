@@ -68,6 +68,7 @@ import {
   isCashoutStartCurrent,
 } from '../hooks/usePreparedCashoutOperations';
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import CashierClubSwitcher from '../components/club/CashierClubSwitcher';
 
 import { useToast } from '../components/common/Toast';
@@ -95,6 +96,7 @@ import {
 } from '../components/wallet/cashierModes';
 import { canHoldAgentWallet } from '../components/wallet/walletRows';
 import PlayerWalletModal from '../components/wallet/PlayerWalletModal';
+import ClubBBJModal from '../components/bbj/ClubBBJModal';
 import StandardContentLayout from '../components/layouts/StandardContentLayout';
 import styles from './CashierPage.module.css';
 import { useIsMounted } from '../hooks/useIsMounted';
@@ -507,6 +509,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
   // ALL TRANSACTIONS AND OTHER AVAILABLE DATA WHEN CLICKED." The row opens the
   // member's own statement - a read-only view, so it is not an activeCashier.
   const [showPlayerWallet, setShowPlayerWallet] = useState(false);
+  const [showBBJInfo, setShowBBJInfo] = useState(false);
   const [standaloneMintClub, setStandaloneMintClub] = useState<string | null>(null);
   const [isUnionOwner, setIsUnionOwner] = useState(false);
   const [clubName, setClubName] = useState('');
@@ -1570,15 +1573,38 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     },
     [loadUserContext, user?.id]
   );
+  const cashierAuthorityChannelName =
+    user?.id && clubId ? `advanced-cashier-authority-${user.id}-${clubId}` : null;
+  const cashierAuthoritySubStateRef = useRef<{
+    channelName: string | null;
+    hasSubscribedOnce: boolean;
+    hadRealtimeDisconnect: boolean;
+  }>({ channelName: null, hasSubscribedOnce: false, hadRealtimeDisconnect: false });
+  if (cashierAuthoritySubStateRef.current.channelName !== cashierAuthorityChannelName) {
+    cashierAuthoritySubStateRef.current = {
+      channelName: cashierAuthorityChannelName,
+      hasSubscribedOnce: false,
+      hadRealtimeDisconnect: false,
+    };
+  }
   useMasterBusChannel({
-    channelName: user?.id && clubId ? `advanced-cashier-authority-${user.id}-${clubId}` : null,
+    channelName: cashierAuthorityChannelName,
     table: 'club_members',
     filter: user?.id ? `user_id=eq.${user.id}` : null,
     event: '*',
     enabled: !!user?.id && !!clubId,
     onPayload: refreshCashierAuthority,
     onSubscriptionStatus: (status) => {
-      if (status === 'SUBSCRIBED') refreshCashierAuthority();
+      const subState = cashierAuthoritySubStateRef.current;
+      if (status === 'SUBSCRIBED') {
+        const isInitialCleanSubscribe =
+          !subState.hasSubscribedOnce && !subState.hadRealtimeDisconnect;
+        subState.hasSubscribedOnce = true;
+        subState.hadRealtimeDisconnect = false;
+        if (!isInitialCleanSubscribe) refreshCashierAuthority();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        subState.hadRealtimeDisconnect = true;
+      }
     },
   });
   useMasterBusSubscriptions(['MEMBER_ROLE_CHANGED', 'AGENT_UPDATED'], refreshCashierAuthority);
@@ -2145,8 +2171,11 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             if (isMounted.current) setIsProcessing(false);
             return;
           }
-          loadBalances(user.id);
+          if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+            ownProfileMod.invalidateOwnProfileCache(user.id);
+          }
           masterBus.emit('BALANCE_UPDATED', { source: 'chip_mint', userId: user.id });
+          void loadBalances(user.id, true);
           notifyWalletChange(user.id, value);
         } else if (action === 'buyin') {
           // ─── TABLE BUY-IN ───
@@ -2507,6 +2536,28 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     );
   }
 
+  // Request Cashout is a page, never a popup: it replaces the Cashier's content.
+  if (showCashoutModal && clubId && user?.id) {
+    return (
+      <CashoutRequestModal
+        isOpen
+        onClose={() => setShowCashoutModal(false)}
+        playerId={user.id}
+        clubId={clubId}
+        // Per-club chips, matching what request-cashout.js actually checks.
+        currentBalance={myClubChips}
+        minCashout={clubMinCashout}
+        pendingRakeback={pendingRakeback > 0 ? pendingRakeback : undefined}
+        onComplete={() => {
+          loadBalances(user.id);
+          loadPendingCashouts();
+          clearClubChipBalanceCache();
+          setClubChipsNonce((n) => n + 1);
+        }}
+      />
+    );
+  }
+
   const Layout = embeddedClubId ? 'div' : StandardContentLayout;
   return (
     <Layout
@@ -2572,7 +2623,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             onOpenPromoWallet={() => setActiveCashier('promo_wallet')}
             onOpenAgentWallet={() => setActiveCashier('agent_wallet')}
             onOpenClubBank={() => setActiveCashier('club_bank')}
-            onOpenBBJ={() => clubId && navigate(`/clubs/${clubId}/jackpot`)}
+            onOpenBBJ={() => clubId && setShowBBJInfo(true)}
           />
           {/* "Get Chips" (diamonds -> chips) REMOVED 2026-08-19.
               Chips can NEVER be bought with diamonds — product rule, Dan.
@@ -2599,6 +2650,12 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             isOpen={showPlayerWallet}
             onClose={() => setShowPlayerWallet(false)}
             clubId={clubId}
+          />
+          <ClubBBJModal
+            isOpen={showBBJInfo}
+            onClose={() => setShowBBJInfo(false)}
+            clubId={clubId}
+            currentUserId={user?.id}
           />
         </>
       )}
@@ -3464,7 +3521,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                     </div>
                   )}
 
-                  {/* Open full CashoutRequestModal for premium step-tracker experience */}
+                  {/* Opens the Request Cashout page with its step tracker. */}
                   {action === 'cashout' && !tableId && clubId && user?.id && (
                     <button
                       className={`${styles.wordAction} sc-ink--blue`}
@@ -3755,26 +3812,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           )}
         </div>
       </CashierWorkspace>
-
-      {/* Cashout Request Modal — Full step tracker UX */}
-      {clubId && user?.id && (
-        <CashoutRequestModal
-          isOpen={showCashoutModal}
-          onClose={() => setShowCashoutModal(false)}
-          playerId={user.id}
-          clubId={clubId}
-          // Per-club chips, matching what request-cashout.js actually checks.
-          currentBalance={myClubChips}
-          minCashout={clubMinCashout}
-          pendingRakeback={pendingRakeback > 0 ? pendingRakeback : undefined}
-          onComplete={() => {
-            loadBalances(user.id);
-            loadPendingCashouts();
-            clearClubChipBalanceCache();
-            setClubChipsNonce((n) => n + 1);
-          }}
-        />
-      )}
 
       {/* Send Confirmation Modal for high-value transfers (≥10K) */}
       {sendConfirm.show && (

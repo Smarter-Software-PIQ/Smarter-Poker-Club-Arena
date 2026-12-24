@@ -23,6 +23,7 @@ import {
 } from '../services/TournamentService';
 import {
   tournamentEntryWindowOpen,
+  tournamentInPlay,
   type TournamentEntryWindowRow,
 } from '../utils/tournamentEntryWindow';
 import {
@@ -107,6 +108,7 @@ import { ClubPageSection } from '../components/club/ClubPageSection';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { relayTournamentEvent } from '../services/tournamentEventBridge';
 import { useTournamentRegistration } from '../hooks/useTournamentRegistration';
+import { useEntryFreeze } from '../hooks/useEntryFreeze';
 import { gameInviteText, shareLink, tournamentShareUrl } from '../lib/share';
 import { useTournamentSenderInviteCode } from '../hooks/useSenderInviteCode';
 import { ShareLinkFallback } from '../components/common/ShareLinkFallback';
@@ -140,9 +142,20 @@ const GUEST_USER = { id: 'guest', username: 'Guest' };
 /** How often a visible club tournament list re-reads itself. */
 const CLUB_TOURNAMENT_LIST_REFRESH_MS = 30_000;
 
+/**
+ * process_tournament_rebuy sells one add-on, to a live entry that still has
+ * chips. Anyone else would only be refused.
+ */
+function mayBuyAddOn(
+  mine: { status?: unknown; chips?: unknown; add_on?: unknown } | null | undefined
+): boolean {
+  return mine?.status === 'playing' && Number(mine.chips) > 0 && mine.add_on !== true;
+}
+
 export default function TournamentPage() {
   useReturnToPlace();
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration();
+  const { label: entryHeld } = useEntryFreeze();
 
   useEffect(() => {
     document.title = 'Tournaments | Smarter Poker';
@@ -262,7 +275,12 @@ export default function TournamentPage() {
   const [canAddOnNow, setCanAddOnNow] = useState(false);
   const addOnEligibilityRevision = useRef(0);
   const [processingOwner, setProcessingOwner] = useState<object | null>(null);
-  const processingRef = useRef<{ owner: typeof selectionOwner; token: object } | null>(null);
+  const [processingKind, setProcessingKind] = useState<'rebuy' | 'addon' | null>(null);
+  const processingRef = useRef<{
+    owner: typeof selectionOwner;
+    token: object;
+    kind: 'rebuy' | 'addon';
+  } | null>(null);
   const isProcessingRebuy =
     processingRef.current?.owner === selectionOwner &&
     processingOwner === processingRef.current.token;
@@ -715,6 +733,8 @@ export default function TournamentPage() {
         name: selectedTournament.name,
         buy_in_amount: selectedTournament.buy_in_amount,
         buy_in_fee: selectedTournament.buy_in_fee,
+        free_buy: (selectedTournament as any).free_buy ?? null,
+        tournament_type: (selectedTournament as any).tournament_type ?? null,
         /* 2026-08-25 audit: same card everywhere means the same ROWS
            everywhere. Without these the Bounty and Start Time rows silently
            vanished on this surface only. */
@@ -874,6 +894,11 @@ export default function TournamentPage() {
     }
   };
 
+  const addOnRow = selectedTournament as {
+    addon_period_started_at?: string | null;
+    addon_period_ends_at?: string | null;
+  } | null;
+  const addOnWindow = `${addOnRow?.addon_period_started_at ?? ''}|${addOnRow?.addon_period_ends_at ?? ''}`;
   // Check rebuy/add-on eligibility when tournament changes
   useEffect(() => {
     let isMounted = true;
@@ -896,7 +921,7 @@ export default function TournamentPage() {
           tournamentService.canAddOn(selectedTournament.id),
           supabase
             .from('tournament_players')
-            .select('status')
+            .select('status, chips, add_on')
             .eq('tournament_id', selectedTournament.id)
             .eq('user_id', currentUser.id)
             .maybeSingle(),
@@ -904,9 +929,7 @@ export default function TournamentPage() {
         if (!isMounted) return;
         setCanRebuyNow(rebuyCheck.allowed);
         if (revision !== addOnEligibilityRevision.current) return;
-        setCanAddOnNow(
-          addOnCheck.allowed && !mine.error && String(mine.data?.status ?? '') === 'playing'
-        );
+        setCanAddOnNow(addOnCheck.allowed && !mine.error && mayBuyAddOn(mine.data));
       } else {
         if (isMounted) {
           setCanRebuyNow(false);
@@ -923,7 +946,15 @@ export default function TournamentPage() {
     // more round trips, which then re-rendered, on a page that refetches on
     // every realtime row change. Keyed on the identity that actually matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedTournament?.id, selectedTournament?.status, currentUser.id]);
+  }, [
+    selectedTournament?.id,
+    selectedTournament?.status,
+    // The rebuy window closes on a level, and the add-on window on its clock.
+    selectedTournament?.current_level,
+    selectedTournament?.prize_pool_finalized,
+    addOnWindow,
+    currentUser.id,
+  ]);
 
   /**
    * Keep the OPEN detail pane honest, on its own.
@@ -944,23 +975,32 @@ export default function TournamentPage() {
     const id = selectedTournament?.id;
     if (!id) return;
     let alive = true;
+    let pulling = false;
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
     const pull = async () => {
-      const { data, error } = await readMttArtworkProjection<Partial<Tournament> | null>((extra) =>
-        supabase
-          .from('tournaments')
-          .select(
-            'id, name, status, current_players, max_players, prize_pool, guaranteed_prize' +
-              extra +
-              ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
-          )
-          .eq('id', id)
-          .maybeSingle()
-      );
-      if (!alive || error || !data || typeof data !== 'object') return;
-      setSelectedTournament((prev) =>
-        prev && prev.id === id ? ({ ...prev, ...data } as Tournament) : prev
-      );
+      if (!alive || pulling) return;
+      pulling = true;
+      try {
+        const { data, error } = await readMttArtworkProjection<Partial<Tournament> | null>(
+          (extra) =>
+            supabase
+              .from('tournaments')
+              .select(
+                'id, name, status, current_players, max_players, prize_pool, guaranteed_prize' +
+                  extra +
+                  ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
+              )
+              .eq('id', id)
+              .maybeSingle()
+        );
+        if (!alive || error || !data || typeof data !== 'object') return;
+        setSelectedTournament((prev) =>
+          prev && prev.id === id ? ({ ...prev, ...data } as Tournament) : prev
+        );
+      } finally {
+        pulling = false;
+      }
     };
 
     const channelKey = `tournament-detail-${id}`;
@@ -975,14 +1015,24 @@ export default function TournamentPage() {
       )
       .subscribe();
 
-    // Backstop for the case realtime is degraded — the pane is open and being
-    // read, so a slow poll here is worth it.
-    const iv = setInterval(() => void pull(), 15_000);
-    void pull();
+    // Backstop for the case realtime is degraded — pause while hidden and catch up on return.
+    const iv = setInterval(() => {
+      if (!isHidden()) void pull();
+    }, 15_000);
+    const onVisibilityChange = () => {
+      if (!isHidden()) void pull();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (!isHidden()) void pull();
 
     return () => {
       alive = false;
       clearInterval(iv);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
       masterBus.removeRegisteredChannel(channelKey, channel);
     };
   }, [selectedTournament?.id]);
@@ -1105,13 +1155,13 @@ export default function TournamentPage() {
                   tournamentService.canAddOn(selectedTournament.id),
                   supabase
                     .from('tournament_players')
-                    .select('status')
+                    .select('status, chips, add_on')
                     .eq('tournament_id', selectedTournament.id)
                     .eq('user_id', currentUser.id)
                     .abortSignal(signal)
                     .maybeSingle(),
                 ]);
-                return addOnCheck.allowed && !mine.error && mine.data?.status === 'playing';
+                return addOnCheck.allowed && !mine.error && mayBuyAddOn(mine.data);
               },
               { signal: selectionOwner.controller.signal }
             )
@@ -1177,8 +1227,9 @@ export default function TournamentPage() {
   // Handle Rebuy
   const handleRebuy = async () => {
     if (!selectedTournament || processingRef.current?.owner === selectionOwner) return;
-    const operation = { owner: selectionOwner, token: {} };
+    const operation = { owner: selectionOwner, token: {}, kind: 'rebuy' as const };
     processingRef.current = operation;
+    setProcessingKind('rebuy');
     setProcessingOwner(operation.token);
     try {
       const clientToken = beginRebuyPrompt();
@@ -1204,7 +1255,10 @@ export default function TournamentPage() {
     } finally {
       if (processingRef.current === operation) {
         processingRef.current = null;
-        if (ownsSelection(selectionOwner)) setProcessingOwner(null);
+        if (ownsSelection(selectionOwner)) {
+          setProcessingOwner(null);
+          setProcessingKind(null);
+        }
       }
     }
   };
@@ -1212,8 +1266,9 @@ export default function TournamentPage() {
   // Handle Add-On
   const handleAddOn = async () => {
     if (!selectedTournament || processingRef.current?.owner === selectionOwner) return;
-    const operation = { owner: selectionOwner, token: {} };
+    const operation = { owner: selectionOwner, token: {}, kind: 'addon' as const };
     processingRef.current = operation;
+    setProcessingKind('addon');
     setProcessingOwner(operation.token);
     try {
       const result = await tournamentService.processAddOn(selectedTournament.id, currentUser.id);
@@ -1233,7 +1288,10 @@ export default function TournamentPage() {
     } finally {
       if (processingRef.current === operation) {
         processingRef.current = null;
-        if (ownsSelection(selectionOwner)) setProcessingOwner(null);
+        if (ownsSelection(selectionOwner)) {
+          setProcessingOwner(null);
+          setProcessingKind(null);
+        }
       }
     }
   };
@@ -1349,11 +1407,23 @@ export default function TournamentPage() {
         busy = false;
       }
     };
-    void load();
-    const iv = setInterval(load, 20_000);
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (!isHidden()) void load();
+    const iv = setInterval(() => {
+      if (!isHidden()) void load();
+    }, 20_000);
+    const onVisibilityChange = () => {
+      if (!isHidden()) void load();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
     return () => {
       controller.abort();
       clearInterval(iv);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, [selectionOwner, selectedTournament?.status]);
 
@@ -1541,7 +1611,7 @@ export default function TournamentPage() {
   /** The state, as one short word for the well's painted pill slot. */
   const statePill = (t: Tournament): { label: string; ink: ConsoleInk } => {
     if (t.status === 'REGISTERING') return { label: 'Open Registration', ink: 'green' };
-    if (t.status === 'RUNNING')
+    if (tournamentInPlay(t.status))
       return isLateRegOpen(t)
         ? { label: 'Late Reg Open', ink: 'gold' }
         : { label: 'Running', ink: 'blue' };
@@ -1598,7 +1668,7 @@ export default function TournamentPage() {
         secondary: back,
         primary: isRegistered
           ? {
-              label: 'Unregister',
+              label: isUnregistering ? 'Unregistering...' : 'Unregister',
               ink: 'red' as const,
               disabled: isUnregistering,
               onClick: handleUnregister,
@@ -1606,14 +1676,35 @@ export default function TournamentPage() {
           : isTournamentEntryUnavailable(t, t.current_players)
             ? { label: 'Entry Unavailable', ink: 'muted' as const, disabled: true }
             : {
-                label: `Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`,
-                ink: 'white' as const,
-                disabled: isRegisteringMtt,
+                label: isRegisteringMtt
+                  ? `Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))}) - ${'Registering...'}`
+                  : (entryHeld ??
+                    `Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`),
+                ink: entryHeld ? ('muted' as const) : ('white' as const),
+                disabled: isRegisteringMtt || entryHeld !== undefined,
                 onClick: handleRegister,
               },
       };
     }
-    if (t.status === 'RUNNING') {
+    if (tournamentInPlay(t.status)) {
+      if (
+        !isRegistered &&
+        isLateRegOpen(t) &&
+        !isTournamentEntryUnavailable(t, t.current_players)
+      ) {
+        return {
+          secondary: back,
+          primary: {
+            label: isRegisteringMtt
+              ? `Late Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))}) - ${'Registering...'}`
+              : (entryHeld ??
+                `Late Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`),
+            ink: entryHeld ? ('muted' as const) : ('white' as const),
+            disabled: isRegisteringMtt || entryHeld !== undefined,
+            onClick: handleRegister,
+          },
+        };
+      }
       /* Dan 2026-08-25 (binding): a running tournament must be watchable.
          This was `disabled` with the label "Tournament in Progress" - a
          literal greyed-out dead end, on the one screen a player lands on when
@@ -1623,7 +1714,7 @@ export default function TournamentPage() {
       return {
         secondary: back,
         primary: {
-          label: isRegistered ? 'Go To Table' : 'Watch',
+          label: isJoiningTable ? 'Opening...' : isRegistered ? 'Go To Table' : 'Watch',
           ink: 'white' as const,
           disabled: isJoiningTable,
           onClick: handleJoinTable,
@@ -1963,8 +2054,9 @@ export default function TournamentPage() {
                   className="tourn-word tourn-word--gold"
                   onClick={handleRebuy}
                   disabled={isProcessingRebuy}
+                  aria-busy={(isProcessingRebuy && processingKind === 'rebuy') || undefined}
                 >
-                  {isProcessingRebuy
+                  {isProcessingRebuy && processingKind !== 'addon'
                     ? 'Processing...'
                     : /* Quote the price actually charged (base + fee),
                          as whole chips, not the raw buy-in column. */
@@ -1983,8 +2075,9 @@ export default function TournamentPage() {
                   className="tourn-word tourn-word--green"
                   onClick={handleAddOn}
                   disabled={isProcessingRebuy}
+                  aria-busy={(isProcessingRebuy && processingKind === 'addon') || undefined}
                 >
-                  {isProcessingRebuy
+                  {isProcessingRebuy && processingKind !== 'rebuy'
                     ? 'Processing...'
                     : /* Add-ons are not raked (Dan 2026-08-20), so the
                          quote is the face value, in whole chips. */
@@ -2005,8 +2098,9 @@ export default function TournamentPage() {
                        this control at 2 players cancelled the tournament the
                        moment the owner clicked Start. */
                     disabled={isStarting || selectedTournament.current_players < 3}
+                    aria-busy={isStarting || undefined}
                   >
-                    Start Tournament
+                    {isStarting ? 'Starting...' : 'Start Tournament'}
                   </button>
                 )}
             </div>

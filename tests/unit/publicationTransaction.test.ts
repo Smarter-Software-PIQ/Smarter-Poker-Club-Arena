@@ -58,12 +58,15 @@ const gate = (overrides: Record<string, string> = {}) => {
     admission: 'success',
     floor: 'success',
     published: 'false',
+    superseded: 'false',
     ...overrides,
   };
   const expr = (
     values.component === 'client' ? client.jobs.production.if : caller.jobs.production.if
   )
     .replaceAll('needs.admit.outputs.published', JSON.stringify(values.published))
+    .replaceAll('needs.admit.outputs.superseded', JSON.stringify(values.superseded))
+    .replaceAll('needs.build-and-store.outputs.superseded', JSON.stringify(values.superseded))
     .replaceAll('needs.admit.result', JSON.stringify(values.admission))
     .replaceAll('inputs.component', JSON.stringify(values.component))
     .replaceAll('inputs.publish', JSON.stringify(values.publish))
@@ -328,6 +331,22 @@ describe('one publication transaction follows parallel preparation', () => {
         });
       }
 
+      if (key === 'build-and-store') {
+        // Added 2026-12-24: the last look for a newer proven publication, before
+        // the production lock. Independently exercised by
+        // tests/a-waiting-publication-ends-early-only-for-a-proven-newer-one.law.test.ts.
+        expect(body.permissions).toEqual({ contents: 'read', actions: 'read' });
+        body.permissions = { contents: 'read' };
+        expect(body.outputs).toEqual({ superseded: '${{ steps.newer.outputs.superseded }}' });
+        delete body.outputs;
+        const looks = [
+          'Is a newer proven publication already carrying this commit',
+          'End early because a newer proven publication carries this commit',
+        ];
+        expect(body.steps.slice(-2).map((step: any) => step.name)).toEqual(looks);
+        body.steps = body.steps.slice(0, -2);
+      }
+
       if (key === 'publish-to-origin') {
         // Independently exercised by mttPayoutPublication.test.ts; the original
         // transaction snapshot must remain identical after this narrow addition.
@@ -335,6 +354,12 @@ describe('one publication transaction follows parallel preparation', () => {
           'Use the production Node major for payout admission',
           'Install locked payout publication driver',
           'Verify installed MTT payout policy before origin publication',
+          // 2026-12-24: independently exercised by
+          // tests/a-client-never-ships-terms-production-refuses.law.test.ts.
+          "Verify the live database accepts this client's terms before origin publication",
+          // 2026-12-24: independently exercised by
+          // tests/a-broken-entry-check-pages-and-holds-publishing.law.test.ts.
+          'Hold unrelated work while a live entry check is failing',
           // 2026-12-10: the origin's web server config is published too.
           // Independently exercised by
           // tests/the-static-origin-sends-its-security-headers.law.test.ts.
@@ -342,7 +367,7 @@ describe('one publication transaction follows parallel preparation', () => {
           'Verify the origin sends its security headers',
           'Hold this publication to the origin config it installed',
         ];
-        expect(body.steps.filter((step: any) => additions.includes(step.name))).toHaveLength(6);
+        expect(body.steps.filter((step: any) => additions.includes(step.name))).toHaveLength(8);
         body.steps = body.steps.filter((step: any) => !additions.includes(step.name));
       }
 
@@ -390,6 +415,8 @@ describe('one publication transaction follows parallel preparation', () => {
   it('requires successful preparation, accepting only the existing proven-test skip', () => {
     expect(gate()).toBe(true);
     expect(gate({ published: 'true' })).toBe(false);
+    expect(gate({ superseded: 'true' })).toBe(false);
+    expect(gate({ superseded: '' })).toBe(true);
     expect(gate({ client: 'skipped', tests_proven: 'true' })).toBe(true);
     for (const status of ['failure', 'cancelled', 'skipped', 'unknown', '']) {
       expect(gate({ client: status })).toBe(false);

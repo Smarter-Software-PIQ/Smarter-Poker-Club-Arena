@@ -2,7 +2,7 @@
    The bar at the top of Player Management and every Club Operations page
    wears the arena workspace language (src/components/lobby/ArenaWorkspace.css):
    a chrome-case chassis over the arena panel gradient, chrome-stat keys that
-   light blue on the page you are on, and gold numerals for the queues. The
+   light blue on the page you are on, and light blue numerals for the queues. The
    rail mounts in AppLayout, outside any .arena-workspace, so it names the
    chrome art directly rather than through the workspace's variables.
 
@@ -165,12 +165,12 @@
 }
 
 /* Queue badge (2026-09-03): this many things are waiting for a person behind
-   that tool. A gold numeral, never a box. */
+   that tool. A light blue numeral, never a box. */
 .badge {
   display: inline-flex;
   align-items: center;
   margin-left: 6px;
-  color: #ffd700;
+  color: #74dfff;
   font:
     800 13px/1 'Arial Narrow',
     Arial,

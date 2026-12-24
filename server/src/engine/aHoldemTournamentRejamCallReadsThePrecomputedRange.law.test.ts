@@ -18,6 +18,8 @@
  * P5 cost at the source: the receipt's option-off look runs no second Monte Carlo (source: the lean branch returns
  *    before the Monte Carlo), and the decision costs under twice the same decision without the option.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {

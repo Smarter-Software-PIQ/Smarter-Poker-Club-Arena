@@ -1,5 +1,6 @@
 import type { PpnrCtx } from './HorsePreflopPricedNeverRolled.js';
 import { noteHorseDeepDiveRule } from './HorseDeepDiveReceipt.js';
+import { decidedAt } from './BrainTelemetry.js';
 import {
   lightningParticipationBbDefend,
   lightningParticipationFirstIn,
@@ -175,7 +176,9 @@ export interface PreflopIntent {
     | 'v86_plo_three_bettor_continues'
     | 'holdem_cash_adaptation_parity_three_bet'
     | 'holdem_cash_adaptation_parity_seat_rel_open'
-    | 'holdem_cash_adaptation_parity_seat_rel_call';
+    | 'holdem_cash_adaptation_parity_seat_rel_call'
+    | 'holdem_cash_five_bet_jam_priced_call'
+    | 'holdem_cash_five_bet_jam_priced_fold';
 }
 
 /** What a facing-a-raise branch reported through PreflopCtx.noteThresholds. */
@@ -747,6 +750,12 @@ export interface PreflopCtx {
   observedExtremeManiac?: boolean;
   /** Exact Hold’em AA/KK, so score jitter cannot demote a value squeeze. */
   holdemPremiumPair?: boolean;
+  /** holdemCashFiveBetJamIsPricedByDepth (default OFF; HorseHoldemCashFiveBetJam.ts, cashtwo25 2026-12-22): set by
+   *  HorseLogic only in a No Limit Hold'em cash game, heads-up against a 4-bet that is not all in, when the 4-bettor's
+   *  public record is inside the measured players: the best of all in / call / fold by the depth price. Read at one
+   *  place, the 5-bet all-in bar: an all in the price does not rank first becomes the call or the fold it names.
+   *  Absent (the option off, any other node, a stand-down), the bar is exactly what it was. */
+  cashFiveBetJamPriced?: 'jam' | 'call' | 'fold';
   /** Effective stack in big blinds against the deepest live opponent
    *  (2026-10-25 shove discipline). Undefined on legacy/offline callers. */
   effectiveStackBB?: number;
@@ -1425,7 +1434,7 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
   // A free look is still free: with nothing to call, checking the big blind
   // is not a decision anybody can exploit.
   if (ctx.classFoldAlways === true && ctx.toCall > 0) {
-    return { a: 'fold' };
+    return decidedAt('p.class_always_fold', { a: 'fold' });
   }
   let out = completePreflopCommitment(decidePreflopV7Core(ctx), ctx);
   // ═══ FIXED-LIMIT PRICED PREFLOP (W5, default off) ═══ HorseFixedLimitPreflop:
@@ -1477,7 +1486,7 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
         priced.receipt === 'fixed_limit_priced_first_in'
       )
         ctx.noteLayer?.('fixed_limit_steal_vs_tight_blinds');
-      if (priced.intent.a !== 'fold') return priced.intent;
+      if (priced.intent.a !== 'fold') return decidedAt('p.fixed_limit_priced', priced.intent);
       out = priced.intent;
     }
   }
@@ -1532,7 +1541,7 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
         (ctx.styleTightReRaiser?.callBump ?? 0) + (ctx.omahaTightReRaiser?.callBump ?? 0),
     });
     if (verdictE3?.calls === true) {
-      return { a: 'call' };
+      return decidedAt('p.fixed_limit_reraise_call', { a: 'call' });
     }
   }
   // ═══ OMAHA TOURNAMENT SHORT-HANDED FIRST-IN (Dan 2026-11-12) ═══
@@ -1595,7 +1604,7 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
           ? 'omaha_full_table_sb_steal'
           : 'omaha_tournament_first_in'
       );
-      return widened;
+      return decidedAt('p.omaha_tourney_first_in', widened);
     }
   }
   // ═══ OMAHA HI-LO HEADS-UP TOURNAMENT FIRST-IN (HU-HILO-002, default OFF) ═══
@@ -1646,7 +1655,7 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
     );
     if (widened) {
       ctx.noteLayer?.('omaha_hilo_tournament_first_in');
-      return widened;
+      return decidedAt('p.hilo_tourney_first_in', widened);
     }
   }
   if (ctx.v13 === false) return out;
@@ -1704,6 +1713,7 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
     ctx.mode !== undefined &&
     (guardOdds <= 0.15 ||
       (effCall <= bb && guardOdds <= priceInOneBbOdds(ctx)) ||
+      // FORMAT-DEPTH-RULE(tournament-crumbs-priced-in)
       (isTourney && stackBB <= 2 && guardOdds <= 0.34) ||
       committedAllInPrice);
   if (!pricedIn) return out;
@@ -1833,8 +1843,12 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
   // The receipt says which band decided; the priced-in call still came from it.
   // A call the multiway exemption would have blocked is the committed-stack
   // rule's own call, and says so.
-  if (committedRescue) return { a: 'call', receipt: 'committed_stack_priced_in' };
-  return out.receipt ? { a: 'call', receipt: out.receipt } : { a: 'call' };
+  if (committedRescue)
+    return decidedAt('p.committed_stack_call', { a: 'call', receipt: 'committed_stack_priced_in' });
+  return decidedAt(
+    'p.pot_odds_call',
+    out.receipt ? { a: 'call', receipt: out.receipt } : { a: 'call' }
+  );
 }
 
 function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
@@ -2225,10 +2239,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       (effCall <= bb && guardOdds <= priceInOneBbOdds(ctx)) || // under 1bb more at 3.5:1+
       // Tournament crumbs: with <=2bb behind, the blinds will eat the stack
       // anyway — take the flip instead of blinding out.
+      // FORMAT-DEPTH-RULE(tournament-crumbs-priced-in)
       (isTourney && stackBB <= 2 && guardOdds <= 0.34));
   // V13: the wrapper above applies this AFTER the decision, as a
   // fold-replacement. Keeping the old early return only for the ablation.
-  if (pricedIn && ctx.v13 === false) return { a: 'call' };
+  if (pricedIn && ctx.v13 === false) return decidedAt('p.pot_odds_call_legacy', { a: 'call' });
 
   // Stack-depth texture: deep stacks reward speculative suited/connected
   // hands (implied odds); shallow stacks punish them.
@@ -2400,15 +2415,16 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     if (unopened) {
       let bar = position === 'late' || position === 'sb' ? 0.5 : 0.6;
       if (ctx.isOmaha) bar += 0.08;
+      // FORMAT-DEPTH-RULE(tournament-push-fold-short-stack-widening)
       if (isTourney) {
         bar -= anteWiden + (stackBB <= 7 ? 0.08 : 0.03);
         if (mzOn && effM < 5) bar -= effM < 3 ? 0.1 : 0.05;
       }
       bar += phase6Shift('jam');
       bar += aofDepth;
-      if (strength >= t(bar)) return { a: 'jam' };
-      if (toCall === 0) return { a: 'check' };
-      return { a: 'fold' };
+      if (strength >= t(bar)) return decidedAt('p.aof_open_jam', { a: 'jam' });
+      if (toCall === 0) return decidedAt('p.aof_open_check', { a: 'check' });
+      return decidedAt('p.aof_open_fold', { a: 'fold' });
     }
     // Calling a shove buys no fold equity, so it needs the hand outright.
     let callBar = raises >= 2 ? 0.85 : 0.72;
@@ -2419,9 +2435,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     if (ctx.isOmaha) callBar += 0.03;
     callBar += aofDepth;
     callBar += phase6Shift('call');
-    if (strength >= t(callBar)) return { a: 'jam' };
-    if (toCall === 0) return { a: 'check' };
-    return { a: 'fold' };
+    if (strength >= t(callBar)) return decidedAt('p.aof_call', { a: 'jam' });
+    if (toCall === 0) return decidedAt('p.aof_check', { a: 'check' });
+    return decidedAt('p.aof_fold', { a: 'fold' });
   }
 
   // ═══ V37 SATELLITE (Dan 2026-09-02) ═══════════════════════════════════
@@ -2432,14 +2448,15 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   // who want a seat cannot call. Everything else checks or folds.
   if (ctx.satellite?.locked) {
     const share = stack > 0 ? Math.min(toCall, stack) / stack : 1;
-    if (toCall > 0 && share >= 0.12) return { a: 'fold' };
+    if (toCall > 0 && share >= 0.12) return decidedAt('p.sat_locked_big_price_fold', { a: 'fold' });
     if (unopened) {
-      if (ctx.satellite.coversAll && strength >= t(0.45 - anteWiden)) return { a: 'jam' };
-      if (toCall === 0) return { a: 'check' };
-      return { a: 'fold' };
+      if (ctx.satellite.coversAll && strength >= t(0.45 - anteWiden))
+        return decidedAt('p.sat_locked_open_jam', { a: 'jam' });
+      if (toCall === 0) return decidedAt('p.sat_locked_open_check', { a: 'check' });
+      return decidedAt('p.sat_locked_open_fold', { a: 'fold' });
     }
-    if (toCall === 0) return { a: 'check' };
-    return { a: 'fold' };
+    if (toCall === 0) return decidedAt('p.sat_locked_check', { a: 'check' });
+    return decidedAt('p.sat_locked_fold', { a: 'fold' });
   }
   // Below the seat line with the blinds coming: chips are the ticket, and the
   // stacks that are locked cannot call. Every jam and reshove bar widens.
@@ -2469,10 +2486,10 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         // Sized as a pot raise off the live pot; the engine clamps it, and
         // at this depth that clamp IS the all-in. (Was `bb * 3.5`, which is
         // the pot only in an ante-free, straddle-free, limper-free 1/2 game.)
-        return { a: 'raiseTo', to: potRaiseTo };
+        return decidedAt('p.plo_commit_open', { a: 'raiseTo', to: potRaiseTo });
       }
-      if (toCall === 0) return { a: 'check' };
-      return { a: 'fold' };
+      if (toCall === 0) return decidedAt('p.plo_commit_open_check', { a: 'check' });
+      return decidedAt('p.plo_commit_open_fold', { a: 'fold' });
     }
     // Facing action. In PLO the all-in call is far more price-driven than in
     // holdem: equities compress (the worst four cards still hold ~30% against
@@ -2500,10 +2517,10 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // test drove the sequence end to end.
     if (investedShare >= 0.28) callOff -= 0.18;
     if (strength >= t53(Math.max(0.34, callOff), 'commitCall')) {
-      return { a: 'raiseTo', to: potRaiseTo };
+      return decidedAt('p.plo_commit_raise', { a: 'raiseTo', to: potRaiseTo });
     }
-    if (toCall === 0) return { a: 'check' };
-    return { a: 'fold' };
+    if (toCall === 0) return decidedAt('p.plo_commit_check', { a: 'check' });
+    return decidedAt('p.plo_commit_fold', { a: 'fold' });
   }
 
   // PUSH/FOLD IS A SHORT-STACK STRATEGY, AT ANY M (2026-08-30). The M-zone
@@ -2556,6 +2573,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   const v70LimpersAllowed =
     limpers === 0 ||
     (v87 &&
+      // FORMAT-DEPTH-RULE(cash-deep-limpers-allowed)
       ctx.mode === 'cash' &&
       ctx.cashActionSizes !== false &&
       straddleEffectiveBB > 50 &&
@@ -2631,13 +2649,14 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // decides) and the red zone widens NLH jams by how burnt the M is.
       let jamThresh = position === 'late' || position === 'sb' ? 0.5 : 0.6;
       if (ctx.isOmaha) jamThresh += 0.08;
+      // FORMAT-DEPTH-RULE(tournament-push-fold-short-stack-widening)
       if (isTourney) {
         jamThresh -= anteWiden + (stackBB <= 7 ? 0.08 : 0.03) + satUrgent;
         if (mzOn && effM < 5) jamThresh -= effM < 3 ? 0.1 : 0.05;
       }
       jamThresh += phase6Shift('jam');
-      if (strength >= t(jamThresh)) return { a: 'jam' };
-      if (toCall === 0) return { a: 'check' };
+      if (strength >= t(jamThresh)) return decidedAt('p.push_fold_open_jam', { a: 'jam' });
+      if (toCall === 0) return decidedAt('p.push_fold_open_check', { a: 'check' });
       // V11: never open-limp/call off a push/fold stack — jam or fold.
       //
       // The line that used to sit here did the opposite of what that sentence
@@ -2648,14 +2667,16 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // catches everything at 0.3 or better first - but a rule that reads
       // "never" must not carry its own exception, and the surrounding
       // thresholds move.
-      return { a: 'fold' };
+      return decidedAt('p.push_fold_open_fold', { a: 'fold' });
     }
     // holdemTournamentShortStackAndBountyIsPriced (default OFF): retire the static
     // jamCallThresh blanket bar across ALL seats (blind + non-blind) with exact
     // deterministic EV(fold, call, jam) + PKO bounty overlay + ICM bubble factor.
     if (isTourney && !ctx.isOmaha && ctx.tourneyShortStackPricedDefence) {
       ctx.noteLayer?.('holdem_tourney_short_stack_all_seat_defence_seen');
-      return { a: ctx.tourneyShortStackPricedDefence.action };
+      return decidedAt('p.short_stack_priced_defence', {
+        a: ctx.tourneyShortStackPricedDefence.action,
+      });
     }
     // Facing action short-stacked: jam on real strength; the threshold eases
     // as the price improves (calling a shove getting 2:1 is not calling a
@@ -2704,10 +2725,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         Math.min(0.07, bfJam * 0.15) +
         (ctx.raiserBustable === true ? Math.min(0.05, bfJam * 0.1) : 0);
     }
-    if (strength >= t(jamCallThresh)) return { a: 'jam' };
-    if (toCall === 0) return { a: 'check' };
-    if (!isTourney && toCall <= bb && strength >= 0.3) return { a: 'call' };
-    return { a: 'fold' };
+    if (strength >= t(jamCallThresh)) return decidedAt('p.push_fold_jam', { a: 'jam' });
+    if (toCall === 0) return decidedAt('p.push_fold_check', { a: 'check' });
+    if (!isTourney && toCall <= bb && strength >= 0.3)
+      return decidedAt('p.push_fold_cheap_call', { a: 'call' });
+    return decidedAt('p.push_fold_fold', { a: 'fold' });
   }
   // ═══ V87 FACING ISO-RAISE AFTER HERO LIMPED (2026-11-10) ═══════════════
   if (
@@ -2762,10 +2784,13 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     if (v87EpCand === 'big_pair_trap') {
       recordLimpIsoAuthority('v87_ep_limp_reraise_value', true);
       if (ctx.facingClosedAllIn === true || ctx.reopenAllowed === false) {
-        return toCall >= stack ? { a: 'jam' } : { a: 'call' };
+        return decidedAt(
+          'p.limp_trap_closed_all_in',
+          toCall >= stack ? { a: 'jam' } : { a: 'call' }
+        );
       }
-      if (straddleEffectiveBB <= 28) return { a: 'jam' };
-      return raiseIsoTo();
+      if (straddleEffectiveBB <= 28) return decidedAt('p.limp_trap_jam', { a: 'jam' });
+      return decidedAt('p.limp_trap_reraise', raiseIsoTo());
     }
     const effCoins = Math.min(stack, straddleEffectiveBB * straddleUnitCoins);
     const maxFlatIsoCoins = Math.min(
@@ -2808,11 +2833,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           ctx.noteLayer?.('style_tight_opener_respect_seen');
         } else if (bluffTargetCoins <= effCoins * 0.34) {
           recordLimpIsoAuthority('v87_ep_limp_reraise_bluff', false);
-          return bluffTarget;
+          return decidedAt('p.limp_bluff_reraise', bluffTarget);
         }
       }
       recordLimpIsoAuthority('v87_ep_limp_call_iso', false);
-      return { a: 'call' };
+      return decidedAt('p.limp_call_iso', { a: 'call' });
     }
   }
   // ═══ V87 TOURNAMENT 16-26BB 3-BET RESHOVE WEDGES (2026-11-10) ══════════
@@ -2838,7 +2863,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     const heavyIcmCovered = (ctx.bubblePressure ?? 0) === 0 && ctx.riskAdd >= 0.09;
     const survivesIcm = !heavyIcmCovered || V87_TOURNEY_RESHOVE_VS_MIDDLE.has(v87HoleClass);
     if ((vsStealWedge || vsMiddleWedge) && survivesIcm) {
-      return { a: 'jam' };
+      return decidedAt('p.wedge_reshove', { a: 'jam' });
     }
   }
   if (ctx.phase6?.policy.branch === 'reshove' && isTourney && !ctx.isOmaha && raises === 1) {
@@ -2855,7 +2880,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       anteWiden -
       satUrgent +
       phase6Shift('jam');
-    if (strength >= t(reshoveBar)) return { a: 'jam' };
+    if (strength >= t(reshoveBar)) return decidedAt('p.atlas_reshove', { a: 'jam' });
   }
   if (
     ctx.phase6?.policy.branch !== 'reshove' &&
@@ -2868,7 +2893,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   ) {
     // V7 RESHOVE: 13-20bb over a late-position open — jam, don't flat.
     // V11: antes widen the reshove (dead money + first-in fold equity).
-    return { a: 'jam' };
+    return decidedAt('p.short_reshove', { a: 'jam' });
   }
   // ═══ V25 OMAHA RESHOVE ═══ what this actually adds, stated honestly after
   // a test proved the first claim wrong: the generic 3-bet below ALREADY
@@ -2890,7 +2915,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     (raiserPosition === 'late' || raiserPosition === 'middle') &&
     strength >= t53((raiserPosition === 'late' ? 0.72 : 0.78) - anteWiden, 'threeBet')
   ) {
-    return { a: 'raiseTo', to: potRaiseTo };
+    return decidedAt('p.plo_short_reshove', { a: 'raiseTo', to: potRaiseTo });
   }
 
   // V20 YELLOW ZONE RESHOVE: at M<12 the reshove is the whole playbook —
@@ -2909,7 +2934,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     raiserPosition === 'middle' &&
     strength >= t(0.7 - anteWiden + phase6Shift('jam'))
   ) {
-    return { a: 'jam' };
+    return decidedAt('p.m_zone_reshove', { a: 'jam' });
   }
 
   // ── Unopened pot (or limpers only) ──
@@ -3157,7 +3182,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       !straddled &&
       ctx.straddleActive !== true &&
       !v70JamZone &&
+      // FORMAT-DEPTH-RULE(early-position-limp-trap-depth)
       ((ctx.mode === 'cash' && ctx.cashActionSizes !== false && straddleEffectiveBB >= 55) ||
+        // FORMAT-DEPTH-RULE(early-position-limp-trap-depth)
         (isTourney && effStackBB >= 35))
     ) {
       if (v87EpCand === 'big_pair_trap') {
@@ -3171,7 +3198,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
             premiumValue: true,
             pressure: false,
           });
-          return { a: 'call' };
+          return decidedAt('p.open_big_pair_limp', { a: 'call' });
         }
       } else if (ctx.maniacOpenBar === undefined) {
         const uSc = v87EpCandidateMixU(ctx, 'suited_connector', 0x87e95c);
@@ -3184,7 +3211,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
             premiumValue: false,
             pressure: false,
           });
-          return { a: 'call' };
+          return decidedAt('p.open_connector_limp', { a: 'call' });
         }
       }
     }
@@ -3224,11 +3251,12 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // instead. NLH only, capped at 22bb so a big-ante 30bb stack does not
       // start jamming its whole opening range.
       if (legacyOrangeJam && !v70Open) {
-        return { a: 'jam' };
+        return decidedAt('p.open_orange_zone_jam', { a: 'jam' });
       }
       // V37: below the seat line, an open at any depth that jam-or-fold does
       // not already own is a jam too — a raise-fold is a seat given away.
-      if (satUrgent > 0 && stackBB <= 30 && !ctx.isOmaha) return { a: 'jam' };
+      if (satUrgent > 0 && stackBB <= 30 && !ctx.isOmaha)
+        return decidedAt('p.open_sat_urgent_jam', { a: 'jam' });
       // Trap mix with true premiums (cheap to see a flop disguised).
       //
       // `limpers >= 1` added 2026-08-30: an open-limp with aces is still an
@@ -3248,8 +3276,8 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         (!unblocked86 || position === 'late' || ctx.isButton === true) &&
         toCall <= openUnit
       ) {
-        if (toCall === 0) return { a: 'check' };
-        return { a: 'call' };
+        if (toCall === 0) return decidedAt('p.limp_pot_trap_check', { a: 'check' });
+        return decidedAt('p.limp_pot_trap_call', { a: 'call' });
       }
       // ═══ POT LIMIT OPENS POT (Dan 2026-09-03) ═══ The sizer below is a
       // NO-LIMIT sizer — see the PLO_MIN_OPEN_BB header for the 40,232-open
@@ -3259,10 +3287,10 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // antes, the dead blinds and one pot's worth per limper, so none of
       // the no-limit sizer's adjustments have anything left to add.
       if (ctx.isPotLimit) {
-        return {
+        return decidedAt('p.open_plo', {
           a: 'raiseTo',
           to: ploTo(PLO_MIN_OPEN_BB * openUnit),
-        };
+        });
       }
       // ═══ NLH OPEN SIZES (Dan 2026-10-31, BINDING) ═══ "OPENING RANGES
       // SHOULD BE RANDOMLY DONE, MIN RAISE TO 2.5-4X OPENING RANGES. NOT
@@ -3281,14 +3309,18 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         let baseOpen = 2.2 + sz('PF-open-size') * 0.8;
         if (ctx.anteInPlay) baseOpen = 2.05 + sz('PF-open-size') * 0.35;
         else if (stackBB <= 25) baseOpen = 2.0 + sz('PF-open-size') * 0.4;
+        // FORMAT-DEPTH-RULE(cash-deep-open-size-legacy-arm)
         else if (ctx.mode === 'cash' && stackBB > 150) baseOpen = 2.5 + sz('PF-open-size') * 0.8;
         if (position === 'late') baseOpen -= 0.15;
         else if (v70Open && bvb && !trueHu && !ctx.anteInPlay && stackBB > 25) {
           baseOpen = 2.8 + sz('PF-open-size') * 0.4;
         }
-        return { a: 'raiseTo', to: (baseOpen + limpers * 1.0) * ctx.sizingMultiplier * openUnit };
+        return decidedAt('p.open_legacy_size', {
+          a: 'raiseTo',
+          to: (baseOpen + limpers * 1.0) * ctx.sizingMultiplier * openUnit,
+        });
       }
-      return {
+      return decidedAt('p.open_raise', {
         a: 'raiseTo',
         receipt: 'v74_nlh_open_size',
         to: ppnrNlhOpen({
@@ -3305,14 +3337,14 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           limpers,
           sizingMultiplier: ctx.sizingMultiplier,
         }),
-      };
+      });
     }
     // BvB limp mix from the SB with playable-but-not-open hands.
     // V70: the band is read on the small blind's own order, down to its floor.
     const sbLimpFloor = v70Open ? ctx.gtoOpen!.sbLimpFloor : 0.22;
     if (ppnrC && bvb && toCall > 0 && toCall <= openUnit && openStrength >= sbLimpFloor) {
       // horsePreflopIsPricedNeverRolled: the small blind limps iff the limp beats the fold
-      if (ppnrC.fires('bvb-limp')) return { a: 'call' };
+      if (ppnrC.fires('bvb-limp')) return decidedAt('p.sb_limp_never_rolled', { a: 'call' });
     } else if (
       bvb &&
       toCall > 0 &&
@@ -3320,9 +3352,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       openStrength >= sbLimpFloor &&
       (det ? share('PF-bvb-limp', openStrength, sbLimpFloor, openThresh, 0.75) : rand() < 0.75)
     ) {
-      return { a: 'call' };
+      return decidedAt('p.sb_limp', { a: 'call' });
     }
-    if (toCall === 0) return { a: 'check' };
+    if (toCall === 0) return decidedAt('p.open_check', { a: 'check' });
 
     // ── NO OPEN-LIMP: first in, it is raise or fold (Dan 2026-08-30) ───────
     //
@@ -3382,7 +3414,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
             )
           : rand() < 0.7)
     ) {
-      return { a: 'call' };
+      return decidedAt('p.limp_behind', { a: 'call' });
     }
     if (
       omahaLimpDiscipline87 &&
@@ -3399,7 +3431,10 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       maniacBarOk &&
       !ctx.lightningCheapEntry
     ) {
-      return { a: 'fold', receipt: 'holdem_cash_adaptation_parity_seat_rel_open' };
+      return decidedAt('p.open_seat_read_fold', {
+        a: 'fold',
+        receipt: 'holdem_cash_adaptation_parity_seat_rel_open',
+      });
     }
     // LIGHTNING CHEAP ENTRY (default off): where this branch folds, the small
     // blind folded to or behind limpers, or the button behind limpers, asks
@@ -3427,8 +3462,8 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         noteAuthority: ctx.noteAuthority,
       })
     )
-      return { a: 'call' };
-    return { a: 'fold' };
+      return decidedAt('p.lightning_cheap_entry', { a: 'call' });
+    return decidedAt('p.open_fold', { a: 'fold' });
   }
 
   // ── Facing a single raise ──
@@ -3530,6 +3565,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     }
     // V11 TOURNAMENT MID-STACK (16-25bb): flatting raises OOP torches stack
     // utility — shift the marginal-call band into 3-bet-or-fold.
+    // FORMAT-DEPTH-RULE(tournament-mid-stack-three-bet-or-fold)
     if (isTourney && stackBB > 12 && stackBB <= 25 && !ctx.isOmaha && !headsUp) {
       threeBetThresh = Math.min(threeBetThresh, t(0.72 - anteWiden));
       callThresh += 0.05;
@@ -3769,6 +3805,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       (unblocked86 && guardOdds <= (ctx.isOmaha ? 0.34 : 0.28) && toCall <= stack * 0.25);
     const heroLimpedEarlier =
       unblocked86 && (ctx.heroPriorAction === 'limp' || ctx.heroPriorAction === 'complete_sb');
+    // FORMAT-DEPTH-RULE(tournament-three-bet-trim-under-40)
     const tourney3betTrim = isTourney && stackBB <= 40 ? 0.5 : 0;
     // horsePreflopIsPricedNeverRolled: the priced 3-bet the mixes below are priced at (the size they would play).
     const ppnr3BetTo = (): number =>
@@ -3898,7 +3935,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         toCall <= ctx.stack * 0.12
       ) {
         noteAuthority('v46_class_flat');
-        return { a: 'call' };
+        return decidedAt('p.three_bet_class_flat', { a: 'call' });
       }
       const ip = position === 'late' || ctx.isButton === true || (vs === 'sb' && position === 'bb');
       const omahaContextual3Bet =
@@ -3918,7 +3955,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         toCall <= ctx.stack * 0.15
       ) {
         noteAuthority('v16_non_aa_flat');
-        return { a: 'call' };
+        return decidedAt('p.three_bet_maniac_flat', { a: 'call' });
       }
       if (
         ctx.isOmaha &&
@@ -3931,7 +3968,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         toCall <= ctx.stack * 0.08
       ) {
         noteAuthority('v16_non_aa_flat');
-        return { a: 'call' }; // OOP deep non-nut-suited margin: take the flop instead
+        return decidedAt('p.three_bet_omaha_flat', { a: 'call' }); // OOP deep non-nut-suited margin: take the flop instead
       }
       if (
         strength > 0.95 &&
@@ -3945,7 +3982,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         (!unblocked86 || position === 'late' || ctx.isButton === true)
       ) {
         noteAuthority('value_trap');
-        return { a: 'call' }; // trap (IP hold'em / non-Omaha only)
+        return decidedAt('p.three_bet_slowplay_flat', { a: 'call' }); // trap (IP hold'em / non-Omaha only)
       }
       noteAuthority(premiumValue ? 'premium_value' : 'strength_value');
       // V35: a tournament 3-bet at 40bb or less is smaller (2.5x in position,
@@ -3959,18 +3996,18 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // cheaply. Sizing to the ceiling makes both cases the same number, and
       // the number the game actually allows.
       if (ctx.isPotLimit) {
-        return {
+        return decidedAt('p.three_bet_plo', {
           a: 'raiseTo',
           to: ploTo(),
           ...(ploElite3BetActive && ctx.omahaAA !== true
             ? { receipt: 'v86_plo_elite_three_bet' as const }
             : {}),
-        };
+        });
       }
       const cashSize = cashThreeBet();
-      if (cashSize) return cashSize;
+      if (cashSize) return decidedAt('p.three_bet_cash_size', cashSize);
       if (ppnrC)
-        return {
+        return decidedAt('p.three_bet_never_rolled', {
           a: 'raiseTo',
           to: ppnrC.size(
             '3bet',
@@ -3979,9 +4016,12 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
               ((ip ? 3.0 : 3.8) - tourney3betTrim + callers * 1.0 + u * 0.4) *
               ctx.sizingMultiplier
           ),
-        };
+        });
       const mult = (ip ? 3.0 : 3.8) - tourney3betTrim + callers * 1.0 + sz('PF-3bet-size') * 0.4;
-      return { a: 'raiseTo', to: currentBet * mult * ctx.sizingMultiplier };
+      return decidedAt('p.three_bet', {
+        a: 'raiseTo',
+        to: currentBet * mult * ctx.sizingMultiplier,
+      });
     }
 
     // V86 PLO POT SQUEEZE: raiser + caller(s) create dead money that double-suited
@@ -4000,11 +4040,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         ploMixFires(Math.min(0.9, basePloMix + (ipVsOpen ? 0.2 : 0.1))))
     ) {
       noteAuthority('squeeze_bluff');
-      return {
+      return decidedAt('p.squeeze_plo_elite', {
         a: 'raiseTo',
         to: ploTo(),
         receipt: 'v86_plo_squeeze',
-      };
+      });
     }
 
     // holdemCashAdaptationParityIsPriced (default OFF): deterministic EV-priced light 3-bet / squeeze
@@ -4055,11 +4095,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       });
       if (evRes.shouldRaise) {
         noteAuthority(callers >= 1 ? 'squeeze_bluff' : 'three_bet_bluff');
-        return {
+        return decidedAt('p.light_three_bet_people', {
           a: 'raiseTo',
           to: evRes.threeBetTo,
           receipt: 'holdem_cash_adaptation_parity_three_bet',
-        };
+        });
       }
       suppressBaselineLight3b = evRes.evidencedLowFoldVeto || effTight;
     }
@@ -4120,7 +4160,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     ) {
       noteAuthority('squeeze_bluff');
       if (ctx.isPotLimit) {
-        return { a: 'raiseTo', to: ploTo() };
+        return decidedAt('p.squeeze_plo', { a: 'raiseTo', to: ploTo() });
       }
       // V28 AUDIT FIX: the bluff squeeze was sized 4.0-5.5x with no IP/OOP
       // split while the VALUE squeeze was 3.0-4.2x — the bluff was strictly
@@ -4129,9 +4169,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // Bluffs now mirror the value sizing shape, a shade under it.
       const ipSq = position === 'late';
       const cashSize = cashThreeBet();
-      if (cashSize) return cashSize;
+      if (cashSize) return decidedAt('p.squeeze_cash_size', cashSize);
       if (ppnrC)
-        return {
+        return decidedAt('p.squeeze_never_rolled', {
           a: 'raiseTo',
           to: ppnrC.size(
             '3bet',
@@ -4140,9 +4180,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
               ((ipSq ? 2.9 : 3.7) - tourney3betTrim + callers * 1.0 + u * 0.4) *
               ctx.sizingMultiplier
           ),
-        };
+        });
       const mult = (ipSq ? 2.9 : 3.7) - tourney3betTrim + callers * 1.0 + sz('PF-3bet-size') * 0.4;
-      return { a: 'raiseTo', to: currentBet * mult * ctx.sizingMultiplier };
+      return decidedAt('p.squeeze', { a: 'raiseTo', to: currentBet * mult * ctx.sizingMultiplier });
     }
 
     // V7 3-BET BLUFF: no callers, right position, mid-strength hands.
@@ -4232,22 +4272,25 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     ) {
       noteAuthority('three_bet_bluff');
       if (ctx.isPotLimit) {
-        return { a: 'raiseTo', to: ploTo() };
+        return decidedAt('p.light_three_bet_plo', { a: 'raiseTo', to: ploTo() });
       }
       const ip = position === 'late';
       const cashSize = cashThreeBet();
-      if (cashSize) return cashSize;
+      if (cashSize) return decidedAt('p.light_three_bet_cash_size', cashSize);
       if (ppnrC)
-        return {
+        return decidedAt('p.light_three_bet_never_rolled', {
           a: 'raiseTo',
           to: ppnrC.size(
             '3bet',
             (u) =>
               currentBet * ((ip ? 3.0 : 3.8) - tourney3betTrim + u * 0.4) * ctx.sizingMultiplier
           ),
-        };
+        });
       const mult = (ip ? 3.0 : 3.8) - tourney3betTrim + sz('PF-3bet-size') * 0.4;
-      return { a: 'raiseTo', to: currentBet * mult * ctx.sizingMultiplier };
+      return decidedAt('p.light_three_bet', {
+        a: 'raiseTo',
+        to: currentBet * mult * ctx.sizingMultiplier,
+      });
     }
 
     // holdemTournamentShortStackAndBountyIsPriced (default OFF): replaces the hard !tightOpener
@@ -4264,7 +4307,10 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     ) {
       noteAuthority(ctx.tourneyPricedLightThreeBet.isSqueeze ? 'squeeze_bluff' : 'three_bet_bluff');
       ctx.noteLayer?.('holdem_tourney_light_three_bet_vs_tight_seen');
-      return { a: 'raiseTo', to: ctx.tourneyPricedLightThreeBet.raiseTo };
+      return decidedAt('p.light_three_bet_tourney_priced', {
+        a: 'raiseTo',
+        to: ctx.tourneyPricedLightThreeBet.raiseTo,
+      });
     }
 
     // ═══ V24 OMAHA PRICE DEFENSE (Dan 2026-08-28) ═══════════════════════
@@ -4350,7 +4396,8 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     }
     callBar = phase6CapBar(callBar);
 
-    if ((def72 ? def72.strength : strength) >= callBar && priceOK) return { a: 'call' };
+    if ((def72 ? def72.strength : strength) >= callBar && priceOK)
+      return decidedAt('p.call_open_bar', { a: 'call' });
     // HU BB DEFENDS TO ITS PRICE (flag huBbDefendsToPrice, default off): the
     // bars above fold ~57% of hands heads-up to a 2.5-3bb open laying 3.2:1.
     // A hand whose equity against the opener's measured range, after the
@@ -4359,7 +4406,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     if (ctx.huBbPrice && position === 'bb' && callers === 0 && priceOK && toCall > 0) {
       const odds = preflopCallOdds(ctx, pricePot, Math.min(toCall, stack));
       if (ctx.huBbPrice.equity >= huBbRequiredEquity(odds)) {
-        return { a: 'call', receipt: 'hu_bb_defends_to_price' };
+        return decidedAt('p.hu_bb_price_call', { a: 'call', receipt: 'hu_bb_defends_to_price' });
       }
     }
     // HU BB DEFENDS TO ITS PRICE AGAINST AN UNREAD OPENER (HU-NLH-001d, flag
@@ -4390,7 +4437,10 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     if (ctx.huLimpPrice && callers === 0 && priceOK && toCall > 0) {
       const odds = preflopCallOdds(ctx, pricePot, Math.min(toCall, stack));
       if (ctx.huLimpPrice.equity >= huLimpRequiredEquity(odds)) {
-        return { a: 'call', receipt: 'hu_limp_defends_to_price' };
+        return decidedAt('p.hu_limp_price_call', {
+          a: 'call',
+          receipt: 'hu_limp_defends_to_price',
+        });
       }
     }
     // LIGHTNING PARTICIPATION (default off): where this branch folds, the big
@@ -4439,9 +4489,12 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
             vs35.bbDefend +
             phase6Shift('call')
         );
-        if (def72.strength >= bbBar72) return { a: 'call' };
+        if (def72.strength >= bbBar72) return decidedAt('p.bb_chart_call', { a: 'call' });
       }
-      return parityOopFoldReceipt(unreadOrFold(foldOrLightningDefend()));
+      return decidedAt(
+        'p.bb_chart_fold',
+        parityOopFoldReceipt(unreadOrFold(foldOrLightningDefend()))
+      );
     }
     /**
      * ═══ V34 (2026-09-02): THE BIG BLIND DEFENDS ITS BLIND ═══════════════
@@ -4483,9 +4536,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           ctx.noteLayer?.('v87_deep_dive_discipline');
         }
       }
-      if (strength >= bbFloor) return { a: 'call' };
+      if (strength >= bbFloor) return decidedAt('p.bb_floor_call', { a: 'call' });
     }
-    return parityOopFoldReceipt(unreadOrFold(foldOrLightningDefend()));
+    return decidedAt('p.fold_to_open', parityOopFoldReceipt(unreadOrFold(foldOrLightningDefend())));
   }
 
   // ── Facing a 3-bet or bigger ──
@@ -4680,7 +4733,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       guardOdds <= 0.45 &&
       strength >= t53(0.42, 'commitCall')
     ) {
-      return { a: 'call' };
+      return decidedAt('p.omaha_invested_call', { a: 'call' });
     }
 
     // Dan 2026-11-06: suited aces 4-bet a single 3-bet (see the header of
@@ -4696,11 +4749,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       !(unblocked86 && ctx.omahaBareAcesDeep === true && (ctx.effectiveStackBB ?? stackBB) > 150) &&
       ctx.satellite?.locked !== true
     ) {
-      return {
+      return decidedAt('p.plo_aces_four_bet', {
         a: 'raiseTo',
         to: ploTo(),
         receipt: 'plo_suited_aces_four_bet',
-      };
+      });
     }
 
     // ═══ V87 26-35BB 4-BET ALL-IN RESHOVES (2026-11-10) ══════════════════
@@ -4753,13 +4806,13 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           V87_FOUR_BET_VALUE_SHOVE_CLASSES.has(v87HoleClass) ||
           (reshoveBluffAllowed && V87_FOUR_BET_BLUFF_SHOVE_CLASSES.has(v87HoleClass))
         ) {
-          return { a: 'jam' };
+          return decidedAt('p.reshove_class_jam', { a: 'jam' });
         }
       } else if (
         strength >= t(0.76) ||
         (reshoveBluffAllowed && ctx.holdsAce === true && strength >= t(0.58))
       ) {
-        return { a: 'jam' };
+        return decidedAt('p.reshove_strength_jam', { a: 'jam' });
       }
     }
 
@@ -4780,11 +4833,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       strength >= Math.max(0.62, fourBetThresh - 0.14) &&
       ploMixFires(Math.min(0.85, (ctx.ploPersona3BetMix ?? 0.55) + 0.15))
     ) {
-      return {
+      return decidedAt('p.plo_shallow_four_bet', {
         a: 'raiseTo',
         to: ploTo(),
         receipt: 'v86_plo_shallow_four_bet',
-      };
+      });
     }
 
     if (strength >= fourBetThresh && !floorHolds91) {
@@ -4797,21 +4850,38 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         // and kept: the window position is intentional — the first deepT of
         // hands above the deep bar flat rather than jam.
         if (deepT > 0 && strength < fourBetThresh + deepT && toCall < stack * 0.5) {
-          return { a: 'call' };
+          return decidedAt('p.four_bet_deep_call', { a: 'call' });
         }
-        return { a: 'jam' };
+        // FORMAT-DEPTH-RULE(cash-five-bet-jam-priced-by-depth): holdemCashFiveBetJamIsPricedByDepth (default OFF).
+        // A hand over the 4-bet bar that faces a 4-bet moves all in here, before the 5-bet block below is reached:
+        // where the depth price of the node ranks another answer first, that answer is given
+        // (HorseHoldemCashFiveBetJam.ts; set only heads-up against a 4-bet that is not all in). Absent: all in.
+        if (ctx.cashFiveBetJamPriced === 'call')
+          return decidedAt('p.four_bet_jam_depth_call', {
+            a: 'call',
+            receipt: 'holdem_cash_five_bet_jam_priced_call',
+          });
+        if (ctx.cashFiveBetJamPriced === 'fold')
+          return decidedAt('p.four_bet_jam_depth_fold', {
+            a: 'fold',
+            receipt: 'holdem_cash_five_bet_jam_priced_fold',
+          });
+        return decidedAt('p.four_bet_jam', { a: 'jam' });
       }
       // Pot limit: the 4-bet is a pot raise for the same reason the 3-bet is.
       if (ctx.isPotLimit) {
-        return { a: 'raiseTo', to: ploTo() };
+        return decidedAt('p.four_bet_plo', { a: 'raiseTo', to: ploTo() });
       }
       if (ppnrC)
-        return {
+        return decidedAt('p.four_bet_never_rolled', {
           a: 'raiseTo',
           to: ppnrC.size('4bet', (u) => currentBet * (2.2 + u * 0.4) * ctx.sizingMultiplier),
-        };
+        });
       const mult = 2.2 + sz('PF-4bet-size') * 0.4;
-      return { a: 'raiseTo', to: currentBet * mult * ctx.sizingMultiplier };
+      return decidedAt('p.four_bet', {
+        a: 'raiseTo',
+        to: currentBet * mult * ctx.sizingMultiplier,
+      });
     }
 
     // V76 receipt carrier: true when the retired band rolled (see below).
@@ -4864,12 +4934,15 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     ) {
       if (ctx.retireFourBetBluffBand !== true) {
         if (ppnrC)
-          return {
+          return decidedAt('p.four_bet_bluff_never_rolled', {
             a: 'raiseTo',
             to: ppnrC.size('4bet', (u) => currentBet * (2.2 + u * 0.2) * ctx.sizingMultiplier),
-          };
+          });
         const mult = 2.2 + sz('PF-4bet-bluff-size') * 0.2;
-        return { a: 'raiseTo', to: currentBet * mult * ctx.sizingMultiplier };
+        return decidedAt('p.four_bet_bluff', {
+          a: 'raiseTo',
+          to: currentBet * mult * ctx.sizingMultiplier,
+        });
       }
       // V76: the band rolled and is retired. Record it for the caller and
       // fall through to the call / fold read below (the action is unchanged
@@ -4897,7 +4970,10 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           guardOdds > 0.36
         )
       ) {
-        return { a: 'call', receipt: 'plo_suited_aces_four_bettor_continues' };
+        return decidedAt('p.plo_aces_continue', {
+          a: 'call',
+          receipt: 'plo_suited_aces_four_bettor_continues',
+        });
       }
       // V86 PLO 3-BETTOR / 4-BETTOR CONTINUES AT PRICE: any Omaha hand that
       // 3-bet or 4-bet with an elite rundown, connected broadway, suited-Ax
@@ -4912,7 +4988,10 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         (ctx.omahaElite?.canThreeBet === true ||
           strength >= (vsReRaiser ? Math.min(t53(0.56, 'call'), callThresh) : t53(0.56, 'call')))
       ) {
-        return { a: 'call', receipt: 'v86_plo_three_bettor_continues' };
+        return decidedAt('p.plo_three_bettor_continue', {
+          a: 'call',
+          receipt: 'v86_plo_three_bettor_continues',
+        });
       }
       // ═══ DEEP 5-BET DISCIPLINE (Dan 2026-10-25) ═══════════════════════
       // Facing a 4-bet with 60bb+ effective in a tournament, only AA and KK
@@ -4921,14 +5000,16 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // -18bb each; the range that 4-bets that deep is AA/KK-heavy, and QQ
       // is a coin flip against it at best.
       if (
+        // FORMAT-DEPTH-RULE(tournament-deep-five-bet-discipline)
         isTourney &&
         !ctx.isOmaha &&
         (ctx.effectiveStackBB ?? 0) > 60 &&
         ctx.holdemPremiumPair !== true
       ) {
-        if (strength >= t(0.9) && toCall <= stack * 0.25) return { a: 'call' };
-        if (toCall === 0) return { a: 'check' };
-        return { a: 'fold' };
+        if (strength >= t(0.9) && toCall <= stack * 0.25)
+          return decidedAt('p.deep_reraised_call', { a: 'call' });
+        if (toCall === 0) return decidedAt('p.deep_reraised_check', { a: 'check' });
+        return decidedAt('p.deep_reraised_fold', { a: 'fold' });
       }
       // FACING A 4-BET, STYLE NEVER PRICES A PREMIUM OUT (2026-11-08). These
       // two bars multiplied the style tightness, so for any tightness above
@@ -4954,17 +5035,31 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         (floorMul91 < 1
           ? Math.max(t5(jamBar5, 'fourBet'), unflooredBar91(jamBar5))
           : t5(jamBar5, 'fourBet'))
-      )
-        return { a: 'jam' };
+      ) {
+        // FORMAT-DEPTH-RULE(cash-five-bet-jam-priced-by-depth): the cash counterpart of the tournament depth rule
+        // above. holdemCashFiveBetJamIsPricedByDepth (default OFF): where the bar says all in and the depth price of
+        // the node ranks another answer first, that answer is given (HorseHoldemCashFiveBetJam.ts). Absent: all in.
+        if (ctx.cashFiveBetJamPriced === 'call')
+          return decidedAt('p.reraised_jam_depth_call', {
+            a: 'call',
+            receipt: 'holdem_cash_five_bet_jam_priced_call',
+          });
+        if (ctx.cashFiveBetJamPriced === 'fold')
+          return decidedAt('p.reraised_jam_depth_fold', {
+            a: 'fold',
+            receipt: 'holdem_cash_five_bet_jam_priced_fold',
+          });
+        return decidedAt('p.reraised_jam', { a: 'jam' });
+      }
       // The 30% stack cap stops a call that more betting can follow; a call
       // that closes an all-in risks only what is priced (facingClosedAllIn).
       if (strength >= t5(0.88 + deepT, 'call') && (toCall <= stack * 0.3 || closedAllInCall)) {
         // Receipt only (facingClosedAllIn, 2026-11-18): the call the stack cap refuses and the closed all-in lets in.
         if (!(toCall <= stack * 0.3)) ctx.noteLayer?.('facing_closed_all_in_call_seen');
-        return { a: 'call' };
+        return decidedAt('p.reraised_call', { a: 'call' });
       }
-      if (toCall === 0) return { a: 'check' };
-      return { a: 'fold' };
+      if (toCall === 0) return decidedAt('p.reraised_check', { a: 'check' });
+      return decidedAt('p.reraised_fold', { a: 'fold' });
     }
 
     // ═══ THE PRICE IS PART OF THE DECISION (Dan 2026-08-31) ═══════════
@@ -5018,15 +5113,16 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // Receipt only (facingClosedAllIn, 2026-11-18): the call the stack cap refuses and the closed all-in lets in.
       if (!(toCall <= stack * 0.35 || (investedShare >= 0.1 && guardOdds <= 0.45)))
         ctx.noteLayer?.('facing_closed_all_in_call_seen');
-      return v76Done({ a: 'call' });
+      return decidedAt('p.three_bet_faced_call', v76Done({ a: 'call' }));
     }
     // SHORT-STACK 3-BET DEFENCE (2026-11-07, default off): a hand the V73
     // read continues with, whose call the stack cap refuses because it IS
     // the stack (12-25bb effective), goes in instead of folding.
     if (ctx.vs3BetShortJam === true && v73 && callStrength >= pricedCallThresh && !capOK3) {
-      return v76Done({ a: 'jam' });
+      return decidedAt('p.three_bet_faced_short_jam', v76Done({ a: 'jam' }));
     }
-    if (toCall > 0 && toCall <= pricePot * 0.15 && strength >= 0.45) return v76Done({ a: 'call' });
+    if (toCall > 0 && toCall <= pricePot * 0.15 && strength >= 0.45)
+      return decidedAt('p.three_bet_faced_cheap_call', v76Done({ a: 'call' }));
     // HU OPENER DEFENDS TO ITS PRICE (HU-NLH-010, flag huOpenerDefendsToPrice,
     // default off): the bars above continue about the top tenth of ALL hands,
     // which heads-up is roughly a seventh of a 70% open, so the opener folded
@@ -5037,10 +5133,13 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     if (ctx.huOpenerPrice && raises === 2 && callers === 0 && toCall > 0 && capOK3) {
       const odds = preflopCallOdds(ctx, pricePot, Math.min(toCall, stack));
       if (ctx.huOpenerPrice.equity >= huOpenerRequiredEquity(odds)) {
-        return { a: 'call', receipt: 'hu_opener_defends_to_price' };
+        return decidedAt('p.hu_opener_price_call', {
+          a: 'call',
+          receipt: 'hu_opener_defends_to_price',
+        });
       }
     }
-    if (toCall === 0) return v76Done({ a: 'check' });
-    return v76Done({ a: 'fold' });
+    if (toCall === 0) return decidedAt('p.three_bet_faced_check', v76Done({ a: 'check' }));
+    return decidedAt('p.three_bet_faced_fold', v76Done({ a: 'fold' }));
   }
 }

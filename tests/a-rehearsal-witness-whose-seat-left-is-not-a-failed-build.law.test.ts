@@ -244,6 +244,9 @@ function gate(script: string[], adopt: number[] = []) {
       rehearsal_engine_log() { :; }
       curl() { echo '{"releaseSha":"${SHA_B}"}'; }
       docker() { echo "docker:$*" >> "$STATE_DIR/docker-ops"; }
+      wait_clear_of_routine_break() { :; }
+      request_break() { echo "docker:break" >> "$STATE_DIR/docker-ops"; }
+      capture_frozen_seats() { echo "docker:park" >> "$STATE_DIR/docker-ops"; }
       ensure_serving_image_available() { :; }
       echo 0 > "$STATE_DIR/calls"
       certified_player_swap() {
@@ -278,6 +281,7 @@ function gate(script: string[], adopt: number[] = []) {
     records: out.filter((l) => l.startsWith('record:')).map((l) => l.slice(7)),
     spent: out.filter((l) => l.startsWith('spent:')),
     stops: out.filter((l) => l.startsWith('docker:stop')),
+    ops: out.filter((l) => l.startsWith('docker:')).map((l) => l.split(' ')[0].slice(7)),
     again: out.filter((l) => l.includes('once more with a new witness')),
   };
 }
@@ -294,6 +298,9 @@ describe('a witness whose seat left earns one more rehearsal, and only that', ()
     // The engine left serving is stopped gracefully before the direction is rebuilt.
     expect(g.stops).toHaveLength(1);
     expect(g.stops[0]).toContain('docker:stop -t 60');
+    // Stopped while dealing, the candidate misses its shutdown deadline and is
+    // refused for it (run 51256224468).
+    expect(g.ops.slice(0, 3)).toEqual(['break', 'park', 'stop']);
   });
 
   it('the rollback direction gets the same single extra attempt', () => {
@@ -377,6 +384,8 @@ describe('the witness is picked where play is steadiest, and never at a closed t
     // Closed, breaking and deleted tables are left out by what the database says.
     expect(sql).toContain("t.status is distinct from 'closed'");
     expect(sql).toContain('t.is_deleted is not true');
+    // A Lightning host table is halted: its hands are played in another room.
+    expect(sql).toContain('s.left_at is null and t.dealing_halted_at is null');
     expect(sql).toContain("coalesce(t.lifecycle, 'live') not in ('breaking', 'closed')");
     // Most hands in the window first, then the freshest hand, then a stable tie-break.
     expect(sql).toContain(
@@ -390,10 +399,92 @@ describe('the witness is picked where play is steadiest, and never at a closed t
     for (const pick of ['return 1', 'echo ""', 'echo "ERROR"']) {
       const r = shell(`
         psql_db() { cat >/dev/null; ${pick}; }
+        WITNESS_PICK_SECONDS=1; WITNESS_PICK_POLL_SECONDS=1
         rc=0; start_player_witness ${SHA_B} ${SHA_A} </dev/null || rc=$?
         echo "rc=$rc pid=\${witness_pid:-none}"`);
       expect(r.stdout.trim(), r.stderr).toBe('rc=1 pid=none');
     }
+  });
+
+  // 2026-12-23: three builds refused untested. The first hand after the
+  // rollback was not at an ordinary table yet, and the pick was asked once.
+  it.each([
+    ['waits for the first hand at an ordinary table', 'echo ""', 'rc=0 asked=3'],
+    ['an unreadable copy is never asked again', 'return 1', 'rc=1 asked=1'],
+  ])('%s', (_name, early, expected) => {
+    const r = shell(`
+      CONTAINER=c; NETWORK=n; IMAGE_REPO=r; witness_name=w; WITNESS_PICK_POLL_SECONDS=0.1
+      witness_dir="$STATE_DIR/proof"; mkdir -p "$witness_dir"; echo 0 > "$STATE_DIR/asked"
+      psql_db() {
+        cat >/dev/null; local n=$(( $(cat "$STATE_DIR/asked") + 1 )); echo "$n" > "$STATE_DIR/asked"
+        if [ "$n" -lt 3 ]; then ${early}; else echo "${TABLE}|${USER}|4"; fi
+      }
+      docker() { [ "$1" = run ] || return 0; : > "$witness_dir/connected"; sleep 2; }
+      rc=0; start_player_witness ${SHA_B} ${SHA_A} </dev/null || rc=$?
+      echo "rc=$rc asked=$(cat "$STATE_DIR/asked")"
+      [ -z "\${witness_pid:-}" ] || kill "$witness_pid" 2>/dev/null || true`);
+    expect(r.stdout.trim(), r.stderr).toBe(expected);
+  });
+});
+
+/**
+ * 2026-12-23: four builds refused as "player_session_unavailable" before
+ * anything was swapped. `witnesses` scripts each attempt: "sees" writes the
+ * connected proof, "blind" ends saying it never saw its player.
+ */
+function startWitness(witnesses: string[], seat: string) {
+  const r = shell(`
+    CONTAINER=c; NETWORK=n; IMAGE_REPO=r; witness_name=w; WITNESS_START_SECONDS=5
+    witness_dir="$STATE_DIR/proof"; mkdir -p "$witness_dir"; echo 0 > "$STATE_DIR/picks"
+    psql_db() {
+      local args="$*" sql n; sql=$(cat)
+      case "$sql" in
+        *hand_history*)
+          n=$(( $(cat "$STATE_DIR/picks") + 1 )); echo "$n" > "$STATE_DIR/picks"
+          echo "tried:\${args#*tried_tables=}" >> "$STATE_DIR/tried"
+          echo "0000000$n${TABLE.slice(8)}|${USER}|4" ;;
+        *) [ '${seat}' != x ] || return 1; echo '${seat}' ;;
+      esac
+    }
+    docker() {
+      [ "$1" = run ] || return 0
+      local script=(${witnesses.join(' ')}) n; n=$(cat "$STATE_DIR/picks")
+      if [ "\${script[$((n - 1))]}" = sees ]; then : > "$witness_dir/connected"; sleep 5
+      else echo '{"witnessFailed":"player snapshot deadline: the player was not at the seat on the predecessor (0 of 9 snapshots)"}'; return 1; fi
+    }
+    rc=0; start_player_witness ${SHA_B} ${SHA_A} </dev/null || rc=$?
+    echo "rc=$rc picks=$(cat "$STATE_DIR/picks") table=\${witness_table:0:8}"
+    cat "$STATE_DIR/tried"
+    [ -z "$witness_pid" ] || kill "$witness_pid" 2>/dev/null || true`);
+  expect(r.status, r.stderr).toBe(0);
+  const [result, ...tried] = r.stdout.trim().split('\n');
+  return { result, tried, log: r.stderr };
+}
+
+describe('a player who moved before the first look is replaced, and only that', () => {
+  const T = (n: number) => `0000000${n}${TABLE.slice(8)}`;
+
+  it('picks another player at another table when the seat emptied', () => {
+    const s = startWitness(['blind', 'sees'], '0');
+    expect(s.result).toBe('rc=0 picks=2 table=00000002');
+    expect(s.tried).toEqual(['tried:', `tried:${T(1)}`]);
+    expect(s.log).toContain('not at the seat on the predecessor (0 of 9 snapshots)');
+    expect(s.log).toContain('not evidence about the build');
+    expect(s.log).not.toContain(USER);
+  });
+
+  it('a held seat the engine does not show still refuses, at the first attempt', () => {
+    expect(startWitness(['blind', 'sees'], '1').result).toBe('rc=1 picks=1 table=00000001');
+  });
+
+  it('an unreadable copy is not "left"', () => {
+    expect(startWitness(['blind', 'sees'], 'x').result).toBe('rc=1 picks=1 table=00000001');
+  });
+
+  it('three players at most', () => {
+    const s = startWitness(['blind', 'blind', 'blind', 'sees'], '0');
+    expect(s.result).toContain('rc=1 picks=3');
+    expect(s.tried[2]).toBe(`tried:${T(1)},${T(2)}`);
   });
 });
 

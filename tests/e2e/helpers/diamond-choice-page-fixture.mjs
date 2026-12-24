@@ -21,7 +21,8 @@ export function diamondChoicePageFixture() {
   return (bundled ??= (async () => {
     const stubs = {
       // ── The shell around the page ──────────────────────────────────────
-      ClubArenaWelcomeModal: `export default()=>null;export const useClubArenaWelcome=()=>({isReady:false,showWelcome:false,acceptWelcome:()=>{}});`,
+      ClubArenaWelcomeModal: `export default()=>null;`,
+      useClubArenaWelcome: `export const useClubArenaWelcome=()=>({isReady:false,showWelcome:false,acceptWelcome:()=>{}});`,
       CompleteProfileModal: `export default()=>null;export const useCompleteProfile=()=>({isReady:false,showProfileModal:false,profileStatus:'complete',finishProfile:()=>{}});`,
       DailyBonusEntry: `export default()=>null;`,
       ClubWorkspaceContext: `export const ClubWorkspaceProvider=({children})=>children;export const useClubWorkspace=()=>({routeClubId:'fixture'});`,
@@ -49,12 +50,12 @@ export function diamondChoicePageFixture() {
       // cue was added. PLINKO_PEG_GAP_MS mirrors src/services/SoundService.ts.
       SoundService: `export const soundService=new Proxy({},{get:()=>()=>{}});export const haptic=new Proxy({},{get:()=>()=>{}});export const PLINKO_PEG_GAP_MS=30;`,
       supabase: `export const supabase={rpc:async()=>({data:{ok:true,commit_id:'commit-fixture-0001',server_seed_hash:'a'.repeat(64)},error:null}),from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:null,error:null})})})}),channel:()=>({on:()=>({subscribe:()=>({})}),subscribe:()=>({})}),removeChannel:()=>{}};`,
-      diamondBonusRecovery: `export class PriorBonusPending extends Error{};export const pendingBonus=()=>null;export const rememberBonus=()=>{};export const forgetBonus=()=>{};`,
+      diamondBonusRecovery: `export class PriorBonusPending extends Error{};export const pendingBonus=()=>null;export const rememberBonus=()=>{};export const forgetBonus=()=>{};export const clearPendingBonus=()=>{};`,
       // ── The money boundary. A layout fixture may read a round, never bet. ──
       DiamondBonusService: `export class BonusRefusal extends Error{};export class BonusUnreadable extends Error{};export const BONUS_SAVED='Your Wager Is Saved. It Finishes By Itself.';
         export const DiamondBonusService={start:async()=>{throw new Error('This Layout Fixture Cannot Wager')}};`,
       DiamondChoiceService: `
-        import {CHOICE_MODE,ROAD_LADDERS,minePrize} from './src/utils/diamondChoiceMath';
+        import {CHOICE_MODE,ROAD_LADDERS,minePrize} from './tests/helpers/choiceLaw/diamondChoiceMath';
         import {diamondBonusMinimum} from './src/utils/diamondBonusPayout';
         const game=new URLSearchParams(location.search).get('game')==='mines'?'mines':'crossing';
         const ROAD=ROAD_LADDERS[CHOICE_MODE.crossing];
@@ -91,7 +92,7 @@ export function diamondChoicePageFixture() {
         export const useEarnedBonus=()=>({budget,award,required:false,ready:true,
           refresh:()=>{},consume:()=>{},gameState:null,
           quote:{guarantee:'standard',minimumPayoutChips:0.1,mode:null,plinkoTable:5},
-          recoveredResult:null,error:null,loading:false});`,
+          recoveredResult:null,error:null,loading:false,failures:0,requested:false});`,
       WheelBonusEntryService: `export const WheelBonusEntryService={entryState:async()=>null};export const bonusEntryKey=()=>'fixture';`,
     };
     const result = await build({
@@ -120,6 +121,10 @@ export function diamondChoicePageFixture() {
       format: 'iife',
       define: { 'import.meta.env': '{"DEV":false,"BASE_URL":"/","VITE_NATIVE":"0"}' },
       external: ['/assets/*', '/fonts/*', 'https://*', '@capacitor/haptics'],
+      // The standing notice and the 24-hour notice wear the arena workspace's
+      // painted chrome (src/components/lobby/console-art), which the page's CSS
+      // imports by relative path: carried inline so the bundle stays two strings.
+      loader: { '.webp': 'dataurl' },
       plugins: [
         {
           name: 'local-wallet-boundaries',

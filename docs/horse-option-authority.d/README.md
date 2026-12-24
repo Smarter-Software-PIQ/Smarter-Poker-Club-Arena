@@ -23,3 +23,24 @@ The placed source (2026-11-20). The scorer read two audit sets (audit2, the WooW
 Root causes and guards (2026-12-01). Why each Horse option fix of 2026-11-26 to 2026-12-01 was needed, the commit that introduced each defect, the test that fails if the fix is reverted or its gate bypassed, the open gaps, and the method every handoff carries: `docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md`.
 
 The memory of a replay (2026-12-21). Every run row ends with the opponent memory its replay decided from: `; memory per-horse` (each decision reads the deciding Horse's own view, restarted at every engine boot, as live), `; memory pooled` (one memory of every history hand for every Horse, asked for by name with `--pooled-memory`; no live Horse holds it) or `; memory off`. The scorer writes it from the replay's own header (`unrecorded` when the header does not say, which the law refuses). The rows written before are listed by count in `docs/horse-option-replay-memory-unstated.json`, a closed list that only shrinks; `server/src/engine/everyReplayRowNamesItsMemory.law.test.ts` reads both.
+
+The Off status (2026-12-23). The file of every option that is not on (an off or watch-only row, or no row and a release default other than on) carries one line, held by `server/src/engine/anOffHorseOptionStatesWhy.law.test.ts` and read by `scripts/ops/horse-option-off-status-lib.mjs`. It is one of:
+
+- Off status: ready. <the grade that passed and what is still to do before the switch; the status paragraph must claim "Evidence MET">
+- Off status: dead. <the failed grade, the measured harm, or "superseded by" and a registered option>
+- Off status: booked YYYY-MM-DD. <the job that grades it and what it still needs>
+- Off status: owner hold. <the owner's order, dated>
+- Off status: needs a test. <the test it would take>
+- Off status: acts with its parent. <the parent, or the code default that decides it>
+
+A dead option may not claim "Evidence MET" in its status paragraph: an option switched off after its evidence was met says there what replaced that claim. `node scripts/ops/horse-option-off-status.mjs` counts the kinds and lists every booking whose date has passed (exit 10). When a switch write turns an option off, the records PR adds the line if the file has none. The line stays when an option is turned on and is not read while it is on; correct it if the option goes off again.
+
+What a switch to on needs, in one read (2026-12-24). `node scripts/ops/horse-option-switch.mjs ready <option>` is read-only and reports five things, each MET, MISSING or UNKNOWN, with the file to edit or the exact command for what is missing; it exits 0 only when all five are met. The same list is printed under every refused `preflight` or `set` to `on` / `on_shadow`. Until this command they were found one refusal at a time at the write (the knockout head option, 2026-12-24).
+
+1. (a) The status paragraph of `<option>.md` states "Evidence MET". Written after the option's one grade passes every bar, in a merged pull request.
+2. (b) The file carries a Replay RUN row written by the committed scorer, with newlyWrong not above fixed (the Replay row, above). The scorer reads an audit set directly, or decisions placed at their nodes and re-decided by `server/scripts/audited-node-option-replay.ts` (`--job <job.json> --switch <switch-rows.json> --arms on=<option> --out <replay.jsonl>`).
+3. (c) The file carries a Graded-Code line that matches today's source: `node scripts/ops/horse-option-graded-code.mjs <path>[#<region>] ...`, run on the graded commit. A line that no longer matches means the graded source changed: re-grade, never re-print.
+4. (d) The sha256 of the file as merged is recorded in `public.ca_horse_option_switch_evidence` with an independent ACCEPT (a reviewer who did not build the option; `kind` `evidence`) or the owner's verbatim order (`owner_forced`). This is the LAST step: any edit of the file changes its sha256. The report prints the statement with the option, the path and the hash filled in (`fn_ca_horse_option_switch_record_evidence`); the lead runs it once on production.
+5. (e) Every serving engine build registers the option and the state: the option's pull request is merged, its register migration installed, and an engine release carrying it has booted (`status` shows the serving registry).
+
+`preflight` then reads what is not about evidence (windows, spacing, measured tables, the pre-emption record, the tests that read the switch snapshot), and `set` has the database read the file itself before the write. An item that could not be read is UNKNOWN and is never counted as met. For an option that is already on, the report says so first: its live row cited the file as it was at the switch, the records step has since rewritten the State line (a new sha256), and item (d) is what a new switch after an off would need, not a defect of the live row.

@@ -42,3 +42,7 @@ Fit and measurement data end 2026-12-20 23:59 Chicago; the grade window starts 2
 ## Watch And Rollback
 
 If trialled: any receipt outside PLO6 cash river, a decision over 50 ms, or a person-bettor result below zero over 30 changed decisions: roll back.
+
+## Off Status
+
+- Off status: booked 2026-12-25. plo6river24/RUN-GRADE.sh, tried weekly; needs 150 changes, 20 of them facing a person (likely 2027-01-12).

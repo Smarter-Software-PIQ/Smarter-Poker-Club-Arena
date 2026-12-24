@@ -108,6 +108,10 @@ describe('every Horse decision keeps its record: the table', () => {
       'scripts/ops/horse-decision-latency-by-hour.mjs',
       // the live read-back (2026-12-20, harden24): READ ONLY, one SELECT of counts through the read-only session
       'scripts/ops/horse-decision-record-readback.mjs',
+      // the daily opponent-memory read per game (2026-12-23, memory27): READ ONLY, one SELECT of counts through the read-only session
+      'scripts/ops/horse-opponent-memory-by-game.mjs',
+      // the daily opponent-memory read (2026-12-22, membug25): READ ONLY, one SELECT of counts through the read-only session
+      'scripts/ops/horse-opponent-memory-continuity.mjs',
       // the option guard replay's pull of the job hands' records (2026-12-21, inputs24): READ ONLY, through the bounded
       // read-only reader (`SET default_transaction_read_only = on`), seats and counts only
       'scripts/ops/horse-option-guard-replay.sh',
@@ -121,6 +125,8 @@ describe('every Horse decision keeps its record: the table', () => {
     for (const reader of [
       'scripts/ops/horse-decision-record-readback.mjs',
       'scripts/ops/horse-decision-latency-by-hour.mjs',
+      'scripts/ops/horse-opponent-memory-continuity.mjs',
+      'scripts/ops/horse-opponent-memory-by-game.mjs',
     ]) {
       const readback = readFileSync(resolve(ROOT, reader), 'utf8');
       expect(readback).toContain('queryReadOnly');

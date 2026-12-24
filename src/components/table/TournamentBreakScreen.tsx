@@ -14,6 +14,7 @@ import React, { useState, useEffect, useId, useMemo, useRef, useSyncExternalStor
 import { createPortal } from 'react-dom';
 import { useMasterBusBroadcastChannel } from '../../hooks/useMasterBusBroadcastChannel';
 import { serverNow } from '../../utils/serverClock';
+import { BREAK_EXPIRED_RESYNC_EVENT } from '../../hooks/useEntryFreeze';
 import { haptic, soundService } from '../../services/SoundService';
 import {
   recordAddOnFunnelEvent,
@@ -36,6 +37,7 @@ import { readTournamentStandings } from '../../services/readTournamentStandings'
 import {
   STANDINGS_TTL_CACHE_MS,
   hasWarmTournamentStandingsCache,
+  invalidateTournamentStandingsCache,
   pickBreakEntryStandingsJitterMs,
 } from '../../services/tournamentStandingsCache';
 import {
@@ -140,6 +142,8 @@ export interface TournamentBreakScreenProps {
    * ON THE CARD?! THERE IS NO WAY TO ACTUALLY ADD ON").
    */
   onAddOn?: () => void;
+  /** True while the add-on quote/modal open or purchase RPC is currently in flight. */
+  isAddOnSubmitting?: boolean;
   /**
    * Absolute end of the break, epoch ms, once the countdown has actually
    * started. Preferred over breakTimeRemaining when present: an absolute
@@ -205,7 +209,11 @@ export interface TournamentBreakScreenProps {
     hideFlatHeadBounty?: boolean;
     unitCents?: number;
   } | null;
+  /** Optional callback triggered 3s after the break countdown hits 0:00 to resync without manual refresh. */
+  onBreakExpiredSync?: () => void;
 }
+
+const TOURNAMENT_BREAK_EXPIRED_RECOVERY_MS = 3_000;
 
 const MAX_BREAK_CUE_HISTORY = 32;
 const firedBreakCues = new Set<string>();
@@ -554,6 +562,7 @@ function TournamentBreakScreenImpl({
   phase = 'counting_down',
   heroHandLive = false,
   onAddOn,
+  isAddOnSubmitting = false,
   breakEndsAtMs = null,
   tournamentName,
   tournamentId = null,
@@ -578,11 +587,51 @@ function TournamentBreakScreenImpl({
   autoRebuyEnabled = false,
   autoAddOnEnabled = false,
   bountySummary = null,
+  onBreakExpiredSync,
 }: TournamentBreakScreenProps) {
   const breakTitleId = useId();
   const hasAddOnNotice = Boolean(addOnNotice);
   const [minimized, setMinimized] = useState(false);
   const [retryingFacts, setRetryingFacts] = useState(false);
+  const addOnClickLockRef = useRef(false);
+  const [optimisticAddOnSubmitting, setOptimisticAddOnSubmitting] = useState(false);
+  const prevAddOnSubmittingRef = useRef(isAddOnSubmitting);
+  useEffect(() => {
+    if (!isVisible || !hasAddOnNotice) {
+      addOnClickLockRef.current = false;
+      setOptimisticAddOnSubmitting(false);
+    } else if (prevAddOnSubmittingRef.current && !isAddOnSubmitting) {
+      addOnClickLockRef.current = false;
+      setOptimisticAddOnSubmitting(false);
+    }
+    prevAddOnSubmittingRef.current = isAddOnSubmitting;
+  }, [isVisible, hasAddOnNotice, isAddOnSubmitting]);
+  const isAddOnBusy = Boolean(isAddOnSubmitting || optimisticAddOnSubmitting);
+  const handleBreakAddOnClick = () => {
+    if (!onAddOn || isAddOnBusy || addOnClickLockRef.current) return;
+    addOnClickLockRef.current = true;
+    setOptimisticAddOnSubmitting(true);
+    try {
+      const res = onAddOn() as unknown;
+      if (res && typeof (res as Promise<unknown>).finally === 'function') {
+        void (res as Promise<unknown>).finally(() => {
+          addOnClickLockRef.current = false;
+          setOptimisticAddOnSubmitting(false);
+        });
+      } else if (!isAddOnSubmitting) {
+        queueMicrotask(() => {
+          if (!prevAddOnSubmittingRef.current) {
+            addOnClickLockRef.current = false;
+            setOptimisticAddOnSubmitting(false);
+          }
+        });
+      }
+    } catch (err) {
+      addOnClickLockRef.current = false;
+      setOptimisticAddOnSubmitting(false);
+      throw err;
+    }
+  };
   const [hydratedAddOnReceipt, setHydratedAddOnReceipt] = useState<{
     tournamentId: string;
     userId: string;
@@ -1010,6 +1059,7 @@ function TournamentBreakScreenImpl({
         clearTimeout(jitterTimer);
         jitterTimer = null;
       }
+      invalidateTournamentStandingsCache(tournamentId);
       invalidateTournamentHudSummaryCache(tournamentId);
       void load();
     };
@@ -1018,6 +1068,7 @@ function TournamentBreakScreenImpl({
         clearTimeout(jitterTimer);
         jitterTimer = null;
       }
+      invalidateTournamentStandingsCache(tournamentId);
       invalidateTournamentHudSummaryCache(tournamentId);
       setRetryingFacts(true);
       void load();
@@ -1029,6 +1080,7 @@ function TournamentBreakScreenImpl({
           clearTimeout(jitterTimer);
           jitterTimer = null;
         }
+        invalidateTournamentStandingsCache(tournamentId);
         invalidateTournamentHudSummaryCache(tournamentId);
         void load();
       },
@@ -1042,6 +1094,7 @@ function TournamentBreakScreenImpl({
         clearTimeout(jitterTimer);
         jitterTimer = null;
       }
+      invalidateTournamentStandingsCache(tournamentId);
       invalidateTournamentHudSummaryCache(tournamentId);
       void load();
     };
@@ -1317,6 +1370,24 @@ function TournamentBreakScreenImpl({
     hasValidEndTime ? breakEndsAtMs : (fallbackEndMsRef.current?.endsAtMs ?? safeBreakTimeRemaining)
   }`;
 
+  const onBreakExpiredSyncRef = useRef(onBreakExpiredSync);
+  onBreakExpiredSyncRef.current = onBreakExpiredSync;
+
+  useEffect(() => {
+    if (!isVisible || !countingDown || !isExpiredNow) return;
+    const timer = setTimeout(() => {
+      onBreakExpiredSyncRef.current?.();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(BREAK_EXPIRED_RESYNC_EVENT, {
+            detail: { source: 'tournament-break-screen', tournamentId },
+          })
+        );
+      }
+    }, TOURNAMENT_BREAK_EXPIRED_RECOVERY_MS);
+    return () => clearTimeout(timer);
+  }, [isVisible, countingDown, isExpiredNow, tournamentId]);
+
   // Expiry retires this presentation only. The engine still owns all play
   // and pause authority, including a delayed resume.
   if (!isVisible || isExpiredNow) return null;
@@ -1431,10 +1502,12 @@ function TournamentBreakScreenImpl({
           <button
             type="button"
             className="break-screen__addon-btn break-screen__mini-addon-btn"
-            onClick={onAddOn}
+            onClick={handleBreakAddOnClick}
+            disabled={isAddOnBusy}
+            aria-busy={isAddOnBusy || undefined}
           >
             <TournamentCobaltFrame variant="silver" />
-            Add On
+            {isAddOnBusy ? 'Opening...' : 'Add On'}
           </button>
         </div>
       );
@@ -1620,11 +1693,23 @@ function TournamentBreakScreenImpl({
               modal the persisted window uses; it is enabled only while the
               60-second period is running, because the purchase window does not
               exist before every table has parked. */}
-            {canPresentAddOnAction && (
+            {canPresentAddOnAction && isAddOnBusy && (
               <button
                 type="button"
                 className="break-screen__addon-btn"
-                onClick={onAddOn}
+                disabled
+                aria-busy="true"
+                aria-label="Opening Add-On"
+              >
+                <TournamentCobaltFrame variant="silver" />
+                <span>{'Opening Add-On...'}</span>
+              </button>
+            )}
+            {canPresentAddOnAction && !isAddOnBusy && (
+              <button
+                type="button"
+                className="break-screen__addon-btn"
+                onClick={handleBreakAddOnClick}
                 disabled={!countingDown}
                 aria-label={countingDown ? 'Add On Now' : 'Add-On Opens When Every Table Finishes'}
               >
@@ -1705,7 +1790,7 @@ function TournamentBreakScreenImpl({
             <p className="break-screen__resume-note" role="status">
               {!countingDown
                 ? addOnNotice
-                  ? '60-Second Add-On Starts When All Tables Finish'
+                  ? 'The Add-On Starts When All Tables Finish'
                   : 'Break Starts When Every Table Finishes'
                 : 'Play Resumes Automatically'}
             </p>

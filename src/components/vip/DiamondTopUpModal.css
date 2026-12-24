@@ -205,20 +205,19 @@
   scrollbar-color: #344955 #080d12;
 }
 
-/* Each package is one native-ratio utility-shell master. */
+/* Each package is one native-ratio utility-shell master with its name and price
+   beneath it. The shell's black plate is only 64% of its width, so the art sits
+   above the copy: side by side, the words ran over the metal and the gem.
+   tests/e2e/diamond-checkout-mobile.spec.ts measures them against the plate. */
 .diamond-package {
   position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto auto;
-  align-items: center;
   gap: 6px;
   min-width: 0;
-  aspect-ratio: 1105 / 1133;
-  padding: 12% 12% 10%;
-  overflow: hidden;
+  padding: 0;
   border: 0;
   border-radius: 0;
-  background: url('/assets/club-buttons/club-utility-shell.webp') center / 100% 100% no-repeat;
+  background: none;
   box-shadow: none;
 }
 
@@ -233,9 +232,9 @@
   right: 8%;
   display: grid;
   place-items: center;
-  width: 90px;
+  width: 82px;
   aspect-ratio: 348 / 114;
-  padding: 0 9px;
+  padding: 0 6px;
   border: 0;
   border-radius: 0;
   color: #cceeff;
@@ -251,16 +250,20 @@
 
 .diamond-package__amount {
   display: grid;
-  grid-template-columns: clamp(44px, 13cqw, 62px) minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
   min-width: 0;
-  margin-top: 4%;
+  aspect-ratio: 1105 / 1133;
+  /* The plate, measured on the raster: 18.1% in from each side, 17.5% from the
+     top and 20.5% from the foot (padding is a share of the width). */
+  padding: 17.5% 18.1% 20.5%;
+  background: url('/assets/club-buttons/club-utility-shell.webp') center / 100% 100% no-repeat;
 }
 
 .diamond-package__art {
   display: block;
-  width: 100%;
+  width: clamp(32px, 9.2cqw, 54px);
   aspect-ratio: 1 / 1;
   border: 0;
   background-image: var(--diamond-package-atlas);
@@ -295,15 +298,16 @@
 
 .diamond-package__diamond-copy {
   display: grid;
-  align-content: center;
-  gap: 3px;
+  gap: 2px;
+  width: 100%;
   min-width: 0;
+  text-align: center;
 }
 
 .diamond-package__diamonds {
   color: #f5f9fb;
   font-family: var(--club-font-number, 'Roboto Condensed', 'Arial Narrow', sans-serif);
-  font-size: clamp(16px, 4.6cqw, 27px);
+  font-size: clamp(16px, 4.6cqw, 22px);
   font-weight: 800;
   line-height: 0.95;
   letter-spacing: 0.01em;
@@ -311,12 +315,13 @@
 }
 
 .diamond-package__bonus {
-  color: var(--checkout-gold);
+  color: #c4ecff;
   font-family: var(--club-font-number, 'Roboto Condensed', 'Arial Narrow', sans-serif);
-  font-size: clamp(8px, 2.5cqw, 12px);
+  font-size: 12px;
   font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: 0.03em;
+  line-height: 1.05;
+  letter-spacing: 0;
+  text-wrap: balance;
   text-shadow: 0 2px 3px #000;
 }
 
@@ -336,7 +341,8 @@
 [role='dialog'].diamond-modal .diamond-package__btn.diamond-package__btn {
   display: grid;
   place-items: center;
-  width: 100%;
+  justify-self: center;
+  width: min(100%, 160px);
   min-height: 0;
   aspect-ratio: 348 / 114;
   padding: 0 12px;
@@ -433,7 +439,6 @@
 
   .diamond-package {
     gap: 4px;
-    padding-inline: 11%;
   }
 
   .diamond-package__badge {

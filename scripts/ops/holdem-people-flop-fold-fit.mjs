@@ -41,7 +41,7 @@ const PRE_RAISE = new Set(['raise', 'all_in']);
 
 export function pullSql(from, to) {
   return `select h.id, h.created_at ca, (h.tournament_id is not null) t, h.big_blind bb, (h.bomb_pot is not null) bomb, (h.community_cards2 is not null) cc2,
- (select jsonb_agg(jsonb_build_array(pl->>'userId', coalesce(p.is_horse,false))) from jsonb_array_elements(h.players) pl left join profiles p on p.id = case when pl->>'userId' ~ '^[0-9a-f-]{36}$' then (pl->>'userId')::uuid end) pl,
+ (select jsonb_agg(jsonb_build_array(pl->>'userId', coalesce((select p.is_horse from profiles p where p.id = case when pl->>'userId' ~ '^[0-9a-f-]{36}$' then (pl->>'userId')::uuid end),false))) from jsonb_array_elements(h.players) pl) pl,
  (select jsonb_agg(jsonb_build_array(e.a->>'userId', e.a->>'stage', e.a->>'action', (e.a->>'amount')::numeric, (e.a->'publicNode'->>'pot')::numeric, (e.a->'publicNode'->>'toCall')::numeric,
     (select count(*) from jsonb_array_elements(e.a->'publicNode'->'seats') st where (st->>6)::int=0 and ((st->>3)::numeric>0 or (st->>2)::numeric>0))) order by e.ord)
    from jsonb_array_elements(h.actions) with ordinality e(a,ord) where e.a->>'stage' in ('preflop','flop') and e.a->>'action' in ('fold','call','raise','all_in','check','bet')) ac

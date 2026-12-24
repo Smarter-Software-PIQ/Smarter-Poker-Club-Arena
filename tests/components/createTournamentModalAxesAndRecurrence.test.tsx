@@ -521,9 +521,13 @@ describe('one recurrence control at the foot of the form', () => {
 });
 
 describe('the add-on rule says what the engine does', () => {
-  it('prints one 60-second period that opens when the rebuy period closes', () => {
+  it('prints one period, 60 or 90 seconds, that opens when the rebuy period closes', () => {
     mount('mtt_rebuy');
-    expect(screen.getByText('One 60-Second Period When The Rebuy Period Closes')).toBeVisible();
+    expect(
+      screen.getByText(
+        'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'
+      )
+    ).toBeVisible();
     expect(screen.getByText(/Play Pauses After The Current Hand/)).toHaveTextContent('No Rake');
     // An add-on due during the :55 break opens inside it and lasts until the
     // break ends (coincidingSynchronizedBreakEndMs), never a second break after.

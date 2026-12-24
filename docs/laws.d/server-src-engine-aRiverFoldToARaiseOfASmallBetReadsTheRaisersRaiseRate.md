@@ -1,0 +1,3 @@
+# server/src/engine/aRiverFoldToARaiseOfASmallBetReadsTheRaisersRaiseRate.law.test.ts
+
+With `omahaRiverBetRaiseReplyReadsRaiseRate` on (default OFF), every heads-up PLO4/PLO5 cash river fold facing a raise of the Horse's own first wager of under 40% of the pot, a refused raise's fold included, asks for the raiser's own public raise rate (decision HUD `r.rBet.s`); it stands down with no record, a thin record or a record not above the population rate, and otherwise calls only where what the record adds to the river verdict beats its margin. Fold to call only, bigger bets, whole-stack calls, the flop and the turn untouched, identity never an input, off changes nothing.

@@ -6,7 +6,7 @@
  * Overview of open promo grants, locked principal, locked promo profit,
  * clickable 7-day expiring human drill-down (linking to per-player forensic
  * drawer), Promo ROI breakdown by source bucket, one-click Audit CSV export,
- * pending cashouts, and AI Horse separation for Club Staff & Union Operators.
+ * and pending cashouts for Club Staff & Union Operators.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { formatWalletChips } from '../../utils/format';
@@ -222,7 +222,7 @@ export default function OperatorPromoHealthCard({
           <div style={{ fontSize: '16px', fontWeight: 700 }}>
             {formatWalletChips(summary.humanProfitLocked)}
           </div>
-          <div style={{ fontSize: '11px', opacity: 0.7 }}>2x Play-Through Gate</div>
+          <div style={{ fontSize: '11px', opacity: 0.7 }}>4x / 2x Play-Through Gate</div>
         </div>
 
         <div
@@ -273,17 +273,6 @@ export default function OperatorPromoHealthCard({
           <div style={{ fontSize: '11px', opacity: 0.7 }}>
             {summary.pendingCashoutsCount}{' '}
             {summary.pendingCashoutsCount === 1 ? 'Request' : 'Requests'} In Escrow
-          </div>
-        </div>
-
-        <div
-          style={{ padding: '10px', border: '1px solid rgba(255,255,255,0.08)' }}
-          data-testid="health-horse-grants"
-        >
-          <div style={{ fontSize: '11px', opacity: 0.75 }}>AI Horse Grants</div>
-          <div style={{ fontSize: '16px', fontWeight: 700 }}>{summary.horseOpenGrants}</div>
-          <div style={{ fontSize: '11px', opacity: 0.7 }}>
-            {formatWalletChips(summary.horseLockedPrincipal)} Locked (Separate)
           </div>
         </div>
 

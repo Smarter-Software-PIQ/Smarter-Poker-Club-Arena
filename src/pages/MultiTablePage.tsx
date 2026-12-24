@@ -17,9 +17,11 @@ import {
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { sessionStatsService } from '../services/SessionStatsService';
 import { warmTable } from '../services/tableWarmup';
+import { prepareSeatMove } from '../services/seatMoveHandover';
 import { engineSocketMux } from '../services/EngineSocketMux';
 import { setVisiblePokerTable } from '../lib/visiblePokerTable';
 import { arenaDisplayText } from '../lib/arenaDisplay/text';
+import { createRafBatcher } from '../utils/rafBatch';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  MULTI-TABLE PAGE — Premium-Style Multi-Table Container
@@ -147,6 +149,7 @@ import {
   lightningUrgencyByRoom,
   lightningDecisions as readLightningDecisions,
 } from '../lightning/lightningDecisionQueue';
+import '../components/lightning/LightningSession.css';
 import { lightningShortcut, lightningShortcutRoom } from '../lightning/lightningShortcuts';
 import { readLightningPrefs } from '../lightning/lightningPrefs';
 import { tableBlocksLightningNavigation } from '../hooks/useTableKeyboard';
@@ -155,7 +158,10 @@ import {
   readLightningPlatformSignals,
   lightningCapabilities,
 } from '../lightning/lightningCapabilities';
-import { useLightningDecisions } from '../components/lightning/useLightningDecisions';
+import {
+  useLightningDecisions,
+  useLightningDecisionTick,
+} from '../components/lightning/useLightningDecisions';
 import {
   getLightningPoolSession,
   getLightningEntryIntent,
@@ -167,7 +173,6 @@ import { anchorsShownByOpenRooms } from '../lightning/lightningAnchorTabs';
 import {
   captureCurrentWindowGeometry,
   computeDesktopGridLayout,
-  computeUrgentActionQueue,
   cycleDesktopMultiTableLayoutMode,
   DESKTOP_INTERACTIVE_GRID_MIN_H,
   DESKTOP_INTERACTIVE_GRID_MIN_W,
@@ -282,6 +287,15 @@ interface TableInstance {
    * Seat". Absent on a table the player opened themselves.
    */
   arrivedByMoveAt?: number;
+  /**
+   * THE FELT STILL ON SCREEN (2026-12-22). The seat behind this tab has moved
+   * and `id` already names the new table, but the player goes on seeing this
+   * one until the new felt can be drawn whole (services/seatMoveHandover).
+   * Only what is DRAWN lags; every rule about the tab reads `id`.
+   */
+  leavingFelt?: string;
+  /** The table `id` named before the latest move: what the URL may still say. */
+  movedFromId?: string;
   /**
    * THE LOBBY BUTTON (Dan 2026-09-05): the must-move game this table belongs
    * to, '' for a table that belongs to none. Reported by TablePage; the action
@@ -515,6 +529,30 @@ const tabIsTournament = (t: TableInstance | undefined): boolean =>
   !!t && (t.isTournament === true || isTournamentGameCode(t.gameCode));
 
 /**
+ * Keep the felt this tab is drawing until the destination is ready. A second
+ * move before the first was drawn still holds the felt the player is looking
+ * at; a move back to it holds nothing. A Lightning room is prepared like any
+ * other destination (2026-12-22): it used to open on six empty chairs and
+ * "?/?" and fill in over five repaints. Leaving a room is the player's own
+ * button, on a room that has already closed: nothing is held.
+ */
+const leaveFelt = (current: TableInstance, dest: string): Partial<TableInstance> => {
+  const shown = current.leavingFelt ?? current.id;
+  if (shown === dest || isPageTab(current)) return {};
+  if (getLightningPoolSession(shown)) return {};
+  return { leavingFelt: shown, movedFromId: current.id };
+};
+
+/** The table a tab draws. Never one another tab is already drawing. */
+const feltShown = (tab: TableInstance, tabs: readonly TableInstance[]): string =>
+  tab.leavingFelt && !tabs.some((other) => other !== tab && other.id === tab.leavingFelt)
+    ? tab.leavingFelt
+    : tab.id;
+
+/** A felt being left reports to nobody: its seat is already somewhere else. */
+const ignoreLeavingFelt = () => {};
+
+/**
  * THE TAB FOLLOWS THE CHAIR: `current` becomes `dest`, in place. Every move
  * path builds the moved tab here so none of them can drop what the next move
  * needs to recognise it - a re-pointed tab that lost `seated` was no longer
@@ -541,6 +579,7 @@ const moveSeatTab = (
   tournamentBuyInLabel: current.tournamentBuyInLabel,
   tournamentName: current.tournamentName,
   ...(tabIsTournament(current) ? { arrivedByMoveAt: Date.now() } : {}),
+  ...leaveFelt(current, dest),
   ...patch,
 });
 
@@ -944,34 +983,6 @@ function buildTabInfos(tables: TableInstance[], nowMs: number): TabInfo[] {
   });
 }
 
-function buildUrgentActionQueue(
-  tables: TableInstance[],
-  hidden: boolean,
-  viewportW: number,
-  nowMs: number
-) {
-  if (hidden || tables.length < 2 || viewportW < DESKTOP_INTERACTIVE_GRID_MIN_W) {
-    return [];
-  }
-  return computeUrgentActionQueue(
-    tables.map((t) => {
-      const parsedDecision = parseTimed(t.decision);
-      return {
-        id: t.id,
-        name: arenaDisplayText(t.name),
-        gameCode: t.gameCode,
-        stakes: t.stakes,
-        isTable: isTableTab(t),
-        isMyTurn: t.isMyTurn,
-        turnDeadlineMs: t.turnDeadlineMs,
-        decisionDeadlineMs: parsedDecision ? parsedDecision.at : undefined,
-        decisionKind: parsedDecision?.kind,
-      };
-    }),
-    nowMs
-  );
-}
-
 function MultiTableClockConsumer({
   clock,
   children,
@@ -982,125 +993,6 @@ function MultiTableClockConsumer({
   const nowMs = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
   return <>{children(nowMs)}</>;
 }
-
-const ClockedUrgentQueueBar = React.memo(function ClockedUrgentQueueBar({
-  clock,
-  tables,
-  hidden,
-  viewportW,
-  activeTableId,
-  onSelectTable,
-}: {
-  clock: MultiTableClockStore;
-  tables: TableInstance[];
-  hidden: boolean;
-  viewportW: number;
-  activeTableId: string;
-  onSelectTable: (id: string) => void;
-}) {
-  const nowMs = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
-  const urgentActionQueue = useMemo(
-    () => buildUrgentActionQueue(tables, hidden, viewportW, nowMs),
-    [tables, hidden, viewportW, nowMs]
-  );
-
-  // WCAG 2.1 AA polite screen-reader announcement when a background table enters
-  // the advisory urgent action queue (never switches tables automatically).
-  const [urgentQueueAnnouncement, setUrgentQueueAnnouncement] = useState('');
-  const lastAnnouncedUrgentKeyRef = useRef('');
-  useEffect(() => {
-    const firstBg = urgentActionQueue.find((entry) => entry.tableId !== activeTableId);
-    if (!firstBg) {
-      lastAnnouncedUrgentKeyRef.current = '';
-      setUrgentQueueAnnouncement('');
-      return;
-    }
-    const key = `${firstBg.tableId}:${firstBg.critical ? 'crit' : 'norm'}`;
-    if (key !== lastAnnouncedUrgentKeyRef.current) {
-      lastAnnouncedUrgentKeyRef.current = key;
-      setUrgentQueueAnnouncement(`Action Needed At ${firstBg.label}, Press Alt+U To Focus`);
-    }
-  }, [urgentActionQueue, activeTableId]);
-
-  const showStrip =
-    tables.filter(isTableTab).length >= 2 &&
-    urgentActionQueue.length > 0 &&
-    (urgentActionQueue.length >= 2 ||
-      urgentActionQueue.some((entry) => entry.tableId !== activeTableId));
-
-  return (
-    <>
-      {showStrip && (
-        <div
-          className="multi-table-page__urgent-strip"
-          role="region"
-          aria-label="Action Needed Queue"
-        >
-          <span className="multi-table-page__urgent-kicker">Action Queue (Alt+U)</span>
-          <div className="multi-table-page__urgent-list">
-            {urgentActionQueue.map((entry) => {
-              const isFocused = entry.tableId === activeTableId;
-              return (
-                <button
-                  key={entry.tableId}
-                  type="button"
-                  className={`multi-table-page__urgent-pill${entry.critical ? ' multi-table-page__urgent-pill--critical' : ''}${isFocused ? ' multi-table-page__urgent-pill--active' : ''}`}
-                  onClick={() => onSelectTable(entry.tableId)}
-                  title={`Focus ${entry.label}`}
-                >
-                  <span className="multi-table-page__urgent-name">{entry.label}</span>
-                  {entry.secondsLeft !== null && (
-                    <span className="multi-table-page__urgent-clock">{entry.secondsLeft}s</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-      {/* WCAG 2.1 AA polite urgent-queue announcer (PR 4C, strictly advisory) */}
-      <div
-        className="sr-only"
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        data-testid="multitable-urgent-announcer"
-      >
-        {urgentQueueAnnouncement}
-      </div>
-    </>
-  );
-});
-
-const ClockedUrgentTileRank = React.memo(function ClockedUrgentTileRank({
-  clock,
-  tables,
-  hidden,
-  viewportW,
-  tableId,
-}: {
-  clock: MultiTableClockStore;
-  tables: TableInstance[];
-  hidden: boolean;
-  viewportW: number;
-  tableId: string;
-}) {
-  const nowMs = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
-  const idx = buildUrgentActionQueue(tables, hidden, viewportW, nowMs).findIndex(
-    (entry) => entry.tableId === tableId
-  );
-  if (idx < 0) return null;
-  const urgentRank = idx + 1;
-  return (
-    <span
-      className="multi-table-grid__pane-rank"
-      aria-label={`Action Priority ${urgentRank}`}
-      data-testid="pane-urgent-rank"
-    >
-      #{urgentRank}
-    </span>
-  );
-});
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // COMPONENT
@@ -2173,6 +2065,7 @@ export default function MultiTablePage() {
                 prev.map((t) =>
                   t.id === oldTab.id
                     ? {
+                        ...leaveFelt(t, newId),
                         id: newId,
                         name,
                         stakes,
@@ -2791,9 +2684,19 @@ export default function MultiTablePage() {
       if (!result) return;
       if (!tablesRef.current.some((t) => t.id === destination.id)) warmTable(destination.id);
       const wasActive = tablesRef.current[activeIndexRef.current]?.id === sourceId;
-      tablesRef.current = result.tabs;
+      // A followed player's table changes under the watcher: same one exchange.
+      const source = tablesRef.current.find((t) => t.id === sourceId);
+      const moved =
+        source && !result.full && !tablesRef.current.some((t) => t.id === destination.id)
+          ? result.tabs.map((t) =>
+              t.id === destination.id && !result.tabs.some((o) => o.id === sourceId)
+                ? { ...t, ...leaveFelt(source, destination.id) }
+                : t
+            )
+          : result.tabs;
+      tablesRef.current = moved;
       activeIndexRef.current = result.activeIndex;
-      setTables(result.tabs);
+      setTables(moved);
       setActiveIndex(result.activeIndex);
       if (wasActive && !hidden) {
         const active = result.tabs[result.activeIndex];
@@ -2931,7 +2834,7 @@ export default function MultiTablePage() {
      turnDeadlineMs, sitOutDeadlineMs, the decision deadline - was stamped by
      the engine, and the table's own ring has read them through serverNow()
      since Phase 5. Published through an isolated store so the 1 Hz tick ONLY
-     re-renders the small tab-bar / dock / urgent-queue chrome — never
+     re-renders the small tab-bar / dock chrome — never
      MultiTablePage itself, hidden lobby tabs, or mounted TablePage slots. */
   const nowMsClockRef = useRef<MultiTableClockStore | null>(null);
   if (!nowMsClockRef.current) {
@@ -3857,15 +3760,6 @@ export default function MultiTablePage() {
   );
   handleTabSelectRef.current = handleTabSelect;
 
-  // ─── Desktop Action-First Urgent Queue (advisory & user-triggered only) ───
-  // Strictly respects the NO AUTO TABLE SWITCHING law: displays waiting tables
-  // ordered by shortest remaining clock so the player can jump with 1 click or
-  // Alt+U. Never switches activeIndex automatically.
-  const viewportWidthRef = useRef(viewportDims.w);
-  viewportWidthRef.current = viewportDims.w;
-  const hiddenRef = useRef(hidden);
-  hiddenRef.current = hidden;
-
   // ─── Batch 3: quick-join sheet on "+" ─────────────────────────────────
   // Two taps to a new seat: "+" now offers up to five joinable cash tables
   // in the player's club (same stakes as the active table first, then
@@ -4655,6 +4549,47 @@ export default function MultiTablePage() {
   // SAME array reference — React then skips the re-render, which breaks the
   // parent-render → new-callback-prop → child-effect → setTables feedback loop
   // that was pegging a CPU core for as long as any table was open.
+  // Phase 7 (#18b): Coalesce non-urgent tab metadata/HUD updates (pot, stack,
+  // blinds, player counts across multi-table tiles) into one React commit per
+  // animation frame while applying urgent turn/move/seat transitions synchronously.
+  const pendingTabMetadataUpdatesRef = useRef(new Map<string, Partial<TableInstance>>());
+  const tabMetadataBatcherRef = useRef<ReturnType<typeof createRafBatcher> | null>(null);
+  if (!tabMetadataBatcherRef.current) {
+    tabMetadataBatcherRef.current = createRafBatcher(() => {
+      const queued = pendingTabMetadataUpdatesRef.current;
+      if (queued.size === 0) return;
+      const entries = [...queued.entries()];
+      queued.clear();
+      setTables((prev) => {
+        let next: TableInstance[] | null = null;
+        for (const [tid, patch] of entries) {
+          const base = next ?? prev;
+          const idx = base.findIndex((t) => t.id === tid);
+          if (idx === -1) continue;
+          const current = base[idx];
+          let changed = false;
+          for (const key of Object.keys(patch) as (keyof TableInstance)[]) {
+            if (current[key] !== patch[key]) {
+              changed = true;
+              break;
+            }
+          }
+          if (!changed) continue;
+          if (!next) next = prev.slice();
+          next[idx] = { ...current, ...patch };
+        }
+        return next ?? prev;
+      });
+    });
+  }
+  useEffect(() => {
+    const queued = pendingTabMetadataUpdatesRef.current;
+    return () => {
+      queued.clear();
+      tabMetadataBatcherRef.current?.cancel();
+    };
+  }, []);
+
   const updateTableInfo = useCallback(
     (tableId: string, updates: Partial<TableInstance>) => {
       const before = tablesRef.current.find((tab) => tab.id === tableId);
@@ -4731,6 +4666,34 @@ export default function MultiTablePage() {
           navigateRef.current(`/table/${updates.movedToTableId}?buyin=1`, { replace: true });
         else navigateRef.current(`/table/${updates.movedToTableId}`, { replace: true });
       }
+      const isUrgentTabTransition =
+        Boolean(updates.movedToTableId) ||
+        updates.isMyTurn !== undefined ||
+        updates.buyInRequested !== undefined ||
+        updates.leavingFelt !== undefined ||
+        updates.heroSeated !== undefined ||
+        updates.holeCards !== undefined ||
+        (updates.isTournament !== undefined &&
+          Boolean(updates.isTournament) !== tabIsTournament(before)) ||
+        (updates.tournamentId !== undefined && updates.tournamentId !== before?.tournamentId) ||
+        (updates.tournamentName !== undefined &&
+          updates.tournamentName !== before?.tournamentName) ||
+        (updates.gameCode !== undefined && updates.gameCode !== before?.gameCode) ||
+        (updates.name !== undefined && updates.name !== before?.name);
+      if (!isUrgentTabTransition) {
+        const existingPatch = pendingTabMetadataUpdatesRef.current.get(tableId);
+        pendingTabMetadataUpdatesRef.current.set(
+          tableId,
+          existingPatch ? { ...existingPatch, ...updates } : { ...updates }
+        );
+        tabMetadataBatcherRef.current?.schedule();
+        return;
+      }
+      const queuedMeta = pendingTabMetadataUpdatesRef.current.get(tableId);
+      if (queuedMeta) {
+        pendingTabMetadataUpdatesRef.current.delete(tableId);
+        updates = { ...queuedMeta, ...updates };
+      }
       setTables((prev) => {
         const idx = prev.findIndex((t) => t.id === tableId);
         if (idx === -1) return prev;
@@ -4782,6 +4745,56 @@ export default function MultiTablePage() {
     },
     [requestSeatResync]
   );
+
+  /**
+   * ONE MOVE, ONE EXCHANGE (2026-12-22, TheRake). Every way a move is heard
+   * re-points its tab through `leaveFelt`, so this is the only place that ends
+   * the hold: when the destination is prepared, or at its deadline, the old
+   * felt and the new one change places in a single commit.
+   */
+  const handoversRef = useRef(new Map<string, AbortController>());
+  useEffect(() => {
+    const running = handoversRef.current;
+    const live = new Set<string>();
+    for (const tab of tables) {
+      if (!tab.leavingFelt) continue;
+      const from = tab.leavingFelt;
+      const to = tab.id;
+      const key = `${from}->${to}`;
+      live.add(key);
+      if (running.has(key)) continue;
+      const owner = new AbortController();
+      running.set(key, owner);
+      /* THE ADDRESS BAR FOLLOWS THE CHAIR, whoever reported the move. Only the
+         socket path did this (2026-09-09); a move first heard from the seat
+         row, the seat poll or the rebuild left the URL on the table that had
+         just been left, and a reload opened that one. */
+      if (routeTableIdRef.current && routeTableIdRef.current === tab.movedFromId)
+        navigateRef.current(`/table/${to}${tableQuery(tab)}`, { replace: true });
+      void prepareSeatMove(from, to, owner.signal).then(() => {
+        if (owner.signal.aborted) return;
+        setTables((prev) =>
+          prev.some((t) => t.id === to && t.leavingFelt === from)
+            ? prev.map((t) =>
+                t.id === to && t.leavingFelt === from ? { ...t, leavingFelt: undefined } : t
+              )
+            : prev
+        );
+      });
+    }
+    for (const [key, owner] of running) {
+      if (live.has(key)) continue;
+      running.delete(key);
+      owner.abort();
+    }
+  }, [tables]);
+  useEffect(() => {
+    const running = handoversRef.current;
+    return () => {
+      for (const owner of running.values()) owner.abort();
+      running.clear();
+    };
+  }, []);
 
   /**
    * ─── WHAT A TOURNAMENT TAB COSTS, READ ONCE (Dan 2026-10-04) ─────────────
@@ -5645,7 +5658,10 @@ export default function MultiTablePage() {
         )
           return;
         const current = tablesRef.current[activeIndexRef.current]?.id ?? null;
-        if (!getLightningPoolSession(current)) return;
+        const hasAnyLightningRoom = tablesRef.current.some((t) =>
+          Boolean(getLightningPoolSession(t.id))
+        );
+        if (!hasAnyLightningRoom) return;
         const room = lightningShortcutRoom(
           lightningKey,
           tablesRef.current.map((t) => t.id),
@@ -5659,20 +5675,12 @@ export default function MultiTablePage() {
         }
         return;
       }
-      // Desktop user-triggered urgent jump (Alt+U / macOS Option+U) and
-      // keyboard tab reorder (Alt+Shift+ArrowLeft / Alt+Shift+ArrowRight).
+      // Keyboard tab reorder (Alt+Shift+ArrowLeft / Alt+Shift+ArrowRight).
       if (
         handleMultiTableAltShortcut(e, {
           tables: tablesRef.current,
           activeIndex: activeIndexRef.current,
-          urgentQueue: buildUrgentActionQueue(
-            tablesRef.current,
-            hiddenRef.current,
-            viewportWidthRef.current,
-            serverNow()
-          ),
           modalOpen: Boolean(document.querySelector('[aria-modal="true"]') || modalOpen()),
-          onSelectTable: handleTabSelect,
           onReorder: handleReorder,
         })
       ) {
@@ -5739,8 +5747,8 @@ export default function MultiTablePage() {
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    // A hub frame's document forwards Alt-modified shortcuts (Alt+Shift+Arrow
-    // reorder, Alt+U urgent jump) here too (HubFrame 2), so they work with focus
+    // A hub frame's document forwards the Alt-modified shortcut (Alt+Shift+Arrow
+    // reorder) here too (HubFrame 2), so they work with focus
     // inside Social. Tab and digits stay with the page: a browser tab does not steal them.
     hubKeysRef.current = handleKeyDown;
     return () => {
@@ -6296,10 +6304,12 @@ export default function MultiTablePage() {
   );
 
   // Existing table tabs retain urgency without a duplicate decision strip.
+  // Live 1-second urgency transitions and deadline pruning run via useLightningDecisionTick.
   const lightningDecisions = useLightningDecisions();
+  const lightningUrgencyTick = useLightningDecisionTick(lightningDecisions.length > 0);
   const lightningUrgency = useMemo(
     () => lightningUrgencyByRoom(lightningDecisions, serverNow()),
-    [lightningDecisions]
+    [lightningDecisions, lightningUrgencyTick]
   );
   // ─── Render ──────────────────────────────────────────────────────────
   if (tables.length === 0) {
@@ -6756,17 +6766,6 @@ export default function MultiTablePage() {
             </button>
           </div>
         )}
-        {/* Desktop Action-First Urgent Queue Strip + WCAG 2.1 AA polite announcer
-            isolated from MultiTablePage so 1 Hz countdown ticks never re-render
-            hidden lobby tabs or mounted tables. */}
-        <ClockedUrgentQueueBar
-          clock={nowMsClock}
-          tables={tables}
-          hidden={hidden}
-          viewportW={viewportDims.w}
-          activeTableId={activeTableId}
-          onSelectTable={handleTabSelect}
-        />
         {/* Batch 5: aggregated session popover */}
         {showSessionAgg && sessionAgg && (
           <>
@@ -6967,7 +6966,7 @@ export default function MultiTablePage() {
               const isIdlePane = interactivePane && idx !== activeIndex && !table.isMyTurn;
               return (
                 <div
-                  key={table.id}
+                  key={feltShown(table, tables)}
                   className={`multi-table-grid__cell ${idx === activeIndex ? 'multi-table-grid__cell--active' : ''}${interactivePane ? ' multi-table-grid__cell--interactive' : ''}${table.isMyTurn ? ' multi-table-grid__cell--turn' : ''}${isIdlePane ? ' multi-table-grid__cell--idle-pane' : ''}${lightningUrgency[table.id] ? ` lightning-urgent--${lightningUrgency[table.id]}` : ''}`}
                   onMouseDownCapture={
                     interactivePane
@@ -7037,13 +7036,6 @@ export default function MultiTablePage() {
                       }}
                     >
                       <span className="multi-table-grid__pane-title">
-                        <ClockedUrgentTileRank
-                          clock={nowMsClock}
-                          tables={tables}
-                          hidden={hidden}
-                          viewportW={viewportDims.w}
-                          tableId={table.id}
-                        />
                         {table.name || table.gameCode || 'Table'}
                         {table.stakes ? ` · ${table.stakes}` : ''}
                       </span>
@@ -7105,12 +7097,17 @@ export default function MultiTablePage() {
                           fallback={tableCrashFallback(table.name)}
                         >
                           <TablePage
-                            key={table.id}
-                            embeddedTableId={table.id}
+                            key={feltShown(table, tables)}
+                            embeddedTableId={feltShown(table, tables)}
+                            departing={feltShown(table, tables) !== table.id}
                             followingPlayer={!!table.followPlayer}
                             followedPlayer={table.followPlayer}
-                            openBuyInOnArrival={table.buyInRequested}
-                            onTableInfoUpdate={getTableInfoCb(table.id)}
+                            openBuyInOnArrival={!table.leavingFelt && table.buyInRequested}
+                            onTableInfoUpdate={
+                              feltShown(table, tables) === table.id
+                                ? getTableInfoCb(table.id)
+                                : ignoreLeavingFelt
+                            }
                             isMultiTable={true}
                             isMultiTableSession={tables.filter(isTableTab).length > 1}
                             isTiledGrid={true}
@@ -7123,7 +7120,9 @@ export default function MultiTablePage() {
                             muted={mutedIds.includes(table.id)}
                             onToggleTableMute={getTableMuteCb(table.id)}
                             focusViaDirectClick={directClickFocusTableId === table.id}
-                            arrivedByMoveAtMs={table.arrivedByMoveAt}
+                            arrivedByMoveAtMs={
+                              table.leavingFelt ? undefined : table.arrivedByMoveAt
+                            }
                             initialTournamentId={table.tournamentId}
                           />
                         </TableErrorBoundary>
@@ -7354,7 +7353,7 @@ export default function MultiTablePage() {
 
               return (
                 <div
-                  key={table.id}
+                  key={feltShown(table, tables)}
                   className={`multi-table-page__table-slot ${isActive ? 'multi-table-page__table-slot--active' : ''}${lightningUrgency[table.id] ? ` lightning-urgent--${lightningUrgency[table.id]}` : ''}`}
                   style={
                     shouldRender
@@ -7410,12 +7409,17 @@ export default function MultiTablePage() {
                         fallback={tableCrashFallback(table.name)}
                       >
                         <TablePage
-                          key={table.id}
-                          embeddedTableId={table.id}
+                          key={feltShown(table, tables)}
+                          embeddedTableId={feltShown(table, tables)}
+                          departing={feltShown(table, tables) !== table.id}
                           followingPlayer={!!table.followPlayer}
                           followedPlayer={table.followPlayer}
-                          openBuyInOnArrival={table.buyInRequested}
-                          onTableInfoUpdate={getTableInfoCb(table.id)}
+                          openBuyInOnArrival={!table.leavingFelt && table.buyInRequested}
+                          onTableInfoUpdate={
+                            feltShown(table, tables) === table.id
+                              ? getTableInfoCb(table.id)
+                              : ignoreLeavingFelt
+                          }
                           muted={mutedIds.includes(table.id)}
                           // Dan 2026-08-19: while hidden on another route no tab is
                           // "active" — ambient table sounds must not follow the
@@ -7431,7 +7435,7 @@ export default function MultiTablePage() {
                              answer (spec 47). */
                           isVisible={shouldRender && !hidden}
                           onToggleTableMute={getTableMuteCb(table.id)}
-                          arrivedByMoveAtMs={table.arrivedByMoveAt}
+                          arrivedByMoveAtMs={table.leavingFelt ? undefined : table.arrivedByMoveAt}
                           initialTournamentId={table.tournamentId}
                         />
                       </TableErrorBoundary>

@@ -35,9 +35,12 @@ function valid(a: WheelPendingSpin, userId: string, clubId: string): boolean {
           a.contractVersion === 3 ||
           a.contractVersion === 4 ||
           a.contractVersion === 5 ||
-          a.contractVersion === 6) &&
+          a.contractVersion === 6 ||
+          a.contractVersion === 7) &&
         Number.isSafeInteger(a.entryDiamonds) &&
         Number(a.entryDiamonds) >= 1 &&
+        // Contract 7 takes even entries only; an odd one was never offered.
+        (a.contractVersion !== 7 || Number(a.entryDiamonds) % 2 === 0) &&
         (a.mode === 'paid' || a.entryDiamonds === 100)) &&
     (a.mode === 'daily_bonus'
       ? typeof a.ticketId === 'string' && uuid.test(a.ticketId)
@@ -137,8 +140,11 @@ export function assertWheelReceipt(r: WheelSpinResult, a: WheelPendingSpin): voi
     !/^[0-9a-f]{64}$/i.test(r.fairness.server_seed) ||
     !Number.isInteger(r.outcome.ord) ||
     r.outcome.ord <= 0 ||
-    !r.fairness.eligible_ords.includes(r.outcome.ord) ||
-    r.fairness.weight_total <= 0 ||
+    // A spin the server checked itself names no eligible list: no contract's odds
+    // are sent (assertWheelAward holds the prize and the money).
+    (r.contract_version !== 7 &&
+      r.fairness.checked !== true &&
+      (!r.fairness.eligible_ords.includes(r.outcome.ord) || r.fairness.weight_total <= 0)) ||
     !Number.isFinite(Date.parse(r.created_at))
   ) {
     throw new Error('The Spin Receipt Could Not Be Confirmed. Retry The Same Spin');

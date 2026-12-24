@@ -48,12 +48,22 @@ export const REPRODUCED_EXIT = 4;
 const FAILED = new Set(['failed', 'timedOut', 'interrupted']);
 // Keep the support imports on the same release during the recheck and
 // restore them together on every exit, including a second publication.
+// A spec may read a constant out of src so it cannot drift from the page.
+// 2026-12-24 (run 51525010337): the newer spec came without the src it imports,
+// loaded nothing, and the crash was reported as a reproduced defect.
 const RESTORED_PATHS = [
   'tests/e2e',
+  'src',
   'playwright.config.ts',
   'scripts/ci/await-engine-gameplay.mjs',
   'scripts/ci/platform-freeze-window.mjs',
 ];
+/**
+ * The re-run writes its pictures here. Playwright empties its output directory
+ * when it starts, so sharing one with the first run deleted the only evidence of
+ * the failure being re-checked (run 51561183494 kept no picture of it).
+ */
+export const RECHECK_OUTPUT = 'test-results/superseded-recheck';
 /** Every variable a production spec reads as the client release it must find live. */
 export const CLIENT_RELEASE_ENV = ['LIVE_SHA', 'DOWNLINE_JOURNEY_SHA', 'EXPECTED_CLIENT_SHA'];
 
@@ -92,6 +102,18 @@ export function failedTests(report) {
   };
   for (const suite of report?.suites || []) walk(suite, suite?.file);
   return out;
+}
+
+/** True only when a report says the run stopped on an error with no test result at all. */
+export function nothingRan(path) {
+  let report;
+  try {
+    report = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return false;
+  }
+  const { expected = 0, unexpected = 0, flaky = 0 } = report.stats || {};
+  return (report.errors?.length || 0) > 0 && expected + unexpected + flaky === 0;
 }
 
 /** A --grep pattern matching exactly these titles (regex metacharacters escaped). */
@@ -241,7 +263,7 @@ function main() {
     selectInputs(release);
     const run = spawnSync(
       'npx',
-      ['playwright', 'test', ...files, ...flags, '--grep', grep, '--retries=0', ...(requireTest ? [] : ['--pass-with-no-tests'])],
+      ['playwright', 'test', ...files, ...flags, '--grep', grep, '--retries=0', `--output=${RECHECK_OUTPUT}`, ...(requireTest ? [] : ['--pass-with-no-tests'])],
       {
         stdio: 'inherit',
         env: { ...recheckEnv(process.env, release), PLAYWRIGHT_JSON_OUTPUT_NAME: output },
@@ -282,6 +304,12 @@ function main() {
   }
   if (rerunExit !== 0 && releaseChange(lastReport, live)) {
     const reason = `The release changed during verification of ${live}. No stable result for ${report}.`;
+    console.log(`::error::${reason}`);
+    summary(reason);
+    return 1;
+  }
+  if (rerunExit !== 0 && nothingRan(lastReport)) {
+    const reason = `COULD NOT TELL: the re-run of \`${report}\` at \`${live}\` stopped before any test ran.`;
     console.log(`::error::${reason}`);
     summary(reason);
     return 1;

@@ -63,3 +63,7 @@ The graded build fired day counters only. The per-hand rule receipt `omaha_obser
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2734; unjudged 0; set HVH48-D; scorer 6f27c1c445e; source placed verdict-only; arm on vs off; replayed 2734 of 3891
 
 The three rows read 0 changed: the audited node replay installs no lifetime HUD packet, so the bettor's record is thin there and the option cannot act. They are recorded as the repository scores them and prove nothing about the option beyond "no change without a record". Its grade is the memory-on real-node replay in the Grade table.
+
+## Off Status
+
+- Off status: booked 2026-12-30. maniac21/job/forward.sh, tried weekly; needs 30 changes against people, 10 without the top person. Its first grade failed B2a, B2b and B10.

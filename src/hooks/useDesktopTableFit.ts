@@ -15,15 +15,19 @@ import {
   DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W,
   dismissDesktopZoomHint,
   evaluateDesktopZoomHint,
+  getDesktopFitPreferenceForDpr,
   getDesktopTableSizeMode,
   isDesktopZoomHintDismissed,
   isDocumentFullscreen,
   isFullscreenSupported,
   markFullscreenExitNow,
+  setDesktopFitPreferenceForDpr,
+  subscribeDesktopFitPreference,
   subscribeDesktopTableSizeMode,
   subscribeDesktopZoomHintDismissed,
   subscribeMediaQuery,
   triggerDesktopDisplayRepair,
+  type DesktopFitDisplayPreference,
   type DesktopTableFitResult,
   type DesktopTableSizeMode,
   type DesktopZoomHintState,
@@ -34,6 +38,8 @@ export interface UseDesktopTableFitResult {
   readonly stageStyle: CSSProperties | undefined;
   readonly zoomHint: DesktopZoomHintState;
   readonly dismissZoomHint: () => void;
+  readonly fitPreference: DesktopFitDisplayPreference | null;
+  readonly saveFitPreference: (preference: DesktopFitDisplayPreference) => void;
   readonly slotWidth: number;
   readonly slotHeight: number;
   readonly viewportWidth: number;
@@ -140,6 +146,11 @@ export function useDesktopTableFit(
   );
 
   const [viewport, setViewport] = useState(readViewport);
+  const fitPreference = useSyncExternalStore<DesktopFitDisplayPreference | null>(
+    subscribeDesktopFitPreference,
+    () => getDesktopFitPreferenceForDpr(viewport.dpr),
+    () => null
+  );
   const [slot, setSlot] = useState<{ w: number; h: number }>(() => {
     const initial = readViewport();
     return { w: initial.w, h: initial.h };
@@ -451,6 +462,7 @@ export function useDesktopTableFit(
       evaluateDesktopZoomHint({
         fit,
         dismissed: hintDismissed,
+        savedPreference: fitPreference,
         devicePixelRatio: viewport.dpr,
         screenHeight: typeof screen !== 'undefined' ? screen.height : undefined,
         viewportHeight: viewport.h,
@@ -462,6 +474,7 @@ export function useDesktopTableFit(
     [
       fit,
       hintDismissed,
+      fitPreference,
       viewport.dpr,
       viewport.h,
       viewport.outerW,
@@ -471,11 +484,19 @@ export function useDesktopTableFit(
     ]
   );
 
+  const saveFitPreference = useMemo(
+    () => (preference: DesktopFitDisplayPreference) =>
+      setDesktopFitPreferenceForDpr(preference, viewport.dpr),
+    [viewport.dpr]
+  );
+
   return {
     fit,
     stageStyle,
     zoomHint,
     dismissZoomHint: dismissDesktopZoomHint,
+    fitPreference,
+    saveFitPreference,
     slotWidth: slot.w,
     slotHeight: slot.h,
     viewportWidth: viewport.w,

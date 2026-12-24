@@ -93,8 +93,8 @@ describe('money actions do not use OS dialogs', () => {
 });
 
 describe('house rules', () => {
-  it('AI players are horses, never bots, in user-facing copy', () => {
-    expect(read('components/union/UnionOpsPanel.tsx')).toContain('A Horse Or Colluding Ring');
-    expect(readCode('components/union/UnionOpsPanel.tsx')).not.toContain('A Bot Or');
+  it('never mentions horses or bots in forward-facing UnionOpsPanel copy', () => {
+    expect(read('components/union/UnionOpsPanel.tsx')).toContain('A Colluding Ring');
+    expect(readCode('components/union/UnionOpsPanel.tsx')).not.toMatch(/A Horse Or|A Bot Or/i);
   });
 });

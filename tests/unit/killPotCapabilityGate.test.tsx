@@ -117,7 +117,7 @@ const walkToRules = async (template: RegExp, variant: string) => {
   fireEvent.click(screen.getByRole('button', { name: variant }));
   fireEvent.click(
     screen.getByRole('button', {
-      name: template.test('Lightning Games') ? /Lightning Pool/ : /Manual Individual Table/,
+      name: template.test('Lightning Games') ? /Lightning Tables/ : /Manual Individual Table/,
     })
   );
   fireEvent.click(await screen.findByRole('button', { name: 'Use The Usual Stakes' }));
