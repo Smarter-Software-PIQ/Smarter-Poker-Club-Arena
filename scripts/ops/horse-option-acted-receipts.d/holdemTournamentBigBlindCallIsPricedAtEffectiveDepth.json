@@ -1,0 +1,20 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentBigBlindCallIsPricedAtEffectiveDepth (do not edit by hand)",
+  "option": "holdemTournamentBigBlindCallIsPricedAtEffectiveDepth",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_big_blind_call_all_in",
+      "holdem_tournament_big_blind_call_bubble_stand_down_seen",
+      "holdem_tournament_big_blind_call_call",
+      "holdem_tournament_big_blind_call_fold_kept_seen",
+      "holdem_tournament_big_blind_call_priced_seen",
+      "holdem_tournament_big_blind_call_prize_zone_seen",
+      "holdem_tournament_big_blind_call_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

@@ -78,7 +78,7 @@ afterEach(() => {
 });
 
 describe('Phase 6 Prime-Time (8:00-10:00 PM CST) 200-Table Hardening Laws', () => {
-  it('Item #17/#1/#6/#11/#13/#4: runs deterministic 200-table (90 + 55 + 55) Prime-Time overlap simulation with Priority-0 preemption (< 50 ms), 679-horse Priority-2 burst capping, sqrt(activeTables) fairness, and dynamic high borrowing', async () => {
+  it('Item #17/#1/#6/#11/#13/#4: runs deterministic 200-table (90 + 55 + 55) Prime-Time overlap simulation with Priority-0 preemption, 679-horse Priority-2 burst capping, sqrt(activeTables) fairness, and dynamic high borrowing', async () => {
     let clockMs = 1_000_000;
     const coordinator = new TournamentLaneCoordinator({ now: () => clockMs });
     const bulkhead = new EventDatabaseBulkhead({
@@ -203,7 +203,12 @@ describe('Phase 6 Prime-Time (8:00-10:00 PM CST) 200-Table Hardening Laws', () =
     let maxConcurrentP2PerEvent = 0;
     let dbCallsExecuted = 0;
     const activeP2ByEvent = new Map<string, number>();
-    const p0CoordinatorWaitsMs: number[] = [];
+    // Priority 0 is judged by what ran in front of it, never by a clock: a busy
+    // runner took 58 ms over a 50 ms bound on 2026-12-24 and failed a release
+    // candidate with nothing wrong in it.
+    const lowerPriorityStarts = (eventId: string) =>
+      executionTrace.filter((step) => step.eventId === eventId && step.priority > 0).length;
+    const lowerStartsAheadOfP0: number[] = [];
     const executionTrace: Array<{ priority: 0 | 1 | 2; eventId: string }> = [];
 
     const pendingWork: Promise<unknown>[] = [];
@@ -240,10 +245,10 @@ describe('Phase 6 Prime-Time (8:00-10:00 PM CST) 200-Table Hardening Laws', () =
     // plus 60 concurrent `high` hand settlements across all 200 tables!
     for (let m = 0; m < 12; m++) {
       const ev = EVENTS[m % EVENTS.length]!;
-      const requestedAt = performance.now();
+      const startedBefore = lowerPriorityStarts(ev.id);
       pendingWork.push(
         coordinator.run(ev.id, 0, async () => {
-          p0CoordinatorWaitsMs.push(performance.now() - requestedAt);
+          lowerStartsAheadOfP0.push(lowerPriorityStarts(ev.id) - startedBefore);
           executionTrace.push({ priority: 0, eventId: ev.id });
           const permit = await bulkhead.acquire(ev.id, undefined, 'high', 'serialized_rebuy');
           await new Promise<void>((r) => setImmediate(r));
@@ -279,8 +284,10 @@ describe('Phase 6 Prime-Time (8:00-10:00 PM CST) 200-Table Hardening Laws', () =
     await Promise.all(pendingWork);
 
     expect(maxConcurrentP2PerEvent).toBe(1);
-    expect(p0CoordinatorWaitsMs).toHaveLength(12);
-    expect(Math.max(...p0CoordinatorWaitsMs)).toBeLessThan(50);
+    expect(lowerStartsAheadOfP0).toHaveLength(12);
+    // The lane runs one job at a time, so only the job it had already granted
+    // may go first. With the priority ignored this is 46.
+    expect(Math.max(...lowerStartsAheadOfP0)).toBeLessThanOrEqual(1);
     expect(bulkhead.snapshot().parkTimeoutsTotal).toBe(0);
     // Serialized_rebuy 'congested' outcomes NEVER halved any event's hand-path limit below 16!
     for (const ev of bulkhead.snapshot().events) {
