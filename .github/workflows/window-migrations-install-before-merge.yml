@@ -110,6 +110,13 @@ jobs:
           VERIFY: ${{ inputs.verify_sql_path }}
         run: |
           set -euo pipefail
+          # A LIST THAT COULD NOT BE READ IS NOT A LIST WITHOUT MIGRATIONS (2026-12-24).
+          # The list was piped into `grep ... || true`, which also swallowed a GitHub
+          # refusal: the pull request was called migration-free and the three required
+          # checks passed without a rehearsal. The list is now read first, on its own
+          # line, so a failure stops this job and the required checks with it. sed
+          # answers an empty selection with success, so nothing has to be forgiven.
+          migrations_of() { sed -nE '/^supabase\/migrations\/[0-9]{14}_[a-z0-9_]+\.sql$/p'; }
           if [ "$EVENT" = workflow_dispatch ]; then
             # Sent from main only: ci-main admits no other ref, so a run from a
             # branch would rehearse without production's schema (UNKNOWN).
@@ -124,8 +131,8 @@ jobs:
             # The compare API lists at most 300 files: a longer list could hide a
             # migration, so it is UNKNOWN rather than a smaller rehearsal.
             [ "$(jq '.files | length' compare.json)" -lt 300 ] || { echo "::error::$DRAFT_REF changes 300 or more files against $DEFAULT_BRANCH; the changed migrations cannot be listed completely."; exit 1; }
-            jq -r '.files[] | select(.status != "removed") | .filename' compare.json \
-              | grep -E '^supabase/migrations/[0-9]{14}_[a-z0-9_]+\.sql$' > changed.txt || true
+            jq -r '.files[] | select(.status != "removed") | .filename' compare.json > files.txt
+            migrations_of < files.txt > changed.txt
             if [ ! -s changed.txt ] && [ -z "$VERIFY" ]; then
               echo "::error::$DRAFT_REF adds or changes no migration against $DEFAULT_BRANCH and names no verify query; there is nothing to rehearse."
               exit 1
@@ -137,8 +144,9 @@ jobs:
             } >> "$GITHUB_OUTPUT"
             echo "Draft $DRAFT_REF at $HEAD_SHA" >> "$GITHUB_STEP_SUMMARY"
           else
-            gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | select(.status != "removed") | .filename' \
-              | grep -E '^supabase/migrations/[0-9]{14}_[a-z0-9_]+\.sql$' > changed.txt || true
+            gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | select(.status != "removed") | .filename' > files.txt
+            [ -s files.txt ] || [ "$(gh api "repos/$REPO/pulls/$PR/files" --jq length)" -gt 0 ] || { echo "::error::GitHub listed no file for pull request $PR; that is not an answer."; exit 1; }
+            migrations_of < files.txt > changed.txt
             if [ -s changed.txt ]; then echo "rehearse=true" >> "$GITHUB_OUTPUT"; else echo "rehearse=false" >> "$GITHUB_OUTPUT"; fi
           fi
           cat changed.txt
@@ -286,12 +294,19 @@ jobs:
   rehearse:
     name: Window migrations install against production's schema
     needs: [scope, capture]
-    if: always() && needs.scope.result == 'success'
+    # Always runs: a required check that is SKIPPED counts as satisfied, so a list
+    # that failed or never ran must turn this red (its first step).
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     steps:
+      - name: This pull request's migrations could be listed
+        if: needs.scope.result != 'success'
+        run: |
+          echo "::error::The files of this pull request could not be listed (${{ needs.scope.result }}), so nothing here was checked. Re-run this workflow."
+          exit 1
       - name: Nothing to rehearse
         if: needs.scope.outputs.rehearse != 'true'
         run: echo "This pull request adds or changes no migration; nothing to rehearse."
@@ -441,12 +456,19 @@ jobs:
   ordinary:
     name: Ordinary migrations apply, probe and prove on production's schema
     needs: [scope, capture]
-    if: always() && needs.scope.result == 'success'
+    # Always runs: a required check that is SKIPPED counts as satisfied, so a list
+    # that failed or never ran must turn this red (its first step).
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     steps:
+      - name: This pull request's migrations could be listed
+        if: needs.scope.result != 'success'
+        run: |
+          echo "::error::The files of this pull request could not be listed (${{ needs.scope.result }}), so nothing here was checked. Re-run this workflow."
+          exit 1
       - name: Nothing to prove
         if: needs.scope.outputs.rehearse != 'true'
         run: echo "This pull request adds or changes no migration; nothing to apply or prove."
@@ -567,12 +589,19 @@ jobs:
   guards:
     name: Production's DDL guards pass before merge
     needs: [scope, capture, capture-guards]
-    if: always() && needs.scope.result == 'success'
+    # Always runs: a required check that is SKIPPED counts as satisfied, so a list
+    # that failed or never ran must turn this red (its first step).
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     steps:
+      - name: This pull request's migrations could be listed
+        if: needs.scope.result != 'success'
+        run: |
+          echo "::error::The files of this pull request could not be listed (${{ needs.scope.result }}), so nothing here was checked. Re-run this workflow."
+          exit 1
       - name: Nothing to check
         if: needs.scope.outputs.rehearse != 'true'
         run: echo "This pull request adds or changes no migration; nothing for production's DDL guards to judge."
