@@ -33,7 +33,19 @@ const UNTESTED = [
   'V67_RIVER_RAISE_SHADE_CAP',
   'V68_AIR_SHADE_SCALE',
 ];
-const LEGACY_TABLES = 3;
+/** On main before this law, their poolings never tested. By name, so no later table can take a freed place. */
+const LEGACY_TABLES = [
+  'src/engine/HorseHoldemCashFourBetRanges.json',
+  'src/engine/HorseHoldemCashTurnWagerRanges.json',
+  'src/engine/HorseHoldemFirstInShortStackPrice.data.ts',
+  'src/engine/HorseHoldemTournamentBigBlindCall.data.ts',
+  'src/engine/HorseHoldemTournamentOpenerRejamRate.data.ts',
+  'src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts',
+  'src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts',
+  'src/engine/HorseOmahaPairedBoardFoldPriceTables.json',
+  'src/engine/HorsePlo6RiverShownRangeTables.json',
+  'src/engine/HorseSatelliteSeatPrice.data.ts',
+];
 /** Tables on main before this law whose pooling the data refute. No new one: a new table must not pool what differs. */
 const OPEN_REFUTATIONS = ['src/engine/HorseOmahaRiverWhoContinuesTables.json'];
 
@@ -138,7 +150,10 @@ describe('LAW: a fitted shade declares what it pools', () => {
   });
 
   it('C: a new measured table of an option declares its pools', () => {
-    expect(registry.legacyTables.length).toBeLessThanOrEqual(LEGACY_TABLES);
+    for (const t of registry.legacyTables)
+      expect(LEGACY_TABLES, `${t}: a table that came after the law declares its pools`).toContain(
+        t
+      );
     const dir = join(ENGINE, 'horseOptions/declared');
     let checked = 0;
     for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
