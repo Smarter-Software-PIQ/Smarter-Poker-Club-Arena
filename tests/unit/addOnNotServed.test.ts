@@ -38,7 +38,7 @@ describe('a person who asked for the add-on in time and did not get it is named'
     expect(read('server/scripts/collect-monitoring-health.sh')).toContain(
       `code=eq.${ADD_ON_NOT_SERVED}&automated=is.false`
     );
-    expect(read('infra/monitoring/tournament-rules.yml')).toMatch(
+    expect(read('infra/monitoring/alert-rules.yml')).toMatch(
       /alert: TournamentAddOnPeopleMissed\s+expr: poker_tournament_addon_people_missed_15m >= 1/
     );
   });

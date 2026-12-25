@@ -3,6 +3,7 @@
 
 rule_files:
   - ../../infra/monitoring/tournament-rules.yml
+  - ../../infra/monitoring/alert-rules.yml
 
 evaluation_interval: 1m
 

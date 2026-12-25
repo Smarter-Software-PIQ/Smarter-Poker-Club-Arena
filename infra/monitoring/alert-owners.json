@@ -1354,7 +1354,7 @@
       "sourcePaths": [
         "src/services/addOnNotServed.ts",
         "server/scripts/collect-monitoring-health.sh",
-        "infra/monitoring/tournament-rules.yml"
+        "infra/monitoring/alert-rules.yml"
       ],
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "tournament_lifecycle"
