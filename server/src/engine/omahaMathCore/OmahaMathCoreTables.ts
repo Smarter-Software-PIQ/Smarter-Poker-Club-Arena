@@ -24,7 +24,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HUD_EQUILIBRIUM_ANCHOR } from '../HorseEquilibriumAnchor.js';
+import { HUD_EQUILIBRIUM_ANCHOR, anchorFold } from '../HorseEquilibriumAnchor.js';
 import type { Band, Line } from './MeasuredRanges.js';
 
 export function omahaMathCoreTable(name: string): unknown {
@@ -153,25 +153,29 @@ const PF_LEVELS = ['unopened', 'facing_open', 'facing_3bet', 'facing_4bet+'] as 
 export type PreflopNode = (typeof PF_LEVELS)[number] | 'limped';
 const A = HUD_EQUILIBRIUM_ANCHOR;
 const refPos = (p: string) => (p === 'UTG' || p === 'HJ' ? 'EP' : p);
+/** Share of the hands that do not raise which still call, at the indifference point of a wager of pot share s. */
+const callShare = (s: number) => 1 - anchorFold(s);
+/** What a call before the flop faces, as a share of the pot: the big blind over the small blind; over the blinds and one
+ *  limp; a pot-size open. */
+const CALL_PRICE = { unopened: 1 / 0.5, limped: 1 / 2.5, facing_open: 1 } as const;
 /**
  * THE EQUILIBRIUM REFERENCE of a preflop node (HorseEquilibriumAnchor.ts, the same rows the lifetime HUD shrinks to):
- * what the core prices where no people cell is measured. Unopened / limped: the position's raise-first and voluntary
- * shares; facing an open: the 3-bet and cold-call shares; facing a 3-bet or more: the indifference fold and the
- * continuing part split by the reference raise share.
+ * what the core prices where no people cell is measured. The raise share is the reference's (raise first in by position,
+ * the 3-bet share); facing a 3-bet or more, the indifference fold with the continuing part split by the reference raise
+ * share. A CALL is read from its price, never from the reference's own calling frequency: that reference almost never
+ * limps (1% of hands in early position), so reading a player who did limp as that 1% slice gave him a handful of
+ * holdings, several limpers collided on every draw, and the core priced itself against random hands (found on the
+ * package's first dry run, 2026-12-25: 34 of 305 PLO5 preflop decisions). Of the hands that do not raise, the share that
+ * calls is the one that makes the wager indifferent.
  */
 export function preflopReference(
   position: string,
   node: PreflopNode
 ): { fold: number; call: number; raise: number; check: number } {
-  if (node === 'unopened' || node === 'limped') {
-    const pos = refPos(position);
-    const raise = A[`pf.pfr@${pos}`] ?? A['pf.pfr'];
-    const vpip = Math.max(raise, A[`pf.vpip@${pos}`] ?? A['pf.vpip']);
-    return { fold: 1 - vpip, call: vpip - raise, raise, check: 0 };
-  }
-  if (node === 'facing_open') {
-    const raise = A['pf.3bet'];
-    const call = A['pf.cc'];
+  if (node === 'unopened' || node === 'limped' || node === 'facing_open') {
+    const raise =
+      node === 'facing_open' ? A['pf.3bet'] : (A[`pf.pfr@${refPos(position)}`] ?? A['pf.pfr']);
+    const call = (1 - raise) * callShare(CALL_PRICE[node]);
     return { fold: 1 - raise - call, call, raise, check: 0 };
   }
   const fold = node === 'facing_3bet' ? A['pf.f3bet'] : A['pf.f4bet'];

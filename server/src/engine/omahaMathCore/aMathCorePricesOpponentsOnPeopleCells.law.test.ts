@@ -31,6 +31,7 @@ import {
   betRate,
   peopleCell,
   preflopFoldToRaise,
+  preflopReference,
   responseTo,
 } from './OmahaMathCoreTables.js';
 
@@ -248,6 +249,55 @@ describe('LAW: the math core prices an opponent on people cells, never on a pool
     // the hero's blockers are card removal, not a population: they move the indifference fold too (the bare nut-flush
     // blocker on a three-spade board)
     expect(srcOf(spot('AsKhQhJcTd', 'Ks9s5s'))).toMatch(/equilibrium anchor.*blockers x\d/);
+  });
+
+  it('6: with no people cell a limper or caller is a range, never a sliver of holdings', () => {
+    for (const position of ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'])
+      for (const node of ['unopened', 'limped', 'facing_open'] as const) {
+        const r = preflopReference(position, node);
+        expect(r.call, `${position} ${node}`).toBeGreaterThan(0.15);
+        expect(r.fold + r.call + r.raise, `${position} ${node}`).toBeCloseTo(1, 9);
+        expect(r.fold, `${position} ${node}`).toBeGreaterThanOrEqual(0);
+      }
+    // five PLO5 limpers: the equity is against their ranges, never the random-hand fallback of a sampler that collided
+    const limper = (seat: number, position: 'UTG' | 'HJ' | 'CO' | 'BTN' | 'SB') => ({
+      seat,
+      stack: 200,
+      bet: 2,
+      folded: false,
+      allIn: false,
+      streetAction: 'call' as const,
+      calledPrevStreet: false,
+      prevAggressor: false,
+      position,
+      preflopLevel: 'call' as const,
+    });
+    const seats = (['UTG', 'HJ', 'CO', 'BTN', 'SB'] as const).map((p, i) => limper(i + 1, p));
+    const s = spot('AsKsQhJhTd', '', {
+      street: 'preflop',
+      pot: 12,
+      heroBet: 2,
+      heroStack: 198,
+      currentBet: 2,
+      minRaiseTo: 4,
+      maxRaiseTo: 14,
+      heroSeat: 6,
+      heroPosition: 'BB',
+      legal: ['check', 'raise', 'all_in'],
+      opponents: seats,
+      preflopRaises: 0,
+      history: [],
+      preflopActions: seats.map((o, i) => ({
+        seat: o.seat,
+        action: 'call' as const,
+        level: 0,
+        limpers: i,
+        position: o.position,
+      })),
+    } as Partial<CoreState>);
+    const { receipt } = decideOmahaMathCore(s, { now: () => 0 });
+    expect(JSON.stringify(receipt)).not.toMatch(/collision fallback/);
+    expect(receipt.equityFallbacks ?? 0).toBe(0);
   });
 
   it('5: a cell under the floor is never read', () => {
