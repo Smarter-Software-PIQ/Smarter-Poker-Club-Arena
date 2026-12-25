@@ -14,6 +14,9 @@
 -- Measured on production 2026-12-25 00:00 Chicago with this same reading: 426
 -- accounts with unlocks, none short, the median difference 0.00.
 --
+-- The audit's two leak alerts now also name the alert team they go to, as every
+-- other sender does.
+--
 -- It moves no chips and locks no member, promo or wallet row.
 -- LOCKS: ca_promo_unlock_receipts alone, for one nullable-column change, one
 -- index on about 1,300 rows and one trigger.
@@ -33,6 +36,7 @@ COMMENT ON COLUMN public.ca_promo_unlock_receipts.pool_from IS
   'From when the fees behind this unlock were counted. Empty on unlocks before 2026-12-25, which were counted again by hand that night.';
 COMMENT ON COLUMN public.ca_promo_unlock_receipts.recounted_fees IS
   'What fn_ca_promo_recount_unlocks found in the raw fee tables for that period.';
+-- @nullable: ca_promo_unlock_receipts.pool_from
 CREATE INDEX IF NOT EXISTS ca_promo_unlock_receipts_to_recount
   ON public.ca_promo_unlock_receipts (unlocked_at)
   WHERE recounted_at IS NULL AND pool_from IS NOT NULL;
@@ -196,6 +200,7 @@ BEGIN
         'firing',
         'critical',
         jsonb_build_object(
+          'target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca',
           'audit_run_id', v_run_id,
           'leak_count', v_count,
           'total_leak_amount', round(v_total, 2),
@@ -276,6 +281,7 @@ BEGIN
           'resolved',
           'info',
           jsonb_build_object(
+            'target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca',
             'resolves', 'promo_untracked_leak:active',
             'audit_run_id', v_run_id,
             'resolved_at', clock_timestamp(),
