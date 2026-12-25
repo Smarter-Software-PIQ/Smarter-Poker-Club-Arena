@@ -49,7 +49,9 @@ SELF-CHECK BY GAME AND FORMAT (replay35, 2026-12-25): the live arm is compared w
 street ("plo5 cash river"), never per game family. A cell is judged only when it, its game and format over the option's
 streets, and its game and format over every street all reproduce by the one unchanged bar; status PART means some of the
 option's cells are judged and some are not: every count and value is then of the judged cells ALONE and the others are
-named with their reason (exit 0; read verdict.not_judgeable_cells). A node whose live record carries the draw seed (`rs`)
+named with their reason. A PART verdict ends exit 10 (tc40, 2026-12-25; scripts/ops/ops-report-exit-codes.mjs: 10 = report
+written, flags to watch), never 0: until then a chain that read exit 0 took "some cells judged" for "every cell judged".
+Exit 0 is PASS alone; read verdict.not_judgeable_cells on a 10. A node whose live record carries the draw seed (`rs`)
 is replayed on it and compared exactly (LIVE DRAW line).
 VERDICT line: JUDGED when the reconcile reproduces the live receipts (or does not apply); otherwise NOT JUDGEABLE with
 the reason, and the disagreeing hands split into those where the replay's seeds disagree at a node (the decision
@@ -333,6 +335,10 @@ def split_by_seeds(hands, rows, acted=lambda r: False, norm=lambda k: k):
 # ---------------------------------------------------------------- reconcile
 RECONCILE_TOLERANCE = 0.20
 EXIT_UNKNOWN = 75
+# A JUDGED verdict over SOME of the option's cells (self-check PART): the report is written and its figures are the judged
+# cells' alone, but cells are left out, so it is 'report written, flags to watch' of scripts/ops/ops-report-exit-codes.mjs
+# (EXIT_REPORT_FLAGS), never the 0 that says every cell of the option was judged.
+EXIT_PART = 10
 _KIND_CLASS = {'bet': 'wager', 'raise': 'wager', 'jam': 'wager', 'call': 'call', 'check': 'check', 'fold': 'fold'}
 
 
@@ -1038,6 +1044,10 @@ def value(a):
     else:
         res['verdict'] = dict(status='NOT JUDGEABLE', reason=rc_why, **rc_extra)
     lines.append(f"  VERDICT: {res['verdict']['status']}: {res['verdict']['reason']}")
+    PART_JUDGED = res['verdict']['status'] == 'JUDGED' and SC['status'] == 'PART'
+    res['exit'] = EXIT_UNKNOWN if UNK else (EXIT_PART if PART_JUDGED else 0)
+    if PART_JUDGED and not UNK:
+        lines.append(f"  PART: judged in {len(SC['judged'])} of {len(SC['scope'])} cells of the option; the others are named above and no figure of theirs is below. Exit {EXIT_PART} (report written, flags to watch), not 0.")
     if UNK:
         lines.append(f"  UNKNOWN: {'the replay did not decide from the per-Horse memory a live Horse holds; ' if MARM != 'per-horse' else ''}the replay does not reproduce {'its own live arm (SELF-CHECK) and ' if not SC_OK else ''}{'this option' + chr(39) + 's live receipts' if rc['status'] == 'UNKNOWN' else 'what production did'}, so NOTHING below is a result (the replay counted {len(D_ALL)} changed; that number, a zero included, proves nothing). Exit {EXIT_UNKNOWN}.")
         for k in ('live_only', 'replay_only', 'wrong_action'):
@@ -1054,7 +1064,7 @@ def value(a):
     if a.json:
         json.dump(dict(res, decisions=[{k: v for k, v in d.items() if k not in ('X', 'Xh', 'A', 'Xkey', 'Akey', 'bettor')} | {'bettor_key': hashlib_key(d['bettor']) if d['bettor'] else None} for d in D]),
                   open(a.json, 'w'), default=str, indent=1)
-    return EXIT_UNKNOWN if UNK else 0
+    return res['exit']
 
 
 def hashlib_key(u):

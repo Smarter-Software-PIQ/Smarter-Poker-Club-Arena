@@ -381,6 +381,8 @@ echo "replay $(grep '^done' $log)"
 
 # 7. valuation (the legacy figures; guard v2 values the same decisions with horse-option-guard.mjs --replay-dir)
 # Exit 75 from the valuation = UNKNOWN (the replay does not reproduce the option's live receipts): passed on.
+# Exit 10 = a PART verdict (some of the option's cells judged, the others named NOT JUDGEABLE): the report is written, its
+# figures are the judged cells' alone (ops exit legend: 10 = report written, flags to watch). Exit 0 = every cell judged.
 set +e
 nice -n 10 python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" value --replay $R --full $OUT/full --option "$OPTION" \
   --since "$SINCE" --mix-since "$MS" --json $OUT/guard.json > $OUT/guard.txt; vrc=$?
