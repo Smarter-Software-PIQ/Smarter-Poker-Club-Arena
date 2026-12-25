@@ -607,8 +607,8 @@ describe('the Club Arena bundle publishes directly to its Hetzner origin', () =>
       .flatMap((source) => [...source.matchAll(/^ {4}timeout-minutes: (\d+)$/gm)])
       .map((match) => Number(match[1]));
     // 15 since 2026-12-22: rebind-record-gateway-host and
-    // install-record-gateway-verifier (issue #13928).
-    expect(jobTimeouts).toHaveLength(15);
+    // install-record-gateway-verifier (issue #13928). 16 since 2026-12-25: undo-client.
+    expect(jobTimeouts).toHaveLength(16);
     expect(jobTimeouts.every((minutes) => minutes > 0 && minutes <= 60)).toBe(true);
     const origin = originJob();
     expect(origin).toContain('timeout 35s ssh');
