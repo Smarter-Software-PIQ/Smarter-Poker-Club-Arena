@@ -132,7 +132,13 @@ export function fit(rows, version, { from = null, to = null } = {}) {
   source.peopleAnswers = P.length;
   const cells = {};
   for (let level = 0; level < 4; level++) {
-    const groups = Map.groupBy(P, (r) => r.keys[level]);
+    // grouped by hand: Map.groupBy needs Node 21, and the hosted unit tests run an older Node
+    const groups = new Map();
+    for (const r of P) {
+      const key = r.keys[level];
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(r);
+    }
     for (const key of [...groups.keys()].sort()) {
       const rs = groups.get(key);
       const c = cellOf(rs);
