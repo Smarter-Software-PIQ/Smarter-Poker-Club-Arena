@@ -48,6 +48,7 @@ describe('chips are the default, in every settings object', () => {
   it('user_table_settings defaults to chips', async () => {
     const { DEFAULT_USER_TABLE_SETTINGS } = await import('../../src/hooks/useUserTableSettings');
     expect(DEFAULT_USER_TABLE_SETTINGS.show_stack_in_bb).toBe(false);
+    expect(DEFAULT_USER_TABLE_SETTINGS.show_stack_in_bb_tournament).toBe(false);
   });
 
   it('the panel-facing settings object defaults to chips', () => {
@@ -100,7 +101,7 @@ describe('a supplied setting value is applied, never toggled', () => {
   it('TablePage compares against the current value before toggling BB', () => {
     const src = stripComments(read('src/pages/TablePage.tsx'));
     expect(src).toMatch(
-      /settingsUpdate\.showStackInBB\s*!==\s*undefined\s*&&[\s\S]{0,120}settingsUpdate\.showStackInBB\s*!==\s*v8Settings\.show_stack_in_bb/
+      /settingsUpdate\.showStackInBB\s*!==\s*undefined\s*&&[\s\S]{0,120}settingsUpdate\.showStackInBB\s*!==\s*v8Settings\[key\]/
     );
   });
 

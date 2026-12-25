@@ -30,7 +30,8 @@ export const RELEASE_POLL_MS = 1_000;
 export const RELEASE_SETTLE_MS = 20_000;
 /** Two quiet reads this far apart outlast the shared keeper's gap between a merge and its next green. */
 export const TURN_READ_GAP_MS = 3_000;
-export const TURN_READS = 20;
+/** Under a minute in all: the verdict the caller holds rests on a read taken before the wait. */
+export const TURN_READS = 6;
 const READ_TIMEOUT_MS = 10_000;
 
 /** True when this write turns a held, armed pull request green: GitHub merges on it. */

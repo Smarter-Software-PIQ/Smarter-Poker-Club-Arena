@@ -16,12 +16,21 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { ghRunner, passClean, publish } from '../scripts/ci/migration-merge-window.mjs';
+import {
+  ghRunner,
+  passClean,
+  passLimit,
+  publish,
+  RELEASES_BUDGET_MS,
+} from '../scripts/ci/migration-merge-window.mjs';
 import {
   RELEASE_POLLS,
   RELEASE_SETTLE_MS,
   releaseOutcome,
   releasesAutoMerge,
+  RELEASE_POLL_MS,
+  TURN_READ_GAP_MS,
+  TURN_READS,
   turnVerdict,
   waitForTurn,
 } from '../scripts/ci/one-merge-at-a-time.mjs';
@@ -154,7 +163,10 @@ afterEach(() => {
 });
 
 /** One keeper pass over what it read before the minute. */
-function pass(numbers = pulls.map((p) => p.number), { single = false, deadline = Infinity } = {}) {
+function pass(
+  numbers = pulls.map((p) => p.number),
+  { single = false, deadline = Infinity, clashing = 0 } = {}
+) {
   const prepared = numbers.map((number) => {
     const p = pulls.find((x) => x.number === number)!;
     return {
@@ -188,7 +200,9 @@ function pass(numbers = pulls.map((p) => p.number), { single = false, deadline =
     };
   }) as unknown[] & { single?: boolean; baseMigrations?: string[] };
   prepared.single = single;
-  prepared.baseMigrations = [];
+  prepared.baseMigrations = clashing
+    ? [`supabase/migrations/202612250000${String(clashing).slice(-2)}_on_main.sql`]
+    : [];
   return publish(prepared, {
     repo: 'o/r',
     now: () => clock,
@@ -246,6 +260,39 @@ describe('the merge window opens one auto-merge at a time', () => {
     const out = pass(undefined, { deadline: OPEN + 4_000 });
     expect(clock).toBeLessThan(OPEN + 7_000);
     expect(passClean(out)).toBe(false); // #14397 is left for the next pass
+  });
+
+  it('closes what must close before it opens anything', () => {
+    clock = CLOSE - 30_000;
+    // Its migration clashes with main's now, so its green must go.
+    pulls = [pull(14402), pull(14300, { armed: false, window: 'SUCCESS' })];
+    pass(undefined, { clashing: 14300 });
+    expect(writes.map((w) => [w.number, w.state])).toEqual([
+      [14300, 'failure'],
+      [14402, 'success'],
+    ]);
+  });
+
+  it('opens nothing more once its share of the minute is spent; the next pass does', () => {
+    pulls = Array.from({ length: 14 }, (_, i) => pull(14300 + i));
+    passLimit.releasesUntil = OPEN + RELEASES_BUDGET_MS;
+    try {
+      const out = pass();
+      expect(clock - OPEN).toBeLessThan(60_000);
+      expect(passClean(out)).toBe(false);
+      expect(pulls.some((p) => p.window === 'FAILURE')).toBe(true);
+      passLimit.releasesUntil = Infinity;
+      pass(pulls.filter((p) => p.state === 'OPEN').map((p) => p.number));
+    } finally {
+      passLimit.releasesUntil = Infinity;
+    }
+    expect(pulls.every((p) => p.state === 'MERGED')).toBe(true);
+  });
+
+  it('no wait outlives the settling minute between two pull requests that share a function', () => {
+    const read = 2_000; // measured against GitHub on 2026-12-25
+    expect(RELEASES_BUDGET_MS + RELEASE_POLLS * (RELEASE_POLL_MS + read / 4)).toBeLessThan(60_000);
+    expect(TURN_READS * (TURN_READ_GAP_MS + read)).toBeLessThan(60_000);
   });
 
   it('closing waits for nothing', () => {

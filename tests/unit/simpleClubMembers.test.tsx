@@ -47,8 +47,7 @@ vi.mock('../../src/hooks/useMasterBusSubscription', () => ({
 }));
 vi.mock('../../src/hooks/useMasterBusChannel', () => ({
   useMasterBusChannel: (config: NonNullable<typeof f.channel> & { table: string }) => {
-    if (config.table === 'audit_trail') f.audit = config;
-    else f.channel = config;
+    f.channel = config;
   },
 }));
 // Private wallet delivery is covered by the dedicated wallet-update cases.
@@ -58,6 +57,7 @@ vi.mock('../../src/hooks/useMasterBusBroadcastChannel', () => ({
   ) => {
     if (config.channelName?.startsWith('club-roster:')) f.record = config;
     else if (config.channelName?.startsWith('club-roster-wallet:')) f.wallet = config;
+    else if (config.channelName?.startsWith('player-history:')) f.audit = config;
   },
 }));
 vi.mock('../../src/components/common/Toast', () => ({ useToast: () => f.toast }));

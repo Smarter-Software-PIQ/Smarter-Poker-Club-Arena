@@ -150,3 +150,12 @@ export async function waitForEvent<T extends { type: string }>(
   }
   return found;
 }
+
+/**
+ * How long a setup hook may take (2026-12-25). Hooks import the engine:
+ * GameServer or TournamentManagerBase alone takes 7 to 8 s on an idle machine,
+ * and vitest's own default is 10 s, so a busy one failed whole files that had
+ * nothing wrong with them and stopped every push behind them. An import is work,
+ * not a wait: this bounds a hang, never a slow machine.
+ */
+export const HOOK_TIMEOUT_MS = 180_000;

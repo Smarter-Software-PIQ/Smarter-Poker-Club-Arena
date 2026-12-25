@@ -32,7 +32,7 @@ export interface PromoPlayThroughSummary {
   integrity_held?: number;
   agent_integrity_held?: number;
   integrity_total_held?: number;
-  /** Fees left to the next quarter and the chips it frees; null when not sent. */
+  /** Fees left to the next step and the chips it frees; null when not sent. */
   next_unlock_fees?: number | null;
   next_unlock_chips?: number | null;
   open_grants: number;

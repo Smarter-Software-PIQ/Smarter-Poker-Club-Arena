@@ -165,7 +165,7 @@ export const github = {
         pr.timelineItems.nodes[0].reasonCode !== DISARMED_BY_A_PERSON
     ),
   one: (repo, number) => ask(ONE, repo, ['-F', `number=${number}`]).pullRequest,
-  /** Waits, about 100 s at most, until no other armed pull request is merging. */
+  /** Waits, about 30 s at most, until no other armed pull request is merging. */
   quiet: (repo, number) => waitForTurn(ghRunner, { repo, number, now: Date.now, deadline: Infinity, arming: true }),
   // On a pull request that is already clean, gh merges it now: what auto-merge would have done.
   arm: (repo, pr) =>

@@ -23,6 +23,10 @@ For an armed pull request the "Migration merge window" status is the last thing 
 
 #14431 landed the same day: a job beside the keeper arms again what GitHub dropped. It stays, for the collisions this change cannot prevent. Arming a green pull request merges it at once, so in the middle of a window it could have dropped the next one. It now waits for the same quiet moment, then reads and judges the pull request again before arming it. The keeper's own token still cannot arm anything.
 
+At 1:10 PM CST that day, with #14431 live and this not, the window dropped two more (#14421 and #14428). Both were armed again 16 to 17 seconds later and merged. The net works; this removes what it was catching.
+
+#14433 opens pull requests that replace one function in turns, with an empty minute between turns. The waiting here is kept inside a minute so that holds: closings are written before anything opens, a pass opens nothing more after 35 s, and a single keeper waits 30 s at most.
+
 ## What this does not cover
 
 A hand merge, or an ordinary pull request whose checks finish, in the same second as a window merge can still collide. So can two single keepers when no shared keeper is running. The other job arms those again.
