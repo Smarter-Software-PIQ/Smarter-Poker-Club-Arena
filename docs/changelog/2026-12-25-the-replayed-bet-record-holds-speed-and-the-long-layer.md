@@ -1,7 +1,7 @@
 # The replayed bet record holds a hand's speed and the long layer (2026-12-25)
 
 Three Horse options that are off stood "needs a test: a replay with memory on" while the replay could not hold the record they read:
-`omahaBetReadIsModeSplit` reads the bettor's table / Lightning rows, and the replayed learner was never told a hand's speed;
+`omahaBetReadIsModeSplit` reads the bettor's table / Lightning rows, and the replayed learner was never told a hand's speed, so those rows were empty in every replay;
 `omahaOwnRecordReadsLongWindow` and `holdemOwnRecordReadsLongWindow` read a long layer no replay could build.
 
 Tooling only (no engine file, option, setting or migration):
