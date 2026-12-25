@@ -6,6 +6,7 @@ import {
   opponentKnowledgeHeldBySeat,
   opponentHudSnapshotField,
   opponentRecordSnapshotField,
+  shownJamsSnapshotField,
 } from '../services/OpponentHudStore.js';
 import { publicMemoryDomainFromRules } from './HorsePublicMemoryDomain.js';
 import { horseFeatureAcceptanceUsable } from './HorseFeatureAuthority.js';
@@ -4927,6 +4928,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       // public profile while armed for PLO4/PLO5 cash; {} otherwise (the snapshot and its key are unchanged).
       ...opponentHudSnapshotField(gameState, decisionPlayer.user_id, Date.now()),
       ...opponentRecordSnapshotField(gameState, decisionPlayer.user_id),
+      // THE JAMMER'S SHOWN RE-JAM RECORD (holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams, default off): the
+      // one all-in opponent's 18 counts at that option's node; {} otherwise (the snapshot and its key are unchanged).
+      ...shownJamsSnapshotField(gameState, decisionPlayer.user_id),
     };
     decisionSnapshot.decisionKey = buildHorseDecisionKey(decisionSnapshot);
     // After the key is built, and outside the snapshot: record only.
