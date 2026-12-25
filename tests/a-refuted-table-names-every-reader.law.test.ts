@@ -10,29 +10,73 @@
  * found neither. The record now names the functions the table is read through; this law finds every engine module
  * that uses one of them and wants each named with its options. A new module that starts to read a refuted table fails
  * here until it is named, and naming it puts its option under the switch tool's check.
+ *
+ * Three more readers were missing when the rest of the list was tested (pooled42, 2026-12-25): the prize price reads
+ * the opener's measured fold inside HorseLogic, the all-in 4-bet price and the by-hand-class price read the size-keyed
+ * re-raise table. The search also saw too little and too much: it read the engine folder and none below it (the math
+ * core reads two refuted tables), and it counted a function named in a sentence as a reader. It now walks every folder
+ * and counts identifiers of the code; and a module that imports the table file itself is named too.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = resolve(__dirname, '..');
 const ENGINE = join(ROOT, 'server/src/engine');
 /** On record before this law, readers not traced by function. By name; only shrinks. */
 const READERS_NOT_TRACED = ['src/engine/HorseHoldemTournamentRaiseDefencePriors.data.ts'];
+/** Modules that cut a stored record from a refuted table and decide nothing. By name; the option that reads the record is held. */
+const RECORD_ONLY = ['opponentHud/ShownJamRecord.ts'];
 interface Readers {
   symbols: string[];
   modules: Record<string, string[]>;
+  /** a module that reads the table to write a record, for no option, and why nothing decides on it */
+  recordOnly?: Record<string, string>;
 }
 const refuted = JSON.parse(readFileSync(join(ROOT, 'docs/horse-fitted-shades.json'), 'utf8'))
   .populationPoolings.refuted as Record<string, { options: string[]; readers?: Readers }>;
-const sources = readdirSync(ENGINE)
-  .filter((f) => f.endsWith('.ts') && !/\.test(-support)?\.ts$/.test(f) && !f.endsWith('.data.ts'))
-  .map((f) => ({ f, text: readFileSync(join(ENGINE, f), 'utf8') }));
-/** The engine modules that use one of the symbols (as a whole word). */
-function usersOf(symbols: readonly string[], files = sources): string[] {
+interface Source {
+  f: string;
+  text: string;
+}
+const walk = (dir: string, at = ''): Source[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory()
+      ? walk(join(dir, e.name), `${at}${e.name}/`)
+      : e.name.endsWith('.ts') &&
+          !/\.test(-support)?\.ts$/.test(e.name) &&
+          !e.name.endsWith('.data.ts')
+        ? [{ f: at + e.name, text: readFileSync(join(dir, e.name), 'utf8') }]
+        : []
+  );
+const sources = walk(ENGINE);
+/** Is one of the names an identifier of this code (a comment or a sentence in a string is not)? */
+const parsed = new Map<string, Set<string>>();
+function identifiersOf(x: Source): Set<string> {
+  const key = `${x.f}\n${x.text.length}`;
+  const known = parsed.get(key);
+  if (known) return known;
+  const out = new Set<string>();
+  const visit = (n: ts.Node): void => {
+    if (ts.isIdentifier(n)) out.add(n.text);
+    ts.forEachChild(n, visit);
+  };
+  visit(ts.createSourceFile(x.f, x.text, ts.ScriptTarget.Latest, false));
+  parsed.set(key, out);
+  return out;
+}
+/** The engine modules that use one of the symbols, or import the table file itself. */
+function usersOf(symbols: readonly string[], files = sources, table = ''): string[] {
   const res = symbols.map((s) => new RegExp(`\\b${s}\\b`));
+  const file = table.split('/').pop()!.replace(/\.ts$/, '.js').replaceAll('.', '\\.');
+  const imports = new RegExp(`(?:from|import\\(|\\w+Table\\()\\s*['"](?:[^'"]*/)?${file}['"]`);
   return files
-    .filter((x) => res.some((re) => re.test(x.text)))
+    .filter(
+      (x) =>
+        (file !== '' && imports.test(x.text)) ||
+        (res.some((re) => re.test(x.text)) && symbols.some((s) => identifiersOf(x).has(s)))
+    )
     .map((x) => x.f)
     .sort();
 }
@@ -45,9 +89,12 @@ function readerProblems(
   const { symbols, modules } = r.readers;
   if (!Array.isArray(symbols) || symbols.length === 0) return [`${path}: readers.symbols is empty`];
   const out: string[] = [];
-  const found = usersOf(symbols, files);
+  const found = usersOf(symbols, files, path);
+  for (const [f, why] of Object.entries(r.readers.recordOnly ?? {}))
+    if (!RECORD_ONLY.includes(f) || !found.includes(f) || modules[f] || why.length < 60)
+      out.push(`${path}: ${f} is not a named record-only reader with its reason`);
   for (const f of found)
-    if (!modules[f])
+    if (!modules[f] && !r.readers.recordOnly?.[f])
       out.push(`${path}: ${f} reads it (through ${symbols.join(' / ')}) and is not named`);
   for (const [f, options] of Object.entries(modules)) {
     if (!found.includes(f)) out.push(`${path}: ${f} is named and does not read it`);
@@ -82,6 +129,53 @@ describe('a refuted table names every reader', () => {
     expect(
       refuted['src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts']!.options
     ).toContain('satelliteShortStackAllInIsPricedOnSeatProbability');
+  });
+
+  it('the three readers found with the rest of the list are held, the math core is seen, a sentence is not', () => {
+    const at = (t: string) => refuted[`src/engine/${t}`]!;
+    expect(at('HorseHoldemTournamentOpenerFoldToJam.data.ts').options).toContain(
+      'holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved'
+    );
+    const sized = at('HorseHoldemTournamentReraisedOpener.data.ts').options;
+    expect(sized).toContain('holdemTournamentReraisedOpenerAllInIsRobustlyPriced');
+    expect(sized).toContain('holdemTournamentReraisedOpenerIsPricedByHandClass');
+    const core = 'src/engine/omahaMathCore/publicTables.v4-pooled.json';
+    const inFolder = usersOf(refuted[core]!.readers!.symbols, sources, core);
+    expect(inFolder).toContain('omahaMathCore/OmahaMathCoreTables.ts');
+    // the search before: the engine folder alone
+    expect(
+      usersOf(
+        refuted[core]!.readers!.symbols,
+        sources.filter((x) => !x.f.includes('/'))
+      )
+    ).toEqual(['HorseLogic.ts']);
+    const said = { f: 'HorseSaid.ts', text: "// jamByRoleRead\nconst note = 'jamByRoleRead';" };
+    expect(usersOf(['jamByRoleRead'], [said])).toEqual([]);
+    const past = { f: 'HorsePast.ts', text: "import t from './publicTables.v4-pooled.json';" };
+    expect(usersOf(['nothing'], [past], core)).toEqual(['HorsePast.ts']);
+    // the fourth: a record cut from the jam table one folder down; it is named, and only it may be record-only
+    const jam = 'src/engine/HorseHoldemTournamentJamByRole.data.ts';
+    const held = refuted[jam]!;
+    const unnamed = { ...held, readers: { ...held.readers!, recordOnly: undefined } };
+    expect(readerProblems(jam, unnamed).join(' ')).toContain('ShownJamRecord.ts reads it');
+    const excuse = 'it only writes a record, and nothing at all that decides reads that record';
+    const modules = Object.fromEntries(
+      Object.entries(held.readers!.modules).filter(
+        ([f]) => f !== 'HorseHoldemTournamentAllInCallPrize.ts'
+      )
+    );
+    const excused = {
+      ...held,
+      readers: {
+        ...held.readers!,
+        modules,
+        recordOnly: {
+          ...held.readers!.recordOnly,
+          'HorseHoldemTournamentAllInCallPrize.ts': excuse,
+        },
+      },
+    };
+    expect(readerProblems(jam, excused).join(' ')).toContain('is not a named record-only reader');
   });
 
   it('the check fails on the records as they were, on a new reader and on a name that reads nothing', () => {
