@@ -22,6 +22,7 @@ import {
 import { RunItTwicePrompt } from '../src/components/table/RunItTwice';
 import { ActionErrorToast } from '../src/components/table/ActionErrorToast';
 import { TableTabBar } from '../src/components/table/TableTabBar';
+import SeatSlot, { type SeatPlayer } from '../src/components/table/SeatSlot';
 import HandReplay from '../src/components/replay/HandReplay';
 import { captureChip, readSharedChips, replayChip } from '../src/lib/sharedChipFlights';
 import { buildReplay, replayInputFromRow } from '../src/utils/handReplay';
@@ -140,6 +141,23 @@ describe('everything else that prints a table amount', () => {
     const chips = text(surface(0));
     expect(chips).toContain(inChips);
     expect(chips).not.toContain(' BB');
+  });
+
+  it.each([
+    [true, 'Stack 75 BB'],
+    [false, 'Stack 150'],
+  ])('the seat says aloud what it prints (BB: %s)', (inBB, spoken) => {
+    render(
+      <SeatSlot
+        seatNumber={2}
+        player={{ id: 'p', name: 'Ann', stack: 150, status: 'active' } as SeatPlayer}
+        position={null}
+        isActive={false}
+        showStackInBB={inBB}
+        bigBlind={2}
+      />
+    );
+    expect(screen.getByRole('region').getAttribute('aria-label')).toContain(spoken);
   });
 
   it('one number feeds them all, and it is the felt own', () => {
