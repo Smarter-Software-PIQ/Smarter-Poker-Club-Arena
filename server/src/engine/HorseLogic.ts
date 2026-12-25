@@ -53,6 +53,7 @@ import {
   holdemRangeAdvantage,
 } from './HorseHoldemOpeningIsPriced.js';
 import {
+  HOLDEM_TOURNEY_FIRST_BET_EQUITY_SAMPLES,
   type HoldemTourneyCandidate,
   holdemTourneyFirstBetPrice,
 } from './HorseHoldemTournamentFirstBet.js';
@@ -180,6 +181,7 @@ import {
   holdemPeopleTurnFold,
   holdemPeopleTurnFoldMultiplier,
   holdemPeopleTurnFoldSe,
+  holdemPeopleTurnRaiseShare,
   holdemPeopleTurnLineOf,
   holdemTurnFoldMultiplierOnPeople,
 } from './HorseHoldemPeopleTurnFold.js';
@@ -15044,13 +15046,13 @@ let holdemFlopFirstBetPricedCheckPending = false;
 let nodeKeyedTokenEquityPending = false;
 /** plo6EquityBudgetIsMeasured: the decision runs at the measured PLO6 equity depth (set by decideCaptured's bracket). */
 let plo6EquityBudgetActive = false;
-// holdemTournamentFirstBetIsPricedOnPeople (lead-14 MTTBET, default off): the brain's own equity of this postflop
-// decision, handed from decidePostflop to the option's hook in the reference (set only while the option is on, read
+// holdemTournamentFirstBetIsPricedOnPeople (lead-14 MTTBET, default off): the node-keyed equity of this postflop
+// decision (sweep41 2026-12-25: its own fixed sample from the node's stream, taken when read), handed from decidePostflop to the option's hook in the reference (set only while the option is on, read
 // once by the same decision: keyed by the state object and seat, cleared per decide and on read).
 let holdemTourneyFirstBetEquityPending: {
   gs: HorseGameStateV2;
   seat: number;
-  equity: number;
+  equity: () => number;
 } | null = null;
 // holdemTournamentPostflopParityIsPriced (default OFF): postflop equity/category/draw context from decidePostflop
 // (zero extra MC; keyed by state object and seat, cleared per decide and on read).
@@ -41345,38 +41347,39 @@ export class HorseLogic {
           player.knownDeadCards,
           rangeCapture?.begin(0, gs.players, opponents, mcOpps, bands, oppReads)
         );
+      /** The stream of this node: the cards, board, pot and seats decide it, never the shared stream. */
+      const nodeStreamSeed = () =>
+        tokenCallNodeSeed({
+          variant: String(gs.gameVariant ?? ''),
+          street,
+          hole: player.cards,
+          board: gs.communityCards,
+          pot,
+          toCall,
+          opponents: mcOpps,
+          seats: (gs.players ?? []).map(
+            (p) =>
+              [
+                p.seat,
+                p.stack,
+                p.bet,
+                p.is_folded === true,
+                p.is_all_in === true,
+                p.is_sitting_out === true,
+              ] as const
+          ),
+          dealerSeat: gs.dealerSeat,
+          bigBlind: gs.bigBlind,
+          knownDeadCards: player.knownDeadCards,
+          actionHistory: gs.actionHistory,
+        });
       // horsePostflopIsPricedNeverRolled (default OFF): the main single-board postflop estimate is converged, 3x its
       // budget without the early exit, drawn from a stream keyed by the node (the token stream's key) and put back.
       const pnrConverge =
         (pnr || cev) && (street === 'flop' || street === 'turn' || street === 'river');
       if (nodeKeyedTokenEquity || pnrConverge) {
         const streamBeforeTokenEquity = saveFastRandom();
-        seedFastRandom(
-          tokenCallNodeSeed({
-            variant: String(gs.gameVariant ?? ''),
-            street,
-            hole: player.cards,
-            board: gs.communityCards,
-            pot,
-            toCall,
-            opponents: mcOpps,
-            seats: (gs.players ?? []).map(
-              (p) =>
-                [
-                  p.seat,
-                  p.stack,
-                  p.bet,
-                  p.is_folded === true,
-                  p.is_all_in === true,
-                  p.is_sitting_out === true,
-                ] as const
-            ),
-            dealerSeat: gs.dealerSeat,
-            bigBlind: gs.bigBlind,
-            knownDeadCards: player.knownDeadCards,
-            actionHistory: gs.actionHistory,
-          })
-        );
+        seedFastRandom(nodeStreamSeed());
         try {
           const depthScale = Math.max(1, currentEquityDepth());
           const tokenIters = Math.max(
@@ -41408,6 +41411,38 @@ export class HorseLogic {
       } else {
         equity = runTokenEquitySim(vi.iterations, useAdaptiveMC);
       }
+      // holdemTournamentFirstBetIsPricedOnPeople (sweep41 2026-12-25, bar T11): its price reads an estimate of its OWN,
+      // drawn from this node's stream at a fixed sample, so the same spot gets the same size on every run. It used to
+      // read the estimate above, drawn from the shared stream. Lazy: only a check the option prices pays for it.
+      if (
+        opts.holdemTournamentFirstBetIsPricedOnPeople === true &&
+        (street === 'flop' || street === 'turn')
+      )
+        holdemTourneyFirstBetEquityPending = {
+          gs,
+          seat: player.seat,
+          equity: () => {
+            const shared = saveFastRandom();
+            seedFastRandom(nodeStreamSeed());
+            try {
+              return simulateEquity(
+                player.cards,
+                gs.communityCards,
+                mcOpps,
+                vi,
+                HOLDEM_TOURNEY_FIRST_BET_EQUITY_SAMPLES,
+                bands,
+                false,
+                undefined,
+                oppReads,
+                undefined,
+                player.knownDeadCards
+              );
+            } finally {
+              restoreFastRandom(shared);
+            }
+          },
+        };
       if (nodeKeyedTokenEquity) nodeKeyedTokenEquityPending = true;
       if (nodeKeyedTokenEquity && tele15) noteFire('omaha_token_call_equity_node_keyed');
       if (outcomes7) outcomeBoards7.push(outcomes7);
@@ -41477,14 +41512,6 @@ export class HorseLogic {
         hiLoSplit.quarter = loAcc.quarter / boards.length;
       }
     }
-    // holdemTournamentFirstBetIsPricedOnPeople: the brain's equity, for the option's hook (one board, flop and turn)
-    if (
-      opts.holdemTournamentFirstBetIsPricedOnPeople === true &&
-      extraBoards.length === 0 &&
-      (street === 'flop' || street === 'turn')
-    )
-      holdemTourneyFirstBetEquityPending = { gs, seat: player.seat, equity };
-
     // STYLE READ #4b: the second estimate and the blend. `styleRaiseDecides`
     // is the weight when the blend fell under the price laid and replaced the
     // plain estimate; `styleCommitEligible` marks the cash node where a call
@@ -53791,7 +53818,7 @@ export class HorseLogic {
       const { pick } = holdemTourneyFirstBetPrice(
         street as 'flop' | 'turn',
         pot,
-        pending.equity,
+        pending.equity(),
         candidates,
         own,
         bf,
@@ -56852,7 +56879,8 @@ export class HorseLogic {
       }
       // holdemRiverBluffIsPricedOnPeople: the river bluff with his fold read size by size, his own lifetime river
       // record of that size -> people's measured river fold for the Horse's line and that size -> equilibrium
-      if (peopleOn && street === 'river') {
+      // holdemOpeningBluffIsPriced alone (that option off) reads the same price: one bluff price, never the bare anchor
+      if ((peopleOn || bluffOn) && street === 'river') {
         if (value) return decision;
         const line = holdemPeopleRiverLineOf(gs.actionHistory, player.seat);
         const rec =
@@ -56977,16 +57005,20 @@ export class HorseLogic {
         }
         if (bluff === 'value' || tieStops) return decision;
         if (bluff === 'below') {
-          if (tele) noteFire('holdem_river_people_bluff_below_check');
+          if (tele && peopleOn) noteFire('holdem_river_people_bluff_below_check');
           return decision;
         }
         if (bluff === 'no_edge') {
-          if (tele) noteFire('holdem_river_people_bluff_no_edge');
+          if (tele)
+            noteFire(
+              peopleOn ? 'holdem_river_people_bluff_no_edge' : 'holdem_opening_bluff_no_edge'
+            );
           return decision;
         }
         if (tele) {
-          noteFire('holdem_river_people_bluff_bet');
-          noteDecisionRuleReceipt('holdem_river_people_bluff_bet', decision, bluffed);
+          const receipt = peopleOn ? 'holdem_river_people_bluff_bet' : 'holdem_opening_bluff_bet';
+          noteFire(receipt);
+          noteDecisionRuleReceipt(receipt, decision, bluffed);
         }
         return bluffed;
       }
@@ -57067,11 +57099,15 @@ export class HorseLogic {
       // holdemTurnBluffIsPricedOnPeople: the turn bluff after a checked-through flop (the line where people fold a
       // turn bet above equilibrium; after a flop wager this option stands aside), his fold read size by size: his
       // own lifetime turn record of that size -> people's measured turn fold for that line and size -> equilibrium
+      // holdemOpeningBluffIsPriced (sweep41 2026-12-25): every turn line that option does not own, on the SAME price.
+      // It used to read his fold as the bettor's break-even (no people step, no error): with no record every bluff was
+      // worth nothing but a sliver of blockers, and an opponent who never folds took 10.5 bb/100 from it.
       const turnLine =
-        turnPeopleOn && street === 'turn'
+        (turnPeopleOn || bluffOn) && street === 'turn'
           ? holdemPeopleTurnLineOf(gs.actionHistory, player.seat)
           : null;
-      if (turnLine === 'chk') {
+      const turnPeopleOwns = turnPeopleOn && turnLine === 'chk';
+      if (turnLine !== null && (turnPeopleOwns || bluffOn)) {
         if (value) return decision;
         const rec =
           opts.mind !== false ? HorseMind.holdemTurnFirstWagerFoldRecordOf(opp.user_id) : null;
@@ -57110,12 +57146,19 @@ export class HorseLogic {
           const matched = Math.max(0, Math.min(add, villainIn + his - heroIn));
           const se = holdemPeopleTurnFoldSe(bet.foldBase, foldRead(matched, pot).n);
           const slope = Math.max(0, pot + matched - bet.callEquity * (pot + matched + his));
-          const score = bet.ev - se * slope;
+          // his raise (a lead into the flop bettor is raised most): the equity the called branch counted is lost
+          const raised = turnPeopleOwns
+            ? 0
+            : Math.min(1 - bet.fold, holdemPeopleTurnRaiseShare(turnLine, matched / pot)) *
+              r *
+              bet.callEquity *
+              (pot + matched + his);
+          const score = bet.ev - raised - se * slope;
           if (score > onPeople.check + 1e-9 && (!pick || score > pick.score + 1e-9))
             pick = { bet, score };
         }
         if (!pick) {
-          if (tele) noteFire('holdem_turn_people_bluff_below_check');
+          if (tele && turnPeopleOwns) noteFire('holdem_turn_people_bluff_below_check');
           return decision;
         }
         let edge = pick.bet.fold > pick.bet.foldBase + 1e-9;
@@ -57131,38 +57174,21 @@ export class HorseLogic {
           edge = mine.total > 0 && holdemRangeAdvantage(mine, base, board) > 0.5;
         }
         if (!edge) {
-          if (tele) noteFire('holdem_turn_people_bluff_no_edge');
+          if (tele)
+            noteFire(
+              turnPeopleOwns ? 'holdem_turn_people_bluff_no_edge' : 'holdem_opening_bluff_no_edge'
+            );
           return decision;
         }
         const bluffed: HorseDecision = { ...(legal.get(pick.bet.to) as HorseDecision), thinkTime };
         if (tele) {
-          noteFire('holdem_turn_people_bluff_bet');
-          noteDecisionRuleReceipt('holdem_turn_people_bluff_bet', decision, bluffed);
+          const receipt = turnPeopleOwns
+            ? 'holdem_turn_people_bluff_bet'
+            : 'holdem_opening_bluff_bet';
+          noteFire(receipt);
+          noteDecisionRuleReceipt(receipt, decision, bluffed);
         }
         return bluffed;
-      }
-      // a bluff is a hand with no value size at all (a hand that has one is the value option's, bet or not)
-      if (bluffOn && street !== 'flop' && !value) {
-        const bluff = holdemOpeningBest(priced.bets, false);
-        if (bluff && bluff.ev > priced.check + 1e-9) {
-          let edge = bluff.fold > bluff.foldBase + 1e-9;
-          if (!edge) {
-            const { range: mine } = this.holdemPricedLineRead(
-              player,
-              opp,
-              [],
-              gs,
-              HOLDEM_OPENING_FOLD_ANCHOR,
-              HOLDEM_OPENING_BET_SHARE_ANCHOR
-            );
-            edge = mine.total > 0 && holdemRangeAdvantage(mine, base, board) > 0.5;
-          }
-          if (edge) {
-            if (tele) noteFire('holdem_opening_bluff_bet');
-            return { ...(legal.get(bluff.to) as HorseDecision), thinkTime };
-          }
-          if (tele) noteFire('holdem_opening_bluff_no_edge');
-        }
       }
       return decision;
     } catch {
