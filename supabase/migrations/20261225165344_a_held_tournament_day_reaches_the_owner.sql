@@ -175,6 +175,9 @@ ALTER TABLE public.ca_owner_page_state ADD CONSTRAINT ca_owner_page_state_kind_c
 ALTER TABLE public.ca_owner_page_state VALIDATE CONSTRAINT ca_owner_page_state_kind_check;
 INSERT INTO public.ca_owner_page_state (kind) VALUES ('stage_held') ON CONFLICT (kind) DO NOTHING;
 
+-- unqualified-write-ok: public.ca_owner_page_state because the UPDATE named in the
+--   replacement text below is the route's own existing statement cut at the anchor; its
+--   WHERE kind = v_kind follows unchanged in the production body, so no row-wide write exists.
 DO $patch$
 DECLARE
   v_kind text := pg_get_functiondef('public.fn_ca_owner_page_kind(text,text,text)'::regprocedure);
