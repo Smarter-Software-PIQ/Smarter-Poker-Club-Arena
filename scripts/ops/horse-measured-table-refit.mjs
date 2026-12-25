@@ -12,6 +12,8 @@
  * and hashed first, graded once; a live table is never edited in place.
  *
  *   node scripts/ops/horse-measured-table-refit.mjs --table <server-relative table | fit id> --window <ISO>..<ISO>
+ *   node scripts/ops/horse-measured-table-refit.mjs --table <...> --rolling-days <n> [--end <ISO>]   (the n days
+ *        before --end, default now: a rolling table's next refit; holdemfb24 2026-12-21)
  *   node scripts/ops/horse-measured-table-refit.mjs --table <...> --reproduce     (the table's original fit window:
  *        prints, cell by cell, whether the refit equals the stored table)
  *   options: --out <scratch dir> (default: the system temp dir)  --pages <dir of pulled pages of the fit's kind>
@@ -20,7 +22,7 @@
  * EXIT: 0 no cell moved beyond its error; 10 a cell moved (a proposal); 12 incomplete (a page could not be read);
  * 64 usage (also: --out under server/); 70 failed.
  */
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -53,6 +55,8 @@ export function parseArgs(argv) {
     '--horses-file',
     '--tolerance',
     '--min-players',
+    '--rolling-days',
+    '--end',
   ]);
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -69,8 +73,20 @@ export function parseArgs(argv) {
     if (!m) throw new Error('--window is <from ISO>..<to ISO>');
     [f.from, f.to] = [m[1], m[2]];
   }
+  // --rolling-days N [--end ISO] (holdemfb24, 2026-12-21): the window is the N days before --end (default: now, to
+  // the hour), the rolling window a table such as holdem-facing-bet-people-prior-recent is refitted on.
+  if (f.rollingDays !== undefined) {
+    if (f.window || f.from || f.to) throw new Error('--rolling-days replaces --window');
+    const days = Number(f.rollingDays);
+    if (!(Number.isInteger(days) && days >= 1 && days <= 90))
+      throw new Error('--rolling-days is 1..90');
+    const end = f.end === undefined ? Math.floor(Date.now() / 3600e3) * 3600e3 : Date.parse(f.end);
+    if (Number.isNaN(end)) throw new Error('--end is not a date');
+    f.to = new Date(end).toISOString();
+    f.from = new Date(end - days * 86400e3).toISOString();
+  } else if (f.end !== undefined) throw new Error('--end goes with --rolling-days');
   if (!f.reproduce && !(f.from && f.to))
-    throw new Error('give --window <from>..<to> (or --reproduce)');
+    throw new Error('give --window <from>..<to> or --rolling-days <n> (or --reproduce)');
   if (f.from && Number.isNaN(Date.parse(f.from))) throw new Error('--window from is not a date');
   if (f.to && Number.isNaN(Date.parse(f.to))) throw new Error('--window to is not a date');
   if (f.from && f.to && !(Date.parse(f.from) < Date.parse(f.to)))
@@ -168,7 +184,10 @@ export async function runCli(argv, deps = {}) {
       { pages, work: join(outDir, 'work'), horses, from, to },
       { log: err, rowRecent }
     );
-    const stored = await storedCells(id, join(outDir, 'load'));
+    // a table's FIRST fit (holdemfb24, 2026-12-21): nothing is stored yet, every refit cell is new
+    const stored = existsSync(join(REPO_ROOT, 'server', fit.table))
+      ? await storedCells(id, join(outDir, 'load'))
+      : {};
     // the error of each refit cell; the value compared is the refit's own
     const recent = Object.fromEntries(
       Object.entries(refit.recent ?? {}).map(([k, r]) => [

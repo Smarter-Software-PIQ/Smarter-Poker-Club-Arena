@@ -2572,6 +2572,7 @@ jobs:
           RELEASE_WINDOW_OUTCOME: ${{ steps.release_window.outcome }}
           CUSTOMIZATION_COVERAGE_COMPLETE: ${{ steps.phase1_coverage.outputs.complete }}
           CUSTOMIZATION_COVERAGE_OUTCOME: ${{ steps.phase1_coverage.outcome }}
+          CUSTOMIZATION_COVERAGE_NON_VERDICT: ${{ steps.phase1_coverage.outputs.non_verdict }}
           ACCOUNT_CLEANUP_OUTCOME: ${{ steps.account_cleanup.outcome }}
         run: |
           set -euo pipefail
@@ -2580,6 +2581,14 @@ jobs:
             echo 'certified=false' >> "$GITHUB_OUTPUT"
             echo '::error::The Phase 1 customization coverage producer did not complete successfully.'
             exit 1
+          fi
+          # Every incomplete journey was already proved to be a release change or
+          # a missing fixture, not a defect. No seal, and no second red for it.
+          if [ "$CUSTOMIZATION_COVERAGE_COMPLETE" != 'true' ] && [ "${CUSTOMIZATION_COVERAGE_NON_VERDICT:-}" = 'true' ] &&
+             [ "$ACCOUNT_CLEANUP_OUTCOME" = 'success' ] && [ "$RELEASE_WINDOW_OUTCOME" = 'success' ]; then
+            echo 'certified=false' >> "$GITHUB_OUTPUT"
+            echo 'NON-VERDICT: the Phase 1 journeys could not be judged on one release; no cutover seal may be written.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           if [ "$CUSTOMIZATION_COVERAGE_COMPLETE" != 'true' ]; then
             echo 'certified=false' >> "$GITHUB_OUTPUT"
@@ -3452,7 +3461,9 @@ jobs:
             # then silently regain the signed-out fallback it just lost, on
             # exactly the runs where production is behind. A fix that disables
             # itself under the condition it was written for is worse than none.
-            git checkout "$LIVE" -- tests/e2e
+            # src too: the harness reads the Terms revision out of src, so tests
+            # alone judged a Dec 23 client by the Dec 24 terms (run 51657307916).
+            git checkout "$LIVE" -- tests/e2e src public
             # Authentication and exact cross-artifact provenance are harness
             # authority, not page-version assertions. Never let deploy lag
             # roll either guard back to an older, weaker implementation.
@@ -3485,7 +3496,7 @@ jobs:
             # to prevent, pointed the other way.
             # Playwright support directly imports these two modules. A new
             # support file against an old export fails before any test loads.
-            git checkout "$LIVE" -- tests/e2e scripts/ci/await-engine-gameplay.mjs scripts/ci/platform-freeze-window.mjs
+            git checkout "$LIVE" -- tests/e2e src public scripts/ci/await-engine-gameplay.mjs scripts/ci/platform-freeze-window.mjs
             echo "specs=$LIVE" >> $GITHUB_OUTPUT
             echo "Production is serving \`$LIVE\`, a later commit than this run's \`$HERE\`." >> $GITHUB_STEP_SUMMARY
             echo "The whole suite was re-targeted onto \`$LIVE\` so the assertions match the bundle the browser loads." >> $GITHUB_STEP_SUMMARY
@@ -3625,6 +3636,7 @@ jobs:
           LIVE_TABLE_REALTIME_CERTIFICATION: '1'
           ENGINE_HEALTH_URL: https://engine.smarter.poker/health
           EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
+          EXPECTED_LIVE_SHA: ${{ steps.live.outputs.sha }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/live-table-realtime.json
           # Retain stderr from this job's own browser. Kernel evidence showed
           # voluntary WPE exit(1), without a signal or OOM; its reason is native.
@@ -3673,9 +3685,22 @@ jobs:
               --output=test-results/live-table-realtime
             node "$RUNNER_TEMP/tournament-client-certificate.mjs" live e2e-report/live-table-realtime.json
           else
+            STATUS=0
             npx playwright test tests/e2e/production-live-table-realtime.spec.ts \
               --project=webkit-live-table-realtime --reporter=line,json --workers=1 --retries=0 \
-              --output=test-results/live-table-realtime
+              --output=test-results/live-table-realtime || STATUS=$?
+            # A publish that lands inside this step is judged as every client
+            # suite already is: the failed cases run again at the release now
+            # served. Exit 3 only when they pass there; a failure that repeats,
+            # or any failure without a forward publish, keeps the red. The
+            # coverage step below still withholds the certificate either way.
+            if [ "$STATUS" -ne 0 ]; then
+              RECHECK=0
+              node scripts/ci/recheck-superseded-failures.mjs --report e2e-report/live-table-realtime.json \
+                --expected "$EXPECTED_LIVE_SHA" -- --project=webkit-live-table-realtime --reporter=line,json --workers=1 || RECHECK=$?
+              if [ "$RECHECK" -ne 3 ]; then exit "$STATUS"; fi
+              echo 'live-table-realtime.json' >> e2e-report/superseded-non-verdicts.txt
+            fi
           fi
 
       - name: Record WebKit process failures from the runner kernel
