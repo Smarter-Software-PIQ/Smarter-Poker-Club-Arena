@@ -21,6 +21,8 @@ NEXT = '2026-12-23-18f2aacce0a36ac0'
 DEC24 = ROOT/'supabase/migrations/20261224141724_terms_revision_dec24_is_accepted.sql'
 DEC24_CONTRACT = ROOT/'supabase/retired-unapplied/20261224105002_the_database_accepts_the_dec_24_terms_revision.sql'
 LATEST = '2026-12-24-8dec828dc0465029'
+DEC25 = ROOT/'supabase/migrations/20261225020200_terms_revision_dec25_is_accepted.sql'
+NEWEST = '2026-12-25-7e61b0da44983de0'
 A = 'aaaaaaaa-1111-2222-3333-444444444444'
 B = 'bbbbbbbb-1111-2222-3333-444444444444'
 parser = argparse.ArgumentParser(description=__doc__)
@@ -150,6 +152,16 @@ INSERT INTO public.profiles VALUES('{A}','2026-11-16T19:00:00Z','First'),('{B}',
     stale = query(rpc(revision=NEXT), check=False)
     check('a Dec 23 tab cannot replace a Dec 24 acceptance', stale.returncode != 0 and '22023' in stale.stderr, True)
     check('the Dec 24 acceptance is still recorded', one(f"SELECT club_arena_tos_revision FROM public.profiles WHERE id='{A}'"), LATEST)
+    # 2026-12-25: the promo limits end when deposits match the promo chips. The
+    # database accepts the new words first; the published client keeps working.
+    query(DEC25.read_text())
+    check('the Dec 25 contract holds', one('SELECT '+next(line.split('-- @live-proof: ',1)[1] for line in DEC25.read_text().splitlines() if line.startswith('-- @live-proof: '))), 't')
+    check('the published Dec 24 client is still accepted', json.loads(one(rpc(user=B, revision=LATEST)))['termsRevision'], LATEST)
+    check('a Dec 24 holder accepts the Dec 25 terms', json.loads(one(rpc(revision=NEWEST)))['termsRevision'], NEWEST)
+    stale = query(rpc(revision=LATEST), check=False)
+    check('a Dec 24 tab cannot replace a Dec 25 acceptance', stale.returncode != 0 and '22023' in stale.stderr, True)
+    behind = query(rpc(user=B, revision=NEXT), check=False)
+    check('the Dec 23 revision is no longer accepted', behind.returncode != 0 and '22023' in behind.stderr, True)
     completed = True
 finally:
     (args.output/'RESULTS.json').write_text(json.dumps({'status': 'passed' if completed else 'failed', 'production_mutations': False, 'checks': results}, indent=2)+'\n')
