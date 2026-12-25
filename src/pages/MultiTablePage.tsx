@@ -1709,8 +1709,8 @@ export default function MultiTablePage() {
           for (const row of held) heldAnchors.add(row.id as string);
         }
         const visibleAnchors = anchorRows
-          .filter((row) => !heldAnchors.has(row.id as string))
           .filter((row) => !isRetiredTournamentTable(row))
+          .filter((row) => !heldAnchors.has(row.id as string))
           .filter((row) => !(closedHere.has(row.id as string) && tableRowSaysClosed(row)));
         // The rest of the closed tables hold a live seat. Forget the close.
         for (const row of visibleAnchors) closedHere.delete(row.id as string);
