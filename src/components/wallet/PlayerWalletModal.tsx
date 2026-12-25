@@ -30,7 +30,7 @@ import { resolveClubUUID, isUUID } from '../../utils/clubIdResolver';
 import { roleLabel } from '../../types/clubRoles';
 import { canHoldAgentWallet } from './walletRows';
 import { titleCase, enumToTitleCase } from '../../utils/titleCase';
-import { SpadeConsole } from '../console/SpadeConsole';
+import { CashierDialogFrame } from './CashierDialogFrame';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { presentChipTransaction } from './describeChipTransaction';
 import { PromoPlayThroughProgress } from './PromoPlayThroughProgress';
@@ -372,22 +372,24 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
       role="dialog"
       aria-modal="true"
       aria-label="Player Wallet"
+      data-popup-chassis="none"
       onClick={onClose}
     >
-      <div ref={panelRef} className="cbc-panel wcm ac-popup" onClick={(e) => e.stopPropagation()}>
-        {/* ON THE SPADE CONSOLE (#ClubArenaConsole), paired with the Club Bank
-            cashier's own sheet: the same glass, the same rows, the same inks.
-            One action (Close), so the foot is the flat cap and Close is a lit
-            word at the bottom of the glass. The spade is the default crest. */}
-        <SpadeConsole
+      <div
+        ref={panelRef}
+        className="cbc-panel wcm ac-popup sc-held"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Paired with the Club Bank cashier's own dialog: the same header, the
+            same rows, the same inks. One action (Close), so it ends the rows. */}
+        <CashierDialogFrame
+          help="Your Balances In This Club And Every Chip Movement On Your Account."
           onClose={onClose}
-          as="div"
           eyebrow="Personal Club Statement"
           title="Player Wallet"
           titleId="player-wallet-title"
           pill={loading ? 'Syncing' : error || laterError ? 'Attention' : 'Recorded'}
           pillInk={error || laterError ? 'red' : 'blue'}
-          foot="foot"
         >
           <div className="cbc-bank">
             <span>Balance</span>
@@ -532,7 +534,7 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
               </button>
             </div>
           </div>
-        </SpadeConsole>
+        </CashierDialogFrame>
       </div>
     </div>,
     document.body

@@ -1,0 +1,4 @@
+{
+  "_owner": "Created by 20261224204212 (branch agent/signup-chips/fix/hand-paid-signup-chips-pay-once); called by the engine when a break releases.",
+  "functions": ["fn_ca_finish_break_held_signup_chips"]
+}

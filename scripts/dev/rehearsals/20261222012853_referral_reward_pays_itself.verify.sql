@@ -113,7 +113,7 @@ BEGIN
     (SELECT jsonb_agg(x) FROM public.club_invite_attributions t, smarter_private.midway_referral_verdict(t.id) x WHERE t.user_id = f[1]); END IF;
   SELECT count(*) INTO n FROM public.ca_promo_play_through_grants WHERE user_id = i AND amount = 10 AND multiplier = 4;
   IF n <> 1 THEN RAISE EXCEPTION 'VERIFY FAILED play-through grants: %', n; END IF;
-  SELECT count(*) INTO n FROM public.notifications WHERE user_id = i AND data ->> 'source' = 'midway_referral';
+  SELECT count(*) INTO n FROM public.notifications WHERE user_id = i AND (type = 'promo_play_through' OR data ->> 'source' = 'midway_referral'); -- one notice in all since 20261224235214
   IF n <> 1 THEN RAISE EXCEPTION 'VERIFY FAILED inviter notices: %', n; END IF;
   -- The same verification again pays nothing.
   UPDATE public.profiles SET email_verified = false WHERE id = f[1];

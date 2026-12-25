@@ -7,8 +7,9 @@ const PAGE = readFileSync(resolve(ROOT, 'src/pages/CashierTradePage.tsx'), 'utf8
 const CSS = readFileSync(resolve(ROOT, 'src/pages/CashierTradePage.module.css'), 'utf8');
 
 describe('the cashier is a rendered Club Arena room, not a generic dark dashboard', () => {
-  it('uses the approved painted console master instead of the retired vault hero', () => {
-    expect(PAGE).toContain('<SpadeConsole');
+  it('opens its forms in the approved Actions layout, never the old console', () => {
+    expect(PAGE).toContain('<CashierActionForm');
+    expect(PAGE).not.toContain('SpadeConsole');
     expect(PAGE).not.toContain('cashier-vault-hero');
     expect(PAGE).not.toContain('CashierConsoleSurface');
   });

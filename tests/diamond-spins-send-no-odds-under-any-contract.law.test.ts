@@ -85,4 +85,19 @@ describe('no Diamond Spins answer carries odds', () => {
       harness.indexOf(FILE)
     );
   });
+
+  // 2026-12-25: stripping each receipt cost a long history 334 ms where it had cost 7,
+  // and no test counted the work. The proof counts it in calls, not in time.
+  it('and the proof that a history reads fast runs on what is installed', () => {
+    const harness = readFileSync(
+      join(__dirname, '..', 'scripts/dev/test-accounting-delivery.sh'),
+      'utf8'
+    );
+    expect(later.filter(([f]) => /_a_diamond_spins_history_reads_fast_again/.test(f))).toHaveLength(
+      1
+    );
+    const installs = harness.indexOf('*_a_diamond_spins_history_reads_fast_again.sql');
+    expect(installs).toBeGreaterThan(harness.indexOf(FILE));
+    expect(harness.indexOf('"$diamond/history-reads-fast.sql"')).toBeGreaterThan(installs);
+  });
 });

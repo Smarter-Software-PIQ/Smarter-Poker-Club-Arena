@@ -644,6 +644,9 @@ export interface LeagueGameContext {
    *  decision state carries `bigBlindAnte`. Absent = no ante is posted, as
    *  every card before V71 ran. */
   bigBlindAnte?: boolean;
+  /** 2026-12-22 (aof24): the table is dealt All-In-Or-Fold: preflop a Horse folds, checks or goes all in, as the live table's
+   *  menu and its coercion have it. Absent = open betting, as every card before it ran. Horse seats only (no field card). */
+  allInOrFold?: boolean;
   tournament?: HorseGameStateV2['tournament'];
 }
 
@@ -1399,6 +1402,7 @@ export function playHand(
         gameMode: gameContext.gameMode,
         ante: gameContext.ante ?? 0,
         ...(gameContext.bigBlindAnte === true ? { bigBlindAnte: true } : {}),
+        ...(gameContext.allInOrFold === true ? { allInOrFold: true } : {}),
         format: gameContext.format,
         ...(gameContext.tournament ? { tournament: structuredClone(gameContext.tournament) } : {}),
       } as HorseGameStateV2;
@@ -1427,6 +1431,7 @@ export function playHand(
           format: gameContext.format,
           ante: gameContext.ante ?? 0,
           bigBlindAnte: gameContext.bigBlindAnte === true,
+          ...(gameContext.allInOrFold === true ? { allInOrFold: true } : {}),
           ...(gameContext.tournament ? { tournament: gameContext.tournament } : {}),
         }) ?? { player: p, gameState: gs };
 
@@ -1538,6 +1543,14 @@ export function playHand(
         if (fl.capped) action = substituteOnCappedStreet(action as never, toCall);
         if (action === 'bet' || action === 'raise') amount = currentBet + fl.raiseSize;
       }
+      // All-In-Or-Fold: any wager or call before the flop is the whole stack (ServerTableEngineTurns' own coercion)
+      if (
+        gameContext.allInOrFold === true &&
+        stage === 'preflop' &&
+        action !== 'fold' &&
+        action !== 'check'
+      )
+        action = 'all_in';
       if (action === 'check' && toCall > 0) action = 'fold';
       if (action === 'call' && toCall === 0) action = 'check';
       if (action === 'bet' && currentBet > 0) action = 'raise';
@@ -10004,16 +10017,18 @@ export const UNMEASURABLE_MATCHUPS: readonly UnmeasurableMatchup[] = Object.free
     a: { aofClosingSeatNashCall: true },
     b: {},
     reason:
-      'No All-In-Or-Fold table in the league. aofClosingSeatNashCall is DEFAULT OFF (HorseLogic: ' +
+      'No All-In-Or-Fold card for it (since 2026-12-22 a context can deal the format, LeagueGameContext.allInOrFold; ' +
+      'holdemAllInOrFoldIsPricedOnMeasuredRanges prices this spot with every other one and has the card). ' +
+      'aofClosingSeatNashCall is DEFAULT OFF (HorseLogic: ' +
       'opts.aofClosingSeatNashCall === true) and acts only when gs.allInOrFold is true, the hero ' +
       'faces a lone all-in at 12 big blinds or less and every other player still in the hand is ' +
-      'all in. The league deals open no-limit betting and never sets the All-In-Or-Fold flag, so ' +
+      'all in. This card deals open no-limit betting and never sets the All-In-Or-Fold flag, so ' +
       'both arms would play identical poker and the card would report 0.00 +/- 0.00 every night. ' +
       'Measured 2026-11-15 on this matchup as written: 0 of 2,000 pairs diverged (run seed ' +
       '20261115). It is measured where the spot exists: the fixed-input replay of ten anonymised ' +
       'production All-In-Or-Fold tournament requests in AnAofClosingSeatCallsFromTheNashTable.test.ts ' +
-      'and the HVH2D-NLH-005 equity rows. What would change this: a league context that deals ' +
-      'All-In-Or-Fold tables (legal actions fold or all in, tournament stacks of 12 big blinds or less).',
+      'and the HVH2D-NLH-005 equity rows. What would change this: this card dealt on ' +
+      'All-In-Or-Fold tables (allInOrFold in its context, tournament stacks of 12 big blinds or less).',
   },
   {
     // 2026-11-15 (heads-up lane, round 2): retired from HU_DEFENCE_CARDS.

@@ -28,6 +28,7 @@ import {
   omahaReraisedEquity,
   omahaReraisedEquityInPercentileBand,
 } from './HorseOmahaReraisedPot.js';
+import { fiveCardScoreOfMasks } from './HorseFiveCardScore.js';
 import { RANK_VALUES } from './PokerEngine.js';
 
 const SU = ['clubs', 'diamonds', 'hearts', 'spades'] as const;
@@ -220,6 +221,75 @@ describe('LAW: the fast out-of-position 3-bet price computes the same numbers', 
         if (!(want > stop)) expect(early).toBe(want);
       }
   });
+
+  it('scoreOmahaHiOfIdsOnRun is the scorer that skips nothing, on 300,000 deals, with and without a stop score', () => {
+    // frozen (land30, 2026-12-24): every pair of hole cards with every three of the run, scored in the same order, none
+    // skipped. scoreOmahaHiOfIdsOnRun skips the fives that cannot beat the hand it holds; a later edit of that rule that
+    // loses one winning five differs here.
+    const pairsOf = (n: number): [number, number][] =>
+      Array.from({ length: n }, (_, i) => i).flatMap((i) =>
+        Array.from({ length: n - i - 1 }, (_, k): [number, number] => [i, i + 1 + k])
+      );
+    const triples = [0, 1, 2, 3, 4].flatMap((i) =>
+      [1, 2, 3, 4]
+        .flatMap((j) => [2, 3, 4].map((k) => [i, j, k]))
+        .filter(([, j, k]) => i < j! && j! < k!)
+    );
+    expect(triples).toHaveLength(10);
+    const every = (ids: Int32Array, pairs: [number, number][], run: Int32Array, stop: number) => {
+      let best = 0;
+      for (const [a, b] of pairs)
+        for (const [i, j, k] of triples) {
+          const five = [run[i!]!, run[j!]!, run[k!]!, ids[a]!, ids[b]!];
+          let once = 0;
+          let twice = 0;
+          let thrice = 0;
+          let four = 0;
+          let flush = true;
+          for (const id of five) {
+            const bit = 1 << (id >> 2);
+            four |= thrice & bit;
+            thrice |= twice & bit;
+            twice |= once & bit;
+            once |= bit;
+            if ((id & 3) !== (five[0]! & 3)) flush = false;
+          }
+          const sc = fiveCardScoreOfMasks(once, twice, thrice, four, flush);
+          if (sc > best) {
+            best = sc;
+            if (best > stop) return best;
+          }
+        }
+      return best;
+    };
+    const deck = Int32Array.from(DECK, (c) => omahaCardId(c));
+    const rnd = stream(0x1224);
+    const ids = new Int32Array(6);
+    const run = new Int32Array(5);
+    const seen = new Set<number>();
+    let differ = 0;
+    for (const n of [4, 5, 6]) {
+      const pairs = pairsOf(n);
+      for (let t = 0; t < 100_000; t++) {
+        for (let i = 0; i < n + 5; i++) {
+          const j = i + Math.floor(rnd() * (deck.length - i));
+          [deck[i], deck[j]] = [deck[j]!, deck[i]!];
+        }
+        for (let i = 0; i < n; i++) ids[i] = deck[i]!;
+        for (let i = 0; i < 5; i++) run[i] = deck[n + i]!;
+        omahaRunTriples(run, 0);
+        const want = every(ids, pairs, run, Infinity);
+        seen.add(want >> 20);
+        if (scoreOmahaHiOfIdsOnRun(ids, 0, n, Infinity) !== want) differ++;
+        // a stop score under, at or over the hand's own
+        const stop = Math.floor(rnd() * 10) * 0x100000 + (t % 3 === 0 ? want & 0xfffff : 0);
+        if (scoreOmahaHiOfIdsOnRun(ids, 0, n, stop) !== every(ids, pairs, run, stop)) differ++;
+      }
+    }
+    expect(differ).toBe(0);
+    // every kind of hand came up, one pair to straight flush
+    for (let kind = 2; kind <= 9; kind++) expect(seen.has(kind), `kind ${kind}`).toBe(true);
+  }, 300_000);
 
   it('omahaReraisedEquity and omahaReraisedEquityInPercentileBand are the frozen sampler', () => {
     const rnd = stream(0xe9a1);
