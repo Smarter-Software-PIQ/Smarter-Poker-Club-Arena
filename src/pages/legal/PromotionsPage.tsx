@@ -74,8 +74,8 @@ const SECTIONS: LegalDocumentSection[] = [
         </ul>
         <p>
           All Freeroll And Free Buy Winnings (Prizes, Bounties, And Satellite Awards) And
-          Promo-Funded Leaderboard Awards Are Credited As Promo Chips That Unlock In Steps For 4x In
-          Fees, With 2x For Their Winnings. Review The Full{' '}
+          Promo-Funded Leaderboard Awards Are Credited As Promo Chips That Unlock A Quarter At A
+          Time For 4x In Fees, With 2x For Their Winnings. Review The Full{' '}
           <Link to="/legal/tos#promo-play-through">Promo Play Through Rules</Link>.
         </p>
         <p>
