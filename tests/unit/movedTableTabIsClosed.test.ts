@@ -150,7 +150,7 @@ describe('the rebuild runs again on reconnect', () => {
     // UNKNOWN is not "you hold no seats". Without this the first failed read
     // would close every table the player is sitting at.
     expect(CODE).toMatch(
-      /if \(!isCurrent\(\) \|\| seatErr \|\| !Array\.isArray\(seatRows\)\) return;/
+      /if \(!isCurrent\(\)\) return;\s*if \(seatErr \|\| !Array\.isArray\(seatRows\)\) \{[\s\S]{0,600}?return;\s*\}/
     );
   });
 });

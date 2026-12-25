@@ -27,7 +27,6 @@ const TABLE_CSS = read('src', 'pages', 'TablePage.css');
 const SEAT_CSS = read('src', 'components', 'table', 'SeatSlot.css');
 const RANKING_HOST = read('src', 'components', 'tournament', 'TournamentRankingHost.tsx');
 const MULTI_TABLE = read('src', 'pages', 'MultiTablePage.tsx');
-const QUICK_JOIN_SPINS = read('src', 'lib', 'quickJoinSpins.ts');
 const ENGINE_BASE = read('server', 'src', 'tournament', 'TournamentManagerBase.ts');
 const SOUND = read('src', 'services', 'SoundService.ts');
 
@@ -170,47 +169,6 @@ describe('a finish report survives the exit route changes', () => {
   it('is not on a timer - Dan 2026-08-30: it never auto-closes', () => {
     expect(RANKING_HOST).not.toContain('setTimeout(() => clearSessionSummary');
     expect(RANKING_HOST).not.toContain('setInterval');
-  });
-});
-
-/* ─────────────────────────────────────────────────────────────────────────
-   6. "WHEN YOU ARE INSIDE A SPIN, AND HIT THE + BUTTON, IT SHOULD RECOMMEND
-       MORE SPINS, NOT CASH GAMES."
-   ───────────────────────────────────────────────────────────────────────── */
-describe('a spin offers more spins', () => {
-  it('quick join asks the spin branch before the cash query', () => {
-    /* The first `.is('tournament_id', null)` in this file is inside the
-       comment explaining WHY the branch exists, so the pin has to find the
-       CALL - the one preceded by a `.` on its own line inside the query
-       chain - rather than the first textual match. */
-    const i = MULTI_TABLE.indexOf('quickJoinSpinRows(scopeClubIds');
-    const j = MULTI_TABLE.indexOf("\n            .is('tournament_id', null)");
-    expect(i, 'the spin branch call moved').toBeGreaterThan(0);
-    expect(j, 'the cash candidate query moved').toBeGreaterThan(0);
-    expect(i).toBeLessThan(j);
-  });
-
-  it('scopes to the same club pair the cash path uses', () => {
-    // The 2026-08-26 scope bug emptied this sheet for every union player by
-    // filtering on the entry club alone. Same pair, same reason.
-    expect(MULTI_TABLE).toContain('quickJoinSpinRows(scopeClubIds, activeTableId, openIds)');
-    expect(QUICK_JOIN_SPINS).toContain("q.in('club_id', scopeClubIds)");
-  });
-
-  it('only fires for a real spin, and both columns decide that', () => {
-    expect(QUICK_JOIN_SPINS).toContain("String(t.variant ?? '').toLowerCase() === 'spin'");
-    expect(QUICK_JOIN_SPINS).toContain("String(t.tournament_type ?? '').toUpperCase() === 'SPIN'");
-  });
-
-  it('falls through to the cash sheet rather than showing an empty one', () => {
-    // null on every failure path AND on a readable-but-empty result.
-    expect(QUICK_JOIN_SPINS).toContain('if (rows.length === 0) return null;');
-    expect(QUICK_JOIN_SPINS).toContain("reportError(err as Error, 'QuickJoinSpins.unexpected')");
-  });
-
-  it('offers only boards that are open and not already in a tab', () => {
-    expect(QUICK_JOIN_SPINS).toContain("in('status', ['REGISTERING', 'ANNOUNCED'])");
-    expect(QUICK_JOIN_SPINS).toContain('openTableIds.has(live.id)');
   });
 });
 
@@ -433,70 +391,6 @@ describe('the spin reveal is a sequence, so no beat of it can be suppressed', ()
     // playSpinStart used to set currentFramePriority to 95 for 50ms, so a
     // deal or a chip landing beside the lever was eaten BY the wheel.
     expect(helper()).not.toContain('currentFramePriority');
-  });
-});
-
-describe('the spin quick-join sheet is live for as long as it is open', () => {
-  /* ROUND 18, 2026-09-05. Dan: "YOU NEED TO INSURE THAT REAL TIME CONNECTIONS
-     ARE FULLY ADDED TO THIS."
-
-     The sheet was a snapshot taken when "+" was pressed. A spin board holds
-     three seats, usually has two of them filled when the sheet renders, and
-     the fleet takes the last one within 90-350 seconds of a human sitting - so
-     the row a player taps can already have started. Both `tables` and
-     `tournaments` are in the supabase_realtime publication, so the fill was
-     already on the wire and nothing was listening to it. */
-
-  const effect = () => sliceEnclosingBlock(MULTI_TABLE, 'quick-join-spins-', 0, 1);
-
-  it('subscribes to both tables the fill is written to', () => {
-    expect(effect()).toContain("table: 'tournaments'");
-    expect(effect()).toContain("table: 'tables'");
-  });
-
-  it('refreshes without blanking the sheet the player is reading', () => {
-    // Re-running the loader would set { loading: true, rows: [] } and flash a
-    // spinner over a list being read. The refresh patches rows in place.
-    const e = effect();
-    expect(e).toContain('loading: false');
-    expect(e).not.toContain('rows: [] }');
-  });
-
-  it('a failed or empty re-read leaves the rows alone', () => {
-    // `null` from quickJoinSpinRows means "could not answer", never "no spins".
-    expect(effect()).toContain('if (cancelled || !rows) return;');
-  });
-
-  it('the channel is torn down when the sheet closes', () => {
-    expect(effect()).toContain('supabase.removeChannel(channel)');
-  });
-
-  it('the cash sheet is never overwritten by a spin refresh', () => {
-    // The spin branch stores its scope; the cash fall-through clears it, so the
-    // effect stays inert over a cash list.
-    expect(MULTI_TABLE).toContain('setSpinSheetScope({ scopeClubIds, activeTableId });');
-    expect(MULTI_TABLE).toContain('setSpinSheetScope(null);');
-    expect(effect()).toContain(
-      'if (!spinSheetScope || spinSheetScope.scopeClubIds.length === 0) return;'
-    );
-  });
-
-  it('every listener carries its club, so the sheet is not a firehose', () => {
-    // tests/no-unfiltered-realtime-firehose: unfiltered listeners on `tables`
-    // and `tournaments` were ~80% of 86 million realtime messages in one
-    // billing cycle, and this effect mounts for every player who presses "+".
-    const e = effect();
-    expect(e).toContain('filter: `club_id=eq.${clubId}`');
-    expect(e).not.toMatch(/table: 'tournaments' \}/);
-    expect(e).not.toMatch(/table: 'tables' \}/);
-  });
-
-  it('the scope is state, so the subscription arms on the FIRST opening', () => {
-    // The loader is async: `quickJoin.open` is true a round trip before the
-    // spin branch knows its scope. A ref read by an effect keyed on `open`
-    // alone is still null at that moment, and never re-runs.
-    expect(MULTI_TABLE).toContain('const [spinSheetScope, setSpinSheetScope] = useState<{');
-    expect(MULTI_TABLE).toContain('}, [quickJoin.open, spinSheetScope]);');
   });
 });
 

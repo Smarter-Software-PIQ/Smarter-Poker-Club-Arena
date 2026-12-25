@@ -82,14 +82,9 @@ import {
 import { useMasterBusSubscription } from '../hooks/useMasterBusSubscription';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
-import {
-  rankQuickJoinTables,
-  bigBlindFromStakesLabel,
-  claimMoveAnnouncement,
-  quickJoinIsTournament,
-} from '../lib/quickJoinRanking';
-import { quickJoinSpinRows } from '../lib/quickJoinSpins';
-import { fetchFavoriteTableIds } from '../components/quickactions/favoriteTables';
+import { claimMoveAnnouncement } from '../lib/moveAnnouncement';
+import { closedTableFor, closeStillHolds, type ClosedTable } from '../lib/liveSeatReturn';
+import { tableRowSaysClosed } from '../lib/heartbeatTarget';
 import { useUserTableSettings } from '../hooks/useUserTableSettings';
 import { tableSizingOwnsNumberRow } from '../hooks/useTableKeyboard';
 import { formatGameTitle } from '../utils/formatGameTitle';
@@ -101,7 +96,6 @@ import { readTournamentTabInfo, tournamentTabBuyInLabel } from '../lib/tournamen
 import { reportError } from '../utils/errorReporter';
 import { reportRemovedTournamentSeats } from '../services/tournamentSeatExitReport';
 import { moveHudSessionRecap } from '../services/playerHud/hudSessionRecap';
-import { stakesLabel } from '../lib/bettingStructure';
 import { swipeTargetIndex } from '../utils/swipeTarget';
 import {
   HUB_TAB_PREFIX,
@@ -424,8 +418,7 @@ interface TableInstance {
   lobbyTournamentStack?: InTabTournamentTarget[];
   /**
    * Dan 2026-10-04: the lobby list this tab should open ON. Set only when the
-   * player pressed Browse Full Lobby on the Quick Join sheet from a tournament
-   * table, where "the lobby" means that club's tournaments, not its cash board.
+   * player asked for the tournament list by name (the /tournaments backstop).
    * Absent everywhere else, and the lobby then opens on the player's own saved
    * tab exactly as it always has.
    *
@@ -436,14 +429,14 @@ interface TableInstance {
    */
   lobbyGameType?: 'MTT' | 'SNG';
   /**
-   * Which Browse Full Lobby request this tab last answered. It is the lobby
+   * Which named-list request this tab last answered. It is the lobby
    * page's key, so EVERY request remounts the page on its list, including a
    * second request for the same list, and it survives the stamp above being
    * cleared, so clearing the stamp remounts nothing.
    */
   lobbyLandingNonce?: number;
   /**
-   * The page in this tab was put on a list by a Browse Full Lobby request and
+   * The page in this tab was put on a list by a named-list request and
    * has not been remounted since. Consuming the landing does NOT clear it: the
    * page keeps the landed list in its own state while it stays mounted, so a
    * later plain lobby request (a cash table's "+") must remount it to open on
@@ -523,7 +516,7 @@ const popLobbyTournament = (t: TableInstance): TableInstance => {
  * Is this tab a tournament table? The flag TablePage reports, or the game code
  * the tab was opened with when the flag has not arrived yet (a deep-linked
  * tab moved before its first snapshot). The same test the tab bar, the buy-in
- * read and Quick Join use.
+ * read use.
  */
 const tabIsTournament = (t: TableInstance | undefined): boolean =>
   !!t && (t.isTournament === true || isTournamentGameCode(t.gameCode));
@@ -777,9 +770,6 @@ const makeLobbyTab = (): TableInstance => ({
    and the <img> together if the artwork is ever re-cut transparent. */
 
 const MAX_TABLES = 4;
-/** How often an open Spin quick-join sheet re-asks which boards still have a
- *  seat. The fleet fills a board in 90-350 s, so 5 s keeps a tap honest. */
-const QUICK_JOIN_SPIN_POLL_MS = 5_000;
 
 /* `parseTimed` LIVED HERE TOO, AND main DID NOT COMPILE (2026-09-05).
    Two agents fixed the same production outage the same day - the temporal
@@ -1320,7 +1310,7 @@ export default function MultiTablePage() {
      Dan 2026-08-31: this used to be written in a passive effect, so between a
      `setActiveIndex` and the following commit the ref still named the PREVIOUS
      tab. Six readers consult it — the rebuild's focus restore, the observe
-     slot pick, the tab reorder, both quick-join reads and the route cap
+     slot pick, the tab reorder and the route cap
      branch — and every one of them wants the tab the player is on NOW; none
      wants the one they were on a commit ago. A bus event landing in that
      window (a seat, a balancer move) read the stale index and acted on the
@@ -1397,6 +1387,7 @@ export default function MultiTablePage() {
   }
   interface LeftPayload {
     tableId: string;
+    seat?: number;
   }
   interface HandPayload {
     handId: string;
@@ -1459,7 +1450,10 @@ export default function MultiTablePage() {
    * hold no seats" and close every table the player is sitting at.
    */
   const [seatResyncToken, setSeatResyncToken] = useState(0);
-  const voluntarilyLeftTablesRef = useRef(new Set<string>());
+  /** Tables this device just closed. The seat row outranks it once the release
+   *  has had time to land; see src/lib/liveSeatReturn.ts. */
+  const voluntarilyLeftTablesRef = useRef(new Map<string, ClosedTable>());
+  const closedTableTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const renderedSeatUserRef = useRef(user?.id ?? null);
   const seatReadScopeRef = useRef({ userId: user?.id ?? null });
   if (renderedSeatUserRef.current !== (user?.id ?? null)) {
@@ -1479,6 +1473,8 @@ export default function MultiTablePage() {
   const seatActivityRevisionRef = useRef(0);
   const seatResyncDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const moveResyncTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const seatReadFailuresRef = useRef(0);
+  const seatRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestSeatResync = useCallback(() => {
     // Invalidate synchronously, before React batches the new read or seat.
     seatMembershipRevisionRef.current += 1;
@@ -1505,6 +1501,46 @@ export default function MultiTablePage() {
       moveTimers.clear();
     };
   }, []);
+  /** A tab closed. If its seat turns out to be live, the tab comes back. */
+  const noteTableClosed = useCallback(
+    (tableId: string, seat: number | null | undefined) => {
+      const closed = closedTableFor(seat, Date.now());
+      voluntarilyLeftTablesRef.current.set(tableId, closed);
+      const timers = closedTableTimersRef.current;
+      const pending = timers.get(tableId);
+      if (pending) clearTimeout(pending);
+      timers.set(
+        tableId,
+        setTimeout(
+          () => {
+            timers.delete(tableId);
+            if (voluntarilyLeftTablesRef.current.has(tableId)) requestSeatResync();
+          },
+          closed.trustSeatAt - Date.now() + 50
+        )
+      );
+    },
+    [requestSeatResync]
+  );
+  useEffect(() => {
+    const timers = closedTableTimersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+      if (seatRetryTimerRef.current) clearTimeout(seatRetryTimerRef.current);
+    };
+  }, []);
+  /**
+   * COMING BACK TO THE LOBBY ASKS THE SERVER WHERE YOU ARE SITTING (Dan
+   * 2026-12-24): "ANYTIME THEY COME BACK TO THE GAME LOBBY, THERE 'CURRENT
+   * SEAT' SHOULD 100% ALWAYS BE LIVE AND RUNNING AND ALL THEY HAVE TO DO IS
+   * CLICK THE ACTION PILL." Only a mount, a reconnect or a refocus used to ask.
+   * This adds a pill; it never moves the player (10.6).
+   */
+  useEffect(() => {
+    if (!user?.id || !hidden) return;
+    scheduleSeatResync();
+  }, [user?.id, hidden, location.pathname, scheduleSeatResync]);
   useMasterBusSubscription('AUTH_STATE_CHANGED', (event) => {
     // A new session for the same account also supersedes old HTTP responses.
     seatReadScopeRef.current = {
@@ -1572,19 +1608,43 @@ export default function MultiTablePage() {
       try {
         const { data: seatRows, error: seatErr } = await supabase
           .from('table_seats')
-          .select('table_id, joined_at')
+          .select('table_id, joined_at, leave_pending')
           .eq('user_id', user.id)
           .is('left_at', null);
-        if (!isCurrent() || seatErr || !Array.isArray(seatRows)) return;
+        if (!isCurrent()) return;
+        if (seatErr || !Array.isArray(seatRows)) {
+          /* Unknown is not "no seats", and a player in the lobby has nothing
+             else that asks again: re-read a few times, then wait for the next
+             navigation, refocus or reconnect. */
+          if (seatReadFailuresRef.current < 3) {
+            seatReadFailuresRef.current += 1;
+            seatRetryTimerRef.current = setTimeout(
+              requestSeatResync,
+              3000 * seatReadFailuresRef.current
+            );
+          }
+          return;
+        }
+        seatReadFailuresRef.current = 0;
         if (seatRows.some((row) => typeof row?.table_id !== 'string' || !row.table_id.trim()))
           return;
         const returnedIds = new Set(seatRows.map((row) => row.table_id as string));
         // A leave can precede the cashout's durable left_at update. Do not
         // reopen that table while its old admission is still being released.
-        for (const id of voluntarilyLeftTablesRef.current) {
-          if (!returnedIds.has(id)) voluntarilyLeftTablesRef.current.delete(id);
+        const closedHere = voluntarilyLeftTablesRef.current;
+        for (const id of [...closedHere.keys()]) {
+          if (!returnedIds.has(id)) closedHere.delete(id);
         }
-        let ids = [...returnedIds].filter((id) => !voluntarilyLeftTablesRef.current.has(id));
+        const readAt = Date.now();
+        const heldClosed = new Set(
+          seatRows
+            .filter((row) => {
+              const closed = closedHere.get(row.table_id as string);
+              return !!closed && closeStillHolds(closed, row, readAt);
+            })
+            .map((row) => row.table_id as string)
+        );
+        let ids = [...returnedIds].filter((id) => !heldClosed.has(id));
         // An authoritative empty seat set still reaches the prune. It needs no
         // metadata query, and is distinct from an unknown or failed seat read.
         const { data: anchorRows, error: tableErr } =
@@ -1594,7 +1654,7 @@ export default function MultiTablePage() {
                 // Dan 2026-08-21: game_type + max_players come along so a restored
                 // tab wears its game code on the FIRST paint, not a second later.
                 .select(
-                  'id, name, game_variant, game_type, max_players, small_blind, big_blind, tournament_id, cluster_id'
+                  'id, name, status, is_deleted, game_variant, game_type, max_players, small_blind, big_blind, tournament_id, cluster_id'
                 )
                 .in('id', ids)
             : { data: [], error: null };
@@ -1609,7 +1669,13 @@ export default function MultiTablePage() {
             )
             .map((tab) => tab.id)
         );
-        const visibleAnchors = anchorRows.filter((row) => !isRetiredTournamentTable(row));
+        /* A game that is over does not come back because its seat row lingers:
+           the felt would find it dead and close it again, for ever. */
+        const visibleAnchors = anchorRows
+          .filter((row) => !isRetiredTournamentTable(row))
+          .filter((row) => !(closedHere.has(row.id as string) && tableRowSaysClosed(row)));
+        // The rest of the closed tables hold a live seat. Forget the close.
+        for (const row of visibleAnchors) closedHere.delete(row.id as string);
         /* ONE TOURNAMENT, ONE CHAIR (owner 2026-11-14). A balance move writes
            the destination chair before it closes the source, so a read in
            that window returns both. The older one is the move's source, not a
@@ -1690,7 +1756,8 @@ export default function MultiTablePage() {
           );
           const survivors = pruneStaleSeatedTabs(followed.tabs, liveSeatIds);
           const known = new Set(survivors.map((t) => t.id));
-          const room = Math.max(0, MAX_TABLES - survivors.length);
+          /* The cap is on GAMES. A lobby or hub page never keeps a live seat out. */
+          const room = Math.max(0, MAX_TABLES - survivors.filter((t) => isTableTab(t)).length);
           /* Lightning: an anchor seat whose room tab is open is already shown
              (see lightning/lightningAnchorTabs.ts). */
           const anchorsShown = anchorsShownByOpenRooms(
@@ -2243,6 +2310,9 @@ export default function MultiTablePage() {
       const prev = tablesRef.current;
       const idx = prev.findIndex((t) => t.id === payload.tableId);
       if (idx === -1) return;
+      /* No TABLE_LEFT came first, or the tab would be gone already: the view
+         closed without a leave, so whatever seat is there is still held. */
+      if (isTableTab(prev[idx])) noteTableClosed(payload.tableId, 0);
       const next = prev.filter((t) => t.id !== payload.tableId);
       if (next.length === 0) {
         // Nothing left to play — surface the lobby so there is always
@@ -2436,6 +2506,8 @@ export default function MultiTablePage() {
   }, [hidden, offRoutePath, activeIndex, tables, navigationType, navigate]);
 
   useMasterBusSubscription('OPEN_LOBBY_TAB', () => {
+    // A lobby tab is a lobby too: it shows every live seat (see `hidden` above).
+    if (user?.id) scheduleSeatResync();
     const prev = tablesRef.current;
     const existingLobby = prev.findIndex(isLobbyTab);
     if (existingLobby !== -1) {
@@ -2721,7 +2793,7 @@ export default function MultiTablePage() {
     const e = payload;
     if (!user?.id || seatReadScopeRef.current.userId !== user.id) return;
     if (e.tableId) {
-      voluntarilyLeftTablesRef.current.add(e.tableId);
+      noteTableClosed(e.tableId, e.seat);
       requestSeatResync();
       // Dan 2026-08-19: goToLobby() (a navigate call) used to run INSIDE the
       // setTables updater — a side effect in a function React may invoke
@@ -3760,152 +3832,18 @@ export default function MultiTablePage() {
   );
   handleTabSelectRef.current = handleTabSelect;
 
-  // ─── Batch 3: quick-join sheet on "+" ─────────────────────────────────
-  // Two taps to a new seat: "+" now offers up to five joinable cash tables
-  // in the player's club (same stakes as the active table first, then
-  // fullest), with the full lobby one tap further. No club context yet =
-  // straight to the lobby tab, exactly as before.
-  interface QuickJoinRow {
-    id: string;
-    name: string;
-    stakes: string;
-    players: number;
-    max: number;
-    /** Short game code, shown on the row and carried onto the new tab. */
-    code: string;
-    /**
-     * Why this row is where it is ("Favourite", "Similar Game" ...). Rendered on
-     * the row so the ORDER explains itself - a ranked list whose reasoning is
-     * invisible just looks like a random list.
-     */
-    reason?: string;
-    /** Ranking tier, used to flag favourites in the UI. */
-    tier?: string;
-    /**
-     * Set on a TOURNAMENT row (Dan 2026-10-04). `id` is then the tournament's
-     * id, not a table's, and JOIN opens that tournament's own lobby page in a
-     * tab rather than navigating to a table.
-     */
-    tournamentId?: string;
-    /** Entrants as the row prints them ("12/200", "12 Entered"). Tournament
-     *  rows only; a cash row prints `players/max`. */
-    seats?: string;
-  }
-  const [quickJoin, setQuickJoin] = useState<{
-    open: boolean;
-    loading: boolean;
-    rows: QuickJoinRow[];
-    /**
-     * Present while the sheet is answering for a TOURNAMENT table (Dan
-     * 2026-10-04): the rows are tournaments, the copy says so, and Browse Full
-     * Lobby lands on this list of the club's lobby. Absent is the cash sheet,
-     * which is every state this object had before.
-     */
-    tournamentLobby?: 'MTT' | 'SNG';
-  }>({ open: false, loading: false, rows: [] });
-  /* The arguments the SPIN branch of the quick-join sheet last answered with,
-     or null when the sheet is showing cash tables. The live refresh below
-     re-asks exactly this question; it does not re-run the whole loader, which
-     would blank the rows and flash a spinner over a sheet the player is
-     reading.
-
-     STATE, not a ref, and that distinction is the whole subscription: the
-     loader is async, so `quickJoin.open` is true a round trip BEFORE the spin
-     branch knows its scope. An effect keyed on `open` alone reads a ref that is
-     still null, returns, and never runs again - live coverage that is only ever
-     armed on the second opening of the sheet. */
-  const [spinSheetScope, setSpinSheetScope] = useState<{
-    scopeClubIds: string[];
-    activeTableId: string | null;
-  } | null>(null);
-
-  /**
-   * Which "+" press the sheet is answering. Every press takes a new number and
-   * every close bumps it, so a press whose reads finish after the sheet was
-   * dismissed, or after a newer press, writes nothing and moves nothing.
-   */
-  const quickJoinRunRef = useRef(0);
-
-  const closeQuickJoin = useCallback(() => {
-    quickJoinRunRef.current += 1;
-    setQuickJoin((q) => (q.open ? { ...q, open: false } : q));
-    /* And forget which spin the sheet was answering for. Leaving it set meant
-       the NEXT press re-opened the sheet with a stale scope still live (the
-       loader is async and only clears it after several round trips), so a
-       realtime event landing inside that window painted the previous table's
-       spin rows - and `loading: false` - over a sheet that was still loading. */
-    setSpinSheetScope(null);
-  }, []);
-
-  /**
-   * Escape closes the two sheets this page owns. Both already had a backdrop,
-   * so they were dismissible by tap and by nothing else — and the keyboard
-   * handler further down deliberately swallows 1-9 and Tab while the container
-   * is visible, so a keyboard user with the quick-join sheet open had no key
-   * that closed it and every number key switched the table behind it instead.
-   * Registered in capture so it runs before the table-switching handler.
-   */
+  /** Escape closes the session sheet this page owns. Registered in capture so
+   *  it runs before the table-switching handler. */
   useEffect(() => {
-    if (!quickJoin.open && !showSessionAgg) return;
+    if (!showSessionAgg) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
-      closeQuickJoin();
       setShowSessionAgg(false);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [quickJoin.open, showSessionAgg, closeQuickJoin]);
-
-  /**
-   * How long "Finding Games…" is allowed to sit there before we give up and
-   * send the player to the lobby tab instead.
-   *
-   * 2026-08-23, measured on production: the two lookups below occasionally
-   * never settle AND never reach the network — no `/rest/v1/tables` request is
-   * issued at all, so this is not a slow query, it is the client's token path
-   * stalling before a request is built. Whatever the cause, an await that
-   * neither resolves nor rejects leaves the sheet spinning forever, and a
-   * permanent "Finding Games…" is indistinguishable from the "+" being broken.
-   * That is precisely how this was reported.
-   *
-   * Every other failure mode here already falls back to the lobby tab. A stall
-   * now does the same, so the button always takes you somewhere. 6s is well
-   * clear of the honest worst case: after the partial index landed the real
-   * query returns in 139-232ms.
-   */
-  const QUICK_JOIN_TIMEOUT_MS = 6000;
-
-  /**
-   * How many of the club's open cash tables Quick Join reads before ranking.
-   *
-   * Was 30, with no ORDER BY — see the note at the query. The lobby fetches 200
-   * for the same board; this matches it so the sheet and the lobby cannot
-   * disagree about what exists, and it is still one indexed read
-   * (idx_tables_open_by_club, 0.38ms).
-   */
-  const QUICK_JOIN_CANDIDATE_LIMIT = 200;
-
-  /**
-   * Resolve to `null` rather than hanging. Deliberately does not reject: the
-   * callers treat null as "no data", which is the same path a failed query
-   * already takes.
-   */
-  /* PromiseLike, not Promise: a PostgrestFilterBuilder is a thenable that only
-     issues the request when it is awaited, and it has no .catch/.finally. */
-  const withTimeout = useCallback(async <T,>(work: PromiseLike<T>): Promise<T | null> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        work,
-        new Promise<null>((resolve) => {
-          timer = setTimeout(() => resolve(null), QUICK_JOIN_TIMEOUT_MS);
-        }),
-      ]);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-  }, []);
+  }, [showSessionAgg]);
 
   /**
    * UNION LAW (Dan 2026-08-23) — "if I'm playing inside a club, SHARK CLUB or
@@ -3950,7 +3888,7 @@ export default function MultiTablePage() {
    * Open the lobby tab ON a named list (Dan 2026-10-04).
    *
    * Explicit tournament-list navigation requests a named list. Generic
-   * Browse Full Lobby restores the saved view. OPEN_LOBBY_TAB reuses the
+   * lobby navigation ("+") restores the saved view. OPEN_LOBBY_TAB reuses the
    * parked lobby tab or append one, announce the cap); this only stamps which
    * list the tab should show. The bus dispatches synchronously, so the lobby
    * tab already exists in the queued state by the time this updater runs, and
@@ -3998,551 +3936,24 @@ export default function MultiTablePage() {
     );
   }, []);
 
-  const handleAddTable = useCallback(async () => {
-    if (tables.length >= MAX_TABLES) {
-      notifyCapReached('add');
-      return;
-    }
-    /* Checked after every await: a stale press must neither paint into a
-       newer sheet nor take a lobby exit the player no longer asked for. */
-    const run = ++quickJoinRunRef.current;
-    const stale = () => run !== quickJoinRunRef.current;
-    /**
-     * `homeClubIdRef` is filled by an ASYNC lookup of the open tables' club_id
-     * (see the effect below). Press "+" before that round trip lands - which is
-     * exactly what happens if you sit down and immediately add a second table -
-     * and this used to fall straight through to a lobby tab. No picker, no
-     * message, a tab you did not ask for: indistinguishable from the button
-     * being broken.
-     *
-     * The club id is knowable right here without waiting: the table you are
-     * looking at has one. Resolve it on demand, cache it the same way the
-     * effect does, and only fall back to the lobby when there genuinely is no
-     * club to pick from.
-     */
-    let club = homeClubIdRef.current;
-    let tableClubId: string | null = null;
-    {
-      const active = tablesRef.current.filter((t) => isTableTab(t));
-      const cached = active.map((t) => clubLookupCacheRef.current.get(t.id)).find(Boolean);
-      if (cached) {
-        tableClubId = cached;
-      } else if (active.length > 0) {
-        setQuickJoin({ open: true, loading: true, rows: [] });
-        try {
-          const res = await withTimeout(
-            supabase
-              .from('tables')
-              .select('id, club_id')
-              .in(
-                'id',
-                active.map((t) => t.id)
-              )
-          );
-          if (res?.error) reportError(res.error, 'MultiTablePage.quickJoin_club_lookup');
-          const data = res?.data;
-          for (const row of (data ?? []) as { id: string; club_id: string | null }[]) {
-            if (row.club_id) clubLookupCacheRef.current.set(row.id, row.club_id);
-          }
-          tableClubId =
-            active.map((t) => clubLookupCacheRef.current.get(t.id)).find(Boolean) ?? null;
-        } catch {
-          tableClubId = null;
-        }
-      }
-      // UNION LAW: the table's club_id is the UNION on any union game, so it is
-      // a candidate here, never the answer. See commitHomeClub.
-      if (!club) club = await commitHomeClub(tableClubId);
-      if (stale()) return;
-    }
-    if (!club && !tableClubId) {
-      // Genuinely nothing to pick from — no club behind any open table.
-      // Dan 2026-08-15: was `navigate('/?returnToMulti=true')` (dead param,
-      // container unmounted). The lobby TAB keeps every game mounted.
-      setQuickJoin({ open: false, loading: false, rows: [] });
-      masterBus.emit('OPEN_LOBBY_TAB', {});
-      return;
-    }
-    /* WHAT THE TAB ITSELF ALREADY KNOWS (Dan 2026-10-04). A tab that says it
-       is an MTT or a sit and go opens the sheet under its tournament copy from
-       the first frame, instead of saying "Open Seats" for a round trip and
-       then changing its mind. The database gets the final say below. */
-    const activeTab = tablesRef.current[activeIndexRef.current];
-    const activeIsTable = !!activeTab && isTableTab(activeTab);
-    const tabSaysTournament =
-      activeIsTable &&
-      activeTab?.gameCode !== 'SPIN' &&
-      (activeTab?.isTournament === true || isTournamentGameCode(activeTab?.gameCode));
-    const tournamentLobbyFor = (format?: string | null): 'MTT' | 'SNG' =>
-      format === 'sng' || (!format && activeTab?.gameCode === 'SNG') ? 'SNG' : 'MTT';
-    /* Which list the sheet on screen is selling, kept beside the sheet state
-       so the failure exit at the bottom can land on the same list. */
-    let sheetTournamentList: 'MTT' | 'SNG' | null = tabSaysTournament ? tournamentLobbyFor() : null;
-    setQuickJoin({
-      open: true,
-      loading: true,
-      rows: [],
-      ...(sheetTournamentList ? { tournamentLobby: sheetTournamentList } : {}),
-    });
-    /* Before the first await, not after it. The spin branch re-arms this a few
-       round trips down; until it does there is no scope, so the live refresh
-       stays inert rather than answering for the table the player just left. */
-    setSpinSheetScope(null);
-    try {
-      const openIds = new Set(tablesRef.current.filter(isTableTab).map((t) => t.id));
-      const activeStakes = activeIsTable ? activeTab?.stakes || '' : '';
-      const activeTableId = activeIsTable ? activeTab?.id || null : null;
-
-      /* Dan 2026-08-23: "quick join should be users favorite games, or similar
-         games to the one they are playing."
-
-         The favourites read runs ALONGSIDE the table list, not before it, and
-         through the same withTimeout. Ordering these would put a second network
-         round trip in front of the sheet, and a favourites table that is slow or
-         empty must only cost you the ORDER - never leave you looking at
-         "Finding Games..." forever, which is the failure this sheet already had
-         once (#526). A null here degrades to an unfavourited ranking. */
-      /* ── THE SCOPE BUG THAT EMPTIED THIS SHEET (Dan 2026-08-26) ───────────
-         "WHEN YOU CLICK THE + BUTTON ON THE GAME PAGE, AND GET THE QUICK JOIN
-          POP UP, THATS NOT WORKING."
-
-         It said "No Open Seats Right Now" while the club had 44 open cash
-         tables and 25 of them had a free seat, including three other 1/2 PLO5
-         games — the exact match the player was asking for.
-
-         The cause is that this query scoped to `club`, which is
-         `commitHomeClub`'s answer: deliberately NEVER a union, because sending
-         a player into the union hub's lobby would show them the union treasury
-         (UNION LAW, above). That rule is right for NAVIGATION and wrong as a
-         DATA SCOPE. Every one of Midway's tables carries
-         `club_id = <Midway Union>`, so filtering on the player's entry club
-         matched nothing at all, every time, for every union player. An empty
-         result and "there are no seats" are not the same sentence, and this
-         sheet has been saying the second one on behalf of the first.
-
-         Scoping to BOTH ids fixes it without touching UNION LAW: the union hub
-         (from `tables.club_id`) is where the games live, the entry club is
-         where a standalone club's games live, and RLS still decides what this
-         viewer may see either way. `club` continues to be the navigation
-         answer and is not used for scoping any more. */
-      const scopeClubIds = Array.from(new Set([tableClubId, club].filter(Boolean) as string[]));
-      /**
-       * ═══════════════════════════════════════════════════════════════════════
-       *  A SPIN OFFERS MORE SPINS (Dan 2026-09-05)
-       * ═══════════════════════════════════════════════════════════════════════
-       *
-       * Dan: "WHEN YOU ARE INSIDE A SPIN, AND HIT THE + BUTTON, IT SHOULD
-       * RECOMMEND MORE SPINS, NOT CASH GAMES."
-       *
-       * The candidate query below is `.is('tournament_id', null)` - cash
-       * tables, by construction, because that is all this sheet has ever
-       * known how to offer. So a player three-handed in a Spin pressed + and
-       * was shown 1/2 PLO. Not a wrong ANSWER so much as an answer to a
-       * different question.
-       *
-       * A Spin's "another one" is a different shape from a cash table's: you
-       * do not pick a seat off a roster, you pick a STAKE, and the recycler
-       * guarantees an open board at every stake (the supply audit behind
-       * PR #1702's Play Again). So this branch ranks the open spin boards -
-       * this club, this stake first - and hands back the same QuickJoinRow
-       * the sheet already renders.
-       *
-       * Failures fall THROUGH to the cash path rather than to a dead sheet:
-       * an unreadable tournaments table is a reason to offer something, not
-       * nothing.
-       */
-      /* The tournament question rides ALONGSIDE the spin one, not after it, so
-         a cash player pays no extra round trip for a branch they never take.
-         Its module is loaded on demand: it pulls in the tournament service and
-         the lobby's status rules, which a cash-only session never needs.
-
-         THE CHUNK FETCH IS INSIDE THE TIMEOUT. It used to sit outside it, so
-         a stalled download of this module left the sheet on "Finding Games"
-         for good, on a cash table too. A timeout here is "unreadable": the
-         tab's own guess decides, exactly as for a failed read. */
-      const tournamentAsk = activeIsTable
-        ? withTimeout(
-            import('../lib/quickJoinTournaments').then(async (mod) => ({
-              mod,
-              ctx: await mod.readTournamentContext(activeTableId),
-            }))
-          ).catch(() => null)
-        : Promise.resolve(null);
-      /* Timed like every other read here: a stalled spin read left the sheet
-         on "Finding Games" for good, on a cash table too. Null already means
-         "not a spin, or unreadable", so the cash and tournament paths run. */
-      const [spinRows, tournamentAnswer] = await Promise.all([
-        withTimeout(quickJoinSpinRows(scopeClubIds, activeTableId, openIds)).catch(() => null),
-        tournamentAsk,
-      ]);
-      if (stale()) return;
-      if (spinRows) {
-        setSpinSheetScope({ scopeClubIds, activeTableId });
-        setQuickJoin((q) => (q.open ? { open: true, loading: false, rows: spinRows } : q));
-        return;
-      }
-      /* Not a spin context (or unreadable). Clear the ref so the live refresh
-         stays inert over the cash sheet rather than replacing its rows with a
-         spin list on the next unrelated table update. */
-      setSpinSheetScope(null);
-
-      /**
-       * ═══════════════════════════════════════════════════════════════════════
-       *  A TOURNAMENT OFFERS MORE TOURNAMENTS (Dan 2026-10-04)
-       * ═══════════════════════════════════════════════════════════════════════
-       *
-       * Dan: "IF YOU ARE CURRENTLY ON A MTT TABLE, AND CLICK THE + BUTTON TO
-       * ADD ANOTHER, IT SHOULD BRING YOU TO MORE MTT'S, IT CURRENTLY ONLY
-       * IDENTIFIES THE 'GAME TYPE' (NO LIMIT HOLDEM) AND SHOWS YOU CASH GAMES,
-       * INSTEAD OF THE CURRENT TOURNAMENTS FOR 'QUICK JOIN' FUNCTIONALITY."
-       *
-       * The Spin branch above answers for a Spin and returns null for every
-       * other tournament, so an MTT fell through to the cash query below,
-       * which is `.is('tournament_id', null)` by construction. The only thing
-       * that query could match against an MTT was its variant: hence Hold'em
-       * cash games offered to a tournament player.
-       *
-       * Two witnesses decide this is a tournament: the table's own row
-       * (`tournamentAnswer.ctx`), and what the tab already knows. Either is
-       * enough, because the cost of being wrong the other way is the bug being
-       * fixed. A Spin is excluded by both and keeps its 2026-09-05 behaviour,
-       * including its fall-through to the cash sheet when no board is open.
-       *
-       * AN EMPTY LIST STAYS A TOURNAMENT ANSWER. It renders "No Open
-       * Tournaments Right Now" and never falls through to cash games.
-       */
-      /* THE ROW OUTRANKS THE TAB'S GUESS (see quickJoinIsTournament). A row
-         that was READ and has no tournament is a cash table, whatever its
-         name made the tab guess; the guess decides only when the read failed. */
-      const tableRead = tournamentAnswer?.ctx ?? null;
-      const tournamentCtx = tableRead && tableRead.format !== 'cash' ? tableRead : null;
-      const inTournament = quickJoinIsTournament(tableRead, tabSaysTournament);
-      if (inTournament) {
-        const lobbyList = tournamentLobbyFor(tournamentCtx?.format);
-        sheetTournamentList = lobbyList;
-        const tournamentScope = Array.from(
-          new Set([...scopeClubIds, tournamentCtx?.clubId].filter(Boolean) as string[])
-        );
-        /* The module again when the first ask timed out, and again INSIDE the
-           timeout: a chunk that will not download must not hold the sheet. */
-        const tournamentRows = await withTimeout(
-          (async () => {
-            const mod = tournamentAnswer?.mod ?? (await import('../lib/quickJoinTournaments'));
-            return mod.quickJoinTournamentRows(tournamentScope, tournamentCtx, user?.id);
-          })()
-        );
-        if (stale()) return;
-        if (tournamentRows === null) {
-          // Stalled or unreadable, not empty: the same exit the cash path
-          // takes: keep the player's last lobby view.
-          setQuickJoin({ open: false, loading: false, rows: [] });
-          masterBus.emit('OPEN_LOBBY_TAB', {});
-          return;
-        }
-        setQuickJoin((q) =>
-          q.open
-            ? { open: true, loading: false, rows: tournamentRows, tournamentLobby: lobbyList }
-            : q
-        );
-        return;
-      }
-      /* A cash table after all. Drop the tournament copy if the tab's first
-         guess put it up, without closing a sheet the player is looking at. */
-      sheetTournamentList = null;
-      setQuickJoin((q) => (q.open && q.tournamentLobby ? { ...q, tournamentLobby: undefined } : q));
-
-      const [res, favIds] = await Promise.all([
-        withTimeout(
-          supabase
-            .from('tables')
-            .select(
-              'id, name, game_variant, game_type, small_blind, big_blind, max_players, current_players, status'
-            )
-            .in('club_id', scopeClubIds)
-            .is('tournament_id', null)
-            .neq('status', 'closed')
-            // Audit round 3: soft-deleted tables kept their status and listed as
-            // joinable. NULL must count as not-deleted, hence NOT IS TRUE.
-            .not('is_deleted', 'is', true)
-            /* ORDERED, AND NOT THIRTY. `.limit(30)` with no `.order()` is a
-               lottery: PostgREST returns whatever rows the scan reaches first,
-               so on this 44-table club fourteen tables were invisible to Quick
-               Join at random — and if the ones it missed were the player's own
-               stakes, the sheet reported them as not existing. It also lost the
-               ACTIVE table's row often enough to matter, and without that row
-               `currentTable.variant` is null, which files every candidate under
-               'other' and quietly disables the entire same-game ranking.
-               Ordering by seats free first, then by table id for determinism,
-               and lifting the cap to the lobby's own 200 makes the fetch cover
-               a real club instead of sampling it. */
-            .order('current_players', { ascending: false })
-            .order('id', { ascending: true })
-            .limit(QUICK_JOIN_CANDIDATE_LIMIT)
-        ),
-        withTimeout(fetchFavoriteTableIds(user?.id)).catch(() => null),
-      ]);
-      if (stale()) return;
-      if (res === null) {
-        // Stalled, not empty. "No Open Seats Right Now" would be a lie and a
-        // spinner would be worse: take the same exit as a failed query.
-        setQuickJoin({ open: false, loading: false, rows: [] });
-        masterBus.emit('OPEN_LOBBY_TAB', {});
-        return;
-      }
-      /* A read that FAILED is not an empty club: the catch below reports it
-         and takes the lobby exit instead of "No Open Seats Right Now". */
-      if (res.error) throw res.error;
-      const all = res.data ?? [];
-      /* The table you are AT, read from this same result set rather than from
-         the open tab. TableInstance carries only a stakes label, so the variant -
-         the thing that decides whether another game is "similar" - is not on it.
-         Guessing it from the label is how a PLO player got offered Hold'em. */
-      type CandidateRow = (typeof all)[number];
-      let activeRow: CandidateRow | undefined = activeTableId
-        ? all.find((r) => r.id === activeTableId)
-        : undefined;
-
-      /* THE ACTIVE ROW IS LOAD-BEARING, SO ASK FOR IT DIRECTLY IF IT IS MISSING.
-         Everything below measures candidates AGAINST this row: without its
-         `game_variant` every table falls into the 'other' tier and the entire
-         same-game / same-stakes ranking silently switches itself off. The
-         200-row fetch above will contain it in any ordinary club, but a union
-         hub running more than 200 open tables is exactly the shape this
-         platform has, and "usually present" is not a basis for a ranking.
-         One indexed lookup by primary key, on the rare miss only, and a failure
-         here still degrades to the label parse rather than breaking the sheet. */
-      if (activeTableId && !activeRow) {
-        const one = await withTimeout(
-          supabase
-            .from('tables')
-            .select(
-              'id, name, game_variant, game_type, small_blind, big_blind, max_players, current_players, status'
-            )
-            .eq('id', activeTableId)
-            .maybeSingle()
-        ).catch(() => null);
-        if (stale()) return;
-        if (one?.error) reportError(one.error, 'MultiTablePage.quickJoin_active_row');
-        if (one?.data) activeRow = one.data as CandidateRow;
-      }
-
-      const activeVariant = (activeRow?.game_variant as string | undefined) ?? null;
-      const currentTable = {
-        id: activeTableId,
-        variant: activeVariant,
-        bigBlind:
-          activeRow?.big_blind != null
-            ? Number(activeRow.big_blind)
-            : bigBlindFromStakesLabel(activeStakes, activeVariant),
-      };
-
-      /* A MISSING SEAT CAP IS NOT A FULL TABLE. This read
-         `current_players < (max_players || 0)`, so any row whose `max_players`
-         was null or 0 evaluated `0 < 0` and was dropped as though it were
-         full — a data gap presenting as "no seats". Unknown capacity now keeps
-         the row: the seat is validated on join anyway, and offering a table
-         that turns out to be full is recoverable in one tap, while hiding a
-         table that has seats is the bug being fixed here. */
-      const hasRoom = (r: { current_players?: unknown; max_players?: unknown }) => {
-        const cap = Number(r.max_players);
-        if (!Number.isFinite(cap) || cap <= 0) return true;
-        return (Number(r.current_players) || 0) < cap;
-      };
-
-      const ranked = rankQuickJoinTables(
-        all.filter(hasRoom).map((r) => ({
-          id: r.id as string,
-          name: formatGameTitle(r.name as string) || 'Table',
-          variant: (r.game_variant as string | undefined) ?? null,
-          smallBlind: r.small_blind != null ? Number(r.small_blind) : null,
-          bigBlind: r.big_blind != null ? Number(r.big_blind) : null,
-          players: Number(r.current_players) || 0,
-          maxPlayers: Number(r.max_players) || 0,
-        })),
-        {
-          favoriteTableIds: favIds ?? [],
-          currentTable,
-          // Tables already open in a tab are not an offer to open a tab.
-          excludeIds: Array.from(openIds),
-          limit: 5,
-        }
-      );
-
-      const byId = new Map(all.map((r) => [r.id as string, r]));
-      const rows: QuickJoinRow[] = ranked.map((t) => {
-        const r = byId.get(t.id);
-        return {
-          id: t.id,
-          name: t.name,
-          /* THE SAME TABLE MUST NOT READ TWO WAYS. This interpolated the raw
-             columns, so a table the lobby lists as "0.50/1" appeared here as
-             "0.5/1", and a FIXED LIMIT table -- whose stakes ARE its bet sizes,
-             not its blinds -- was labelled with its blinds and so read as half
-             the game it is. `stakesLabel` is the formatter the lobby already
-             uses (lobbyEntries.ts:19); this is now the same call. The string
-             also travels onto the new tab as `?stakes=`, so a wrong label here
-             became a wrong label on the table itself. */
-          stakes:
-            t.smallBlind != null && t.bigBlind != null
-              ? stakesLabel(
-                  Number(t.smallBlind),
-                  Number(t.bigBlind),
-                  (r?.game_variant as string | undefined) ?? null
-                )
-              : '',
-          players: Number(t.players) || 0,
-          max: Number(t.maxPlayers) || 0,
-          code: gameCode({
-            variant: (r?.game_variant as string | undefined) ?? undefined,
-            isTournament: r?.game_type === 'tournament',
-            maxPlayers: Number(t.maxPlayers) || undefined,
-          }),
-          reason: t.reason,
-          tier: t.tier,
-        };
-      });
-      setQuickJoin((q) => (q.open ? { open: true, loading: false, rows } : q));
-    } catch (err) {
-      if (stale()) return;
-      reportError(err, 'MultiTablePage.quickJoin_read_failed');
-      // Query failed - fall back to the lobby tab rather than a dead sheet.
-      // Both sheet families restore the player's last lobby view.
-      setQuickJoin({ open: false, loading: false, rows: [] });
-      masterBus.emit('OPEN_LOBBY_TAB', {});
-    }
-  }, [tables.length, notifyCapReached, withTimeout, commitHomeClub, user?.id]);
-
   /**
-   * ═══════════════════════════════════════════════════════════════════════════
-   *  THE SPIN SHEET IS LIVE WHILE IT IS OPEN (2026-09-05)
-   * ═══════════════════════════════════════════════════════════════════════════
-   *
-   * A spin board is not a cash table with seats to browse: it is one open board
-   * per stake, and the recycler replaces it the instant it fills. Two of the
-   * three seats are usually already taken when the sheet renders, and the fleet
-   * takes the last one within 90-350 seconds of a human sitting
-   * (TournamentRecurringService). So a snapshot taken when "+" was pressed goes
-   * stale in seconds, and the player taps a board that has already started.
-   *
-   * `tables` and `tournaments` LEFT the supabase_realtime publication by
-   * measurement on 2026-09-19 (scripts/ci/check-realtime-publication.mjs,
-   * KNOWN_UNPUBLISHED), so the listeners below join and never fire. The sheet
-   * therefore re-asks on a short poll for exactly as long as it is on screen
-   * (2026-10-01); the listeners stay for the day either table is published
-   * again and cost nothing until then.
-   *
-   * IT NEVER TOUCHES `loading`. Re-running the loader would set
-   * `{ loading: true, rows: [] }` and flash a spinner over a list the player is
-   * reading, which is worse than the staleness. This re-asks the SAME question
-   * the spin branch already answered and patches the rows in place; a null
-   * answer (the boards vanished, or the read failed) leaves what is on screen
-   * alone rather than emptying the sheet.
+   * "+" OPENS THE GAME LOBBY (Dan 2026-12-24): "WHEN YOU ARE INSIDE A LIVE
+   * GAME, AND HIT THE + BUTTON, IT SHOULD JUST OPEN A NEW TAB DIRECTLY INTO THE
+   * GAME LOBBY, INSTEAD OF SHOWING YOU SIMILAR GAMES". No sheet and no read
+   * stands between the tap and the lobby: every running table stays mounted
+   * behind the new tab, and OPEN_LOBBY_TAB says so when the device is full.
    */
-  useEffect(() => {
-    if (!quickJoin.open) return;
-    if (!spinSheetScope || spinSheetScope.scopeClubIds.length === 0) return;
-
-    let cancelled = false;
-    let debounce: ReturnType<typeof setTimeout> | null = null;
-
-    const refresh = () => {
-      if (cancelled) return;
-      const openIds = new Set(tablesRef.current.map((t) => t.id));
-      void quickJoinSpinRows(spinSheetScope.scopeClubIds, spinSheetScope.activeTableId, openIds)
-        .then((rows) => {
-          if (cancelled || !rows) return;
-          setQuickJoin((q) => (q.open ? { ...q, loading: false, rows } : q));
-        })
-        .catch(() => {
-          /* the sheet keeps what it has - see the note above */
-        });
-    };
-
-    /* One burst per change storm. A board filling writes both the tournament
-       row and its table row, and the recycler opens the replacement in the
-       same breath: without this the sheet would re-query three times for one
-       event. */
-    const schedule = () => {
-      if (debounce) clearTimeout(debounce);
-      debounce = setTimeout(refresh, 700);
-    };
-
-    /* EVERY LISTENER CARRIES ITS CLUB (tests/no-unfiltered-realtime-firehose).
-       `tables` and `tournaments` are two of the loudest feeds in the database -
-       unfiltered listeners on them were roughly 80% of 86 million realtime
-       messages in one billing cycle - and this effect is mounted for every
-       player who presses "+". One listener per scope club, which is the same
-       shape ClubHomePage uses, keeps it to the boards this sheet can offer. */
-    let hasSubscribedOnce = false;
-    const instanceSuffix = Math.random().toString(36).slice(2, 9);
-    let channel = supabase.channel(
-      `quick-join-spins-${spinSheetScope.scopeClubIds.join('-')}-${instanceSuffix}`
-    );
-    for (const clubId of spinSheetScope.scopeClubIds) {
-      channel = channel
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'tournaments', filter: `club_id=eq.${clubId}` },
-          schedule
-        )
-        .on(
-          'postgres_changes',
-          /* '*', not 'UPDATE'. The recycler opens a replacement board by
-             INSERTing the tournament row and then its table row; on UPDATE-only
-             the tournament INSERT woke the refresh, the table row did not exist
-             yet, quickJoinSpinRows dropped the board for having no table, and
-             nothing ever re-triggered. */
-          { event: '*', schema: 'public', table: 'tables', filter: `club_id=eq.${clubId}` },
-          schedule
-        );
+  const handleAddTable = useCallback(() => {
+    if (!homeClubIdRef.current) {
+      /* Pressed before the club lookup landed. The entry club is usually known
+         already; the lobby tab renders from this state as soon as it is set. */
+      const known = tablesRef.current
+        .map((t) => clubLookupCacheRef.current.get(t.id))
+        .find(Boolean);
+      void commitHomeClub(known ?? null);
     }
-    channel.subscribe((status: string) => {
-      if (status === 'SUBSCRIBED') {
-        if (hasSubscribedOnce) schedule();
-        hasSubscribedOnce = true;
-      }
-    });
-    const pollId = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void refresh();
-    }, QUICK_JOIN_SPIN_POLL_MS);
-    const handleVisibilityChange = () => {
-      if (!cancelled && typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        void refresh();
-      }
-    };
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibilityChange);
-    }
-
-    return () => {
-      cancelled = true;
-      if (debounce) clearTimeout(debounce);
-      clearInterval(pollId);
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
-      }
-      void supabase.removeChannel(channel);
-    };
-  }, [quickJoin.open, spinSheetScope]);
-
-  const handleQuickJoinPick = useCallback(
-    (row: QuickJoinRow) => {
-      closeQuickJoin();
-      navigate(
-        `/table/${row.id}?name=${encodeURIComponent(row.name)}` +
-          `&stakes=${encodeURIComponent(row.stakes)}` +
-          (row.code ? `&code=${encodeURIComponent(row.code)}` : '')
-      );
-    },
-    [closeQuickJoin, navigate]
-  );
-
-  const handleQuickJoinLobby = useCallback(() => {
-    // Generic lobby navigation restores the page and view the player last used.
-    closeQuickJoin();
-    masterBus.emit('OPEN_LOBBY_TAB', {});
-  }, [closeQuickJoin]);
+    masterBus.emit('OPEN_LOBBY_TAB', { requestedBy: user?.id });
+  }, [commitHomeClub, user?.id]);
 
   // ─── Update table info (called by child TablePage instances) ─────────
   // P1-2 FIX: bail out when nothing actually changed so setTables returns the
@@ -5029,27 +4440,6 @@ export default function MultiTablePage() {
       return true;
     },
     [notifyCapReached]
-  );
-
-  /**
-   * JOIN on a tournament row of the Quick Join sheet (Dan 2026-10-04).
-   *
-   * It opens that tournament's own lobby page in a tab of this strip, which is
-   * where Register, its Sign Up card, the wallet check, late registration and
-   * the seat-first rules already live. Nothing is registered and no chips move
-   * from here: the sheet is a shortcut to the door, not a second door. This is
-   * the same contract a cash row has, whose JOIN opens the table and leaves
-   * the buy-in to the table.
-   *
-   * At the table cap `openTournamentTab` has already said so out loud, and the
-   * sheet closes either way so the toast is not hidden behind it.
-   */
-  const handleQuickJoinTournamentPick = useCallback(
-    (tournamentId: string) => {
-      closeQuickJoin();
-      openTournamentTab({ tournamentId, search: '' });
-    },
-    [closeQuickJoin, openTournamentTab]
   );
 
   /**
@@ -5550,7 +4940,7 @@ export default function MultiTablePage() {
             {selectedClub ? (
               /* The request's nonce is in the key so a lobby tab that is
                  already mounted REOPENS on the tournament list every time
-                 Browse Full Lobby asks for it from a tournament table. The
+                 a named list is asked for. The
                  list itself is one-shot: the page reports it applied and the
                  stamp is cleared, the key unchanged. */
               <ClubHomePage
@@ -5612,10 +5002,10 @@ export default function MultiTablePage() {
     // another route these shortcuts must not hijack Tab/1-4 from that page.
     if (hidden) return;
     /* Audit 2026-08-25: these shortcuts also fired THROUGH the page's own
-       modal sheets. With Quick Join open, pressing 2 switched the table behind
+       modal sheets. With the session sheet open, pressing 2 switched the table behind
        it and Tab cycled tabs the player could not see — a dialog whose backdrop
        stops the mouse and not the keyboard. */
-    if (quickJoin.open || showSessionAgg) return;
+    if (showSessionAgg) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return;
       // P1-5 FIX: never hijack keystrokes while the user is typing in an input,
@@ -5640,11 +5030,7 @@ export default function MultiTablePage() {
       // An open modal dialog (Buy-In, Cashier, Settings, Hand Detail, 2FA, etc.)
       // owns all keyboard traversal and shortcuts; never reorder or switch tables behind it.
       const modalOpen = () =>
-        Boolean(
-          quickJoin.open ||
-          showSessionAgg ||
-          document.querySelector('[aria-modal="true"], dialog[open]')
-        );
+        Boolean(showSessionAgg || document.querySelector('[aria-modal="true"], dialog[open]'));
       const lightningKey = lightningShortcut(e, readLightningPrefs().shortcutModifier);
       if (
         lightningKey === 'nextUrgent' ||
@@ -5687,7 +5073,7 @@ export default function MultiTablePage() {
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      // An open modal dialog (Buy-In, Cashier, Settings, Hand Detail, Quick Join, Session) owns
+      // An open modal dialog (Buy-In, Cashier, Settings, Hand Detail, Session) owns
       // Tab focus traversal and number keys; never switch tables behind it.
       if (document.querySelector('[aria-modal="true"]') || modalOpen()) return;
       // Number keys 1..MAX_TABLES to switch tables. Derived from the constant
@@ -5755,18 +5141,14 @@ export default function MultiTablePage() {
       window.removeEventListener('keydown', handleKeyDown);
       hubKeysRef.current = null;
     };
-  }, [tables.length, hidden, handleReorder, handleTabSelect, quickJoin.open, showSessionAgg]);
+  }, [tables.length, hidden, handleReorder, handleTabSelect, showSessionAgg]);
 
   // Opt-in desktop Mouse Side Buttons (Back = 3, Forward = 4) switch open tables
   // cleanly without triggering browser Back/Forward navigation away from live tables.
   useEffect(() => {
     if (hidden || tables.length <= 1 || !desktopPrefs.mouseSideButtonSwitch) return;
     const hasBlockingOverlay = () =>
-      Boolean(
-        quickJoin.open ||
-        showSessionAgg ||
-        document.querySelector('[aria-modal="true"], dialog[open]')
-      );
+      Boolean(showSessionAgg || document.querySelector('[aria-modal="true"], dialog[open]'));
     const onMouseSideDown = (e: MouseEvent) => {
       if (e.button !== 3 && e.button !== 4) return;
       if (hasBlockingOverlay()) return;
@@ -5804,14 +5186,7 @@ export default function MultiTablePage() {
       window.removeEventListener('mouseup', onMouseSideSuppress, true);
       window.removeEventListener('auxclick', onMouseSideSuppress, true);
     };
-  }, [
-    hidden,
-    tables.length,
-    desktopPrefs.mouseSideButtonSwitch,
-    quickJoin.open,
-    showSessionAgg,
-    handleTabSelect,
-  ]);
+  }, [hidden, tables.length, desktopPrefs.mouseSideButtonSwitch, showSessionAgg, handleTabSelect]);
 
   // ─── Swipe Gesture Handling ──────────────────────────────────────────
   /* Typed on the shape both React's synthetic TouchEvent and the native one
@@ -6770,7 +6145,7 @@ export default function MultiTablePage() {
         {showSessionAgg && sessionAgg && (
           <>
             <div
-              className="multi-table-page__quickjoin-backdrop"
+              className="multi-table-page__sheet-backdrop"
               onClick={() => setShowSessionAgg(false)}
             />
             {/* ON THE MASTER (#ClubArenaConsole, 2026-09-14). A ledger IS a
@@ -6838,113 +6213,6 @@ export default function MultiTablePage() {
                     {sessionAgg.net.toLocaleString('en-US')}
                   </span>
                 </div>
-              </SpadeConsole>
-            </div>
-          </>
-        )}
-
-        {/* Batch 3: quick-join sheet (anchored under the tab bar) */}
-        {quickJoin.open && (
-          <>
-            <div className="multi-table-page__quickjoin-backdrop" onClick={closeQuickJoin} />
-            {/* ON THE MASTER (#ClubArenaConsole, 2026-09-14). A sheet of games
-                is a card, so it is framed: the club head, rows on the black
-                glass with an engraved rule between them, and the one way on
-                ("Browse Full Lobby") as a lit word rather than a dashed box.
-                The rows keep their own hit target - they are what a player
-                taps - but the drawn rim, the white-wash ground and the blue
-                gradient CTA are gone.
-
-                AND THE NAME ELLIPSISES AGAIN. `__quickjoin-name` set
-                `text-overflow: ellipsis` on a `display: flex` box, where it
-                does nothing: the longest table name was hard-clipped mid-word
-                and the reason tag beside it was cut in half (measured in the
-                393px render, 2026-09-14). The text is its own span now, which
-                is the box the ellipsis can apply to, and the tag keeps its
-                width as its comment always said it should. */}
-            <div
-              className="multi-table-page__quickjoin"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Quick Join"
-            >
-              {/* THE PILL SLOT IS PAINTED, SO IT IS NEVER LEFT EMPTY. The
-                  master's header well carries a chrome capsule whether or not
-                  anything is printed into it, and an empty one reads as a
-                  control that failed to load - the same defect "two actions or
-                  none" describes on the foot. It says how many seats the sheet
-                  actually found, which is the one figure a player wants before
-                  they read a single row. */}
-              <SpadeConsole
-                onClose={closeQuickJoin}
-                as="div"
-                eyebrow={quickJoin.tournamentLobby ? 'Open Tournaments' : 'Open Seats'}
-                title="Quick Join"
-                crest="club"
-                pill={
-                  quickJoin.loading
-                    ? 'Looking'
-                    : quickJoin.rows.length === 0
-                      ? 'None'
-                      : `${quickJoin.rows.length} Open`
-                }
-                pillInk={!quickJoin.loading && quickJoin.rows.length === 0 ? 'muted' : 'blue'}
-                foot="foot"
-              >
-                {quickJoin.loading ? (
-                  <div className="multi-table-page__quickjoin-empty sc-copy sc-copy--center">
-                    {quickJoin.tournamentLobby ? 'Finding Tournaments…' : 'Finding Games…'}
-                  </div>
-                ) : quickJoin.rows.length === 0 ? (
-                  <div className="multi-table-page__quickjoin-empty sc-copy sc-copy--center">
-                    {quickJoin.tournamentLobby
-                      ? 'No Open Tournaments Right Now'
-                      : 'No Open Seats Right Now'}
-                  </div>
-                ) : (
-                  quickJoin.rows.map((row) => (
-                    <button
-                      key={row.id}
-                      type="button"
-                      className="multi-table-page__quickjoin-row"
-                      onClick={() =>
-                        row.tournamentId
-                          ? handleQuickJoinTournamentPick(row.tournamentId)
-                          : handleQuickJoinPick(row)
-                      }
-                    >
-                      <span className="multi-table-page__quickjoin-name">
-                        <span className="multi-table-page__quickjoin-label sc-ink--silver">
-                          {row.name}
-                        </span>
-                        {row.reason && (
-                          <span
-                            className={`multi-table-page__quickjoin-tag${
-                              row.tier === 'favorite'
-                                ? ' multi-table-page__quickjoin-tag--fav sc-ink--gold'
-                                : ' sc-ink--blue'
-                            }`}
-                          >
-                            {row.reason}
-                          </span>
-                        )}
-                      </span>
-                      <span className="multi-table-page__quickjoin-meta sc-ink--muted">
-                        {row.code && <span>{row.code}</span>}
-                        {row.stakes && <span>{row.stakes}</span>}
-                        <span>{row.seats ?? `${row.players}/${row.max}`}</span>
-                      </span>
-                      <span className="multi-table-page__quickjoin-cta sc-ink--blue">Join</span>
-                    </button>
-                  ))
-                )}
-                <button
-                  type="button"
-                  className="multi-table-page__way-out sc-ink--blue"
-                  onClick={handleQuickJoinLobby}
-                >
-                  Browse Full Lobby
-                </button>
               </SpadeConsole>
             </div>
           </>

@@ -1095,10 +1095,6 @@ test.describe('the mobile lobby chrome on production', () => {
     for (let i = 0; i < ids.length; i++) {
       if (i === 1) {
         await actionBar.getByRole('button', { name: 'Open Another Table', exact: true }).click();
-        await page
-          .getByRole('dialog', { name: 'Quick Join', exact: true })
-          .getByRole('button', { name: 'Browse Full Lobby', exact: true })
-          .click();
       } else if (i > 1) {
         await actionBar.locator('[data-tabid^="lobby:"]').click();
       }
@@ -1352,17 +1348,13 @@ test.describe('the mobile lobby chrome on production', () => {
       await cash.getByRole('button', { name: /^Details:/ }).click();
       const panel = page.getByRole('dialog').filter({ has: page.locator('.arena-game-card') });
       await expect(panel).toHaveCount(1);
-      // View is observation. Never press Join, a seat, a registration control,
-      // or a quick-join game tile anywhere in this journey.
+      // View is observation. Never press Join, a seat, or a registration control
+      // anywhere in this journey.
       await pressCashSpectatorAction(page, panel, cashId, testInfo);
       await expect(page).toHaveURL(/\/table\/[0-9a-f-]{36}(?:[?#]|$)/i, { timeout: 20_000 });
       const actionBar = page.locator('.table-tab-bar:visible').first();
       await expect(actionBar).toBeVisible({ timeout: 20_000 });
       await actionBar.getByRole('button', { name: 'Open Another Table', exact: true }).click();
-      await page
-        .getByRole('dialog', { name: 'Quick Join', exact: true })
-        .getByRole('button', { name: 'Browse Full Lobby', exact: true })
-        .click();
       const lobby = page.locator('.multi-table-page__lobby-tab .club-home:visible');
       await expect(lobby).toBeVisible({ timeout: 30_000 });
       await openLobbyGameSection(lobby, 'MTT');
