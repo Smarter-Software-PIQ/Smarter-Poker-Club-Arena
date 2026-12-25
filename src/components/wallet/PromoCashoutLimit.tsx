@@ -10,6 +10,7 @@ import {
 } from '../../services/PromoPlayThroughService';
 import { formatWalletChips } from '../../utils/format';
 import { reportError } from '../../utils/errorReporter';
+import './PromoPlayThroughProgress.css';
 
 export function PromoCashoutLimit({ clubId }: { clubId: string | null | undefined }) {
   const [timeline, setTimeline] = useState<PlayerCashoutTimeline | null>(null);

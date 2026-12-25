@@ -7,6 +7,7 @@ import type {
   PromoWhoDeposits,
 } from '../../services/PromoOperatorAnalyticsService';
 import { formatWalletChips } from '../../utils/format';
+import './OperatorPromoHealthCard.css';
 
 const players = (n: number) => `${n} ${n === 1 ? 'Player' : 'Players'}`;
 
