@@ -1903,7 +1903,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // Added 2026-12-24: the engine tests that read files outside server/, in
       // place of the shards when nothing under server/ changed
       // (tests/a-database-change-runs-the-engine-tests-that-read-it.law.test.ts).
-      server_repository_readers: 'f4da1917ff4172d94979cfb5525d068869bdda9e0740dff6e434ec1bdcf94a6f',
+      // Moved 2026-12-25: the drivers' TMPDIR, and the two native qualifications alone first.
+      server_repository_readers: 'cb6959b6aa13c9e8ef449dff719084ca8fb4f0c4fcbed055ae060262886fc4c7',
       // Added 2026-11-19: builds native qualification image when its inputs change.
       native_qualification_image:
         'bfa42b6b249314ab3191e5a4c8b5bc09ed3da27edbfdd25cf0669bc71a453c9a',
