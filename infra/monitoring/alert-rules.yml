@@ -3531,6 +3531,30 @@ groups:
             migration that names both. Do not roll the client back alone.
           runbook: 'docs/runbooks/client-errors.md'
 
+      # ONE PLAYER SHUT OUT IS ENOUGH (2026-12-24). A page that cannot read a
+      # wheel receipt keeps the spin and sends it again on every visit, so
+      # that player cannot spin until it is fixed. One was for four days, and
+      # ClientErrorSpike above needs ten.
+      - alert: WheelReceiptUnreadable
+        expr: |
+          poker_wheel_receipt_unread_users_60m >= 1
+        for: 0m
+        labels:
+          severity: warning
+          component: client
+        annotations:
+          summary: "{{ $value }} players' Diamond Spins pages could not read a wheel receipt in the last hour, and those players may not be able to spin"
+          description: |
+            The server answered a spin, or a past spin in the history, and the
+            page refused it. Find who with SELECT received_at, user_id, source,
+            app_version, message FROM public.client_error_events WHERE code =
+            'WheelReceiptUnverified' ORDER BY received_at DESC LIMIT 20; pass
+            that player's newest wheel_spins receipts through
+            parseWheelSpinReceipt (src/services/DiamondWheelService.ts) to see
+            which one is refused, and fix the rule that refuses it. Money is
+            already settled at the server.
+          runbook: 'docs/runbooks/client-errors.md'
+
   # ═══════════════════════════════════════════════════════════════════════
   # HORSE BRAIN PHASE 15: OUT-OF-DOMAIN AND SILENCE ALARMS (2026-10-16)
   # ═══════════════════════════════════════════════════════════════════════

@@ -935,6 +935,12 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "monitoring_pipeline"
     },
+    "WheelReceiptUnreadable": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": ["src/services/DiamondWheelService.ts", "infra/monitoring/alert-rules.yml"],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "client_errors"
+    },
     "WorldHubUnreachableFromMonitoring": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
