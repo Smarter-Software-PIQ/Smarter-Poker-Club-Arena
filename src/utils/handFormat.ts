@@ -28,6 +28,8 @@
  * 0 — which is why the copies that used it never printed "NaN" and the one
  * that reached for `Math.abs(n) >= 1` first did.
  */
+import { formatBigBlinds } from './format';
+
 export function money(n: number | null | undefined, dp = 2): string {
   const v = Number(n);
   return (Number.isFinite(v) ? v : 0).toLocaleString('en-US', {
@@ -40,6 +42,16 @@ export function money(n: number | null | undefined, dp = 2): string {
 export function moneyForHand(hand: { arenaAsset?: 'chips' | 'diamonds' } | null | undefined) {
   const precision = hand?.arenaAsset === 'diamonds' ? 0 : 2;
   return (amount: number | null | undefined) => money(amount, precision);
+}
+
+/** The same figure in big blinds when that is what is showing, chips when no blind is known. */
+export function moneyOrBB(
+  hand: { arenaAsset?: 'chips' | 'diamonds'; bigBlind?: number | null } | null | undefined,
+  showBB: boolean
+) {
+  const chips = moneyForHand(hand);
+  return (amount: number | null | undefined) =>
+    (showBB ? formatBigBlinds(amount, hand?.bigBlind) : null) ?? chips(amount);
 }
 
 /** Only recorded pot slices receive amounts; legacy absence stays unknown. */

@@ -89,6 +89,10 @@ const DB_COLUMN_DEFAULTS = {
   show_avatars: true,
   show_badges: false,
   show_stack_in_bb: false,
+  // 2026-12-25: NOT NULL DEFAULT false / true
+  // (20261225162931_tournaments_keep_their_own_bb_choice_and_the_switch_asks_fir).
+  show_stack_in_bb_tournament: false,
+  confirm_bb_switch: true,
   skip_animations: false,
   text_message: true,
   use_alias: false,
