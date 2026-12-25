@@ -534,23 +534,13 @@ jobs:
       # every lockfile entry must come from https://registry.npmjs.org with a
       # sha512 hash or from inside this repository; and a pull request that
       # touches a path in .github/CODEOWNERS must carry a filled
-      # "Security review:" section in its body. Exit 2 means "could not tell"
+      # "Security review:" section in its body (the last step of this job). Exit 2 means "could not tell"
       # and fails the step like a violation (CLAUDE.md 10.86).
       - name: Every action is pinned to a commit SHA and every lockfile entry is sound
         run: |
           node scripts/ci/check-actions-pinned.mjs
           node scripts/ci/check-lockfile-integrity.mjs
           node --test tests/operations/supply-chain-and-sensitive-paths.test.mjs
-
-      - name: sensitive-paths-reviewed
-        if: github.event_name == 'pull_request'
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/ci/check-sensitive-paths-reviewed.mjs
 
       - name: Agent policy integrity and delivery scenarios
         run: |
@@ -1439,6 +1429,23 @@ jobs:
             echo "column, add the migration + regenerate the manifest, or allowlist it." >> $GITHUB_STEP_SUMMARY
             exit 1
           fi
+
+      # LAST ON PURPOSE (2026-12-25). It was the third step: a missing
+      # "Security review:" section ended this job, and with it the run, about
+      # eighty seconds in, before its author could have read anything. It cost
+      # a whole run each time. The Ownership map check now says so within
+      # seconds of the description being opened or edited, and this required
+      # step re-reads the live description here, minutes later, after every
+      # code check has given its answer.
+      - name: sensitive-paths-reviewed
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/check-sensitive-paths-reviewed.mjs
 
   # ─────────────────────────────────────────────────────────────────────────────
   # STEP 2: Full production build + bundle metrics (depends on typecheck)

@@ -1095,7 +1095,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
           'node scripts/ci/check-lockfile-integrity.mjs\n' +
           'node --test tests/operations/supply-chain-and-sensitive-paths.test.mjs\n',
       });
-      expect(steps[at + 1]).toStrictEqual({
+      // Moved 2026-12-25: the description is judged last, after the code checks.
+      expect(steps[steps.length - 1]).toStrictEqual({
         name: 'sensitive-paths-reviewed',
         if: "github.event_name == 'pull_request'",
         env: {
@@ -1107,7 +1108,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
         },
         run: 'node scripts/ci/check-sensitive-paths-reviewed.mjs',
       });
-      steps.splice(at, 2);
+      steps.pop();
+      steps.splice(at, 1);
     }
     {
       // 2026-12-24: the browser jobs keep the Android SDK from 40 GiB free (it
