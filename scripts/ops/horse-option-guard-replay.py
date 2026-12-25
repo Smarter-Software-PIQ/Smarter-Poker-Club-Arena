@@ -240,7 +240,14 @@ def mkjob(ext, out, only=None, variants=None, tournaments_only=False, records=No
         rec = (records or {}).get(h['handId']) or {}
         for n in ns:
             d = rec.get((n['ord'] - 1, n['seat']))
-            if d: n['record'] = {k: d[k] for k in ('a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op', 'el', 'rs') if k in d}
+            if d: n['record'] = {k: d[k] for k in ('a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op', 'tc', 'el', 'rs') if k in d}
+            # THE TOURNAMENT CONTEXT BLOCK IS STORED ONCE A HAND (tc40, 2026-12-25): a decision whose `tc` carries `r`
+            # read the block of the decision of the same hand whose ordinal `o` is r; the node gets the block itself.
+            tc = d.get('tc') if d else None
+            if isinstance(tc, dict) and 'k' not in tc and isinstance(tc.get('r'), int):
+                src = next((x for x in rec.values() if x.get('o') == tc['r'] and isinstance(x.get('tc'), dict) and isinstance(x['tc'].get('k'), dict)), None)
+                rest = {k: v for k, v in tc.items() if k != 'r'}
+                n['record']['tc'] = dict(rest, k=src['tc']['k']) if src else dict(rest, x=1)
         if ns: hands.append({'hand': h, 'nodes': ns}); nodes += len(ns)
     json.dump({'hands': hands}, open(out, 'w'))
     withrec = sum(1 for x in hands for n in x['nodes'] if 'record' in n)
@@ -469,8 +476,26 @@ def history_meta(replay_dir):
 
 
 TOURNAMENT_CONTEXT_SAYS = ("the live decision read the payout curve, the field's stacks, each seat's feed stack, the average stack and the "
-                           "next blind level; the stored stage keeps none of them and no record does, so a replayed tournament decision "
-                           "is priced without them (the single-table formats carry the gap; recording them is owed)")
+                           "next blind level; the stored stage keeps none of them, so a replayed tournament decision whose record "
+                           "carries no tournament context (`tc`, engines from the release after 2026-12-25) is priced without them")
+
+
+def tournament_context_counts(rows):
+    """-> {state: nodes} over the tournament rows of a replay: how each got its tournament context (the replay line's
+    `tournamentContext`: recorded | recorded_inexact | block_missing | none_recorded | no_record; a replay from before
+    the field prints none, counted 'not_stated')."""
+    c = collections.Counter()
+    for r in rows: c[r.get('tournamentContext') or 'not_stated'] += 1
+    return dict(c)
+
+
+def tournament_context_line(counts):
+    tot = sum(counts.values())
+    if not tot: return None
+    rec = counts.get('recorded', 0)
+    rest = '; '.join(f"{k.replace('_', ' ')} {v}" for k, v in sorted(counts.items()) if k != 'recorded')
+    return (f"{rec} of {tot} tournament decisions were replayed on the context their record carries (tc), every input exact"
+            + (f"; the others: {rest}" if rest else ''))
 
 
 def platform_rows_says(state):
@@ -992,7 +1017,11 @@ def value(a):
     # says which input no replay holds (docs/horse-root-causes.d/a-replayed-tournament-decision-has-no-payout-curve-or-field-stacks.md).
     TRN = sorted(c for c in SC['scope'] if game_of_cell(c).endswith(' trn'))
     res['tournament_context'] = TOURNAMENT_CONTEXT_SAYS if TRN else None
-    if TRN: lines.append(f"  TOURNAMENT CONTEXT ({len(TRN)} tournament cells in the option's scope): {TOURNAMENT_CONTEXT_SAYS}")
+    TCC = tournament_context_counts([r for r in JR if game(r).endswith(' trn')]) if TRN else {}
+    res['tournament_context_records'] = TCC or None
+    if TRN:
+        lines.append(f"  TOURNAMENT CONTEXT ({len(TRN)} tournament cells in the option's scope): {TOURNAMENT_CONTEXT_SAYS}")
+        if tournament_context_line(TCC): lines.append(f"    {tournament_context_line(TCC)}")
     if SC.get('own_vpip_prefield'):
         pf = SC['own_vpip_prefield']
         lines.append(f"  WINDOW STARTS BEFORE THE RECORD FIELD: {pf['nodes']} floored decisions of {len(pf['builds'])} engine build(s) "
@@ -1232,6 +1261,32 @@ def selftest():
     # a Hold'em replay without the solver open-node store is never judged; a PLO one needs none
     assert solver_store_missing([{'meta': {'solverStore': 'none'}}], {'nlh', 'plo4'}) and solver_store_missing([{'meta': {}}], {'nlh'})
     assert solver_store_missing([{'meta': {'solverStore': 'loaded'}}], {'nlh'}) and not solver_store_missing([{'meta': {'solverStore': 'loaded', 'pushFoldCharts': 'loaded'}}], {'nlh'}) and not solver_store_missing([{'meta': {}}], {'plo4'})
+    # THE TOURNAMENT CONTEXT (tc40, 2026-12-25): the job gives each node the block its record points to, and the valuation
+    # counts how the tournament decisions got their context
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        ext = os.path.join(td, 'people.jsonl.gz'); rec = os.path.join(td, 'records.jsonl.gz'); job = os.path.join(td, 'job.json')
+        pn = {'status': 'captured'}
+        acts = [{'seat': s, 'stage': 'preflop', 'ord': o, 'origin': 'horse_policy', 'publicNode': pn, 'userId': f'u{s}'} for o, s in ((1, 1), (2, 2), (3, 3))]
+        with gzip.open(ext, 'wt') as f:
+            f.write(json.dumps({'handId': 'h1', 'variant': 'plo4', 'tournamentId': 't1', 'actions': acts,
+                                'horseHoleCards': {'u1': ['As', 'Kd', '7c', '2h'], 'u2': ['Qs', 'Jd', '9c', '3h'], 'u3': ['Ts', '8d', '6c', '4h']}}) + '\n')
+        with gzip.open(rec, 'wt') as f:
+            f.write(json.dumps({'h': 'h1', 'd': [{'o': 0, 's': 1, 'a': 'fold', 'tc': {'v': 1, 'f': 'spin', 'k': {'pl': 3, 'sk': [600, 500, 400], 'pc': [100]}, 'h': {'ag': 10}}},
+                                               {'o': 1, 's': 2, 'a': 'call', 'tc': {'v': 1, 'f': 'spin', 'r': 0, 'h': {'ag': 900}}},
+                                               {'o': 2, 's': 3, 'a': 'check', 'tc': {'v': 1, 'f': 'spin', 'r': 7}}]}) + '\n')
+        import io, contextlib
+        with contextlib.redirect_stdout(io.StringIO()): mkjob(ext, job, records=load_records(rec))
+        ns = json.load(open(job))['hands'][0]['nodes']
+        assert ns[0]['record']['tc']['k']['sk'] == [600, 500, 400], ns[0]
+        # a reference gets the block of the decision it names and keeps its own decision part
+        assert ns[1]['record']['tc'] == {'v': 1, 'f': 'spin', 'h': {'ag': 900}, 'k': {'pl': 3, 'sk': [600, 500, 400], 'pc': [100]}}, ns[1]
+        # a reference that names no decision of the hand is a block left out, never another hand's
+        assert ns[2]['record']['tc'] == {'v': 1, 'f': 'spin', 'x': 1}, ns[2]
+    tcc = tournament_context_counts([{'tournamentContext': 'recorded'}, {'tournamentContext': 'recorded'}, {'tournamentContext': 'none_recorded'}, {}])
+    assert tcc == {'recorded': 2, 'none_recorded': 1, 'not_stated': 1}, tcc
+    assert tournament_context_line(tcc).startswith('2 of 4 tournament decisions were replayed on the context their record carries (tc)') and 'none recorded 1' in tournament_context_line(tcc)
+    assert tournament_context_line({}) is None
     print('selftest ok')
 
 
