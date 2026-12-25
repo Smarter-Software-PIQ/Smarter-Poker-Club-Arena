@@ -32,8 +32,8 @@
 
 | Function Signature                                                          | Pre-Image MD5                      | Post-Image MD5                     | `SECURITY DEFINER` |
 | --------------------------------------------------------------------------- | ---------------------------------- | ---------------------------------- | ------------------ |
-| `public.fn_cash_capture_hand_manifest(uuid,bigint,jsonb,text,uuid)`         | `762527d29ffb4de1b4f6b375c61018f5` | `e9c333c8c450cba0d0cab3dcee9d2fa5` | `true`             |
-| `smarter_private.original_inventory_proof_sources_match()`                  | `42c261945f2b137a285ff3cfd57894ab` | `1f635cd87ec1fb81303309e41d84d41f` | `false`            |
+| `public.fn_cash_capture_hand_manifest(uuid,bigint,jsonb,text,uuid)`         | `762527d29ffb4de1b4f6b375c61018f5` | `e20fd0c2bab9d2867c4e9505089a8b56` | `true`             |
+| `smarter_private.original_inventory_proof_sources_match()`                  | `42c261945f2b137a285ff3cfd57894ab` | `0d4e1c0c2fdbc107a35bff8dcdbe3879` | `false`            |
 | `smarter_private.reliability_owner_money_summary(timestamp with time zone)` | `f82fda71dcc81d5a28e697a4059ab897` | `d09515a765b54f2ddc3df51bdccfa34d` | `false`            |
 | `public.trg_capture_satellite_economics_on_start()`                         | `9a39bb425387ade0232c76f78267d598` | `2f4ee3c11a63b27665c9fe4a0204bc29` | `true`             |
 | `public.fn_apply_prize_guarantee(uuid,text)`                                | `e4af2ae76eff01e45cb80729e2e3ac46` | `74a00d8543096a8237be11275148796c` | `true`             |
