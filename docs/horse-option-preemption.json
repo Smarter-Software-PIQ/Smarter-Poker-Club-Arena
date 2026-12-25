@@ -157,6 +157,7 @@
             "omaha_bet_read_lifetime_changed",
             "omaha_people_tables_per_player_changed",
             "omaha_facing_bet_tables_per_player_changed",
+            "opponent_every_seat_reference_changed",
             "opponent_memory_every_hand_changed",
             "omaha_bettor_record_changed"
           ],
@@ -164,6 +165,7 @@
             "omahaBetReadIsLifetime",
             "omahaPeopleTablesArePerPlayer",
             "omahaFacingBetTablesArePerPlayer",
+            "opponentRaiseReferenceCountsEverySeat",
             "opponentMemoryCountsEveryHand",
             "omahaBettorRecordCoversRaisesAndEveryHand"
           ]
