@@ -4,6 +4,7 @@
 -- remote branch, so it cannot collide with another agent's in-flight work.
 --
 -- @replaces-md5: public.fn_club_promo_offer_tap(uuid,text)=c6e1933d5689f63a7cbbfd58495b4c23
+-- @live-proof: pg_get_functiondef('public.fn_club_promo_offer_tap(uuid,text)'::regprocedure) LIKE '%micro_task%'
 --
 -- MICRO TASK TAPS ARE COUNTED (2026-12-25).
 -- The Promotions page has sent 'micro_task' for every opened Micro Task since the
@@ -43,6 +44,8 @@ BEGIN
   END IF;
 END
 $function$;
+REVOKE ALL ON FUNCTION public.fn_club_promo_offer_tap(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_club_promo_offer_tap(uuid, text) TO authenticated, service_role;
 
 -- @probe-for: public.fn_club_promo_offer_tap
 DO $probe$
