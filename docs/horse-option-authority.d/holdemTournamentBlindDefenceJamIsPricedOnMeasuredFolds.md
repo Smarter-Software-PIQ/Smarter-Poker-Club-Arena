@@ -73,4 +73,4 @@ Runs 2026-12-11 12:18-12:22 PM Chicago from the build `d2d2ba7110a6`, each once.
 
 ## Off Status
 
-- Off status: dead. Its one grade failed five bars and read worse than holdemTournamentBlindDefenceIsRobustlyPriced in the same run.
+- Off status: dead. Its one grade failed five bars and read worse than holdemTournamentBlindDefenceIsRobustlyPriced in the same run. Read the pooled priors; a successor reads the people table under a new name.

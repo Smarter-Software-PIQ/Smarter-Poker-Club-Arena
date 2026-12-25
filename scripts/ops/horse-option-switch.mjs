@@ -90,6 +90,7 @@ import {
   MEASURED_TABLES_FILE,
   allMeasuredTables,
   declaredMeasuredTables,
+  measuredTablesOfOption,
   parseMeasuredTables,
   staleTablesOfOption,
 } from './horse-measured-tables-lib.mjs';
@@ -393,6 +394,53 @@ export function resolveRefutedPooling(option, { readFile }) {
   }
 }
 
+/**
+ * check 11f: the tables this option prices on that are fitted on Horse and people rows together and that the data
+ * refute against people (docs/horse-fitted-shades.json populationPoolings.refuted; law F of
+ * aFittedShadeDeclaresWhatItPools). An option reads a table when the refutation names it OR when a measured-table
+ * record (the frozen registry or any option declaration) lists it: a reader the refutation forgot is still held.
+ * { rows: [{ table, what, found, closes, accepted }] } with `accepted` the recorded reason an option is on over the
+ * refutation (null: none), or { unreadable } when a record could not be read.
+ */
+export function resolveRefutedPopulations(option, { readFile, listDeclared }) {
+  try {
+    const refuted = JSON.parse(readFile('docs/horse-fitted-shades.json')).populationPoolings
+      ?.refuted;
+    if (!refuted || typeof refuted !== 'object') throw new Error('no populationPoolings.refuted');
+    const read = new Set(
+      measuredTablesOfOption(
+        option,
+        allMeasuredTables(
+          parseMeasuredTables(readFile(MEASURED_TABLES_FILE)),
+          declaredMeasuredTables(listDeclared())
+        )
+      ).map((x) => x.table)
+    );
+    return {
+      rows: Object.entries(refuted).flatMap(([table, r]) => {
+        if (!Array.isArray(r.options) || !Array.isArray(r.pools) || r.pools.length === 0)
+          throw new Error(`${table}: the refutation names no options or no pools`);
+        if (!r.options.includes(option) && !read.has(table)) return [];
+        const reason = r.acceptedOn?.[option];
+        return [
+          {
+            table,
+            what: r.pools.map((x) => x.what).join('; '),
+            found: r.found,
+            closes: r.closes,
+            accepted: typeof reason === 'string' && reason.trim().length > 80 ? reason : null,
+          },
+        ];
+      }),
+    };
+  } catch (e) {
+    return {
+      rows: [],
+      unreadable: `the refuted poolings of people and Horses could not be read (${String(e?.message ?? e).slice(0, 120)})`,
+    };
+  }
+}
+
 function defaultListDeclared() {
   const dir = 'server/src/engine/horseOptions/declared';
   return readdirSync(resolve(REPO_ROOT, dir))
@@ -646,6 +694,13 @@ async function runPreflightCore(option, targetState, flags, deps) {
           }),
     refutedPooling:
       safeState === 'off' ? null : resolveRefutedPooling(safeOpt, { readFile: deps.readFile }),
+    refutedPopulations:
+      safeState === 'off'
+        ? null
+        : resolveRefutedPopulations(safeOpt, {
+            readFile: deps.readFile,
+            listDeclared: deps.listDeclared ?? defaultListDeclared,
+          }),
     preemption: resolvePreemption(safeOpt, safeState, {
       isRollback: flags.rollback,
       currentRows: switchRows,
