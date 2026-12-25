@@ -8,7 +8,6 @@
  *   - Per-player promo forensic ledger (fn_ca_promo_player_forensic_ledger)
  *   - Freeroll shared-device/IP farming flags (fn_ca_freeroll_shared_infra_flags)
  *   - Promo ROI analytics breakdown (fn_ca_promo_roi_summary)
- *   - Promo cashouts due on the payout day (fn_ca_promo_cashouts_due)
  *   - Audit export + RFC-4180 CSV formatting (fn_ca_promo_audit_export)
  *   - Per-campaign promo multiplier/expiry presets (fn_ca_promo_campaign_presets / fn_set_promo_campaign_preset)
  */
@@ -119,33 +118,6 @@ export interface PromoRoiSummary {
   totalGranted: number;
   totalCashoutsApproved: number;
   netCashoutRatio: number;
-  /** Null until the database that reports these figures is installed. */
-  outcome: PromoOutcomeFigures | null;
-}
-
-export interface PromoOutcomeFigures {
-  promoPlayers: number;
-  /** Every fee those players paid in the window, not fees the promo caused. */
-  feesPaid: number;
-  returnedToFund: number;
-  promoCashedOut: number;
-  becameDepositors: number;
-}
-
-export interface PromoCashoutDue {
-  cashoutId: string;
-  playerId: string;
-  playerName: string;
-  amount: number;
-  payoutOpensAt: string;
-  linkedAccounts: boolean;
-  sharedAddressOnly: boolean;
-}
-
-export interface PromoCashoutsDue {
-  count: number;
-  total: number;
-  requests: PromoCashoutDue[];
 }
 
 export interface PromoAuditExportPayload {
@@ -385,42 +357,6 @@ export async function readFreerollSharedInfraFlags(
   }
 }
 
-/** Every pending promo cashout waiting for its payout day. Null: could not be read. */
-export async function readPromoCashoutsDue(clubId: string): Promise<PromoCashoutsDue | null> {
-  if (!clubId) return null;
-  try {
-    const resolved = isUuidString(clubId) ? clubId : await resolveClubUUID(clubId);
-    if (!isUuidString(resolved)) return null;
-    const { data, error } = await supabase.rpc('fn_ca_promo_cashouts_due', {
-      p_club_id: resolved,
-    });
-    if (error || !data || typeof data !== 'object' || Array.isArray(data)) return null;
-    const res = data as Record<string, unknown>;
-    if (res.ok !== true || !Array.isArray(res.requests)) return null;
-    const requests: PromoCashoutDue[] = [];
-    for (const raw of res.requests) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
-      const r = raw as Record<string, unknown>;
-      if (typeof r.cashout_id !== 'string' || typeof r.payout_opens_at !== 'string') continue;
-      if (!Number.isFinite(Date.parse(r.payout_opens_at))) continue;
-      const signals = Array.isArray(r.linked_signals) ? r.linked_signals.map(String) : [];
-      requests.push({
-        cashoutId: r.cashout_id,
-        playerId: typeof r.player_id === 'string' ? r.player_id : '',
-        playerName: typeof r.player_name === 'string' && r.player_name ? r.player_name : 'Player',
-        amount: money(r.amount),
-        payoutOpensAt: r.payout_opens_at,
-        // A shared internet address alone never links two people.
-        linkedAccounts: signals.some((x) => x !== 'shared_claim_ip'),
-        sharedAddressOnly: signals.length > 0 && signals.every((x) => x === 'shared_claim_ip'),
-      });
-    }
-    return { count: countInt(res.count), total: money(res.total), requests };
-  } catch {
-    return null;
-  }
-}
-
 export async function readPromoRoiSummary(
   scopeType: 'club' | 'union',
   scopeId: string,
@@ -472,16 +408,6 @@ export async function readPromoRoiSummary(
       totalGranted: money(res.total_granted),
       totalCashoutsApproved: money(res.total_cashouts_approved),
       netCashoutRatio: Math.max(0, finiteNumber(res.net_cashout_ratio, 0)),
-      outcome:
-        res.promo_players === undefined || res.promo_players === null
-          ? null
-          : {
-              promoPlayers: countInt(res.promo_players),
-              feesPaid: money(res.fees_paid),
-              returnedToFund: money(res.returned_to_fund),
-              promoCashedOut: money(res.promo_cashed_out),
-              becameDepositors: countInt(res.became_depositors),
-            },
     };
   } catch {
     return null;

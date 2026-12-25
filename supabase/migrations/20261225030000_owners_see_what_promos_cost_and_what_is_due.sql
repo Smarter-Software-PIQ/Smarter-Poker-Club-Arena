@@ -16,7 +16,8 @@ SET LOCAL statement_timeout = '8s';
 
 ALTER TABLE public.ca_promo_rule_notices DROP CONSTRAINT IF EXISTS ca_promo_rule_notices_kind_check;
 ALTER TABLE public.ca_promo_rule_notices ADD CONSTRAINT ca_promo_rule_notices_kind_check
-  CHECK (kind IN ('idle_7d', 'idle_48h', 'can_cash_out', 'payout_due', 'weekly_report'));
+  CHECK (kind IN ('idle_7d', 'idle_48h', 'can_cash_out', 'payout_due', 'weekly_report')) NOT VALID;
+ALTER TABLE public.ca_promo_rule_notices VALIDATE CONSTRAINT ca_promo_rule_notices_kind_check;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_report_figures(p_club_ids uuid[], p_since timestamptz)
  RETURNS jsonb

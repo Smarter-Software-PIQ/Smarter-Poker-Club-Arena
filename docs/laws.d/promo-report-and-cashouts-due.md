@@ -1,4 +1,4 @@
-# tests/promo-report-and-cashouts-due.law.test.tsx
+# tests/promo-report-and-cashouts-due.law.test.ts
 
 Owners See What A Promo Cost And What Is Due (2026-12-25). The promo report counts humans only and
 names the fees its players paid as their own play, never as earned by the promo; a deposit made before
