@@ -1,0 +1,147 @@
+name: Push To Live Record
+run-name: Push To Live Record ${{ github.event.workflow_run.head_sha }}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# HOW LONG FROM PUSH UNTIL PLAYERS HAVE IT (2026-12-25).
+#
+# On 2026-12-24/25 a simple UI change took an hour from push to live, and the
+# repository could not say where the hour went. This listener writes one record
+# per pull request each time the publisher puts a client on the origin: first
+# and final push, opened, CI runs and attempts, green, merged, publish started,
+# live, and the minutes each stage took against the budgets in
+# scripts/ci/push-to-live-budgets.mjs.
+#
+# AN OBSERVER, NOTHING ELSE (HARDENING.md, CLAUDE.md 10.85):
+#   - no timer: it runs once, on the publisher's own completion event;
+#   - it runs after the publisher has ended, so it cannot fail, delay, retry or
+#     certify a publication, and it dispatches nothing;
+#   - it runs protected main's script; a pull request's title and branch name
+#     are data inside JSON, never text in a shell;
+#   - the job that reads GitHub can write nothing; the job that stores can
+#     write only one append-only branch, push-to-live-records, never forced;
+#   - a client-only change over the total budget is ONE informational Production
+#     Alerts row per Chicago day (status info, severity info: never paged).
+#
+# A red run here is read by check-main-is-green (CLAUDE.md 10.83).
+# Read the records with `node scripts/push-to-live.mjs`; docs/ops/push-to-live.md.
+# Pinned by tests/push-to-live-is-measured.law.test.ts.
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  workflow_run:
+    workflows: ['Publish Club Arena']
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  measure:
+    name: Measure what this publication carried
+    # Only this repository's own publisher, on a push to main, that ended green.
+    # A recovery dispatch can select another commit than the run's head, so it
+    # writes no record; the next push publication carries those pull requests.
+    if: github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      records: ${{ steps.measure.outputs.records }}
+      alert: ${{ steps.measure.outputs.alert }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - name: Read GitHub's own records for the exact commits
+        id: measure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_CREATED_AT: ${{ github.event.workflow_run.created_at }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/push-to-live"
+          node scripts/ci/push-to-live-record.mjs measure \
+            --out "$RUNNER_TEMP/push-to-live/records.jsonl" \
+            --alert "$RUNNER_TEMP/push-to-live/alert.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: steps.measure.outputs.records != '0'
+        with:
+          name: push-to-live-records
+          path: ${{ runner.temp }}/push-to-live/
+          if-no-files-found: error
+          retention-days: 7
+
+  store:
+    name: Append the records to the push-to-live-records branch
+    needs: measure
+    if: needs.measure.outputs.records != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: |
+            scripts/ci
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: push-to-live-records
+          path: ${{ runner.temp }}/push-to-live
+      # Every line is validated again before it is stored. The push is never
+      # forced and names only refs/heads/push-to-live-records.
+      - name: Append, never rewrite
+        run: node scripts/ci/push-to-live-record.mjs store --new "$RUNNER_TEMP/push-to-live/records.jsonl" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  alert:
+    name: Tell Production Alerts a client-only change went over the total budget
+    needs: measure
+    if: needs.measure.outputs.alert == 'true'
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: push-to-live-records
+          path: ${{ runner.temp }}/push-to-live
+      # status and severity are the literals 'info' here, not read from the
+      # artifact: this row is recorded 'informational' and can never page
+      # (migration 20261015183650). One row per Chicago day; a later change
+      # that day bumps its delivery_count.
+      - name: Record one informational row for this Chicago day
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PGCONNECT_TIMEOUT: '10'
+          ALERT_SOURCE: club-arena.push-to-live
+          ALERT_NAME: PushToLiveOverBudget
+        run: |
+          set -euo pipefail
+          ALERT="$RUNNER_TEMP/push-to-live/alert.json"
+          EVENT_KEY="$(jq -er .eventKey "$ALERT")"
+          [[ "$EVENT_KEY" =~ ^push-to-live-over-budget:[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+          [[ "$(jq -er .source "$ALERT")" == "$ALERT_SOURCE" && "$(jq -er .alertname "$ALERT")" == "$ALERT_NAME" ]]
+          PAYLOAD="$(jq -ce '.payload | select(type == "object" and (.target_task_id | type) == "string")' "$ALERT")"
+          ID="$(psql -X -q -A -t -v ON_ERROR_STOP=1 -v source="$ALERT_SOURCE" -v event_key="$EVENT_KEY" \
+            -v alertname="$ALERT_NAME" -v payload="$PAYLOAD" "$DATABASE_URL" <<'SQL'
+          SELECT public.fn_record_operational_alert(:'source', :'event_key', :'alertname', 'info', 'info', :'payload'::jsonb);
+          SQL
+          )"
+          [[ "$ID" =~ ^[1-9][0-9]*$ ]]
+          echo "Production Alerts row $ID ($ALERT_NAME, informational) for $EVENT_KEY." | tee -a "$GITHUB_STEP_SUMMARY"
