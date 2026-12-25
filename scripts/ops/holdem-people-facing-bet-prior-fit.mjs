@@ -12,6 +12,10 @@
  * cellPeople[key] = [people, the largest person's share of the cell's bets]. Without the flag the output is
  * byte-identical to before (the live table's reproduction).
  *
+ * --clock-seat-stays (pooled42, 2026-12-25): a seat the clock folded still counts as in the hand, as it did when the two
+ * stored tables were fitted (docs/horse-root-causes.d/a-seat-the-clock-folded-stayed-in-the-hand.md): their reproduction
+ * asks for it. Their next refit leaves it out.
+ *
  * Input: folders of *.ndjson.gz chunks of the Hold'em hand audit's own SELECT (horse-hand-audit-holdem-lib.mjs
  * buildHandsSql, peopleOnly, mode all): public actions, and hole cards ONLY of hands shown at showdown (mucked = false).
  * No unshown card is read anywhere.
@@ -274,6 +278,7 @@ function main() {
     else c[region]++;
   };
   const eachPersonOnce = argv.includes('--each-person-once');
+  const clockSeatStays = argv.includes('--clock-seat-stays');
   const perPersonCells = {};
   const seen = new Set();
   const perShown = new Map();
@@ -297,7 +302,7 @@ function main() {
         if (!line.trim()) continue;
         let H;
         try {
-          H = parseHand(JSON.parse(line));
+          H = parseHand(JSON.parse(line), { clockSeatStays });
         } catch {
           continue;
         }

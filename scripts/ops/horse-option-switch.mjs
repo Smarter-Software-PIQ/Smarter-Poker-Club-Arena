@@ -399,7 +399,9 @@ export function resolveRefutedPooling(option, { readFile }) {
  * refute against people (docs/horse-fitted-shades.json populationPoolings.refuted; law F of
  * aFittedShadeDeclaresWhatItPools). An option reads a table when the refutation names it OR when a measured-table
  * record (the frozen registry or any option declaration) lists it: a reader the refutation forgot is still held.
- * { rows: [{ table, what, found, closes, accepted }] } with `accepted` the recorded reason an option is on over the
+ * A curve built into engine code that pools the two and was never tested for it (builtInCurves) is a row too, marked
+ * `untested`.
+ * { rows: [{ table, what, found, closes, accepted, untested? }] } with `accepted` the recorded reason an option is on over the
  * refutation (null: none), or { unreadable } when a record could not be read.
  */
 export function resolveRefutedPopulations(option, { readFile, listDeclared }) {
@@ -416,22 +418,48 @@ export function resolveRefutedPopulations(option, { readFile, listDeclared }) {
         )
       ).map((x) => x.table)
     );
+    // a curve written into engine code that pools people and Horses and was never shown to hold for people (sweepB,
+    // 2026-12-25): no table file carries it, so no table record could name its readers; the entry names them
+    const curves = JSON.parse(readFile('docs/horse-fitted-shades.json')).populationPoolings
+      .builtInCurves;
+    if (!curves || typeof curves !== 'object')
+      throw new Error('no populationPoolings.builtInCurves');
+    const untested = Object.entries(curves).flatMap(([curve, r]) => {
+      if (!Array.isArray(r.options) || r.options.length === 0 || !r.untested || !r.closes)
+        throw new Error(
+          `${curve}: a built-in curve names its options, why it is untested and what closes it`
+        );
+      return r.options.includes(option)
+        ? [
+            {
+              table: curve,
+              what: r.what,
+              found: r.untested,
+              closes: r.closes,
+              accepted: null,
+              untested: true,
+            },
+          ]
+        : [];
+    });
     return {
-      rows: Object.entries(refuted).flatMap(([table, r]) => {
-        if (!Array.isArray(r.options) || !Array.isArray(r.pools) || r.pools.length === 0)
-          throw new Error(`${table}: the refutation names no options or no pools`);
-        if (!r.options.includes(option) && !read.has(table)) return [];
-        const reason = r.acceptedOn?.[option];
-        return [
-          {
-            table,
-            what: r.pools.map((x) => x.what).join('; '),
-            found: r.found,
-            closes: r.closes,
-            accepted: typeof reason === 'string' && reason.trim().length > 80 ? reason : null,
-          },
-        ];
-      }),
+      rows: Object.entries(refuted)
+        .flatMap(([table, r]) => {
+          if (!Array.isArray(r.options) || !Array.isArray(r.pools) || r.pools.length === 0)
+            throw new Error(`${table}: the refutation names no options or no pools`);
+          if (!r.options.includes(option) && !read.has(table)) return [];
+          const reason = r.acceptedOn?.[option];
+          return [
+            {
+              table,
+              what: r.pools.map((x) => x.what).join('; '),
+              found: r.found,
+              closes: r.closes,
+              accepted: typeof reason === 'string' && reason.trim().length > 80 ? reason : null,
+            },
+          ];
+        })
+        .concat(untested),
     };
   } catch (e) {
     return {

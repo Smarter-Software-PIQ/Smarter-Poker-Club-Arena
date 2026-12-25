@@ -332,8 +332,12 @@ export function formatOf(h) {
 }
 export const isTourFormat = (f) => f !== 'cash';
 
-/** Parse one SQL row into a hand with a replayed decision list. Returns null when the hand cannot be replayed. */
-export function parseHand(raw) {
+/**
+ * Parse one SQL row into a hand with a replayed decision list. Returns null when the hand cannot be replayed.
+ * clockSeatStays: the replay before 2026-12-25, for the one fit whose stored tables were counted with it (a live table is
+ * reproduced from the repository to the cell); a new fit never asks for it.
+ */
+export function parseHand(raw, { clockSeatStays = false } = {}) {
   const h = raw.hand ?? raw;
   if (!h || !Array.isArray(h.acts) || !Array.isArray(h.pl)) return null;
   const bb = Number(h.bb);
@@ -392,12 +396,12 @@ export function parseHand(raw) {
   for (const [seat, uid, mucked] of h.sd || [])
     H.sd.set(Number(seat), { uid, mucked: String(mucked) !== 'false' });
   for (const [uid, amt] of h.win || []) H.win.set(uid, (H.win.get(uid) || 0) + (Number(amt) || 0));
-  replay(H, h.acts);
+  replay(H, h.acts, clockSeatStays);
   return H;
 }
 const posKey = (seat, btn) => (seat <= btn ? seat + 100 : seat);
 
-function replay(H, acts) {
+function replay(H, acts, clockSeatStays) {
   const st = new Map(); // seat -> {inHand, allIn, streetBet}
   for (const s of H.seats.keys()) st.set(s, { inHand: true, allIn: false, streetBet: 0 });
   let street = 'preflop';
@@ -436,6 +440,15 @@ function replay(H, acts) {
       if (action !== 'ante' && action !== 'dead') S.streetBet += amount;
       if (action === 'sb') sbSeat = seat;
       if (action === 'bb') bbSeat = seat;
+      // the clock's fold or check (origin forced) is no decision of his, but it is played: the seat is out of the hand,
+      // or has checked, for everybody who acts after him (pooled42, 2026-12-25: it stayed live, so a pot that was
+      // heads-up read as multiway and an absent player's stack set the effective stack)
+      if (clockSeatStays) continue;
+      if (action === 'fold') S.inHand = false;
+      if (action === 'check') {
+        checkedThisStreet.add(seat);
+        actedThisStreet.add(seat);
+      }
       continue;
     }
     if (!S || !Array.isArray(snap)) continue;
