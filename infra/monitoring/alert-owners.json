@@ -1484,6 +1484,17 @@
       "verificationCommand": "npx vitest run tests/unit/spinLoadedRuleContract.test.ts",
       "incidentClass": "spin_experience"
     },
+    "HorseReserveHoldsEveryFreeHorse": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/SpinMetrics.ts",
+        "server/src/services/cashRoomReserve.ts",
+        "server/src/services/TournamentRecurringService.ts",
+        "infra/monitoring/spin-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "spin_experience"
+    },
     "SpinSeatFirstBookingRefusedRepeatedly": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
