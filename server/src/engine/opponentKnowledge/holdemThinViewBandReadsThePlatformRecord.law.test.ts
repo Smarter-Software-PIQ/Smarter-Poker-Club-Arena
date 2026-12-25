@@ -37,6 +37,11 @@ import { loadHoldemFlopFirstBetNodes } from '../HorseHoldemFlopFirstBetIsPriced.
 import { freshExploitCounters } from '../HorseOpponentExploit.js';
 import { measureRelativeCost } from '../../testing/relativeCost.js';
 import {
+  SETTLE_NEAR_LIMIT,
+  settledCostLine,
+  unsettledCostMessage,
+} from '../../testing/settledCost.js';
+import {
   pairViolationsPerSeed,
   type PairAnswer,
   type PairSeedRow,
@@ -611,11 +616,27 @@ describe('E: whole decisions and their cost', () => {
       () => {
         for (const s of spots) oopAsk(s.spec as never, base, tight, s.seed);
       },
-      { warmupRounds: 3, rounds: 15 }
+      { warmupRounds: 3, rounds: 15, settle: SETTLE_NEAR_LIMIT }
     );
     console.log(
       `[${OPT}] cost of 24 decisions: on ${cost.subjectMs.toFixed(1)} ms, off ${cost.referenceMs.toFixed(1)} ms, ratio ${cost.ratio.toFixed(3)}`
     );
+    console.info(settledCostLine('holdemThinViewBandReadsThePlatformRecord', cost));
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
     expect(cost.ratio).toBeLessThanOrEqual(1.1);
+    // and a real cost fails it: a quarter of the option-off decisions made once more on the option's side
+    const more = measureRelativeCost(
+      () => {
+        for (const s of spots) oopAsk(s.spec as never, ON, tight, s.seed);
+        for (const s of spots.slice(0, 6)) oopAsk(s.spec as never, base, tight, s.seed);
+      },
+      () => {
+        for (const s of spots) oopAsk(s.spec as never, base, tight, s.seed);
+      },
+      { warmupRounds: 3, rounds: 15, settle: SETTLE_NEAR_LIMIT }
+    );
+    console.info(settledCostLine('holdemThinViewBandReadsThePlatformRecord, added cost', more));
+    expect(more.settled, unsettledCostMessage(more)).toBe(true);
+    expect(more.ratio).toBeGreaterThan(1.1);
   }, 600_000);
 });
