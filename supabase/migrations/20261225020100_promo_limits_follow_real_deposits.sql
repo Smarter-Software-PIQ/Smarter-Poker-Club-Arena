@@ -894,6 +894,24 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.fn_ca_promo_assert_stake_cap(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_assert_stake_cap(uuid, uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_cashout_eligibility_guard(text, uuid, uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_cashout_eligibility_guard(text, uuid, uuid, uuid, numeric) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_only_heater_scan(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_only_heater_scan(integer) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_my_cashout_timeline(uuid, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_my_cashout_timeline(uuid, integer) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_cashout_requests_trigger() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_cashout_requests_trigger() TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_cluster_matches(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_cluster_matches(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_is_promo_only_player(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_is_promo_only_player(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_custody_on_ledger() FROM PUBLIC, anon, authenticated;
+
 DO $acl$
 DECLARE f text;
 BEGIN
@@ -906,31 +924,109 @@ BEGIN
 END $acl$;
 
 -- @probe-for: public.fn_ca_promo_cap_state
-DO $probe$ BEGIN PERFORM * FROM public.fn_ca_promo_cap_state('00000000-0000-0000-0000-000000000000'); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM * FROM public.fn_ca_promo_cap_state('00000000-0000-0000-0000-000000000000');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_ca_promo_linked_accounts
-DO $probe$ BEGIN PERFORM public.fn_ca_promo_linked_accounts('00000000-0000-0000-0000-000000000000'); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_linked_accounts('00000000-0000-0000-0000-000000000000');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_ca_promo_cluster_matches
-DO $probe$ BEGIN PERFORM public.fn_ca_promo_cluster_matches('00000000-0000-0000-0000-000000000000'); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_cluster_matches('00000000-0000-0000-0000-000000000000');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_ca_promo_own_left
-DO $probe$ BEGIN PERFORM public.fn_ca_promo_own_left('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000'); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_own_left('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_ca_promo_own_deposits
-DO $probe$ BEGIN PERFORM public.fn_ca_promo_own_deposits('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000'); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_own_deposits('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_ca_promo_deposited_before_rule
-DO $probe$ BEGIN PERFORM public.fn_ca_promo_deposited_before_rule('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000'); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_deposited_before_rule('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_ca_promo_is_limited
-DO $probe$ BEGIN PERFORM public.fn_ca_promo_is_limited('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000'); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_is_limited('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_ca_is_promo_only_player
-DO $probe$ BEGIN PERFORM public.fn_ca_is_promo_only_player('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000'); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_is_promo_only_player('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_ca_promo_assert_entry_cap
-DO $probe$ BEGIN PERFORM public.fn_ca_promo_assert_entry_cap('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000',1000); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_assert_entry_cap('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000',1000);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_ca_promo_assert_stake_cap
-DO $probe$ BEGIN PERFORM public.fn_ca_promo_assert_stake_cap('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000'); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_assert_stake_cap('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_ca_promo_cashout_eligibility_guard
-DO $probe$ BEGIN PERFORM public.fn_ca_promo_cashout_eligibility_guard('hold','00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000',50); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_cashout_eligibility_guard('hold','00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000',50);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_notice_cashout_card
-DO $probe$ BEGIN PERFORM public.fn_notice_cashout_card('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000'); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_notice_cashout_card('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_ca_my_cashout_timeline
-DO $probe$ BEGIN PERFORM public.fn_ca_my_cashout_timeline('00000000-0000-0000-0000-000000000000',1); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_my_cashout_timeline('00000000-0000-0000-0000-000000000000',1);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_ca_promo_only_heater_scan
 DO $probe$
 BEGIN
