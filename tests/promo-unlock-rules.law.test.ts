@@ -25,6 +25,10 @@ const pick = (sql: string, name: string) =>
   new RegExp(
     `CREATE (?:OR REPLACE )?FUNCTION ${name}\\([\\s\\S]*?AS (\\$\\w*\\$)[\\s\\S]*?\\1;`
   ).exec(sql)![0];
+const procedure = (part: string) =>
+  /CREATE OR REPLACE PROCEDURE public\.sp_ca_promo_profit_hourly_sweep[\s\S]*?\$procedure\$;/.exec(
+    migration(part)
+  )![0];
 const RULES = [
   '_a_fee_that_paid_for_a_promo_is_never_counted_again_toward_it.sql',
   '_a_promo_unlocks_a_quarter_at_a_time_and_an_entry_fee_counts_.sql',
@@ -216,6 +220,28 @@ describe('leftovers, giving up, tiny prizes', () => {
     ).toBe('1.00,1.40');
     expect(s.play(`select fn_ca_promo_untracked_leak_check()->>'leak_count';`)).toBe('0');
   });
+});
+
+describe('the sweep', () => {
+  it('checks a player even when building its list takes longer than its time limit', () => {
+    s.play(`select l_new('sw'); select l_promo('sw',100); select l_settle('sw');
+      select fn_ca_promo_fee_state_refresh(cl(),lu('sw')); select l_fee('sw',100);`);
+    // 5 seconds is the shortest limit the sweep accepts.
+    s.play(`alter function fn_ca_promo_fee_state_signature(uuid,uuid) rename to l_real_signature;
+      create function fn_ca_promo_fee_state_signature(c uuid, u uuid) returns text language sql volatile as
+      $$select case when u=lu('sw') then pg_sleep(5.2)::text end||l_real_signature(c,u)$$;`);
+    const swept = () =>
+      s.play(`select count(*) from ca_promo_profit_sweep_state where user_id=lu('sw');`);
+    s.play(`delete from ca_promo_profit_sweep_state;`);
+    s.play(procedure('_a_promo_unlocks_a_quarter_at_a_time'));
+    s.play('call sp_ca_promo_profit_hourly_sweep(5);');
+    expect(s.play('select count(*) from ca_promo_profit_sweep_state;')).toBe('0');
+    s.play(procedure('_the_promo_sweep_clock_starts_at_the_first_player'));
+    s.play('call sp_ca_promo_profit_hourly_sweep(5);');
+    expect(swept()).toBe('1');
+    s.play(`drop function fn_ca_promo_fee_state_signature(uuid,uuid);
+      alter function l_real_signature(uuid,uuid) rename to fn_ca_promo_fee_state_signature;`);
+  }, 60_000);
 });
 
 describe('a Plinko game of small balls', () => {
