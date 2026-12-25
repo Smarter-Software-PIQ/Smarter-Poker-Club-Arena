@@ -4288,6 +4288,12 @@ jobs:
     # reports red, never skipped-as-green. See ci-supersede.yml and
     # tests/superseded-ci-stops-at-the-push.law.test.ts.
     #
+    # NO ANSWER IS NOT "NO" (2026-12-25). A pull request runs main's copy of this
+    # file with its own branch's classifier. A branch cut before `engine` existed
+    # publishes it empty, and empty matched neither this job nor the readers below:
+    # both were skipped and the required check failed on every such branch. An
+    # empty `engine` beside `server == 'true'` runs the shards, as it did before.
+    #
     # `schedule` runs it unconditionally - see the note on the unit job.
     if: >-
       !cancelled() &&
@@ -4295,7 +4301,9 @@ jobs:
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' ||
-         needs.changes.outputs.engine == 'true')))
+         needs.changes.outputs.engine == 'true' ||
+         (needs.changes.outputs.engine != 'false' &&
+          needs.changes.outputs.server == 'true'))))
     name: Server Engine shard ${{ matrix.shard }}/8
     # Standard GitHub-hosted runners are free for this public repository.
     # Preserve the complete qualification matrix and fail-closed required verdict.

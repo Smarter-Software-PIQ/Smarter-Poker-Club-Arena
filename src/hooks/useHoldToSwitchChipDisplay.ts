@@ -1,0 +1,149 @@
+/**
+ * HOLD ANY CHIP AMOUNT ON THE FELT TO SWITCH CHIPS / BB (Dan 2026-12-24)
+ *
+ * "HOLD DOWN ANY CHIP AMOUNT ON THE TABLE AND IT INSTANTLY CHANGES ANY CHIPS
+ * TO BB'S OR CLICK TO HOLD AGAIN, AND IT CONVERTS INSTANTLY TO TOTAL CHIPS."
+ *
+ * This owns the gesture only. The switch it throws is the one stack-display
+ * setting (`show_stack_in_bb`), so the felt never has a second idea of which
+ * unit it prints.
+ *
+ * Why the press is matched by position: the bet chips, action labels and win
+ * floats are `pointer-events: none` on purpose, so they are never the target
+ * of a touch. Their boxes are read at press time instead, which leaves every
+ * existing tap (sit, avatar, pot, cards) exactly as it was.
+ *
+ * Why the click after a hold is swallowed: the pot already switches on a tap,
+ * so an unswallowed click would switch the display straight back, and on a
+ * seat it would run the seat's own tap.
+ */
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import { fireVibration } from '../utils/vibrationGate';
+
+/** Shorter than Android's own ~500ms long press, so ours lands first. */
+export const CHIP_HOLD_MS = 350;
+/** Further than this is a scroll, a swipe or a drag, not a hold. */
+export const CHIP_HOLD_SLOP_PX = 10;
+/** Finger room around a small figure. */
+const CHIP_HOLD_PADDING_PX = 8;
+
+/** Every element on the felt that prints a chip figure in the chosen unit. */
+export const CHIP_AMOUNT_SELECTOR = [
+  '.seat__stack',
+  '.seat__bet-chips[data-wager-kind="chips"]',
+  '.seat__action',
+  '.seat__stack-delta',
+  '.seat__net-win',
+  '.pot-display__main',
+  '.pot-display__side-pot',
+  '.pot-display__total',
+].join(',');
+
+/** A hold that starts on one of these belongs to that control, not to us. */
+const OWN_GESTURE_SELECTOR =
+  'button, input, textarea, select, a[href], [role="slider"], [role="dialog"], .seat__cards--hero';
+
+/** Is there a printed chip figure under this point of the felt? */
+export function chipAmountAt(felt: Element, target: Element, x: number, y: number): boolean {
+  if (target.closest(OWN_GESTURE_SELECTOR)) return false;
+  // An avatar keeps its whole face: beside one, only the figure itself counts.
+  const pad = target.closest('[role="button"]') ? 0 : CHIP_HOLD_PADDING_PX;
+  for (const el of felt.querySelectorAll(CHIP_AMOUNT_SELECTOR)) {
+    // "Fold", "Check" and a pending "..." print no amount.
+    if (!/\d/.test(el.textContent ?? '') || el.closest('[inert]')) continue;
+    const box = el.getBoundingClientRect();
+    if (box.width === 0 || box.height === 0) continue;
+    if (
+      x >= box.left - pad &&
+      x <= box.right + pad &&
+      y >= box.top - pad &&
+      y <= box.bottom + pad
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Capture handlers for the table root. `onSwitch` runs once per completed hold. */
+export function useHoldToSwitchChipDisplay(onSwitch: () => void) {
+  const onSwitchRef = useRef(onSwitch);
+  onSwitchRef.current = onSwitch;
+  /** Tears down the press in progress; null when nothing is held. */
+  const releaseRef = useRef<(() => void) | null>(null);
+  /** This press already switched the display: its click and menu are spent. */
+  const spentRef = useRef(false);
+
+  useEffect(() => () => releaseRef.current?.(), []);
+
+  const onPointerDownCapture = useCallback((e: ReactPointerEvent<HTMLElement>) => {
+    const alreadyHolding = releaseRef.current !== null;
+    releaseRef.current?.();
+    spentRef.current = false;
+    // A second finger is a pinch, and only the main button holds.
+    if (alreadyHolding || !e.isPrimary || e.button !== 0) return;
+
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+    // Scoped by DOM, not by React tree: a portalled modal bubbles here too.
+    const felt = target.closest('.table-scaler');
+    if (!felt || !e.currentTarget.contains(felt)) return;
+    const { clientX, clientY, pointerId } = e;
+    if (!chipAmountAt(felt, target, clientX, clientY)) return;
+
+    const release = () => {
+      clearTimeout(timer);
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onEnd, true);
+      window.removeEventListener('pointercancel', onEnd, true);
+      window.removeEventListener('blur', release);
+      releaseRef.current = null;
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (
+        ev.pointerId === pointerId &&
+        Math.hypot(ev.clientX - clientX, ev.clientY - clientY) > CHIP_HOLD_SLOP_PX
+      ) {
+        release();
+      }
+    };
+    const onEnd = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) release();
+    };
+    const timer = setTimeout(() => {
+      release();
+      spentRef.current = true;
+      fireVibration(10);
+      onSwitchRef.current();
+    }, CHIP_HOLD_MS);
+
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onEnd, true);
+    window.addEventListener('pointercancel', onEnd, true);
+    window.addEventListener('blur', release);
+    releaseRef.current = release;
+  }, []);
+
+  const onClickCapture = useCallback((e: ReactMouseEvent<HTMLElement>) => {
+    // detail 0 is a keyboard or scripted click, never the end of a hold.
+    if (!spentRef.current || e.detail === 0) return;
+    spentRef.current = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
+
+  const onContextMenuCapture = useCallback((e: ReactMouseEvent<HTMLElement>) => {
+    // Android raises this from the same long press; on a seat it opens a note.
+    if (!spentRef.current && !releaseRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
+
+  return { onPointerDownCapture, onClickCapture, onContextMenuCapture };
+}
