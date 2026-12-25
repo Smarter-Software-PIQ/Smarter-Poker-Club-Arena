@@ -635,6 +635,32 @@
         }
       ]
     },
+    "src/engine/HorseOmahaRiverWhoContinuesByPotTables.json": {
+      "fit": "omaha-river-who-continues-by-pot",
+      "generator": "server/scripts/omaha-river-who-continues-by-pot-fit.ts",
+      "window": {
+        "from": "2026-12-11T06:00:00.000Z",
+        "to": "2026-12-25T06:00:00.000Z"
+      },
+      "windowHow": "declared in the option's bars before the fit and before any option code (lane record riverbet31/BARS.md): the 14 Chicago days Dec 11 - Dec 24, all of it development data; reproduced with --reproduce on a second pull through horse-measured-table-pull.mjs (36,766 pulled rows, 26,802 PLO4 hands)",
+      "storedSha256": "d0181c3c93112b1554d03bb2890ceab7bc3127c5b1906c73f510bbebd74a0acf",
+      "status": "reproduced",
+      "cells": 355,
+      "equal": 355,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 355,
+          "equal": 355,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
     "src/engine/HorseOmahaRiverWhoContinuesTables.json": {
       "fit": "omaha-river-who-continues",
       "generator": "server/scripts/omaha-river-who-continues-fit.ts",
