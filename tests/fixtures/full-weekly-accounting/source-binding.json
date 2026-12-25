@@ -691,7 +691,7 @@
     "scripts/dev/qualify-legacy-fee-finality.py": "4e7c8260250be0485131467c7fbafcf1274c42be5bb2ce665ccdc70b1df27e7b",
     "scripts/ci/schema-manifest.d/union-legacy-fee-finality.json": "e31a30ded22079973baf940835159370d9a46e7ac314a6e46833549b2f7cd0e7",
     "supabase/migrations/20260918090848_legacy_player_results_preserve_unresolved_original_fee_custo.sql": "8c03be3cd3557be4e22735b0442d84ca936641c15d1384b772e0426343c5fbc7",
-    "tests/fixtures/legacy-fee-finality/source-binding.json": "fc298ffd93af8776e06cd67eae1d400d7ef74b0ca4d03de7479e84573883a82f",
+    "tests/fixtures/legacy-fee-finality/source-binding.json": "11b7895309052dcb0155984ab80721e2e6afb0152e825b2305c1c63e1c8272dd",
     "tests/fixtures/sep8-spin-custody/build-candidate.py": "dc929d5df9801fbeb26c1b331fd3836b22069726e00d86c4f75401ab2b55fd4a",
     "tests/fixtures/sep8-spin-custody/resolution.sql": "2eca0534c0cd23223b3394397957e074847345160d3bf7e3ff4d083df55cb384",
     "tests/fixtures/sep8-spin-custody/player-finality.sql": "627be40d0634d483e2cdc421055e8eb72f9d95c22e36ab81e659b725a9db1b6e",
@@ -709,7 +709,7 @@
     "server/src/tournament/completionSettlementReceipt.ts": "894e0791ae65d3231082e898ece646b49969a99006a128898bc861935a16f018",
     "server/src/lib/uuidShape.ts": "e343f233386b551ad73d38b7202d1f28b233b070bed455b52839e3c0e148bbaf",
     "supabase/migrations/20260918095320_september_eight_original_spin_fee_custody_successor.sql": "858c125202405c4ceeabb0032689375c0efdf727c740f8056b7529c098b33804",
-    "tests/fixtures/sep8-spin-custody/source-binding.json": "94170b29f1de6750e90b97d100fdf20dac54902ed7567b854e4287a7ff523b72",
+    "tests/fixtures/sep8-spin-custody/source-binding.json": "fcc5185a7c5f303418a5a13ffb43ce69be887c76c89eefe7b9c38f22333cd307",
     "tests/fixtures/sep8-spin-custody/terminal-negative.sql": "e3e4106954a1ebe51c16c69ede5156cb12dc964c63a679d2583c8622b5081bea",
     "tests/fixtures/sep8-spin-custody/resolution-late-fault.sql": "b9425e31803e60630e0ee741e0842ebcc8dc891028517ea87efe1049aff0b7d0",
     "tests/fixtures/sep8-spin-custody/breakfast-predecessor.sql": "37f8a6d6b07a74c923c8b8298561cabec91fccec6281ffab9bab455dbdb1e6f7",
@@ -749,7 +749,7 @@
     "tests/fixtures/earlybird-fee-custody/after.sql": "5c86539a1f6e4904d61c4f3c2ee79b98fbc29b976adbc89fc38f8a4be8c97e0b",
     "scripts/dev/qualify-earlybird-fee-custody.py": "fea2adbadd175341680d1988589be233c2a67a7a400743a2ccfaafdf9e6d0d62",
     "supabase/migrations/20260919025445_early_bird_original_fee_custody_after_player_finality.sql": "3b3fa10d81077d09fc997bb0549ee7dd73b12726406f92da17105d002d021ab8",
-    "tests/fixtures/earlybird-fee-custody/source-binding.json": "59e5ee8723da4347f81382f6c01540b805cd084ae95650afd495ef6568161b02",
+    "tests/fixtures/earlybird-fee-custody/source-binding.json": "a8b033119724aa04429241a9c8dc8573457018b72ba4b3e696da6ba3e3f62deb",
     "tests/fixtures/earlybird-fee-custody/paid-originals.json": "7b0137cce446c509e1b0cbd1e9361547fb700e409fceb373bb6c21909170faf0",
     "tests/fixtures/earlybird-fee-custody/credit-originals.json": "76b7a6152c538bd051754e0a17106a14e86458968132bea26f03c339ad77b439",
     "tests/fixtures/earlybird-fee-custody/README.md": "ae19f37a0179956d0d26c64f626fa401c10b4319f0d7d8453f8993d811e98536",
@@ -9435,13 +9435,31 @@
     "executionPerformed": false
   },
   "aFetchThatGoesSilentIsAskedForAgain_20261225": {
-    "reason": "Reviewed exact diff: the regenerated execution projection differs in three places of ci.yml. The workflow gains two git transfer variables (GIT_HTTP_LOW_SPEED_LIMIT 1, GIT_HTTP_LOW_SPEED_TIME 120) with a comment, so a fetch that receives nothing for two minutes is abandoned and asked for again by actions/checkout; and the checkout steps of the accounting job and of the What changed job each gain timeout-minutes 10. The checked out commit, every accounting command, assertion, matrix, deadline, historical result and certification are unchanged; source identity only, no financial recertification.",
+    "reason": "Reviewed exact diff: the regenerated execution projection differs in three places of ci.yml. The workflow gains two git transfer variables (GIT_HTTP_LOW_SPEED_LIMIT 1, GIT_HTTP_LOW_SPEED_TIME 120) with a comment, so a fetch that receives nothing for two minutes is abandoned and asked for again by actions/checkout; and the checkout steps of the accounting job and of the What changed job each gain timeout-minutes 10. The checked out commit, every accounting command, assertion, matrix, deadline, historical result and certification are unchanged; source identity only, no financial recertification. The three fixture bindings pinned here changed by that same restamp and its audit block only.",
     "changes": [
       {
         "path": "scripts/qualification/ci-accounting-inputs.json",
         "kind": "sha256",
         "previous": "90b61a554d2fb076795f53f6bf8d364659ef1e434797be6d52d9eea433640cbc",
         "current": "bd0aabd56e628e2d267b7471d13335bb7b9c7ce4d2d828634e3d94432fbe048d"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "59e5ee8723da4347f81382f6c01540b805cd084ae95650afd495ef6568161b02",
+        "current": "a8b033119724aa04429241a9c8dc8573457018b72ba4b3e696da6ba3e3f62deb"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "fc298ffd93af8776e06cd67eae1d400d7ef74b0ca4d03de7479e84573883a82f",
+        "current": "11b7895309052dcb0155984ab80721e2e6afb0152e825b2305c1c63e1c8272dd"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "94170b29f1de6750e90b97d100fdf20dac54902ed7567b854e4287a7ff523b72",
+        "current": "fcc5185a7c5f303418a5a13ffb43ce69be887c76c89eefe7b9c38f22333cd307"
       }
     ],
     "financialRecertification": false,
