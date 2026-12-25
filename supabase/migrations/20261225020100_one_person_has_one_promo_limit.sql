@@ -1,105 +1,27 @@
--- One chip from an agent made a promo player a "depositor" and removed the stake
--- limit, the 10x cap, the owner approval and the big-winner alert, even when the
--- agent took the chip straight back. Tournaments, spins and sit and gos had no
--- limit at all, and every club and every linked account had its own 10x cap.
+-- A Promo-Only player was held to small cash tables, but could put a whole promo
+-- into one large tournament, spin or sit and go. The 10x cashout limit was kept
+-- per club and per account, so a second club or a second account started it again,
+-- and the shared-device signal compared an id minted per account, so it had never
+-- matched anyone.
 --
--- Now: a deposit counts only while it stays with the player, and the limits hold
--- until those deposits match the promo chips received. His own deposits are
--- always his: they never need the 15th, an owner or room under the cap.
--- Nobody who had deposited before this was installed is newly limited.
+-- Now: entries stop at 50 chips while a promo is locked, and one person has one
+-- 10x limit across his clubs and linked accounts. Who counts as Promo-Only is
+-- fn_ca_is_promo_only_player and nothing else.
 --
--- @replaces-md5: public.fn_ca_is_promo_only_player(uuid,uuid)=28e73fad7a4f26ecb9758180d6a287d9
--- @replaces-md5: public.fn_ca_promo_assert_stake_cap(uuid,uuid,uuid)=44e06ce5fde348560ceed259b213651b
--- @replaces-md5: public.fn_ca_promo_custody_on_ledger()=d817c2b61103a48c2309902965eb741f
+-- @replaces-md5: public.fn_ca_promo_custody_on_ledger()=486c94bf096da9c7a1cb2e9c7922f37d
 -- @replaces-md5: public.fn_ca_promo_cashout_eligibility_guard(text,uuid,uuid,uuid,numeric)=a9365e8c96f714ba5a217a78086bef54
--- @replaces-md5: public.fn_ca_promo_only_heater_scan(integer)=cf5b934675f323cc8b39048a4626bec8
--- @replaces-md5: public.fn_notice_cashout_card(uuid,uuid)=c53708a1c65d12a53081fea6815f410b
 -- @replaces-md5: public.fn_ca_my_cashout_timeline(uuid,integer)=3da06131798ca6090928d31a47cf2778
--- @replaces-md5: public.fn_ca_promo_cashout_requests_trigger()=7314c79ebc19ca55a5bd4ac2765af5e7
+-- @replaces-md5: public.fn_cashier_player_cashout_verification(uuid,uuid)=2a6b1a07f3ad52be7a93a7b63c95dca6
 -- @replaces-md5: public.fn_ca_promo_cluster_matches(uuid)=34859a57a56f2c85d8f4fa340356d176
--- @live-proof: to_regprocedure('public.fn_ca_promo_is_limited(uuid,uuid)') IS NOT NULL AND position('fn_ca_promo_assert_entry_cap' in (SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.fn_ca_promo_custody_on_ledger()'))) > 0
+-- @live-proof: to_regprocedure('public.fn_ca_promo_cap_state(uuid)') IS NOT NULL AND position('fn_ca_promo_assert_entry_cap' in (SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.fn_ca_promo_custody_on_ledger()'))) > 0
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
 
 ALTER TABLE public.ca_promo_only_policy
-  ADD COLUMN IF NOT EXISTS deposits_must_match_from timestamptz NOT NULL DEFAULT now(),
   ADD COLUMN IF NOT EXISTS promo_max_tournament_entry numeric NOT NULL DEFAULT 50
     CHECK (promo_max_tournament_entry >= 0);
-
--- What the player put in and nobody took back.
-CREATE OR REPLACE FUNCTION public.fn_ca_promo_own_deposits(p_club_id uuid, p_user_id uuid)
- RETURNS numeric
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-  SELECT GREATEST(
-    COALESCE((SELECT sum(l.amount) FROM public.chip_ledger l
-               WHERE l.club_id = p_club_id AND l.to_entity_id = p_user_id AND l.to_type = 'player_wallet'
-                 AND l.category IN ('agent_send', 'club_bank_send', 'deposit', 'buyin_deposit')
-                 AND l.amount > 0 AND COALESCE(l.status, 'posted') = 'posted'), 0)
-    - COALESCE((SELECT sum(l.amount) FROM public.chip_ledger l
-               WHERE l.club_id = p_club_id AND l.from_entity_id = p_user_id AND l.from_type = 'player_wallet'
-                 AND l.to_type IN ('agent_wallet', 'club_treasury') AND l.category IN ('club_bank_claim', 'transfer')
-                 AND l.amount > 0 AND COALESCE(l.status, 'posted') = 'posted'), 0), 0);
-$function$;
-
--- Someone who had deposited before the rule keeps the standing he had.
-CREATE OR REPLACE FUNCTION public.fn_ca_promo_deposited_before_rule(p_club_id uuid, p_user_id uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-  SELECT EXISTS (
-    SELECT 1 FROM public.chip_ledger l
-     WHERE l.club_id = p_club_id AND l.to_entity_id = p_user_id AND l.to_type = 'player_wallet'
-       AND l.category IN ('agent_send', 'club_bank_send', 'deposit', 'buyin_deposit')
-       AND l.amount > 0 AND COALESCE(l.status, 'posted') = 'posted'
-       AND l.created_at < (SELECT s.deposits_must_match_from FROM public.ca_promo_only_policy s WHERE s.id));
-$function$;
-
--- No deposit that stayed: the whole wallet waits for the play-through.
-CREATE OR REPLACE FUNCTION public.fn_ca_is_promo_only_player(p_club_id uuid, p_user_id uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-  SELECT EXISTS (SELECT 1 FROM public.ca_promo_play_through_grants g
-                  WHERE g.club_id = p_club_id AND g.user_id = p_user_id)
-     AND NOT public.fn_ca_promo_deposited_before_rule(p_club_id, p_user_id)
-     AND public.fn_ca_promo_own_deposits(p_club_id, p_user_id) <= 0;
-$function$;
-
--- Deposits below the promo chips received: the stake, entry, cap, approval and
--- payout day limits apply, but never to the player's own deposits.
-CREATE OR REPLACE FUNCTION public.fn_ca_promo_is_limited(p_club_id uuid, p_user_id uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-  SELECT COALESCE((SELECT sum(g.amount) FROM public.ca_promo_play_through_grants g
-                    WHERE g.club_id = p_club_id AND g.user_id = p_user_id), 0)
-         > public.fn_ca_promo_own_deposits(p_club_id, p_user_id)
-     AND NOT public.fn_ca_promo_deposited_before_rule(p_club_id, p_user_id);
-$function$;
-
--- His own deposits he has not cashed out yet.
-CREATE OR REPLACE FUNCTION public.fn_ca_promo_own_left(p_club_id uuid, p_user_id uuid)
- RETURNS numeric
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-  SELECT GREATEST(public.fn_ca_promo_own_deposits(p_club_id, p_user_id)
-    - COALESCE((SELECT sum(cr.amount) FROM public.cashout_requests cr
-                 WHERE cr.club_id = p_club_id AND cr.player_id = p_user_id
-                   AND cr.status IN ('approved', 'completed', 'pending')), 0), 0);
-$function$;
 
 -- The same person: a shared phone, email or device. A shared internet address
 -- alone never links anyone; families and card rooms share one.
@@ -124,8 +46,8 @@ AS $function$
    WHERE a.user_id = p_user_id;
 $function$;
 
--- One cap for one person: 10x the promo chips of his largest club, shared by
--- every club and linked account, against all promo money they cashed out.
+-- One limit for one person: 10x the promo chips of his largest club, shared by
+-- every club and linked account that is still Promo-Only.
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_cap_state(p_user_id uuid)
  RETURNS TABLE(cap numeric, used numeric)
  LANGUAGE sql
@@ -137,18 +59,14 @@ AS $function$
       FROM public.ca_promo_play_through_grants g
      WHERE g.user_id IN (SELECT public.fn_ca_promo_linked_accounts(p_user_id))
      GROUP BY g.club_id, g.user_id
-  ), cashed AS (
-    SELECT d.club_id, d.user_id,
-           GREATEST(COALESCE((SELECT sum(cr.amount) FROM public.cashout_requests cr
-                               WHERE cr.club_id = d.club_id AND cr.player_id = d.user_id
-                                 AND cr.status IN ('approved', 'completed', 'pending')), 0)
-                    - public.fn_ca_promo_own_deposits(d.club_id, d.user_id), 0) AS promo_out
-      FROM granted d
-     WHERE NOT public.fn_ca_promo_deposited_before_rule(d.club_id, d.user_id)
+  ), held AS MATERIALIZED (
+    SELECT d.* FROM granted d WHERE public.fn_ca_is_promo_only_player(d.club_id, d.user_id)
   )
-  SELECT round(COALESCE((SELECT max(amount) FROM granted), 0)
+  SELECT round(COALESCE((SELECT max(h.amount) FROM held h), 0)
                * COALESCE((SELECT s.promo_only_max_cashout_multiplier FROM public.ca_promo_only_policy s WHERE s.id), 10), 2),
-         round(COALESCE((SELECT sum(promo_out) FROM cashed), 0), 2);
+         round(COALESCE((SELECT sum(cr.amount) FROM held h
+                           JOIN public.cashout_requests cr ON cr.club_id = h.club_id AND cr.player_id = h.user_id
+                          WHERE cr.status IN ('approved', 'completed', 'pending')), 0), 2);
 $function$;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_assert_entry_cap(p_club_id uuid, p_user_id uuid, p_amount numeric)
@@ -165,11 +83,20 @@ BEGIN
   -- A ticket he was given is already priced by whoever gave it.
   IF NULLIF(current_setting('app.ca_promo_ticket_receipt', true), '') IS NOT NULL THEN RETURN; END IF;
   IF EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = p_user_id AND p.is_horse) THEN RETURN; END IF;
-  IF NOT public.fn_ca_promo_is_limited(p_club_id, p_user_id) THEN RETURN; END IF;
-  IF public.fn_ca_promo_locked_at(p_club_id, p_user_id, 'player_wallet', p_user_id) > 0
-     OR public.fn_ca_promo_profit_locked_at(p_club_id, p_user_id, 'player_wallet', p_user_id) > 0 THEN
-    RAISE EXCEPTION 'Promo Accounts Are Limited To Entries Up To % Chips Until Play-Through Is Cleared Or Your Deposits Match Your Promo Chips.',
-      regexp_replace(trim(to_char(v_max, 'FM999999999990.00')), '\.00$', '')
+  -- Promo chips anywhere in play count, the same as the small stakes limit.
+  IF (EXISTS (SELECT 1 FROM public.ca_promo_principal_custody c
+                JOIN public.ca_promo_play_through_grants g ON g.id = c.grant_id
+               WHERE g.club_id = p_club_id AND g.user_id = p_user_id AND g.closed_at IS NULL AND c.amount > 0
+                 AND c.kind IN ('player_wallet', 'table_stack', 'pending_addon'))
+      OR EXISTS (SELECT 1 FROM public.ca_promo_profit_custody c
+                   JOIN public.ca_promo_profit_gates w ON w.grant_id = c.grant_id AND w.unlocked_at IS NULL
+                  WHERE c.club_id = p_club_id AND c.user_id = p_user_id AND c.amount > 0
+                    AND c.kind IN ('player_wallet', 'table_stack', 'pending_addon')
+                    AND NOT EXISTS (SELECT 1 FROM public.ca_promo_profit_overrides o WHERE o.grant_id = c.grant_id)))
+     AND public.fn_ca_is_promo_only_player(p_club_id, p_user_id) THEN
+    RAISE EXCEPTION 'Promo-Only Accounts Are Limited To Entries Up To % Chips Until Play-Through Is Cleared Or You Deposit % Chips Or More.',
+      regexp_replace(trim(to_char(v_max, 'FM999999999990.00')), '\.00$', ''),
+      (SELECT trim(to_char(p.promo_only_min_deposit, 'FM999999999990')) FROM public.ca_promo_only_policy p WHERE p.id)
       USING ERRCODE = 'P0001', HINT = 'promo_only_entry_cap';
   END IF;
 END;
@@ -237,53 +164,6 @@ BEGIN
     'match_count', (v_ip_matches + v_phone_matches + v_email_matches + v_device_matches),
     'signals', to_jsonb(v_signals)
   );
-END;
-$function$;
-
-CREATE OR REPLACE FUNCTION public.fn_ca_promo_assert_stake_cap(
-  p_club_id uuid,
-  p_user_id uuid,
-  p_table_id uuid
-)
- RETURNS void
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE
-  v_big_blind numeric := 0;
-  v_max_bb numeric := 0.50;
-BEGIN
-  IF p_club_id IS NULL OR p_user_id IS NULL OR p_table_id IS NULL THEN
-    RETURN;
-  END IF;
-
-  SELECT COALESCE(s.promo_only_max_big_blind, 0.50) INTO v_max_bb
-    FROM public.ca_promo_only_policy s
-   LIMIT 1;
-  v_max_bb := COALESCE(v_max_bb, 0.50);
-  IF v_max_bb <= 0 THEN
-    RETURN;
-  END IF;
-
-  SELECT COALESCE(t.big_blind, 0) INTO v_big_blind
-    FROM public.tables t
-   WHERE t.id = p_table_id;
-
-  IF v_big_blind <= v_max_bb THEN
-    RETURN;
-  END IF;
-
-  IF NOT public.fn_ca_promo_is_limited(p_club_id, p_user_id) THEN
-    RETURN;
-  END IF;
-
-  IF public.fn_ca_promo_locked_at(p_club_id, p_user_id, 'player_wallet', p_user_id) > 0
-     OR public.fn_ca_promo_profit_locked_at(p_club_id, p_user_id, 'player_wallet', p_user_id) > 0 THEN
-    RAISE EXCEPTION 'Promo Accounts Are Limited To Stakes Up To % Big Blind Until Play-Through Is Cleared Or Your Deposits Match Your Promo Chips.',
-      trim(to_char(v_max_bb, 'FM999999999990.00'))
-      USING ERRCODE = 'P0001', HINT = 'promo_only_stake_cap';
-  END IF;
 END;
 $function$;
 
@@ -361,6 +241,10 @@ BEGIN
   -- PROMO_HARDENING_20261221
   PERFORM public.fn_ca_promo_record_leaderboard_winnings_grant(NEW.id,NEW.club_id,NEW.to_entity_id);
  END IF;
+ -- DEPOSIT_NOTICE_20261224: last, and a bad notice never fails the send it is about.
+ IF NEW.to_type='player_wallet' AND NEW.category IN('agent_send','club_bank_send') AND NEW.from_entity_id IS DISTINCT FROM NEW.to_entity_id THEN
+  PERFORM public.fn_ca_promo_deposit_notice(NEW.id);
+ END IF;
  RETURN NULL;
 END $function$;
 
@@ -383,7 +267,6 @@ DECLARE
   v_min_age_days integer := 14;
   v_max_mult numeric := 10;
   v_age_eligible_at timestamptz;
-  v_part numeric := 0;
   v_promo_cap numeric := 0;
   v_already_cashed numeric := 0;
   v_actor_role text;
@@ -423,18 +306,15 @@ BEGIN
       END IF;
     END IF;
 
-    -- #6: 10x lifetime cap on promo money. One cap for a person across every
-    -- club and every linked account; his own deposits never count against it.
-    IF v_max_mult > 0 AND public.fn_ca_promo_is_limited(p_club_id, p_player_id) THEN
-      v_part := GREATEST(p_amount - public.fn_ca_promo_own_left(p_club_id, p_player_id), 0);
-      IF v_part > 0 THEN
-        SELECT k.cap, k.used INTO v_promo_cap, v_already_cashed FROM public.fn_ca_promo_cap_state(p_player_id) k;
-        IF v_promo_cap > 0 AND v_already_cashed + v_part > v_promo_cap THEN
-          RAISE EXCEPTION 'cashier_promo_only_max_cap'
-            USING ERRCODE = '23514',
-                  DETAIL = round(GREATEST(v_promo_cap - v_already_cashed, 0), 2)::text,
-                  HINT = 'cashier_promo_only_max_cap';
-        END IF;
+    -- #6: 10x lifetime limit. One limit for a person across every club and
+    -- every linked account.
+    IF v_is_promo_only AND v_max_mult > 0 THEN
+      SELECT k.cap, k.used INTO v_promo_cap, v_already_cashed FROM public.fn_ca_promo_cap_state(p_player_id) k;
+      IF v_promo_cap > 0 AND v_already_cashed + p_amount > v_promo_cap THEN
+        RAISE EXCEPTION 'cashier_promo_only_max_cap'
+          USING ERRCODE = '23514',
+                DETAIL = round(GREATEST(v_promo_cap - v_already_cashed, 0), 2)::text,
+                HINT = 'cashier_promo_only_max_cap';
       END IF;
     END IF;
   ELSIF p_action = 'approval' THEN
@@ -451,134 +331,117 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.fn_ca_promo_cashout_requests_trigger()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-BEGIN
-  IF TG_OP = 'INSERT' THEN
-    NEW.payout_opens_at := NULL;
-    IF NEW.status = 'pending' THEN
-      PERFORM public.fn_ca_promo_cashout_eligibility_guard(
-        'hold', NEW.club_id, NEW.player_id, COALESCE(auth.uid(), NEW.player_id), NEW.amount
-      );
-      -- Any part of the request beyond his own deposits is promo money.
-      IF public.fn_ca_promo_is_limited(NEW.club_id, NEW.player_id)
-         AND NEW.amount > public.fn_ca_promo_own_left(NEW.club_id, NEW.player_id) THEN
-        NEW.payout_opens_at := public.fn_ca_promo_payout_opens_at(clock_timestamp());
-      END IF;
-    END IF;
-    RETURN NEW;
-  END IF;
-  -- The date a player was given never moves.
-  NEW.payout_opens_at := OLD.payout_opens_at;
-  IF OLD.status = 'pending' AND NEW.status = 'approved' THEN
-    PERFORM public.fn_ca_promo_cashout_eligibility_guard(
-      'approval', NEW.club_id, NEW.player_id, COALESCE(auth.uid(), NEW.agent_id), NEW.amount
-    );
-    IF NEW.payout_opens_at IS NOT NULL
-       AND COALESCE(public.fn_club_notice_role(NEW.club_id, COALESCE(auth.uid(), NEW.agent_id)), '')
-           NOT IN ('owner', 'co_owner', 'admin') THEN
-      RAISE EXCEPTION 'Promo-Only Cashouts Require Club Owner Or Admin Approval (Paid On The 15th Of Every Month).'
-        USING ERRCODE = '42501', HINT = 'cashier_promo_only_owner_required';
-    END IF;
-    IF NEW.payout_opens_at > clock_timestamp() THEN
-      RAISE EXCEPTION 'This Promo Cashout Can Be Approved From %.',
-        trim(to_char(NEW.payout_opens_at AT TIME ZONE 'America/Chicago', 'FMMonth FMDD, YYYY'))
-        USING ERRCODE = 'P0001', HINT = 'cashier_promo_payout_not_open',
-              DETAIL = to_char(NEW.payout_opens_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"');
-    END IF;
-  END IF;
-  RETURN NEW;
-END;
-$function$;
-
-CREATE OR REPLACE FUNCTION public.fn_notice_cashout_card(p_actor uuid, p_cashout uuid)
+CREATE OR REPLACE FUNCTION public.fn_cashier_player_cashout_verification(p_club_id uuid, p_player_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
- SET search_path TO 'public', 'extensions'
+ SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  r public.cashout_requests;
-  c public.clubs;
-  n uuid;
-  role text;
-  can_decide boolean;
-  can_escalate boolean;
-  v_threshold integer := 4;
+  v_uid uuid := auth.uid();
+  v_summary jsonb;
+  v_pending_rakeback numeric := 0;
+  v_min_cashout numeric;
+  v_cooldown_hours integer;
   v_is_promo_only boolean := false;
   v_lifetime_rake numeric := 0;
   v_promo_granted numeric := 0;
   v_cluster jsonb;
-  v_cluster_matched boolean := false;
+  v_deposits numeric := 0;
+  v_paid_total numeric := 0;
+  v_paid_count integer := 0;
+  v_used numeric := 0;
+  v_opens_at timestamptz;
+  v_multiplier numeric;
 BEGIN
-  SELECT * INTO r FROM public.cashout_requests WHERE id = p_cashout;
-  IF NOT FOUND THEN RETURN NULL; END IF;
-  SELECT * INTO c FROM public.clubs WHERE id = r.club_id;
-  SELECT notice_id INTO n FROM public.club_cashout_escalations WHERE cashout_id = r.id;
-  role := public.fn_club_notice_role(r.club_id, p_actor);
-  SELECT COALESCE(s.overdue_threshold_hours, 4) INTO v_threshold
-    FROM public.club_payout_alert_settings s
-   WHERE s.club_id = r.club_id;
-  v_threshold := COALESCE(v_threshold, 4);
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'not_signed_in');
+  END IF;
+  IF p_club_id IS NULL OR p_player_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'incomplete');
+  END IF;
+  IF NOT (
+    public.fn_ca_is_club_staff(p_club_id, v_uid)
+    OR (
+      COALESCE(public.fn_club_bank_role(p_club_id, v_uid), '') IN ('owner', 'co_owner', 'admin', 'super_agent', 'agent', 'sub_agent')
+      AND public.fn_club_cashier_can_transact(p_club_id, v_uid, p_player_id) IS TRUE
+    )
+  ) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'not_authorized');
+  END IF;
 
-  v_is_promo_only := public.fn_ca_is_promo_only_player(r.club_id, r.player_id);
+  v_summary := COALESCE(public.fn_ca_promo_play_through_summary(p_club_id, p_player_id), '{}'::jsonb);
+
+  SELECT round(COALESCE(sum(rp.rakeback_amount), 0), 2)
+    INTO v_pending_rakeback
+    FROM public.rakeback_periods rp
+   WHERE rp.club_id = p_club_id
+     AND rp.user_id = p_player_id
+     AND rp.status = 'pending';
+
+  v_min_cashout := public.fn_club_effective_min_cashout(p_club_id);
+  v_cooldown_hours := public.fn_club_effective_cashout_cooldown_hours(p_club_id);
+  v_is_promo_only := public.fn_ca_is_promo_only_player(p_club_id, p_player_id);
+
   SELECT COALESCE(round(sum(u.rake_cents)::numeric / 100.0, 2), 0)
     INTO v_lifetime_rake
     FROM public.ca_club_rake_daily_user u
-   WHERE u.club_id = r.club_id AND u.user_id = r.player_id;
+   WHERE u.club_id = p_club_id AND u.user_id = p_player_id;
+
   SELECT COALESCE(round(sum(g.amount), 2), 0)
     INTO v_promo_granted
     FROM public.ca_promo_play_through_grants g
-   WHERE g.club_id = r.club_id AND g.user_id = r.player_id;
+   WHERE g.club_id = p_club_id AND g.user_id = p_player_id;
 
-  IF v_is_promo_only OR r.payout_opens_at IS NOT NULL THEN
-    v_cluster := public.fn_ca_promo_cluster_matches(r.player_id);
-    v_cluster_matched := COALESCE((v_cluster ->> 'matched')::boolean, false);
-  ELSE
-    v_cluster := jsonb_build_object('matched', false, 'match_count', 0, 'signals', '[]'::jsonb);
-  END IF;
+  -- WHAT_A_CASHOUT_MAY_PAY_20261224: the same rules the cashout itself is held to.
+  v_deposits := public.fn_ca_net_deposits(p_club_id, p_player_id);
+  SELECT COALESCE(sum(cr.amount) FILTER (WHERE cr.status IN ('approved', 'completed')), 0),
+         count(*) FILTER (WHERE cr.status IN ('approved', 'completed')),
+         COALESCE(sum(cr.amount) FILTER (WHERE cr.status IN ('approved', 'completed', 'pending')), 0)
+    INTO v_paid_total, v_paid_count, v_used
+    FROM public.cashout_requests cr
+   WHERE cr.club_id = p_club_id AND cr.player_id = p_player_id;
+  SELECT CASE WHEN v_promo_granted > 0 THEN pr.created_at + make_interval(days => COALESCE(s.promo_only_min_account_age_days, 14)) END,
+         COALESCE(s.promo_only_max_cashout_multiplier, 10)
+    INTO v_opens_at, v_multiplier
+    FROM public.profiles pr LEFT JOIN public.ca_promo_only_policy s ON s.id
+   WHERE pr.id = p_player_id;
 
-  can_decide := r.status = 'pending' AND p_actor <> r.player_id AND
-    CASE WHEN n IS NOT NULL OR v_is_promo_only OR r.payout_opens_at IS NOT NULL THEN role IN ('owner', 'co_owner', 'admin')
-      ELSE public.fn_club_cashier_can_transact(r.club_id, p_actor, r.player_id)
-    END;
-  can_escalate := n IS NULL AND r.status = 'pending' AND p_actor <> r.player_id AND role IS NOT NULL AND (
-    p_actor = r.agent_id
-    OR (
-      role IN ('owner', 'co_owner', 'admin')
-      AND r.agent_id IS NOT NULL
-      AND r.agent_id IS DISTINCT FROM c.owner_id
-      AND GREATEST(r.created_at, r.payout_opens_at) < transaction_timestamp() - make_interval(hours => v_threshold)
-    )
-  );
+  v_cluster := CASE WHEN v_is_promo_only
+    THEN public.fn_ca_promo_cluster_matches(p_player_id)
+    ELSE jsonb_build_object('matched', false, 'match_count', 0, 'signals', '[]'::jsonb)
+  END;
+
   RETURN jsonb_build_object(
-    'cashout_id', r.id,
-    'club_id', r.club_id,
-    'player_id', r.player_id,
-    'agent_id', r.agent_id,
-    'player_name', public.fn_notify_display_name(r.player_id),
-    'agent_name', CASE WHEN r.agent_id IS NULL THEN NULL ELSE public.fn_notify_display_name(r.agent_id) END,
-    'amount', round(r.amount, 2)::text,
-    'status', r.status,
-    'player_note', r.player_note,
-    'agent_note', r.agent_note,
-    'created_at', r.created_at,
-    'is_escalated', n IS NOT NULL,
-    'notice_id', n,
-    'can_escalate', coalesce(can_escalate, false),
-    'can_decide', coalesce(can_decide, false),
-    'approval_destination', CASE WHEN n IS NOT NULL THEN 'club_bank' ELSE 'agent_wallet' END,
+    'ok', true,
+    'contract', 'cashier_player_cashout_verification.v1',
+    'club_id', p_club_id,
+    'player_id', p_player_id,
+    'wallet', COALESCE((v_summary ->> 'wallet')::numeric, 0),
+    'cashable', COALESCE((v_summary ->> 'cashable')::numeric, 0),
+    'locked', COALESCE((v_summary ->> 'locked')::numeric, 0),
+    'profit_locked', COALESCE((v_summary ->> 'profit_locked')::numeric, 0),
+    'percent', COALESCE((v_summary ->> 'percent')::numeric, 100),
+    'fee_remaining', COALESCE((v_summary ->> 'fee_remaining')::numeric, 0),
+    'open_grants', COALESCE((v_summary ->> 'open_grants')::integer, 0),
+    'integrity_held', COALESCE((v_summary ->> 'integrity_held')::numeric, 0),
+    'pending_rakeback', COALESCE(v_pending_rakeback, 0),
+    'effective_min_cashout', v_min_cashout,
+    'cashout_cooldown_hours', v_cooldown_hours,
     'is_promo_only', v_is_promo_only,
-    'is_promo_limited', v_is_promo_only OR r.payout_opens_at IS NOT NULL,
     'lifetime_rake', v_lifetime_rake,
     'promo_granted_total', v_promo_granted,
-    'payout_schedule', CASE WHEN v_is_promo_only OR r.payout_opens_at IS NOT NULL THEN '15th_of_month' ELSE 'standard' END,
-    'payout_opens_at', r.payout_opens_at,
-    'cluster_matched', v_cluster_matched,
+    'payout_schedule', CASE WHEN v_is_promo_only THEN '15th_of_month' ELSE 'standard' END,
+    'net_deposits', round(v_deposits, 2),
+    'cashouts_paid_total', round(v_paid_total, 2),
+    'cashouts_paid_count', v_paid_count,
+    'cashout_opens_at', v_opens_at,
+    'promo_cap_remaining', CASE WHEN v_is_promo_only THEN GREATEST((SELECT k.cap - k.used FROM public.fn_ca_promo_cap_state(p_player_id) k), 0) END,
+    'payout_opens_at', COALESCE(
+      (SELECT cr.payout_opens_at FROM public.cashout_requests cr
+        WHERE cr.club_id = p_club_id AND cr.player_id = p_player_id AND cr.status = 'pending' LIMIT 1),
+      CASE WHEN v_is_promo_only THEN public.fn_ca_promo_payout_opens_at(clock_timestamp()) END),
+    'cluster_matched', COALESCE((v_cluster ->> 'matched')::boolean, false),
     'cluster_signals', COALESCE(v_cluster -> 'signals', '[]'::jsonb)
   );
 END;
@@ -614,8 +477,6 @@ DECLARE
   v_min_age_days integer := 14;
   v_max_mult numeric := 10;
   v_account_age_eligible_at timestamptz := NULL;
-  v_is_limited boolean := false;
-  v_own_left numeric := 0;
   v_promo_max_cap numeric := NULL;
   v_promo_cashed_total numeric := 0;
 BEGIN
@@ -661,11 +522,10 @@ BEGIN
     v_account_age_eligible_at := v_profile_created_at + make_interval(days => v_min_age_days);
   END IF;
 
-  v_is_limited := public.fn_ca_promo_is_limited(p_club_id, v_me);
-  IF v_is_limited THEN
+  -- One limit for one person, across his clubs and linked accounts.
+  IF v_is_promo_only AND v_max_mult > 0 THEN
     SELECT k.cap, k.used INTO v_promo_max_cap, v_promo_cashed_total
       FROM public.fn_ca_promo_cap_state(v_me) k;
-    v_own_left := public.fn_ca_promo_own_left(p_club_id, v_me);
   END IF;
 
   SELECT c.settings, c.union_id
@@ -811,114 +671,26 @@ BEGIN
     'pending_count', v_pending_count,
     'has_pending_request', (v_pending_count > 0),
     'is_promo_only', v_is_promo_only,
-    'is_promo_limited', v_is_limited,
-    'own_deposits_left', v_own_left,
     'account_created_at', v_profile_created_at,
     'account_age_eligible_at', v_account_age_eligible_at,
     'promo_only_max_cap', v_promo_max_cap,
-    'promo_only_remaining_cap', CASE WHEN v_promo_max_cap IS NULL THEN NULL ELSE GREATEST(round(v_promo_max_cap - v_promo_cashed_total, 2), 0) + v_own_left END,
-    'payout_schedule', CASE WHEN v_is_limited THEN '15th_of_month' ELSE 'standard' END,
-    'payout_opens_at', CASE WHEN v_is_limited THEN public.fn_ca_promo_payout_opens_at(v_now) END,
+    'promo_only_remaining_cap', CASE WHEN v_promo_max_cap IS NULL THEN NULL ELSE GREATEST(round(v_promo_max_cap - v_promo_cashed_total, 2), 0) END,
+    'payout_schedule', CASE WHEN v_is_promo_only THEN '15th_of_month' ELSE 'standard' END,
+    'payout_opens_at', CASE WHEN v_is_promo_only THEN public.fn_ca_promo_payout_opens_at(v_now) END,
     'items', v_items
   );
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.fn_ca_promo_only_heater_scan(p_limit integer DEFAULT 25)
- RETURNS integer
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE
-  v_mult numeric;
-  v_sent integer := 0;
-  v_name text;
-  r record;
-BEGIN
-  SELECT s.promo_only_heater_alert_multiplier INTO v_mult FROM public.ca_promo_only_policy s WHERE s.id;
-  v_mult := COALESCE(v_mult, 10);
-
-  FOR r IN
-    WITH granted AS MATERIALIZED (
-      SELECT g.club_id, g.user_id, sum(g.amount) AS promo
-        FROM public.ca_promo_play_through_grants g
-        JOIN public.profiles p ON p.id = g.user_id
-       WHERE NOT COALESCE(p.is_horse, false)
-       GROUP BY g.club_id, g.user_id
-    ), held AS MATERIALIZED (
-      SELECT x.club_id, x.user_id, x.promo,
-             COALESCE(m.chip_balance, 0) + COALESCE((
-               SELECT sum(ts.stack) FROM public.table_seats ts
-                 JOIN public.tables t ON t.id = ts.table_id
-                WHERE ts.user_id = x.user_id AND ts.club_id = x.club_id
-                  AND ts.left_at IS NULL AND t.tournament_id IS NULL), 0) AS chips
-        FROM granted x
-        JOIN public.club_members m ON m.club_id = x.club_id AND m.user_id = x.user_id
-    ), hot AS MATERIALIZED (
-      SELECT h.* FROM held h WHERE h.chips >= GREATEST(h.promo * v_mult, 100)
-    )
-    SELECT h.club_id, h.user_id, h.promo, h.chips, c.owner_id,
-           COALESCE(NULLIF(btrim(c.name), ''), 'Club') AS club_name
-      FROM hot h
-      JOIN public.clubs c ON c.id = h.club_id
-     WHERE c.owner_id IS NOT NULL
-       AND public.fn_ca_promo_is_limited(h.club_id, h.user_id)
-       AND NOT EXISTS (
-         SELECT 1 FROM public.notifications n
-          WHERE n.user_id = c.owner_id
-            AND n.type = 'promo_heater_alert'
-            AND n.data ->> 'player_id' = h.user_id::text
-            AND n.data ->> 'club_id' = h.club_id::text
-            -- Once, then again only when the run has doubled since the last one.
-            AND h.chips < 2 * COALESCE((n.data ->> 'balance')::numeric, h.chips))
-     ORDER BY h.chips DESC
-     LIMIT LEAST(GREATEST(COALESCE(p_limit, 25), 1), 100)
-  LOOP
-    v_name := public.fn_notify_display_name(r.user_id);
-    INSERT INTO public.notifications (user_id, type, title, message, link, action_url, data)
-    VALUES (
-      r.owner_id,
-      'promo_heater_alert',
-      'Promo-Only Heater: ' || v_name,
-      v_name || ' (' || trim(to_char(public.fn_ca_promo_own_deposits(r.club_id, r.user_id), 'FM999,999,990.00')) || ' Deposited) Has ' || trim(to_char(r.chips, 'FM999,999,990.00')) || ' Chips In '
-        || r.club_name || ' From ' || trim(to_char(r.promo, 'FM999,999,990.00')) || ' Promo Chips.',
-      '/hub/club-arena/club/' || r.club_id::text,
-      '/hub/club-arena/club/' || r.club_id::text,
-      jsonb_build_object('club_id', r.club_id, 'player_id', r.user_id,
-                         'balance', round(r.chips, 2), 'promo_granted', round(r.promo, 2))
-    );
-    v_sent := v_sent + 1;
-  END LOOP;
-  RETURN v_sent;
-END;
-$function$;
-
-REVOKE ALL ON FUNCTION public.fn_ca_promo_assert_stake_cap(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_promo_assert_stake_cap(uuid, uuid, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_cashout_eligibility_guard(text, uuid, uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_cashout_eligibility_guard(text, uuid, uuid, uuid, numeric) TO service_role;
-REVOKE ALL ON FUNCTION public.fn_ca_promo_only_heater_scan(integer) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_promo_only_heater_scan(integer) TO service_role;
-REVOKE ALL ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_cashier_player_cashout_verification(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_cashier_player_cashout_verification(uuid, uuid) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_my_cashout_timeline(uuid, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_my_cashout_timeline(uuid, integer) TO authenticated, service_role;
-REVOKE ALL ON FUNCTION public.fn_ca_promo_cashout_requests_trigger() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_promo_cashout_requests_trigger() TO service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_cluster_matches(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_cluster_matches(uuid) TO service_role;
-REVOKE ALL ON FUNCTION public.fn_ca_is_promo_only_player(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_is_promo_only_player(uuid, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_custody_on_ledger() FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.fn_ca_promo_own_deposits(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_promo_own_deposits(uuid, uuid) TO service_role;
-REVOKE ALL ON FUNCTION public.fn_ca_promo_deposited_before_rule(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_promo_deposited_before_rule(uuid, uuid) TO service_role;
-REVOKE ALL ON FUNCTION public.fn_ca_promo_is_limited(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_promo_is_limited(uuid, uuid) TO service_role;
-REVOKE ALL ON FUNCTION public.fn_ca_promo_own_left(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_promo_own_left(uuid, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_linked_accounts(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_linked_accounts(uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_cap_state(uuid) FROM PUBLIC, anon, authenticated;
@@ -950,58 +722,10 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
--- @probe-for: public.fn_ca_promo_own_left
-DO $probe$
-BEGIN
-  PERFORM public.fn_ca_promo_own_left('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
--- @probe-for: public.fn_ca_promo_own_deposits
-DO $probe$
-BEGIN
-  PERFORM public.fn_ca_promo_own_deposits('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
--- @probe-for: public.fn_ca_promo_deposited_before_rule
-DO $probe$
-BEGIN
-  PERFORM public.fn_ca_promo_deposited_before_rule('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
--- @probe-for: public.fn_ca_promo_is_limited
-DO $probe$
-BEGIN
-  PERFORM public.fn_ca_promo_is_limited('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
--- @probe-for: public.fn_ca_is_promo_only_player
-DO $probe$
-BEGIN
-  PERFORM public.fn_ca_is_promo_only_player('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
 -- @probe-for: public.fn_ca_promo_assert_entry_cap
 DO $probe$
 BEGIN
   PERFORM public.fn_ca_promo_assert_entry_cap('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000',1000);
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
--- @probe-for: public.fn_ca_promo_assert_stake_cap
-DO $probe$
-BEGIN
-  PERFORM public.fn_ca_promo_assert_stake_cap('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
@@ -1014,14 +738,6 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
--- @probe-for: public.fn_notice_cashout_card
-DO $probe$
-BEGIN
-  PERFORM public.fn_notice_cashout_card('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
 -- @probe-for: public.fn_ca_my_cashout_timeline
 DO $probe$
 BEGIN
@@ -1030,15 +746,14 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
--- @probe-for: public.fn_ca_promo_only_heater_scan
+-- @probe-for: public.fn_cashier_player_cashout_verification
 DO $probe$
 BEGIN
-  PERFORM public.fn_ca_promo_only_heater_scan(1);
+  PERFORM public.fn_cashier_player_cashout_verification('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000');
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
--- @probe-exempt: public.fn_ca_promo_custody_on_ledger is a ledger trigger; tests/promo-limits-follow-real-deposits.law.test.ts proves its entry check
--- @probe-exempt: public.fn_ca_promo_cashout_requests_trigger is a trigger; the two promo cashout laws run it on real requests
+-- @probe-exempt: public.fn_ca_promo_custody_on_ledger is a ledger trigger; tests/one-person-has-one-promo-limit.law.test.ts enters real tournaments through it
 
 COMMIT;
