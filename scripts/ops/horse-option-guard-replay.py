@@ -76,6 +76,12 @@ def ts(s):
 def cst(t): return datetime.datetime.fromtimestamp(t, datetime.timezone(datetime.timedelta(hours=-6)))
 
 
+def central_of(iso):
+    """an ISO instant as Central time text (the guard's own clock, cst), or the text itself when it does not parse."""
+    try: return cst(datetime.datetime.fromisoformat(str(iso).replace('Z', '+00:00')).timestamp()).strftime('%b %d %I:%M %p CST')
+    except Exception: return str(iso)
+
+
 def card(c):
     if isinstance(c, dict): r, s = c['rank'], c['suit'][0]
     else:
@@ -226,7 +232,7 @@ def mkjob(ext, out, only=None, variants=None, tournaments_only=False, records=No
         rec = (records or {}).get(h['handId']) or {}
         for n in ns:
             d = rec.get((n['ord'] - 1, n['seat']))
-            if d: n['record'] = {k: d[k] for k in ('a', 'or', 'ov', 'w', 'hi', 'om') if k in d}
+            if d: n['record'] = {k: d[k] for k in ('a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op', 'el') if k in d}
         if ns: hands.append({'hand': h, 'nodes': ns}); nodes += len(ns)
     json.dump({'hands': hands}, open(out, 'w'))
     withrec = sum(1 for x in hands for n in x['nodes'] if 'record' in n)
@@ -480,10 +486,39 @@ def node_inputs(r, floored):
     if hud is None: h = 'HUD packet: no live record'
     elif not hud: h = 'HUD packet: none live'
     else: h = 'HUD packet: live, ' + ('replayed' if (r.get('hudOpponents') or 0) > 0 else 'NOT replayed (no --hud-asof)')
-    if not floored: v = 'own VPIP: no floor'
+    # replay33 (2026-12-25): two labels that used to hide inside "floored, NOT in the record". (1) UNREADABLE: the record
+    # carries an `ov` and the replay's pin refused it, so the job altered it on the way (the pull once stripped the null of
+    # {h: 0, v: null}); whatever the floor, the node was not replayed on what the live decision read. (2) PRE-FIELD: every
+    # floored record of the hand's engine build is without `ov`, so that build is older than the field and its floored
+    # decisions cannot be reproduced by any replay: the window must start after it (OWN_VPIP_PREFIELD below).
+    if r.get('ownVpip') == 'unreadable': v = OWN_VPIP_UNREADABLE_LABEL
+    elif not floored: v = 'own VPIP: no floor'
+    elif floored == 'prefield': v = OWN_VPIP_PREFIELD_LABEL
     else: v = {'recorded': 'own VPIP: pinned from the record', 'none_recorded': 'own VPIP: floored, NOT in the record',
                'no_record': 'own VPIP: floored, no live record'}.get(r.get('ownVpip'), 'own VPIP: floored, NOT in the record')
+    # A LIGHTNING EARLY LOOK (record `el`, replay33): the live decision read the hand before the seats in between acted;
+    # the replayed node is the state at its turn. Named apart whenever the two states differ.
+    el = r.get('earlyLook')
+    if isinstance(el, dict) and el.get('saw') != el.get('replayed'): return [o, h, v, EARLY_LOOK_LABEL]
     return [o, h, v]
+
+
+EARLY_LOOK_LABEL = "early look (Lightning): decided before its turn; the replayed state is the state AT the turn, not the one the decision read"
+OWN_VPIP_UNREADABLE_LABEL = "own VPIP: in the record but UNREADABLE by the replay (the job altered the record's ov)"
+OWN_VPIP_PREFIELD_LABEL = "own VPIP: floored, the engine build wrote NO ov (a record older than the field: start the window after that build)"
+OWN_VPIP_PREFIELD_MIN_NODES = 10
+
+
+def prefield_builds(rows, floored_of, build_of):
+    """the engine builds whose floored records carry no own-VPIP read at all: {build: floored nodes with a record}. A build
+    with OWN_VPIP_PREFIELD_MIN_NODES or more floored recorded nodes and not one `ov` is older than the field (after it,
+    every floored decision of a seat with a judged row carries one: 8,601 of 8,601 on Dec 21-25)."""
+    n = collections.Counter(); has = collections.Counter()
+    for r in rows:
+        if r.get('ownVpip') in (None, 'no_record') or not floored_of(r): continue
+        b = build_of(r); n[b] += 1
+        if r.get('ownVpip') in ('recorded', 'unreadable'): has[b] += 1
+    return {b: c for b, c in n.items() if b and c >= OWN_VPIP_PREFIELD_MIN_NODES and has[b] == 0}
 
 
 def self_check(rows, live_arm, cells_of_option, floored_of, family_of):
@@ -774,12 +809,27 @@ def value(a):
     for r in JR: arm_names.update((r.get('arms') or {}).keys())
     LA = live_arm_of(arm_names, LIVE_STATE)
     fam = lambda r: {'plo4': 'plo', 'plo5': 'plo', 'plo6': 'plo'}.get(EXT[r['hand']]['variant'], EXT[r['hand']]['variant'])
-    def floored(r):
+    def floored_plain(r):
         for x in EXT[r['hand']]['actions']:
             if x['ord'] == r['ord']: return float((x.get('publicNode') or {}).get('vpipFloor') or 0) > 0
         return False
+    build_of = lambda r: EXT[r['hand']].get('engineBuild')
+    PREFIELD = prefield_builds(JR, floored_plain, build_of)
+    floored = lambda r: ('prefield' if build_of(r) in PREFIELD else True) if floored_plain(r) else False
     acted_cells = {f"{fam(r)} {r['street']}" for r in JR if _acted(r)}
     SC = self_check(JR, LA, acted_cells, floored, fam)
+    SC['own_vpip_prefield'] = None
+    if PREFIELD:
+        later = sorted(EXT[r['hand']].get('endedAt') or '' for r in JR if floored_plain(r) and r.get('ownVpip') == 'recorded')
+        last_old = max((EXT[r['hand']].get('endedAt') or '') for r in JR if build_of(r) in PREFIELD)
+        SC['own_vpip_prefield'] = dict(builds=sorted(PREFIELD), nodes=sum(PREFIELD.values()), last_old_hand=last_old,
+                                       first_hand_with_ov=later[0] if later else None)
+    SC['own_vpip_unreadable'] = sum(1 for r in JR if r.get('ownVpip') == 'unreadable')
+    # BY GAME (replay33; report only, the verdict above is unchanged): the family cell pools PLO4, PLO5 and PLO6, cash and
+    # tournaments, and one game's gap fails it for all (Dec 21-25, after the fixes: PLO5 cash +0.7%, PLO6 cash +0.7%, PLO4
+    # cash +2.8%, tournaments +3.4% to +6.1%). The same statistic per game and format says which one carries the excess.
+    game = lambda r: EXT[r['hand']]['variant'] + (' trn' if EXT[r['hand']].get('tournamentId') else ' cash')
+    SC['by_game'] = self_check(JR, LA, {f"{game(r)} {r['street']}" for r in JR if _acted(r)}, floored, game)['cells']
     res['self_check'] = SC
     res['memory_arm'] = MARM
     res['solver_store_missing'] = NOSTORE
@@ -793,6 +843,21 @@ def value(a):
                  + '; '.join(f"{c} {100 * SC['cells'][c]['excess']:+.1f}% +/- {100 * (SC['cells'][c]['se'] or 0):.1f} (n {SC['cells'][c]['n']})" for c in sorted(SC['scope'])))
     for nm in SC['named']:
         lines.append(f"    {nm['cell']}: the excess sits with '{nm['input']}' ({100 * nm['excess']:+.1f}%, n {nm['n']})")
+    if SC['status'] == 'FAIL' and SC.get('by_game'):
+        fams = {c.split(' ')[0] for c in SC['failing']}; sts = {c.split(' ')[-1] for c in SC['failing']}
+        parts = [f"{c} {100 * f['excess']:+.1f}% +/- {100 * (f['se'] or 0):.1f} (n {f['n']})" for c, f in sorted(SC['by_game'].items())
+                 if f['n'] >= SELF_CHECK_MIN_NODES and c.split(' ')[-1] in sts and any(c.startswith(x) for x in fams)]
+        if parts: lines.append('    by game and format (report only): ' + '; '.join(parts))
+    if SC.get('own_vpip_prefield'):
+        pf = SC['own_vpip_prefield']
+        lines.append(f"  WINDOW STARTS BEFORE THE RECORD FIELD: {pf['nodes']} floored decisions of {len(pf['builds'])} engine build(s) "
+                     f"({', '.join(b[:10] for b in pf['builds'])}) carry no own-VPIP read (ov) at all: those builds are older than the field and no "
+                     f"replay can reproduce their floored decisions. Their last job hand ended {central_of(pf['last_old_hand'])}; the first floored hand "
+                     f"WITH the read ended {central_of(pf['first_hand_with_ov']) if pf['first_hand_with_ov'] else '(none in this window)'}. "
+                     f"Re-run with --since after the old builds.")
+    if SC.get('own_vpip_unreadable'):
+        lines.append(f"  RECORD ALTERED ON THE WAY: {SC['own_vpip_unreadable']} decisions carry an own-VPIP read (ov) the replay could not pin; "
+                     f"they were replayed without the figure the live decision read. Pull the records again (the pull copies each field whole).")
     if rc['status'] == 'NOT_APPLICABLE':
         lines.append(f"  RECONCILE not applicable: {rc['reason']}")
     else:
@@ -944,6 +1009,20 @@ def selftest():
     big = mkrow(1, {'check': 3}, 'check', False); big['inputs'] = {'or': [[1, 4]], 'recordedOr': [[1, 163549], [2, 78]]}
     assert node_inputs(big, False)[0] == OR_NOT_A_VIEW_LABEL, node_inputs(big, False)
     assert node_inputs(mkrow(2, {'check': 3}, 'check', False), False)[0] == 'opponent record (or): as live'
+    # replay33: an own-VPIP read the replay could not pin and a floored build older than the field each get their own label
+    unread = mkrow(3, {'check': 3}, 'check', False); unread['ownVpip'] = 'unreadable'
+    assert node_inputs(unread, False)[2] == OWN_VPIP_UNREADABLE_LABEL and node_inputs(unread, True)[2] == OWN_VPIP_UNREADABLE_LABEL
+    assert node_inputs(mkrow(4, {'check': 3}, 'check', False), 'prefield')[2] == OWN_VPIP_PREFIELD_LABEL
+    assert node_inputs(mkrow(4, {'check': 3}, 'check', False), True)[2] == 'own VPIP: floored, NOT in the record'
+    early = mkrow(5, {'call': 3}, 'fold', False); early['earlyLook'] = {'saw': 4, 'replayed': 6}
+    assert node_inputs(early, False)[3] == EARLY_LOOK_LABEL
+    early['earlyLook'] = {'saw': 6, 'replayed': 6}; assert len(node_inputs(early, False)) == 3
+    oldb = [dict(mkrow(2000 + i, {'call': 3}, 'call', False), build='old') for i in range(12)]
+    newb = [dict(mkrow(3000 + i, {'call': 3}, 'call', False), build='new', ownVpip='recorded' if i else 'none_recorded') for i in range(12)]
+    few = [dict(mkrow(4000 + i, {'call': 3}, 'call', False), build='few') for i in range(3)]
+    assert prefield_builds(oldb + newb + few, lambda r: True, lambda r: r['build']) == {'old': 12}
+    assert prefield_builds(oldb, lambda r: False, lambda r: r['build']) == {}
+    assert central_of('2026-12-22T04:06:09.394+00:00') == 'Dec 21 10:06 PM CST' and central_of('x') == 'x'
     # a random 50/50 node the live Horse drew either way: no excess, PASS
     ok = [mkrow(i, {'check': 2, 'raise': 1} if i % 2 else {'check': 1, 'raise': 2}, 'check' if i % 3 else 'bet', False) for i in range(200)]
     sc = self_check(ok, 'on', {'plo river'}, nofloor, fam); assert sc['status'] == 'PASS', sc['cells']
