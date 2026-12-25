@@ -5,6 +5,8 @@
 -- The December 25 Terms describe the new unlock rules. The database takes them
 -- before the app asks for them: this morning it was the other way round and
 -- nobody could get in from 4:15 to 8:17.
+-- A revision this function does not list still raises current_terms_revision_required,
+-- which the site words as "Terms have changed" and PlayersLockedOutByTerms counts.
 -- @replaces-md5: public.fn_cashier_player_cashout_verification(uuid,uuid)=a1fcc24595fe6ad0a5475a10c40f7170
 -- @replaces-md5: public.fn_ca_accept_terms_revision(uuid,text)=4344d4b2bbec7c64f419faa8b37afeda
 -- @live-proof: position('WHAT_A_CASHOUT_MAY_PAY_20261224' in pg_get_functiondef('public.fn_cashier_player_cashout_verification(uuid,uuid)'::regprocedure)) > 0 AND position('2026-12-25-b78e4875a8dde5a0' in pg_get_functiondef('public.fn_ca_accept_terms_revision(uuid,text)'::regprocedure)) > 0
