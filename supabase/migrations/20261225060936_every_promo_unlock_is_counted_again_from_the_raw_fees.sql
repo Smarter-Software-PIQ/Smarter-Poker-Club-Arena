@@ -18,8 +18,8 @@
 -- other sender does.
 --
 -- It moves no chips and locks no member, promo or wallet row.
--- LOCKS: ca_promo_unlock_receipts alone, for one nullable-column change, one
--- index on about 1,300 rows and one trigger.
+-- LOCKS: ca_promo_unlock_receipts alone, for one nullable-column change and
+-- one trigger. No index: the hourly read is about 1,300 rows.
 --
 -- @replaces-md5: public.fn_ca_promo_run_scheduled_leak_audit(integer)=b8b9e6fbd12509cf2a1074bd01eca161
 -- @live-proof: position('UNLOCK_RECOUNT_20261225' in pg_get_functiondef('public.fn_ca_promo_run_scheduled_leak_audit(integer)'::regprocedure)) > 0
@@ -36,10 +36,6 @@ COMMENT ON COLUMN public.ca_promo_unlock_receipts.pool_from IS
   'From when the fees behind this unlock were counted. Empty on unlocks before 2026-12-25, which were counted again by hand that night.';
 COMMENT ON COLUMN public.ca_promo_unlock_receipts.recounted_fees IS
   'What fn_ca_promo_recount_unlocks found in the raw fee tables for that period.';
--- @nullable: ca_promo_unlock_receipts.pool_from
-CREATE INDEX IF NOT EXISTS ca_promo_unlock_receipts_to_recount
-  ON public.ca_promo_unlock_receipts (unlocked_at)
-  WHERE recounted_at IS NULL AND pool_from IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_unlock_says_since_when()
  RETURNS trigger
