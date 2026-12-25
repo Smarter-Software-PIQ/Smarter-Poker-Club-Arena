@@ -47,7 +47,12 @@ import {
   entryReadFloorArmedBy,
 } from './workerRuntime.js';
 import { horseDecisionShard } from './shard.js';
-import { measureRelativeCost } from '../../testing/relativeCost.js';
+import {
+  measureRelativeCost,
+  SETTLE_NEAR_LIMIT,
+  settledCostLine,
+  unsettledCostMessage,
+} from '../../testing/relativeCost.js';
 import { oopAsk, oopDeal, OOP_OPENER_ID } from '../HorseOopReraiseRangeHolds.test-support.js';
 import { completedHandActionsForMind } from './completedHandActions.js';
 import { bettingStructureFor } from '../BettingStructure.js';
@@ -608,12 +613,31 @@ describe('preflopRaiseReadsTheFloorRecordWindowed', () => {
       () => {
         for (const s of spots) oopAsk(s.spec as never, OFF, [], s.seed);
       },
-      { warmupRounds: 3, rounds: 15 }
+      { warmupRounds: 3, rounds: 15, settle: SETTLE_NEAR_LIMIT }
     );
     console.log(
       `[${OPT}] cost of 24 decisions: on ${cost.subjectMs.toFixed(1)} ms, off ${cost.referenceMs.toFixed(1)} ms, ratio ${cost.ratio.toFixed(3)}`
     );
+    console.info(settledCostLine('preflopRaiseReadsTheFloorRecordWindowed', cost));
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
     expect(cost.ratio).toBeLessThanOrEqual(1.1);
+    // and a real cost fails it: a quarter of the option-off decisions made once more on the option's side
+    const more = measureRelativeCost(
+      () => {
+        for (const s of spots) {
+          optionWork(s.at);
+          oopAsk(s.spec as never, ON, [], s.seed);
+        }
+        for (const s of spots.slice(0, 6)) oopAsk(s.spec as never, OFF, [], s.seed);
+      },
+      () => {
+        for (const s of spots) oopAsk(s.spec as never, OFF, [], s.seed);
+      },
+      { warmupRounds: 3, rounds: 15, settle: SETTLE_NEAR_LIMIT }
+    );
+    console.info(settledCostLine('preflopRaiseReadsTheFloorRecordWindowed, added cost', more));
+    expect(more.settled, unsettledCostMessage(more)).toBe(true);
+    expect(more.ratio).toBeGreaterThan(1.1);
   }, 600_000);
 
   it('NO UNGATED LOAD: both floor options off, the learner files nothing and the boot reads nothing; this option alone arms the seed', async () => {

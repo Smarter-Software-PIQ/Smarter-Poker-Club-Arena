@@ -48,7 +48,12 @@ import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { OPTION_SWITCH_RELEASE_DEFAULT_OFF } from './HorseOptionSwitch.js';
 import tables from './HorseHoldemCashTurnWagerRanges.json' with { type: 'json' };
-import { measureRelativeCost } from '../testing/relativeCost.js';
+import {
+  measureRelativeCost,
+  SETTLE_NEAR_LIMIT,
+  settledCostLine,
+  unsettledCostMessage,
+} from '../testing/relativeCost.js';
 import type { Card } from '../types.js';
 
 // the repository fit of the table: the law holds the table's rule and cells to the fit's
@@ -459,7 +464,36 @@ describe('LAW H: registered, receipted, and cheap', () => {
     const all = (on: boolean) => () => {
       for (const s of spots) for (let i = 0; i < 3; i++) run(s, on, i + 1);
     };
-    const cost = measureRelativeCost(all(true), all(false), { warmupRounds: 3, rounds: 15 });
+    const cost = measureRelativeCost(all(true), all(false), {
+      warmupRounds: 3,
+      rounds: 15,
+      settle: SETTLE_NEAR_LIMIT,
+    });
+    console.info(settledCostLine('aHoldemCashWeakPairTurnCallIsPriced', cost));
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
     expect(cost.ratio).toBeLessThanOrEqual(2);
-  }, 180_000);
+  }, 300_000);
+
+  it('a real cost fails it: the option-off decisions made once more on the option\u2019s side', () => {
+    const spots: TurnSpot[] = WEAK.flatMap(([hole, board]) => [
+      { hole, board, frac: 0.9, line: 'b' as const },
+      { hole, board, frac: 0.3, line: 'x' as const },
+    ]);
+    const all = (on: boolean) => () => {
+      for (const s of spots) for (let i = 0; i < 3; i++) run(s, on, i + 1);
+    };
+    const cost = measureRelativeCost(
+      () => {
+        all(true)();
+        all(false)();
+      },
+      () => {
+        all(false)();
+      },
+      { warmupRounds: 3, rounds: 15, settle: SETTLE_NEAR_LIMIT }
+    );
+    console.info(settledCostLine('aHoldemCashWeakPairTurnCallIsPriced, added cost', cost));
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
+    expect(cost.ratio).toBeGreaterThan(2);
+  }, 300_000);
 });

@@ -71,7 +71,12 @@ import {
   HAND_OPTION_RECEIPT_OPTIONS,
   HAND_OPTION_RULE_RECEIPTS,
 } from './HorseHandOptionReceipts.js';
-import { measureRelativeCost } from '../testing/relativeCost.js';
+import {
+  measureRelativeCost,
+  SETTLE_NEAR_LIMIT,
+  settledCostLine,
+  unsettledCostMessage,
+} from '../testing/relativeCost.js';
 import { KNOCKOUT_HEAD_OWNERS_OFF, liveFileHolding } from './testing/knockoutHeadSwitchStates.js';
 
 const OPT = 'holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool';
@@ -1056,7 +1061,34 @@ describe('through HorseLogic.decide', () => {
     const cost = measureRelativeCost(runAll({ [OPT]: true }), runAll({}), {
       warmupRounds: 3,
       rounds: 15,
+      settle: SETTLE_NEAR_LIMIT,
     });
+    console.info(settledCostLine('aHoldemTournamentBountyHeadIsPricedOnTheDueAddOnPool', cost));
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
     expect(cost.ratio).toBeLessThanOrEqual(1.5);
+  }, 300_000);
+
+  it('a real cost fails it: the option-off decisions made once more on the option\u2019s side', () => {
+    const specs = SAMPLE.slice(0, 14).flatMap((cls) => [
+      loneJam(9, 15, comboOf(cls)),
+      rejam(9, 15, comboOf(cls)),
+      firstIn(10, 8, comboOf(cls)),
+    ]);
+    const all = (extra: Record<string, unknown>) => {
+      for (const spec of specs) run(spec, 'pko', extra);
+    };
+    const cost = measureRelativeCost(
+      () => {
+        all({ [OPT]: true });
+        all({});
+      },
+      () => all({}),
+      { warmupRounds: 3, rounds: 15, settle: SETTLE_NEAR_LIMIT }
+    );
+    console.info(
+      settledCostLine('aHoldemTournamentBountyHeadIsPricedOnTheDueAddOnPool, added cost', cost)
+    );
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
+    expect(cost.ratio).toBeGreaterThan(1.5);
   }, 300_000);
 });

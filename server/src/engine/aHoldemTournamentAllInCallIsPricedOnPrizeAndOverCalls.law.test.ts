@@ -55,7 +55,11 @@ import {
   HAND_OPTION_RECEIPT_OPTIONS,
   HAND_OPTION_RULE_RECEIPTS,
 } from './HorseHandOptionReceipts.js';
-import { measureRelativeCost } from '../testing/relativeCost.js';
+import {
+  measureRelativeCost,
+  SETTLE_NEAR_LIMIT,
+  unsettledCostMessage,
+} from '../testing/relativeCost.js';
 import { productionDecideOpts } from './HorseHoldemTournamentRaiseDefence.spots.js';
 import {
   KNOCKOUT_HEAD_OWNER_OPTIONS,
@@ -579,11 +583,15 @@ describe('LAW: a call of an all in is priced on prize value with the players sti
       const cost = measureRelativeCost(
         () => subject(spec, hand),
         () => run(spec, BASE),
-        { warmupRounds: 5, rounds: 40 }
+        { warmupRounds: 5, rounds: 40, settle: SETTLE_NEAR_LIMIT }
       );
+      expect(cost.settled, `${hand}: ${unsettledCostMessage(cost)}`).toBe(true);
       on += cost.subjectMs;
       off += cost.referenceMs;
     }
+    console.info(
+      `[aHoldemTournamentAllInCallIsPricedOnPrizeAndOverCalls] every hand settled: ratio ${(on / off).toFixed(3)}`
+    );
     return on / off;
   };
 

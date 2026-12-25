@@ -12,7 +12,12 @@
  * allocTail <= 2; the fixture as a whole at most 1.5 times off.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { measureRelativeCost } from '../testing/relativeCost.js';
+import {
+  measureRelativeCost,
+  SETTLE_NEAR_LIMIT,
+  settledCostLine,
+  unsettledCostMessage,
+} from '../testing/relativeCost.js';
 import { measureTailCost, tailCostGaps, type TailBars } from '../testing/tailCost.js';
 import { drainFires, enableBrainTelemetry, withDecisionFireScope } from './BrainTelemetry.js';
 import { seedFastRandom } from './HorseEval.js';
@@ -92,11 +97,30 @@ describe('LAW: holdemRiverRaiseIsPricedWithTies is cheap where it prices', () =>
       () => {
         for (const n of p) decide(n, false, false);
       },
-      { warmupRounds: 1, rounds: 5 }
+      { warmupRounds: 3, rounds: 9, settle: SETTLE_NEAR_LIMIT }
     );
     console.info(
       `[holdemRiverRaiseIsPricedWithTies] ${p.length} priced spots: on ${(cost.subjectMs / p.length).toFixed(2)} ms, off ${(cost.referenceMs / p.length).toFixed(2)} ms, ratio ${cost.ratio.toFixed(2)}`
     );
+    console.info(settledCostLine('aHoldemRiverRaiseIsPricedWithTiesIsFast', cost));
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
     expect(cost.ratio).toBeLessThan(RATIO);
+  }, 300_000);
+
+  it('a real cost fails it: the option-off decisions made once more on the option\u2019s side', () => {
+    const p = priced();
+    const cost = measureRelativeCost(
+      () => {
+        for (const n of p) decide(n, true, false);
+        for (const n of p) decide(n, false, false);
+      },
+      () => {
+        for (const n of p) decide(n, false, false);
+      },
+      { warmupRounds: 3, rounds: 9, settle: SETTLE_NEAR_LIMIT }
+    );
+    console.info(settledCostLine('aHoldemRiverRaiseIsPricedWithTiesIsFast, added cost', cost));
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
+    expect(cost.ratio).toBeGreaterThan(RATIO);
   }, 300_000);
 });

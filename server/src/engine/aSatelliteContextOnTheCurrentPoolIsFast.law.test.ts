@@ -6,7 +6,12 @@
  * plan, and at most 2 times off.
  */
 import { describe, expect, it } from 'vitest';
-import { measureRelativeCost } from '../testing/relativeCost.js';
+import {
+  measureRelativeCost,
+  SETTLE_NEAR_LIMIT,
+  settledCostLine,
+  unsettledCostMessage,
+} from '../testing/relativeCost.js';
 import {
   callSpotOf,
   decideSpot,
@@ -38,9 +43,25 @@ describe('LAW: a satellite read on the current pool costs what a satellite decis
       const cost = measureRelativeCost(
         () => BEFORE.forEach((s) => decideSpot(s, { [OPTION]: true })),
         reference,
-        { warmupRounds: 2, rounds: 7 }
+        { warmupRounds: 5, rounds: 25, settle: SETTLE_NEAR_LIMIT }
       );
       console.info(`[satellite current pool, against ${name}] ratio ${cost.ratio.toFixed(2)}`);
+      console.info(settledCostLine('aSatelliteContextOnTheCurrentPoolIsFast', cost));
+      expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
       expect(cost.ratio).toBeLessThan(limit);
     }, 300_000);
+
+  it('a real cost fails it: the finished-plan decisions made once more on the option\u2019s side', () => {
+    const cost = measureRelativeCost(
+      () => {
+        BEFORE.forEach((s) => decideSpot(s, { [OPTION]: true }));
+        AFTER.forEach((s) => decideSpot(s, {}));
+      },
+      () => AFTER.forEach((s) => decideSpot(s, {})),
+      { warmupRounds: 5, rounds: 25, settle: SETTLE_NEAR_LIMIT }
+    );
+    console.info(settledCostLine('aSatelliteContextOnTheCurrentPoolIsFast, added cost', cost));
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
+    expect(cost.ratio).toBeGreaterThan(1.25);
+  }, 300_000);
 });
