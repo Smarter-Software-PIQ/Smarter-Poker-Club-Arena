@@ -1,0 +1,12 @@
+scripts/ci/fixtures/backed-payout-scan/baseline.json
+scripts/ci/fixtures/hand-submission/current-outbox-dependencies-20260918.json
+scripts/ci/probes/f06-shared-hand-lane/stopped_cancelled_qualification.py
+scripts/ci/test-private-record-gateway-access-postgres.sh
+scripts/dev/qualify-legacy-fee-finality.py
+scripts/qualification/fixtures/spin-history-retention/estate.sql
+supabase/accounting/weekly-v3/components/20260914160000_private_cash_attribution_preserves_recorded_seat_scope.sql
+supabase/migrations/20261021172727_union_wallet_intents_survive_unavailable_browser_storage.sql
+supabase/migrations/20261022201306_restore_welcome_reserve_reuse_for_quick_club_opening.sql
+supabase/migrations/20261031191120_mirror_alert_receipts_and_resolved_twins_are_informational.sql
+supabase/migrations/20261105233808_guarantee_funding_is_watched_both_ways.sql
+tests/fixtures/accounting-delivery/credit-payment-baseline.sql

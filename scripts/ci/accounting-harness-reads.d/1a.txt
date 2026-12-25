@@ -1,0 +1,12 @@
+scripts/ci/fixtures/mtt-format-preparation/source-binding.json
+scripts/ci/fixtures/never-dealt-rebuy/diamond-seed.sql
+scripts/ci/fixtures/terminal-original-request/custody-preimage.sql
+scripts/ci/test-lightning-pairing-expectation-reads-dealt-presence.py
+scripts/ops/recover-satellite-audit-index-concurrently.sql
+scripts/qualification/fixtures/spin-history-retention/component-inputs.sql
+supabase/migrations/20260913202500_f06_preserve_shared_hand_lane.sql
+supabase/migrations/20261029172107_maintenance_writers_reserve_retention_before_their_existing_.sql
+supabase/migrations/20261116231027_the_final_bounty_proof_evaluates_the_whole_scoped_field_once.sql
+tests/fixtures/club-settlement-floor/regression.sql
+tests/fixtures/satellite-value-awards/entitlement-owner.json
+tests/fixtures/unified-weekly-accounting/union.sql

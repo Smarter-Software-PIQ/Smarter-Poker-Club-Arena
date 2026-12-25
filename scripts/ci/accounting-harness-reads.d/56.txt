@@ -1,0 +1,8 @@
+scripts/ci/fixtures/nov3-zero-guarantee/original-overlay.sql
+scripts/qualification/original-flow-eligibility/after-matcher.sql
+supabase/accounting/weekly-v3/components/20260914150500_agent_agreements_preserve_club_scope_and_atomic_role_changes.sql
+supabase/migrations/20261115164243_player_menu_cash_session_stats.sql
+tests/fixtures/accounting-agreement-history/eco-bootstrap.sql
+tests/fixtures/accounting-delivery/credit-payment-concurrent.sql
+tests/fixtures/weekly-recompute-split/qualify.py
+tests/sql/fixtures/horse-hand-review-atomic/schema.sql

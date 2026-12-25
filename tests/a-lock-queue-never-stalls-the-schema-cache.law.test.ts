@@ -24,6 +24,7 @@
  *   4. Only a statement with both parties made entirely of reserved
  *      certification identities is record-only; any other empty party refuses.
  */
+import { accountingHarnessReadsManifest } from '../scripts/ci/classify-ci-changes.mjs';
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -109,10 +110,7 @@ describe('the incident branches execute in native PostgreSQL qualification', () 
       join(DIR, '../../scripts/ci/test-nov30-incident-recovery-postgres.py'),
       'utf8'
     );
-    const manifest = readFileSync(
-      join(DIR, '../../scripts/ci/accounting-harness-reads.json'),
-      'utf8'
-    );
+    const manifest = [...accountingHarnessReadsManifest(join(DIR, '../..')).files].join('\n');
     expect(workflow).toContain('python3 -B scripts/ci/test-nov30-incident-recovery-postgres.py');
     expect(workflow).toContain('steps.nov30_incident_recovery.outcome');
     for (const path of [

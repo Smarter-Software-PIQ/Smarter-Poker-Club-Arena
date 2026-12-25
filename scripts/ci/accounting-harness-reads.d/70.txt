@@ -1,0 +1,10 @@
+scripts/ci/fixtures/backed-payout-scan/batch-selection.sql
+scripts/ci/fixtures/on-time-start/bypass.sql
+scripts/ci/fixtures/tournament-abort/restart-before-owner-deletion.sql
+scripts/ci/test-horse-refund-parity.py
+supabase/migrations/20260908203000_certified_solver_identity_text_is_canonical.sql
+supabase/migrations/20260912044409_remaining_tournament_variant_allowlist.sql
+supabase/migrations/20261011162855_cashier_club_baseline_conservation_report.sql
+supabase/migrations/20261027062132_horse_future_tournament_purchase_budget.sql
+tests/fixtures/stats-evidence-session/assertions.sql
+tests/fixtures/stats-financial-reports/bootstrap.sql

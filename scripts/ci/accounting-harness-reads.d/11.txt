@@ -1,0 +1,2 @@
+scripts/ci/fixtures/mtt-format-preparation/current-satellite-successor-20260917.json
+tests/fixtures/union-statement-availability/before.sql

@@ -1,0 +1,6 @@
+scripts/ci/test_launch_reporting_prearchive.py
+supabase/migrations/20261102181258_rabbit_hunt_kept_runout_either_write_order.sql
+supabase/migrations/20261114072215_every_horse_upgrade_has_a_live_switch.sql
+tests/fixtures/cashier-arena-names-db/scenario.sql
+tests/fixtures/union-statement-availability/bomb-plan-cache-after.sql
+tests/fixtures/union-weekly-basis/captured-cash-dependencies.json

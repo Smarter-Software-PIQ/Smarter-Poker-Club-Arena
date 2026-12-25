@@ -1,0 +1,14 @@
+scripts/ci/fixtures/late-registration-clock/dependencies.sql
+scripts/ci/fixtures/phase1-customization/bootstrap.sql
+scripts/ops/verify-message-notification-intent.sql
+scripts/qualification/own-agent-v1/pause-owner-patches.json
+supabase/accounting/weekly-v3/components/20260914135008_standalone_clubs_use_the_same_atomic_routed_stages.sql
+supabase/migrations/20260914132533_a_claimed_tenth_day_bonus_carries_one_mint_funded_spin.sql
+supabase/migrations/20261001224720_welcome_schedule_spawn_trigger_runs_after_core.sql
+supabase/migrations/20261029153512_identical_private_record_updates_do_not_broadcast.sql
+supabase/migrations/20261105222502_a_buyin_guarantee_counts_the_whole_player_payment.sql
+tests/fixtures/accounting-agreement-history/regression.sql
+tests/fixtures/messenger-private-accounting/payee-document-privacy-preimage.sql
+tests/fixtures/throw-targets/bootstrap.sql
+tests/sql/diamond-games-funding-identity.sql
+tests/sql/diamond-mines-earned-progression.sql

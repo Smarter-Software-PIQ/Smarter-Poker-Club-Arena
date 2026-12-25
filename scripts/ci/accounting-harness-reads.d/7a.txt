@@ -1,0 +1,11 @@
+scripts/ci/fixtures/chip-wallet-choice/money-registry-guard.sql
+scripts/ci/probes/existing-ticket-current-redemption-native.sql
+scripts/ci/probes/f06-shared-hand-lane/interrupted-postflop/qualify.py
+scripts/ci/test-tournament-original-recovery.py
+scripts/qualification/fixtures/spin-history-retention/database-state.sql
+scripts/verification-harness/horse-retention-space-diagnostics.py
+supabase/accounting/weekly-v3/components/20260914145000_legacy_claims_enter_only_automatic_weekly_accounting.sql
+supabase/accounting/weekly-v3/components/20260914164000_push_enrollment_changes_endpoint_ownership_atomically.sql
+supabase/migrations/20261110223419_classic_games_can_grow_to_three_tables.sql
+tests/fixtures/managed-game-one-door/bootstrap.sql
+tests/fixtures/union-statement-availability/rake-snapshot-before.sql

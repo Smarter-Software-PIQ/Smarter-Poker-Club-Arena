@@ -1,0 +1,7 @@
+scripts/ci/fixtures/f06-movement-admission/current-control-relations.json
+scripts/ci/fixtures/scoped-audit-reads/baseline.json
+supabase/migrations/20260927050901_satellite_pool_ledger_lookup_uses_partial_entity_index.sql
+supabase/migrations/20261102191255_owner_retirement_recognizes_verified_manual_refunds.sql
+supabase/migrations/20261210133823_the_cost_watch_carries_database_infrastructure_metrics.sql
+tests/fixtures/club-settlement-floor-behaviour/regression.sql
+tests/sql/run-diamond-straddle.py

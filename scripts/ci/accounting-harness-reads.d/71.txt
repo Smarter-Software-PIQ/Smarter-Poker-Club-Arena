@@ -1,0 +1,10 @@
+scripts/ci/fixtures/tournament-entry-boundary/rebuy-before.sql
+scripts/ci/fixtures/weekly-current-typed-union-phase/global_extension.py
+scripts/dev/fixtures/lightning-canonical-admission-preimages.sql
+scripts/dev/fixtures/lightning-canonical-transition-preimages.sql
+scripts/qualification/fixtures/tournament-finish-storm/historical-ids.json
+scripts/qualify-lightning-engine-e2e.mjs
+supabase/components/class4-hand-outcome-evidence.rollback.sql
+supabase/migrations/20260822100100_tournament_schedules.sql
+supabase/migrations/20260904104847_felt_erasure_delta_settlement.sql
+tests/sql/run-diamond-session-recap.py
