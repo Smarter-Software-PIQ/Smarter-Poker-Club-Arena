@@ -65,4 +65,4 @@ What it says: the audit's verdicts judge the recorded action of the 120-sample d
 
 ## Off Status
 
-- Off status: needs a test. The regrade under the repeatability rule (verdict reopened 2026-12-20: the judge it failed scores unrepeatable mixed decisions). Not scheduled.
+- Off status: needs a test. It changes 161 decisions of 21 people in 20 days, but 156 of them cannot be valued from known cards (nearly all check or bet); it needs a value rule for a check against a bet in PLO6 before a grade can be read.

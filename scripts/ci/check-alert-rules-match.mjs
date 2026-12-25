@@ -478,8 +478,23 @@ export function haveCommit(sha, cwd = process.cwd()) {
     }
   };
   if (exists()) return true;
+  // One commit is enough for a checkout that is already shallow (a runner's).
+  // In a COMPLETE clone --depth=1 writes that commit into .git/shallow, and the
+  // whole clone, every worktree of it, is shallow from then on (2026-12-25: see
+  // completeHistory in check-no-orphaned-work.mjs for what that cost).
+  let depth = [];
   try {
-    execFileSync('git', ['fetch', '--quiet', '--depth=1', 'origin', sha], {
+    const shallow = execFileSync('git', ['rev-parse', '--is-shallow-repository'], {
+      encoding: 'utf8',
+      cwd,
+      env: gitEnv(),
+    });
+    if (shallow.trim() === 'true') depth = ['--depth=1'];
+  } catch {
+    /* not a repository: the fetch below fails and the caller says so */
+  }
+  try {
+    execFileSync('git', ['fetch', '--quiet', ...depth, 'origin', sha], {
       stdio: 'ignore',
       cwd,
       env: gitEnv(),

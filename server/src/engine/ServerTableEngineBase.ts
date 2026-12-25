@@ -7663,6 +7663,29 @@ export abstract class ServerTableEngineBase {
     );
   }
 
+  /**
+   * A MOVE WHOSE REPLY WAS LOST KEEPS ITS PLAYER OUT OF THE DEAL (2026-12-25).
+   *
+   * The transfer may already have committed, or may commit while the next hand
+   * is dealt. Dealing that chair makes a hand the database must refuse whole
+   * ("exact seat generation missing or replaced"), the same way a cash-out with
+   * a lost reply did on 2026-12-15 (tables f80ea913 and 1b4a33bc). So the stay
+   * gets the same quarantine. An answer for the SAME move ends it: the database
+   * takes the move's row lock, so a second answer proves the first request is
+   * over. Another move's answer proves nothing about this one.
+   */
+  private seatMovesInDoubt?: Set<string>;
+
+  private noteSeatMoveInDoubt(move: PendingSeatMove): void {
+    (this.seatMovesInDoubt ??= new Set()).add(move.move_id);
+    this.markCashoutOutcomeUnconfirmed(move.source_occupancy_id);
+  }
+
+  private noteSeatMoveAnswered(move: PendingSeatMove): void {
+    if (this.seatMovesInDoubt?.delete(move.move_id))
+      this.clearCashoutOutcomeUnconfirmed(move.source_occupancy_id);
+  }
+
   protected async executePendingSeatMoves(
     opts: ExecuteSeatMovesOptions = { announcedOnly: false },
     /** Read at this boundary by the caller; `null` is a read that FAILED. */
@@ -7721,6 +7744,8 @@ export abstract class ServerTableEngineBase {
         {
           ...runOpts,
           shouldContinue: () => this.lifecycleCanMutate(),
+          onOutcomeUnknown: (move) => this.noteSeatMoveInDoubt(move),
+          onOutcomeKnown: (move) => this.noteSeatMoveAnswered(move),
         },
         movable,
         diagnostic?.move_execution

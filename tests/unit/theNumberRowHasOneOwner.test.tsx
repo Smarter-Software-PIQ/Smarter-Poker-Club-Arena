@@ -45,7 +45,7 @@ describe('the number row has one owner', () => {
       join(__dirname, '..', '..', 'src', 'pages', 'MultiTablePage.tsx'),
       'utf8'
     );
-    const digits = src.indexOf("if (e.key >= '1' && e.key <= String(MAX_TABLES)) {");
+    const digits = src.indexOf("if (e.key >= '1' && e.key <= '9') {");
     const ask = src.indexOf('if (tableSizingOwnsNumberRow()) return;', digits);
     const sw = src.indexOf('setActiveIndex(idx);', digits);
     expect(digits).toBeGreaterThan(-1);

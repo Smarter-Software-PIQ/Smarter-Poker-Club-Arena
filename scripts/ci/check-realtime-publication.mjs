@@ -251,6 +251,22 @@ function publishedTables() {
 const subscribed = subscribedTables();
 const published = publishedTables();
 
+/**
+ * The recorded membership is what the pull-request law compares the client
+ * with, so a recorded table production no longer carries is drift too.
+ */
+const recorded = JSON.parse(
+  readFileSync(join(ROOT, 'scripts/ci/realtime-published-tables.json'), 'utf8')
+).tables;
+const lostFromProduction = recorded.filter((t) => !published.has(t));
+if (lostFromProduction.length > 0) {
+  console.error(
+    `[realtime-publication] RECORDED AS PUBLISHED, NOT IN PRODUCTION: ${lostFromProduction.join(', ')}`
+  );
+  console.error('   Restore it, or drop it from scripts/ci/realtime-published-tables.json.');
+  process.exit(1);
+}
+
 const cannotFire = [];
 /**
  * Subscribed, NOT published, and on the baseline. These are accepted - the

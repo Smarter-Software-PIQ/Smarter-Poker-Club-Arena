@@ -17,4 +17,4 @@ PLO-OWNER lane REPLACEMENTS-5 (R4, 2026-11-21). Evidence NOT MET: the option sta
 
 ## Off Status
 
-- Off status: needs a test. Bet against check with a big draw on fresh PLO hands with a person. The 224,000-hand bench passed as no harm (+0.240 +/- 0.486); no real hand was read.
+- Off status: needs a test. Too rare to grade today: about one changed decision a day in hands with a person, so an effect of 10 bb a change needs about 40 weeks of hands (sweep41, 2026-12-25). Bet against check with a big draw; the 224,000-hand bench passed as no harm (+0.240 +/- 0.486).
