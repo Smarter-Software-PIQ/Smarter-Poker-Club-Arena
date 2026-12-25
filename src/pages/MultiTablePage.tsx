@@ -1523,7 +1523,9 @@ export default function MultiTablePage() {
   /** A tab closed. If its seat turns out to be live, the tab comes back. */
   const noteTableClosed = useCallback(
     (tableId: string, seat: number | null | undefined) => {
-      const closed = closedTableFor(seat, Date.now());
+      // A Lightning tab is its room; the seat row is an anchor table of its game.
+      const room = getLightningPoolSession(tableId);
+      const closed = closedTableFor(seat, Date.now(), room?.clusterId);
       voluntarilyLeftTablesRef.current.set(tableId, closed);
       const timers = closedTableTimersRef.current;
       const pending = timers.get(tableId);
@@ -1568,8 +1570,11 @@ export default function MultiTablePage() {
     requestSeatResync();
   });
   useMasterBusSubscription('LIGHTNING_ROOM_OPENED', (event) => {
-    if (event.userId === user?.id && seatReadScopeRef.current.userId === user.id)
-      requestSeatResync();
+    if (event.userId !== user?.id || seatReadScopeRef.current.userId !== user.id) return;
+    // The player went back in: an earlier close of this game no longer stands.
+    for (const [id, closed] of [...voluntarilyLeftTablesRef.current])
+      if (closed.clusterId === event.clusterId) voluntarilyLeftTablesRef.current.delete(id);
+    requestSeatResync();
   });
   useEffect(() => {
     if (!user?.id) return;
@@ -1647,8 +1652,9 @@ export default function MultiTablePage() {
         // A leave can precede the cashout's durable left_at update. Do not
         // reopen that table while its old admission is still being released.
         const closedHere = voluntarilyLeftTablesRef.current;
-        for (const id of [...closedHere.keys()]) {
-          if (!returnedIds.has(id)) closedHere.delete(id);
+        for (const [id, closed] of [...closedHere]) {
+          if (returnedIds.size === 0 || (!closed.clusterId && !returnedIds.has(id)))
+            closedHere.delete(id);
         }
         const readAt = Date.now();
         const heldClosed = new Set(
@@ -1690,7 +1696,20 @@ export default function MultiTablePage() {
         );
         /* A game that is over does not come back because its seat row lingers:
            the felt would find it dead and close it again, for ever. */
+        const closedRooms = [...closedHere].filter(([, closed]) => closed.clusterId);
+        const heldAnchors = new Set<string>();
+        for (const [roomId, closed] of closedRooms) {
+          const held = anchorRows.filter((row) => {
+            const seat = seatRows.find((s) => s.table_id === row.id);
+            return (
+              row.cluster_id === closed.clusterId && !!seat && closeStillHolds(closed, seat, readAt)
+            );
+          });
+          if (held.length === 0) closedHere.delete(roomId);
+          for (const row of held) heldAnchors.add(row.id as string);
+        }
         const visibleAnchors = anchorRows
+          .filter((row) => !heldAnchors.has(row.id as string))
           .filter((row) => !isRetiredTournamentTable(row))
           .filter((row) => !(closedHere.has(row.id as string) && tableRowSaysClosed(row)));
         // The rest of the closed tables hold a live seat. Forget the close.
@@ -1717,10 +1736,9 @@ export default function MultiTablePage() {
         if (!isCurrent()) return;
         recovered.rooms.forEach((room) => registerLightningPoolSession(room));
         const tblRows = recovered.rows;
-        const restoredIds = new Map(
-          visibleAnchors.map((row, index) => [row.id, tblRows[index].id])
-        );
-        ids = ids.map((id) => restoredIds.get(id) ?? id);
+        // A game whose room could not be read is unknown: not opened, not closed.
+        const unread = new Set(recovered.unreadClusters);
+        ids = ids.flatMap((id) => recovered.idOf.get(id) ?? []);
         const tournamentOfRow = (id: string) =>
           (tblRows.find((row) => row.id === id)?.tournament_id as string | null | undefined) ??
           undefined;
@@ -1757,10 +1775,14 @@ export default function MultiTablePage() {
         );
         if (!isCurrent()) return;
         reconciliationQueued = true;
-        seatReadFailuresRef.current = 0;
+        if (unread.size > 0) askForSeatsAgain();
+        else seatReadFailuresRef.current = 0;
         setTables((prev) => {
           if (!isCurrent()) return prev;
-          const liveSeatIds = new Set([...ids, ...retainedReportTabs]);
+          const unknownRooms = prev
+            .map((t) => t.id)
+            .filter((id) => unread.has(getLightningPoolSession(id)?.clusterId ?? ''));
+          const liveSeatIds = new Set([...ids, ...retainedReportTabs, ...unknownRooms]);
           const followed = followTournamentMoves(
             prev,
             chairs,
@@ -2335,6 +2357,7 @@ export default function MultiTablePage() {
          closed without a leave, so whatever seat is there is still held. */
       if (isTableTab(prev[idx])) noteTableClosed(payload.tableId, 0);
       const next = prev.filter((t) => t.id !== payload.tableId);
+      tablesRef.current = next;
       if (next.length === 0) {
         // Nothing left to play — surface the lobby so there is always
         // somewhere to go next.
@@ -2826,6 +2849,10 @@ export default function MultiTablePage() {
       const closedIdx = prev.findIndex((t) => t.id === e.tableId);
       if (closedIdx === -1) return;
       const newTables = prev.filter((t) => t.id !== e.tableId);
+      /* Every leave is followed, in the same tick, by CLOSE_TABLE_TAB. It must
+         find this tab already gone, or it closes it a second time: as a view
+         with no leave behind it, and over an empty bar as a spare Lobby tab. */
+      tablesRef.current = newTables;
       setTables(newTables);
       setActiveIndex((prevIdx) => {
         if (closedIdx < prevIdx) return prevIdx - 1;
@@ -5097,9 +5124,9 @@ export default function MultiTablePage() {
       // An open modal dialog (Buy-In, Cashier, Settings, Hand Detail, Session) owns
       // Tab focus traversal and number keys; never switch tables behind it.
       if (document.querySelector('[aria-modal="true"]') || modalOpen()) return;
-      // Number keys 1..MAX_TABLES to switch tables. Derived from the constant
-      // rather than a hardcoded '4' so the cap has exactly one definition.
-      if (e.key >= '1' && e.key <= String(MAX_TABLES)) {
+      // Number keys 1..9 pick a tab by its place in the bar. Not MAX_TABLES: that
+      // counts games, and open pages push a game past the fourth place.
+      if (e.key >= '1' && e.key <= '9') {
         // The active table is sizing a bet: the number row is its presets,
         // and this press is not a request to change tables.
         if (tableSizingOwnsNumberRow()) return;
