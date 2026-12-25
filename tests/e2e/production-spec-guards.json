@@ -111,6 +111,22 @@
           ]
         }
       ]
+    },
+    "tests/e2e/production-live-seat-returns.spec.ts": {
+      "contracts": [
+        {
+          "asserts": "In the lobby a failed seat read is asked again, the live seat's pill appears without moving the player, and one tap opens its table",
+          "sources": [
+            "src/pages/MultiTablePage.tsx",
+            "src/lib/liveSeatReturn.ts",
+            "src/components/table/TableTabBar.tsx"
+          ],
+          "guards": [
+            "tests/unit/multiTableSeatRebuild.test.tsx",
+            "tests/the-plus-opens-the-lobby-and-a-live-seat-comes-back.law.test.ts"
+          ]
+        }
+      ]
     }
   },
   "unmapped": [

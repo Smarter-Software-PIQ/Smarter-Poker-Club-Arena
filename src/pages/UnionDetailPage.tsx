@@ -35,6 +35,7 @@ import { useAuthUser } from '../hooks/useAuthUser';
 import { supabase } from '../lib/supabase';
 import { COUNT_UNKNOWN, countText, type CountFigure } from '../lib/countFigure';
 import { PRESENCE_RECHECK_MS } from '../lib/profilePresence';
+import { UNION_REREAD_MS } from '../lib/unionReread';
 import { masterBus } from '../core/MasterBus';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { useFocusTrap } from '../hooks/useFocusTrap';
@@ -640,34 +641,14 @@ export default function UnionDetailPage() {
       }
     };
 
-    const channelKey = `union-detail-${unionId}`;
-
-    // Only subscribe to published realtime tables (public.unions). union_clubs
-    // and tournaments are excluded from supabase_realtime (20260919141903);
-    // cross-component updates arrive via MasterBus and visibility refresh.
-    const channel = masterBus.getOrCreateChannel(channelKey);
-    channel
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'unions',
-          filter: `id=eq.${unionId}`,
-        },
-        () => {
-          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-          void reloadUnion();
-        }
-      )
-      .subscribe((status: string, err?: Error) => {
-        if (status === 'CHANNEL_ERROR') {
-          if (err) reportError(err?.message || err, 'UnionDetailPage._Realtime_channel_error');
-        }
-        if (status === 'TIMED_OUT') {
-          console.warn('[UnionDetailPage] Realtime channel timed out');
-        }
-      });
+    // Another operator's change is read once a minute while the page is on
+    // screen; this session's own arrive on the MasterBus below. public.unions is
+    // not in the realtime publication (20261223151500), so the row subscription
+    // that stood here joined and could never fire.
+    const reread = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      void reloadUnion();
+    }, UNION_REREAD_MS);
 
     // Subscribe to bus-level UNION_UPDATED events from service layer
     const unsubUnion = masterBus.subscribeDebounced(
@@ -694,7 +675,7 @@ export default function UnionDetailPage() {
 
     return () => {
       alive = false;
-      masterBus.removeRegisteredChannel(channelKey, channel);
+      clearInterval(reread);
       unsubUnion();
       unsubTable();
     };

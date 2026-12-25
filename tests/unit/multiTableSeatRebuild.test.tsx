@@ -865,6 +865,114 @@ describe('Rendered MultiTable authoritative seat rebuild', () => {
     expect(screen.getAllByTestId('tabs')[0].textContent).toBe('A,B');
   });
 
+  it('a seat read that keeps failing is asked for until the server answers', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    await act(async () => fireEvent.click(screen.getByText('Go To Lobby')));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    for (let failure = 1; failure <= 6; failure++) {
+      const before = state.reads.length;
+      await act(async () => state.reads.at(-1)!.resolve({ data: null, error: { message: 'x' } }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000 * failure + 50);
+      });
+      expect(state.reads.length).toBe(before + 1);
+    }
+    await act(async () => state.reads.at(-1)!.resolve({ data: [{ table_id: 'B' }], error: null }));
+    expect(screen.getByTestId('felt-B')).toBeTruthy();
+    const answered = state.reads.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    expect(state.reads.length).toBe(answered);
+  });
+
+  it('a live seat whose table details failed to load is asked for again', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    await act(async () => fireEvent.click(screen.getByText('Go To Lobby')));
+    state.metadataResults.push({ data: null, error: { message: 'x' } });
+    await answerNextRead(state.reads.length, [{ table_id: 'A' }, { table_id: 'B' }], 200);
+    expect(screen.queryByTestId('felt-B')).toBeNull();
+    await answerNextRead(state.reads.length, [{ table_id: 'A' }, { table_id: 'B' }], 3_100);
+    expect(screen.getByTestId('felt-B')).toBeTruthy();
+  });
+
+  it('a page the browser restores from its cache asks for live seats', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    const before = state.reads.length;
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'));
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(state.reads.length).toBe(before + 1);
+  });
+
+  describe('one game with three pages open still has room for a game', () => {
+    async function oneGameThreePages() {
+      await seatA();
+      for (const path of ['/hub/social-media', '/hub/training', '/hub/trivia'])
+        await act(async () => masterBus.emit('OPEN_HUB_TAB', { path, requestedBy: 'account-a' }));
+      expect(screen.getAllByTestId('tabs')[0].textContent!.split(',')).toHaveLength(4);
+    }
+
+    it('a tournament seat opens, with no false full-table popup', async () => {
+      await oneGameThreePages();
+      const blocked = vi.fn();
+      state.listeners.set('TABLE_CAP_BLOCKED', new Set([blocked]));
+      await act(async () =>
+        masterBus.emit('TABLE_SEATED', { tableId: 'B', userId: 'account-a', tournamentId: 't' })
+      );
+      expect(screen.getByTestId('felt-B')).toBeTruthy();
+      expect(blocked).not.toHaveBeenCalled();
+      expect(state.toast.warning).not.toHaveBeenCalled();
+    });
+
+    it('a waiting-list seat opens instead of being put off', async () => {
+      await oneGameThreePages();
+      const deferred = vi.fn();
+      state.listeners.set('WAITLIST_SEAT_DEFERRED', new Set([deferred]));
+      await act(async () =>
+        masterBus.emit('OPEN_WAITLIST_SEAT_TAB', {
+          tableId: 'B',
+          offer: { holdExpiresAt: new Date(Date.now() + 60_000).toISOString() },
+        } as never)
+      );
+      expect(screen.getByTestId('felt-B')).toBeTruthy();
+      expect(deferred).not.toHaveBeenCalled();
+    });
+
+    it('a table to watch opens', async () => {
+      await oneGameThreePages();
+      await act(async () => masterBus.emit('OPEN_OBSERVE_TABLE', { tableId: 'B' }));
+      expect(screen.getByTestId('felt-B')).toBeTruthy();
+      expect(state.toast.warning).not.toHaveBeenCalled();
+    });
+  });
+
+  it('four games still refuse a fifth seat out loud', async () => {
+    await seatA();
+    for (const tableId of ['B', 'C', 'D'])
+      await act(async () => masterBus.emit('TABLE_SEATED', { tableId, userId: 'account-a' }));
+    const blocked = vi.fn();
+    state.listeners.set('TABLE_CAP_BLOCKED', new Set([blocked]));
+    await act(async () => masterBus.emit('TABLE_SEATED', { tableId: 'E', userId: 'account-a' }));
+    expect(screen.queryByTestId('felt-E')).toBeNull();
+    expect(blocked).toHaveBeenCalled();
+  });
+
+  it('"+" opens the lobby when pages, not games, fill the bar', async () => {
+    await seatA();
+    for (const path of ['/hub/social-media', '/hub/training', '/hub/trivia'])
+      await act(async () => masterBus.emit('OPEN_HUB_TAB', { path, requestedBy: 'account-a' }));
+    fireEvent.click(screen.getAllByText('Plus')[0]);
+    expect(screen.getAllByTestId('tabs')[0].getAttribute('data-active')).toContain('lobby:');
+    expect(state.toast.warning).not.toHaveBeenCalled();
+  });
+
   it('open pages never keep a live seat out of the action bar', async () => {
     await seatA();
     await act(async () => masterBus.emit('OPEN_LOBBY_TAB', {}));

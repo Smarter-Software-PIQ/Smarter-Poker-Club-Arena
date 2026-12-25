@@ -83,7 +83,12 @@ import { useMasterBusSubscription } from '../hooks/useMasterBusSubscription';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { claimMoveAnnouncement } from '../lib/moveAnnouncement';
-import { closedTableFor, closeStillHolds, type ClosedTable } from '../lib/liveSeatReturn';
+import {
+  closedTableFor,
+  closeStillHolds,
+  seatRetryDelay,
+  type ClosedTable,
+} from '../lib/liveSeatReturn';
 import { tableRowSaysClosed } from '../lib/heartbeatTarget';
 import { useUserTableSettings } from '../hooks/useUserTableSettings';
 import { tableSizingOwnsNumberRow } from '../hooks/useTableKeyboard';
@@ -105,6 +110,7 @@ import {
   findTournamentSeatTab,
   followTournamentMoves,
   isTournamentRow,
+  gamesFillBar,
   pickObserveSlot,
   pruneStaleSeatedTabs,
   supersededTournamentSeats,
@@ -1480,6 +1486,19 @@ export default function MultiTablePage() {
     seatMembershipRevisionRef.current += 1;
     setSeatResyncToken((n) => n + 1);
   }, []);
+  /** "Where am I sitting?" went unanswered. Unknown is not "no seats", so keep
+   *  asking until the server answers. A page nobody is looking at waits: its
+   *  return asks at once (see `recover` below). */
+  const askForSeatsAgain = useCallback(() => {
+    seatReadFailuresRef.current += 1;
+    if (seatRetryTimerRef.current) clearTimeout(seatRetryTimerRef.current);
+    seatRetryTimerRef.current = null;
+    if (document.visibilityState !== 'visible') return;
+    seatRetryTimerRef.current = setTimeout(
+      requestSeatResync,
+      seatRetryDelay(seatReadFailuresRef.current)
+    );
+  }, [requestSeatResync]);
   const scheduleSeatResync = useCallback(
     (run: () => void = requestSeatResync) => {
       if (seatResyncDebounceTimerRef.current) clearTimeout(seatResyncDebounceTimerRef.current);
@@ -1559,8 +1578,11 @@ export default function MultiTablePage() {
     };
     window.addEventListener('online', recover);
     document.addEventListener('visibilitychange', recover);
+    // Back from another page: the browser may restore this one frozen as it was.
+    window.addEventListener('pageshow', recover);
     return () => {
       window.removeEventListener('online', recover);
+      window.removeEventListener('pageshow', recover);
       document.removeEventListener('visibilitychange', recover);
     };
   }, [user?.id, scheduleSeatResync]);
@@ -1594,6 +1616,9 @@ export default function MultiTablePage() {
     if (!user?.id || scope.userId !== user.id) return;
     const request = ++seatReadRequestRef.current;
     seatReadPendingRef.current = request;
+    // This read is the retry, whoever asked for it.
+    if (seatRetryTimerRef.current) clearTimeout(seatRetryTimerRef.current);
+    seatRetryTimerRef.current = null;
     let reconciliationQueued = false;
     const membershipRevision = seatMembershipRevisionRef.current;
     const activityRevision = seatActivityRevisionRef.current;
@@ -1613,19 +1638,9 @@ export default function MultiTablePage() {
           .is('left_at', null);
         if (!isCurrent()) return;
         if (seatErr || !Array.isArray(seatRows)) {
-          /* Unknown is not "no seats", and a player in the lobby has nothing
-             else that asks again: re-read a few times, then wait for the next
-             navigation, refocus or reconnect. */
-          if (seatReadFailuresRef.current < 3) {
-            seatReadFailuresRef.current += 1;
-            seatRetryTimerRef.current = setTimeout(
-              requestSeatResync,
-              3000 * seatReadFailuresRef.current
-            );
-          }
+          askForSeatsAgain();
           return;
         }
-        seatReadFailuresRef.current = 0;
         if (seatRows.some((row) => typeof row?.table_id !== 'string' || !row.table_id.trim()))
           return;
         const returnedIds = new Set(seatRows.map((row) => row.table_id as string));
@@ -1658,7 +1673,11 @@ export default function MultiTablePage() {
                 )
                 .in('id', ids)
             : { data: [], error: null };
-        if (!isCurrent() || tableErr || !Array.isArray(anchorRows)) return;
+        if (!isCurrent()) return;
+        if (tableErr || !Array.isArray(anchorRows)) {
+          askForSeatsAgain();
+          return;
+        }
         // A live seated tab that converts still owns its explicit View Game
         // choice. Cold recovery and the player's original Join intent restore
         // the private room; a conversion alone never changes their active game.
@@ -1738,6 +1757,7 @@ export default function MultiTablePage() {
         );
         if (!isCurrent()) return;
         reconciliationQueued = true;
+        seatReadFailuresRef.current = 0;
         setTables((prev) => {
           if (!isCurrent()) return prev;
           const liveSeatIds = new Set([...ids, ...retainedReportTabs]);
@@ -1941,6 +1961,7 @@ export default function MultiTablePage() {
       } catch {
         // A rejected transport is unknown, never an empty authoritative set.
         console.warn('[MultiTablePage] Seat Rebuild Could Not Be Completed');
+        if (isCurrent()) askForSeatsAgain();
       } finally {
         if (!reconciliationQueued && seatReadPendingRef.current === request) {
           seatReadPendingRef.current = 0;
@@ -1964,7 +1985,7 @@ export default function MultiTablePage() {
     };
     // seatResyncToken: bumped by WS_CONNECTED so a reconnect re-reads server
     // truth. See the block comment above (b).
-  }, [user?.id, seatResyncToken, requestSeatResync]);
+  }, [user?.id, seatResyncToken, requestSeatResync, askForSeatsAgain]);
 
   /* ═══ THE BALANCER MOVED YOU: THE TAB FOLLOWS, IN PLACE, INSTANTLY ═══════
      Dan 2026-08-30, from the first live auto table break: the move opened the
@@ -2272,7 +2293,7 @@ export default function MultiTablePage() {
       };
 
       // Seat events never consume a page the player still has open.
-      if (prev.length >= MAX_TABLES) {
+      if (gamesFillBar(prev, MAX_TABLES)) {
         // Engine seated us (tournament start, waitlist promotion) but the
         // device is full. Say so — silently dropping this used to leave the
         // player blinding out of a table they could not see.
@@ -2516,8 +2537,9 @@ export default function MultiTablePage() {
       revealPageTabOffRoute(existingLobby, prev);
       return;
     }
-    if (prev.length >= MAX_TABLES) {
-      notifyCapReached('hub');
+    // Four GAMES fill the bar (Dan 2026-08-21). An open page never blocks the lobby.
+    if (gamesFillBar(prev, MAX_TABLES)) {
+      notifyCapReached('add');
       return;
     }
     const next = [
@@ -2565,6 +2587,7 @@ export default function MultiTablePage() {
       revealPageTabOffRoute(existing, nextTables);
       return;
     }
+    // A page asks for a page's slot: hub pages alone are capped by open tabs.
     if (prev.length >= MAX_TABLES) {
       notifyCapReached('hub');
       return;
@@ -2674,7 +2697,7 @@ export default function MultiTablePage() {
       });
       return;
     }
-    if (prev.length >= MAX_TABLES) {
+    if (gamesFillBar(prev, MAX_TABLES)) {
       // Multi-table cap reached: fall back to deferred banner so the current
       // hand is never interrupted.
       masterBus.emit('WAITLIST_SEAT_DEFERRED', {
@@ -4414,7 +4437,7 @@ export default function MultiTablePage() {
         setActiveIndex(lobbyIdx);
         return true;
       }
-      if (prev.length >= MAX_TABLES) {
+      if (gamesFillBar(prev, MAX_TABLES)) {
         notifyCapReached('add');
         /* Dan 2026-08-28: returning false is not a failure to handle the tap,
            it is the honest answer. useAppNavigate falls through to a real
@@ -5369,7 +5392,7 @@ export default function MultiTablePage() {
     };
     // Lobby/Hub pages stay open, but do not consume a game subscription.
     // Three games plus the lobby must still admit the fourth game.
-    if (prev.filter(isTableTab).length < MAX_TABLES) {
+    if (!gamesFillBar(prev, MAX_TABLES)) {
       setTables([...prev, fromUrl]);
       setActiveIndex(prev.length); // Switch to new table
     } else {
