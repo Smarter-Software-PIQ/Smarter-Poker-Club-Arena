@@ -40,3 +40,9 @@ The new body's own first read from disk was not measured.
 
 In three sampled buy-ins, 555 ms of 884 ms was spent in the buy-in function's own statements, not in this
 reader. Three calls are too few to name the statement. 462765 stays open for that.
+
+## Rebuilt at 04:20Z
+
+`20261224210848` replaced this function at 04:12Z: an entry fee now counts only once its event has started. It kept
+the old start date. This migration was rebuilt on that body (`c40f7e18`, read on production at 04:17Z) and carries
+its change. The table above was read on the body before it and was not repeated. The native proof runs on the new body.

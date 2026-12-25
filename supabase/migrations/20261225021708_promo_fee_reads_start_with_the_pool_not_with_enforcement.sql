@@ -16,10 +16,11 @@
 -- more than a day older than the interval was earned before it and cannot change
 -- the answer. A missing clock inside that day still refuses.
 --
--- Same answer: 40 open accounts, 9,833 fee rows, identical both ways.
+-- Same answer: 40 open accounts, 9,833 fee rows, identical both ways (read on the
+-- body before 20261224210848, which changed only which entry fees count).
 -- Replaces one function body. It writes no row and locks no table.
--- @replaces-md5: public.fn_ca_promo_fee_events(uuid,uuid,timestamp with time zone,timestamp with time zone)=fd541ff18d118160e837ed9f2ac85282
--- @live-proof: (SELECT position('SELECT p_from - interval ''1 day'' AS posted_from' in prosrc) > 0 AND position('LEAST(p_from' in prosrc) = 0 AND prosecdef AND proacl::text='{postgres=X/postgres}' FROM pg_proc WHERE oid='public.fn_ca_promo_fee_events(uuid,uuid,timestamptz,timestamptz)'::regprocedure)
+-- @replaces-md5: public.fn_ca_promo_fee_events(uuid,uuid,timestamp with time zone,timestamp with time zone)=c40f7e189402509a2f1c2b549245c24d
+-- @live-proof: (SELECT position('SELECT p_from - interval ''1 day'' AS posted_from' in prosrc) > 0 AND position('LEAST(p_from' in prosrc) = 0 AND position('ENTRY_FEES_COUNT_AT_START_20261224' in prosrc) > 0 AND prosecdef AND proacl::text='{postgres=X/postgres}' FROM pg_proc WHERE oid='public.fn_ca_promo_fee_events(uuid,uuid,timestamptz,timestamptz)'::regprocedure)
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -137,6 +138,8 @@ AS $function$
   SELECT s.id,s.rake_record_id,s.tournament_id,s.charged_at,s.rake_credit
    FROM public.accounting_tournament_fee_sources s
    WHERE s.club_id=p_club AND s.player_id=p_user AND s.charged_at>=p_from AND s.charged_at<p_to AND NOT EXISTS(SELECT 1 FROM public.ca_promo_event_fee_consumption_receipts fee WHERE fee.charge_ledger_id=s.source_charge_ledger_id)
+   -- ENTRY_FEES_COUNT_AT_START_20261224: before the start an entry can still be handed back.
+   AND EXISTS(SELECT 1 FROM public.tournaments t WHERE t.id=s.tournament_id AND t.started_at IS NOT NULL)
  ), unregistered AS MATERIALIZED (
   SELECT u.tournament_id,u.fee_source_rake_record_ids,r.metadata
    FROM public.tournament_unregistration_receipts u

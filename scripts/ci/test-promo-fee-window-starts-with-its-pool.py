@@ -2,7 +2,7 @@
 """Native proof for 20261225021708: a promo fee read starts with its interval.
 
 On a real, disposable PostgreSQL it installs the reader production ran before
-(20261122203048 plus the edit in 20261123073141, checked by its md5), measures
+(from 20261224210848, checked by its md5), measures
 it, installs the migration and measures again:
   1. every fee row is identical, for short and long intervals, on both routes
      (the member's own postings and the clock window);
@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MIG = ROOT / 'supabase/migrations'
-BEFORE_MD5 = 'fd541ff18d118160e837ed9f2ac85282'
+BEFORE_MD5 = 'c40f7e189402509a2f1c2b549245c24d'
 CLUB = '00000000-0000-0000-0000-0000000000c1'
 USER = '00000000-0000-0000-0000-0000000000a1'
 OTHER = '00000000-0000-0000-0000-0000000000a2'
@@ -36,6 +36,7 @@ CREATE TABLE hand_atomic_commits(hand_id uuid PRIMARY KEY, committed_at timestam
 CREATE INDEX ON hand_atomic_commits(committed_at, hand_id);
 CREATE TABLE accounting_tournament_fee_sources(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), rake_record_id uuid,
   tournament_id uuid, club_id uuid, player_id uuid, charged_at timestamptz, rake_credit numeric, source_charge_ledger_id uuid);
+CREATE TABLE tournaments(id uuid PRIMARY KEY, started_at timestamptz);
 CREATE TABLE ca_promo_event_fee_consumption_receipts(charge_ledger_id uuid PRIMARY KEY);
 CREATE TABLE tournament_unregistration_receipts(tournament_id uuid, user_id uuid, fees_reversed numeric,
   fee_reversal_ids uuid[], fee_source_rake_record_ids uuid[]);
@@ -59,6 +60,9 @@ INSERT INTO rake_attributions(hand_id, player_id, club_id, rake_amount, created_
   SELECT hand, '{OTHER}', '{CLUB}', 0.05, at + interval '1 second' FROM plays WHERE n % 50 = 0;
 INSERT INTO accounting_tournament_fee_sources(rake_record_id, tournament_id, club_id, player_id, charged_at, rake_credit)
   SELECT gen_random_uuid(), gen_random_uuid(), '{CLUB}', '{USER}', at, 1.25 FROM plays WHERE n % 200 = 0;
+-- Every second event has started; an entry fee counts only from the start.
+INSERT INTO tournaments SELECT tournament_id, CASE WHEN row_number() OVER (ORDER BY charged_at) % 2 = 0 THEN charged_at END
+  FROM accounting_tournament_fee_sources;
 VACUUM ANALYZE;
 """
 
@@ -122,8 +126,7 @@ ROLLBACK;"""))
                         '-l', scratch / 'server.log', 'start'], check=True, capture_output=True, env=env)
         started = True
         ok(FIXTURE)
-        ok(body('20261122203048_*.sql', r'CREATE OR REPLACE FUNCTION public\.fn_ca_promo_fee_events\(.*?\$function\$.*?\$function\$;'))
-        ok(body('20261123073141_*.sql', r'DO \$lateral_clock\$.*?END \$lateral_clock\$;'))
+        ok(body('20261224210848_*.sql', r'CREATE OR REPLACE FUNCTION public\.fn_ca_promo_fee_events\(.*?\$function\$.*?\$function\$;'))
         ok("REVOKE ALL ON FUNCTION fn_ca_promo_fee_events(uuid,uuid,timestamptz,timestamptz) FROM PUBLIC")
         check('starts from the body production ran', ok("SELECT md5(pg_get_functiondef('fn_ca_promo_fee_events'::regproc))") == BEFORE_MD5)
 
@@ -136,6 +139,9 @@ ROLLBACK;"""))
         ok(next(MIG.glob('20261225021708_*.sql')).read_text())
         after = {k: rows(*k) for k in windows}
         check('every interval returns the identical fee rows', before == after and all(not v.startswith('0:') for v in list(after.values())[1:5]))
+        fees = ok(f"SELECT count(*) FILTER (WHERE fee_credit = 1.25)||'/'||(SELECT count(*) FROM tournaments WHERE started_at IS NOT NULL)"
+                  f" FROM fn_ca_promo_fee_events('{CLUB}','{USER}', now() - interval '60 days', now())").split('/')
+        check('an entry fee still counts only once its event has started', fees[0] == fees[1] != '0')
         new4, new20 = read('4 days'), read('20 days')
         print(f'postings read for 4 days: {old4} before, {new4} after; for 20 days: {new20}', flush=True)
         check('after: four days of fees read about five days of postings', new4 < 3 * 5 * 144)
@@ -164,7 +170,7 @@ INSERT INTO hand_atomic_commits SELECT md5('x'||n)::uuid, now() - interval '20 h
         if started:
             subprocess.run([pg / 'pg_ctl', '-D', scratch / 'data', '-m', 'immediate', 'stop'], capture_output=True, env=env)
         shutil.rmtree(scratch, ignore_errors=True)
-    passed = all(results) and len(results) >= 13
+    passed = all(results) and len(results) >= 14
     print(json.dumps({'status': 'passed' if passed else 'failed', 'checks': len(results)}))
     return 0 if passed else 1
 
