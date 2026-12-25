@@ -65,4 +65,4 @@ Run after the grade because the repository requires it for any MET claim (it was
 
 ## Off Status
 
-- Off status: needs a test. The regrade on repeatable decisions with fresh PLO6 hands with a person. All eleven of its bars passed; it failed only the audited replay (0 fixed, 5 newly wrong of 9), the judge reopened 2026-12-20. About 22 changes in 30 days, so the sample is slow.
+- Off status: dead. It prices PLO6 bluffs on PLO4 players' folds because every PLO6 cell is refused (one player holds 61% of the answers), and PLO6 never reads another game's table; a PLO6 river bluff needs its own cells.
