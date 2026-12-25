@@ -1,0 +1,3 @@
+# tests/a-push-to-main-rechecks-only-what-can-merge-soon.law.test.ts
+
+A push to main starts a new "Laws pass on the merge with current main" run only for a pull request that can merge soon. One GitHub says conflicts with main is refused from that answer without a run (#14334 was run 33 times in 21 hours, each answer "Conflicts"), and is run again when GitHub stops saying so. One nobody has touched for a day and that is not set to merge is neither run nor has its checks read; it is checked the moment it is pushed to, marked ready, reopened or set to auto-merge, or by a hand run, and setting auto-merge never cancels a run or repeats a verdict that still covers main. Fail closed: in every case a success that main has outgrown goes back to pending or failure.

@@ -211,6 +211,14 @@ describe('every other pull request workflow cancels its superseded run per PR', 
         file === 'dispatch-merged-migrations.yml' &&
         cancel === false &&
         JSON.stringify((wf.on as any).pull_request_target?.types) === '["closed"]';
+      // laws-on-current-main.yml (2026-12-25): every event that changes the pull
+      // request (opened, pushed, reopened, ready) cancels its superseded run.
+      // Setting auto-merge changes no code, so the run in progress is not
+      // superseded: that one event waits behind it instead. Exactly this text.
+      const armingWaits =
+        file === 'laws-on-current-main.yml' &&
+        cancel ===
+          "${{ github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled' }}";
       // A pull_request_target workflow cancels only its pull request runs the
       // same way: migration-merge-window.yml (2026-11-27) cancels a superseded
       // pull request run but never its keeper, which shares one group.
@@ -219,6 +227,7 @@ describe('every other pull request workflow cancels its superseded run per PR', 
       expect(
         cancel === true ||
           mergedDispatch ||
+          armingWaits ||
           (typeof cancel === 'string' &&
             (squash(cancel) === "${{ github.event_name == 'pull_request' }}" ||
               squash(cancel) === `\${{ github.event_name == '${prEvent}' }}`)),

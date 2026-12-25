@@ -71,6 +71,8 @@ const sh = (script: string, extra: Record<string, string> = {}) =>
     env: { ...process.env, ...queueEnv(extra) },
     timeout: 60_000,
   });
+/** What the holders printed: a wait that never comes true reports it, so a lost ticket names its own cause. */
+let said = '';
 /** A job that takes a slot of `cls`, says so in <name>.in, and holds it until <name>.go exists. */
 const holder = (name: string, cls: 'heavy' | 'light', extra: Record<string, string> = {}) => {
   const c = spawn(
@@ -83,8 +85,9 @@ const holder = (name: string, cls: 'heavy' | 'light', extra: Record<string, stri
        i=0; until [ -e "${dir}/${name}.go" ]; do sleep 0.05; i=$((i+1)); [ $i -gt 1200 ] && break; done
        hq_release`,
     ],
-    { cwd: dir, env: { ...process.env, ...queueEnv(extra) }, stdio: 'ignore' }
+    { cwd: dir, env: { ...process.env, ...queueEnv(extra) }, stdio: ['ignore', 'ignore', 'pipe'] }
   );
+  c.stderr?.on('data', (d) => (said += `[${name}] ${d}`));
   children.push(c);
   return new Promise<number>((r) => c.on('exit', (code) => r(code ?? -1)));
 };
@@ -92,7 +95,15 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const waitFor = async (pred: () => boolean, ms = 30_000) => {
   const end = Date.now() + ms;
   while (!pred()) {
-    if (Date.now() > end) throw new Error('timed out waiting');
+    if (Date.now() > end) {
+      const lines = ['tickets', 'light/tickets'].map((t) => {
+        const d = join(queue, t);
+        return `${t}: ${existsSync(d) ? readdirSync(d).join(' ') : 'none'}`;
+      });
+      throw new Error(
+        `timed out waiting for ${pred}\n${lines.join('\n')}\n${said || 'the holders printed nothing'}`
+      );
+    }
     await sleep(50);
   }
 };
@@ -104,6 +115,7 @@ const tickets = (d: string) =>
     : [];
 
 beforeEach(() => {
+  said = '';
   dir = mkdtempSync(join(tmpdir(), 'push-gate-width-'));
   queue = join(dir, 'queue');
   writeFileSync(join(dir, 'no-lock-waiters'), '');
@@ -222,6 +234,38 @@ describe('a light push never waits for a heavy one', () => {
     expect((r.stderr.match(/recovered a stale slot/g) ?? []).length).toBe(3);
     expect(tickets(join(queue, 'light'))).toEqual([]);
   });
+
+  it.skipIf(!existsSync('/proc/self/stat'))(
+    '5b. a live holder keeps its slot when a clock correction moves the start time ps prints',
+    async () => {
+      // On Linux ps works a start time out from the wall clock at every call. This ps answers one second later
+      // each time, as after a correction. The holders are alive, so nobody may take their places.
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'ps'),
+        `#!/usr/bin/env bash
+case "$*" in
+  *lstart*) n=$(cat "${dir}/ps.n" 2>/dev/null || echo 0); echo $((n + 1)) > "${dir}/ps.n"
+    printf 'Fri Dec 25 20:46:%02d 2026\\n' "$((n % 60))" ;;
+  *) exec /usr/bin/env -i PATH=/usr/bin:/bin ps "$@" ;;
+esac
+`
+      );
+      chmodSync(join(bin, 'ps'), 0o755);
+      const moved = { PATH: `${bin}:${process.env.PATH ?? ''}` };
+      const a = holder('ma', 'light', moved);
+      const b = holder('mb', 'light', moved);
+      await waitFor(() => inSlot('ma') && inSlot('mb'));
+      const c = holder('mc', 'light', moved);
+      await waitFor(() => tickets(join(queue, 'light')).length === 3);
+      await sleep(600);
+      expect(said).not.toMatch(/recovered a stale slot/);
+      expect(inSlot('mc')).toBe(false);
+      for (const n of ['ma', 'mb', 'mc']) go(n);
+      expect(await Promise.all([a, b, c])).toEqual([0, 0, 0]);
+    }
+  );
 
   it('6. a heavy push from an older checkout (clone lock holder) is counted against the heavy slots, not the light ones', async () => {
     // What a checkout from before this change does: it holds the clone lock and is admitted as the lock holder.
