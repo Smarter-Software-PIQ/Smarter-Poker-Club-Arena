@@ -28,11 +28,6 @@
       "kind": "exempt",
       "exemption": "input",
       "why": "the price the paired-board fold's under-15% line reads: the chips the Horse can put in (the bet faced capped at its stack) over the pot those chips can win (the unmatched part of every other bet left out); arithmetic on public chip counts, an input of that rule's own comparison. It decides no action: under the line the decision the brain already priced stands, at or over it the fold runs as before"
-    },
-    "omaha_paired_board_fold_callable_price_changed": {
-      "kind": "exempt",
-      "exemption": "input",
-      "why": "the price the paired-board fold's under-15% line reads: the chips the Horse can put in (the bet faced capped at its stack) over the pot those chips can win (the unmatched part of every other bet left out); arithmetic on public chip counts, an input of that rule's own comparison. It decides no action: under the line the decision the brain already priced stands, at or over it the fold runs as before"
     }
   },
   "omahaClass": {
