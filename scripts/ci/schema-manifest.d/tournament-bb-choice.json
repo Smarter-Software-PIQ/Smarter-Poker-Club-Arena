@@ -1,0 +1,4 @@
+{
+  "_owner": "agent/claude/bb-switch-columns",
+  "columns": { "user_table_settings": ["show_stack_in_bb_tournament", "confirm_bb_switch"] }
+}
