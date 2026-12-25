@@ -1,14 +1,14 @@
 /* Personal Stats sections only. Overview, tournaments, shared readouts and
    the printed dossier keep their own composition. */
 @media screen {
-  .stats-page.stats-lobby[data-stats-section='Positions'] .stats-wolf,
-  .stats-page.stats-lobby[data-stats-section='Trophies'] .stats-wolf {
+  .stats-page.stats-lobby[data-stats-section='Positions'] .stats-mast,
+  .stats-page.stats-lobby[data-stats-section='Trophies'] .stats-mast {
     background-image: url('../../components/lobby/console-art/membership-obsidian-spade.webp');
   }
-  .stats-page.stats-lobby[data-stats-section='Rake'] .stats-wolf {
+  .stats-page.stats-lobby[data-stats-section='Rake'] .stats-mast {
     background-image: url('../../components/lobby/console-art/membership-violet-diamond.webp');
   }
-  .stats-page.stats-lobby[data-stats-section] .stats-wolf .arena-workspace-mast {
+  .stats-page.stats-lobby[data-stats-section] .stats-mast .arena-workspace-mast {
     display: flex;
     height: 77%;
     min-height: 0;
@@ -19,13 +19,13 @@
     box-shadow: none;
   }
   .stats-page.stats-lobby[data-stats-section]
-    .stats-wolf
+    .stats-mast
     .arena-workspace-mast
     .arena-mast-lettering {
     padding: 0;
   }
   .stats-page.stats-lobby[data-stats-section]
-    .stats-wolf
+    .stats-mast
     .arena-workspace-mast
     .arena-mast-lettering
     h1 {
@@ -34,7 +34,7 @@
     margin-block: 0;
   }
   .stats-page.stats-lobby[data-stats-section]
-    .stats-wolf
+    .stats-mast
     .arena-workspace-mast
     .arena-mast-lettering
     > span {

@@ -168,7 +168,7 @@ export function ClubPlayerHudSwitchSection({ clubId }: { clubId: string }) {
 import { reportError } from '../utils/errorReporter';
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { SHARK_CLUB_ID } from '../lib/constants';
-import { resolveClubLogoUrl } from '../utils/clubLogo';
+import { clubLogoProblem, resolveClubLogoUrl } from '../utils/clubLogo';
 import { RAKE_INHERIT, getRakeConfig } from '../config/RakeConfig';
 import {
   BUYIN_BB_CEILING,
@@ -300,15 +300,8 @@ export default function ClubSettingsPage() {
   // A saved logo whose image no longer loads (Dan 2026-12-24): the owner is
   // told, instead of the club quietly showing its initial everywhere.
   const [brokenLogoUrl, setBrokenLogoUrl] = useState<string | null>(null);
-  const savedLogoProblem =
-    !pendingLogo && currentLogoUrl
-      ? !resolveClubLogoUrl(currentLogoUrl)
-        ? 'Your Saved Logo Is No Longer Offered. Upload A New One.'
-        : brokenLogoUrl === resolveClubLogoUrl(currentLogoUrl)
-          ? 'Your Saved Logo Could Not Be Loaded. Upload A New One.'
-          : null
-      : null;
   const [pendingLogo, setPendingLogo] = useState<{ file: File; preview: string } | null>(null);
+  const savedLogoProblem = clubLogoProblem(currentLogoUrl, brokenLogoUrl, !!pendingLogo);
 
   // Live change detection - compute which fields have been modified
   // ref-read-in-memo: every originalSettings write bumps baselineVersion, a dependency

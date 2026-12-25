@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   RETIRED_ANIMAL_CLUB_LOGO_FILES,
   isRetiredClubLogo,
+  clubLogoProblem,
   resolveClubLogoUrl,
 } from '../../src/utils/clubLogo';
 
@@ -54,5 +55,24 @@ describe('resolveClubLogoUrl: a retired animal crest is no logo', () => {
     expect(resolveClubLogoUrl('', '  ', null, undefined)).toBeNull();
     expect(resolveClubLogoUrl()).toBeNull();
     expect(resolveClubLogoUrl(' /u/own.png ')).toBe('/u/own.png');
+  });
+});
+
+describe('clubLogoProblem tells the owner why the club shows its initial', () => {
+  it('names a retired crest', () => {
+    expect(clubLogoProblem('/club-logos/preset-09.webp', null, false)).toBe(
+      'Your Saved Logo Is No Longer Offered. Upload A New One.'
+    );
+  });
+  it('names an image that no longer loads, and only that image', () => {
+    const url = 'https://cdn.example/club-logos/abc.png';
+    expect(clubLogoProblem(url, url, false)).toBe(
+      'Your Saved Logo Could Not Be Loaded. Upload A New One.'
+    );
+    expect(clubLogoProblem(url, 'https://cdn.example/other.png', false)).toBeNull();
+  });
+  it('says nothing with no saved logo or a new upload waiting', () => {
+    expect(clubLogoProblem(null, null, false)).toBeNull();
+    expect(clubLogoProblem('/club-logos/preset-09.webp', null, true)).toBeNull();
   });
 });

@@ -44,3 +44,14 @@ describe('Club Dashboard Avatar', () => {
     expect(screen.getByText('S')).toBeTruthy();
   });
 });
+
+describe('a logo above the fold', () => {
+  it('loads at once with priority and lazily otherwise', () => {
+    const { container, rerender } = render(
+      <ClubDashboardAvatar src="https://cdn.example/club-logos/a.png" name="Kings Club" priority />
+    );
+    expect(container.querySelector('img')).toHaveAttribute('loading', 'eager');
+    rerender(<ClubDashboardAvatar src="https://cdn.example/club-logos/a.png" name="Kings Club" />);
+    expect(container.querySelector('img')).toHaveAttribute('loading', 'lazy');
+  });
+});

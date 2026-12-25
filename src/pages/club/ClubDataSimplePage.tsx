@@ -792,9 +792,15 @@ export default function ClubDataSimplePage({
         </section>
       )}
       {visibleSnapshot?.reporting_scope === 'union' && (
-        <div className={styles.agentScopeBanner}>All Member Clubs And Union Account</div>
+        <div className={styles.agentScopeBanner} role="note" aria-label="Data Scope">
+          All Member Clubs And Union Account
+        </div>
       )}
-      {isDownline && <div className={styles.agentScopeBanner}>You And Your Downline</div>}
+      {isDownline && (
+        <div className={styles.agentScopeBanner} role="note" aria-label="Data Scope">
+          You And Your Downline
+        </div>
+      )}
 
       <section className={`arena-case ${styles.window}`}>
         {ledger && <h2 className="arena-section-title">Reporting Window</h2>}
@@ -1331,7 +1337,7 @@ function Header({
       panoramaSrc={membershipObsidianSpade}
       emblem={
         <span className={styles.clubLogo} data-club-logo={logo ? 'image' : 'initial'}>
-          <ClubDashboardAvatar src={logo ?? undefined} name={(clubName || title).trim()} />
+          <ClubDashboardAvatar src={logo ?? undefined} name={(clubName || title).trim()} priority />
         </span>
       }
     />

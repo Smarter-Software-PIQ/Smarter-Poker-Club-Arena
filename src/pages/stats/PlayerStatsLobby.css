@@ -1,6 +1,6 @@
 /* Owner's Stats view only. Shared profiles keep the standard workspace mast. */
 @media screen {
-  .stats-wolf {
+  .stats-mast {
     position: relative;
     background: url('../../components/lobby/console-art/membership-midnight-yacht.webp') center/100%
       100% no-repeat;
@@ -9,7 +9,7 @@
       600 12px 'Roboto Condensed',
       sans-serif;
   }
-  .stats-wolf .arena-workspace-mast {
+  .stats-mast .arena-workspace-mast {
     display: flex;
     height: 77%;
     min-height: 0;
@@ -19,19 +19,19 @@
     border: none;
     box-shadow: none;
   }
-  .stats-wolf .arena-workspace-mast::before,
-  .stats-wolf .arena-workspace-mast::after,
-  .stats-wolf .arena-mast-medallion,
-  .stats-wolf .arena-mast-panorama {
+  .stats-mast .arena-workspace-mast::before,
+  .stats-mast .arena-workspace-mast::after,
+  .stats-mast .arena-mast-medallion,
+  .stats-mast .arena-mast-panorama {
     display: none;
   }
-  .stats-wolf .arena-mast-lettering {
+  .stats-mast .arena-mast-lettering {
     min-width: 0;
     width: 100%;
     display: grid;
     gap: 6px;
   }
-  .stats-wolf .arena-mast-lettering span {
+  .stats-mast .arena-mast-lettering span {
     font:
       900 12px 'Roboto Condensed',
       sans-serif;
@@ -43,7 +43,7 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .stats-wolf .arena-mast-lettering h1 {
+  .stats-mast .arena-mast-lettering h1 {
     font:
       900 clamp(26px, 8vw, 34px)/1 'Roboto Condensed',
       sans-serif;
@@ -51,14 +51,14 @@
     transform: skew(-9deg);
     margin: 0;
   }
-  .stats-wolf .arena-workspace-mast > .ca-page-help {
+  .stats-mast .arena-workspace-mast > .ca-page-help {
     width: 44px;
     height: 44px;
     top: 1px;
     right: 4px;
     padding: 7px;
   }
-  .stats-wolf-meta {
+  .stats-mast-meta {
     position: absolute;
     bottom: 0;
     left: 4%;
@@ -70,17 +70,17 @@
     gap: 8px;
     color: #c8dfef;
   }
-  .stats-wolf-meta b {
+  .stats-mast-meta b {
     color: #74dfff;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .stats-wolf-meta b:not(:empty)::before {
+  .stats-mast-meta b:not(:empty)::before {
     content: '●';
     padding-right: 6px;
   }
-  .stats-wolf-meta span {
+  .stats-mast-meta span {
     flex-shrink: 0;
   }
   .stats-lobby.stats-page.arena-workspace {
@@ -98,7 +98,7 @@
     background: none;
     box-shadow: none;
   }
-  .stats-page.stats-lobby.arena-workspace :is(.stats-quick, .stats-wolf + .arena-switch) > button {
+  .stats-page.stats-lobby.arena-workspace :is(.stats-quick, .stats-mast + .arena-switch) > button {
     font: 700 14px var(--lobby-font);
     min-height: 44px;
     padding-inline: 3px;
@@ -359,7 +359,7 @@
   .stats-page.stats-lobby .stats-core-rate {
     margin-top: 6px;
   }
-  .stats-wolf .arena-workspace-mast > .ca-page-help img {
+  .stats-mast .arena-workspace-mast > .ca-page-help img {
     width: 29px;
     height: 29px;
   }

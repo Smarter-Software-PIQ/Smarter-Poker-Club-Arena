@@ -50,3 +50,22 @@ export function resolveClubLogoUrl(...candidates: Array<string | null | undefine
   }
   return null;
 }
+
+/**
+ * What is wrong with a club's saved logo, in words for its owner, or null
+ * (Dan 2026-12-24). A retired crest and an image that no longer loads both
+ * leave the club showing its initial everywhere; the owner is told why.
+ */
+export function clubLogoProblem(
+  savedUrl: string | null | undefined,
+  brokenUrl: string | null | undefined,
+  hasPendingUpload: boolean
+): string | null {
+  if (hasPendingUpload || !savedUrl || !savedUrl.trim()) return null;
+  const usable = resolveClubLogoUrl(savedUrl);
+  if (!usable) return 'Your Saved Logo Is No Longer Offered. Upload A New One.';
+  if (brokenUrl && brokenUrl === usable) {
+    return 'Your Saved Logo Could Not Be Loaded. Upload A New One.';
+  }
+  return null;
+}

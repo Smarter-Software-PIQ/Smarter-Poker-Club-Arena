@@ -142,7 +142,7 @@ describe('Club Data wears the club logo and names the account', () => {
   it('seats the club logo in the mast', () => {
     expect(page).toContain("select('name, avatar_url')");
     expect(page).toMatch(/emblem=\{\s*<span className=\{styles\.clubLogo\}/);
-    expect(page).toContain('<ClubDashboardAvatar src={logo ?? undefined}');
+    expect(page).toMatch(/<ClubDashboardAvatar\s+src=\{logo \?\? undefined\}[^>]*\bpriority\b/);
   });
 
   it('labels the operations tab Club Data for control roles and Agent Data for agents', () => {
