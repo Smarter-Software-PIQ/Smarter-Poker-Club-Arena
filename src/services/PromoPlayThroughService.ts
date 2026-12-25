@@ -54,6 +54,7 @@ export interface CashoutTimelineItem {
   completedAt: string | null;
   cancelledAt: string | null;
   updatedAt: string | null;
+  payoutOpensAt?: string | null;
 }
 
 export interface PlayerCashoutTimeline {
@@ -73,6 +74,7 @@ export interface PlayerCashoutTimeline {
   promoOnlyMaxCap?: number | null;
   promoOnlyRemainingCap?: number | null;
   payoutSchedule?: '15th_of_month' | 'standard';
+  payoutOpensAt?: string | null;
   items: CashoutTimelineItem[];
 }
 
@@ -270,6 +272,7 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
       completedAt: parseOptionalTimestamp(item.completed_at),
       cancelledAt: parseOptionalTimestamp(item.cancelled_at),
       updatedAt: parseOptionalTimestamp(item.updated_at),
+      payoutOpensAt: parseOptionalTimestamp(item.payout_opens_at),
     });
   }
 
@@ -300,6 +303,7 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
     promoOnlyMaxCap,
     promoOnlyRemainingCap,
     payoutSchedule,
+    payoutOpensAt: parseOptionalTimestamp(row.payout_opens_at),
     items,
   };
 }

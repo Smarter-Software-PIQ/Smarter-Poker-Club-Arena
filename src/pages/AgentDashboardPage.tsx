@@ -1,3 +1,5 @@
+import { promoPayoutGate, type PromoPayoutFacts } from '../utils/promoPayoutGate';
+import { readPendingCashoutGates } from '../services/CashoutGateService';
 import PromoChipRulesHelp from '../components/wallet/PromoChipRulesHelp';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -140,6 +142,8 @@ interface CashoutRequest {
   player_note?: string;
   created_at: string;
   updated_at?: string;
+  /** Who may decide it; absent when the server's card could not be read. */
+  gate?: PromoPayoutFacts;
 }
 interface AgentCommission {
   id: string;
@@ -639,6 +643,9 @@ function AgentDashboardContent() {
         const visibleCashouts = cashoutsTruncated
           ? rawCashouts.slice(0, PENDING_CASHOUT_LIMIT)
           : rawCashouts;
+        // The table read cannot say who may decide a request. The server's card
+        // can, so an agent sees Owner Approval Required, not an Approve that fails.
+        const gates = visibleCashouts.length ? await readPendingCashoutGates(uuid) : {};
 
         // Get commission history
         const { data: comms, error: commsError } = await retryFetch(
@@ -701,7 +708,7 @@ function AgentDashboardContent() {
         cashoutRowsVerifiedRef.current = true;
         setCashoutsAvailable(true);
         setPlayers(enrichedPlayers);
-        setPendingCashouts(visibleCashouts);
+        setPendingCashouts(visibleCashouts.map((row) => ({ ...row, gate: gates[row.id] })));
         setPendingCashoutsTruncated(cashoutsTruncated);
         setCommissions(commissionRows);
         loadedCommissionCountRef.current = commissionRows.length;
@@ -1041,33 +1048,35 @@ function AgentDashboardContent() {
   }, [clubId]);
 
   const decisions = usePreparedCashoutOperations(
-    pendingCashouts.flatMap((row) => [
-      {
-        key: `${row.id}:approve`,
-        intent: {
-          userId: user?.id ?? '',
-          receiptViewCurrent: isCurrent,
-          playerId: row.player_id,
-          clubId: row.club_id,
-          targetId: row.id,
-          kind: 'cashout_approve' as const,
-          amount: row.amount,
+    pendingCashouts
+      .filter((row) => row.gate?.canDecide !== false)
+      .flatMap((row) => [
+        {
+          key: `${row.id}:approve`,
+          intent: {
+            userId: user?.id ?? '',
+            receiptViewCurrent: isCurrent,
+            playerId: row.player_id,
+            clubId: row.club_id,
+            targetId: row.id,
+            kind: 'cashout_approve' as const,
+            amount: row.amount,
+          },
         },
-      },
-      {
-        key: `${row.id}:reject`,
-        intent: {
-          userId: user?.id ?? '',
-          receiptViewCurrent: isCurrent,
-          playerId: row.player_id,
-          clubId: row.club_id,
-          targetId: row.id,
-          kind: 'cashout_decline' as const,
-          amount: row.amount,
-          note: 'Denied by agent',
+        {
+          key: `${row.id}:reject`,
+          intent: {
+            userId: user?.id ?? '',
+            receiptViewCurrent: isCurrent,
+            playerId: row.player_id,
+            clubId: row.club_id,
+            targetId: row.id,
+            kind: 'cashout_decline' as const,
+            amount: row.amount,
+            note: 'Denied by agent',
+          },
         },
-      },
-    ]),
+      ]),
     cashoutRowsCurrent.current,
     pendingCashouts
   );
@@ -1768,33 +1777,61 @@ function AgentDashboardContent() {
             <ArenaState tone="empty" title="No Pending Cashout Requests" />
           ) : (
             <ul className="arena-ops-rows arena-ops-rows--single">
-              {pendingCashouts.map((c) => (
-                <li key={c.id} className="arena-ledger-row agent-dash-row">
-                  <span className="agent-dash-row-head">
-                    <strong>{memberName(c.player_id)}</strong>
-                    <span className="agent-dash-gold">{fmtChips(c.amount)}</span>
-                  </span>
-                  <small>
-                    {c.player_note || '-'} - {timeAgo(c.created_at)}
-                  </small>
-                  <div className="arena-switch arena-ops-keys">
-                    <button
-                      type="button"
-                      onClick={() => approveCashout(c.id)}
-                      disabled={processing || !decisions.get(`${c.id}:approve`, 'cashout_approve')}
-                    >
-                      Approve
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => denyCashout(c.id)}
-                      disabled={processing || !decisions.get(`${c.id}:reject`, 'cashout_decline')}
-                    >
-                      Deny
-                    </button>
-                  </div>
-                </li>
-              ))}
+              {pendingCashouts.map((c) => {
+                const gate = c.gate ? promoPayoutGate(c.gate) : ({ state: 'open' } as const);
+                const decidedElsewhere = c.gate?.canDecide === false;
+                return (
+                  <li key={c.id} className="arena-ledger-row agent-dash-row">
+                    <span className="agent-dash-row-head">
+                      <strong>{memberName(c.player_id)}</strong>
+                      <span className="agent-dash-gold">{fmtChips(c.amount)}</span>
+                    </span>
+                    <small>
+                      {c.player_note || '-'} - {timeAgo(c.created_at)}
+                    </small>
+                    {gate.state !== 'open' ? (
+                      <p
+                        className="agent-dash-gate"
+                        role="note"
+                        data-testid={`dash-owner-gate-${c.id}`}
+                      >
+                        <strong>{gate.title}</strong>
+                        <span>{gate.payout}</span>
+                      </p>
+                    ) : (
+                      decidedElsewhere && (
+                        <p className="agent-dash-gate" role="note">
+                          <strong>Another Cashier Decides This Request</strong>
+                        </p>
+                      )
+                    )}
+                    {!decidedElsewhere && (
+                      <div className="arena-switch arena-ops-keys">
+                        {gate.state !== 'waiting' && (
+                          <button
+                            type="button"
+                            onClick={() => approveCashout(c.id)}
+                            disabled={
+                              processing || !decisions.get(`${c.id}:approve`, 'cashout_approve')
+                            }
+                          >
+                            Approve
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => denyCashout(c.id)}
+                          disabled={
+                            processing || !decisions.get(`${c.id}:reject`, 'cashout_decline')
+                          }
+                        >
+                          Deny
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
 

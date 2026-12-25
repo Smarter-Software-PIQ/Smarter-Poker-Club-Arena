@@ -46,6 +46,7 @@ import type {
   PlayerCashoutTimeline,
   PromoPlayThroughSummary,
 } from '../../services/PromoPlayThroughService';
+import { promoPayoutLabel } from '../../utils/promoPayoutGate';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import './CashoutRequestModal.css';
 import { reportError } from '../../utils/errorReporter';
@@ -553,6 +554,11 @@ function CashoutRequestContent({
      what the master's gold ink is for. Only rows this scope has verified
      count; a stale scope's rows are not shown and not counted. */
   const heldCount = visiblePendingCashouts.length;
+  /** The date stamped on this request, else the club-wide one. */
+  const payoutOpensAt = (id: string): string | null =>
+    timeline?.items.find((item) => item.id === id)?.payoutOpensAt ??
+    timeline?.payoutOpensAt ??
+    null;
   const effectiveMinCashout =
     typeof minCashout === 'number' && Number.isFinite(minCashout) && minCashout > 0
       ? minCashout
@@ -959,6 +965,11 @@ function CashoutRequestContent({
                           {titleCase(formatRelativeShort(cashout.createdAt))}
                         </span>
                       </div>
+                      {payoutOpensAt(cashout.id) && (
+                        <span className="cro-payout" data-testid="cashout-payout-opens">
+                          {promoPayoutLabel(payoutOpensAt(cashout.id))}
+                        </span>
+                      )}
                       <CashoutStepTracker status={cashout.status} />
                       <button
                         type="button"

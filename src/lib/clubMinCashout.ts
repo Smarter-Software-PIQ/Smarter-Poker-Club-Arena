@@ -12,6 +12,7 @@
  * The database enforces the live minimum and cooldown atomically inside
  * fn_cashier_cashout_transition on new hold requests.
  */
+import { parsePayoutOpensAt } from '../utils/promoPayoutGate';
 import { supabase } from './supabase';
 import { isUUID, resolveClubUUID } from '../utils/clubIdResolver';
 import { formatWalletChips } from '../utils/format';
@@ -109,6 +110,7 @@ export interface PlayerCashoutVerification {
   lifetimeRake?: number;
   promoGrantedTotal?: number;
   payoutSchedule?: '15th_of_month' | 'standard';
+  payoutOpensAt?: string | null;
   clusterMatched?: boolean;
   clusterSignals?: string[];
 }
@@ -559,6 +561,7 @@ export async function fetchPlayerCashoutVerification(
       lifetimeRake: finiteMoney(row.lifetime_rake),
       promoGrantedTotal: finiteMoney(row.promo_granted_total),
       payoutSchedule: row.payout_schedule === '15th_of_month' ? '15th_of_month' : 'standard',
+      payoutOpensAt: parsePayoutOpensAt(row.payout_opens_at),
       clusterMatched: row.cluster_matched === true,
       clusterSignals: Array.isArray(row.cluster_signals)
         ? row.cluster_signals.filter((s): s is string => typeof s === 'string')

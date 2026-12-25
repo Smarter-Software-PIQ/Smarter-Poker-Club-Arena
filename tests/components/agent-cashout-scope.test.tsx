@@ -322,3 +322,48 @@ it('retires another request immediately while preserving the accepted request re
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve Cashout' })).not.toBeInTheDocument());
   expect(state.approve).toHaveBeenCalledTimes(1);
 });
+
+it('tells an agent a promo cashout needs the owner, and when it pays, before any tap', async () => {
+  state.read.mockResolvedValue([
+    { ...row(), isPromoOnly: true, canDecide: false, payoutOpensAt: '2099-01-15T06:00:00Z' },
+  ]);
+  render(<AgentCashoutPanel clubId="club-a" />);
+  const note = await screen.findByTestId('acp-owner-gate-request-a');
+  expect(note).toHaveTextContent('Owner Approval Required');
+  expect(note).toHaveTextContent('Payout Opens January 15');
+  expect(screen.queryByRole('button', { name: 'Approve Cashout' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+  expect(screen.queryByText(/Into Your Agent Wallet/)).toBeNull();
+});
+
+it('falls back to the 15th when the server sends no payout date', async () => {
+  state.read.mockResolvedValue([{ ...row(), isPromoOnly: true, canDecide: false }]);
+  render(<AgentCashoutPanel clubId="club-a" />);
+  expect(await screen.findByTestId('acp-owner-gate-request-a')).toHaveTextContent(
+    'Pays 15th Of Month'
+  );
+});
+
+it('lets the owner decline before the payout date but not approve', async () => {
+  state.read.mockResolvedValue([
+    { ...row(), isPromoOnly: true, canDecide: true, payoutOpensAt: '2099-01-15T06:00:00Z' },
+  ]);
+  render(<AgentCashoutPanel clubId="club-a" />);
+  expect(await screen.findByTestId('acp-owner-gate-request-a')).toHaveTextContent(
+    'Payout Opens January 15'
+  );
+  expect(screen.queryByRole('button', { name: 'Approve Cashout' })).toBeNull();
+  const reject = screen.getByRole('button', { name: 'Reject' });
+  await waitFor(() => expect(reject).not.toBeDisabled());
+  fireEvent.click(reject);
+  await waitFor(() => expect(state.reject).toHaveBeenCalledTimes(1));
+});
+
+it('gives the owner Approve once the payout date has come', async () => {
+  state.read.mockResolvedValue([
+    { ...row(), isPromoOnly: true, canDecide: true, payoutOpensAt: '2020-01-15T06:00:00Z' },
+  ]);
+  render(<AgentCashoutPanel clubId="club-a" />);
+  await readyApprove();
+  expect(screen.queryByTestId('acp-owner-gate-request-a')).toBeNull();
+});
