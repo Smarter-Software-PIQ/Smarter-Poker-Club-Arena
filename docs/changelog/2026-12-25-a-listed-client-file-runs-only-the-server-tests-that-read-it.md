@@ -47,8 +47,12 @@ That was harmless while the names were unused and would have been a skipped test
    found the one missing name; it is added.
 3. **The list is proved when it changes.** A change to the list, its builder or the runner script runs all eight engine
    shards (which enforce the names) and the client suite (which holds the law).
-4. **CI gate.** The law runs in Client Unit Tests on every pull request. On the code before this change 24 of its 32
+4. **CI gate.** The law runs in Client Unit Tests on every pull request. On the code before this change 26 of its 33
    cases fail.
+5. **The script is run whole.** Vitest writes no report file for a pass that selects no test, and none of the readers
+   of `TablePage.tsx` is a timing law, so the first version of the script refused every such change although all 131
+   tests had passed. Found by running it on the real list before this merged. A missing report now says "ran nothing",
+   which proves nothing for any expected test; the law runs the script with real Vitest in both shapes.
 
 Not changed here: `.husky/pre-push` still treats a listed client file as a server change locally (#14440 owns that
 file).

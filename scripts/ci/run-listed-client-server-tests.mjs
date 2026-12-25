@@ -111,6 +111,21 @@ export function unprovenTests(expected, reports, root = REPO_ROOT) {
   return problems;
 }
 
+/**
+ * One pass's report. Vitest writes no file at all when the pass selects no test
+ * (every change whose readers hold no timing law), so a missing file says "ran
+ * nothing", which proves nothing: each expected test must then appear in the
+ * other pass's report. A file that is there and cannot be read is null, refused.
+ */
+export function readReport(file) {
+  if (!existsSync(file)) return { testResults: [] };
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const plan = listedTestsFor(process.env.LISTED_CLIENT_PATHS ?? '');
   if (!plan.ok) {
@@ -153,11 +168,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       );
       process.exit(run.status || 1);
     }
-    try {
-      reports.push(JSON.parse(readFileSync(report, 'utf8')));
-    } catch {
-      reports.push(null);
-    }
+    reports.push(readReport(report));
   }
   const problems = unprovenTests(plan.tests, reports);
   if (problems.length > 0) {

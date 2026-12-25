@@ -21,6 +21,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -41,6 +42,7 @@ import {
 } from '../scripts/ci/classify-ci-changes.mjs';
 import {
   listedTestsFor,
+  readReport,
   unprovenTests,
   // @ts-expect-error ESM CI script tested through its public exports.
 } from '../scripts/ci/run-listed-client-server-tests.mjs';
@@ -49,6 +51,11 @@ import { docsReaderPlan } from '../scripts/ci/run-docs-readers.mjs';
 
 const ROOT = resolve(__dirname, '..');
 const SERVER = join(ROOT, 'server');
+// The client suite's machine installs only the root packages. Either Vitest will
+// do for the scratch copies below; neither is fetched from the network.
+const VITEST_MODULES = existsSync(join(SERVER, 'node_modules/vitest'))
+  ? join(SERVER, 'node_modules')
+  : join(ROOT, 'node_modules');
 const ci = parse(readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
 const {
   accounting_postgres: accounting,
@@ -478,6 +485,70 @@ describe('the job that runs the listed tests', () => {
     ]);
   });
 
+  // The whole script, with real Vitest: neither reader is a timing law, so the
+  // `alone` pass selects nothing and Vitest writes no report for it. That is
+  // every change to src/pages/TablePage.tsx, and it must pass.
+  it('passes when a pass has no test in it, and fails when a reader ran in neither', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'listed-run-'));
+    const server = join(repo, 'server');
+    const list = (...readers: string[]) =>
+      writeFileSync(
+        join(repo, 'scripts/ci/server-tests-client-inputs.json'),
+        JSON.stringify({ files: { 'src/pages/Page.tsx': readers } })
+      );
+    const run = () =>
+      spawnSync('node', ['scripts/ci/run-listed-client-server-tests.mjs'], {
+        cwd: repo,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          VITEST: undefined,
+          NODE_ENV: 'test',
+          RUNNER_TEMP: repo,
+          LISTED_CLIENT_PATHS: '["src/pages/Page.tsx"]',
+        },
+      });
+    const body = (value: string) =>
+      `import { expect, it } from 'vitest';\nit('reads', () => expect(${value}).toBe(1));\n`;
+    try {
+      mkdirSync(join(repo, 'scripts/ci'), { recursive: true });
+      mkdirSync(join(server, 'src'), { recursive: true });
+      for (const script of ['run-listed-client-server-tests.mjs', 'classify-ci-changes.mjs'])
+        copyFileSync(join(ROOT, 'scripts/ci', script), join(repo, 'scripts/ci', script));
+      symlinkSync(VITEST_MODULES, join(server, 'node_modules'));
+      for (const dir of [repo, server])
+        writeFileSync(join(dir, 'package.json'), '{ "type": "module" }');
+      writeFileSync(
+        join(server, 'vitest.config.ts'),
+        `const alone = process.env.SERVER_TIMING_LAWS === 'alone';
+export default { test: alone
+  ? { include: ['src/timing.test.ts'] }
+  : { include: ['src/*.test.ts'], exclude: ['src/timing.test.ts', 'src/left-out.test.ts'] } };`
+      );
+      for (const name of ['a', 'timing', 'left-out'])
+        writeFileSync(join(server, `src/${name}.test.ts`), body('1'));
+      writeFileSync(join(server, 'src/red.test.ts'), body('2'));
+
+      list('server/src/a.test.ts');
+      const one = run();
+      expect(one.stdout + one.stderr).toContain('No test files found');
+      expect(one.status, one.stdout + one.stderr).toBe(0);
+      list('server/src/a.test.ts', 'server/src/timing.test.ts');
+      const both = run();
+      expect(both.status, both.stdout + both.stderr).toBe(0);
+      list('server/src/a.test.ts', 'server/src/left-out.test.ts');
+      const nowhere = run();
+      expect(nowhere.status).not.toBe(0);
+      expect(nowhere.stderr).toContain('server/src/left-out.test.ts: did not run');
+      list('server/src/red.test.ts');
+      expect(run().status).not.toBe(0);
+      writeFileSync(join(repo, 'cut-short.json'), '{ "testResults": [');
+      expect(readReport(join(repo, 'cut-short.json'))).toBeNull();
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  }, 180_000);
+
   it('runs the timing laws alone and the rest apart, and reads both reports', () => {
     const source = readFileSync(
       join(ROOT, 'scripts/ci/run-listed-client-server-tests.mjs'),
@@ -519,7 +590,7 @@ describe('the list names every reader', () => {
       mkdirSync(join(repo, 'src/pages'), { recursive: true });
       writeFileSync(join(repo, 'src/pages/Page.tsx'), 'export const page = 1;\n');
       copyFileSync(join(SERVER, 'src/testing', setup), join(testing, setup));
-      symlinkSync(join(SERVER, 'node_modules'), join(server, 'node_modules'));
+      symlinkSync(VITEST_MODULES, join(server, 'node_modules'));
       for (const dir of [repo, server])
         writeFileSync(join(dir, 'package.json'), '{ "type": "module" }');
       writeFileSync(
