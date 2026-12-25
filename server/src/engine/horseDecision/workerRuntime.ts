@@ -4706,6 +4706,8 @@ export class HorseDecisionWorkerRuntime {
         this.deps.noteFeature('observer_memory_fell_in_view');
       if (memoryFindings.includes('observer_memory_not_own_view'))
         this.deps.noteFeature('observer_memory_not_own_view');
+      if (memoryFindings.includes('observer_memory_no_count'))
+        this.deps.noteFeature('observer_memory_no_count');
       const decisionRecord = buildHorseDecisionRecordCore(captured.value, {
         ruleReceipts: decisionRuleReceiptsSoFar(),
         tournamentNote: decisionTournamentNoteSoFar(),

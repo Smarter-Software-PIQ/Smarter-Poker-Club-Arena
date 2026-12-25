@@ -25,6 +25,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { HorseMind } from '../HorseMind.js';
 import { captureHorseHandJournalContext } from '../HorseDecisionHandBinding.js';
 import { HorseObserverReads } from './observerReads.js';
+import { opponentRecordSizesBySeat } from './opponentRecordSizes.js';
 import type { FastHorseDecisionRequest, ObserveCompletedHandRequest } from './protocol.js';
 
 const table = '10000000-0000-4000-8000-000000000001';
@@ -206,12 +207,13 @@ describe('the runtime invariant of a Horse`s opponent memory (opponentMemoryCont
       const invariant = new OpponentMemoryContinuity(true);
       const decide = (hand: number, dealt: number) => {
         const r = request(hand, dealt, at + 1);
-        let n = 0;
-        bank.run(r, () => (n = held()));
+        // the counts as the worker reads them: every dealt opponent who has not folded (the invariant asks for each)
+        let counts: Array<[number, number]> = [];
+        bank.run(r, () => (counts = opponentRecordSizesBySeat(r)));
         findings.push(
           ...invariant.check(
             r,
-            [[2, n]],
+            counts,
             bank.viewNote(r),
             bank.receipt(r)?.context?.observerId ?? null
           )
