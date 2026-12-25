@@ -1,0 +1,8 @@
+{
+  "branch": "claude/alerts-first-cluster-pass-heartbeat-scan",
+  "feature": "First cash pass after a break is not cancelled by the heartbeat scan",
+  "holder": "session_013U37bWXu3HZu5XwrzfZmpx",
+  "claimedAt": "2026-12-25T01:22:47.488Z",
+  "renewedAt": "2026-12-25T01:22:47.488Z",
+  "expiresAt": "2026-12-25T05:22:47.488Z"
+}
