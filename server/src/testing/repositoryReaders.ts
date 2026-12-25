@@ -50,7 +50,7 @@ const NAMES_THE_REPOSITORY: readonly RegExp[] = [
   /(?:\.\.\/){3,}|(?:['"]\.\.['"]\s*,\s*){2,}['"]\.\.['"]/,
   /cwd\(\)\s*,\s*['"]\.\./,
   // The suite runs in server/, so this is the browser's source.
-  /['"`]\.\.\/src\//,
+  /['"`]\.\.\/src\/|['"]\.\.['"]\s*,\s*['"]src['"]/,
   /supabase\/(?:migrations|components|accounting|functions|snapshots|config)|['"]supabase['"]\s*,/,
   /['"`/](?:scripts|docs|tests|infra|operations|\.github)[/'"]/,
   /REPO(?:SITORY)?_?ROOT|repo(?:sitory)?Root/i,

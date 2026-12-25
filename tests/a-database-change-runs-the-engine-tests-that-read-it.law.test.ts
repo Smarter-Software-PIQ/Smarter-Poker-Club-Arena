@@ -151,6 +151,7 @@ describe('the tests that read the repository', () => {
       expect(isReader(`import { sql } from './sql.fixture.js';`)).toBe(true);
       // Both were missed by the first version and found by its own full run (2026-12-25).
       expect(isReader(`read('../src/pages/TablePage.tsx')`)).toBe(true);
+      expect(isReader(`join(SERVER_SRC, '..', '..', 'src', 'x.ts')`)).toBe(true);
       expect(isReader(`import { spots } from './raise.spots.js';`)).toBe(true);
       expect(isReader(`// ${READER_MARK}\nexpect(1).toBe(1);`)).toBe(true);
       expect(isReader(`import { note } from './engine.js';`)).toBe(false);
