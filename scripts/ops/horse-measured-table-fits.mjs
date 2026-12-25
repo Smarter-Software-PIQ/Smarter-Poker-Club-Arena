@@ -30,6 +30,7 @@ import { jamReferenceCells, jamReferenceRecent } from './holdem-cash-preflop-jam
 import { observedCells } from './measured-table-observations.mjs';
 import { fourBetRangeCells } from './holdem-cash-four-bet-range-fit.mjs';
 import { allInFourBetRangeCells } from './holdem-tournament-all-in-four-bet-range-fit.mjs';
+import { raiseDefencePeopleCells } from './holdem-tournament-raise-defence-people-fit.mjs';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const REPRODUCTIONS_FILE = 'docs/horse-measured-table-reproductions.json';
@@ -802,6 +803,37 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     output: 'out.data.ts',
     cells: (m) => leafCells(m.HOLDEM_TOURNAMENT_RAISE_DEFENCE_PRIORS, ['p']),
     recent: (ctx, refit, cells) => byHand(cells),
+  },
+  // jamrole36 (2026-12-25): the raise-defence priors measured on PEOPLE only (the stored priors above are about nine
+  // parts in ten Horse play); the Horses at the same tables are counted beside each cell and never mixed in. No option
+  // reads it yet (docs/horse-root-causes.d/a-pooled-fit-priced-people-with-the-horses-own-play.md).
+  'holdem-tournament-raise-defence-people-priors': {
+    table: 'src/engine/HorseHoldemTournamentRaiseDefencePeoplePriors.json',
+    kind: 'nlh-shown',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-tournament-raise-defence-people-fit.mjs',
+    originalWindow: {
+      from: '2026-11-07T06:00:00Z',
+      to: '2026-12-25T06:00:00Z',
+      how: 'the window the table was pulled on (Nov 7 00:00 to Dec 24 end, Chicago; 192 six-hour pages of kind nlh-shown, the pages of lane nlh32, LOG 2026-12-25); source.from / source.to are the first and last hand read',
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      node([
+        'scripts/ops/holdem-tournament-raise-defence-people-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => raiseDefencePeopleCells(t),
+    recent: (ctx, refit, cells) => byPersonInTable(cells, refit, (t) => t.se),
   },
   'holdem-cash-four-bet-ranges': {
     table: 'src/engine/HorseHoldemCashFourBetRanges.json',

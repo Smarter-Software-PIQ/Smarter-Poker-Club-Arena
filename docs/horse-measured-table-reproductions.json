@@ -1028,6 +1028,22 @@
       "differ": 0,
       "notProduced": 0,
       "onlyInRefit": 0
+    },
+    "src/engine/HorseHoldemTournamentRaiseDefencePeoplePriors.json": {
+      "fit": "holdem-tournament-raise-defence-people-priors",
+      "generator": "scripts/ops/holdem-tournament-raise-defence-people-fit.mjs",
+      "window": {
+        "from": "2026-11-07T06:00:00.000Z",
+        "to": "2026-12-25T06:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on by its own pull kind (nlh-shown, 192 six-hour pages, Nov 7 00:00 to Dec 25 00:00 Chicago: the pages of lane nlh32, re-read by lane jamrole36 2026-12-25); the table's source field holds the first and last hand read and the counts (44,943 tournament hands, 52,250 answers by people, 407,946 by the Horses beside them)",
+      "storedSha256": "cc1f115083f14677e17767b309a3833a26daa060238b7a7c034e27f92847544b",
+      "status": "reproduced",
+      "cells": 103,
+      "equal": 103,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
     }
   }
 }

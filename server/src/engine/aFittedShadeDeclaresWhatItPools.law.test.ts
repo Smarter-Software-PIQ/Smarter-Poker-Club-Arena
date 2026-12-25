@@ -14,6 +14,13 @@
  *  E  a pooling the data refute and nothing replaces yet is on record as REFUTED (openRefutations), never as valid, and
  *     every option that reads the table stays off: by its release default, in the recorded switch state, and in the
  *     switch tool, which refuses any state but off. The list may only shrink.
+ *  F  (jamrole36, 2026-12-25; docs/horse-root-causes.d/a-pooled-fit-priced-people-with-the-horses-own-play.md) a
+ *     measured table fitted on Horse and people rows together (whose: pooled or mixed) pools two POPULATIONS. A jam
+ *     range fitted on each player once was 95% Horse and priced people's re-jams (premium share 37% stored, 19% people);
+ *     the raise-defence priors tallied every player and differ from people in 68 of 110 cells. Such a table declares
+ *     `populations`: the test that people and Horses play alike there (p >= 0.05). The pooled tables on main before
+ *     this clause are a frozen list that may only shrink; a table the data refute is on record with the options that
+ *     read it, and none of those is switched on unless it is named with the reason (a list that may only shrink).
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -50,6 +57,44 @@ const LEGACY_TABLES = [
 ];
 /** Tables on main before this law whose pooling the data refute. No new one: a new table must not pool what differs. */
 const OPEN_REFUTATIONS = ['src/engine/HorseOmahaRiverWhoContinuesTables.json'];
+
+/** On main before clause F: fitted on Horse and people rows together, never tested for it. By name; only shrinks. */
+const POPULATION_UNTESTED = [
+  'src/engine/HorseAllInOrFoldRanges.data.ts',
+  'src/engine/HorseHoldemTournamentAllInAnswers.data.ts',
+  'src/engine/HorseHoldemTournamentBigBlindCall.data.ts',
+  'src/engine/HorseHoldemTournamentColdCallBehind.data.ts',
+  'src/engine/HorseHoldemTournamentOpenerFoldToJam.data.ts',
+  'src/engine/HorseHoldemTournamentOpenerReraise.data.ts',
+  'src/engine/HorseHoldemTournamentRejamRange.data.ts',
+  'src/engine/HorseHoldemTournamentReraisedOpener.data.ts',
+  'src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts',
+  'src/engine/HorseHoldemTournamentShortStackReshove.data.ts',
+  'src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts',
+  'src/engine/HorseOmahaDefendPrior.data.ts',
+  'src/engine/HorseOmahaFacingBetRangeTables.json',
+  'src/engine/HorseOmahaOpeningBluffRangeTables.json',
+  'src/engine/HorseOmahaRiverOpeningRangeTables.json',
+  'src/engine/HorseOmahaRiverWhoContinuesByPotTables.json',
+  'src/engine/HorseOmahaRiverWhoContinuesTables.json',
+  'src/engine/HorseOmahaShownDefence.data.ts',
+  'src/engine/HorsePlo6RiverShownRangeTables.json',
+  'src/engine/HorsePreflopPricedNeverRolled.data.ts',
+  'src/engine/HorseSatelliteSeatPrice.data.ts',
+  'src/engine/HorseTournamentDueAddOns.data.ts',
+  'src/engine/HorseTournamentFinalAddOnShare.data.ts',
+  'src/engine/omahaMathCore/playbookTexture.v2-pooled.json',
+  'src/engine/omahaMathCore/preflopRealization.v2-pooled.json',
+  'src/engine/omahaMathCore/preflopTables.v2-pooled.json',
+  'src/engine/omahaMathCore/publicTables.v4-pooled.json',
+];
+/** Tables whose pooling of people and Horses the data refute. A new table must not pool what differs. */
+const POPULATION_REFUTED = [
+  'src/engine/HorseHoldemTournamentJamByRole.data.ts',
+  'src/engine/HorseHoldemTournamentRaiseDefencePriors.data.ts',
+];
+/** Options that are on while they read a refuted table, each with its reason on record. Only shrinks. */
+const POPULATION_ACCEPTED_ON = ['holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole'];
 
 interface Group {
   name: string;
@@ -124,7 +169,76 @@ const registry = JSON.parse(readFileSync(join(ROOT, 'docs/horse-fitted-shades.js
     { options: string[]; found: string; closes: string; pools: Pool[] }
   >;
   shades: Record<string, { pools?: Pool[]; untested?: string }>;
+  populationPoolings: {
+    untestedFrozen: string[];
+    refuted: Record<
+      string,
+      {
+        options: string[];
+        found: string;
+        closes: string;
+        acceptedOn?: Record<string, string>;
+        pools: Pool[];
+      }
+    >;
+  };
 };
+interface TableRecord {
+  whose?: string;
+  options?: string[];
+  notMeasured?: string;
+  populations?: unknown;
+}
+/** Every measured table record: the frozen registry and the option declarations (a declaration's record wins). */
+function measuredTableRecords(): Record<string, TableRecord> {
+  const out: Record<string, TableRecord> = {
+    ...(
+      JSON.parse(readFileSync(join(ROOT, 'docs/horse-measured-tables.json'), 'utf8')) as {
+        tables: Record<string, TableRecord>;
+      }
+    ).tables,
+  };
+  const dir = join(ENGINE, 'horseOptions/declared');
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
+    const d = JSON.parse(readFileSync(join(dir, f), 'utf8')) as {
+      measuredTables?: Record<string, TableRecord>;
+    };
+    for (const [path, rec] of Object.entries(d.measuredTables ?? {})) out[path] = rec;
+  }
+  return out;
+}
+const poolsTwoPopulations = (rec: TableRecord): boolean =>
+  !rec.notMeasured && (rec.whose === 'pooled' || rec.whose === 'mixed');
+const namesBoth = (x: Pool): boolean =>
+  Array.isArray(x.groups) &&
+  x.groups.some((g) => /^people\b/i.test(g.name)) &&
+  x.groups.some((g) => /^horses\b/i.test(g.name));
+/**
+ * What is wrong with a table that is fitted on Horse and people rows together: it is on the frozen list, on record
+ * as refuted, or it declares the test that the two play alike (every pool names people and Horses and holds up).
+ */
+function populationProblems(
+  path: string,
+  rec: TableRecord,
+  lists: { untested: readonly string[]; refuted: readonly string[] },
+  declaredPools: unknown,
+  options: ReadonlySet<string>
+): string[] {
+  if (!poolsTwoPopulations(rec)) return [];
+  if (lists.untested.includes(path) || lists.refuted.includes(path)) return [];
+  const at = `${path} (whose: ${rec.whose})`;
+  if (!Array.isArray(declaredPools) || declaredPools.length === 0)
+    return [
+      `${at}: fitted on Horse and people rows together, and no populations test says they play alike`,
+    ];
+  return (declaredPools as Pool[]).flatMap((x) => [
+    ...(namesBoth(x) ? [] : [`${at} / ${x.what}: the groups name people and Horses`]),
+    ...(x.pooled === true
+      ? []
+      : [`${at} / ${x.what}: a table that keeps them apart is not pooled or mixed`]),
+    ...poolProblems(at, [{ ...x, refuted: undefined, replacedBy: undefined }], options),
+  ]);
+}
 const options = new Set(
   readdirSync(join(ENGINE, 'horseOptions/declared')).map((f) => f.replace(/\.json$/, ''))
 );
@@ -215,6 +329,123 @@ describe('LAW: a fitted shade declares what it pools', () => {
         expect(state.rows[name]?.state ?? 'off', name).toBe('off');
       }
     }
+  });
+
+  it('F: a table fitted on Horse and people rows together declares that the two play alike', () => {
+    const pp = registry.populationPoolings;
+    const tables = measuredTableRecords();
+    const lists = { untested: pp.untestedFrozen, refuted: Object.keys(pp.refuted) };
+    for (const t of pp.untestedFrozen) {
+      expect(
+        POPULATION_UNTESTED,
+        `${t}: a table that came after clause F declares its test`
+      ).toContain(t);
+      expect(
+        tables[t] && poolsTwoPopulations(tables[t]!),
+        `${t} is no longer pooled: remove it`
+      ).toBe(true);
+      expect(lists.refuted).not.toContain(t);
+    }
+    let pooled = 0;
+    const problems = Object.entries(tables).flatMap(([path, rec]) => {
+      if (poolsTwoPopulations(rec)) pooled++;
+      const file = join(ROOT, 'server', path);
+      const inTable =
+        path.endsWith('.json') && existsSync(file)
+          ? (JSON.parse(readFileSync(file, 'utf8')) as { populations?: unknown }).populations
+          : undefined;
+      return populationProblems(path, rec, lists, inTable ?? rec.populations, options);
+    });
+    expect(problems).toEqual([]);
+    expect(pooled).toBeGreaterThanOrEqual(lists.refuted.length + 1);
+    // the two tables that started the clause are bound by it
+    for (const t of POPULATION_REFUTED) expect(poolsTwoPopulations(tables[t]!), t).toBe(true);
+  });
+
+  it('F: a refuted pooling of people and Horses is on record, and its options are not switched on', () => {
+    const pp = registry.populationPoolings;
+    const tables = measuredTableRecords();
+    const state = JSON.parse(
+      readFileSync(join(ROOT, 'docs/horse-option-switch-state.json'), 'utf8')
+    ) as { rows: Record<string, { state: string }> };
+    expect(Object.keys(pp.refuted).sort()).toEqual([...POPULATION_REFUTED].sort());
+    for (const [path, r] of Object.entries(pp.refuted)) {
+      expect(r.found && r.closes, path).toBeTruthy();
+      expect(r.pools.length, path).toBeGreaterThan(0);
+      for (const x of r.pools) {
+        expect(x.pooled && x.refuted, x.what).toBe(true);
+        expect(x.replacedBy, x.what).toBeUndefined();
+        expect(namesBoth(x), x.what).toBe(true);
+        expect(sameMean(x.groups), x.what).toBeLessThan(0.05);
+      }
+      // every option that reads the table is named
+      expect([...(tables[path]?.options ?? [])].sort(), path).toEqual([...r.options].sort());
+      for (const name of r.options) {
+        const accepted = r.acceptedOn?.[name];
+        if (accepted !== undefined) {
+          expect(
+            POPULATION_ACCEPTED_ON,
+            `${name}: no new option goes on over a refuted pooling`
+          ).toContain(name);
+          expect(accepted.length, `${name}: the reason it is on`).toBeGreaterThan(80);
+          continue;
+        }
+        expect(
+          ['off', 'shadow'],
+          `${name} reads ${path}: off or watch-only until ${r.closes}`
+        ).toContain(state.rows[name]?.state ?? 'off');
+      }
+      for (const name of Object.keys(r.acceptedOn ?? {})) expect(r.options, path).toContain(name);
+    }
+  });
+
+  it('F: the check refuses an undeclared pooling, a refuted one and groups that do not name the two', () => {
+    const none = { untested: [], refuted: [] };
+    const rec = { whose: 'pooled', options: [] };
+    const alike: Pool = {
+      what: 'who acts',
+      unit: 'player',
+      groups: [
+        { name: 'people', n: 400, mean: 0.31, se: 0.02 },
+        { name: 'Horses', n: 9000, mean: 0.3, se: 0.004 },
+      ],
+      pooled: true,
+    };
+    // the old code: the two tables as they were fitted, with nothing said
+    for (const t of POPULATION_REFUTED)
+      expect(
+        populationProblems(t, measuredTableRecords()[t]!, none, undefined, options)
+      ).toHaveLength(1);
+    expect(populationProblems('x', rec, none, undefined, options)).toHaveLength(1);
+    expect(populationProblems('x', rec, none, [], options)).toHaveLength(1);
+    expect(populationProblems('x', rec, none, [alike], options)).toEqual([]);
+    expect(populationProblems('x', { ...rec, whose: 'mixed' }, none, [alike], options)).toEqual([]);
+    // the re-jam range as it stands: people 19% premium, Horses 37%
+    const rejam = registry.populationPoolings.refuted[POPULATION_REFUTED[0]!]!.pools[0]!;
+    expect(
+      populationProblems('x', rec, none, [{ ...rejam, refuted: undefined }], options)
+    ).toHaveLength(1);
+    expect(
+      populationProblems('x', rec, none, [{ ...alike, pooled: false }], options).length
+    ).toBeGreaterThanOrEqual(1);
+    const unnamed = {
+      ...alike,
+      groups: alike.groups.map((g, i) => ({ ...g, name: `group ${i}` })),
+    };
+    expect(populationProblems('x', rec, none, [unnamed], options)).toHaveLength(1);
+    // a people table, a Horse table and a file that holds no measured play are not bound
+    for (const whose of ['people', 'people-answering', 'horses'])
+      expect(populationProblems('x', { whose }, none, undefined, options)).toEqual([]);
+    expect(
+      populationProblems('x', { whose: 'pooled', notMeasured: 'a chart' }, none, undefined, options)
+    ).toEqual([]);
+    // the frozen and the refuted lists stand a table aside, and only by name
+    expect(
+      populationProblems('x', rec, { untested: ['x'], refuted: [] }, undefined, options)
+    ).toEqual([]);
+    expect(
+      populationProblems('y', rec, { untested: ['x'], refuted: [] }, undefined, options)
+    ).toHaveLength(1);
   });
 
   it('D: the check refuses a refuted pooling, a false p, a split without evidence and a missing test', () => {
