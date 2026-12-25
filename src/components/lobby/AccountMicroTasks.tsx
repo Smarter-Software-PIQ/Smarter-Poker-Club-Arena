@@ -3,7 +3,6 @@ import { useVisibilityRefresh } from '../../hooks/useVisibilityRefresh';
 import {
   NO_TASKS,
   readPlayerTasks,
-  starterReason,
   visibleStarters,
   type EarnFeedState,
 } from '../../lib/earnDiamondsFeed';
@@ -80,7 +79,6 @@ export default function AccountMicroTasks({
       {starter && (
         <MicroTaskCard
           offer={starter}
-          reason={starterReason(starter)}
           onStart={(task) => {
             setOpenTask(task.id);
             onView('micro');

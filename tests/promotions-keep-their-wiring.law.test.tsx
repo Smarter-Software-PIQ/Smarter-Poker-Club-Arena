@@ -75,7 +75,6 @@ import {
   readLocalStartedMicroTasks,
   recordMicroTaskStart,
   rememberStartedMicroTask,
-  timesAreStated,
 } from '../src/lib/earnDiamondsFeed';
 import { campaignLine, normaliseCampaigns } from '../src/lib/promoCampaigns';
 
@@ -171,21 +170,6 @@ it('says a failure in words, never as a server code', async () => {
     });
   expect((await answer('SESSION_CHECK_UNAVAILABLE')).error).toBe('Micro Tasks Could Not Be Loaded');
   expect((await answer('Please Wait A Minute')).error).toBe('Please Wait A Minute');
-});
-
-it('offers time choices only when partners state times', () => {
-  const offers = (minutes: (number | null)[]) =>
-    readEarnFeedBundle({
-      offers: minutes.map((estimatedMinutes, i) => ({
-        ...task,
-        id: `ogads:${i}`,
-        title: `Task ${i}`,
-        estimatedMinutes,
-      })),
-    }).offers;
-  expect(timesAreStated(offers(Array(30).fill(null)))).toBe(false);
-  expect(timesAreStated(offers([5, ...Array(29).fill(null)]))).toBe(false);
-  expect(timesAreStated(offers([5, 9, null, null]))).toBe(true);
 });
 
 it('names the date of an offer that opens more than six days away', () => {

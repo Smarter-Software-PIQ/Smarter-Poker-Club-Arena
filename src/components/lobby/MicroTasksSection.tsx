@@ -1,7 +1,9 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { EarnFeedState } from '../../lib/earnDiamondsFeed';
 import MicroTasksMenu, { type MicroTasksMenuProps } from './MicroTasksMenu';
+import { HowItWorks } from './MicroTasksGuide';
 import './ClubPromotions.css';
+import './MicroTasksGuide.css';
 
 /** The Micro Tasks view: what the feed said, in words, then the tasks. The tasks
  *  belong to the account, so a player with no club has the same view. */
@@ -11,7 +13,7 @@ export default function MicroTasksSection({
   onRetry,
   children,
   ...menu
-}: Omit<MicroTasksMenuProps, 'feed' | 'extraCount'> & {
+}: Omit<MicroTasksMenuProps, 'feed'> & {
   feed: EarnFeedState;
   /** Every task listed here, the club's own included. */
   count: number;
@@ -19,6 +21,7 @@ export default function MicroTasksSection({
   /** The club's own tasks, under the partners'. */
   children?: ReactNode;
 }) {
+  const [howOpen, setHowOpen] = useState(false);
   const listed =
     feed.offers.length > 0 || feed.inProgressOffers.length > 0 || feed.completedOffers.length > 0;
   const read = feed.status === 'ready' || feed.status === 'empty';
@@ -28,10 +31,16 @@ export default function MicroTasksSection({
       aria-label="Micro Tasks"
       aria-busy={feed.status === 'loading' || undefined}
     >
-      <h2 className="arena-section-title">
-        Micro Tasks
-        {feed.status !== 'loading' && <small>{count}</small>}
-      </h2>
+      <div className="micro-head">
+        <h2 className="arena-section-title">
+          Micro Tasks
+          {feed.status !== 'loading' && <small>{count}</small>}
+        </h2>
+        <button type="button" aria-expanded={howOpen} onClick={() => setHowOpen(!howOpen)}>
+          How It Works
+        </button>
+      </div>
+      {howOpen && <HowItWorks />}
       {feed.status === 'loading' && <div role="status">Reading Micro Tasks</div>}
       {feed.status === 'signed_out' && <div role="status">Sign In To See Micro Tasks</div>}
       {feed.status === 'error' && (
@@ -43,9 +52,7 @@ export default function MicroTasksSection({
         </div>
       )}
       {read && count === 0 && !listed && <div role="status">No Micro Tasks Available Yet</div>}
-      {read && listed && (
-        <MicroTasksMenu feed={feed} extraCount={count - feed.offers.length} {...menu} />
-      )}
+      {read && listed && <MicroTasksMenu feed={feed} {...menu} />}
       {children}
     </section>
   );

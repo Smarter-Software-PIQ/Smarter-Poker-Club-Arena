@@ -3,6 +3,11 @@
  * TO USE AND DO AND FIND THINGS." The Micro Tasks opened on a 12,000 Diamond
  * trading account under five rows of controls, and a player whose Diamonds were
  * on hold saw nothing at all.
+ *
+ * And, of the first version of this: "CLEAN UP THE FILTER BAR FOR THE MICRO TASKS AND
+ * MAKE IT AS EASY AND SIMPLE TO USE AS POSSIBLE. YOU NEED TO ADD MORE DESCRIPTIONS TO
+ * ALL THE IMAGES SO USERS ACTUALLY UNDERSTAND WHAT THEY NEED TO DO FOR EACH MICRO TASK
+ * WITHOUT CLICKING AND OPENING IT UP."
  */
 import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -56,7 +61,6 @@ import {
   readEarnFeedBundle,
   readSavedMicroTaskIds,
   recentPayoutLine,
-  sortAndFilterMicroTasks,
   visibleStarters,
   type EarnFeedState,
 } from '../src/lib/earnDiamondsFeed';
@@ -76,8 +80,13 @@ const offer = (id: string, title: string, payoutDiamonds: number, more: object =
   deviceMatch: true,
   ...more,
 });
-const easy = offer('easy', 'Weather Now', 40);
-const quiz = offer('quiz', 'Quick Quiz', 30);
+const weatherSteps = [
+  'Install Weather Now And Open It On Your iPhone',
+  'Allow Notifications',
+  'Use It For 30 Seconds',
+];
+const easy = offer('easy', 'Weather Now', 40, { category: 'app-installs', toDo: weatherSteps });
+const quiz = offer('quiz', 'Quick Quiz', 30, { category: 'quizzes' });
 const game = offer('game', 'Harbor Merge', 480, {
   effort: 'medium',
   firstPayout: { title: 'Reach Level 5', diamonds: 40 },
@@ -87,6 +96,7 @@ const trade = offer('trade', 'Open A Trading Account', 12000, {
   effort: 'long',
   moneyTask: true,
   holdDays: 7,
+  category: 'signups',
   warnings: ['Deposit Needed', 'Trading Or Investing'],
 });
 const other = offer('other', 'Desert Rally', 90, { deviceMatch: false });
@@ -108,13 +118,16 @@ const menu = (feed: EarnFeedState) =>
     </MemoryRouter>
   );
 const titles = () =>
-  Array.from(
-    document.querySelectorAll('.micro-task-card__title, .micro-task-compact-row__title')
-  ).map((el) => el.textContent);
+  Array.from(document.querySelectorAll('.micro-task-card__title')).map((el) => el.textContent);
 const cardOf = (title: string) =>
   screen
-    .getByText(title, { selector: '.micro-task-card__title, .micro-task-compact-row__title' })
-    .closest('.micro-task-card, .micro-task-compact-row') as HTMLElement;
+    .getByText(title, { selector: '.micro-task-card__title' })
+    .closest('.micro-task-card') as HTMLElement;
+const keys = () =>
+  within(screen.getByRole('group', { name: 'Choose Tasks' })).getAllByRole('button');
+const lit = () => keys().filter((key) => key.getAttribute('aria-pressed') === 'true');
+const press = (name: string) =>
+  fireEvent.click(keys().find((key) => key.textContent === name) as HTMLElement);
 
 const ready = {
   verify_phone: false,
@@ -179,45 +192,84 @@ function Page({ start = 'all' }: { start?: PromoView }) {
   );
 }
 
-it('leads with easy tasks, and with the highest reward when the server sends no order', () => {
+it('chooses tasks with one row of keys, Easy first, and nothing else', () => {
   menu(state());
-  const start = screen.getByRole('region', { name: 'Start Here' });
-  expect(within(start).getByText('Weather Now')).toBeTruthy();
-  // Short rows, above the controls, so a new player sees them without scrolling past filters.
-  expect(start.querySelectorAll('.micro-task-compact-row')).toHaveLength(2);
-  const categories = screen.getByRole('tablist', { name: 'Micro Task Categories' });
-  expect(start.compareDocumentPosition(categories)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  // Nothing was started, so nothing is being looked for.
-  expect(screen.queryByRole('heading', { name: 'Where Are My Diamonds?' })).toBeNull();
-  // Start Here is not repeated in the list under it, and the big money task is last.
-  expect(titles()).toEqual(['Weather Now', 'Quick Quiz', 'Harbor Merge', 'Open A Trading Account']);
-
-  const older = readEarnFeedBundle({
-    offers: [easy, trade].map(({ id, title, provider, payoutDiamonds, clickUrl }) => ({
-      id,
-      title,
-      provider,
-      payoutDiamonds,
-      clickUrl,
-    })),
-  });
-  expect(
-    sortAndFilterMicroTasks(older.offers, { sortBy: 'easy_first' }).map((o) => o.title)
-  ).toEqual(['Open A Trading Account', 'Weather Now']);
+  expect(keys().map((key) => key.textContent)).toEqual(['Easy', 'Highest Pay', 'Games', 'Surveys']);
+  expect(lit().map((key) => key.textContent)).toEqual(['Easy']);
+  expect(titles()).toEqual(['Weather Now', 'Quick Quiz']);
+  press('Highest Pay');
+  expect(titles()).toEqual(['Open A Trading Account', 'Harbor Merge', 'Weather Now', 'Quick Quiz']);
+  press('Games');
+  expect(titles()).toEqual(['Harbor Merge']);
+  // Every control that stood between a player and the first task is gone, not hidden.
+  expect(screen.getAllByRole('searchbox')).toHaveLength(1);
+  for (const role of ['combobox', 'radio', 'tablist'])
+    expect(screen.queryAllByRole(role)).toHaveLength(0);
+  expect(screen.queryByRole('button', { name: /Filter|My Device|Layout|Sort/ })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Start Here' })).toBeNull();
+  expect(screen.queryByText(/All Tasks|\d Micro Tasks/)).toBeNull();
 });
 
-it('takes Start Here away once a task has paid', () => {
+it('offers no Easy key when the server has not said how much work a task is', () => {
+  menu(state({ offers: payload.offers.map(({ effort: _effort, ...rest }) => rest), starters: [] }));
+  expect(keys().map((key) => key.textContent)).toEqual(['Highest Pay', 'Games', 'Surveys']);
+  expect(lit().map((key) => key.textContent)).toEqual(['Highest Pay']);
+  expect(titles()[0]).toBe('Open A Trading Account');
+});
+
+it('says when a key has nothing in it, with the way on', () => {
+  menu(state());
+  press('Surveys');
+  expect(titles()).toEqual([]);
+  expect(screen.getByText('No Surveys Right Now')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'See Highest Pay' }));
+  expect(titles()).toHaveLength(4);
+});
+
+it('searches every task whichever key is lit, and a key ends the search', () => {
+  menu(state());
+  const box = screen.getByRole('searchbox') as HTMLInputElement;
+  fireEvent.change(box, { target: { value: 'harbor' } });
+  expect(titles()).toEqual(['Harbor Merge']);
+  expect(lit()).toEqual([]);
+  press('Easy');
+  expect(box.value).toBe('');
+  expect(titles()).toEqual(['Weather Now', 'Quick Quiz']);
+});
+
+it('stops suggesting a first task once a task has paid', () => {
   const done = { id: 'ogads:9', provider: 'ogads', title: 'Done', diamonds: 5 };
   expect(visibleStarters(state())).toHaveLength(2);
   expect(visibleStarters(state({ completed: [{ ...done, stage: 'paid' }] }))).toEqual([]);
   expect(visibleStarters(state({ completed: [{ ...done, stage: 'not_paid' }] }))).toHaveLength(2);
 });
 
-it('says on the card what the work is, what pays first, and what to know', () => {
-  menu(state());
+it('says on the card, in full, what to do, what it pays and what to know', async () => {
+  const words = 'Reach Level 5 In Harbor Merge. '.repeat(12).trim();
+  menu(state({ offers: [easy, quiz, { ...game, description: words }, trade, other] }));
+  const steps = within(cardOf('Weather Now')).getByRole('list');
+  expect(
+    within(steps)
+      .getAllByRole('listitem')
+      .map((li) => li.textContent)
+  ).toEqual(weatherSteps);
+  expect(cardOf('Weather Now').textContent).toContain('What You Do');
+  expect(cardOf('Weather Now').textContent).toContain(
+    'Get Paid: 40 Diamonds When The Partner Confirms'
+  );
+  expect(within(cardOf('Weather Now')).getByText('Start')).toBeTruthy();
+  // The same steps head the open task.
+  fireEvent.click(cardOf('Weather Now'));
+  const dialog = await screen.findByRole('dialog', { name: 'Weather Now' });
+  expect(within(dialog).getByText(weatherSteps[0])).toBeTruthy();
+  fireEvent.keyDown(document, { key: 'Escape' });
+
+  press('Highest Pay');
   const harbor = cardOf('Harbor Merge').textContent;
-  for (const words of ['Medium', 'First Payout: 40 Diamonds At Level 5', 'New Users Only'])
-    expect(harbor).toContain(words);
+  // No steps from the server: the partner's own words, none of them cut.
+  for (const said of [words, 'Medium', 'First Payout: 40 Diamonds At Level 5', 'New Users Only'])
+    expect(harbor).toContain(said);
+  expect(harbor).not.toContain('What You Do');
   const big = cardOf('Open A Trading Account').textContent;
   for (const words of [
     'Long Haul',
@@ -233,22 +285,19 @@ it('says on the card what the work is, what pays first, and what to know', () =>
   ).toBeNull();
 });
 
-it('keeps two controls on screen, and says how many filters are on', () => {
-  menu(state());
-  expect(screen.getAllByRole('searchbox')).toHaveLength(1);
-  expect(screen.queryByLabelText('Sort Micro Tasks')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-  fireEvent.change(screen.getByLabelText('Sort Micro Tasks'), { target: { value: 'reward_desc' } });
-  fireEvent.click(screen.getByRole('button', { name: /^1,000\+ Diamonds/ }));
-  expect(screen.getByRole('button', { name: 'Filters (2 On)' })).toBeTruthy();
-  expect(titles()).toEqual(['Open A Trading Account']);
-  fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
-  expect(screen.getByRole('button', { name: 'Filters' })).toBeTruthy();
-  expect(titles()).toHaveLength(4);
+it('never cuts a title or a step on the card', () => {
+  const css = ['ClubPromotions', 'MicroTasksGuide']
+    .map((name) => readFileSync(`src/components/lobby/${name}.css`, 'utf8'))
+    .join('\n');
+  const rules = [...css.matchAll(/[^{}]*\.micro-(?:task-card__title|steps)[^{}]*\{([^}]*)\}/g)];
+  expect(rules.length).toBeGreaterThan(2);
+  for (const [rule] of rules)
+    expect(rule).not.toMatch(/nowrap|ellipsis|line-clamp|overflow:\s*hidden/);
 });
 
 it('leaves out what this device cannot do, and says so with a way to see it', () => {
   menu(state());
+  press('Games');
   expect(titles()).not.toContain('Desert Rally');
   fireEvent.click(screen.getByRole('button', { name: 'Show 1 Task For Other Devices' }));
   expect(titles()).toContain('Desert Rally');
@@ -302,6 +351,7 @@ it('answers Where Are My Diamonds for every started and finished task', () => {
       ],
     })
   );
+  // These tabs are only there for a player who has started something.
   expect(screen.getByRole('tablist', { name: 'Where Are My Diamonds?' })).toBeTruthy();
   fireEvent.click(screen.getByRole('tab', { name: 'In Progress (2)' }));
   const waiting = within(screen.getByRole('article', { name: 'City Tycoon' }));
@@ -343,6 +393,7 @@ it('sends a help request about one task and says what happened in words', async 
 it('keeps saves on the account, hands this device over once, and survives a lost server', async () => {
   localStorage.setItem('sp_micro_tasks_saved_me', JSON.stringify(['ogads:game']));
   const first = menu(state({ saved: ['ogads:easy'] }));
+  press('Highest Pay');
   await waitFor(() => expect(posts).toHaveLength(1));
   expect(posts[0]).toEqual({
     path: '/api/offerwall/saved',
@@ -350,10 +401,13 @@ it('keeps saves on the account, hands this device over once, and survives a lost
   });
   expect(screen.getByRole('button', { name: 'Remove Weather Now From Saved' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Remove Harbor Merge From Saved' })).toBeTruthy();
+  press('Saved');
+  expect(titles().sort()).toEqual(['Harbor Merge', 'Weather Now']);
   first.unmount();
 
   // Unsaved on another device since: this device's old copy must not bring it back.
   const again = menu(state({ saved: ['ogads:easy'] }));
+  press('Highest Pay');
   await act(async () => undefined);
   expect(posts).toHaveLength(1);
   expect(screen.getByRole('button', { name: 'Save Harbor Merge' })).toBeTruthy();
@@ -370,29 +424,26 @@ it('keeps saves on the account, hands this device over once, and survives a lost
   expect(posts[2].body).toEqual({ offerId: 'ogads:quiz', saved: true });
 });
 
-it('explains itself once, and again on request', () => {
-  const first = menu(state());
+it('explains itself only when asked', async () => {
+  withSurvey();
+  render(<Page start="micro" />);
+  const how = await screen.findByRole('button', { name: 'How It Works' });
+  expect(screen.queryByRole('region', { name: 'How It Works' })).toBeNull();
+  fireEvent.click(how);
   expect(screen.getByRole('region', { name: 'How It Works' }).textContent).toMatch(
     /Pick A Task.*Finish It.*Get Paid/
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Hide How It Works' }));
+  fireEvent.click(how);
   expect(screen.queryByRole('region', { name: 'How It Works' })).toBeNull();
-  first.unmount();
-  menu(state());
-  expect(screen.queryByRole('region', { name: 'How It Works' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'How It Works' }));
-  expect(screen.getByRole('region', { name: 'How It Works' })).toBeTruthy();
 });
 
 it('says the next goal and the newest real payout, and nothing when there is none', () => {
   const view = menu(state());
-  const goal = within(screen.getByRole('region', { name: 'Your Next Goal' }));
-  expect(goal.getByText('You Are 15 Diamonds From A Diamond Spin')).toBeTruthy();
-  expect(goal.getByRole('button', { name: /Harbor Merge/ })).toBeTruthy();
+  expect(screen.getByText('You Are 15 Diamonds From A Diamond Spin')).toBeTruthy();
   expect(screen.getByText('Ri***t Just Earned 10 Diamonds')).toBeTruthy();
   view.unmount();
   menu(state({ goal: null, recentPayouts: [] }));
-  expect(screen.queryByRole('region', { name: 'Your Next Goal' })).toBeNull();
+  expect(document.body.textContent).not.toContain('You Are');
   expect(document.body.textContent).not.toMatch(/Earned \d/);
   // "Just" is only true for a day.
   expect(
@@ -433,7 +484,7 @@ it("leaves a club page in Dan's order, with no card of its own on top", async ()
   expect(screen.queryByText('Weather Now')).toBeNull();
 });
 
-it('has one Start Here in any view', async () => {
+it("has no Start Here but the club page's own", async () => {
   withSurvey();
   promo = { ...ready, verify_phone: true };
   render(<Page />);
@@ -443,9 +494,7 @@ it('has one Start Here in any view', async () => {
   expect(within(club[0]).getByText('Verify Your Phone')).toBeTruthy();
   fireEvent.click(screen.getByText('Micro Tasks', { selector: '.promo-card__name' }));
   await screen.findByRole('region', { name: 'Micro Tasks' });
-  const tasks = screen.getAllByRole('region', { name: 'Start Here' });
-  expect(tasks).toHaveLength(1);
-  expect(within(tasks[0]).getByText('Weather Now')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Start Here' })).toBeNull();
 });
 
 it('opens our own survey from its card with its start sent', async () => {
@@ -535,10 +584,13 @@ it('opens the tasks to a player with no club, and asks no club for anything', as
   render(<NoClub />);
   const best = within(await screen.findByRole('region', { name: 'Best For You Now' }));
   expect(best.getByText('Weather Now')).toBeTruthy();
+  // The first task says what to do here too.
+  for (const step of weatherSteps) expect(best.getByText(step)).toBeTruthy();
   expect(count).toHaveBeenLastCalledWith(5);
   fireEvent.click(best.getByText('Micro Tasks'));
   const tasks = within(await screen.findByRole('region', { name: 'Micro Tasks' }));
-  expect(tasks.getAllByText('Harbor Merge').length).toBeGreaterThan(0);
+  press('Games');
+  expect(tasks.getByText('Harbor Merge')).toBeTruthy();
   expect(mock.rpc).not.toHaveBeenCalled();
 });
 
@@ -604,6 +656,7 @@ it('offers Try Again in the open task, and opens nothing until it works', async 
       <MicroTasksMenu userId="me" feed={state()} onRefresh={vi.fn()} onAssignOut={out} />
     </MemoryRouter>
   );
+  press('Games');
   fireEvent.click(cardOf('Harbor Merge'));
   const dialog = within(await screen.findByRole('dialog', { name: 'Harbor Merge' }));
   // The page's stubbed launch answers with a feed, which is no launch at all.
@@ -626,6 +679,7 @@ it("keeps this device's saves when the account could not be read, and sends them
   known.unmount();
   localStorage.setItem('sp_micro_tasks_saved_me', JSON.stringify(['ogads:game']));
   const unknown = menu(state({ saved: [], savedKnown: false }));
+  press('Highest Pay');
   expect(screen.getByRole('button', { name: 'Remove Harbor Merge From Saved' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Save Quick Quiz' }));
   expect(posts).toEqual([]);
@@ -638,6 +692,7 @@ it("keeps this device's saves when the account could not be read, and sends them
 it('says when a help request is already open, and when players have been paid', async () => {
   const paidGame = { ...game, paidBefore: true };
   menu(state({ inProgress: [held], offers: [easy, paidGame] }));
+  press('Highest Pay');
   expect(cardOf('Harbor Merge').textContent).toContain('Players Have Been Paid For This');
   expect(cardOf('Weather Now').textContent).not.toContain('Been Paid');
   fireEvent.click(screen.getByRole('tab', { name: /In Progress/ }));
@@ -661,6 +716,7 @@ it('keeps the names the daily phone check presses', async () => {
   const row = () => cardOf('Survey');
   expect(row().getAttribute('role')).toBe('button');
   expect(row().dataset.featured).toBe('true');
+  press('Games');
   expect(cardOf('Harbor Merge').dataset.featured).toBeUndefined();
   fireEvent.click(cardOf('Harbor Merge'));
   const dialog = within(await screen.findByRole('dialog', { name: 'Harbor Merge' }));

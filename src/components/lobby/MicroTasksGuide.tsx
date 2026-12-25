@@ -2,7 +2,6 @@ import {
   goalLine,
   recentPayoutLine,
   type EarnGoal,
-  type EarnOffer,
   type EarnRecentPayout,
 } from '../../lib/earnDiamondsFeed';
 import './MicroTasksGuide.css';
@@ -13,7 +12,7 @@ const STEPS = [
   ['Get Paid', 'When The Partner Confirms'],
 ] as const;
 
-/** Three steps, shown the first time and from the How It Works key after that. */
+/** Three steps, behind the How It Works key. */
 export function HowItWorks() {
   return (
     <section className="micro-guide" aria-label="How It Works">
@@ -30,38 +29,20 @@ export function HowItWorks() {
   );
 }
 
-/** How far the next Diamond price is, and the tasks that cover it. */
-export function GoalLine({
+/** How far the next Diamond price is, and the newest real payout: one slim line each,
+ *  and nothing for what the feed did not say. */
+export function SlimLines({
   goal,
-  offers,
-  onStart,
+  payouts,
 }: {
-  goal: EarnGoal;
-  /** The goal's tasks that are not already on screen beside this line. */
-  offers: readonly EarnOffer[];
-  onStart: (offer: EarnOffer) => void;
+  goal?: EarnGoal | null;
+  payouts?: readonly EarnRecentPayout[];
 }) {
+  const recent = recentPayoutLine(payouts);
   return (
-    <section className="micro-goal" aria-label="Your Next Goal">
-      <p>{goalLine(goal)}</p>
-      {offers.length > 0 && (
-        <ul>
-          {offers.map((offer) => (
-            <li key={offer.id}>
-              <button type="button" className="arena-ledger-row" onClick={() => onStart(offer)}>
-                <span>{offer.title}</span>
-                <b>{offer.payoutDiamonds.toLocaleString('en-US')} Diamonds</b>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+    <>
+      {goal && <p className="micro-line micro-line--goal">{goalLine(goal)}</p>}
+      {recent && <p className="micro-line">{recent}</p>}
+    </>
   );
-}
-
-/** One quiet line about the newest real payout. Nothing when there is none. */
-export function RecentPayoutLine({ payouts }: { payouts?: readonly EarnRecentPayout[] }) {
-  const line = recentPayoutLine(payouts);
-  return line ? <p className="micro-recent">{line}</p> : null;
 }
