@@ -13,9 +13,13 @@
  *      limit is asked for; a game under --min decisions never changes the verdict;
  *   B  the production counts of the Dec 23 4:00-10:00 PM Central boot read PASS with PLO6's missing lifetime profile
  *      named KNOWN GAP, and the same boot with PLO5 holding nothing reads ACT although the floor's share barely moves;
- *   C  the SQL is one read-only SELECT of the decision records alone that returns counts per game (no hand, seat,
- *      player or card), and the games listed as having no lifetime profile are exactly the named games the lifetime
- *      profile does not cover in its source.
+ *   C  the SQL is one read-only SELECT of the decision records, and of how many lifetime profiles each game family
+ *      has stored, that returns counts per game (no hand, seat, player or card), and the games whose lifetime
+ *      profile is a known gap until its first stored row are exactly the store-only families of its source;
+ *   D  (plo6mem31, 2026-12-25) PLO6 is a KNOWN GAP only while the database holds no PLO6 profile: from the first
+ *      stored row a PLO6 boot whose decisions store no `kh` reads ACT, and a PLO6 boot that stores it reads PASS.
+ *      On the script before this change PLO6 was a known gap for ever, so a PLO6 store that stopped writing `kh`
+ *      could never go red.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -38,7 +42,7 @@ const {
   formatText,
   runCli,
   NAMED_GAMES,
-  KNOWN_NO_LIFETIME_PROFILE,
+  LIFETIME_PROFILE_ONCE_STORED,
   EMPTY_READ_LIMITS,
   NO_VIEW_LIMITS,
 } = (await import(SCRIPT)) as {
@@ -55,7 +59,7 @@ const {
     }
   ) => Promise<number>;
   NAMED_GAMES: string[];
-  KNOWN_NO_LIFETIME_PROFILE: string[];
+  LIFETIME_PROFILE_ONCE_STORED: string[];
   EMPTY_READ_LIMITS: Record<'cash' | 'tournament', { watch: number; act: number }>;
   NO_VIEW_LIMITS: { watch: number; act: number };
 };
@@ -307,8 +311,15 @@ describe('the per-game read of a Horse`s opponent memory', () => {
     expect(sql).not.toMatch(/\b(insert|update|delete|alter|create|drop|grant|truncate)\b/i);
     expect(sql.split(';').filter((s) => s.trim() !== '')).toHaveLength(1);
     // the decision records alone: no hand, no player, no card is read
-    expect(sql.match(/\bpublic\.[a-z_]+/g)).toEqual(['public.ca_horse_decision_records']);
-    expect(sql).not.toMatch(/hand_history|profiles|hole_cards|hand_id|user_id|userId|players/);
+    // and, beside them, one count per game family of the stored lifetime profiles that hold a hand
+    expect(sql.match(/\bpublic\.[a-z_]+/g)).toEqual([
+      'public.ca_horse_decision_records',
+      'public.opponent_hud_profiles',
+    ]);
+    expect(sql).toContain(
+      '(SELECT count(*) FROM public.opponent_hud_profiles p WHERE p.family = g.gv AND p.hands > 0)'
+    );
+    expect(sql).not.toMatch(/hand_history|\bprofiles\b|hole_cards|hand_id|user_id|userId|players/);
     const returned = sql.slice(sql.lastIndexOf('SELECT coalesce(jsonb_agg('));
     expect(returned).not.toMatch(/\bseat\b|\bom\b|\borr\b|\bkh\b/);
     // the games with no lifetime profile are the named games its source does not cover
@@ -318,7 +329,14 @@ describe('the per-game read of a Horse`s opponent memory', () => {
     expect(families).not.toBeNull();
     const covered = [...families![1].matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]);
     expect(covered.length).toBeGreaterThan(0);
-    expect(KNOWN_NO_LIFETIME_PROFILE).toEqual(NAMED_GAMES.filter((g) => !covered.includes(g)));
+    expect(LIFETIME_PROFILE_ONCE_STORED).toEqual(NAMED_GAMES.filter((g) => !covered.includes(g)));
+    const storeOnly = /export const HUD_STORE_ONLY_FAMILIES = \[([^\]]*)\] as const;/.exec(
+      readFileSync(resolve(ROOT, 'server/src/engine/opponentHud/OpponentHudProfile.ts'), 'utf8')
+    );
+    expect(storeOnly).not.toBeNull();
+    expect(LIFETIME_PROFILE_ONCE_STORED).toEqual(
+      [...storeOnly![1].matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1])
+    );
     // the command line
     expect(await runCli(['--since', 'yesterday'], { stderr: () => {} })).toBe(64);
     expect(
@@ -354,5 +372,27 @@ describe('the per-game read of a Horse`s opponent memory', () => {
         query: () => [{}],
       })
     ).toBe(70);
+  });
+
+  it('D: PLO6 is a known gap only until the database holds its first profile', () => {
+    // Dec 23: no PLO6 profile is stored and no PLO6 decision stores `kh`: a known gap, the floor reads PASS
+    expect(check(judge(DEC23), 'plo6 cash', 'G5')).toBe('KNOWN GAP');
+    // the family is stored (one profile is enough) and the boot's PLO6 decisions still store no `kh`: a defect
+    const silent = judge(withRow(['plo6', false], { platform_profiles: 1 }));
+    expect(check(silent, 'plo6 cash', 'G5')).toBe('ACT');
+    expect(silent).toMatchObject({ verdict: 'ACT', exit: 11 });
+    // stored, and 2% of its decisions lack the count: judged like every other game
+    const kept = judge(withRow(['plo6', false], { platform_profiles: 1100, no_platform: 100 }));
+    expect(check(kept, 'plo6 cash', 'G5')).toBe('PASS');
+    expect(check(kept, 'plo6 cash', 'G6')).toBe('REPORTED');
+    expect(kept).toMatchObject({ verdict: 'PASS', exit: 0 });
+    // another game is never a known gap, whatever the count of stored profiles reads
+    expect(
+      check(
+        judge(withRow(['plo5', false], { platform_profiles: 0, no_platform: 4196 })),
+        'plo5 cash',
+        'G5'
+      )
+    ).toBe('ACT');
   });
 });

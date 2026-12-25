@@ -23,6 +23,14 @@ on:
         required: false
         default: '6000'
         type: string
+      family:
+        description: Family to rebuild (all = the three decision families, as always; plo6 = the six-card Omaha family alone, no other family's row or sync point is read or written)
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - plo6
 
 concurrency:
   group: opponent-hud-backfill
@@ -55,24 +63,28 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           BACKFILL_MODE: ${{ inputs.mode }}
           BACKFILL_SLOW_MS: ${{ inputs.slow_ms }}
+          BACKFILL_FAMILY: ${{ inputs.family }}
         run: |
           set -euo pipefail
           [[ "$BACKFILL_MODE" == "dry-run" || "$BACKFILL_MODE" == "apply" ]] || { echo "::error::Invalid mode"; exit 1; }
           [[ "$BACKFILL_SLOW_MS" =~ ^[0-9]+$ ]] && [ "$BACKFILL_SLOW_MS" -ge 1000 ] && [ "$BACKFILL_SLOW_MS" -le 60000 ] || { echo "::error::Invalid slow_ms"; exit 1; }
+          [[ "$BACKFILL_FAMILY" == "all" || "$BACKFILL_FAMILY" == "plo6" ]] || { echo "::error::Invalid family"; exit 1; }
+          FAMILY_ARGS=()
+          if [ "$BACKFILL_FAMILY" != "all" ]; then FAMILY_ARGS=(--family "$BACKFILL_FAMILY"); fi
           [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || { echo "::error::Required Supabase service env missing"; exit 1; }
           OUT_DIR="$RUNNER_TEMP/opponent-hud-backfill"
           install -d -m 0700 "$OUT_DIR"
           cd server
           if [ "$BACKFILL_MODE" = "dry-run" ]; then
-            npx tsx scripts/opponent-hud-build.ts --from-db --dry-run --slow-ms "$BACKFILL_SLOW_MS" --out "$OUT_DIR/dry-run.json" 2>&1 | tee "$OUT_DIR/backfill.log"
+            npx tsx scripts/opponent-hud-build.ts --from-db "${FAMILY_ARGS[@]}" --dry-run --slow-ms "$BACKFILL_SLOW_MS" --out "$OUT_DIR/dry-run.json" 2>&1 | tee "$OUT_DIR/backfill.log"
           else
-            npx tsx scripts/opponent-hud-build.ts --from-db --apply --slow-ms "$BACKFILL_SLOW_MS" 2>&1 | tee "$OUT_DIR/backfill.log"
+            npx tsx scripts/opponent-hud-build.ts --from-db "${FAMILY_ARGS[@]}" --apply --slow-ms "$BACKFILL_SLOW_MS" 2>&1 | tee "$OUT_DIR/backfill.log"
           fi
       - name: Upload backfill log and summary artifact
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: opponent-hud-backfill-${{ inputs.mode }}-${{ github.run_id }}
+          name: opponent-hud-backfill-${{ inputs.family }}-${{ inputs.mode }}-${{ github.run_id }}
           path: ${{ runner.temp }}/opponent-hud-backfill/backfill.log
           if-no-files-found: warn
           retention-days: 14
