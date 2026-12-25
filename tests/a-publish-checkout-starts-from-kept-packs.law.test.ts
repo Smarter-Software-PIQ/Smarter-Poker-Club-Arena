@@ -37,6 +37,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { gitEnvironmentForCwd } from '../scripts/ci/classify-ci-changes.mjs';
@@ -183,7 +184,8 @@ describe('the real commands on a real repository', () => {
     const tried = (...args: string[]) => spawnSync('git', args, { cwd, env, encoding: 'utf8' });
     const mine =
       existsSync(join(cwd, '.git')) &&
-      tried('config', '--local', '--get', 'remote.origin.url').stdout.trim() === `file://${origin}`;
+      tried('config', '--local', '--get', 'remote.origin.url').stdout.trim() ===
+        pathToFileURL(origin).href;
     // A folder that is not this repository, or cannot be reset, is emptied.
     const reused =
       mine &&
@@ -195,7 +197,7 @@ describe('the real commands on a real repository', () => {
     if (!reused) {
       for (const name of readdirSync(cwd)) rmSync(join(cwd, name), { recursive: true });
       git(cwd, 'init', '-q', '.');
-      git(cwd, 'remote', 'add', 'origin', `file://${origin}`);
+      git(cwd, 'remote', 'add', 'origin', pathToFileURL(origin).href);
     }
     const before = packed(cwd);
     git(
@@ -219,7 +221,7 @@ describe('the real commands on a real repository', () => {
         ...env,
         RESTORED: outcome,
         MATCHED: matched,
-        GITHUB_SERVER_URL: `file://${directory}`,
+        GITHUB_SERVER_URL: pathToFileURL(directory).href,
         GITHUB_REPOSITORY: 'origin',
       },
       encoding: 'utf8',
