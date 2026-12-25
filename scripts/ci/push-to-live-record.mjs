@@ -31,7 +31,7 @@
  * An instant GitHub did not give is null and reads "not measured"; it is never
  * filled in from another instant (CLAUDE.md 10.86).
  *
- *   node scripts/ci/push-to-live-record.mjs measure --out <jsonl> --alert <json>
+ *   node scripts/ci/push-to-live-record.mjs measure --out <jsonl>
  *   node scripts/ci/push-to-live-record.mjs store --new <jsonl>
  */
 import { execFile } from 'node:child_process';
@@ -60,10 +60,6 @@ export const STORE_PUSH_TRIES = 3;
 export const CI_WORKFLOW = 'ci.yml';
 /** How far back one publication is searched for the previous recorded one. */
 export const MAX_CARRIED_COMMITS = 40;
-export const ALERT_SOURCE = 'club-arena.push-to-live';
-export const ALERT_NAME = 'PushToLiveOverBudget';
-/** The Production Alerts fleet lane (scripts/ci/check-operational-alert-addressing.mjs). */
-export const FLEET_TASK_ID = '01a09b86-5ba8-7290-8657-1041f13dd3ca';
 export const KINDS = Object.freeze(['client', 'server', 'database', 'tooling', 'unclassified']);
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -405,51 +401,6 @@ export function summaryMarkdown(records, context) {
   return lines.join('\n') + '\n';
 }
 
-/** The Chicago calendar day of an instant, for one informational row a day. */
-export function chicagoDay(instant) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Chicago',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(ms(instant)));
-}
-
-/**
- * One informational Production Alerts row per Chicago day on which a
- * client-only change went over the total budget. status info + severity info
- * is recorded 'informational' and never pages (migration 20261015183650).
- * Later changes that day bump the same row's delivery_count.
- */
-export function alertFor(records) {
-  const over = records.filter((r) => r.kind === BUDGETED_KIND && r.over.includes('total'));
-  if (over.length === 0) return null;
-  const day = chicagoDay(over[0].live_at);
-  return {
-    source: ALERT_SOURCE,
-    eventKey: `push-to-live-over-budget:${day}`,
-    alertname: ALERT_NAME,
-    status: 'info',
-    severity: 'info',
-    payload: {
-      target_task_id: FLEET_TASK_ID,
-      chicago_day: day,
-      budget_minutes: BUDGET_MINUTES.clientTotal,
-      summary: `A client-only change took more than ${BUDGET_MINUTES.clientTotal} minutes from push to live.`,
-      read: 'node scripts/push-to-live.mjs',
-      changes: over.map((r) => ({
-        pr: r.pr,
-        total_minutes: r.minutes.total,
-        ci_minutes: r.minutes.ci,
-        merge_wait_minutes: r.minutes.merge_wait,
-        publish_minutes: r.minutes.publish,
-        over: r.over,
-        publish_run_id: r.publish_run_id,
-      })),
-    },
-  };
-}
-
 export const HISTORY_QUERY = `query($owner:String!,$name:String!,$oid:GitObjectID!,$first:Int!){repository(owner:$owner,name:$name){object(oid:$oid){... on Commit{history(first:$first){nodes{oid committedDate associatedPullRequests(first:2){nodes{number title createdAt mergedAt baseRefName headRefName headRefOid isCrossRepository mergeCommit{oid} changedFiles files(first:100){nodes{path}} commits(first:100){nodes{commit{oid}}}}}}}}}}}`;
 
 export const CHECKS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100,after:$after){totalCount pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{name conclusion startedAt completedAt isRequired(pullRequestNumber:$number)} ... on StatusContext{context state createdAt isRequired(pullRequestNumber:$number)}}}}}}}}}}`;
@@ -638,15 +589,9 @@ async function main(argv) {
       read: githubReads(env.GITHUB_REPOSITORY ?? '', run),
     });
     writeFileSync(option(argv, '--out'), records.map((r) => JSON.stringify(r) + '\n').join(''));
-    const alert = alertFor(records);
-    writeFileSync(option(argv, '--alert'), JSON.stringify(alert));
     const summary = summaryMarkdown(records, { runId: run.id, sha: run.sha, reason });
     if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
-    if (env.GITHUB_OUTPUT)
-      appendFileSync(
-        env.GITHUB_OUTPUT,
-        `records=${records.length}\nalert=${alert ? 'true' : 'false'}\n`
-      );
+    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `records=${records.length}\n`);
     process.stdout.write(summary);
     return;
   }

@@ -14,7 +14,7 @@
  *      write one append-only branch, nothing is dispatched, re-run or merged,
  *      and no pull request content is checked out or put in a shell;
  *   3. its failure cannot fail or delay a publication;
- *   4. the budgets exist, and the alert is informational (never paged).
+ *   4. the budgets exist, and it reaches no secret and no database.
  *
  * Registry: docs/laws.d/push-to-live-is-measured.md
  */
@@ -24,8 +24,6 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { BUDGETED_KIND, BUDGET_MINUTES } from '../scripts/ci/push-to-live-budgets.mjs';
 import {
-  ALERT_NAME,
-  ALERT_SOURCE,
   CHECKS_QUERY,
   HISTORY_QUERY,
   STORE_PUSH_TRIES,
@@ -80,7 +78,6 @@ describe('event-driven only', () => {
       expect(condition).toContain(clause);
     expect(condition).not.toContain('||');
     expect(jobs.store.needs).toBe('measure');
-    expect(jobs.alert.needs).toBe('measure');
   });
 });
 
@@ -95,17 +92,12 @@ describe('observation-only', () => {
       'pull-requests': 'read',
     });
     expect(jobs.store.permissions).toEqual({ contents: 'write' });
-    expect(jobs.alert.permissions).toEqual({});
-    expect(Object.keys(jobs).sort()).toEqual(['alert', 'measure', 'store']);
+    expect(Object.keys(jobs).sort()).toEqual(['measure', 'store']);
   });
 
-  it('only the alert job holds a secret, and only the database it records to', () => {
-    const secrets = [...text(WORKFLOW).matchAll(/secrets\.([A-Za-z_]+)/g)].map((m) => m[1]);
-    expect(secrets).toEqual(['DATABASE_URL']);
-    expect(jobs.measure.environment).toBeUndefined();
-    expect(jobs.store.environment).toBeUndefined();
-    expect(jobs.alert.environment).toBe('ci-main');
-    expect(JSON.stringify(jobs.measure) + JSON.stringify(jobs.store)).not.toContain('secrets.');
+  it('holds no secret, no environment and no database', () => {
+    expect(text(WORKFLOW)).not.toMatch(/secrets\.|environment:|DATABASE_URL|psql/);
+    for (const path of scripts) expect(code(path), path).not.toMatch(/DATABASE_URL|psql/);
     // The reading job's token is never left in the checkout.
     expect(jobs.measure.steps[0].with['persist-credentials']).toBe(false);
   });
@@ -119,9 +111,6 @@ describe('observation-only', () => {
       expect(checkout.with.ref).toBe('${{ github.event.repository.default_branch }}');
       expect(checkout.with['sparse-checkout'].trim()).toBe('scripts/ci');
     }
-    expect(jobs.alert.steps.some((step: any) => String(step.uses ?? '').includes('checkout'))).toBe(
-      false
-    );
     for (const step of steps) {
       // Event values reach a shell only as environment variables.
       expect(String(step.run ?? '')).not.toContain('${{');
@@ -178,28 +167,10 @@ describe('its failure cannot fail or delay a publication', () => {
   });
 });
 
-describe('the budgets exist and the alert is informational', () => {
+describe('the budgets exist', () => {
   it('CI 12, publish 6, total 30 for a client-only change, local hook 3', () => {
     expect(BUDGET_MINUTES).toEqual({ localHook: 3, ci: 12, publish: 6, clientTotal: 30 });
     expect(Object.isFrozen(BUDGET_MINUTES)).toBe(true);
     expect(BUDGETED_KIND).toBe('client');
-  });
-
-  it('records status info and severity info as literals, through the existing route', () => {
-    const run: string = jobs.alert.steps.at(-1).run;
-    expect(run).toContain(
-      "SELECT public.fn_record_operational_alert(:'source', :'event_key', :'alertname', 'info', 'info', :'payload'::jsonb);"
-    );
-    expect(run).not.toMatch(/critical|warning|firing/);
-    expect(jobs.alert.steps.at(-1).env).toMatchObject({
-      ALERT_SOURCE,
-      ALERT_NAME,
-    });
-    expect(jobs.alert.if).toMatch(/^needs\.measure\.outputs\.alert == 'true' && !\(/);
-  });
-
-  it('is declared informational where every alert producer declares its resolve path', () => {
-    const registry = JSON.parse(text('docs/reliability-controller/alert-producer-resolution.json'));
-    expect(registry.sources[ALERT_SOURCE]).toMatchObject({ kind: 'informational' });
   });
 });

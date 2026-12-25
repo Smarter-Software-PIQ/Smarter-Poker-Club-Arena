@@ -12,14 +12,10 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { BUDGET_MINUTES } from '../../scripts/ci/push-to-live-budgets.mjs';
 import {
-  FLEET_TASK_ID,
   MAX_CHECK_PAGES,
-  alertFor,
   appendRecords,
   carriedCommits,
-  chicagoDay,
   classifyKind,
   liveInstant,
   measure,
@@ -347,44 +343,12 @@ describe('the kind of change', () => {
   });
 });
 
-describe('the budgets and the alert', () => {
+describe('the budgets and the summary', () => {
   it('only a client-only change is held to the total, and only over it', async () => {
     const [record] = (await measured(14417)).records;
     expect(record.budget_minutes).toEqual({ ci: 12, publish: 6, total: 30 });
-    const within = { ...record, minutes: { ...record.minutes, total: 29.9 }, over: [] };
-    const database = {
-      ...record,
-      kind: 'database',
-      budget_minutes: { ...record.budget_minutes, total: null },
-      over: ['ci'],
-    };
-    expect(alertFor([within, database])).toBeNull();
-    const alert = alertFor([within, database, record])!;
-    expect(alert).toMatchObject({
-      source: 'club-arena.push-to-live',
-      alertname: 'PushToLiveOverBudget',
-      status: 'info',
-      severity: 'info',
-      eventKey: 'push-to-live-over-budget:2026-12-25',
-    });
-    expect(alert.payload.target_task_id).toBe(FLEET_TASK_ID);
-    expect(alert.payload.budget_minutes).toBe(BUDGET_MINUTES.clientTotal);
-    expect(alert.payload.changes).toEqual([
-      {
-        pr: 14417,
-        total_minutes: 31.7,
-        ci_minutes: 21,
-        merge_wait_minutes: 0.1,
-        publish_minutes: 10.7,
-        over: ['ci', 'publish', 'total'],
-        publish_run_id: 51817389613,
-      },
-    ]);
-  });
-
-  it('one row per Chicago day, not per UTC day', () => {
-    expect(chicagoDay('2026-12-26T03:00:00Z')).toBe('2026-12-25');
-    expect(chicagoDay('2026-12-26T06:00:00Z')).toBe('2026-12-26');
+    expect(record.kind).toBe('client');
+    expect(record.over).toEqual(['ci', 'publish', 'total']);
   });
 
   it('the run summary names the stage that went over, and says what was not measured', async () => {

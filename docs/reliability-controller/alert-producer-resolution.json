@@ -38,11 +38,6 @@
       "kind": "twin-event",
       "via": "scripts/ci/record-post-deploy-verdict.mjs (heads-up-rematch-certification.yml resolved verdict)"
     },
-    "club-arena.push-to-live": {
-      "kind": "informational",
-      "since": "2026-12-25 (push to live is measured)",
-      "reason": "records status 'info' only (PushToLiveOverBudget): one row per Chicago day on which a client-only change took longer than the total budget from push to live; nothing fires, the figures are read with node scripts/push-to-live.mjs"
-    },
     "club-arena.ledger-anchor": {
       "kind": "twin-event",
       "via": "scripts/ci/ledger-anchor-alert.mjs clean verdict (schema-manifest-refresh.yml anchor-ledger-days job)"

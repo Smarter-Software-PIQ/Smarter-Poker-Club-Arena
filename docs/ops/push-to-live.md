@@ -64,14 +64,6 @@ itself is replaced in the daily maintenance window; that is not measured here.
 `scripts/ci/push-to-live-budgets.mjs` is the one place they are written: local hook 3, CI 12, publish 6, total
 30 for a client-only change. They are targets. Nothing here blocks a merge or a publication.
 
-## The Alert
-
-When a client-only change goes over the 30 minute total, the run records `PushToLiveOverBudget` in Production
-Alerts (source `club-arena.push-to-live`) through `fn_record_operational_alert`, with status `info` and
-severity `info`. Such a row is stored as informational and never pages. There is one row per Chicago day; later
-changes that day raise its delivery count. The row's payload is the first change of the day; read the rest with
-the command above.
-
 ## How It Is Made
 
 `.github/workflows/push-to-live-record.yml` starts once when a `Publish Club Arena` run completes, and only for

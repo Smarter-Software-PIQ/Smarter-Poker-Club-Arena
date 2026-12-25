@@ -19,8 +19,7 @@ run-name: Push To Live Record ${{ github.event.workflow_run.head_sha }}
 #     are data inside JSON, never text in a shell;
 #   - the job that reads GitHub can write nothing; the job that stores can
 #     write only one append-only branch, push-to-live-records, never forced;
-#   - a client-only change over the total budget is ONE informational Production
-#     Alerts row per Chicago day (status info, severity info: never paged).
+#   - it holds no secret and reaches no database.
 #
 # A red run here is read by check-main-is-green (CLAUDE.md 10.83).
 # Read the records with `node scripts/push-to-live.mjs`; docs/ops/push-to-live.md.
@@ -51,7 +50,6 @@ jobs:
       pull-requests: read
     outputs:
       records: ${{ steps.measure.outputs.records }}
-      alert: ${{ steps.measure.outputs.alert }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -74,8 +72,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/push-to-live"
           node scripts/ci/push-to-live-record.mjs measure \
-            --out "$RUNNER_TEMP/push-to-live/records.jsonl" \
-            --alert "$RUNNER_TEMP/push-to-live/alert.json"
+            --out "$RUNNER_TEMP/push-to-live/records.jsonl"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: steps.measure.outputs.records != '0'
         with:
@@ -111,42 +108,3 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/ci/push-to-live-record.mjs store --new "$RUNNER_TEMP/push-to-live/records.jsonl" | tee -a "$GITHUB_STEP_SUMMARY"
-
-  alert:
-    name: Tell Production Alerts a client-only change went over the total budget
-    needs: measure
-    # Not on a re-run the job token started (tests/unit/aJobTokenCannotStartTrustedWork.law.test.ts).
-    if: needs.measure.outputs.alert == 'true' && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
-    runs-on: ubuntu-latest
-    environment: ci-main
-    timeout-minutes: 3
-    permissions: {}
-    steps:
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: push-to-live-records
-          path: ${{ runner.temp }}/push-to-live
-      # status and severity are the literals 'info' here, not read from the
-      # artifact: this row is recorded 'informational' and can never page
-      # (migration 20261015183650). One row per Chicago day; a later change
-      # that day bumps its delivery_count.
-      - name: Record one informational row for this Chicago day
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          PGCONNECT_TIMEOUT: '10'
-          ALERT_SOURCE: club-arena.push-to-live
-          ALERT_NAME: PushToLiveOverBudget
-        run: |
-          set -euo pipefail
-          ALERT="$RUNNER_TEMP/push-to-live/alert.json"
-          EVENT_KEY="$(jq -er .eventKey "$ALERT")"
-          [[ "$EVENT_KEY" =~ ^push-to-live-over-budget:[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
-          [[ "$(jq -er .source "$ALERT")" == "$ALERT_SOURCE" && "$(jq -er .alertname "$ALERT")" == "$ALERT_NAME" ]]
-          PAYLOAD="$(jq -ce '.payload | select(type == "object" and (.target_task_id | type) == "string")' "$ALERT")"
-          ID="$(psql -X -q -A -t -v ON_ERROR_STOP=1 -v source="$ALERT_SOURCE" -v event_key="$EVENT_KEY" \
-            -v alertname="$ALERT_NAME" -v payload="$PAYLOAD" "$DATABASE_URL" <<'SQL'
-          SELECT public.fn_record_operational_alert(:'source', :'event_key', :'alertname', 'info', 'info', :'payload'::jsonb);
-          SQL
-          )"
-          [[ "$ID" =~ ^[1-9][0-9]*$ ]]
-          echo "Production Alerts row $ID ($ALERT_NAME, informational) for $EVENT_KEY." | tee -a "$GITHUB_STEP_SUMMARY"

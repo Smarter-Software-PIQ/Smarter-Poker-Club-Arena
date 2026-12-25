@@ -5,8 +5,7 @@
  * These are the targets every Club Arena change is measured against by
  * scripts/ci/push-to-live-record.mjs. They are targets, not gates: nothing
  * here blocks a merge or a publication. A change over a budget is named in the
- * record, in the run summary and (client-only changes over the total) in one
- * informational Production Alerts row for that Chicago day.
+ * record and in the run summary.
  *
  * Change a number here and nowhere else. docs/ops/push-to-live.md explains
  * each one; tests/push-to-live-is-measured.law.test.ts pins that they exist.
