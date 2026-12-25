@@ -1880,6 +1880,7 @@ import {
   type TournamentUtilityWorkMeter,
 } from './HorseTournamentUtilityWorkBudget.js';
 import { takeOwnHistoryAsOfReadHydrated } from './horseDecision/ownHistoryAsOfReadReceipt.js';
+import { takeTournamentBreakMemoryKept } from './horseDecision/tournamentBreakMemoryReceipt.js';
 import { takeStyleEvidenceFloorRead } from './horseDecision/styleEvidenceFloor.js';
 import { takeEntryFloorRead } from './horseDecision/entryReadFloorReceipt.js';
 import { takeOneMemoryRead } from './horseDecision/oneOpponentMemoryReceipt.js';
@@ -20826,6 +20827,10 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
     telemetryOn(opts)
   )
     noteDecisionRuleReceipt('own_public_history_as_of_read_decided', null, final);
+  // aTournamentBreakKeepsTheHorsesMemory PER-HAND RECEIPT (seat37, telemetry only): this decision read its observer
+  // memory while the level clock was paused, through the engine's mark (the option is on in the delivered switch).
+  if (omahaDecideDepth === 1 && takeTournamentBreakMemoryKept() && telemetryOn(opts))
+    noteDecisionRuleReceipt('tournament_break_memory_kept_decided', null, final);
   // styleEvidenceIsTheSameOnEveryWorker PER-HAND RECEIPTS (styleA23, telemetry only): this decision's style read took
   // the seated players' rows from the worker's style evidence floor as of its own time. The receipts name the action
   // the OUTERMOST decision left (before none: an input option): that the floor was read, whether a row differed from

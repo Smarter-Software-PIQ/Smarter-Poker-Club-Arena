@@ -65,8 +65,10 @@ import {
 import {
   horseObserverReadContextFromRequest,
   horseObserverReadContextKey,
+  tournamentBreakKeepsMemoryMarked,
   type HorseObserverReadContext,
 } from '../HorseObserverReadContext.js';
+import { markTournamentBreakMemoryKept } from './tournamentBreakMemoryReceipt.js';
 import {
   createWinnerReadState,
   observeHandResults,
@@ -686,6 +688,10 @@ export class HorseObserverReads {
   ): T {
     const context = horseObserverReadContextFromRequest(request);
     const anchor = anchorHorseDecisionHand(request);
+    // aTournamentBreakKeepsTheHorsesMemory (default off): this decision read a context through the engine's mark on
+    // a paused level clock. RECEIPT ONLY: the context above is what decides, from the request alone.
+    if (context && tournamentBreakKeepsMemoryMarked(request.gameState.tournament))
+      markTournamentBreakMemoryKept();
     let entry =
       context && anchor.status === 'anchored'
         ? this.entry(context)

@@ -35,6 +35,19 @@ const ISSUES_OUTSIDE_PUBLIC_MEMORY_DOMAIN = new Set<string>([
   'level_timing_paused',
 ]);
 
+/**
+ * The engine's mark on a tournament snapshot whose level clock is paused (aTournamentBreakKeepsTheHorsesMemory on):
+ * `breakKeepsMemory: true`. Public tournament state of the hand only; never who a player is. Absent: as before.
+ */
+export const TOURNAMENT_BREAK_KEEPS_MEMORY_FIELD = 'breakKeepsMemory';
+export function tournamentBreakKeepsMemoryMarked(tournament: unknown): boolean {
+  return (
+    !!tournament &&
+    typeof tournament === 'object' &&
+    (tournament as Record<string, unknown>)[TOURNAMENT_BREAK_KEEPS_MEMORY_FIELD] === true
+  );
+}
+
 /** An individual observer's public-read partition. Unknown stays unavailable. */
 export interface HorseObserverReadContext {
   readonly version: 1 | 2;
@@ -104,11 +117,20 @@ export function horseObserverReadContextFromRequest(
     if (tournament.contextIssues.includes('level_timing_paused')) {
       // The running hand retains its stakes across a break. Read only if the
       // same cache generation saw the pause and the dealt ante rule agrees.
+      // A BREAK NEVER EMPTIES A HORSE'S MEMORY (2026-12-25, option aTournamentBreakKeepsTheHorsesMemory, default
+      // off). #10011 wrote this clause for a satellite whose award depth is unavailable, so every other event that
+      // went on a break while a hand was still played (issues: level_timing_paused alone) derived no context, and
+      // the Horse decided on an empty memory: no own view, no stored profiles, no winner reads (2,116 decisions in
+      // 27 hours, 92.5% stamped in minute 55-59; docs/horse-root-causes.d/a-tournament-break-emptied-a-horses-memory.md).
+      // With the option on the engine marks the paused snapshot (ServerTableEngineTurns.horseTournamentContext) and
+      // the pause is read on its own facts: on break, seen by the same cache generation, the dealt ante rule agrees.
+      // The mark is part of the request, so the main thread and the worker derive the same context from it.
       const originalRules = publicMemoryDomainFromRules('table', gs.ante, gs.bigBlindAnte);
       if (
         tournament.onBreak !== true ||
         !provenance.source.contextIssues.includes('level_timing_paused') ||
-        !provenance.source.contextIssues.includes('satellite_award_depth_unavailable') ||
+        (!provenance.source.contextIssues.includes('satellite_award_depth_unavailable') &&
+          !tournamentBreakKeepsMemoryMarked(tournament)) ||
         !originalRules ||
         publicMemoryDomainKey(originalRules) !== publicMemoryDomainKey(gs.publicMemoryDomain)
       )
