@@ -62,6 +62,7 @@ import {
 import { masterBus } from '../../core/MasterBus';
 import { usePlayerNoteDialogStore } from '../../stores/usePlayerNoteDialogStore';
 import { HUB_SOCIAL_FEED_PATH } from '../../utils/hubTab';
+import { gamesFillBar } from '../../utils/tabSlots';
 import { formatGameTitle } from '../../utils/formatGameTitle';
 import { useButtonImage } from '../../hooks/useButtonImage';
 import { useSoundSwitch, useVibrationSwitch } from '../../hooks/useSoundSwitches';
@@ -339,7 +340,7 @@ export function TableTabBar({
   userId = null,
 }: TableTabBarProps) {
   // Games fill the bar; an open lobby or hub page does not (Dan: "4 games").
-  const emptySlots = maxTables - tabs.filter((tab) => !isLobbyId(tab.id)).length;
+  const barIsFull = gamesFillBar(tabs, maxTables);
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
@@ -1543,7 +1544,7 @@ export function TableTabBar({
             tab, a new tab takes the spot it occupied, and it vanishes at
             MAX_TABLES GAMES (an open page is not a game). It used to render TWO, which read as a broken strip
             rather than one invitation. */}
-        {Array.from({ length: emptySlots > 0 ? 1 : 0 }).map((_, i) => (
+        {Array.from({ length: barIsFull ? 0 : 1 }).map((_, i) => (
           <button
             key={`add-${i}`}
             className="table-tab-bar__add"

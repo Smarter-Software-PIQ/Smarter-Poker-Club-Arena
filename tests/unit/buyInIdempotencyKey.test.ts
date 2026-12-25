@@ -301,22 +301,38 @@ describe('the browser reservation lock', () => {
     expect(fallback).not.toHaveBeenCalled();
   });
 
-  it('gives up on a Web Lock held too long without running or re-running the work', async () => {
+  // 12 players in ten days were refused by their own phone (2026-12-25): the page
+  // was busy opening the table, or a tab the phone had frozen held the lock.
+  it('takes a Web Lock held too long from its holder, and buys in once', async () => {
     vi.useFakeTimers();
     const fallback = vi.fn();
     const request = vi.fn(
-      (_name: string, options: { signal: AbortSignal }) =>
-        new Promise((_resolve, reject) => {
-          options.signal.addEventListener('abort', () => reject(new Error('aborted')));
-        })
+      (_name: string, options: { signal?: AbortSignal; steal?: boolean }, run: () => unknown) =>
+        options.steal
+          ? Promise.resolve(run())
+          : new Promise((_resolve, reject) => {
+              options.signal!.addEventListener('abort', () => reject(new Error('aborted')));
+            })
     );
-    const work = vi.fn();
+    const work = vi.fn(() => 'saved');
     const pending = lockCashBuyInJournalInBrowser(work, { request } as any, fallback as any);
-    const assertion = expect(pending).rejects.toThrow('Safely Saved In Time');
-    await vi.advanceTimersByTimeAsync(2_001);
-    await assertion;
+    await vi.advanceTimersByTimeAsync(1_999);
     expect(work).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2);
+    expect(await pending).toBe('saved');
+    expect(work).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledTimes(2);
     expect(fallback).not.toHaveBeenCalled();
+  });
+
+  it('a reservation already saved stays saved when a sibling takes the lock', async () => {
+    const work = vi.fn(() => 'saved');
+    const request = vi.fn(async (_name: string, _options: unknown, run: () => unknown) => {
+      run();
+      throw new Error('AbortError');
+    });
+    expect(await lockCashBuyInJournalInBrowser(work, { request } as any, vi.fn())).toBe('saved');
+    expect(work).toHaveBeenCalledOnce();
   });
 
   it('the deadline stops the moment the work starts', async () => {

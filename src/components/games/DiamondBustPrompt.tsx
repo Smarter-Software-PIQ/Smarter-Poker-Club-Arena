@@ -11,6 +11,7 @@ import { Modal } from '../common/Modal';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { IS_NATIVE_BUILD } from '../../lib/appBase';
 import { readEarnDiamondsFeed, visibleStarters } from '../../lib/earnDiamondsFeed';
+import LowChipTextsChoice from '../wallet/LowChipTextsChoice';
 import './DiamondBustPrompt.css';
 
 /**
@@ -133,6 +134,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
         showCloseButton={false}
         size="small"
         className="diamond-bust-prompt"
+        popupChassis="none"
       >
         <SpadeConsole
           onClose={close}
@@ -161,6 +163,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
             />
           )}
         </SpadeConsole>
+        <LowChipTextsChoice place="popup" />
       </Modal>
     );
   }
@@ -172,6 +175,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
       showCloseButton={false}
       size="small"
       className="diamond-bust-prompt"
+      popupChassis="none"
     >
       <SpadeConsole
         onClose={close}
@@ -203,6 +207,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
           Request Chips From Your Agent
         </button>
       </SpadeConsole>
+      <LowChipTextsChoice place="popup" />
     </Modal>
   );
 }

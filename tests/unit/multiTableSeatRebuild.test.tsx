@@ -911,6 +911,59 @@ describe('Rendered MultiTable authoritative seat rebuild', () => {
     expect(state.reads.length).toBe(before + 1);
   });
 
+  describe('one game with three pages open still has room for a game', () => {
+    async function oneGameThreePages() {
+      await seatA();
+      for (const path of ['/hub/social-media', '/hub/training', '/hub/trivia'])
+        await act(async () => masterBus.emit('OPEN_HUB_TAB', { path, requestedBy: 'account-a' }));
+      expect(screen.getAllByTestId('tabs')[0].textContent!.split(',')).toHaveLength(4);
+    }
+
+    it('a tournament seat opens, with no false full-table popup', async () => {
+      await oneGameThreePages();
+      const blocked = vi.fn();
+      state.listeners.set('TABLE_CAP_BLOCKED', new Set([blocked]));
+      await act(async () =>
+        masterBus.emit('TABLE_SEATED', { tableId: 'B', userId: 'account-a', tournamentId: 't' })
+      );
+      expect(screen.getByTestId('felt-B')).toBeTruthy();
+      expect(blocked).not.toHaveBeenCalled();
+      expect(state.toast.warning).not.toHaveBeenCalled();
+    });
+
+    it('a waiting-list seat opens instead of being put off', async () => {
+      await oneGameThreePages();
+      const deferred = vi.fn();
+      state.listeners.set('WAITLIST_SEAT_DEFERRED', new Set([deferred]));
+      await act(async () =>
+        masterBus.emit('OPEN_WAITLIST_SEAT_TAB', {
+          tableId: 'B',
+          offer: { holdExpiresAt: new Date(Date.now() + 60_000).toISOString() },
+        } as never)
+      );
+      expect(screen.getByTestId('felt-B')).toBeTruthy();
+      expect(deferred).not.toHaveBeenCalled();
+    });
+
+    it('a table to watch opens', async () => {
+      await oneGameThreePages();
+      await act(async () => masterBus.emit('OPEN_OBSERVE_TABLE', { tableId: 'B' }));
+      expect(screen.getByTestId('felt-B')).toBeTruthy();
+      expect(state.toast.warning).not.toHaveBeenCalled();
+    });
+  });
+
+  it('four games still refuse a fifth seat out loud', async () => {
+    await seatA();
+    for (const tableId of ['B', 'C', 'D'])
+      await act(async () => masterBus.emit('TABLE_SEATED', { tableId, userId: 'account-a' }));
+    const blocked = vi.fn();
+    state.listeners.set('TABLE_CAP_BLOCKED', new Set([blocked]));
+    await act(async () => masterBus.emit('TABLE_SEATED', { tableId: 'E', userId: 'account-a' }));
+    expect(screen.queryByTestId('felt-E')).toBeNull();
+    expect(blocked).toHaveBeenCalled();
+  });
+
   it('"+" opens the lobby when pages, not games, fill the bar', async () => {
     await seatA();
     for (const path of ['/hub/social-media', '/hub/training', '/hub/trivia'])

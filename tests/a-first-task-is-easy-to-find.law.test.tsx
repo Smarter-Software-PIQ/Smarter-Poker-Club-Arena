@@ -107,7 +107,9 @@ const menu = (feed: EarnFeedState) =>
     </MemoryRouter>
   );
 const titles = () =>
-  Array.from(document.querySelectorAll('.micro-task-card__title, .micro-task-compact-row__title')).map((el) => el.textContent);
+  Array.from(
+    document.querySelectorAll('.micro-task-card__title, .micro-task-compact-row__title')
+  ).map((el) => el.textContent);
 const cardOf = (title: string) =>
   screen
     .getByText(title, { selector: '.micro-task-card__title, .micro-task-compact-row__title' })
