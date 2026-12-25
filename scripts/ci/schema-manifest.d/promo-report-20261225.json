@@ -1,0 +1,11 @@
+{
+  "_owner": "20261225030000, the promo report and the cashouts due (Dan 2026-12-24). In the same pull request.",
+  "functions": [
+    "fn_ca_promo_cashouts_due",
+    "fn_ca_promo_report_figures",
+    "fn_ca_promo_roi_summary",
+    "fn_ca_promo_send_rule_notices",
+    "fn_ca_promo_send_weekly_reports"
+  ],
+  "tables": []
+}
