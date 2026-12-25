@@ -8,7 +8,8 @@
     "RERAISED_POT_PRIOR": {
       "whose": "mixed",
       "measures": "THE PRIOR ANCHOR (docs/horse-option-authority.d/omahaReraisedPotCallIsPriced.md, \"## Prior anchor\")",
-      "populations": "untested"
+      "populations": "refuted",
+      "options": ["omahaReraisedPotCallIsPriced", "omahaReraisedPotReraiseIsPriced"]
     }
   },
   "rules": {

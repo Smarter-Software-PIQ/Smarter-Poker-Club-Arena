@@ -113,6 +113,31 @@ const POPULATION_REFUTED = [
   'src/engine/HorsePreflopPricedNeverRolled.data.ts',
   'src/engine/omahaMathCore/preflopTables.v2-pooled.json',
   'src/engine/omahaMathCore/publicTables.v4-pooled.json',
+  // pooled42, 2026-12-25: three more, tested by a definition written first
+  'src/engine/HorseMind.ts#OMAHA_EV_FOLD_MODEL',
+  'src/engine/HorseOmahaReraisedPotPricedRule.ts#RERAISED_POT_PRIOR',
+  'src/engine/HorseOmahaStrongHandCheck.ts#OMAHA_STRONG_HAND_CHECK_FOLD_POPULATION',
+];
+/** Numbers typed into source as an assumption about players, measured on people since and wrong (pooled42, 2026-12-25). */
+const STATED_REFUTED = [
+  'src/engine/HorseHoldemTournamentAllInCall.ts#OVERCALL_SHARE',
+  'src/engine/HorseHoldemTournamentAllInCall.ts#OVER_THREE_BET_JAM_WIDTH_DEEP',
+  'src/engine/HorseOmahaFacingBetEv.ts#OMAHA_EV_BEHIND_SHARE',
+  'src/engine/HorseOmahaFacingBetEv.ts#OMAHA_EV_CALLER_SHARE',
+];
+/**
+ * Options that read a refuted number and are not held, by name with the reason in the record: on when the number was
+ * refuted, or PLO6 (its own game, not tested). Only shrinks: an option built since reads the number people play.
+ */
+const READ_BUT_NOT_HELD = [
+  'holdemTournamentAllInCallIsPriced',
+  'omahaEvFoldModel',
+  'omahaFacingBetEv',
+  'omahaReraisedPotFoldReraiseIsPriced',
+  'omahaStrategyInPlo6',
+  'omahaTurnRiverRaiseIsPriced',
+  'plo6FacingBetIsPriced',
+  'plo6FacingBetIsPricedV2',
 ];
 /** The tables that price a field total, with their cells as the engine reads them. By name: a third is a ruling. */
 const FIELD_TOTALS: Readonly<Record<string, Readonly<Record<string, { se: number }>>>> = {
@@ -136,6 +161,8 @@ interface Pool {
   pooled: boolean;
   refuted?: boolean;
   replacedBy?: string;
+  /** the number as it was stated, where nobody had measured it: one group, the people */
+  stated?: number;
 }
 /** Upper tail of a chi-square: the p of "the groups share one mean". */
 function sameMean(groups: readonly Group[]): number {
@@ -205,6 +232,7 @@ const registry = JSON.parse(readFileSync(join(ROOT, 'docs/horse-fitted-shades.js
         found: string;
         closes: string;
         acceptedOn?: Record<string, string>;
+        readButNotHeld?: Record<string, string>;
         pools: Pool[];
       }
     >;
@@ -377,6 +405,16 @@ const namesBoth = (x: Pool): boolean =>
   Array.isArray(x.groups) &&
   x.groups.some((g) => /^people\b/i.test(g.name)) &&
   x.groups.some((g) => /^horses\b/i.test(g.name));
+/** What is wrong with the refutation of a stated number: people alone, measured, and 3 standard errors from it. */
+function statedProblems(x: Pool): string[] {
+  const g = x.groups[0];
+  if (typeof x.stated !== 'number') return [`${x.what}: names no stated number`];
+  if (x.groups.length !== 1 || !g || !/^people\b/i.test(g.name))
+    return [`${x.what}: a stated number is judged on people alone`];
+  if (!(g.n >= 40) || !(g.se! > 0)) return [`${x.what}: too few answers of people`];
+  if (!(Math.abs(g.mean! - x.stated) >= 3 * g.se!)) return [`${x.what}: people do not refute it`];
+  return [];
+}
 /**
  * What is wrong with a table that is fitted on Horse and people rows together: it is on the frozen list, on record
  * as refuted, or it declares the test that the two play alike (every pool names people and Horses and holds up).
@@ -744,18 +782,34 @@ describe('LAW: a fitted shade declares what it pools', () => {
     const state = JSON.parse(
       readFileSync(join(ROOT, 'docs/horse-option-switch-state.json'), 'utf8')
     ) as { rows: Record<string, { state: string }> };
-    expect(Object.keys(pp.refuted).sort()).toEqual([...POPULATION_REFUTED].sort());
+    expect(Object.keys(pp.refuted).sort()).toEqual(
+      [...POPULATION_REFUTED, ...STATED_REFUTED].sort()
+    );
+    const notHeld = new Set<string>();
     for (const [path, r] of Object.entries(pp.refuted)) {
       expect(r.found && r.closes, path).toBeTruthy();
       expect(r.pools.length, path).toBeGreaterThan(0);
       for (const x of r.pools) {
         expect(x.pooled && x.refuted, x.what).toBe(true);
         expect(x.replacedBy, x.what).toBeUndefined();
+        if (STATED_REFUTED.includes(path)) {
+          // a stated number: people alone, 40 answers or more, 3 standard errors away from it
+          expect(statedProblems(x), x.what).toEqual([]);
+          continue;
+        }
+        expect(x.stated, x.what).toBeUndefined();
         expect(namesBoth(x), x.what).toBe(true);
         expect(sameMean(x.groups), x.what).toBeLessThan(0.05);
       }
       // every option that reads the table is named
-      expect([...(tables[path]?.options ?? [])].sort(), path).toEqual([...r.options].sort());
+      if (!STATED_REFUTED.includes(path))
+        expect([...(tables[path]?.options ?? [])].sort(), path).toEqual([...r.options].sort());
+      for (const [name, why] of Object.entries(r.readButNotHeld ?? {})) {
+        expect(READ_BUT_NOT_HELD, `${name}: no new option reads a refuted number`).toContain(name);
+        expect(r.options, `${name}: held or not held, not both`).not.toContain(name);
+        expect(why.length, `${name}: why it is not held`).toBeGreaterThan(80);
+        notHeld.add(name);
+      }
       for (const name of r.options) {
         const accepted = r.acceptedOn?.[name];
         if (accepted !== undefined) {
@@ -773,6 +827,18 @@ describe('LAW: a fitted shade declares what it pools', () => {
       }
       for (const name of Object.keys(r.acceptedOn ?? {})) expect(r.options, path).toContain(name);
     }
+    expect([...notHeld].sort()).toEqual([...READ_BUT_NOT_HELD].sort());
+  });
+
+  it('F: a stated number is refuted by people alone, and only when they are far from it', () => {
+    const people = { name: 'people', n: 362, mean: 0.102, se: 0.015 };
+    const x: Pool = { what: 'x', unit: 'player', stated: 0.035, groups: [people], pooled: true };
+    expect(statedProblems(x)).toEqual([]);
+    expect(statedProblems({ ...x, stated: 0.09 })).toHaveLength(1);
+    expect(statedProblems({ ...x, stated: undefined })).toHaveLength(1);
+    expect(statedProblems({ ...x, groups: [{ ...people, n: 14 }] })).toHaveLength(1);
+    expect(statedProblems({ ...x, groups: [{ ...people, name: 'Horses' }] })).toHaveLength(1);
+    expect(statedProblems({ ...x, groups: [people, people] })).toHaveLength(1);
   });
 
   it('F: the check refuses an undeclared pooling, a refuted one and groups that do not name the two', () => {

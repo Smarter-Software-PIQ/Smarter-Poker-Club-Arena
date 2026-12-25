@@ -14,7 +14,8 @@
     "OMAHA_EV_FOLD_MODEL": {
       "whose": "pooled",
       "measures": "counted for this module; the source and window stand in the comment above the number or the module header",
-      "populations": "untested"
+      "populations": "refuted",
+      "options": ["omahaFoldModelFittedOnPeople"]
     },
     "OMAHA_EV_FOLD_MODEL_HEADS_UP": {
       "whose": "people",

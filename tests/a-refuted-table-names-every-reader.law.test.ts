@@ -35,7 +35,13 @@ interface Readers {
   recordOnly?: Record<string, string>;
 }
 const refuted = JSON.parse(readFileSync(join(ROOT, 'docs/horse-fitted-shades.json'), 'utf8'))
-  .populationPoolings.refuted as Record<string, { options: string[]; readers?: Readers }>;
+  .populationPoolings.refuted as Record<string, Refuted>;
+interface Refuted {
+  options: string[];
+  readers?: Readers;
+  /** options that read a refuted number and are not held, with the reason (on before it, or another game) */
+  readButNotHeld?: Record<string, string>;
+}
 interface Source {
   f: string;
   text: string;
@@ -80,11 +86,7 @@ function usersOf(symbols: readonly string[], files = sources, table = ''): strin
     .map((x) => x.f)
     .sort();
 }
-function readerProblems(
-  path: string,
-  r: { options: string[]; readers?: Readers },
-  files = sources
-): string[] {
+function readerProblems(path: string, r: Refuted, files = sources): string[] {
   if (!r.readers) return [`${path}: names no functions it is read through (readers)`];
   const { symbols, modules } = r.readers;
   if (!Array.isArray(symbols) || symbols.length === 0) return [`${path}: readers.symbols is empty`];
@@ -100,13 +102,15 @@ function readerProblems(
     if (!found.includes(f)) out.push(`${path}: ${f} is named and does not read it`);
     if (!Array.isArray(options) || options.length === 0) out.push(`${path}: ${f} names no option`);
     for (const o of options ?? [])
-      if (!r.options.includes(o))
+      if (!r.options.includes(o) && !r.readButNotHeld?.[o])
         out.push(`${path}: ${f} reads it for ${o}, which the refutation does not hold`);
   }
   const named = new Set(Object.values(modules).flat());
   for (const o of r.options)
     if (!named.has(o))
       out.push(`${path}: ${o} is held and no module is named as reading it for it`);
+  for (const o of Object.keys(r.readButNotHeld ?? {}))
+    if (!named.has(o)) out.push(`${path}: ${o} is excused and no module is named as reading it`);
   return out;
 }
 

@@ -172,8 +172,19 @@ export function inlineRecordProblems(source, candidates, record, { frozen, refut
         `${at(n)}: Horses and people counted together: populations names the test that they play alike there`
       );
   }
-  for (const [n, why] of Object.entries(record?.assumed ?? {})) {
-    if (!isText(why)) out.push(`${at(n)}: says what is assumed about players`);
+  // an assumed number is a sentence, or { why, populations: 'refuted' } once people were measured and it is wrong
+  for (const [n, r] of Object.entries(record?.assumed ?? {})) {
+    const key = inlineKey(source, n);
+    const said = typeof r === 'object' && r !== null;
+    if (!isText(said ? r.why : r)) out.push(`${at(n)}: says what is assumed about players`);
+    if (said && r.populations !== 'refuted')
+      out.push(`${at(n)}: an assumed number is a sentence, or it is refuted and says so`);
+    if (said && r.populations === 'refuted' && !refuted.has(key))
+      out.push(
+        `${at(n)}: refuted here and not in docs/horse-fitted-shades.json (the switch tool reads that)`
+      );
+    if (!said && refuted.has(key))
+      out.push(`${at(n)}: refuted in docs/horse-fitted-shades.json and its record does not say so`);
     if (!frozen.has(inlineKey(source, n)))
       out.push(`${at(n)}: a new rate about how players act is measured, not assumed`);
   }

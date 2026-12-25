@@ -36,7 +36,7 @@ const FROZEN_SHA256 = '19ad31f5f4433a5734bae12e7720b80dafa2cec11546bcd9f4bac2dc6
 interface Rec {
   source: string;
   measured?: Record<string, { whose: string; populations?: string; options?: string[] }>;
-  assumed?: Record<string, string>;
+  assumed?: Record<string, string | { why: string; populations: string }>;
   rules?: Record<string, string>;
 }
 const shades = json('docs/horse-fitted-shades.json');
@@ -101,10 +101,7 @@ describe('a measured number typed into source is on record', () => {
   });
 
   it('C: the two priors that started the law are refuted, and the switch tool reads them there', () => {
-    expect([...refuted].sort()).toEqual([
-      'src/engine/HorseMind.ts#RESPONSE_READ_PRIOR',
-      'src/engine/HorseMind.ts#SCOPED_SHRINK_PRIOR',
-    ]);
+    expect(refuted.size).toBeGreaterThanOrEqual(9);
     for (const [name, option] of [
       ['RESPONSE_READ_PRIOR', 'readShrinkResponse'],
       ['SCOPED_SHRINK_PRIOR', 'readScopedShrink'],
@@ -113,6 +110,39 @@ describe('a measured number typed into source is on record', () => {
       expect(shades.populationPoolings.refuted[key].options).toEqual([option]);
       expect(records.get('src/engine/HorseMind.ts')!.measured![name]!.populations).toBe('refuted');
     }
+  });
+
+  it('C: the seven tested next are refuted in both records, the four nobody had measured among them', () => {
+    for (const [source, name, kind] of [
+      ['HorseOmahaReraisedPotPricedRule', 'RERAISED_POT_PRIOR', 'measured'],
+      ['HorseMind', 'OMAHA_EV_FOLD_MODEL', 'measured'],
+      ['HorseOmahaStrongHandCheck', 'OMAHA_STRONG_HAND_CHECK_FOLD_POPULATION', 'measured'],
+      ['HorseOmahaFacingBetEv', 'OMAHA_EV_BEHIND_SHARE', 'assumed'],
+      ['HorseOmahaFacingBetEv', 'OMAHA_EV_CALLER_SHARE', 'assumed'],
+      ['HorseHoldemTournamentAllInCall', 'OVERCALL_SHARE', 'assumed'],
+      ['HorseHoldemTournamentAllInCall', 'OVER_THREE_BET_JAM_WIDTH_DEEP', 'assumed'],
+    ] as const) {
+      const s = `src/engine/${source}.ts`;
+      expect(refuted.has(`${s}#${name}`), name).toBe(true);
+      const rec = records.get(s)![kind]![name] as { populations?: string };
+      expect(rec.populations, name).toBe('refuted');
+    }
+    // an assumption that people refute says so in both places, or the law fails
+    const s = 'src/engine/HorseOld.ts';
+    const key = `${s}#OLD_SHARE`;
+    const why = 'a player behind continues with this share';
+    const at = (assumed: object, refutedHere: string[]) =>
+      inlineRecordProblems(
+        s,
+        [{ name: 'OLD_SHARE', line: 1, kind: 'const' }],
+        { source: s, assumed },
+        { frozen: new Set([key]), refuted: new Set(refutedHere) }
+      ) as string[];
+    expect(at({ OLD_SHARE: why }, [])).toEqual([]);
+    expect(at({ OLD_SHARE: why }, [key])).toHaveLength(1);
+    expect(at({ OLD_SHARE: { why, populations: 'refuted' } }, [key])).toEqual([]);
+    expect(at({ OLD_SHARE: { why, populations: 'refuted' } }, [])).toHaveLength(1);
+    expect(at({ OLD_SHARE: { why, populations: 'untested' } }, [])).toHaveLength(1);
   });
 
   it('D: with no records, as it was, the law fails on the numbers that started it', () => {
