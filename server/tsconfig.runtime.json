@@ -48,6 +48,7 @@
     "src/benchmark/LeagueChangedNodeTable.ts",
     "src/benchmark/MemoryOnRealNodeReplay.ts",
     "src/benchmark/ReplayLiveDecisionInputs.ts",
+    "src/benchmark/ReplayEarlyLookState.ts",
     "src/benchmark/NearNutRiverFixture.ts",
     "src/benchmark/OmahaAdversarialStress.ts",
     "src/benchmark/OmahaEvidence.ts",
