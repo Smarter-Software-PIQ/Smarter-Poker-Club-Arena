@@ -38,7 +38,7 @@ function invoke({ checker = 0, guard = 0, tee = 0, signal = false } = {}) {
       '  case "$1" in',
       '    scripts/ci/check-money-trigger-declared.mjs)',
       '      if [ "$CHECKER_SIGNAL" = "1" ]; then',
-      "        (exec sh -c 'kill -TERM $$')",
+      '        (exec sh -c \'kill -TERM $$\')',
       '      else',
       '        return "$CHECKER_STATUS"',
       '      fi ;;',
@@ -52,25 +52,21 @@ function invoke({ checker = 0, guard = 0, tee = 0, signal = false } = {}) {
       'tee() { cat; return "$TEE_STATUS"; }',
       ...body,
     ].join('\n');
-    const result = spawnSync(
-      'bash',
-      ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', harness],
-      {
-        encoding: 'utf8',
-        timeout: 5000,
-        env: {
-          PATH: process.env.PATH,
-          CALL_LOG: calls,
-          GITHUB_STEP_SUMMARY: summary,
-          GITHUB_TOKEN: 'modeled-standard-token',
-          MONEY_TRIGGER_REPORTER_APP_ID: '4962039',
-          CHECKER_STATUS: String(checker),
-          CHECKER_SIGNAL: signal ? '1' : '0',
-          GUARD_STATUS: String(guard),
-          TEE_STATUS: String(tee),
-        },
-      }
-    );
+    const result = spawnSync('bash', ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', harness], {
+      encoding: 'utf8',
+      timeout: 5000,
+      env: {
+        PATH: process.env.PATH,
+        CALL_LOG: calls,
+        GITHUB_STEP_SUMMARY: summary,
+        GITHUB_TOKEN: 'modeled-standard-token',
+        MONEY_TRIGGER_REPORTER_APP_ID: '4962039',
+        CHECKER_STATUS: String(checker),
+        CHECKER_SIGNAL: signal ? '1' : '0',
+        GUARD_STATUS: String(guard),
+        TEE_STATUS: String(tee),
+      },
+    });
     assert.equal(result.error, undefined);
     assert.equal(result.signal, null, result.stderr);
     return {
@@ -128,10 +124,7 @@ for (const checker of [0, 1]) {
 }
 
 test('actual caller binds only the standard token and configured public App identity', () => {
-  assert.match(
-    header,
-    /^        env:\n          GITHUB_TOKEN: \$\{\{ github\.token \}\}\n          MONEY_TRIGGER_REPORTER_APP_ID: \$\{\{ vars\.MONEY_TRIGGER_REPORTER_APP_ID \}\}$/m
-  );
+  assert.match(header, /^        env:\n          GITHUB_TOKEN: \$\{\{ github\.token \}\}\n          MONEY_TRIGGER_REPORTER_APP_ID: \$\{\{ vars\.MONEY_TRIGGER_REPORTER_APP_ID \}\}$/m);
   assert.doesNotMatch(header, /secrets\.|PRIVATE_KEY|REPORTER_TOKEN/);
 });
 
@@ -139,10 +132,7 @@ test('caller regression is enforced by the existing pull-request repository chec
   const job = workflow.split('\n  typecheck_compile:\n')[1]?.split(/\n  [a-z_]+:\n/)[0];
   assert.ok(job, 'the existing repository-check job must exist');
   // Merge queue (2026-11-11): the same job also runs on the queued merge group.
-  assert.match(
-    job,
-    /if: \(github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'\)/
-  );
+  assert.match(job, /if: \(github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'\)/);
   assert.match(job, /run: node --test tests\/money-trigger-ci-caller\.test\.mjs/);
 });
 
@@ -162,19 +152,14 @@ test('actual readonly CLI defers an applicable ruleset with GitHub-hidden bypass
     await import(${JSON.stringify(source.href)});
   `;
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
-    encoding: 'utf8',
-    timeout: 5000,
-    env: { PATH: process.env.PATH },
+    encoding: 'utf8', timeout: 5000, env: {PATH: process.env.PATH},
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /DEFERRED/);
   assert.doesNotMatch(result.stdout, /no-bypass.*(?:verified|certified)/i);
 });
 
-const trustedWorkflow = fs.readFileSync(
-  new URL('../.github/workflows/money-trigger-recovery.yml', import.meta.url),
-  'utf8'
-);
+const trustedWorkflow = fs.readFileSync(new URL('../.github/workflows/money-trigger-recovery.yml', import.meta.url), 'utf8');
 function trustedStep(name) {
   const step = trustedWorkflow.split('      - name: ' + name + '\n')[1];
   assert.ok(step, 'missing trusted workflow step ' + name);
@@ -188,52 +173,24 @@ test('privileged reader stays in trusted default-main finish and retains cancell
   assert.match(mint, /if: success\(\) && github\.event_name == 'pull_request_target'/);
   assert.match(mint, /app-id: '4680372'/);
   assert.match(mint, /private-key: \$\{\{ secrets\.AUTOPILOT_APP_PRIVATE_KEY \}\}/);
-  assert.match(
-    mint,
-    /owner: \$\{\{ github\.repository_owner \}\}\n          repositories: Smarter-Poker-Club-Arena/
-  );
-  assert.deepEqual(
-    [...mint.matchAll(/permission-([\w-]+): (\w+)/g)].map((m) => [m[1], m[2]]),
-    [['administration', 'write']]
-  );
+  assert.match(mint, /owner: \$\{\{ github\.repository_owner \}\}\n          repositories: Smarter-Poker-Club-Arena/);
+  assert.deepEqual([...mint.matchAll(/permission-([\w-]+): (\w+)/g)].map(m => [m[1],m[2]]), [['administration','write']]);
   assert.match(mint, /skip-token-revoke: false/);
-  assert.match(
-    trustedStep('Finish explicit captured-head check'),
-    /PROTECTION_READER_TOKEN: \$\{\{ steps\.protection-reader\.outputs\.token \}\}/
-  );
+  assert.match(trustedStep('Finish explicit captured-head check'), /PROTECTION_READER_TOKEN: \$\{\{ steps\.protection-reader\.outputs\.token \}\}/);
   // One reader hand-off per job: the pull-request verifier and (merge queue,
   // 2026-11-11) the merge-group verifier, each in its own finish step only.
   const [prJob, groupJob] = trustedWorkflow.split('\n  verify_merge_group:\n');
-  assert.equal((prJob.match(/PROTECTION_READER_TOKEN:/g) || []).length, 1);
-  assert.equal((groupJob.match(/PROTECTION_READER_TOKEN:/g) || []).length, 1);
-  const groupFinish = groupJob
-    .split('      - name: Finish explicit merge-group check\n')[1]
-    .split(/\n      - (?:name:|uses:)/)[0];
-  assert.match(
-    groupFinish,
-    /PROTECTION_READER_TOKEN: \$\{\{ steps\.protection-reader\.outputs\.token \}\}/
-  );
-  const groupVerify = groupJob
-    .split("      - name: Verify the merge group's migrations with trusted code\n")[1]
-    .split(/\n      - (?:name:|uses:)/)[0];
+  assert.equal((prJob.match(/PROTECTION_READER_TOKEN:/g)||[]).length, 1);
+  assert.equal((groupJob.match(/PROTECTION_READER_TOKEN:/g)||[]).length, 1);
+  const groupFinish = groupJob.split('      - name: Finish explicit merge-group check\n')[1].split(/\n      - (?:name:|uses:)/)[0];
+  assert.match(groupFinish, /PROTECTION_READER_TOKEN: \$\{\{ steps\.protection-reader\.outputs\.token \}\}/);
+  const groupVerify = groupJob.split('      - name: Verify the merge group\'s migrations with trusted code\n')[1].split(/\n      - (?:name:|uses:)/)[0];
   assert.doesNotMatch(groupVerify, /protection-reader|PROTECTION_READER_TOKEN|AUTOPILOT/);
-  assert.ok(
-    groupJob.indexOf('Mint short-lived protection reader') >
-      groupJob.indexOf('run: node scripts/ci/produce-money-trigger-recovery.mjs')
-  );
-  assert.doesNotMatch(
-    trustedStep('Verify exact live recovery with trusted code'),
-    /protection-reader|PROTECTION_READER_TOKEN|AUTOPILOT/
-  );
-  assert.match(
-    trustedStep('Mint check-only reporter'),
-    /app-id: \$\{\{ vars\.MONEY_TRIGGER_REPORTER_APP_ID \}\}/
-  );
+  assert.ok(groupJob.indexOf('Mint short-lived protection reader') > groupJob.indexOf('run: node scripts/ci/produce-money-trigger-recovery.mjs'));
+  assert.doesNotMatch(trustedStep('Verify exact live recovery with trusted code'), /protection-reader|PROTECTION_READER_TOKEN|AUTOPILOT/);
+  assert.match(trustedStep('Mint check-only reporter'), /app-id: \$\{\{ vars\.MONEY_TRIGGER_REPORTER_APP_ID \}\}/);
   assert.match(trustedStep('Mint check-only reporter'), /permission-checks: write/);
-  assert.ok(
-    trustedWorkflow.indexOf('Mint short-lived protection reader') >
-      trustedWorkflow.indexOf('run: node scripts/ci/produce-money-trigger-recovery.mjs')
-  );
+  assert.ok(trustedWorkflow.indexOf('Mint short-lived protection reader') > trustedWorkflow.indexOf('run: node scripts/ci/produce-money-trigger-recovery.mjs'));
 });
 
 // Execute the actual trusted finish CLI with a closed fake transport: every
@@ -242,28 +199,9 @@ function finish(kind, repository = 'Smarter-Poker/Smarter-Poker-Club-Arena') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'money-trigger-finish-'));
   try {
     const source = new URL('../scripts/ci/money-trigger-check-report.mjs', import.meta.url);
-    const head = 'a'.repeat(40),
-      now = Date.now();
-    fs.writeFileSync(
-      path.join(dir, 'money-trigger-check-state.json'),
-      JSON.stringify({
-        id: 321,
-        head,
-        appId: '4962039',
-        pr: 7,
-        runId: kind === 'wrong-captured-run' ? '5678' : '1234',
-      })
-    );
-    fs.writeFileSync(
-      path.join(dir, 'money-trigger-recovery.json'),
-      JSON.stringify({
-        headSha: head,
-        runId: kind === 'wrong-sql-run' ? '5678' : '1234',
-        results: [{ recovered: true }],
-        catalogObservedAt: new Date(now).toISOString(),
-        expiresAt: new Date(now + 300000).toISOString(),
-      })
-    );
+    const head = 'a'.repeat(40), now = Date.now();
+    fs.writeFileSync(path.join(dir, 'money-trigger-check-state.json'), JSON.stringify({id:321,head,appId:'4962039',pr:7,runId:kind==='wrong-captured-run'?'5678':'1234'}));
+    fs.writeFileSync(path.join(dir, 'money-trigger-recovery.json'), JSON.stringify({headSha:head,runId:kind==='wrong-sql-run'?'5678':'1234',results:[{recovered:true}],catalogObservedAt:new Date(now).toISOString(),expiresAt:new Date(now+300000).toISOString()}));
     const script = `
       import fs from 'node:fs';
       const calls=[],kind=${JSON.stringify(kind)},head=${JSON.stringify(head)};
@@ -303,266 +241,86 @@ function finish(kind, repository = 'Smarter-Poker/Smarter-Poker-Club-Arena') {
       };
       process.argv=[process.execPath,${JSON.stringify(source.pathname)},'finish'];
       await import(${JSON.stringify(source.href)});
-    `.replaceAll('Smarter-Poker/Smarter-Poker-Club-Arena', repository);
-    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
-      cwd: dir,
-      encoding: 'utf8',
-      timeout: 5000,
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_REPOSITORY: repository,
-        GITHUB_REPOSITORY_ID: '1132369872',
-        GITHUB_RUN_ID: '1234',
-        PR_NUMBER: '7',
-        REPORTER_APP_ID: '4962039',
-        REPORTER_TOKEN: 'modeled-reporter-token',
-        GITHUB_TOKEN: 'modeled-standard-token',
-        PROTECTION_READER_TOKEN: kind === 'missing-token' ? '' : 'modeled-reader-token',
-        VERIFY_OUTCOME: kind === 'sql-failed' ? 'failure' : 'success',
-      },
-    });
-    assert.equal(result.error, undefined);
-    assert.equal(result.signal, null, result.stderr);
-    return {
-      status: result.status,
-      stderr: result.stderr,
-      patch: JSON.parse(fs.readFileSync(path.join(dir, 'patch.json'), 'utf8')),
-      calls: JSON.parse(fs.readFileSync(path.join(dir, 'requests.json'), 'utf8')),
-    };
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+    `.replaceAll('Smarter-Poker/Smarter-Poker-Club-Arena',repository);
+    const result=spawnSync(process.execPath,['--input-type=module','-e',script],{cwd:dir,encoding:'utf8',timeout:5000,env:{PATH:process.env.PATH,GITHUB_REPOSITORY:repository,GITHUB_REPOSITORY_ID:'1132369872',GITHUB_RUN_ID:'1234',PR_NUMBER:'7',REPORTER_APP_ID:'4962039',REPORTER_TOKEN:'modeled-reporter-token',GITHUB_TOKEN:'modeled-standard-token',PROTECTION_READER_TOKEN:kind==='missing-token'?'':'modeled-reader-token',VERIFY_OUTCOME:kind==='sql-failed'?'failure':'success'}});
+    assert.equal(result.error,undefined);
+    assert.equal(result.signal,null,result.stderr);
+    return {status:result.status,stderr:result.stderr,patch:JSON.parse(fs.readFileSync(path.join(dir,'patch.json'),'utf8')),calls:JSON.parse(fs.readFileSync(path.join(dir,'requests.json'),'utf8'))};
+  } finally {fs.rmSync(dir,{recursive:true,force:true})}
 }
-test('trusted finish revokes the reader and rereads captured head before exact App success', () => {
-  const result = finish('success');
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.patch.conclusion, 'success');
-  assert.deepEqual(
-    result.calls.map((x) => x.split(' ')[0]),
-    ['GET', 'DELETE', 'GET', 'PATCH']
-  );
-  assert.match(result.calls[0], /rulesets\/21163380$/);
-  assert.match(result.calls[1], /installation\/token$/);
-  assert.match(result.calls[2], /pulls\/7$/);
+test('trusted finish revokes the reader and rereads captured head before exact App success',()=>{
+  const result=finish('success');assert.equal(result.status,0,result.stderr);assert.equal(result.patch.conclusion,'success');
+  assert.deepEqual(result.calls.map(x=>x.split(' ')[0]),['GET','DELETE','GET','PATCH']);
+  assert.match(result.calls[0],/rulesets\/21163380$/);assert.match(result.calls[1],/installation\/token$/);assert.match(result.calls[2],/pulls\/7$/);
 });
-for (const kind of [
-  'read-denied',
-  'read-throws',
-  'bad-json',
-  'hidden-bypass',
-  'nonempty-bypass',
-  'unbound',
-  'revoke-denied',
-  'missing-token',
-  'head-advance',
-  'sql-failed',
-  'wrong-captured-run',
-  'wrong-sql-run',
-])
-  test('actual trusted finish cannot report success: ' + kind, () => {
-    const result = finish(kind);
-    assert.equal(result.status, 1, result.stderr);
-    assert.equal(result.patch.conclusion, 'failure');
-    if (kind !== 'missing-token') assert.match(result.calls[1], /^DELETE .*installation\/token$/);
-  });
+for(const kind of ['read-denied','read-throws','bad-json','hidden-bypass','nonempty-bypass','unbound','revoke-denied','missing-token','head-advance','sql-failed','wrong-captured-run','wrong-sql-run'])test('actual trusted finish cannot report success: '+kind,()=>{
+  const result=finish(kind);assert.equal(result.status,1,result.stderr);assert.equal(result.patch.conclusion,'failure');
+  if(kind!=='missing-token')assert.match(result.calls[1],/^DELETE .*installation\/token$/);
+});
 
 // Transfer trust remains anchored to one immutable repository, with no wildcard owner.
-import { isClubArenaRepository } from '../scripts/ci/repository-identity.mjs';
-test('approved transferred repository reports the same protected App check', () => {
-  const r = finish('success', 'Smarter-Software-PIQ/Smarter-Poker-Club-Arena');
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.patch.conclusion, 'success');
-});
-for (const repo of [
-  'Smarter-Poker/Smarter-Poker-Club-Arena',
-  'Smarter-Software-PIQ/Smarter-Poker-Club-Arena',
-])
-  test('approved repository requires its immutable ID ' + repo, () => {
-    assert.equal(isClubArenaRepository(repo, '1132369872'), true);
-    for (const id of [undefined, '', '1', '11323698720'])
-      assert.equal(isClubArenaRepository(repo, id), false);
-  });
-for (const repo of [
-  'evil/Smarter-Poker-Club-Arena',
-  'Smarter-Software-PIQ/evil',
-  'smarter-software-piq/Smarter-Poker-Club-Arena',
-])
-  test('same ID cannot authorize an unapproved full name ' + repo, () =>
-    assert.equal(isClubArenaRepository(repo, '1132369872'), false)
-  );
+import {isClubArenaRepository} from '../scripts/ci/repository-identity.mjs';
+test('approved transferred repository reports the same protected App check',()=>{const r=finish('success','Smarter-Software-PIQ/Smarter-Poker-Club-Arena');assert.equal(r.status,0,r.stderr);assert.equal(r.patch.conclusion,'success')});
+for(const repo of ['Smarter-Poker/Smarter-Poker-Club-Arena','Smarter-Software-PIQ/Smarter-Poker-Club-Arena'])test('approved repository requires its immutable ID '+repo,()=>{assert.equal(isClubArenaRepository(repo,'1132369872'),true);for(const id of [undefined,'','1','11323698720'])assert.equal(isClubArenaRepository(repo,id),false)});
+for(const repo of ['evil/Smarter-Poker-Club-Arena','Smarter-Software-PIQ/evil','smarter-software-piq/Smarter-Poker-Club-Arena'])test('same ID cannot authorize an unapproved full name '+repo,()=>assert.equal(isClubArenaRepository(repo,'1132369872'),false));
 
-test('all qualification and publication jobs use only fixed standard hosted runners', () => {
-  for (const file of [
-    'ci.yml',
-    'publish-club-arena.yml',
-    'publish-club-arena-client.yml',
-    'publish-club-arena-transaction.yml',
-    'component-fixture-native-smoke.yml',
-  ]) {
-    const text = fs.readFileSync(new URL('../.github/workflows/' + file, import.meta.url), 'utf8');
-    const routes = [];
-    let job;
-    for (const line of text.split('\n')) {
-      const header = /^  ([\w-]+):\s*$/.exec(line);
-      if (header) job = header[1];
-      const route = /^    runs-on: (.+)$/.exec(line);
-      if (route) routes.push({ job, route: route[1] });
+test('all qualification and publication jobs use only fixed standard hosted runners',()=>{
+  for(const file of ['ci.yml','publish-club-arena.yml','publish-club-arena-client.yml','publish-club-arena-transaction.yml','component-fixture-native-smoke.yml']){
+    const text=fs.readFileSync(new URL('../.github/workflows/'+file,import.meta.url),'utf8');
+    const routes=[];let job;
+    for(const line of text.split('\n')){
+      const header=/^  ([\w-]+):\s*$/.exec(line);if(header)job=header[1];
+      const route=/^    runs-on: (.+)$/.exec(line);if(route)routes.push({job,route:route[1]});
     }
-    assert.ok(routes.length, file);
-    for (const { job, route } of routes) {
-      const supportedBrowser =
-        file === 'ci.yml' &&
-        [
-          'build',
-          'live-e2e',
-          'css-beats-e2e',
-          'css-beats-components',
-          'diamond-playfield-e2e',
-          'playwright_browser_cache',
-        ].includes(job);
-      const expected =
-        file === 'ci.yml' && job === 'accounting_postgres'
-          ? '$' + "{{ matrix.shard == 2 && 'ubuntu-24.04' || 'ubuntu-latest' }}"
-          : file === 'component-fixture-native-smoke.yml' || supportedBrowser
-            ? 'ubuntu-24.04'
-            : 'ubuntu-latest';
-      assert.equal(route, expected, file + ':' + job);
+    assert.ok(routes.length,file);
+    for(const {job,route} of routes){
+      const supportedBrowser=file==='ci.yml'&&['build','live-e2e','css-beats-e2e','css-beats-components','diamond-playfield-e2e','playwright_browser_cache'].includes(job);
+      const expected=file==='ci.yml'&&job==='accounting_postgres'
+        ?'$' + "{{ matrix.shard == 2 && 'ubuntu-24.04' || 'ubuntu-latest' }}"
+        :file==='component-fixture-native-smoke.yml'||supportedBrowser?'ubuntu-24.04':'ubuntu-latest';
+      assert.equal(route,expected,file+':'+job);
     }
-    assert.doesNotMatch(routes.map(({ route }) => route).join('\n'), /ca-linux|self-hosted|vars\./);
+    assert.doesNotMatch(routes.map(({route})=>route).join('\n'),/ca-linux|self-hosted|vars\./);
   }
 });
 
-test('local coordinator reads supported REST metadata and refuses another repository before dispatch', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transfer-coordinator-'));
-  try {
-    const executable = path.join(dir, 'gh');
-    fs.writeFileSync(
-      executable,
-      '#!/bin/sh\nprintf "%s\\n" "$*" >> "$TRANSFER_CALLS"\nprintf \'{"nameWithOwner":"Smarter-Software-PIQ/Smarter-Poker-Club-Arena","databaseId":999}\\n\'\n'
-    );
-    fs.chmodSync(executable, 0o700);
-    const calls = path.join(dir, 'calls');
-    const result = spawnSync(
-      process.execPath,
-      [fileURLToPath(new URL('../scripts/ci/await-money-trigger-proof.mjs', import.meta.url))],
-      {
-        cwd: dir,
-        encoding: 'utf8',
-        env: { PATH: dir + path.delimiter + process.env.PATH, TRANSFER_CALLS: calls },
-        timeout: 5000,
-      }
-    );
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /Wrong Club Arena repository identity/);
-    assert.equal(
-      fs.readFileSync(calls, 'utf8').trim(),
-      'api repos/{owner}/{repo} --jq {nameWithOwner:.full_name,databaseId:.id}'
-    );
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('local coordinator reads supported REST metadata and refuses another repository before dispatch',()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'transfer-coordinator-'));
+  try{
+    const executable=path.join(dir,'gh');
+    fs.writeFileSync(executable,'#!/bin/sh\nprintf "%s\\n" "$*" >> "$TRANSFER_CALLS"\nprintf \'{"nameWithOwner":"Smarter-Software-PIQ/Smarter-Poker-Club-Arena","databaseId":999}\\n\'\n');
+    fs.chmodSync(executable,0o700);
+    const calls=path.join(dir,'calls');
+    const result=spawnSync(process.execPath,[fileURLToPath(new URL('../scripts/ci/await-money-trigger-proof.mjs',import.meta.url))],{cwd:dir,encoding:'utf8',env:{PATH:dir+path.delimiter+process.env.PATH,TRANSFER_CALLS:calls},timeout:5000});
+    assert.notEqual(result.status,0);assert.match(result.stderr,/Wrong Club Arena repository identity/);
+    assert.equal(fs.readFileSync(calls,'utf8').trim(),'api repos/{owner}/{repo} --jq {nameWithOwner:.full_name,databaseId:.id}');
+  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 });
 
-test('estate integrity reads split installations without moving issue writes or other repositories', () => {
-  const source = fs.readFileSync(
-    new URL('../.github/scripts/estate-integrity.sh', import.meta.url),
-    'utf8'
-  );
-  const fn = /estate_gh_read\(\) \{[\s\S]*?\n\}\ngh_ro/.exec(source)?.[0].replace(/\ngh_ro$/, '');
-  assert.ok(fn);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'estate-transfer-route-'));
-  try {
-    const executable = path.join(dir, 'gh');
-    fs.writeFileSync(executable, '#!/bin/sh\nprintf "%s|%s\\n" "$GH_TOKEN" "$*"\n');
-    fs.chmodSync(executable, 0o700);
-    const invoke = (args, id = '1132369872') =>
-      spawnSync(
-        'bash',
-        [
-          '--noprofile',
-          '--norc',
-          '-c',
-          `${fn}\nHOME_REPO='Smarter-Software-PIQ/Smarter-Poker-Club-Arena'\nGITHUB_REPOSITORY_ID='${id}'\nGH_TOKEN=modeled-personal\nGH_TOKEN_CA=modeled-organization\nestate_gh_read ${args}`,
-        ],
-        { encoding: 'utf8', env: { PATH: dir + path.delimiter + process.env.PATH }, timeout: 5000 }
-      );
-    assert.equal(
-      invoke('api repos/Smarter-Poker/Smarter-Poker-Club-Arena/rulesets').stdout.trim(),
-      'modeled-organization|api repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/rulesets'
-    );
-    assert.equal(
-      invoke('run list --repo Smarter-Poker/Smarter-Poker-Club-Arena').stdout.trim(),
-      'modeled-organization|run list --repo Smarter-Software-PIQ/Smarter-Poker-Club-Arena'
-    );
-    assert.equal(
-      invoke('api repos/Smarter-Poker/Smarter-Poker-World-Hub/rulesets').stdout.trim(),
-      'modeled-personal|api repos/Smarter-Poker/Smarter-Poker-World-Hub/rulesets'
-    );
-    assert.notEqual(
-      invoke('api repos/Smarter-Poker/Smarter-Poker-Club-Arena/rulesets', '42').status,
-      0
-    );
-    assert.match(source, /GH_TOKEN="\$\{GH_TOKEN_ISSUES:-\$\{GH_TOKEN:-\}\}" gh "\$@"/);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('estate integrity reads split installations without moving issue writes or other repositories',()=>{
+  const source=fs.readFileSync(new URL('../.github/scripts/estate-integrity.sh',import.meta.url),'utf8');
+  const fn=/estate_gh_read\(\) \{[\s\S]*?\n\}\ngh_ro/.exec(source)?.[0].replace(/\ngh_ro$/,'');assert.ok(fn);
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'estate-transfer-route-'));
+  try{
+    const executable=path.join(dir,'gh');fs.writeFileSync(executable,'#!/bin/sh\nprintf "%s|%s\\n" "$GH_TOKEN" "$*"\n');fs.chmodSync(executable,0o700);
+    const invoke=(args,id='1132369872')=>spawnSync('bash',['--noprofile','--norc','-c',`${fn}\nHOME_REPO='Smarter-Software-PIQ/Smarter-Poker-Club-Arena'\nGITHUB_REPOSITORY_ID='${id}'\nGH_TOKEN=modeled-personal\nGH_TOKEN_CA=modeled-organization\nestate_gh_read ${args}`],{encoding:'utf8',env:{PATH:dir+path.delimiter+process.env.PATH},timeout:5000});
+    assert.equal(invoke('api repos/Smarter-Poker/Smarter-Poker-Club-Arena/rulesets').stdout.trim(),'modeled-organization|api repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/rulesets');
+    assert.equal(invoke('run list --repo Smarter-Poker/Smarter-Poker-Club-Arena').stdout.trim(),'modeled-organization|run list --repo Smarter-Software-PIQ/Smarter-Poker-Club-Arena');
+    assert.equal(invoke('api repos/Smarter-Poker/Smarter-Poker-World-Hub/rulesets').stdout.trim(),'modeled-personal|api repos/Smarter-Poker/Smarter-Poker-World-Hub/rulesets');
+    assert.notEqual(invoke('api repos/Smarter-Poker/Smarter-Poker-Club-Arena/rulesets','42').status,0);
+    assert.match(source,/GH_TOKEN="\$\{GH_TOKEN_ISSUES:-\$\{GH_TOKEN:-\}\}" gh "\$@"/);
+  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 });
 
-test('estate digest uses the organization token only for immutable transferred Club Arena reads', async () => {
-  const source = fs.readFileSync(
-    new URL('../.github/scripts/estate-digest.mjs', import.meta.url),
-    'utf8'
-  );
-  const body = /const gh = async \(path, init = \{\}\) => \{([\s\S]*?)\n\};/.exec(source)?.[1];
-  assert.ok(body);
-  const route = new Function(
-    'REPO',
-    'TOKEN',
-    'process',
-    'ghWith',
-    'assertClubArenaRepository',
-    `return async (path,init={})=>{${body}}`
-  );
-  const read = route(
-    'Smarter-Software-PIQ/Smarter-Poker-Club-Arena',
-    'modeled-personal',
-    { env: { GITHUB_REPOSITORY_ID: '1132369872', GH_TOKEN_CA: 'modeled-organization' } },
-    (token) => async (path) => ({ token, path }),
-    (repo, id) => {
-      assert.equal(isClubArenaRepository(repo, id), true);
-    }
-  );
-  assert.equal(
-    (await read('/repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/actions/runs')).token,
-    'modeled-organization'
-  );
-  assert.equal(
-    (await read('/repos/Smarter-Poker/Smarter-Poker-World-Hub/actions/runs')).token,
-    'modeled-personal'
-  );
-  assert.equal(
-    (await read('/repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena-fork/actions/runs')).token,
-    'modeled-personal'
-  );
-  for (const env of [
-    { GITHUB_REPOSITORY_ID: '42', GH_TOKEN_CA: 'modeled-organization' },
-    { GITHUB_REPOSITORY_ID: '1132369872' },
-  ]) {
-    const refused = route(
-      'Smarter-Software-PIQ/Smarter-Poker-Club-Arena',
-      'modeled-personal',
-      { env },
-      () => {
-        throw Error('must refuse before credential use');
-      },
-      (repo, id) => {
-        assert.equal(isClubArenaRepository(repo, id), true);
-      }
-    );
-    await assert.rejects(
-      refused('/repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/actions/runs')
-    );
-  }
+test('estate digest uses the organization token only for immutable transferred Club Arena reads',async()=>{
+  const source=fs.readFileSync(new URL('../.github/scripts/estate-digest.mjs',import.meta.url),'utf8');
+  const body=/const gh = async \(path, init = \{\}\) => \{([\s\S]*?)\n\};/.exec(source)?.[1];assert.ok(body);
+  const route=new Function('REPO','TOKEN','process','ghWith','assertClubArenaRepository',`return async (path,init={})=>{${body}}`);
+  const read=route('Smarter-Software-PIQ/Smarter-Poker-Club-Arena','modeled-personal',{env:{GITHUB_REPOSITORY_ID:'1132369872',GH_TOKEN_CA:'modeled-organization'}},token=>async path=>({token,path}),(repo,id)=>{assert.equal(isClubArenaRepository(repo,id),true)});
+  assert.equal((await read('/repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/actions/runs')).token,'modeled-organization');
+  assert.equal((await read('/repos/Smarter-Poker/Smarter-Poker-World-Hub/actions/runs')).token,'modeled-personal');
+  assert.equal((await read('/repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena-fork/actions/runs')).token,'modeled-personal');
+  for(const env of [{GITHUB_REPOSITORY_ID:'42',GH_TOKEN_CA:'modeled-organization'},{GITHUB_REPOSITORY_ID:'1132369872'}]){const refused=route('Smarter-Software-PIQ/Smarter-Poker-Club-Arena','modeled-personal',{env},()=>{throw Error('must refuse before credential use')},(repo,id)=>{assert.equal(isClubArenaRepository(repo,id),true)});await assert.rejects(refused('/repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/actions/runs'));}
 });
 
 // The closed-pull-request stand-down cases run in this same required CI step (2026-11-12).
