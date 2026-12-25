@@ -42,6 +42,9 @@ function runStep(first: string, clients: string[], cases: number[]) {
     put(
       'node',
       `case "$2" in
+      cleanup|create|prepare-staff)
+        [ -n "\${SUPABASE_SERVICE_ROLE_KEY:-}" ] || exit 9; echo "$2:\${SP_EMAIL:-}" >> accounts
+        if [ "$2" = create ]; then n=$(grep -c '^create' accounts); printf 'SP_EMAIL=fresh%s@x\\nSP_PASS=Ca!=%s\\n' "$n" "$n" >> "$GITHUB_ENV"; fi ;;
       pin) [ -n "\${GITHUB_TOKEN:-}" ] || exit 9; v=${take('clients')}; printf '%s' "$v" > "$3" ;;
       same-client) [ "$(cat "$3")" = "$(cat "$4")" ] ;;
       *) exit 9 ;;
@@ -49,24 +52,32 @@ function runStep(first: string, clients: string[], cases: number[]) {
     );
     put(
       'npx',
-      `[ -z "\${PIN_TOKEN:-}\${GITHUB_TOKEN:-}" ] || exit 9; echo ran >> runs; c=${take('cases')}; exit "$c"`
+      `[ -z "\${PIN_TOKEN:-}\${GITHUB_TOKEN:-}\${ACCOUNT_KEY:-}\${SUPABASE_SERVICE_ROLE_KEY:-}" ] || exit 9; echo "$SP_EMAIL $SP_PASS" >> runs; c=${take('cases')}; exit "$c"`
     );
     const env = {
       ...process.env,
       PIN_TOKEN: 'fixture',
+      ACCOUNT_KEY: 'fixture',
+      SP_EMAIL: 'first@x',
+      SP_PASS: 'first',
       PATH: `${dir}/bin:${process.env.PATH}`,
     } as Record<string, string>;
     delete env.GITHUB_TOKEN;
+    delete env.SUPABASE_SERVICE_ROLE_KEY;
+    writeFileSync(join(dir, 'accounts'), '');
     const { status, stdout } = spawnSync('bash', ['-e', '-c', browser.run!], {
       cwd: dir,
       encoding: 'utf8',
       env,
     });
-    const runs = readFileSync(join(dir, 'runs'), 'utf8').trim().split('\n').length;
+    const visitors = readFileSync(join(dir, 'runs'), 'utf8').trim().split('\n');
+    const runs = visitors.length;
     return {
       status,
       stdout,
       runs,
+      visitors,
+      accounts: readFileSync(join(dir, 'accounts'), 'utf8').trim(),
       before: readFileSync(join(proof, 'before.json'), 'utf8'),
       after: readFileSync(join(proof, 'after.json'), 'utf8'),
     };
@@ -83,6 +94,20 @@ describe('LAW - a new client during the cashier proof means run it again', () =>
   it('runs the cases again on the new client, and certifies only that one', () => {
     const r = runStep('A', ['B', 'B', 'B'], [0, 0]);
     expect(r).toMatchObject({ status: 0, runs: 2, before: 'B', after: 'B' });
+  });
+
+  it('gives every repeat an account nobody has used, and retires the old one first', () => {
+    const r = runStep('A', ['B', 'B', 'C', 'C', 'C'], [0, 0, 0]);
+    expect(r.status).toBe(0);
+    expect(r.visitors).toEqual(['first@x first', 'fresh1@x Ca!=1', 'fresh2@x Ca!=2']);
+    expect(r.accounts.split('\n')).toEqual([
+      'cleanup:first@x',
+      'create:first@x',
+      'prepare-staff:fresh1@x',
+      'cleanup:fresh1@x',
+      'create:fresh1@x',
+      'prepare-staff:fresh2@x',
+    ]);
   });
 
   it('never retries a case that failed on an unchanged client', () => {
