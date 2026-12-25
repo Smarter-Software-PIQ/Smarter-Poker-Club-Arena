@@ -41,6 +41,9 @@ export const BY_POT_GAME = 'plo4';
 /** The pot at the decision in big blinds: under 15, 15 to under 30, 30 to under 60, 60 and more (declared in the
  *  option's bars before the fit: lane record riverbet31/BARS.md). */
 export const BY_POT_EDGES_BB = [15, 30, 60];
+/** Where each band is split in two: the stronger half is at or under its middle (the split the refutation of the first
+ *  table's pooling was measured on: docs/horse-fitted-shades.json, openRefutations). */
+export const BY_POT_BAND_MIDS = [0.2, 0.4, 0.6, 0.775];
 /** Folded-to bets a pot cell needs before its own "part of the pot returned" replaces the parent's. */
 export const BY_POT_MIN_FOLDED_TO = 20;
 const WAGER = new Set(['bet', 'raise', 'all_in']);
@@ -52,6 +55,12 @@ export interface ByPotRow extends WhoContinuesRow {
 
 export interface ByPotObservation {
   band: string;
+  /** the half of the band: 'b1a' the stronger, 'b1b' the weaker ('x' outside the bands) */
+  half: string;
+  /** the betting Horse's seat holder, kept only to cluster the pooling tests (never written to the table) */
+  who: string;
+  /** hand played in the first or the second half of the pulled window (set by the fit's main; the pooling test) */
+  late?: boolean;
   position: 'ip' | 'oop';
   pot: string;
   kind: 'bet' | 'check';
@@ -75,6 +84,10 @@ const bandOf = (q: number): string | null => {
 };
 const sizeOf = (ratio: number): 's' | 'm' | 'l' =>
   ratio <= WHO_CONTINUES_SIZE_EDGES[0] ? 's' : ratio <= WHO_CONTINUES_SIZE_EDGES[1] ? 'm' : 'l';
+export const halfOf = (band: string, q: number): string => {
+  const mid = BY_POT_BAND_MIDS[Number(band.slice(1)) - 1];
+  return Number.isFinite(mid) ? `${band}${q <= mid ? 'a' : 'b'}` : 'x';
+};
 export const potClassOf = (potBb: number): string =>
   `p${BY_POT_EDGES_BB.reduce((i, e) => (potBb >= e ? i + 1 : i), 0)}`;
 
@@ -116,6 +129,8 @@ export function byPotObservationsOf(h: ByPotRow): ByPotObservation[] {
     // outside every band ('x'): the bet still counts in the population fold cells, and nowhere else
     const band = bandOf(q) ?? 'x';
     if (band === 'x' && action === 'check') continue;
+    const half = band === 'x' ? 'x' : halfOf(band, q);
+    const who = me[1];
     const position: 'ip' | 'oop' = ra.slice(0, i).some((a) => a[0] === him[0] && a[1] === 'check')
       ? 'ip'
       : 'oop';
@@ -125,6 +140,8 @@ export function byPotObservationsOf(h: ByPotRow): ByPotObservation[] {
     if (action === 'check') {
       out.push({
         band,
+        half,
+        who,
         position,
         pot: potClassOf(potBb),
         potBb,
@@ -141,6 +158,8 @@ export function byPotObservationsOf(h: ByPotRow): ByPotObservation[] {
     const answered = next[1] !== 'fold';
     out.push({
       band,
+      half,
+      who,
       position,
       pot: potClassOf(potBb),
       potBb,
@@ -157,6 +176,120 @@ export function byPotObservationsOf(h: ByPotRow): ByPotObservation[] {
 }
 
 const round4 = (x: number) => Math.round(x * 1e4) / 1e4;
+
+export interface ByPotPoolGroup {
+  name: string;
+  n: number;
+  players: number;
+  mean: number;
+  se: number;
+}
+export interface ByPotPool {
+  what: string;
+  unit: string;
+  groups: ByPotPoolGroup[];
+  pooled: boolean;
+}
+
+/** Mean and standard error of values clustered by the betting Horse. */
+function clustered(rows: { x: number; who: string }[]): {
+  n: number;
+  players: number;
+  mean: number;
+  se: number;
+} {
+  const n = rows.length;
+  if (n === 0) return { n: 0, players: 0, mean: 0, se: 0 };
+  const mean = rows.reduce((a, r) => a + r.x, 0) / n;
+  const by = new Map<string, number>();
+  for (const r of rows) by.set(r.who, (by.get(r.who) ?? 0) + (r.x - mean));
+  const G = by.size;
+  let ss = 0;
+  for (const v of by.values()) ss += v * v;
+  const se = G > 1 ? Math.sqrt((ss * G) / (G - 1)) / n : 0;
+  return { n, players: G, mean: Math.round(mean * 1e6) / 1e6, se: Math.round(se * 1e6) / 1e6 };
+}
+
+/**
+ * WHAT THE TABLE KEEPS APART AND WHAT IT POOLS, EACH WITH ITS TEST (aFittedShadeDeclaresWhatItPools.law.test.ts reads
+ * `pools` of a measured table: classes kept apart must differ, pooled classes must not). Standard errors are clustered
+ * by the betting Horse.
+ *  1. the pot class, KEPT APART: the fold share of the bets in the bands by pot class;
+ *  2. the two halves of a band, KEPT APART: an answered bet's share of the final pot minus the mean of its band and
+ *     size (the first table's cell), by half: the pooling the first table was refuted on;
+ *  3. the two halves of the pulled window, POOLED: the fold share minus the mean of the bet's own half, size and pot
+ *     class, by the half of the window the hand was dealt in (the table is one picture of two weeks).
+ */
+export function byPotPools(obs: ByPotObservation[]): ByPotPool[] {
+  const bets = obs.filter((o) => o.kind === 'bet' && o.band !== 'x');
+  const group = (name: string, rows: { x: number; who: string }[]): ByPotPoolGroup => ({
+    name,
+    ...clustered(rows),
+  });
+  const mean = (rows: ByPotObservation[], f: (o: ByPotObservation) => number) => {
+    const by = new Map<string, { s: number; n: number }>();
+    return {
+      add(key: string, o: ByPotObservation) {
+        const c = by.get(key) ?? { s: 0, n: 0 };
+        c.s += f(o);
+        c.n += 1;
+        by.set(key, c);
+      },
+      of: (key: string) => {
+        const c = by.get(key);
+        return c && c.n > 0 ? c.s / c.n : 0;
+      },
+      rows,
+    };
+  };
+  const fold = (o: ByPotObservation) => (o.answered ? 0 : 1);
+  const potNames: Record<string, string> = {
+    p0: 'under 15 bb',
+    p1: '15 to under 30 bb',
+    p2: '30 to under 60 bb',
+    p3: '60 bb and more',
+  };
+  const byPot: ByPotPool = {
+    what: 'the pot at the decision in big blinds (the pot class)',
+    unit: 'share of river opening bets by hands in the bands that were folded to, clustered by the betting Horse',
+    groups: Object.keys(potNames).map((p) =>
+      group(
+        potNames[p],
+        bets.filter((o) => o.pot === p).map((o) => ({ x: fold(o), who: o.who }))
+      )
+    ),
+    pooled: false,
+  };
+  const answered = bets.filter((o) => o.answered);
+  const cellW = mean(answered, (o) => o.w as number);
+  for (const o of answered) cellW.add(`${o.band}|${o.size}`, o);
+  const halfRows = (suffix: string) =>
+    answered
+      .filter((o) => o.half.endsWith(suffix))
+      .map((o) => ({ x: (o.w as number) - cellW.of(`${o.band}|${o.size}`), who: o.who }));
+  const byHalf: ByPotPool = {
+    what: "strength of the Horse's hand inside a band (the stronger and the weaker half of the band)",
+    unit: "share of the final pot an answered river bet won minus the mean of its band and size (the first table's cell), answered bets, clustered by the betting Horse",
+    groups: [group('stronger half', halfRows('a')), group('weaker half', halfRows('b'))],
+    pooled: false,
+  };
+  const cellF = mean(bets, fold);
+  for (const o of bets) cellF.add(`${o.half}|${o.size}|${o.pot}`, o);
+  const weekRows = (late: boolean) =>
+    bets
+      .filter((o) => (o.late === true) === late)
+      .map((o) => ({ x: fold(o) - cellF.of(`${o.half}|${o.size}|${o.pot}`), who: o.who }));
+  const byWeek: ByPotPool = {
+    what: 'when the hand was dealt (the first and the second half of the fit window)',
+    unit: "share of bets folded to minus the mean of the bet's own half, size and pot class, clustered by the betting Horse",
+    groups: [
+      group('first half of the window', weekRows(false)),
+      group('second half of the window', weekRows(true)),
+    ],
+    pooled: true,
+  };
+  return [byPot, byHalf, byWeek];
+}
 
 /** The table of a list of observations. */
 export function byPotTableOf(
@@ -176,8 +309,9 @@ export function byPotTableOf(
       if (o.band === 'x') continue;
       for (const key of [
         `${o.band}|${o.size}`,
-        `${o.band}|${o.size}|${o.pot}`,
-        `${o.band}|${o.size}|${o.pot}|${o.position}`,
+        `${o.half}|${o.size}`,
+        `${o.half}|${o.size}|${o.pot}`,
+        `${o.half}|${o.size}|${o.pot}|${o.position}`,
       ]) {
         const c = (bets[key] ??= { n: 0, ans: 0, sw: 0, sw2: 0, sfw: 0 });
         c.n += 1;
@@ -188,7 +322,11 @@ export function byPotTableOf(
         } else c.sfw += o.fw as number;
       }
     } else {
-      for (const key of [`${o.band}|${o.position}`, `${o.band}|${o.position}|${o.pot}`]) {
+      for (const key of [
+        `${o.band}|${o.position}`,
+        `${o.half}|${o.position}`,
+        `${o.half}|${o.position}|${o.pot}`,
+      ]) {
         const c = (checks[key] ??= { n: 0, sv: 0, sv2: 0 });
         c.n += 1;
         c.sv += o.v as number;
@@ -207,7 +345,7 @@ export function byPotTableOf(
   return {
     version: meta.version,
     game: BY_POT_GAME,
-    what: 'heads-up PLO4 cash river opening decisions of Horses, by the pot at the decision in big blinds (p0 under 15, p1 15 to under 30, p2 30 to under 60, p3 60 and more): bets (n), bets answered (ans), the mean share of the final pot when answered (w, per-bet sd wsd), the mean river net over the pot when folded to (fw), and checks (n) with the mean river net over the pot (v, sd vsd); bets by band of q (the exact share of holdings that beat the hand), size class (s <= 0.40 pot < m <= 0.75 < l), then pot class, then position; checks by band and position, then pot class; pop: every such bet whatever the hand, by the size class of the public record of a player (small up to 0.70 pot, big above), all, and all by pot class, n and folds. Public actions and outcomes; the betting Horse own cards only to band its own decision; every opponent, no label; no PLO5 or PLO6 hand.',
+    what: 'heads-up PLO4 cash river opening decisions of Horses, by the half of the hand band and by the pot at the decision in big blinds (p0 under 15, p1 15 to under 30, p2 30 to under 60, p3 60 and more): bets (n), bets answered (ans), the mean share of the final pot when answered (w, per-bet sd wsd), the mean river net over the pot when folded to (fw), and checks (n) with the mean river net over the pot (v, sd vsd); bets by band of q (the exact share of holdings that beat the hand) and size class (s <= 0.40 pot < m <= 0.75 < l), then by the half of the band (a: q at or under the band middle, the stronger half; b: the weaker), then pot class, then position; checks by band and position, then half, then pot class; pools: what the table keeps apart and what it pools, each with its test; pop: every such bet whatever the hand, by the size class of the public record of a player (small up to 0.70 pot, big above), all, and all by pot class, n and folds. Public actions and outcomes; the betting Horse own cards only to band its own decision; every opponent, no label; no PLO5 or PLO6 hand.',
     fitWindow: { from: meta.from, to: meta.to },
     source: {
       hands: meta.hands,
@@ -222,7 +360,9 @@ export function byPotTableOf(
     bandEdges: WHO_CONTINUES_BAND_EDGES,
     sizeEdges: WHO_CONTINUES_SIZE_EDGES,
     potEdgesBb: BY_POT_EDGES_BB,
+    bandMids: BY_POT_BAND_MIDS,
     recordBig: WHO_CONTINUES_RECORD_BIG,
+    pools: byPotPools(obs),
     pop: sorted(pop),
     bets: sorted(
       Object.fromEntries(
@@ -251,6 +391,17 @@ export function byPotTableOf(
 
 /** A band of q by its middle (the engine reads the cell of a q; any q inside the band names it). */
 const BAND_MID: Record<string, number> = { b1: 0.2, b2: 0.4, b3: 0.6, b4: 0.78 };
+/** A half of a band by a q inside it. */
+const HALF_MID: Record<string, number> = {
+  b1a: 0.15,
+  b1b: 0.25,
+  b2a: 0.35,
+  b2b: 0.45,
+  b3a: 0.55,
+  b3b: 0.65,
+  b4a: 0.74,
+  b4b: 0.81,
+};
 
 export interface ByPotOutcomeRow {
   pot: string;
@@ -276,7 +427,12 @@ export function byPotOutcomeRead(obs: ByPotObservation[], minBets = 200): ByPotO
   const by = new Map<string, { n: number; folds: number; sf: number; s: number; s2: number }>();
   for (const o of obs) {
     if (o.kind !== 'bet' || !(o.band in BAND_MID) || !(Number(o.ratio) > 0)) continue;
-    const cells = omahaRiverByPotCells(BAND_MID[o.band], o.ratio as number, o.position, o.potBb);
+    const cells = omahaRiverByPotCells(
+      HALF_MID[o.half] ?? BAND_MID[o.band],
+      o.ratio as number,
+      o.position,
+      o.potBb
+    );
     if (!cells) continue;
     const r = o.ratio as number;
     const net = o.answered ? (o.w as number) * (1 + 2 * r) - r : (o.fw as number);
@@ -333,6 +489,8 @@ function main(argv: string[]): number {
   const obs: ByPotObservation[] = [];
   const seen = new Set<string>();
   let hands = 0;
+  // the middle of the window (the pooling test of the two halves of the window); the weekly read needs none
+  const mid = from && to ? (Date.parse(from) + Date.parse(to)) / 2 : Number.NaN;
   for (const p of pages.sort()) {
     const rows = JSON.parse(readFileSync(p, 'utf8')) as ByPotRow[];
     for (const h of rows) {
@@ -340,7 +498,11 @@ function main(argv: string[]): number {
       seen.add(h.id);
       if (String(h.gv ?? '').toLowerCase() !== BY_POT_GAME) continue;
       hands += 1;
-      for (const o of byPotObservationsOf(h)) obs.push(o);
+      const at = Date.parse(String((h as { ca?: unknown }).ca ?? ''));
+      for (const o of byPotObservationsOf(h)) {
+        if (Number.isFinite(at) && Number.isFinite(mid)) o.late = at >= mid;
+        obs.push(o);
+      }
     }
   }
   if (read) {
@@ -364,7 +526,11 @@ function main(argv: string[]): number {
       2
     ) + '\n'
   );
-  if (obsOut) writeFileSync(obsOut, obs.map((o) => JSON.stringify(o)).join('\n') + '\n');
+  if (obsOut)
+    writeFileSync(
+      obsOut,
+      obs.map((o) => JSON.stringify({ ...o, who: undefined })).join('\n') + '\n'
+    );
   process.stderr.write(`PLO4 hands ${hands}, river opening decisions ${obs.length}\n`);
   return 0;
 }

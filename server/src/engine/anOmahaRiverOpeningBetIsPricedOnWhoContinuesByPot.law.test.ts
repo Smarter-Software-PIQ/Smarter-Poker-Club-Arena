@@ -8,7 +8,8 @@
  * a PLO4 parent) and no pot size (in PLO4 the fold to a large river bet falls from 63% under 15 bb to 45% at 60 bb and
  * more, and the bet's loss grows with it; one cell priced every pot). This law holds the successor and FAILS ON THE
  * FIRST OPTION'S CODE where the defect was:
- *  (1) the table is the fit's, PLO4 only, and it shows the fold falling as the pot grows;
+ *  (1) the table is the fit's, PLO4 only, it shows the fold falling as the pot grows, it keeps the two halves of a band
+ *      apart (the pooling the first table was refuted on) and declares what it pools with a test that holds;
  *  (2) THE POT DECIDES: the same hand, bet and position get different verdicts in different pot classes, where the
  *      first option's price is the same at every pot;
  *  (3) PLO5 AND PLO6 ARE NEVER PRICED: on the 40 real PLO5 nodes the first option turns bets into checks and this one
@@ -40,12 +41,14 @@ import {
   omahaRiverWhoContinuesSpot,
 } from './HorseOmahaRiverWhoContinues.js';
 import {
+  OMAHA_RIVER_BY_POT_BAND_MIDS,
   OMAHA_RIVER_BY_POT_EDGES_BB,
   OMAHA_RIVER_BY_POT_GAME,
   OMAHA_RIVER_BY_POT_VERSION,
   omahaRiverByPotCells,
   omahaRiverByPotClass,
   omahaRiverByPotFold,
+  omahaRiverByPotHalf,
   omahaRiverByPotPrice,
   omahaRiverWhoContinuesByPotRule,
 } from './HorseOmahaRiverWhoContinuesByPot.js';
@@ -65,6 +68,9 @@ interface ByPotRow {
 }
 interface ByPotObservation {
   band: string;
+  half: string;
+  who: string;
+  late?: boolean;
   position: 'ip' | 'oop';
   pot: string;
   potBb: number;
@@ -78,9 +84,18 @@ interface ByPotObservation {
   v?: number;
   hand: string;
 }
+interface ByPotPool {
+  what: string;
+  unit: string;
+  groups: { name: string; n: number; players: number; mean: number; se: number }[];
+  pooled: boolean;
+}
 interface ByPotFit {
   BY_POT_GAME: string;
   BY_POT_EDGES_BB: number[];
+  BY_POT_BAND_MIDS: number[];
+  halfOf: (band: string, q: number) => string;
+  byPotPools: (obs: ByPotObservation[]) => ByPotPool[];
   BY_POT_MIN_FOLDED_TO: number;
   potClassOf: (potBb: number) => string;
   byPotObservationsOf: (h: ByPotRow) => ByPotObservation[];
@@ -89,6 +104,7 @@ interface ByPotFit {
     meta: { version: string; from: string; to: string; hands: number }
   ) => {
     game: string;
+    pools: ByPotPool[];
     pop: Record<string, { n: number; folds: number }>;
     bets: Record<string, unknown>;
     checks: Record<string, unknown>;
@@ -113,7 +129,10 @@ const OLD_FIT_URL = new URL('../../scripts/omaha-river-who-continues-fit.ts', im
 const {
   BY_POT_GAME,
   BY_POT_EDGES_BB,
+  BY_POT_BAND_MIDS,
   BY_POT_MIN_FOLDED_TO,
+  halfOf,
+  byPotPools,
   potClassOf,
   byPotObservationsOf,
   byPotTableOf,
@@ -159,10 +178,33 @@ const T = TABLES as unknown as {
   bandEdges: number[];
   sizeEdges: number[];
   potEdgesBb: number[];
+  bandMids: number[];
+  pools: ByPotPool[];
   fitWindow: { from: string; to: string };
   pop: Record<string, { n: number; folds: number }>;
   bets: Record<string, { n: number; ans: number; w: number; wsd: number; fw: number }>;
   checks: Record<string, { n: number; v: number; vsd: number }>;
+};
+
+/** The weighted spread of group means around their common mean, in squared standard errors (chi-square, groups - 1). */
+const spread = (groups: { mean: number; se: number }[]): number => {
+  const w = groups.map((g) => 1 / g.se ** 2);
+  const mu = groups.reduce((a, g, i) => a + w[i] * g.mean, 0) / w.reduce((a, b) => a + b, 0);
+  return groups.reduce((a, g, i) => a + w[i] * (g.mean - mu) ** 2, 0);
+};
+/** the 5% points of chi-square at 1, 2 and 3 degrees of freedom */
+const CHI2_05: Record<number, number> = { 1: 3.841, 2: 5.991, 3: 7.815 };
+const HALVES = ['b1a', 'b1b', 'b2a', 'b2b', 'b3a', 'b3b', 'b4a', 'b4b'];
+/** a q in the middle of each half */
+const HALF_Q: Record<string, number> = {
+  b1a: 0.15,
+  b1b: 0.25,
+  b2a: 0.35,
+  b2b: 0.45,
+  b3a: 0.55,
+  b3b: 0.65,
+  b4a: 0.74,
+  b4b: 0.81,
 };
 
 /** The option's own verdict on the bet `d` at a fixture node (null: not its spot or not its game). */
@@ -199,26 +241,34 @@ describe('LAW: the PLO4 river opening bet is priced on who continues at this pot
     expect(T.minParent).toBe(OLD_FIT.WHO_CONTINUES_MIN_PARENT);
     expect(T.minFoldedTo).toBe(BY_POT_MIN_FOLDED_TO);
     expect(Date.parse(T.fitWindow.from)).toBeLessThan(Date.parse(T.fitWindow.to));
-    // no cell of another game: every key starts with a band, and the population has no game name in it
+    // no cell of another game: every key starts with a band or a half of one, and the population has no game name
     for (const k of Object.keys(T.bets))
-      expect(k).toMatch(/^b[1-4]\|[sml](\|p[0-3](\|(ip|oop))?)?$/);
-    for (const k of Object.keys(T.checks)) expect(k).toMatch(/^b[1-4]\|(ip|oop)(\|p[0-3])?$/);
+      expect(k).toMatch(/^(b[1-4]\|[sml]|b[1-4][ab]\|[sml](\|p[0-3](\|(ip|oop))?)?)$/);
+    for (const k of Object.keys(T.checks))
+      expect(k).toMatch(/^(b[1-4]\|(ip|oop)|b[1-4][ab]\|(ip|oop)(\|p[0-3])?)$/);
     for (const k of Object.keys(T.pop)) expect(k).toMatch(/^(small|big|all|all\|p[0-3])$/);
+    const sum = (x: number[]) => x.reduce((a, b) => a + b, 0);
     for (const band of ['b1', 'b2', 'b3', 'b4']) {
       for (const size of ['s', 'm', 'l']) {
         const c = T.bets[`${band}|${size}`];
         expect(c, `${band}|${size}`).toBeTruthy();
         expect(c.ans).toBeLessThanOrEqual(c.n);
-        // the pot cells of a parent add up to it: each bet sits in exactly one pot class
-        const parts = POTS.map((p) => T.bets[`${band}|${size}|${p}`]?.n ?? 0);
-        expect(parts.reduce((a, b) => a + b, 0)).toBe(c.n);
+        // the two halves of a band add up to it and the pot cells of a half add up to the half: each bet sits in
+        // exactly one half and one pot class
+        expect(sum(['a', 'b'].map((h) => T.bets[`${band}${h}|${size}`]?.n ?? 0))).toBe(c.n);
+        for (const h of ['a', 'b'])
+          expect(sum(POTS.map((p) => T.bets[`${band}${h}|${size}|${p}`]?.n ?? 0))).toBe(
+            T.bets[`${band}${h}|${size}`]?.n ?? 0
+          );
       }
       for (const pos of ['ip', 'oop']) {
         const c = T.checks[`${band}|${pos}`];
         expect(c.n).toBeGreaterThan(0);
-        expect(
-          POTS.map((p) => T.checks[`${band}|${pos}|${p}`]?.n ?? 0).reduce((a, b) => a + b, 0)
-        ).toBe(c.n);
+        expect(sum(['a', 'b'].map((h) => T.checks[`${band}${h}|${pos}`]?.n ?? 0))).toBe(c.n);
+        for (const h of ['a', 'b'])
+          expect(sum(POTS.map((p) => T.checks[`${band}${h}|${pos}|${p}`]?.n ?? 0))).toBe(
+            T.checks[`${band}${h}|${pos}`]?.n ?? 0
+          );
       }
     }
     for (const cls of ['small', 'big', 'all']) {
@@ -231,13 +281,51 @@ describe('LAW: the PLO4 river opening bet is priced on who continues at this pot
     const fold = (c: { n: number; folds?: number; ans?: number }) =>
       c.folds !== undefined ? c.folds / c.n : 1 - (c.ans as number) / c.n;
     const pop = POTS.map((p) => fold(T.pop[`all|${p}`]));
-    const b3 = POTS.map((p) => fold(T.bets[`b3|l|${p}`]));
-    for (const f of [pop, b3]) {
+    const b3a = POTS.map((p) => fold(T.bets[`b3a|l|${p}`]));
+    const b3b = POTS.map((p) => fold(T.bets[`b3b|l|${p}`]));
+    for (const f of [pop, b3a, b3b]) {
       for (let i = 0; i + 1 < f.length; i++) expect(f[i]).toBeGreaterThan(f[i + 1]);
       expect(f[0] - f[3]).toBeGreaterThan(0.1);
     }
     // what the house takes is capped: a folded-to bet returns more of a large pot
-    expect(T.bets['b3|l|p3'].fw).toBeGreaterThan(T.bets['b3|l|p0'].fw);
+    expect(T.bets['b3a|l|p3'].fw).toBeGreaterThan(T.bets['b3a|l|p0'].fw);
+    // THE TWO HALVES OF A BAND ARE KEPT APART (the first table pooled them and the data refute that pooling): the
+    // stronger half wins more of the final pot when answered, in the bands where a bet is ever called by worse
+    expect(T.bandMids).toEqual(BY_POT_BAND_MIDS);
+    expect([...OMAHA_RIVER_BY_POT_BAND_MIDS]).toEqual(BY_POT_BAND_MIDS);
+    for (const band of ['b1', 'b2'])
+      for (const size of ['s', 'm', 'l'])
+        expect(T.bets[`${band}a|${size}`].w, `${band}|${size}`).toBeGreaterThan(
+          T.bets[`${band}b|${size}`].w + 0.05
+        );
+    expect(omahaRiverByPotHalf(0.2)).toBe('b1a');
+    expect(omahaRiverByPotHalf(0.2001)).toBe('b1b');
+    expect(omahaRiverByPotHalf(0.775)).toBe('b4a');
+    expect(omahaRiverByPotHalf(0.78)).toBe('b4b');
+    expect(omahaRiverByPotHalf(0.1)).toBeNull();
+    expect(omahaRiverByPotHalf(0.86)).toBeNull();
+    for (const h of HALVES) {
+      expect(omahaRiverByPotHalf(HALF_Q[h])).toBe(h);
+      expect(halfOf(h.slice(0, 2), HALF_Q[h])).toBe(h);
+    }
+    // WHAT IT POOLS IS DECLARED WITH A TEST THAT HOLDS: classes kept apart differ, pooled classes do not (the test of
+    // aFittedShadeDeclaresWhatItPools: the chi-square of the group means at 5%)
+    expect(T.pools.length).toBeGreaterThanOrEqual(3);
+    for (const x of T.pools) {
+      expect(x.what && x.unit).toBeTruthy();
+      expect(x.groups.length).toBeGreaterThanOrEqual(2);
+      for (const g of x.groups) {
+        expect(g.n).toBeGreaterThan(100);
+        expect(g.se).toBeGreaterThan(0);
+      }
+      const limit = CHI2_05[x.groups.length - 1];
+      if (x.pooled) expect(spread(x.groups), x.what).toBeLessThan(limit);
+      else expect(spread(x.groups), x.what).toBeGreaterThan(limit);
+    }
+    const kept = T.pools.filter((x) => !x.pooled).map((x) => x.what);
+    expect(kept.some((w) => /pot class/.test(w))).toBe(true);
+    expect(kept.some((w) => /stronger and the weaker half/.test(w))).toBe(true);
+    expect(T.pools.some((x) => x.pooled)).toBe(true);
     expect(omahaRiverByPotClass(14.99)).toBe('p0');
     expect(omahaRiverByPotClass(15)).toBe('p1');
     expect(omahaRiverByPotClass(29.99)).toBe('p1');
@@ -423,44 +511,55 @@ describe('LAW: the PLO4 river opening bet is priced on who continues at this pot
     expect(cells.vSe).toBeGreaterThan(0);
     expect(cells.f0Se).toBeGreaterThan(0);
     expect(v.margin).toBeGreaterThanOrEqual(cells.vSe * 90 - 1e-6);
-    // the cell read is between its parent and its own raw value (shrunk by k), and a deeper cell holds fewer bets
-    const Q: Record<string, number> = { b1: 0.2, b2: 0.4, b3: 0.6, b4: 0.78 };
+    // every cell read holds its deepest cell's counts, sits in its own half, pot class and size, and its fold is
+    // inside the span of the cells it was shrunk through (never an invented number)
     const R: Record<string, number> = { s: 0.3, m: 0.6, l: 1 };
-    for (const band of Object.keys(Q))
+    const foldOf = (c?: { n: number; ans: number }) => (c && c.n > 0 ? 1 - c.ans / c.n : null);
+    for (const half of HALVES) {
+      const band = half.slice(0, 2);
       for (const size of Object.keys(R)) {
         const parent = T.bets[`${band}|${size}`];
         for (const p of POTS)
           for (const pos of ['ip', 'oop'] as const) {
-            const read = omahaRiverByPotCells(Q[band], R[size], pos, POT_BB[p]);
-            const checks = T.checks[`${band}|${pos}`];
+            const read = omahaRiverByPotCells(HALF_Q[half], R[size], pos, POT_BB[p]);
+            const at = `${half}|${size}|${p}|${pos}`;
             if (
               parent.ans < T.minParent ||
-              checks.n < T.minParent ||
+              T.checks[`${band}|${pos}`].n < T.minParent ||
               T.checks[`${band}|ip`].n < T.minParent
             ) {
-              expect(read, `${band}|${size}|${p}|${pos}`).toBeNull();
+              expect(read, at).toBeNull();
               continue;
             }
-            expect(read, `${band}|${size}|${p}|${pos}`).toBeTruthy();
-            const deep = T.bets[`${band}|${size}|${p}|${pos}`] ?? T.bets[`${band}|${size}|${p}`];
-            expect(read!.ans).toBe(deep?.ans ?? 0);
+            expect(read, at).toBeTruthy();
+            expect(read!.half).toBe(half);
+            expect(read!.band).toBe(band);
             expect(read!.pot).toBe(p);
-            const mid = T.bets[`${band}|${size}|${p}`];
-            if (mid && mid.n > 0) {
-              const lo = Math.min(1 - parent.ans / parent.n, 1 - mid.ans / mid.n);
-              const hi = Math.max(1 - parent.ans / parent.n, 1 - mid.ans / mid.n);
-              const leaf = T.bets[`${band}|${size}|${p}|${pos}`];
-              const leafFold = leaf && leaf.n > 0 ? 1 - leaf.ans / leaf.n : lo;
-              expect(read!.f0).toBeGreaterThanOrEqual(
-                Math.max(0.01, Math.min(lo, leafFold)) - 1e-9
-              );
-              expect(read!.f0).toBeLessThanOrEqual(Math.min(0.99, Math.max(hi, leafFold)) + 1e-9);
-            }
-            // the folded-to return is a measured cell's, never an invented one
+            const chain = [
+              T.bets[`${half}|${size}`],
+              T.bets[`${half}|${size}|${p}`],
+              T.bets[`${half}|${size}|${p}|${pos}`],
+            ].filter((c) => c && c.n > 0);
+            expect(read!.ans).toBe(chain.length ? chain[chain.length - 1].ans : 0);
+            const folds = [foldOf(parent), ...chain.map(foldOf)].filter(
+              (x): x is number => x !== null
+            );
+            expect(read!.f0).toBeGreaterThanOrEqual(Math.max(0.01, Math.min(...folds)) - 1e-9);
+            expect(read!.f0).toBeLessThanOrEqual(Math.min(0.99, Math.max(...folds)) + 1e-9);
             expect(read!.fw).toBeGreaterThanOrEqual(0.5);
             expect(read!.fw).toBeLessThanOrEqual(1);
+            const checks = [T.checks[`${half}|${pos}`], T.checks[`${half}|${pos}|${p}`]].filter(
+              (c) => c && c.n > 0
+            );
+            expect(read!.checks).toBe(checks.length ? checks[checks.length - 1].n : 0);
           }
       }
+    }
+    // the stronger half of a band is priced on its own cells: its share when answered is the higher one
+    for (const p of POTS)
+      expect(omahaRiverByPotCells(0.35, 1, 'ip', POT_BB[p])!.w).toBeGreaterThan(
+        omahaRiverByPotCells(0.45, 1, 'ip', POT_BB[p])!.w
+      );
     // a thin parent (the smallest bets of the weakest band hold under 30 answered bets) is not read at any pot
     if (T.bets['b4|s'].ans < T.minParent)
       for (const p of POTS) expect(omahaRiverByPotCells(0.78, 0.3, 'ip', POT_BB[p])).toBeNull();
@@ -786,8 +885,20 @@ describe('LAW: the PLO4 river opening bet is priced on who continues at this pot
     expect(Object.keys(t.bets).some((k) => k.startsWith('x'))).toBe(false);
     const b = bet.band;
     expect(['b1', 'b2', 'b3', 'b4']).toContain(b);
-    expect(Object.keys(t.bets).sort()).toEqual([`${b}|l`, `${b}|l|p2`, `${b}|l|p2|ip`].sort());
-    expect(Object.keys(t.checks).sort()).toEqual([`${b}|ip`, `${b}|ip|p2`].sort());
+    const hf = bet.half;
+    expect(hf).toBe(halfOf(b, HALF_Q[hf]));
+    expect(Object.keys(t.bets).sort()).toEqual(
+      [`${b}|l`, `${hf}|l`, `${hf}|l|p2`, `${hf}|l|p2|ip`].sort()
+    );
+    expect(Object.keys(t.checks).sort()).toEqual([`${b}|ip`, `${hf}|ip`, `${hf}|ip|p2`].sort());
+    // the betting Horse's seat holder clusters the pooling tests and is in no cell of the table
+    expect(bet.who).toBe('hero');
+    expect(JSON.stringify({ ...t, pools: undefined })).not.toContain('hero');
+    expect(byPotPools([...byPotObservationsOf(row()), folded]).map((x) => x.pooled)).toEqual([
+      false,
+      false,
+      true,
+    ]);
     expect(t.source.bets).toBe(2);
     expect(t.source.betsAnyHand).toBe(3);
     expect(readFileSync(FIT_URL, 'utf8')).not.toMatch(/is_?horse|isHuman/i);
@@ -796,6 +907,8 @@ describe('LAW: the PLO4 river opening bet is priced on who continues at this pot
   it('13. the weekly read goes by pot class: it names a class whose bets lose to the check and one whose fold has moved', () => {
     const bet = (potBb: number, answered: boolean): ByPotObservation => ({
       band: 'b3',
+      half: 'b3a',
+      who: 'h',
       position: 'ip',
       pot: potClassOf(potBb),
       potBb,

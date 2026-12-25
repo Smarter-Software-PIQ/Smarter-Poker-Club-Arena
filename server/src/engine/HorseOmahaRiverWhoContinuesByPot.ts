@@ -23,10 +23,13 @@
  *   q, the bands of q, the size classes, the share against the hands that continue against HIS fold, the value test
  *   and the gain are the first option's (omahaRiverWhoContinuesQ / Band / Size / Share): one definition.
  *   POT CLASS: the pot at the decision in big blinds: p0 under 15, p1 15 to under 30, p2 30 to under 60, p3 60 and more.
+ *   HALF: each band is split at its middle (bandMids of the table); 'b1a' is the stronger half of b1, 'b1b' the
+ *   weaker. The first table pooled the two halves and the data refute that pooling (answered bets of the stronger half
+ *   won 0.040 of the final pot more than the cell, of the weaker half 0.049 less): nothing here pools them.
  *   Cells (HorseOmahaRiverWhoContinuesByPotTables.json; PLO4 hands only; public actions and outcomes; the betting
  *   Horse's own cards only to band its own decision; no opponent's unshown card; every opponent, no label):
- *     bets:   band + size  ->  band + size + pot class  ->  band + size + pot class + position   (each shrunk by k)
- *     checks: band + position  ->  band + position + pot class                                    (shrunk by k)
+ *     bets:   band + size -> half + size -> half + size + pot class -> half + size + pot class + position
+ *     checks: band + position -> half + position -> half + position + pot class         (each shrunk by k into the next)
  *   A band + size parent under minParent answered bets, or a check parent under minParent checks: no change.
  *   f = the cell's fold moved by his own lifetime public river record against the PLO4 population (recordK, hard).
  *   gain = f fw P + (1 - f)(w' (P + 2B) - B) - v P; the bet stands only when gain > margin (the root sum of squares
@@ -74,6 +77,7 @@ const T = tables as unknown as {
   minParent: number;
   minFoldedTo: number;
   potEdgesBb: number[];
+  bandMids: number[];
   pop: Record<string, { n: number; folds: number }>;
   bets: Record<string, BetCell>;
   checks: Record<string, CheckCell>;
@@ -82,6 +86,17 @@ export const OMAHA_RIVER_BY_POT_VERSION: string = T.version;
 /** The one game this option prices. PLO5 and PLO6 are never added here: each needs its own table and its own grade. */
 export const OMAHA_RIVER_BY_POT_GAME = 'plo4';
 export const OMAHA_RIVER_BY_POT_EDGES_BB: readonly number[] = Object.freeze([...T.potEdgesBb]);
+
+/** The middle of each band, where it is split in two (the stronger half is at or under it). */
+export const OMAHA_RIVER_BY_POT_BAND_MIDS: readonly number[] = Object.freeze([...T.bandMids]);
+
+/** The half of its band a q sits in: 'b1a' (stronger: at or under the band's middle) or 'b1b'; null outside the bands. */
+export function omahaRiverByPotHalf(q: number): string | null {
+  const band = omahaRiverWhoContinuesBand(q);
+  if (!band) return null;
+  const mid = OMAHA_RIVER_BY_POT_BAND_MIDS[Number(band.slice(1)) - 1];
+  return fin(mid) ? `${band}${q <= mid ? 'a' : 'b'}` : null;
+}
 
 /** The pot class of a pot of `potBb` big blinds: 'p0' under the first edge, ... (an edge belongs to the class above). */
 export function omahaRiverByPotClass(potBb: number): string | null {
@@ -93,6 +108,7 @@ export function omahaRiverByPotClass(potBb: number): string | null {
 
 export interface OmahaRiverByPotCells {
   band: string;
+  half: string;
   size: 's' | 'm' | 'l';
   pot: string;
   /** the Horse's share when answered, its standard error, the cell's fold share and its standard error */
@@ -112,9 +128,9 @@ export interface OmahaRiverByPotCells {
 }
 
 /**
- * The measured cells of a PLO4 bet: band + size shrunk into band + size + pot class, shrunk into band + size + pot
- * class + position; the check by band + position shrunk into band + position + pot class. Null where a parent is too
- * thin to read, or the pot is not a positive number of big blinds.
+ * The measured cells of a PLO4 bet: band + size shrunk into half + size, into half + size + pot class, into half +
+ * size + pot class + position; the check by band + position shrunk into half + position, into half + position + pot
+ * class. Null where a parent is too thin to read, or the pot is not a positive number of big blinds.
  */
 export function omahaRiverByPotCells(
   q: number,
@@ -123,8 +139,9 @@ export function omahaRiverByPotCells(
   potBb: number
 ): OmahaRiverByPotCells | null {
   const band = omahaRiverWhoContinuesBand(q);
+  const half = omahaRiverByPotHalf(q);
   const pot = omahaRiverByPotClass(potBb);
-  if (!band || !pot || !(ratio > 0)) return null;
+  if (!band || !half || !pot || !(ratio > 0)) return null;
   const size = omahaRiverWhoContinuesSize(ratio);
   const k = T.k;
   const p = T.bets[`${band}|${size}`];
@@ -144,7 +161,11 @@ export function omahaRiverByPotCells(
   let fw = p.n > p.ans && p.fw > 0 ? p.fw : 1;
   let ans = 0;
   let bets = 0;
-  for (const key of [`${band}|${size}|${pot}`, `${band}|${size}|${pot}|${position}`]) {
+  for (const key of [
+    `${half}|${size}`,
+    `${half}|${size}|${pot}`,
+    `${half}|${size}|${pot}|${position}`,
+  ]) {
     const cell = T.bets[key];
     if (!cell || !(cell.n > 0)) continue;
     w = (cell.ans * cell.w + k * w) / (cell.ans + k);
@@ -155,16 +176,22 @@ export function omahaRiverByPotCells(
     bets = cell.n;
   }
   const check = (pos: OmahaRiverWhoContinuesPosition, parent: CheckCell) => {
-    const g = T.checks[`${band}|${pos}|${pot}`];
-    return g && g.n > 0
-      ? { v: (g.n * g.v + k * parent.v) / (g.n + k), n: g.n }
-      : { v: parent.v, n: 0 };
+    let v = parent.v;
+    let n = 0;
+    for (const key of [`${half}|${pos}`, `${half}|${pos}|${pot}`]) {
+      const g = T.checks[key];
+      if (!g || !(g.n > 0)) continue;
+      v = (g.n * g.v + k * v) / (g.n + k);
+      n = g.n;
+    }
+    return { v, n };
   };
   const mine = check(position, pc);
   const inPosition = check('ip', pi);
   const f0 = clamp(fold, 0.01, 0.99);
   return {
     band,
+    half,
     size,
     pot,
     w: clamp(w, 0, 1),
@@ -220,6 +247,7 @@ export function omahaRiverByPotFold(
 
 export interface OmahaRiverByPotVerdict {
   band: string | null;
+  half: string | null;
   size: 's' | 'm' | 'l' | null;
   pot: string | null;
   q: number;
@@ -250,6 +278,7 @@ export function omahaRiverByPotPrice(input: {
   const { q, pot: P, amount: B, bigBlind } = input;
   const none: OmahaRiverByPotVerdict = {
     band: null,
+    half: null,
     size: null,
     pot: null,
     q: fin(q) ? round4(q) : NaN,
@@ -274,6 +303,7 @@ export function omahaRiverByPotPrice(input: {
   const wAdj = omahaRiverWhoContinuesShare(cells, cells.w, f);
   const base = {
     band: cells.band,
+    half: cells.half,
     size: cells.size,
     pot: cells.pot,
     q: round4(q),
