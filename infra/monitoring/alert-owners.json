@@ -1021,6 +1021,12 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "client_errors"
     },
+    "PlayersLockedOutByTerms": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": ["src/components/legal/legalDates.ts", "infra/monitoring/alert-rules.yml"],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "client_errors"
+    },
     "PlayersRefusedDuringFreeze": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [

@@ -2536,6 +2536,28 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     );
   }
 
+  // Request Cashout is a page, never a popup: it replaces the Cashier's content.
+  if (showCashoutModal && clubId && user?.id) {
+    return (
+      <CashoutRequestModal
+        isOpen
+        onClose={() => setShowCashoutModal(false)}
+        playerId={user.id}
+        clubId={clubId}
+        // Per-club chips, matching what request-cashout.js actually checks.
+        currentBalance={myClubChips}
+        minCashout={clubMinCashout}
+        pendingRakeback={pendingRakeback > 0 ? pendingRakeback : undefined}
+        onComplete={() => {
+          loadBalances(user.id);
+          loadPendingCashouts();
+          clearClubChipBalanceCache();
+          setClubChipsNonce((n) => n + 1);
+        }}
+      />
+    );
+  }
+
   const Layout = embeddedClubId ? 'div' : StandardContentLayout;
   return (
     <Layout
@@ -3499,7 +3521,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                     </div>
                   )}
 
-                  {/* Open full CashoutRequestModal for premium step-tracker experience */}
+                  {/* Opens the Request Cashout page with its step tracker. */}
                   {action === 'cashout' && !tableId && clubId && user?.id && (
                     <button
                       className={`${styles.wordAction} sc-ink--blue`}
@@ -3790,26 +3812,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           )}
         </div>
       </CashierWorkspace>
-
-      {/* Cashout Request Modal — Full step tracker UX */}
-      {clubId && user?.id && (
-        <CashoutRequestModal
-          isOpen={showCashoutModal}
-          onClose={() => setShowCashoutModal(false)}
-          playerId={user.id}
-          clubId={clubId}
-          // Per-club chips, matching what request-cashout.js actually checks.
-          currentBalance={myClubChips}
-          minCashout={clubMinCashout}
-          pendingRakeback={pendingRakeback > 0 ? pendingRakeback : undefined}
-          onComplete={() => {
-            loadBalances(user.id);
-            loadPendingCashouts();
-            clearClubChipBalanceCache();
-            setClubChipsNonce((n) => n + 1);
-          }}
-        />
-      )}
 
       {/* Send Confirmation Modal for high-value transfers (≥10K) */}
       {sendConfirm.show && (

@@ -91,7 +91,7 @@
   color: #74dfff;
 }
 .arena-workspace .arena-ops-readings [data-tone='attention'] dd:first-of-type {
-  color: #ffd700;
+  color: #74dfff;
 }
 .arena-workspace .arena-ops-readings [data-tone='danger'] dd:first-of-type {
   color: #ff5a6a;
@@ -175,7 +175,7 @@
   font-variant-numeric: tabular-nums;
 }
 .arena-workspace .arena-ops-row__signal[data-tone='attention'] {
-  color: #ffd700;
+  color: #74dfff;
 }
 .arena-workspace .arena-ops-row__signal[data-tone='danger'] {
   color: #ff5a6a;
@@ -303,7 +303,7 @@
 
 /* The status line under a Club Operations mast ("Updated Just Now") reads in
    chrome type, not the old letter-spaced monospace. Attention and danger keep
-   their gold and red. */
+   their blue and red. */
 .arena-workspace:has(
     .arena-workspace-mast:is(
       [data-mast='operations'],
