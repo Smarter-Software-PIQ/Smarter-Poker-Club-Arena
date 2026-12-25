@@ -186,6 +186,23 @@ async function jsonResponse(url, headers = {}) {
   return JSON.parse(body);
 }
 
+/**
+ * THE LIVE PAGE IS TESTED BY THE TESTS THAT SHIPPED WITH IT (2026-12-25).
+ *
+ * A dispatch checks out whatever main is by then, which is often already ahead
+ * of the client that was just published. Any Cashier change in between was
+ * refused as "the served component differs from the verifier source", so the
+ * proof went red with nothing wrong and the page a player had was not checked
+ * (runs 51709827616 and 51711253720). The served commit is on protected main
+ * too, so its own cases and the source they import are what judge it.
+ */
+export function useServedTests(clientSha, run = git) {
+  if (!SHA.test(clientSha || '')) throw new Error('The served client has no exact commit.');
+  run('restore', `--source=${clientSha}`, '--staged', '--worktree', '--', 'src', 'tests/e2e');
+  // Exits nonzero, and so throws, if one file is not the served one.
+  run('diff', '--quiet', clientSha, '--', 'src', 'tests/e2e');
+}
+
 export async function pin(file, environment = process.env) {
   if (
     ![
@@ -225,11 +242,11 @@ export async function pin(file, environment = process.env) {
   git('merge-base', '--is-ancestor', clientSha, 'origin/main');
   const components = {};
   for (const path of eco ? ECO_COMPONENT_PATHS : COMPONENT_PATHS) {
-    const live = git('rev-parse', `${clientSha}:${path}`);
-    if (live !== git('rev-parse', `${source}:${path}`))
-      throw new Error(`The served Cashier component differs from the verifier source: ${path}`);
-    components[path] = live;
+    components[path] = git('rev-parse', `${clientSha}:${path}`);
   }
+  // Last, so nothing above reads a tree this moved.
+  git('merge-base', '--is-ancestor', CASE_FIX, clientSha);
+  useServedTests(clientSha);
   if (!environment.GITHUB_TOKEN)
     throw new Error('Read-only publisher provenance access is unavailable.');
   const api = `https://api.github.com/repos/${environment.GITHUB_REPOSITORY}/actions/runs/${publisherRunId}`;

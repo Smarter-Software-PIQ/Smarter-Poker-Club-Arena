@@ -444,7 +444,9 @@ describe('no workflow runs a timing law by name among other files', () => {
     }
   });
 
-  it('both sharded gates are the only places a workflow starts the whole server project', () => {
+  // The second ci.yml pair is server_repository_readers (2026-12-24): the tests
+  // that read files outside server/, in the same two halves.
+  it('the sharded gates are the only places a workflow starts the server project', () => {
     const directory = join(ROOT, '.github/workflows');
     const whole: string[] = [];
     for (const name of readdirSync(directory).filter((n) => /\.ya?ml$/.test(n))) {
@@ -455,6 +457,8 @@ describe('no workflow runs a timing law by name among other files', () => {
     }
     expect(whole.sort()).toEqual([
       'ci.yml: export SERVER_TIMING_LAWS=alone',
+      'ci.yml: export SERVER_TIMING_LAWS=alone',
+      'ci.yml: export SERVER_TIMING_LAWS=apart',
       'ci.yml: export SERVER_TIMING_LAWS=apart',
       'engine-release-prequalification.yml: export SERVER_TIMING_LAWS=alone',
       'engine-release-prequalification.yml: export SERVER_TIMING_LAWS=apart',

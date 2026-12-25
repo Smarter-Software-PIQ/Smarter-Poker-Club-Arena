@@ -54,6 +54,11 @@ import {
   HAND_OPTION_RULE_RECEIPTS,
 } from './HorseHandOptionReceipts.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
+import {
+  SETTLE_NEAR_LIMIT,
+  settledCostLine,
+  unsettledCostMessage,
+} from '../testing/settledCost.js';
 
 const OPT = BIG_BLIND_CALL_SHARE_REPLICATED_OPTION;
 const PARENT = BIG_BLIND_CALL_OPTION;
@@ -285,8 +290,33 @@ describe('through HorseLogic.decide', () => {
     const cost = measureRelativeCost(
       runAll({ [PARENT]: true, [OPT]: true }),
       runAll({ [PARENT]: true }),
-      { warmupRounds: 3, rounds: 15 }
+      { warmupRounds: 3, rounds: 9, settle: SETTLE_NEAR_LIMIT }
     );
+    console.info(settledCostLine('aHoldemTournamentBigBlindCallShareIsReplicated', cost));
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
     expect(cost.ratio).toBeLessThanOrEqual(1.2);
-  }, 300_000);
+  }, 600_000);
+
+  it('a real cost fails it: half of the parent\u2019s decisions made once more on the option\u2019s side', () => {
+    const specs = HOLDEM_CLASSES.filter((_, i) => i % 10 === 0).flatMap((cls) => SPECS(cls));
+    const half = specs.filter((_, i) => i % 2 === 0);
+    const runAll = (extra: Record<string, unknown>, list: typeof specs) => {
+      for (const spec of list) decide(spec, extra);
+    };
+    const cost = measureRelativeCost(
+      () => {
+        runAll({ [PARENT]: true, [OPT]: true }, specs);
+        runAll({ [PARENT]: true }, half);
+      },
+      () => {
+        runAll({ [PARENT]: true }, specs);
+      },
+      { warmupRounds: 3, rounds: 9, settle: SETTLE_NEAR_LIMIT }
+    );
+    console.info(
+      settledCostLine('aHoldemTournamentBigBlindCallShareIsReplicated, added cost', cost)
+    );
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
+    expect(cost.ratio).toBeGreaterThan(1.2);
+  }, 600_000);
 });

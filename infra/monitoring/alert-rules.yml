@@ -305,6 +305,35 @@ groups:
             release step and fix that.
           runbook: docs/runbooks/maintenance-break-fire-drill.md
 
+      # ONE BREAK RAN LONG (2026-12-24).
+      #
+      # The flag is on from the 2-minute announcement to the 5-minute release:
+      # 7 minutes. PlatformFrozenTooOften above reads a 3-hour share, so one
+      # ten-minute freeze (12.6 minutes of flag, share 0.07) is invisible to
+      # it. engine_maintenance_thaws, 2026-12-10 to 12-24: every break froze
+      # 300 s except four, at 488, 606, 617 and 632 s, and none of the four
+      # said anything. Nine minutes without a zero sample is none of the
+      # ordinary breaks and all four of those. A replaced engine leaves a gap,
+      # not a zero, so a cutover does not hide it. No break guard: it is about
+      # the break.
+      - alert: PlatformFreezeRanLong
+        expr: max(min_over_time(poker_maintenance_break_active[9m])) == 1
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'The maintenance break has held every table for more than two minutes past its end'
+          description: |
+            A break is announced 2 minutes ahead and lasts 5. This one is still
+            on 9 minutes after its announcement, so nobody can play. Read the
+            newest row of engine_maintenance_thaws: release_target_at is when
+            play resumes, and shifted->'_target_counts' names the deadline
+            family with the most rows to credit. The thaw may start 90 seconds
+            before the end and needs one engine call per batch of the largest
+            family; if they do not all finish by 04:52 of the break, the
+            release is planned late (migration 20261224221502).
+          runbook: docs/runbooks/maintenance-break-fire-drill.md
+
       # THE DEPLOY-ROUTE WATCHDOG CAN BE BLIND, AND ON 2026-09-21 IT WAS.
       #
       # EngineCannotBeReplaced above reads
@@ -3560,6 +3589,30 @@ groups:
             migration that names both. Do not roll the client back alone.
           runbook: 'docs/runbooks/client-errors.md'
 
+      # ONE PLAYER SHUT OUT IS ENOUGH (2026-12-24). A page that cannot read a
+      # wheel receipt keeps the spin and sends it again on every visit, so
+      # that player cannot spin until it is fixed. One was for four days, and
+      # ClientErrorSpike above needs ten.
+      - alert: WheelReceiptUnreadable
+        expr: |
+          poker_wheel_receipt_unread_users_60m >= 1
+        for: 0m
+        labels:
+          severity: warning
+          component: client
+        annotations:
+          summary: "{{ $value }} players' Diamond Spins pages could not read a wheel receipt in the last hour, and those players may not be able to spin"
+          description: |
+            The server answered a spin, or a past spin in the history, and the
+            page refused it. Find who with SELECT received_at, user_id, source,
+            app_version, message FROM public.client_error_events WHERE code =
+            'WheelReceiptUnverified' ORDER BY received_at DESC LIMIT 20; pass
+            that player's newest wheel_spins receipts through
+            parseWheelSpinReceipt (src/services/DiamondWheelService.ts) to see
+            which one is refused, and fix the rule that refuses it. Money is
+            already settled at the server.
+          runbook: 'docs/runbooks/client-errors.md'
+
   # ═══════════════════════════════════════════════════════════════════════
   # HORSE BRAIN PHASE 15: OUT-OF-DOMAIN AND SILENCE ALARMS (2026-10-16)
   # ═══════════════════════════════════════════════════════════════════════
@@ -3653,6 +3706,31 @@ groups:
             lastError and spillError. No decision, action or chip is affected.
             This alert reports; it starts no repair.
           runbook: docs/changelog/2026-12-18-a-decision-record-is-held-not-shed.md
+      - alert: HorseBrainJournalStopped
+        # A STOPPED JOURNAL RAISES AN ALARM (2026-12-24). From the 22:00Z engine
+        # release all four Horse decision journal writers refused every new record
+        # and nothing said so: the state was only in /health. A stopped writer is
+        # restarted every minute and reads ready for a few seconds each time, so
+        # an instant reading flaps; the 15 minute average does not. MEASURED
+        # BASELINE: 0 with every shard capturing (a start takes seconds).
+        # MEASURED FAULT: 3 to 4 stopped in every reading. THRESHOLD: half a
+        # writer over 15 minutes, so one shard alone is enough.
+        # Fixtures: tests/monitoring/horse-journal-stopped.test.yml.
+        expr: avg_over_time(poker_horse_journal_writers_stopped[15m]) >= 0.5
+        for: 5m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: 'The Horse decision journal is not being written'
+          description: |
+            At least one Horse decision journal writer has not captured for most
+            of the last 15 minutes, so those hands are missing from the archive
+            the hand audits and replays read. Read /health horseJournal: capture
+            says which reason (paused with pausedReason, or failed with
+            lastFailureReason). No decision, action or chip is affected. This
+            alert reports; it starts no repair.
+          runbook: docs/changelog/2026-12-24-a-stopped-horse-journal-raises-an-alarm.md
       - alert: HorseBrainPolicyLedgerSilent
         # Horses act but no live decision reaches the policy ledger: the
         # observer, the graph or the worker result path went quiet while play

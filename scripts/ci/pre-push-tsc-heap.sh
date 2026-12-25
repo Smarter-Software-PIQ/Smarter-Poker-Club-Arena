@@ -16,15 +16,44 @@
 # tests/the-pre-push-type-checks-carry-their-own-heap.law.test.ts pins it.
 CA_TSC_HEAP_MB=10240
 
-# NODE_OPTIONS for a type check: the caller's options, with the heap raised to CA_TSC_HEAP_MB unless the caller
+# A HEAP THE MACHINE DOES NOT HAVE IS NO HEAP (2026-12-24). A cloud agent's container has 8 GB. Told it may use
+# 10 GB, V8 put off collecting until the kernel killed the compiler, and the hook said "the server does not
+# type-check" about code that does: three pushes were refused that way. The same check passes there in 192 s with
+# 6600 MB. So the heap is the smaller of the size above and 82% of the machine's memory. A machine whose memory
+# cannot be read, and any with more than 12.5 GB, keeps the size above.
+ca_machine_memory_mb() {
+  if [ -r /proc/meminfo ]; then
+    awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo
+  else
+    sysctl -n hw.memsize 2>/dev/null | awk '{ print int($1 / 1048576) }'
+  fi
+}
+ca_exceeds_machine() {
+  local machine
+  machine=$(ca_machine_memory_mb)
+  printf '%s' "$machine" | grep -qE '^[1-9][0-9]{3,}$' && [ "$1" -ge "$machine" ]
+}
+ca_tsc_heap_mb() {
+  local machine
+  machine=$(ca_machine_memory_mb)
+  if printf '%s' "$machine" | grep -qE '^[1-9][0-9]{3,}$' && [ $((machine * 82 / 100)) -lt "$CA_TSC_HEAP_MB" ]; then
+    printf '%s' $((machine * 82 / 100))
+  else
+    printf '%s' "$CA_TSC_HEAP_MB"
+  fi
+}
+
+# NODE_OPTIONS for a type check: the caller's options, with the heap raised to ca_tsc_heap_mb unless the caller
 # already asked for more. Never lowers a larger heap the caller set.
 ca_tsc_node_options() {
-  local cur="${NODE_OPTIONS:-}" have
+  local cur="${NODE_OPTIONS:-}" have want
+  want=$(ca_tsc_heap_mb)
   have=$(printf '%s' "$cur" | sed -n 's/.*--max-old-space-size=\([0-9][0-9]*\).*/\1/p')
-  if [ -n "$have" ] && [ "$have" -ge "$CA_TSC_HEAP_MB" ]; then
+  # A preset larger than the whole machine is not a larger heap: the cloud image exports 8192 on 8023 MB.
+  if [ -n "$have" ] && [ "$have" -ge "$want" ] && ! ca_exceeds_machine "$have"; then
     printf '%s' "$cur"
     return 0
   fi
   cur=$(printf '%s' "$cur" | sed 's/--max-old-space-size=[0-9]*//g; s/^ *//; s/ *$//')
-  printf '%s' "${cur:+$cur }--max-old-space-size=$CA_TSC_HEAP_MB"
+  printf '%s' "${cur:+$cur }--max-old-space-size=$want"
 }

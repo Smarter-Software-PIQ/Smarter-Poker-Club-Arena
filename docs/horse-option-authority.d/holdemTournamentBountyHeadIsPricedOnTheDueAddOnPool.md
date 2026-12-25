@@ -64,3 +64,5 @@ Before the grade. Bars (`bounty3/BARS.md`): B0 flag-off 0 differences; B1 arithm
 ## Off Status
 
 - Off status: dead. Its one grade (2026-12-18) failed B4 and B7b; superseded by holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole.
+
+Cost risk (2026-12-24, land30): measured until settled, a decision with it on costs 1.45 to 1.47 times the same decision off (4 runs), against its limit of 1.5. Anything built on it starts with almost no room.

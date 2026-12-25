@@ -30,6 +30,8 @@ describe('promo cashout refusals', () => {
     ['23514', 'cashier_promo_only_max_cap', '55.00', 'You Can Still Cash Out 55.00 Chips'],
     ['23514', 'cashier_promo_only_max_cap', null, 'Exceeds The 10x Promo Limit'],
     ['42501', 'cashier_promo_only_owner_required', null, 'Need Club Owner Or Admin Approval'],
+    ['P0001', 'cashier_promo_payout_not_open', '2027-01-15T06:00:00Z', 'Approved From January 15'],
+    ['P0001', 'cashier_promo_payout_not_open', null, 'Approved From The 15th'],
   ])('%s %s (%s) is a definite answer', async (code, hint, details, words) => {
     rpc.mockResolvedValueOnce({
       data: null,

@@ -98,6 +98,8 @@ jobs:
           VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
           E2E_REQUIRE_AUTH: '1'
           PIN_TOKEN: ${{ github.token }}
+          # Only for giving a repeat its own account; the browser never holds it.
+          ACCOUNT_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/cashier-ui-proof/report.json
         # A CLIENT PUBLISHED MID-RUN IS NOT A CASHIER FAILURE (2026-12-24). Clients
         # publish many times a day and this takes over a minute, so a new one can
@@ -105,14 +107,28 @@ jobs:
         # 6 failures read). The cases only read, so they are repeated in full on the
         # client that is now serving, with a fresh pin on each side. A case that
         # fails on an unchanged client fails at once: this never retries a failure.
+        #
+        # EACH ATTEMPT IS A FIRST VISIT (2026-12-25). The cashier saves a player's
+        # history filter to the account, so a repeat on the used account opened on
+        # "All" where a new player gets "Today", and run 51691500996 failed for it.
+        # A repeat retires the used account and makes its own.
         run: |
           set -euo pipefail
           proof=scripts/verification-harness/cashier-ui-proof.mjs
           dir=e2e-report/cashier-ui-proof
           for attempt in 1 2 3; do
-            [ "$attempt" = 1 ] || GITHUB_TOKEN="$PIN_TOKEN" node "$proof" pin "$dir/before.json"
+            if [ "$attempt" != 1 ]; then
+              account=scripts/ci/production-e2e-account.mjs
+              fresh=$(mktemp)
+              for action in cleanup create prepare-staff; do
+                SUPABASE_SERVICE_ROLE_KEY="$ACCOUNT_KEY" GITHUB_ENV="$fresh" node "$account" "$action"
+                while IFS='=' read -r name value; do export "$name=$value"; done < "$fresh"
+              done
+              rm -f "$fresh"
+              GITHUB_TOKEN="$PIN_TOKEN" node "$proof" pin "$dir/before.json"
+            fi
             cases=0
-            env -u PIN_TOKEN npx playwright test tests/e2e/production-cashier.spec.ts \
+            env -u PIN_TOKEN -u ACCOUNT_KEY npx playwright test tests/e2e/production-cashier.spec.ts \
               --grep '(reads Transaction History through the installed feed and scopes, with real receipts|prints the existing agent credit agreement beneath member wallets without moving chips|offers reclaim return wallets and keeps promo in promo without moving chips)$' \
               --project=chromium --workers=1 --retries=0 --trace=off --reporter=line,json \
               --output=test-results/cashier-ui-proof \

@@ -689,21 +689,15 @@ export abstract class ServerTableEngineBase {
     publicState: GameState;
   } | null = null;
 
-  protected hasDeferredFusedSeq0(): boolean {
-    return (
-      this.deferredFusedSeq0 !== null && this.f06CurrentPermit?.hasPendingFusedBegin() === true
-    );
-  }
-
   protected clearDeferredFusedSeq0(): void {
     this.deferredFusedSeq0 = null;
   }
 
   /**
    * Single-RTT deal fusion (Prime-Time Phase 7, Item #5c): hold seq-0 in
-   * memory across the rest (0 DB RTTs if paused during rest) and commit
-   * begin_hand + seq-0 + seq-1 atomically in one fn_f06_begin_and_retain_hand
-   * transaction immediately before dispatching seq-1 events.
+   * memory (0 DB RTTs if paused before the last look) and commit begin_hand +
+   * seq-0 + seq-1 atomically in one fn_f06_begin_and_retain_hand transaction,
+   * sent SEQ1_RETAIN_LEAD_MS before the rest ends so it costs the felt nothing.
    *
    * True when the prepared seq-0 was held. Holding is not a save: nothing is
    * sent, so no save is unconfirmed and the dealer does not call

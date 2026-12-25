@@ -29,25 +29,10 @@
  * "mint inside your Club Bank" would have moved a figure nobody could see.
  *
  * ─────────────────────────────────────────────────────────────────────────────
- * THE CONSOLE (#ClubArenaConsole). This was a rounded dark card with a border
- * and a shadow, a boxed balance strip, a bordered destination panel, a filled
- * input well, five rounded quick-amount pills, a boxed preview and two rounded
- * action lozenges.
- *
- * It is now Dan's approved spade master: CHIP MINT is engraved in the header
- * well with the rate as its subtitle, every figure prints as a ROW on the
- * black glass (label in the master's lit blue, figure in engraved silver), the
- * amount is a GROOVE cut in the glass, the five quick amounts are lit words,
- * and CANCEL / MINT CHIPS are the two plates painted into the foot. When the
- * server has already said this club may not mint there is only one thing to
- * do, so the foot becomes the flat closing cap and CLOSE is a lit word - the
- * foot never paints a plate with nothing on it.
- *
- * NOT ONE MONEY PATH MOVED. The busyRef double-tap guard, the per-amount
- * idempotency key held across a failure, the Escape guard, the body-scroll
- * lock, the destination pre-flight, the unmount guard and every figure's exact
- * `fmt` formatting are all exactly as they were. Nothing here abbreviates: the
- * diamonds burned and the chips created are the amounts about to move.
+ * It wears the Cashier's dialog (CashierDialogFrame, Dan 2026-12-24): the vault
+ * header, ledger rows, one amount well and the two keys. When the server has
+ * already said this club may not mint there is only one thing to do, so the
+ * keys go and Close ends the rows.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -69,7 +54,7 @@ import {
   type ChipMintReceipt,
 } from '../../services/ChipMintRecovery';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
-import { SpadeConsole } from '../console/SpadeConsole';
+import { CashierDialogFrame } from './CashierDialogFrame';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { readCashierMintScope, type CashierMintScope } from '../../services/cashierMintScope';
 import './ChipMintModal.css';
@@ -436,12 +421,13 @@ function ChipMintForm({ isOpen, onClose, clubId, scope = 'club', onMinted }: Chi
       role="dialog"
       aria-modal="true"
       aria-label="Chip Mint"
+      data-popup-chassis="none"
       onClick={() => !busy && onClose()}
     >
       <div ref={panelRef} className="cmm-panel sc-held" onClick={(e) => e.stopPropagation()}>
-        <SpadeConsole
+        <CashierDialogFrame
+          help="Convert Your Diamonds Into Chips For The Club Bank At The Rate Shown. A Mint Cannot Be Undone."
           onClose={busy ? undefined : onClose}
-          as="div"
           eyebrow="Club Bank"
           title="Chip Mint"
           subtitle={
@@ -489,7 +475,7 @@ function ChipMintForm({ isOpen, onClose, clubId, scope = 'club', onMinted }: Chi
                   },
                 },
               }
-            : { foot: 'foot' as const })}
+            : {})}
         >
           <div className="cmm-rows">
             <div className="cmm-row">
@@ -625,7 +611,7 @@ function ChipMintForm({ isOpen, onClose, clubId, scope = 'club', onMinted }: Chi
               </button>
             </div>
           )}
-        </SpadeConsole>
+        </CashierDialogFrame>
       </div>
     </div>
   );

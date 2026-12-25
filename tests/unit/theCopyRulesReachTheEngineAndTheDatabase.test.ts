@@ -231,7 +231,10 @@ describe('the two gaps in how work reaches production', () => {
     expect(jobs.server.needs).toContain('server_shards');
     expect(jobs.server.if).toBe('always()');
     expect(jobs.server.needs).toContain('accounting_postgres');
-    expect(jobs.accounting_postgres.if).toBe(jobs.server_shards.if);
+    // The engine shards run for an engine change; accounting for every server change.
+    expect(jobs.accounting_postgres.if).toBe(
+      String(jobs.server_shards.if).replace('changes.outputs.engine', 'changes.outputs.server')
+    );
     expect(jobs.server_shards.needs).toBe('changes');
     expect(jobs.server.steps).toContainEqual(
       expect.objectContaining({
