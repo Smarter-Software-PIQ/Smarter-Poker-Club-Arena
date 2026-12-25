@@ -14,10 +14,14 @@ its pool over all hands looked fine. A MET whose effect is smaller than what its
 
 INPUT (hidable-input.json in the grade folder, or --input), schema horse-hidable-input/v1:
   {"schema", "option", "instrument", "resultSha256": sha256 of the verdict file it belongs to,
+   "groundFit": "none" | "forward",
    "decisions": [{"hand", "who", "game", "street", "change": "check>bet", "cls", "value", "estimated": ["bet", ...]}],
    "ground":    [{"hand", "game", "street", "line": "bet", "cls", "err": predicted minus realised, bb}]}
   estimated = the lines of this decision whose chips came from a model (at most two); a fold, or an arm the hand really played, is
   exact and not listed. ground = decisions where that line WAS played, priced out of sample.
+  groundFit = how the prices of the ground rows were corrected with measured results: not at all, or on EARLIER hands only. Two halves that
+  correct each other cancel by arithmetic (sweepD, 2026-12-25: "zero for everything" read as calibrated), so any other fit, or none
+  named, is no known ground: unlimited.
 A cell = game x street x change x hand class. Hidable: one estimated line |mean err| + 2 SE; two |difference| + 2 sqrt(SE1^2 + SE2^2); none
 0; fewer than 30 rows of known ground in that very game, street, line and class = unlimited, never a wider pool in its place.
 SHOWN = effect above the hidable bias and above 0 by more than 2 SE (a loss as certain is named as one, never as shown). This can never turn a NOT MET into a pass.
@@ -26,6 +30,7 @@ Reads local files only, prints no person id, writes only --json."""
 import argparse, collections, datetime, glob, hashlib, json, math, os, re, sys
 
 SCHEMA, MIN_GROUND = 'horse-hidable-input/v1', 30
+HONEST_FITS = ('none', 'forward')
 VERDICT_FILES = ('RESULT.txt', 'VERDICT.json', 'verdict.json', 'verdict.txt')
 CITE = 'horse-hidable-bias'
 
@@ -125,7 +130,9 @@ def check(a):
     D = [d for d in I['decisions'] if d.get('value') is not None]
     for d in D:
         if not isinstance(d.get('estimated'), list): refuse(f'{p}: a valued decision does not say which of its lines were estimated')
-    cells, al = judge(D, I['ground'])
+    honest = I.get('groundFit') in HONEST_FITS
+    if not honest: print(f"KNOWN GROUND NOT USED: its fit is {I.get('groundFit') or 'not named'}, not one of {', '.join(HONEST_FITS)}: errors of halves that correct each other cancel by arithmetic")
+    cells, al = judge(D, I['ground'] if honest else [])
     f = lambda x: 'unlimited' if x is None else f'{x:.2f}'
     e = lambda r: 'none' if r['effect'] is None else f"{r['effect']:+.2f} +/- {'n/a' if r['se'] is None else format(r['se'], '.2f')} bb (n {r['n']})"
     print(f"INSTRUMENT {I.get('instrument')}; valued decisions {len(D)} of {len(I['decisions'])}; rows of known ground {len(I['ground'])}")

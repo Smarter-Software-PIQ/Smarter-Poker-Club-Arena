@@ -52,7 +52,12 @@ const ground = (mean: number, se: number, o: Opt & { line?: string } = {}) =>
 function run(
   decisions: unknown[] | null,
   rows: unknown[] = [],
-  { verdict = 'VERDICT: MET\n', mark = true, sha = '' } = {}
+  {
+    verdict = 'VERDICT: MET\n',
+    mark = true,
+    sha = '',
+    groundFit = 'forward' as string | undefined,
+  } = {}
 ) {
   const dir = join(root, String(k++));
   mkdirSync(join(dir, 'grade'), { recursive: true });
@@ -66,6 +71,7 @@ function run(
         schema: 'horse-hidable-input/v1',
         option: 'x',
         instrument: 't',
+        groundFit,
         resultSha256,
         decisions,
         ground: rows,
@@ -125,6 +131,17 @@ describe('the hidable-bias check of a finished grade', () => {
     const r = run(dec(10, { game: 'plo6' }), ground(0, 1, { game: 'plo5', n: 400 }));
     expect(r.rc).toBe(1);
     expect(r.out).toContain('known ground n 0');
+  });
+  it('known ground whose halves corrected each other, or that names no fit, is not known ground', () => {
+    for (const groundFit of ['crossfit', undefined]) {
+      const dir = run(dec(10), ground(0, 0.1), { groundFit: groundFit ?? '' });
+      expect(dir.rc).toBe(1);
+      expect(dir.j.overall.hidable).toBeNull();
+      expect(dir.out).toContain('KNOWN GROUND NOT USED');
+    }
+    expect(run(dec(10), ground(0, 0.1), { groundFit: 'none' }).rc).toBe(0);
+    // nothing estimated needs no known ground at all
+    expect(run(dec(2, { est: [] }), [], { groundFit: '' }).rc).toBe(0);
   });
   it('10, 11: a loss, or an effect inside its own noise, is never shown', () => {
     const loss = run(dec(-10), ground(0, 0.1));

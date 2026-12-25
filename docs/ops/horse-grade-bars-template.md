@@ -29,7 +29,7 @@ $ node scripts/ops/horse-grade-bar-power.mjs --bar B5 --effect 0.70 --se-per-day
 B5: at 3 days (SE 0.139) it passes a true +0.7 with chance 0.999
 ```
 
-After the grade. A MET is not enough when its instrument estimated a line that was not played. The job writes `hidable-input.json` beside its verdict (every valued decision with its game, street, change, hand class and which lines were estimated; the known ground of those lines), and the lead runs, before any review:
+After the grade. A MET is not enough when its instrument estimated a line that was not played. The job writes `hidable-input.json` beside its verdict (every valued decision with its game, street, change, hand class and which lines were estimated; the known ground of those lines, and whether their prices were corrected not at all or on earlier hands only: `groundFit`), and the lead runs, before any review:
 
 ```
 python3 scripts/ops/horse-hidable-bias.py check <job folder>     # exit 0 only for a MET that is SHOWN; it reads finished grades only
